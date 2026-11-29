@@ -114,7 +114,6 @@ import ORBBreakoutPage from "@/pages/orb-breakout";
 import RuinConePage from "@/pages/ruin-cone";
 import EventKitPage from "@/pages/event-kit";
 import KalshiBrainPage from "@/pages/kalshi-brain";
-import AgentTowerPage from "@/pages/agent-tower";
 import KalshiHubPage from "@/pages/kalshi";
 import ContentStudioPage from "@/pages/content-studio";
 import LeadHunterPage from "@/pages/lead-hunter";
@@ -375,7 +374,6 @@ function AppLayout() {
             <ProtectedRoute path="/event-kit" component={EventKitPage} />
             <ProtectedRoute path="/kalshi" component={KalshiHubPage} />
             <ProtectedRoute path="/kalshi-brain" component={KalshiBrainPage} />
-            <ProtectedRoute path="/agent-tower" component={AgentTowerPage} />
             <ProtectedRoute path="/activity" component={ActivityHubPage} />
             <ProtectedRoute path="/copy-trading" component={CopyTradingPage} />
             <ProtectedRoute path="/paper-trades" component={PaperTradesPage} />

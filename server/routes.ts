@@ -18375,18 +18375,6 @@ Rules:
       res.json(await getKalshiLateFavoriteShadowReport((req.user as User).id, days));
     } catch (err: any) { res.status(500).json({ error: err.message }); }
   });
-  // AGENT TOWER: one read-only roll-up of the whole building — every floor
-  // fed by an existing source (shadow ledger, guard events, improvement
-  // loop, engine states, TradeLocker store). Zero AI calls, zero writes;
-  // a source with no read shows "no read yet", never an invented number.
-  // Kill switch: AGENT_TOWER=off → lights-off payload.
-  app.get("/api/agent-tower", async (req: Request, res: Response) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
-    try {
-      const { getAgentTowerReport } = await import('./services/agent-tower');
-      res.json(await getAgentTowerReport((req.user as User).id));
-    } catch (err: any) { res.status(500).json({ error: err.message }); }
-  });
   app.get("/api/crypto-paper", async (req: Request, res: Response) => {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
     try {

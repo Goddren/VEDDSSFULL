@@ -191,7 +191,7 @@ async function main() {
   check('C14 panel rendered on the Kalshi page', pageSrc.includes('KalshiLateFavoriteShadowPanel'));
   check('C15 panel carries its testid + plain-wording readiness copy',
     panelSrc.includes('data-testid="kalshi-late-favorite-shadow-panel"') && panelSrc.includes('not</strong> one of the gates'));
-  check('C16 service worker bumped to vedd-v304', read('client/public/sw.js').includes("CACHE_VERSION = 'vedd-v304'"));
+  check('C16 service worker bumped to vedd-v305', read('client/public/sw.js').includes("CACHE_VERSION = 'vedd-v305'"));
   check('C17 loopTick heartbeat registered', laneSrc.includes("loopTick('kalshi-late-favorite')"));
 
   console.log('D. diff scope vs c5018bf3');

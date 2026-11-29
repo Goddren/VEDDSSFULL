@@ -305,7 +305,6 @@ const Header: React.FC = () => {
     { name: 'Kalshi Hub', path: '/kalshi', active: location === '/kalshi', icon: <TrendingUp className="h-4 w-4 mr-2" /> },
     { name: 'Kalshi Brain', path: '/kalshi-brain', active: location === '/kalshi-brain', icon: <Brain className="h-4 w-4 mr-2" /> },
     { name: 'ABBA', path: '/abba', active: location === '/abba', icon: <Brain className="h-4 w-4 mr-2" /> },
-    { name: 'Agent Tower', path: '/agent-tower', active: location === '/agent-tower', icon: <Building2 className="h-4 w-4 mr-2" /> },
     { name: 'Analysis', path: '/analysis', active: location === '/analysis', icon: <LineChart className="h-4 w-4 mr-2" /> },
     { name: 'Predictions', path: '/polymarket-engine', active: location === '/polymarket-engine', icon: <DollarSign className="h-4 w-4 mr-2" /> },
     { name: 'TradeLocker', path: '/webhooks#tradelocker', active: location === '/webhooks', icon: <LinkIcon className="h-4 w-4 mr-2" /> },
@@ -401,7 +400,6 @@ const Header: React.FC = () => {
     ]},
     { title: 'AI & Brains', items: [
       { name: 'Kalshi Brain', path: '/kalshi-brain', Icon: Brain, color: '#a855f7' },
-      { name: 'Agent Tower', path: '/agent-tower', Icon: Building2, color: '#f59e0b' },
       { name: 'ABBA', path: '/abba', Icon: Brain, color: '#a855f7' },
       { name: 'Brain Market', path: '/brain-marketplace', Icon: Brain, color: '#8b5cf6' },
       { name: 'AI Models', path: '/ai-trading-models', Icon: Brain, color: '#8b5cf6' },

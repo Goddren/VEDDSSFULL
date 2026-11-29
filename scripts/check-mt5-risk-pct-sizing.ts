@@ -32,7 +32,7 @@
  *      the risk path, skips the goal-pace multiplier, and leaves Gate 0e
  *      and the TradeLocker relay exactly as they were.
  *   F. Scope (diff): fan-out sizing module, crypto/Kalshi/Sol sizing
- *      files untouched; sw is vedd-v304.
+ *      files untouched; sw is vedd-v305.
  */
 import { readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
@@ -203,7 +203,7 @@ try {
 } catch (e: any) {
   check('F1 fan-out / crypto / Kalshi / Sol sizing files untouched (git unavailable)', false, String(e?.message || e).slice(0, 120));
 }
-check('F2 sw is vedd-v304', sw.includes("CACHE_VERSION = 'vedd-v304'"));
+check('F2 sw is vedd-v305', sw.includes("CACHE_VERSION = 'vedd-v305'"));
 
 console.log(`\n${total - failures}/${total} checks passed`);
 if (failures > 0) process.exit(1);
