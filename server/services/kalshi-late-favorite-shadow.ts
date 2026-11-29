@@ -138,8 +138,8 @@ export function excursionStep(
 ): { maxFavorablePct: number; maxAdversePct: number } {
   const movePct = ((currentCents - entryCents) / entryCents) * 100;
   return {
-    maxFavorablePct: prev.maxFavorablePct == null ? movePct : Math.max(prev.maxFavorablePct, movePct),
-    maxAdversePct: prev.maxAdversePct == null ? movePct : Math.min(prev.maxAdversePct, movePct),
+    maxFavorablePct: Math.max(prev.maxFavorablePct ?? 0, movePct, 0),
+    maxAdversePct: Math.min(prev.maxAdversePct ?? 0, movePct, 0),
   };
 }
 
