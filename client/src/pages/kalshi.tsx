@@ -8,6 +8,7 @@ import { Activity, Brain, Loader2, Play, Square, Scan, Save, Store, TrendingUp, 
 import { KalshiShadowPanel } from "@/components/kalshi-shadow-panel";
 import { KalshiWeatherShadowPanel } from "@/components/kalshi-weather-shadow-panel";
 import { KalshiSportsShadowPanel } from "@/components/kalshi-sports-shadow-panel";
+import { KalshiLateFavoriteShadowPanel } from "@/components/kalshi-late-favorite-shadow-panel";
 
 // Consolidated Kalshi command center — every setting + feature in one place.
 // All reads/writes use the existing /api/kalshi/* routes; no server changes.
@@ -209,6 +210,7 @@ export default function KalshiHubPage() {
         <KalshiWeatherShadowPanel className="mb-5" />
         {/* Kalshi Sports — book-odds benchmark shadow lane */}
         <KalshiSportsShadowPanel className="mb-5" />
+        <KalshiLateFavoriteShadowPanel className="mb-5" />
 
         {/* Value picks */}
         {picks?.picks?.length > 0 && (

@@ -323,6 +323,7 @@ const LEDGER_SOURCES: Record<string, { engine: string; throttleLane: boolean }> 
   fx_shadow: { engine: 'fx', throttleLane: false },
   kalshi_weather_shadow: { engine: 'kalshi', throttleLane: false },
   kalshi_sports_shadow: { engine: 'kalshi', throttleLane: false },
+  kalshi_late_favorite: { engine: 'kalshi', throttleLane: false },
 };
 
 /** Guard-event engine label for a trend engine. */
