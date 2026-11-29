@@ -1714,6 +1714,13 @@ async function withRetry<T>(
     // KALSHI_SPORTS_ODDS=off.
     const { startKalshiSportsShadow } = await import('./services/kalshi-sports-shadow');
     startKalshiSportsShadow();
+    // Kalshi LATE-WINDOW FAVORITE SHADOW lane — virtual event-market
+    // positions (sports game-winners, weather brackets) taken only in the
+    // last stretch before the event ends, when the lane's own model (the
+    // same de-vigged book / weather ensemble) beats the ask after fees.
+    // No credentials, no orders; kill switch KALSHI_LATE_FAVORITE=off.
+    const { startKalshiLateFavoriteShadow } = await import('./services/kalshi-late-favorite-shadow');
+    startKalshiLateFavoriteShadow();
 
     // Sol FOLLOWER (copy-trade) SHADOW lane — polls the wallets users
     // follow and mirrors their pump.fun trades virtually, building a

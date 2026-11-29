@@ -163,6 +163,25 @@ CREATE OR REPLACE VIEW shadow_ledger AS
     FROM kalshi_sports_shadow_trades s
    WHERE s.status = 'closed' AND s.return_pct IS NOT NULL AND s.exclude_from_stats IS NOT TRUE
   UNION ALL
+  -- Kalshi LATE-WINDOW FAVORITE shadow lane (kalshi-late-favorite-shadow.ts):
+  -- virtual YES buys on event markets (sports game-winners, weather
+  -- brackets) taken only in the last stretch before the event ends, when
+  -- an independent model (de-vigged book / weather ensemble) beat the ask
+  -- by the fee-adjusted edge bar, graded at Kalshi settlement. Binary
+  -- shape: r_multiple is return_pct/100 as stamped at close. Symbol = the
+  -- subject backed (team, or city code for weather). Expired/no-result
+  -- rows carry exclude_from_stats and never appear.
+  SELECT ('kalshi_late_favorite:' || f.id)::text, 'kalshi_late_favorite', 'kalshi', f.user_id,
+         f.strategy, f.subject, 'LONG',
+         f.opened_at, f.closed_at,
+         extract(hour from f.opened_at AT TIME ZONE 'UTC')::int,
+         ${SESSION_SQL("(f.opened_at AT TIME ZONE 'UTC')")},
+         NULL, NULL, NULL, NULL, true,
+         CASE WHEN f.return_pct > 0 THEN 'WIN' WHEN f.return_pct < 0 THEN 'LOSS' ELSE 'FLAT' END,
+         f.r_multiple::float, f.return_pct::float
+    FROM kalshi_late_favorite_shadow_trades f
+   WHERE f.status = 'closed' AND f.return_pct IS NOT NULL AND f.exclude_from_stats IS NOT TRUE
+  UNION ALL
   -- Strategy Studio shadow deployments (strategy-shadow.ts): the runner
   -- trading saved spec strategies virtually — fills resolved from bar
   -- prices into strategy_trades rows with mode='shadow'. R comes from
@@ -214,6 +233,7 @@ export function ensureShadowLedger(): Promise<void> {
       try { const { ensureKalshiPerpShadowTables } = await import('./ensure-kalshi-perp-shadow-tables'); await ensureKalshiPerpShadowTables(); } catch { /* table may already exist */ }
       try { const { ensureKalshiWeatherShadowTables } = await import('./ensure-kalshi-weather-shadow-tables'); await ensureKalshiWeatherShadowTables(); } catch { /* table may already exist */ }
       try { const { ensureKalshiSportsShadowTables } = await import('./ensure-kalshi-sports-shadow-tables'); await ensureKalshiSportsShadowTables(); } catch { /* table may already exist */ }
+      try { const { ensureKalshiLateFavoriteShadowTables } = await import('./ensure-kalshi-late-favorite-shadow-tables'); await ensureKalshiLateFavoriteShadowTables(); } catch { /* table may already exist */ }
       try { const { ensureSolFollowerTables } = await import('./sol-follower'); await ensureSolFollowerTables(); } catch { /* table may already exist */ }
       try { const { ensureStrategyTables } = await import('./strategy-deployments'); await ensureStrategyTables(); } catch { /* table may already exist */ }
       try { const { ensureWizardStrategiesTable } = await import('./wizard-spec-strategies'); await ensureWizardStrategiesTable(); } catch { /* table may already exist */ }

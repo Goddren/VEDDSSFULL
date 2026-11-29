@@ -326,7 +326,7 @@ async function main(): Promise<void> {
   }
 
   // ── I. sw pin ──────────────────────────────────────────────────────
-  check('I1 sw bumped to vedd-v302', src('client/public/sw.js').includes("CACHE_VERSION = 'vedd-v302'"));
+  check('I1 sw bumped to vedd-v303', src('client/public/sw.js').includes("CACHE_VERSION = 'vedd-v303'"));
 
   wp.__setPerpWatchPlanStoreForCheck(null);
   console.log(`\n${total - failures}/${total} checks passed`);

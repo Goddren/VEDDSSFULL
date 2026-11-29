@@ -18361,6 +18361,20 @@ Rules:
       res.json(await getKalshiSportsShadowReport((req.user as User).id, days));
     } catch (err: any) { res.status(500).json({ error: err.message }); }
   });
+  // Kalshi LATE-WINDOW FAVORITE SHADOW lane: read-only panel report —
+  // virtual event-market positions taken only in the last stretch before
+  // the event ends, when the lane's own model (de-vigged book / weather
+  // ensemble) beat the ask after fees, graded at Kalshi settlement, plus
+  // the taker-vs-maker counterfactual and the readiness bar. ?days=30 (1–365).
+  app.get("/api/kalshi-late-favorite-shadow", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const rawDays = Number(req.query.days);
+      const days = Number.isFinite(rawDays) ? Math.max(1, Math.min(365, Math.floor(rawDays))) : 30;
+      const { getKalshiLateFavoriteShadowReport } = await import('./services/kalshi-late-favorite-shadow');
+      res.json(await getKalshiLateFavoriteShadowReport((req.user as User).id, days));
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
   app.get("/api/crypto-paper", async (req: Request, res: Response) => {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
     try {
