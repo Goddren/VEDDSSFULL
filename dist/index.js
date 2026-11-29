@@ -67501,6 +67501,18 @@ var init_kalshi_orb = __esm({
 });
 
 // server/services/kalshi-perp-brain.ts
+var kalshi_perp_brain_exports = {};
+__export(kalshi_perp_brain_exports, {
+  VP_EDGE_TOL_ATR_MULT: () => VP_EDGE_TOL_ATR_MULT,
+  classifyVpPosition: () => classifyVpPosition,
+  ensurePerpBrainTables: () => ensurePerpBrainTables,
+  evaluatePerpBrainGate: () => evaluatePerpBrainGate,
+  getPerpBrainBlockSummary: () => getPerpBrainBlockSummary,
+  logPerpBrainBlocks: () => logPerpBrainBlocks,
+  perpBrainEnabled: () => perpBrainEnabled,
+  perpVpEnabled: () => perpVpEnabled,
+  vpValueEdgeBlock: () => vpValueEdgeBlock
+});
 function evaluatePerpBrainGate(stats, strategy, buckets) {
   const hits = (stats || []).filter(
     (s) => s.strategy === strategy && s.verdict !== "learning" && buckets[s.dim] === s.bucket
@@ -79667,6 +79679,313 @@ var init_kalshi_late_favorite_shadow = __esm({
     _ownerId5 = null;
     _started10 = false;
     _idleLogged2 = false;
+  }
+});
+
+// server/services/agent-tower.ts
+var agent_tower_exports = {};
+__export(agent_tower_exports, {
+  PROP_DESK_TRAINING_LINE: () => PROP_DESK_TRAINING_LINE,
+  agentTowerEnabled: () => agentTowerEnabled,
+  blockFrom: () => blockFrom,
+  floor1Block: () => floor1Block,
+  floor2Block: () => floor2Block,
+  floor3Block: () => floor3Block,
+  floor4Block: () => floor4Block,
+  floor5Block: () => floor5Block,
+  floorStatus: () => floorStatus,
+  fmtInt: () => fmtInt,
+  fmtSignedR: () => fmtSignedR,
+  fmtUsd: () => fmtUsd,
+  getAgentTowerReport: () => getAgentTowerReport,
+  lightsOffReport: () => lightsOffReport,
+  noReadFloor: () => noReadFloor,
+  propDeskBlock: () => propDeskBlock,
+  timeAgo: () => timeAgo
+});
+function timeAgo(iso, nowMs) {
+  if (!iso) return null;
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return null;
+  const mins = Math.max(0, Math.round((nowMs - t) / 6e4));
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
+}
+function floorStatus(lastActivityMs, hasData, nowMs) {
+  if (!hasData) return "noread";
+  if (lastActivityMs != null && Number.isFinite(lastActivityMs) && nowMs - lastActivityMs <= 36 * 36e5) return "working";
+  return "quiet";
+}
+function blockFrom(status, chips, statusLine) {
+  if (status === "off") return { status, statusLine: "Tower lights off.", chips: [] };
+  return { status, statusLine: statusLine ?? STATUS_LINES[status], chips };
+}
+function noReadFloor() {
+  return blockFrom("noread", []);
+}
+function lightsOffReport(nowMs) {
+  const off = () => ({ status: "off", statusLine: "Tower lights off.", chips: [] });
+  return {
+    ok: true,
+    lightsOff: true,
+    generatedAt: new Date(nowMs).toISOString(),
+    floors: { floor1: off(), floor2: off(), floor3: off(), floor4: off(), floor5: off(), propDesk: off() }
+  };
+}
+function floor1Block(fx, sol, shadow, nowMs) {
+  const chips = [];
+  if (fx) {
+    chips.push({ label: "FX engine", value: fx.status === "running" ? "Running" : fx.status === "paused" ? "Paused" : "Stopped" });
+    chips.push({ label: "Scans this run", value: fmtInt(fx.scanCount) });
+    chips.push({ label: "Trades put on this run", value: fmtInt(fx.tradesExecuted) });
+  }
+  if (sol) chips.push({ label: "Sol engine", value: sol.running ? "Running" : "Stopped" });
+  if (shadow && shadow.trades > 0) {
+    chips.push({ label: "Shadow lanes on the clock", value: fmtInt(shadow.lanesReporting) });
+    chips.push({ label: "Shadow trades graded (30 days)", value: fmtInt(shadow.trades) });
+    chips.push({ label: "Shadow record (30 days)", value: `${fmtInt(shadow.wins)}W \u2013 ${fmtInt(shadow.losses)}L` });
+  }
+  const lastMs = fx?.lastScanAt ? Date.parse(fx.lastScanAt) : null;
+  const anyRunning = fx?.status === "running" || sol?.running === true;
+  const hasData = chips.length > 0;
+  const status = !hasData ? "noread" : anyRunning || lastMs != null && nowMs - lastMs <= 36 * 36e5 ? "working" : "quiet";
+  return blockFrom(status, chips);
+}
+function floor2Block(guards, fx, nowMs) {
+  const chips = [];
+  if (guards) {
+    chips.push({ label: "Guard moves (7 days)", value: fmtInt(guards.fires7d) });
+    if (guards.topGuard) chips.push({ label: "Busiest guard", value: guards.topGuard });
+    const ago = timeAgo(guards.lastFiredAt, nowMs);
+    if (ago) chips.push({ label: "Last guard move", value: ago });
+  }
+  if (fx) {
+    chips.push({ label: "Drawdown shield", value: fx.drawdownShieldActive ? "Up \u2014 protecting the account" : "Down \u2014 room to trade" });
+    chips.push({ label: "Daily loss halt", value: fx.dailyLossHalted ? "Hit \u2014 done for the day" : "Not hit" });
+  }
+  const lastMs = guards?.lastFiredAt ? Date.parse(guards.lastFiredAt) : null;
+  return blockFrom(floorStatus(lastMs, chips.length > 0, nowMs), chips);
+}
+function floor3Block(fx, nowMs) {
+  if (!fx) return noReadFloor();
+  const chips = [
+    { label: "Open trades being ridden", value: fmtInt(fx.openPositionCount) },
+    { label: "Trails riding right now", value: fmtInt(fx.trailsRiding) },
+    { label: "Trades managed this run", value: fmtInt(fx.positionsManaged) }
+  ];
+  const status = fx.openPositionCount > 0 || fx.status === "running" ? "working" : "quiet";
+  return blockFrom(status, chips);
+}
+function floor4Block(shadow, perpBrain, loop, nowMs) {
+  const chips = [];
+  if (shadow && shadow.trades > 0) {
+    chips.push({ label: "Lessons on file (graded trades, 30 days)", value: fmtInt(shadow.trades) });
+    if (shadow.bestSlice) {
+      chips.push({ label: "Best slice on file", value: `${shadow.bestSlice.strategy} \xB7 ${shadow.bestSlice.symbol} (${fmtSignedR(shadow.bestSlice.avgR)} avg)` });
+    }
+  }
+  if (perpBrain) chips.push({ label: "Losing setups the Kalshi brain blocked (30 days)", value: fmtInt(perpBrain.blocked30d) });
+  const gradedAgo = timeAgo(loop?.lastEvaluationAt, nowMs);
+  if (gradedAgo) chips.push({ label: "Last tower-wide grade", value: gradedAgo });
+  const lastMs = loop?.lastEvaluationAt ? Date.parse(loop.lastEvaluationAt) : null;
+  return blockFrom(floorStatus(lastMs, chips.length > 0, nowMs), chips);
+}
+function floor5Block(loop, nowMs) {
+  if (!loop) return noReadFloor();
+  const chips = [
+    { label: "Paused for slipping (your lanes)", value: fmtInt(loop.pausedForUser) },
+    { label: "Strategies getting better", value: fmtInt(loop.improving) },
+    { label: "Strategies slipping", value: fmtInt(loop.degrading) }
+  ];
+  const gradedAgo = timeAgo(loop.lastEvaluationAt, nowMs);
+  if (gradedAgo) chips.push({ label: "Last grade", value: gradedAgo });
+  const lastMs = loop.lastEvaluationAt ? Date.parse(loop.lastEvaluationAt) : null;
+  return blockFrom(floorStatus(lastMs, true, nowMs), chips);
+}
+function propDeskBlock(desk, nowMs) {
+  if (!desk || desk.accounts.length === 0) return noReadFloor();
+  const chips = [{ label: "Challenge agent", value: "In training \u2014 watching only" }];
+  for (const a of desk.accounts.slice(0, 4)) {
+    chips.push({
+      label: a.name,
+      value: a.balance != null ? `${fmtUsd(a.balance)}${a.equity != null ? ` \xB7 equity ${fmtUsd(a.equity)}` : ""}` : "No balance read yet"
+    });
+  }
+  const snag = desk.accounts.find((a) => a.lastError);
+  if (snag) chips.push({ label: "Last snag", value: `${snag.name} \u2014 ${String(snag.lastError).slice(0, 80)}` });
+  const anyConnected = desk.accounts.some((a) => a.connected);
+  return blockFrom(anyConnected ? "working" : "quiet", chips, PROP_DESK_TRAINING_LINE);
+}
+async function readFx(userId) {
+  try {
+    const { getLiveEngineState: getLiveEngineState2 } = await Promise.resolve().then(() => (init_live_trading_engine(), live_trading_engine_exports));
+    const s = getLiveEngineState2(userId);
+    if (!s) return null;
+    return {
+      status: String(s.status ?? "stopped"),
+      scanCount: Number(s.scanCount) || 0,
+      tradesExecuted: Number(s.tradesExecuted) || 0,
+      openPositionCount: Number(s.openPositionCount) || 0,
+      positionsManaged: Number(s.positionsManaged) || 0,
+      trailsRiding: s.positionTrailState ? Object.keys(s.positionTrailState).length : 0,
+      drawdownShieldActive: s.drawdownShieldActive === true,
+      dailyLossHalted: s.dailyLossHalted === true,
+      lastScanAt: s.lastScanAt ?? null
+    };
+  } catch {
+    return null;
+  }
+}
+async function readSol(userId) {
+  try {
+    const { getSolEngineStatus: getSolEngineStatus2 } = await Promise.resolve().then(() => (init_sol_engine(), sol_engine_exports));
+    const s = getSolEngineStatus2(userId);
+    if (!s) return null;
+    return { running: s.running === true };
+  } catch {
+    return null;
+  }
+}
+async function readShadow(userId) {
+  try {
+    const { shadowLedgerSummary: shadowLedgerSummary2 } = await Promise.resolve().then(() => (init_shadow_ledger(), shadow_ledger_exports));
+    const sum = await shadowLedgerSummary2(userId, 30);
+    const bySource = Array.isArray(sum?.bySource) ? sum.bySource : [];
+    let trades = 0, wins = 0, lanes = 0;
+    for (const r of bySource) {
+      const t = Number(r.trades) || 0;
+      if (t > 0) lanes++;
+      trades += t;
+      wins += Number(r.wins) || 0;
+    }
+    const best = Array.isArray(sum?.best) && sum.best.length ? sum.best[0] : null;
+    return {
+      lanesReporting: lanes,
+      trades,
+      wins,
+      losses: Math.max(0, trades - wins),
+      bestSlice: best ? { strategy: String(best.strategy ?? ""), symbol: String(best.symbol ?? ""), avgR: Number(best.avg_r) || 0 } : null
+    };
+  } catch {
+    return null;
+  }
+}
+async function readGuards(userId) {
+  try {
+    const { guardFireRates: guardFireRates2 } = await Promise.resolve().then(() => (init_guard_events(), guard_events_exports));
+    const { rates } = await guardFireRates2(userId, 7);
+    if (!Array.isArray(rates)) return null;
+    let fires = 0;
+    let last2 = null;
+    for (const r of rates) {
+      fires += Number(r.fires) || 0;
+      if (r.last_fired && (!last2 || String(r.last_fired) > last2)) last2 = String(r.last_fired);
+    }
+    const top = rates.length ? rates[0] : null;
+    return {
+      fires7d: fires,
+      topGuard: top ? `${String(top.kind)} (${String(top.engine)})` : null,
+      lastFiredAt: last2
+    };
+  } catch {
+    return null;
+  }
+}
+async function readPerpBrain(userId) {
+  try {
+    const { getPerpBrainBlockSummary: getPerpBrainBlockSummary2 } = await Promise.resolve().then(() => (init_kalshi_perp_brain(), kalshi_perp_brain_exports));
+    const s = await getPerpBrainBlockSummary2(userId, 30);
+    return { blocked30d: Number(s?.brainBlocks) || 0 };
+  } catch {
+    return null;
+  }
+}
+async function readLoop(userId) {
+  try {
+    const { getImprovementLoopHealth: getImprovementLoopHealth2 } = await Promise.resolve().then(() => (init_improvement_loop(), improvement_loop_exports));
+    const h = await getImprovementLoopHealth2();
+    let improving = 0, degrading = 0;
+    for (const e of Object.values(h.engines ?? {})) {
+      improving += e.improving || 0;
+      degrading += e.degrading || 0;
+    }
+    return {
+      lastEvaluationAt: h.lastEvaluationAt ?? null,
+      pausedForUser: (h.throttled ?? []).filter((t) => t.userId === userId).length,
+      improving,
+      degrading
+    };
+  } catch {
+    return null;
+  }
+}
+async function readPropDesk(userId) {
+  try {
+    const { storage: storage2 } = await Promise.resolve().then(() => (init_storage(), storage_exports));
+    const { getTlAccountData: getTlAccountData2 } = await Promise.resolve().then(() => (init_tradelocker_sync(), tradelocker_sync_exports));
+    const conns = await storage2.getUserTradelockerConnections(userId).catch(() => []);
+    const active = (conns ?? []).filter((c) => c.isActive !== false);
+    if (!active.length) return { accounts: [] };
+    const data = getTlAccountData2(userId);
+    const byConn = new Map((data?.accounts ?? []).map((a) => [Number(a.connectionId), a]));
+    return {
+      accounts: active.map((c) => {
+        const live = byConn.get(Number(c.id));
+        return {
+          name: String(c.brokerName || c.propFirmName || `Account ${c.accountId}`),
+          balance: live ? Number(live.balance) : c.lastBalance != null ? Number(c.lastBalance) : null,
+          equity: live ? Number(live.equity) : null,
+          connected: live ? live.isConnected === true : false,
+          lastError: c.lastError ? String(c.lastError) : live?.error ? String(live.error) : null
+        };
+      })
+    };
+  } catch {
+    return null;
+  }
+}
+async function getAgentTowerReport(userId, nowMs = Date.now()) {
+  if (!agentTowerEnabled()) return lightsOffReport(nowMs);
+  const [fx, sol, shadow, guards, perpBrain, loop, desk] = await Promise.all([
+    readFx(userId),
+    readSol(userId),
+    readShadow(userId),
+    readGuards(userId),
+    readPerpBrain(userId),
+    readLoop(userId),
+    readPropDesk(userId)
+  ]);
+  return {
+    ok: true,
+    lightsOff: false,
+    generatedAt: new Date(nowMs).toISOString(),
+    floors: {
+      floor1: floor1Block(fx, sol, shadow, nowMs),
+      floor2: floor2Block(guards, fx, nowMs),
+      floor3: floor3Block(fx, nowMs),
+      floor4: floor4Block(shadow, perpBrain, loop, nowMs),
+      floor5: floor5Block(loop, nowMs),
+      propDesk: propDeskBlock(desk, nowMs)
+    }
+  };
+}
+var agentTowerEnabled, PROP_DESK_TRAINING_LINE, fmtInt, fmtUsd, fmtSignedR, STATUS_LINES;
+var init_agent_tower = __esm({
+  "server/services/agent-tower.ts"() {
+    "use strict";
+    agentTowerEnabled = () => process.env.AGENT_TOWER !== "off";
+    PROP_DESK_TRAINING_LINE = "Agent in training \u2014 desk is watching, challenge pacing comes next";
+    fmtInt = (n) => Math.round(n).toLocaleString("en-US");
+    fmtUsd = (n) => `${n < 0 ? "\u2212" : ""}$${Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+    fmtSignedR = (n) => `${n > 0 ? "+" : ""}${n.toFixed(1)}R`;
+    STATUS_LINES = {
+      working: "On the clock \u2014 moving now.",
+      quiet: "Clocked in \u2014 quiet right now.",
+      noread: "No read yet \u2014 this floor has not reported in."
+    };
   }
 });
 
@@ -94128,9 +94447,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "f1948b63";
-var BUILD_BRANCH = "main";
-var BUILT_AT = "2026-11-29T12:06:57.520Z";
+var BUILD_COMMIT = "5390795d-dirty";
+var BUILD_BRANCH = "feat/agent-tower";
+var BUILT_AT = "2026-11-29T22:36:15.436Z";
 
 // server/stripe.ts
 init_db();
@@ -112729,6 +113048,15 @@ Rules:
       const days = Number.isFinite(rawDays) ? Math.max(1, Math.min(365, Math.floor(rawDays))) : 30;
       const { getKalshiLateFavoriteShadowReport: getKalshiLateFavoriteShadowReport2 } = await Promise.resolve().then(() => (init_kalshi_late_favorite_shadow(), kalshi_late_favorite_shadow_exports));
       res2.json(await getKalshiLateFavoriteShadowReport2(req.user.id, days));
+    } catch (err) {
+      res2.status(500).json({ error: err.message });
+    }
+  });
+  app2.get("/api/agent-tower", async (req, res2) => {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
+    try {
+      const { getAgentTowerReport: getAgentTowerReport2 } = await Promise.resolve().then(() => (init_agent_tower(), agent_tower_exports));
+      res2.json(await getAgentTowerReport2(req.user.id));
     } catch (err) {
       res2.status(500).json({ error: err.message });
     }
