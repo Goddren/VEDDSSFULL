@@ -101,6 +101,15 @@ interface UserApiKey {
   lastUsed: string | null;
   usageCount: number;
   createdAt: string;
+  /** Real key health from the server (null when the health feature is off):
+   *  live-probed / live-call status, not just "a key is saved". */
+  health?: {
+    status: 'working' | 'auth_failed' | 'out_of_credits' | 'rate_limited' | 'unchecked';
+    lastCheckedAt: string | null;
+    lastErrorStatus: number | null;
+    message: string;
+    benched: boolean;
+  } | null;
 }
 
 export default function AiApiKeysPage() {
@@ -220,7 +229,7 @@ export default function AiApiKeysPage() {
     },
   });
 
-  const { data: activeSource } = useQuery<{ source: 'own' | 'platform'; provider: string | null }>({
+  const { data: activeSource } = useQuery<{ source: 'own' | 'platform' | 'none'; provider: string | null }>({
     queryKey: ['/api/user-api-keys/active-source'],
   });
 
@@ -230,9 +239,14 @@ export default function AiApiKeysPage() {
   const getProviderInfo = (id: string) => AI_PROVIDERS.find(p => p.id === id);
 
   const isOwn = activeSource?.source === 'own';
+  const noWorkingSource = activeSource?.source === 'none';
   const activeProviderName = activeSource?.provider
     ? (AI_PROVIDERS.find(p => p.id === activeSource.provider)?.name || activeSource.provider)
     : null;
+  const shortProviderName = (id: string) =>
+    (AI_PROVIDERS.find(p => p.id === id)?.name || id).replace(/\s*\(.*\)\s*/, '');
+  // Keys the health system has caught dead (rejected or out of credits).
+  const brokenKeys = savedKeys.filter(k => k.health && (k.health.status === 'auth_failed' || k.health.status === 'out_of_credits'));
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-background to-muted/30">
@@ -263,15 +277,17 @@ export default function AiApiKeysPage() {
         <AiGasMeter className="mb-6" hideSettingsLink />
 
         {activeSource && (
-          <Card className={`mb-6 border-2 ${isOwn ? 'border-green-500/30 bg-gradient-to-br from-green-500/5 to-emerald-500/5' : 'border-blue-500/30 bg-gradient-to-br from-blue-500/5 to-cyan-500/5'}`}>
+          <Card className={`mb-6 border-2 ${isOwn ? 'border-green-500/30 bg-gradient-to-br from-green-500/5 to-emerald-500/5' : noWorkingSource ? 'border-red-500/30 bg-gradient-to-br from-red-500/5 to-orange-500/5' : 'border-blue-500/30 bg-gradient-to-br from-blue-500/5 to-cyan-500/5'}`}>
             <CardContent className="py-4 flex items-center gap-4 flex-wrap">
-              <div className={`p-2.5 rounded-lg ${isOwn ? 'bg-green-500/20' : 'bg-blue-500/20'}`}>
-                {isOwn ? <Key className="h-5 w-5 text-green-400" /> : <Cpu className="h-5 w-5 text-blue-400" />}
+              <div className={`p-2.5 rounded-lg ${isOwn ? 'bg-green-500/20' : noWorkingSource ? 'bg-red-500/20' : 'bg-blue-500/20'}`}>
+                {isOwn ? <Key className="h-5 w-5 text-green-400" /> : <Cpu className={`h-5 w-5 ${noWorkingSource ? 'text-red-400' : 'text-blue-400'}`} />}
               </div>
               <div className="flex-1">
                 <p className="font-semibold text-sm">
                   Current AI Source: {isOwn ? (
                     <span className="text-green-400">Your {activeProviderName} Key</span>
+                  ) : noWorkingSource ? (
+                    <span className="text-red-400">None of your keys working</span>
                   ) : (
                     <span className="text-blue-400">Platform OpenAI</span>
                   )}
@@ -279,9 +295,23 @@ export default function AiApiKeysPage() {
                 <p className="text-xs text-muted-foreground">
                   {isOwn
                     ? 'All AI features route through your own API key — no platform usage limits.'
-                    : 'AI requests use the shared platform key. Add your own key for unlimited personal usage.'}
+                    : noWorkingSource
+                      ? 'Every saved AI key is down right now. Some features fall back to the shared platform key — re-save a working key below to get back on your own.'
+                      : 'AI requests use the shared platform key. Add your own key for unlimited personal usage.'}
                 </p>
               </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {brokenKeys.length > 0 && (
+          <Card className="mb-6 border-2 border-red-500/40 bg-red-500/5">
+            <CardContent className="py-4 space-y-1.5">
+              {brokenKeys.map(k => (
+                <p key={k.provider} className="text-sm font-medium text-red-600 dark:text-red-400">
+                  Your {shortProviderName(k.provider)} key stopped working — the AI is skipping it. Re-save a working key to bring it back.
+                </p>
+              ))}
             </CardContent>
           </Card>
         )}
@@ -524,7 +554,25 @@ export default function AiApiKeysPage() {
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
                                 <h3 className="font-semibold">{provider.name}</h3>
-                                {key.isValid ? (
+                                {key.health && key.health.status !== 'unchecked' ? (
+                                  key.health.status === 'working' ? (
+                                    <Badge variant="outline" className="text-green-600 border-green-600">
+                                      <CheckCircle2 className="h-3 w-3 mr-1" /> Working
+                                    </Badge>
+                                  ) : key.health.status === 'auth_failed' ? (
+                                    <Badge variant="outline" className="text-red-600 border-red-600">
+                                      <XCircle className="h-3 w-3 mr-1" /> Auth failed
+                                    </Badge>
+                                  ) : key.health.status === 'out_of_credits' ? (
+                                    <Badge variant="outline" className="text-red-600 border-red-600">
+                                      <XCircle className="h-3 w-3 mr-1" /> Out of credits
+                                    </Badge>
+                                  ) : (
+                                    <Badge variant="outline" className="text-yellow-600 border-yellow-600">
+                                      Rate limited
+                                    </Badge>
+                                  )
+                                ) : key.isValid ? (
                                   <Badge variant="outline" className="text-green-600 border-green-600">
                                     <CheckCircle2 className="h-3 w-3 mr-1" /> Valid
                                   </Badge>
@@ -546,6 +594,7 @@ export default function AiApiKeysPage() {
                                 </span>
                                 {key.usageCount > 0 && <span>Used {key.usageCount} times</span>}
                                 {key.lastUsed && <span>Last used: {new Date(key.lastUsed).toLocaleDateString()}</span>}
+                                {key.health?.lastCheckedAt && <span>Last checked: {new Date(key.health.lastCheckedAt).toLocaleDateString()}</span>}
                               </div>
                             </div>
                           </div>
