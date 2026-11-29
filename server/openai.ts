@@ -6,6 +6,7 @@ type PerformanceStats = Record<string, unknown>;
 import { getLearnedInsights, getWinningStrategyPatterns } from "./services/confirmation-learning";
 import { recordAiUsage, isUnderPlatformKeyCostCap } from "./ai-usage";
 import { aiBudgetAllEnginesEnabled, engineAiBudgetGate, engineAiBudgetError, meterEngineAiConfirmation, noteEngineAiBudgetBlock, shouldLogBudgetBlock, engineAiBudgetCents, type EngineAiLane } from "./services/ai-engine-budget";
+import { aiKeyHealthEnabled, keyFingerprint, isKeyBenched, isPlatformKeyBenched, noteKeyFailure, notePlatformKeyFailure, noteKeySuccess, notePlatformKeySuccess, tryConsumePlatformFallback, platformFallbackDailyCap, keyHealthExhaustedError } from "./services/ai-key-health";
 import { getPipSize, getPipValue } from "./utils/pipUtils";
 import { canonicalIndexSymbol } from "./utils/symbolAliases";
 
@@ -3274,6 +3275,39 @@ function logAiFailure(userId: number | undefined, c: any, model: string, e: any,
     { provider: c?.provider, platformKey: !!c?.usedPlatformKey, model, status }, 'ai')).catch(() => {});
 }
 
+// ── AI key health circuit breaker (2026-11-28, services/ai-key-health.ts) ──
+// The chain used to retry a dead key first on every call forever (1,327
+// failed calls in 7 days on one account). Now a client whose key is benched
+// (auth/credits failure inside its cooldown) is SKIPPED before any provider
+// call is bought, and live outcomes feed the persisted health records. The
+// raw key never leaves this module — only its sha256 fingerprint does.
+// OpenAI-SDK clients expose .apiKey; the Anthropic wrapper's inner SDK does
+// too. A client whose key can't be fingerprinted is never benched
+// (fail-open to pre-change behavior).
+function clientKeyFingerprint(c: any): string | null {
+  const raw = c?.apiKey ?? c?.client?.apiKey ?? null;
+  return typeof raw === 'string' && raw.length >= 8 ? keyFingerprint(raw) : null;
+}
+function clientRawKey(c: any): string | null {
+  const raw = c?.apiKey ?? c?.client?.apiKey ?? null;
+  return typeof raw === 'string' && raw.length >= 8 ? raw : null;
+}
+// 'openai-platform' is the platform OpenAI backstop link; its health record
+// lives under 'openai' (the fingerprint separates it from user keys).
+function healthProviderFor(c: any): string {
+  return String(c?.provider || '').replace(/-platform$/, '');
+}
+
+const _platformCapLogSeen = new Map<string, number>();
+function logPlatformCapSkip(userId: number): void {
+  const last = _platformCapLogSeen.get(String(userId)) || 0;
+  if (Date.now() - last < 10 * 60_000) return;
+  _platformCapLogSeen.set(String(userId), Date.now());
+  void import('./services/guard-events').then((g) => g.logGuard(userId, 'ai_call_failed', null,
+    `platform fallback cap reached — platform AI keys skipped for the rest of today (cap ${platformFallbackDailyCap()} platform calls/day, PLATFORM_FALLBACK_DAILY_CAP). Your own saved keys are not affected.`,
+    { reason: 'platform_fallback_cap', scope: 'key_health' }, 'ai')).catch(() => {});
+}
+
 function makeFailoverClient(clients: UniversalAIClient[], userId?: number, opts?: { engine?: boolean; engineLane?: EngineAiLane }): UniversalAIClient {
   const primary: any = clients[0];
   return {
@@ -3317,8 +3351,26 @@ function makeFailoverClient(clients: UniversalAIClient[], userId?: number, opts?
           }
           let lastErr: any;
           const attempts: string[] = [];
+          let attemptedAny = false;
+          const khEnabled = aiKeyHealthEnabled();
           for (let i = 0; i < clients.length; i++) {
             const c: any = clients[i];
+            // ── Key-health circuit breaker (2026-11-28) ─────────────────
+            // A benched key is skipped BEFORE a provider call is bought —
+            // no more burning two doomed round-trips per call on a key
+            // that already told us it's dead. Platform links additionally
+            // answer to the global platform bench and the per-user daily
+            // platform-fallback cap (charged only when actually reached).
+            const cFp = khEnabled ? clientKeyFingerprint(c) : null;
+            if (khEnabled && cFp) {
+              if (c.usedPlatformKey) {
+                if (isPlatformKeyBenched(healthProviderFor(c), cFp)) continue;
+                if (userId && !tryConsumePlatformFallback(userId)) { logPlatformCapSkip(userId); continue; }
+              } else if (userId && isKeyBenched(userId, healthProviderFor(c), cFp)) {
+                continue;
+              }
+            }
+            attemptedAny = true;
             const p = { ...params };
             if (i > 0 && c.defaultModel) p.model = c.defaultModel; // fallback provider needs its own model
             // Reasoning models (gpt-oss, o-series, R1…) spend hidden thinking
@@ -3340,6 +3392,15 @@ function makeFailoverClient(clients: UniversalAIClient[], userId?: number, opts?
                   logGuard(userId || 0, 'ai_reply_truncated', null, `${c.provider} · ${p.model} reply hit max_tokens ${p.max_tokens} (completion ${(result as any)?.usage?.completion_tokens ?? '?'} tokens)`)).catch(() => {});
               }
               recordAiHealth(userId, { ok: true, provider: c.provider, model: p.model, failedOver: i > 0, attempts, lastError: i > 0 ? (lastErr?.message || null) : null });
+              // Key health: this exact key just served a call — it is
+              // working; clear ITS bench only (never another provider's).
+              if (khEnabled && cFp) {
+                const raw = clientRawKey(c);
+                if (raw) {
+                  if (c.usedPlatformKey) notePlatformKeySuccess(healthProviderFor(c), raw);
+                  else if (userId) noteKeySuccess(userId, healthProviderFor(c), raw);
+                }
+              }
               if (userId && result?.usage) {
                 recordAiUsage({
                   userId,
@@ -3360,6 +3421,17 @@ function makeFailoverClient(clients: UniversalAIClient[], userId?: number, opts?
             } catch (e: any) {
               lastErr = e;
               logAiFailure(userId, c, p.model, e, i < clients.length - 1 ? (clients[i + 1] as any).provider : null);
+              // Key health: a bench-worthy failure (401 auth / 402 / 429
+              // credit-quota) benches this key for its cooldown so the
+              // chain stops leading with a dead key. Platform keys bench
+              // globally. Other errors classify to null and change nothing.
+              if (khEnabled && cFp) {
+                const raw = clientRawKey(c);
+                if (raw) {
+                  if (c.usedPlatformKey) notePlatformKeyFailure(healthProviderFor(c), raw, e);
+                  else if (userId) noteKeyFailure(userId, healthProviderFor(c), raw, e);
+                }
+              }
               // Roll over to the next provider on ANY error while more remain.
               if (i < clients.length - 1) {
                 console.warn(`[AI failover] ${c.provider} failed (${e?.status ?? e?.message}); switching to ${(clients[i + 1] as any).provider}`);
@@ -3372,6 +3444,11 @@ function makeFailoverClient(clients: UniversalAIClient[], userId?: number, opts?
               throw e;
             }
           }
+          // Every link was skipped by the circuit breaker / platform cap
+          // before a single provider call was bought: fail with the honest
+          // exhaustion error (503, key-health shaped — never budget-shaped,
+          // so PR #122 typed-refusal detection stays exact).
+          if (!attemptedAny && khEnabled && clients.length) throw keyHealthExhaustedError();
           throw lastErr;
         },
       },

@@ -1,5 +1,6 @@
 ﻿import { livePlanRulesText } from './services/engine-plan-rules';
 import { effectiveStreakView } from './services/streak-view';
+import { aiKeyHealthEnabled, probeProviderKey, noteProbeResult, maybeProbeUserKeys, keyHealthView, keyFingerprint, effectiveKeyHealth, pickActiveSourceProvider, warmKeyHealth } from './services/ai-key-health';
 import { summarizeClosed } from './services/closed-trade-stats';
 import { humanizeExecError } from './services/exec-error-text';
 import type { Express, Request, Response } from "express";
@@ -29222,12 +29223,40 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
     if (!req.isAuthenticated()) return res.status(401).json({ message: "Not authenticated" });
     try {
       const keys = await storage.getUserApiKeys(req.user!.id);
-      const activeKey = keys.find(k => k.isActive && k.apiKey && k.isValid === true);
-      if (activeKey) {
-        res.json({ source: 'own', provider: activeKey.provider });
-      } else {
-        res.json({ source: 'platform', provider: null });
+      if (!aiKeyHealthEnabled()) {
+        // Legacy derivation (kill switch off): first valid key in storage
+        // order — pre-change behavior, kept only for the off state.
+        const activeKey = keys.find(k => k.isActive && k.apiKey && k.isValid === true);
+        if (activeKey) {
+          res.json({ source: 'own', provider: activeKey.provider });
+        } else {
+          res.json({ source: 'platform', provider: null });
+        }
+        return;
       }
+      // AI key health (2026-11-28): the label must name the highest-
+      // priority WORKING CHAT provider. The old derivation took the first
+      // isValid key in storage order — which is how the page came to say
+      // "Current AI Source: Your ElevenLabs Key" (a TTS key) while the
+      // chat providers were dead. pickActiveSourceProvider walks the
+      // failover priority order, chat providers only, and skips keys
+      // whose live health is broken.
+      warmKeyHealth(req.user!.id);
+      const provider = pickActiveSourceProvider(keys.map(k => ({
+        provider: k.provider,
+        isActive: k.isActive,
+        hasKey: !!k.apiKey,
+        isValid: k.isValid,
+        healthStatus: effectiveKeyHealth(req.user!.id, k.provider, keyFingerprint(k.apiKey))?.status ?? null,
+      })));
+      if (provider) {
+        res.json({ source: 'own', provider });
+        return;
+      }
+      const hasChatKey = keys.some(k => k.isActive && k.apiKey && ['openrouter', 'openai', 'groq', 'anthropic', 'google', 'mistral'].includes(k.provider));
+      // Has chat keys but none working → say so honestly instead of
+      // dressing up the platform fallback as the user's own source.
+      res.json(hasChatKey ? { source: 'none', provider: null } : { source: 'platform', provider: null });
     } catch (error: any) {
       res.status(500).json({ message: error.message });
     }
@@ -29237,7 +29266,19 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
     if (!req.isAuthenticated()) return res.status(401).json({ message: "Not authenticated" });
     try {
       const keys = await storage.getUserApiKeys(req.user!.id);
-      res.json(keys.map(sanitizeKeyForResponse));
+      // AI key health (2026-11-28): lazily probe any key whose last probe
+      // is >24h old (free provider GETs, never the engine pool), then
+      // attach the REAL health per key — the badge is no longer
+      // presence-only. Kill switch off → health stays null, legacy badges.
+      if (aiKeyHealthEnabled()) {
+        try {
+          await maybeProbeUserKeys(req.user!.id, keys.map(k => ({ provider: k.provider, apiKey: k.apiKey, isActive: k.isActive })));
+        } catch { /* probes never break the status read */ }
+      }
+      res.json(keys.map(k => ({
+        ...sanitizeKeyForResponse(k),
+        health: aiKeyHealthEnabled() ? keyHealthView(req.user!.id, k.provider, k.apiKey) : null,
+      })));
     } catch (error: any) {
       res.status(500).json({ message: error.message });
     }
@@ -29270,11 +29311,25 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
         isValid: null,
       });
 
-      // Auto-validate immediately after saving so the engine knows if it works
+      // Auto-validate immediately after saving so the engine knows if it
+      // works. AI key health (2026-11-28): EVERY provider now gets the
+      // same standard — a provider-native FREE probe via ai-key-health.ts
+      // (OpenRouter /auth/key, OpenAI /models, models-list GETs for the
+      // rest). The old OpenRouter test hit GET /api/v1/models, a PUBLIC
+      // endpoint that answers 200 for any key — dead keys "validated".
+      // isValid keeps its meaning (the key authenticates): auth failure →
+      // false; working / out-of-credits / rate-limited → true (health
+      // benches those separately); probe unreachable → stays null.
       let isValid: boolean | null = null;
+      let health: ReturnType<typeof keyHealthView> = null;
       try {
         const trimmedKey = apiKey.trim();
-        if (provider === 'openai') {
+        if (aiKeyHealthEnabled()) {
+          const outcome = await probeProviderKey(provider, trimmedKey);
+          noteProbeResult(req.user!.id, provider, trimmedKey, outcome);
+          isValid = outcome.status === 'auth_failed' ? false : outcome.status === 'unchecked' ? null : true;
+          health = keyHealthView(req.user!.id, provider, trimmedKey);
+        } else if (provider === 'openai') {
           const testClient = new (await import('openai')).default({ apiKey: trimmedKey });
           await testClient.models.list();
           isValid = true;
@@ -29298,13 +29353,10 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
           const resp = await fetch('https://openrouter.ai/api/v1/models', { headers: { 'Authorization': `Bearer ${trimmedKey}` } });
           isValid = resp.ok;
         } else if (provider === 'elevenlabs') {
-          // /v1/models is the most reliable auth check — returns 200 for any valid key,
-          // 401 for invalid. Avoids the 422/plan-tier issues that /v1/user can return.
           try {
             const r = await fetch('https://api.elevenlabs.io/v1/models', { headers: { 'xi-api-key': trimmedKey } });
             isValid = r.ok;
             if (!r.ok && r.status !== 401 && r.status !== 403) {
-              // Non-auth error (network, 500, etc.) — fall back to voices list
               const r2 = await fetch('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': trimmedKey } });
               isValid = r2.ok;
             }
@@ -29312,12 +29364,14 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
             isValid = false;
           }
         }
-        await db.update(userApiKeys)
-          .set({ isValid, lastValidated: new Date() })
-          .where(and(eq(userApiKeys.userId, req.user!.id), eq(userApiKeys.provider, provider)));
+        if (isValid !== null) {
+          await db.update(userApiKeys)
+            .set({ isValid, lastValidated: new Date() })
+            .where(and(eq(userApiKeys.userId, req.user!.id), eq(userApiKeys.provider, provider)));
+        }
       } catch { /* validation failed — key stays null until explicitly validated */ }
 
-      res.json({ ...sanitizeKeyForResponse(result), isValid, validated: isValid !== null });
+      res.json({ ...sanitizeKeyForResponse(result), isValid, validated: isValid !== null, health });
     } catch (error: any) {
       res.status(500).json({ message: error.message });
     }
@@ -29334,6 +29388,21 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
         return res.status(400).json({ message: "Key is not active. Enable it first.", valid: false, provider });
       }
       const decryptedKey = key.apiKey;
+
+      // AI key health (2026-11-28): the manual Validate button runs the
+      // same provider-native probe as save-time and records the verdict —
+      // a key that validates here is also un-benched in the failover chain.
+      if (aiKeyHealthEnabled()) {
+        const outcome = await probeProviderKey(provider, decryptedKey);
+        noteProbeResult(req.user!.id, provider, decryptedKey, outcome);
+        const validNow = outcome.status !== 'auth_failed' && outcome.status !== 'unchecked';
+        if (outcome.status !== 'unchecked') {
+          await db.update(userApiKeys)
+            .set({ isValid: outcome.status === 'auth_failed' ? false : true, lastValidated: new Date() })
+            .where(and(eq(userApiKeys.userId, req.user!.id), eq(userApiKeys.provider, provider)));
+        }
+        return res.json({ valid: validNow, provider, health: keyHealthView(req.user!.id, provider, decryptedKey) });
+      }
 
       let isValid = false;
       try {
