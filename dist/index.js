@@ -94447,9 +94447,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "bec91ad8";
+var BUILD_COMMIT = "5390795d-dirty";
 var BUILD_BRANCH = "feat/agent-tower";
-var BUILT_AT = "2026-11-29T22:32:42.848Z";
+var BUILT_AT = "2026-11-29T22:36:15.436Z";
 
 // server/stripe.ts
 init_db();
