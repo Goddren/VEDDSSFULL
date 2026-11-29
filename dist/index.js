@@ -14141,7 +14141,8 @@ var init_improvement_loop = __esm({
       strategy_studio_shadow: { engine: "studio", throttleLane: true },
       fx_shadow: { engine: "fx", throttleLane: false },
       kalshi_weather_shadow: { engine: "kalshi", throttleLane: false },
-      kalshi_sports_shadow: { engine: "kalshi", throttleLane: false }
+      kalshi_sports_shadow: { engine: "kalshi", throttleLane: false },
+      kalshi_late_favorite: { engine: "kalshi", throttleLane: false }
     };
     guardEngineFor = (engine) => engine === "kalshi_perp" ? "kalshi" : engine;
     _throttleCache = null;
@@ -17142,6 +17143,57 @@ var init_ensure_kalshi_sports_shadow_tables = __esm({
   }
 });
 
+// server/services/ensure-kalshi-late-favorite-shadow-tables.ts
+var ensure_kalshi_late_favorite_shadow_tables_exports = {};
+__export(ensure_kalshi_late_favorite_shadow_tables_exports, {
+  ensureKalshiLateFavoriteShadowTables: () => ensureKalshiLateFavoriteShadowTables
+});
+function ensureKalshiLateFavoriteShadowTables() {
+  if (!_ensured6) {
+    _ensured6 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_late_favorite_shadow_trades (
+      id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL DEFAULT 'late_window_favorite',
+      category text NOT NULL, subject text NOT NULL, opponent text,
+      league text, city_code text, city_name text,
+      series_ticker text NOT NULL, event_ticker text NOT NULL, ticker text NOT NULL,
+      subtitle text, target_date text,
+      direction text NOT NULL DEFAULT 'LONG',
+      entry_price_cents int NOT NULL, entry_bid_cents int, entry_ask_cents int,
+      model_prob_pct double precision NOT NULL, edge_cents double precision NOT NULL,
+      model_source text, minutes_to_close_at_entry double precision,
+      liquidity double precision, event_end_time timestamptz,
+      contracts double precision NOT NULL, notional_usd double precision NOT NULL,
+      fee_pct double precision NOT NULL DEFAULT 0, cost_model text NOT NULL DEFAULT 'placeholder',
+      status text NOT NULL DEFAULT 'open',
+      result text, exit_price_cents int, exit_reason text,
+      gross_return_pct double precision, return_pct double precision, r_multiple double precision,
+      exclude_from_stats boolean NOT NULL DEFAULT false,
+      opened_at timestamptz NOT NULL DEFAULT now(), closed_at timestamptz)`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_late_favorite_shadow_trades_user_status ON kalshi_late_favorite_shadow_trades (user_id, status)`)).then(() => pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS kalshi_late_favorite_shadow_trades_open_uniq ON kalshi_late_favorite_shadow_trades (user_id, ticker) WHERE status='open'`)).then(() => pool.query(`CREATE TABLE IF NOT EXISTS kalshi_late_favorite_shadow_context (
+      trade_id int PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL DEFAULT 'late_window_favorite',
+      category text NOT NULL, ticker text NOT NULL,
+      model_prob_pct double precision, model_source text,
+      market_ask_cents int, market_bid_cents int,
+      edge_after_fees_pts double precision, spread_cents int,
+      liquidity double precision, minutes_to_close double precision, hour_utc int,
+      book_home_price_dec double precision, book_away_price_dec double precision,
+      ensemble_members int, ensemble_median_f double precision,
+      maker_entry_cents int, maker_return_pct double precision,
+      max_favorable_pct double precision, max_adverse_pct double precision,
+      closed_at timestamptz, exit_reason text, hold_minutes double precision, net_pct double precision)`)).then(() => void 0).catch((e) => {
+      _ensured6 = null;
+      throw e;
+    });
+  }
+  return _ensured6;
+}
+var _ensured6;
+var init_ensure_kalshi_late_favorite_shadow_tables = __esm({
+  "server/services/ensure-kalshi-late-favorite-shadow-tables.ts"() {
+    "use strict";
+    init_db();
+    _ensured6 = null;
+  }
+});
+
 // server/services/sol-follower.ts
 var sol_follower_exports = {};
 __export(sol_follower_exports, {
@@ -17303,8 +17355,8 @@ function walletVerdict(s) {
   return { verdict: "proving", line: `Proving \u2014 ${s.trades}/${FOLLOWER_LIVE_BAR.trades} mirrors toward the bar, ${Math.round(wr * 100)}% wins, avg ${s.avgNetPct >= 0 ? "+" : ""}${s.avgNetPct.toFixed(1)}% net.` };
 }
 function ensureSolFollowerTables() {
-  if (!_ensured6) {
-    _ensured6 = (async () => {
+  if (!_ensured7) {
+    _ensured7 = (async () => {
       await pool.query(`CREATE TABLE IF NOT EXISTS sol_follower_wallets (
         id serial PRIMARY KEY, user_id int NOT NULL, wallet text NOT NULL, label text,
         last_signature text, last_polled_at timestamptz,
@@ -17328,11 +17380,11 @@ function ensureSolFollowerTables() {
         entry_lag_sec double precision, action text NOT NULL, detail text,
         UNIQUE (user_id, signature, mint, side))`);
     })().catch((e) => {
-      _ensured6 = null;
+      _ensured7 = null;
       throw e;
     });
   }
-  return _ensured6;
+  return _ensured7;
 }
 async function listFollowedWallets(userId) {
   await ensureSolFollowerTables();
@@ -17735,7 +17787,7 @@ async function getSolFollowerReport(userId) {
     recentClosed: recent
   };
 }
-var _envInt, _envNum, solFollowerShadowOn, FOLLOWER_POLL_MS, FOLLOWER_MAX_EVENT_AGE_SEC, FOLLOWER_SIZE_SOL, FOLLOWER_MAX_OPEN, FOLLOWER_MAX_PER_WALLET, FOLLOWER_TP_PCT, FOLLOWER_SL_PCT, FOLLOWER_MAX_HOLD_MIN, PUMP_FUN_PROGRAM_ID, WSOL_MINT, B58_ALPHABET, B58_MAP, keyStr, FOLLOWER_LIVE_BAR, _ensured6, _solUsdCache, _backoff, _started2, _tickRunning;
+var _envInt, _envNum, solFollowerShadowOn, FOLLOWER_POLL_MS, FOLLOWER_MAX_EVENT_AGE_SEC, FOLLOWER_SIZE_SOL, FOLLOWER_MAX_OPEN, FOLLOWER_MAX_PER_WALLET, FOLLOWER_TP_PCT, FOLLOWER_SL_PCT, FOLLOWER_MAX_HOLD_MIN, PUMP_FUN_PROGRAM_ID, WSOL_MINT, B58_ALPHABET, B58_MAP, keyStr, FOLLOWER_LIVE_BAR, _ensured7, _solUsdCache, _backoff, _started2, _tickRunning;
 var init_sol_follower = __esm({
   "server/services/sol-follower.ts"() {
     "use strict";
@@ -17766,7 +17818,7 @@ var init_sol_follower = __esm({
     B58_MAP = new Map(Array.from(B58_ALPHABET).map((c, i) => [c, i]));
     keyStr = (k2) => typeof k2 === "string" ? k2 : k2?.pubkey ?? "";
     FOLLOWER_LIVE_BAR = { trades: 50, winRate: 0.4 };
-    _ensured6 = null;
+    _ensured7 = null;
     _solUsdCache = null;
     _backoff = /* @__PURE__ */ new Map();
     _started2 = false;
@@ -18163,8 +18215,8 @@ __export(shadow_ledger_exports, {
   shadowLedgerSummary: () => shadowLedgerSummary
 });
 function ensureShadowLedger() {
-  if (!_ensured7) {
-    _ensured7 = (async () => {
+  if (!_ensured8) {
+    _ensured8 = (async () => {
       try {
         const { ensurePaperTable: ensurePaperTable2 } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
         await ensurePaperTable2();
@@ -18191,6 +18243,11 @@ function ensureShadowLedger() {
       } catch {
       }
       try {
+        const { ensureKalshiLateFavoriteShadowTables: ensureKalshiLateFavoriteShadowTables2 } = await Promise.resolve().then(() => (init_ensure_kalshi_late_favorite_shadow_tables(), ensure_kalshi_late_favorite_shadow_tables_exports));
+        await ensureKalshiLateFavoriteShadowTables2();
+      } catch {
+      }
+      try {
         const { ensureSolFollowerTables: ensureSolFollowerTables2 } = await Promise.resolve().then(() => (init_sol_follower(), sol_follower_exports));
         await ensureSolFollowerTables2();
       } catch {
@@ -18207,11 +18264,11 @@ function ensureShadowLedger() {
       }
       await pool.query(VIEW_SQL);
     })().catch((e) => {
-      _ensured7 = null;
+      _ensured8 = null;
       throw e;
     });
   }
-  return _ensured7;
+  return _ensured8;
 }
 async function shadowLedgerSummary(userId, days = 30) {
   await ensureShadowLedger();
@@ -18230,7 +18287,7 @@ async function shadowLedgerSummary(userId, days = 30) {
   ]);
   return { days, bySource, bySession, byDirection, best: slices.slice(0, 10), worst: slices.slice(-10).reverse(), h4Alignment: alignment };
 }
-var SESSION_SQL, VIEW_SQL, _ensured7;
+var SESSION_SQL, VIEW_SQL, _ensured8;
 var init_shadow_ledger = __esm({
   "server/services/shadow-ledger.ts"() {
     "use strict";
@@ -18362,6 +18419,25 @@ CREATE OR REPLACE VIEW shadow_ledger AS
     FROM kalshi_sports_shadow_trades s
    WHERE s.status = 'closed' AND s.return_pct IS NOT NULL AND s.exclude_from_stats IS NOT TRUE
   UNION ALL
+  -- Kalshi LATE-WINDOW FAVORITE shadow lane (kalshi-late-favorite-shadow.ts):
+  -- virtual YES buys on event markets (sports game-winners, weather
+  -- brackets) taken only in the last stretch before the event ends, when
+  -- an independent model (de-vigged book / weather ensemble) beat the ask
+  -- by the fee-adjusted edge bar, graded at Kalshi settlement. Binary
+  -- shape: r_multiple is return_pct/100 as stamped at close. Symbol = the
+  -- subject backed (team, or city code for weather). Expired/no-result
+  -- rows carry exclude_from_stats and never appear.
+  SELECT ('kalshi_late_favorite:' || f.id)::text, 'kalshi_late_favorite', 'kalshi', f.user_id,
+         f.strategy, f.subject, 'LONG',
+         f.opened_at, f.closed_at,
+         extract(hour from f.opened_at AT TIME ZONE 'UTC')::int,
+         ${SESSION_SQL("(f.opened_at AT TIME ZONE 'UTC')")},
+         NULL, NULL, NULL, NULL, true,
+         CASE WHEN f.return_pct > 0 THEN 'WIN' WHEN f.return_pct < 0 THEN 'LOSS' ELSE 'FLAT' END,
+         f.r_multiple::float, f.return_pct::float
+    FROM kalshi_late_favorite_shadow_trades f
+   WHERE f.status = 'closed' AND f.return_pct IS NOT NULL AND f.exclude_from_stats IS NOT TRUE
+  UNION ALL
   -- Strategy Studio shadow deployments (strategy-shadow.ts): the runner
   -- trading saved spec strategies virtually \u2014 fills resolved from bar
   -- prices into strategy_trades rows with mode='shadow'. R comes from
@@ -18402,7 +18478,7 @@ CREATE OR REPLACE VIEW shadow_ledger AS
    WHERE f.status = 'closed' AND f.net_pct IS NOT NULL
      AND NOT (abs(f.net_pct) >= 40 AND extract(epoch from (f.closed_at - f.opened_at)) < 120)
 `;
-    _ensured7 = null;
+    _ensured8 = null;
   }
 });
 
@@ -18422,8 +18498,8 @@ __export(shadow_lesson_gate_exports, {
   studioShadowLessonsOn: () => studioShadowLessonsOn
 });
 function ensureShadowLessonBlocksTable() {
-  if (!_ensured8) {
-    _ensured8 = pool.query(`CREATE TABLE IF NOT EXISTS shadow_lesson_blocks (
+  if (!_ensured9) {
+    _ensured9 = pool.query(`CREATE TABLE IF NOT EXISTS shadow_lesson_blocks (
       id serial PRIMARY KEY,
       lane text NOT NULL,
       user_id int NOT NULL,
@@ -18435,11 +18511,11 @@ function ensureShadowLessonBlocksTable() {
       median_pct double precision,
       reason text NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS shadow_lesson_blocks_lane_user_at ON shadow_lesson_blocks (lane, user_id, created_at DESC)`)).then(() => void 0).catch((e) => {
-      _ensured8 = null;
+      _ensured9 = null;
       throw e;
     });
   }
-  return _ensured8;
+  return _ensured9;
 }
 async function logShadowLessonBlock(b) {
   try {
@@ -18554,7 +18630,7 @@ async function getSolFollowerLessonVerdict(userId, force = false) {
   _followerCache.set(userId, { at: Date.now(), verdict });
   return verdict;
 }
-var solShadowLessonsOn, cryptoShadowLessonsOn, studioShadowLessonsOn, fxModelsLessonGateOn, _ensured8, _solCache, _followerCache;
+var solShadowLessonsOn, cryptoShadowLessonsOn, studioShadowLessonsOn, fxModelsLessonGateOn, _ensured9, _solCache, _followerCache;
 var init_shadow_lesson_gate = __esm({
   "server/services/shadow-lesson-gate.ts"() {
     "use strict";
@@ -18563,7 +18639,7 @@ var init_shadow_lesson_gate = __esm({
     cryptoShadowLessonsOn = () => process.env.CRYPTO_SHADOW_LESSONS !== "off";
     studioShadowLessonsOn = () => process.env.STUDIO_SHADOW_LESSONS !== "off";
     fxModelsLessonGateOn = () => process.env.FX_MODELS_LESSON_GATE !== "off";
-    _ensured8 = null;
+    _ensured9 = null;
     _solCache = /* @__PURE__ */ new Map();
     _followerCache = /* @__PURE__ */ new Map();
   }
@@ -24651,7 +24727,7 @@ function logDecisionShadow(r) {
     _seen.set(k2, Date.now());
     if (_seen.size > 5e3) _seen.clear();
   }
-  const num19 = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
+  const num20 = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
   void ensureDecisionShadowTable().then(() => pool.query(
     `INSERT INTO fx_decision_shadow (user_id, scan_id, symbol, session, hour_utc, lane, mode, acted, picked, ai_status,
        direction, score, terms, entry, sl, tp, gate_result)
@@ -24668,11 +24744,11 @@ function logDecisionShadow(r) {
       !!r.picked,
       r.aiStatus ?? null,
       r.direction ?? null,
-      num19(r.score),
+      num20(r.score),
       r.terms == null ? null : JSON.stringify(r.terms),
-      num19(r.entry),
-      num19(r.sl),
-      num19(r.tp),
+      num20(r.entry),
+      num20(r.sl),
+      num20(r.tp),
       r.gateResult ?? null
     ]
   )).catch(() => {
@@ -48634,7 +48710,7 @@ function isFakeWinSignature(holdingMinutes, returnPct) {
   return holdingMinutes != null && holdingMinutes <= QUARANTINE_MAX_HOLD_MIN && returnPct != null && Math.abs(returnPct) >= QUARANTINE_MIN_ABS_RETURN_PCT;
 }
 async function ensureTable4() {
-  if (_ensured9) return;
+  if (_ensured10) return;
   try {
     await pool.query(`
       CREATE TABLE IF NOT EXISTS "sol_brain_outcomes" (
@@ -48656,7 +48732,7 @@ async function ensureTable4() {
       );
       CREATE INDEX IF NOT EXISTS "idx_sol_brain_outcomes_user_symbol" ON "sol_brain_outcomes" ("user_id", "symbol");
     `);
-    _ensured9 = true;
+    _ensured10 = true;
   } catch (err) {
     console.error("[sol-brain] ensureTable failed (non-fatal):", err?.message ?? err);
   }
@@ -48816,7 +48892,7 @@ async function recordSolBrainOutcome(o) {
     console.error("[sol-brain] recordSolBrainOutcome failed (non-fatal):", err?.message ?? err);
   }
 }
-var MIN_TRADES6, REFRESH_TTL_MS2, BAD_PRICE_ERA_END, QUARANTINE_MAX_HOLD_MIN, QUARANTINE_MIN_ABS_RETURN_PCT, BAD_PRICE_SYMBOLS, _ensured9, _cache5;
+var MIN_TRADES6, REFRESH_TTL_MS2, BAD_PRICE_ERA_END, QUARANTINE_MAX_HOLD_MIN, QUARANTINE_MIN_ABS_RETURN_PCT, BAD_PRICE_SYMBOLS, _ensured10, _cache5;
 var init_sol_brain = __esm({
   "server/services/sol-brain.ts"() {
     "use strict";
@@ -48827,7 +48903,7 @@ var init_sol_brain = __esm({
     QUARANTINE_MAX_HOLD_MIN = 1;
     QUARANTINE_MIN_ABS_RETURN_PCT = 40;
     BAD_PRICE_SYMBOLS = ["RAY", "mSOL"];
-    _ensured9 = false;
+    _ensured10 = false;
     _cache5 = /* @__PURE__ */ new Map();
   }
 });
@@ -48874,8 +48950,8 @@ __export(sol_shadow_stats_exports, {
   sessionOf: () => sessionOf
 });
 function ensureSolShadowContextTable() {
-  if (!_ensured10) {
-    _ensured10 = pool.query(`CREATE TABLE IF NOT EXISTS sol_shadow_context (
+  if (!_ensured11) {
+    _ensured11 = pool.query(`CREATE TABLE IF NOT EXISTS sol_shadow_context (
       id serial PRIMARY KEY, user_id int NOT NULL, position_id text NOT NULL UNIQUE,
       strategy_id text NOT NULL, symbol text NOT NULL, mint text, dex text,
       liquidity_usd double precision, price_change_1h double precision, price_change_24h double precision,
@@ -48892,11 +48968,11 @@ function ensureSolShadowContextTable() {
           ADD COLUMN IF NOT EXISTS trail_guard_id text,
           ADD COLUMN IF NOT EXISTS trail_guard_action text,
           ADD COLUMN IF NOT EXISTS trail_guard_profile jsonb`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS sol_shadow_context_user_closed ON sol_shadow_context (user_id, closed_at)`)).then(() => void 0).catch((e) => {
-      _ensured10 = null;
+      _ensured11 = null;
       throw e;
     });
   }
-  return _ensured10;
+  return _ensured11;
 }
 function ensureSolTrailGuardColumns() {
   if (!_trailColsEnsured) {
@@ -49083,7 +49159,7 @@ async function getSolShadowStatsText(userId, max = 12) {
     return "";
   }
 }
-var num6, MIN_N, FAVOR_PCT, AVOID_PCT, _ensured10, _trailColsEnsured, _cache6;
+var num6, MIN_N, FAVOR_PCT, AVOID_PCT, _ensured11, _trailColsEnsured, _cache6;
 var init_sol_shadow_stats = __esm({
   "server/services/sol-shadow-stats.ts"() {
     "use strict";
@@ -49095,7 +49171,7 @@ var init_sol_shadow_stats = __esm({
     MIN_N = () => num6("SOL_SHADOW_STATS_MIN_N", 15);
     FAVOR_PCT = () => num6("SOL_SHADOW_FAVOR_MEDIAN_PCT", 1);
     AVOID_PCT = () => num6("SOL_SHADOW_AVOID_MEDIAN_PCT", 2);
-    _ensured10 = null;
+    _ensured11 = null;
     _trailColsEnsured = null;
     _cache6 = /* @__PURE__ */ new Map();
   }
@@ -56035,12 +56111,12 @@ function linregSlope(values) {
   const xs = values.map((_, i) => i);
   const mx = xs.reduce((a, b) => a + b, 0) / n;
   const my = values.reduce((a, b) => a + b, 0) / n;
-  let num19 = 0, den = 0;
+  let num20 = 0, den = 0;
   for (let i = 0; i < n; i++) {
-    num19 += (xs[i] - mx) * (values[i] - my);
+    num20 += (xs[i] - mx) * (values[i] - my);
     den += (xs[i] - mx) ** 2;
   }
-  return den === 0 ? 0 : num19 / den;
+  return den === 0 ? 0 : num20 / den;
 }
 function ensembleSignal(candles) {
   const price = candles[candles.length - 1].close;
@@ -57462,7 +57538,7 @@ async function scanKalshiValuePicks(userId, limit = 5, coin = "BTC", timeframe =
   if (brainEnabled) await getOrRefreshKalshiBrain(userId).catch(() => {
   });
   const LONGSHOT_FLOOR_CENTS = Math.max(12, getKalshiEngineState(userId).config.minEntryPriceCents ?? 30);
-  const SPREAD_MAX_CENTS3 = 12;
+  const SPREAD_MAX_CENTS4 = 12;
   const EDGE_MIN_CENTS = 4;
   const picks = [];
   for (const b of event.brackets) {
@@ -57470,8 +57546,8 @@ async function scanKalshiValuePicks(userId, limit = 5, coin = "BTC", timeframe =
     const ask = b.yesAsk > 0 ? b.yesAsk : b.yesProbability;
     if (ask <= 1 || ask >= 97) continue;
     if (ask < LONGSHOT_FLOOR_CENTS) continue;
-    const spread = b.yesBid > 0 ? ask - b.yesBid : SPREAD_MAX_CENTS3 + 1;
-    if (spread > SPREAD_MAX_CENTS3) continue;
+    const spread = b.yesBid > 0 ? ask - b.yesBid : SPREAD_MAX_CENTS4 + 1;
+    if (spread > SPREAD_MAX_CENTS4) continue;
     if (brainGating && kalshiBrainGate(userId, coin, b.strikeType, (/* @__PURE__ */ new Date()).getUTCHours(), consensus.confidence).blocked) continue;
     const modelProb = _bracketModelProb(b, btcPrice, sigmaPrice, driftPrice);
     const modelProbPct = Math.round(modelProb * 100);
@@ -62209,8 +62285,8 @@ async function addTradeSetupAnnotations(originalImagePath, analysis, outputFilen
         analysis.takeProfit,
         ...supportResistanceLevels
       ].map((p2) => {
-        const num19 = parseFloat(p2.replace(/[^0-9.-]/g, ""));
-        return isNaN(num19) ? 0 : num19;
+        const num20 = parseFloat(p2.replace(/[^0-9.-]/g, ""));
+        return isNaN(num20) ? 0 : num20;
       }).filter((p2) => p2 > 0);
       if (prices.length === 0) return chartArea.top + chartArea.height * 0.5;
       const minPrice = Math.min(...prices);
@@ -67315,8 +67391,8 @@ var init_crypto_shadow_promotions = __esm({
 
 // server/services/ensure-kalshi-perp-live-tables.ts
 function ensureKalshiPerpLiveTables() {
-  if (!_ensured11) {
-    _ensured11 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_live_trades (
+  if (!_ensured12) {
+    _ensured12 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_live_trades (
       id serial PRIMARY KEY, user_id int NOT NULL,
       shadow_trade_id int NOT NULL UNIQUE,
       strategy text NOT NULL, ticker text NOT NULL, underlying text NOT NULL,
@@ -67341,18 +67417,18 @@ function ensureKalshiPerpLiveTables() {
       fill_count double precision, remaining_count double precision, avg_fill_price double precision,
       error text, reconcile_attempts int NOT NULL DEFAULT 0,
       created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_perp_live_orders_trade ON kalshi_perp_live_orders (live_trade_id)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS fees_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS cost_model text`)).then(() => void 0).catch((e) => {
-      _ensured11 = null;
+      _ensured12 = null;
       throw e;
     });
   }
-  return _ensured11;
+  return _ensured12;
 }
-var _ensured11;
+var _ensured12;
 var init_ensure_kalshi_perp_live_tables = __esm({
   "server/services/ensure-kalshi-perp-live-tables.ts"() {
     "use strict";
     init_db();
-    _ensured11 = null;
+    _ensured12 = null;
   }
 });
 
@@ -67445,17 +67521,17 @@ function vpValueEdgeBlock(direction, entry, profile, atr3) {
   return direction === "short" ? entry - profile.val <= tol : profile.vah - entry <= tol;
 }
 function ensurePerpBrainTables() {
-  if (!_ensured12) {
-    _ensured12 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_brain_blocks (
+  if (!_ensured13) {
+    _ensured13 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_brain_blocks (
       id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL, ticker text NOT NULL, underlying text,
       direction text, reason text NOT NULL, bucket_dim text, bucket_value text,
       median_net_pct double precision, bucket_n int,
       created_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_perp_brain_blocks_user_created ON kalshi_perp_brain_blocks (user_id, created_at)`)).then(() => void 0).catch((e) => {
-      _ensured12 = null;
+      _ensured13 = null;
       throw e;
     });
   }
-  return _ensured12;
+  return _ensured13;
 }
 async function logPerpBrainBlocks(userId, rows) {
   if (!rows.length) return;
@@ -67528,7 +67604,7 @@ async function getPerpBrainBlockSummary(userId, days) {
     }))
   };
 }
-var perpBrainEnabled, perpVpEnabled, VP_EDGE_TOL_ATR_MULT, _ensured12;
+var perpBrainEnabled, perpVpEnabled, VP_EDGE_TOL_ATR_MULT, _ensured13;
 var init_kalshi_perp_brain = __esm({
   "server/services/kalshi-perp-brain.ts"() {
     "use strict";
@@ -67536,7 +67612,7 @@ var init_kalshi_perp_brain = __esm({
     perpBrainEnabled = () => process.env.KALSHI_PERP_BRAIN !== "off";
     perpVpEnabled = () => process.env.KALSHI_PERP_VP !== "off";
     VP_EDGE_TOL_ATR_MULT = 0.25;
-    _ensured12 = null;
+    _ensured13 = null;
   }
 });
 
@@ -77323,18 +77399,18 @@ var init_shadow_live_toggles = __esm({
 
 // server/services/kalshi-price-snapshots.ts
 function ensureKalshiPriceSnapshotTable() {
-  if (!_ensured13) {
-    _ensured13 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_price_snapshots (
+  if (!_ensured14) {
+    _ensured14 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_price_snapshots (
       id serial PRIMARY KEY, lane text NOT NULL, user_id int NOT NULL,
       market_ticker text NOT NULL, event_ticker text, series_ticker text,
       yes_bid_cents int, yes_ask_cents int, last_price_cents int,
       volume double precision, kind text NOT NULL DEFAULT 'interval',
       captured_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_price_snapshots_market_time ON kalshi_price_snapshots (market_ticker, captured_at)`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_price_snapshots_time ON kalshi_price_snapshots (captured_at)`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_price_snapshots_lane_user ON kalshi_price_snapshots (lane, user_id)`)).then(() => void 0).catch((e) => {
-      _ensured13 = null;
+      _ensured14 = null;
       throw e;
     });
   }
-  return _ensured13;
+  return _ensured14;
 }
 async function recordKalshiPriceSnapshots(rows) {
   if (!rows.length) return 0;
@@ -77398,12 +77474,12 @@ async function pruneKalshiPriceSnapshots(nowMs = Date.now()) {
     return -1;
   }
 }
-var _ensured13, centsOrNull, INTERVAL_RETENTION_DAYS, DECISION_RETENTION_DAYS, _lastPruneMs;
+var _ensured14, centsOrNull, INTERVAL_RETENTION_DAYS, DECISION_RETENTION_DAYS, _lastPruneMs;
 var init_kalshi_price_snapshots = __esm({
   "server/services/kalshi-price-snapshots.ts"() {
     "use strict";
     init_db();
-    _ensured13 = null;
+    _ensured14 = null;
     centsOrNull = (v) => v == null || !Number.isFinite(v) ? null : Math.round(v);
     INTERVAL_RETENTION_DAYS = 45;
     DECISION_RETENTION_DAYS = 180;
@@ -78676,6 +78752,921 @@ var init_kalshi_sports_shadow = __esm({
     _ownerId4 = null;
     _started9 = false;
     _idleLogged = false;
+  }
+});
+
+// server/services/kalshi-late-favorite-shadow.ts
+var kalshi_late_favorite_shadow_exports = {};
+__export(kalshi_late_favorite_shadow_exports, {
+  LANE: () => LANE3,
+  LATE_FAV_BAR: () => LATE_FAV_BAR,
+  MIN_EDGE_PTS: () => MIN_EDGE_PTS,
+  STRATEGY: () => STRATEGY3,
+  WINDOW_MAX_MIN: () => WINDOW_MAX_MIN,
+  WINDOW_MIN_MIN: () => WINDOW_MIN_MIN,
+  aggregateLateFavStats: () => aggregateLateFavStats,
+  edgeAfterFeesPts: () => edgeAfterFeesPts,
+  excursionStep: () => excursionStep,
+  feeCentsPerContract: () => feeCentsPerContract,
+  fetchLateFavGames: () => fetchLateFavGames,
+  fetchWeatherMembers: () => fetchWeatherMembers,
+  getKalshiLateFavoriteShadowReport: () => getKalshiLateFavoriteShadowReport,
+  lastLateFavoriteShadowCycle: () => lastLateFavoriteShadowCycle,
+  lateFavBucketsOf: () => lateFavBucketsOf,
+  lateFavEntryQualifies: () => lateFavEntryQualifies,
+  lateFavFeePct: () => lateFavFeePct,
+  lateFavReadiness: () => lateFavReadiness,
+  lateFavSettlementReturnPct: () => lateFavSettlementReturnPct,
+  lateFavoriteShadowEnabled: () => lateFavoriteShadowEnabled,
+  makerCounterfactualReturnPct: () => makerCounterfactualReturnPct,
+  minutesToEnd: () => minutesToEnd,
+  mondayStartUtcMs: () => mondayStartUtcMs,
+  resolveLateFavoriteShadowTrades: () => resolveLateFavoriteShadowTrades,
+  runKalshiLateFavoriteShadowCycle: () => runKalshiLateFavoriteShadowCycle,
+  startKalshiLateFavoriteShadow: () => startKalshiLateFavoriteShadow,
+  weeklyLosingFlags: () => weeklyLosingFlags
+});
+function minutesToEnd(endMs, nowMs) {
+  if (!Number.isFinite(endMs) || !Number.isFinite(nowMs)) return NaN;
+  return (endMs - nowMs) / 6e4;
+}
+function feeCentsPerContract(askCents) {
+  if (!Number.isFinite(askCents) || askCents <= 0 || askCents >= 100) return 0;
+  const p2 = askCents / 100;
+  return 7 * p2 * (1 - p2);
+}
+function edgeAfterFeesPts(modelProbPct, askCents) {
+  return modelProbPct - askCents - feeCentsPerContract(askCents);
+}
+function lateFavEntryQualifies(args) {
+  const a = args;
+  if (![a.minutesToEnd, a.askCents, a.spreadCents, a.edgeAfterFeesPts, a.liquidity].every(Number.isFinite)) return false;
+  return a.minutesToEnd <= a.maxWindowMin && a.minutesToEnd >= a.minWindowMin && a.askCents >= a.minEntryCents && a.askCents <= a.maxEntryCents && a.edgeAfterFeesPts >= a.minEdgePts && a.spreadCents <= a.spreadMaxCents && a.liquidity >= a.minLiquidity;
+}
+function makerCounterfactualReturnPct(bidCents, resultYes) {
+  if (!Number.isFinite(bidCents) || bidCents <= 0 || bidCents >= 100) return null;
+  return sportsSettlementReturnPct(bidCents, resultYes, sportsFeePct(bidCents / 100));
+}
+function excursionStep(prev, entryCents, currentCents) {
+  const movePct = (currentCents - entryCents) / entryCents * 100;
+  return {
+    maxFavorablePct: Math.max(prev.maxFavorablePct ?? 0, movePct, 0),
+    maxAdversePct: Math.min(prev.maxAdversePct ?? 0, movePct, 0)
+  };
+}
+function mondayStartUtcMs(ms) {
+  const d = new Date(ms);
+  const midnight = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const dow = new Date(midnight).getUTCDay();
+  return midnight - (dow + 6) % 7 * 24 * 36e5;
+}
+function weeklyLosingFlags(closes, nowMs) {
+  const curStart = mondayStartUtcMs(nowMs);
+  const priorStart = curStart - 7 * 24 * 36e5;
+  let ct = 0, cp = 0, pt = 0, pp = 0;
+  for (const c of closes) {
+    if (!Number.isFinite(c.closedAtMs) || !Number.isFinite(c.pnlUsd)) continue;
+    if (c.closedAtMs >= curStart) {
+      ct++;
+      cp += c.pnlUsd;
+    } else if (c.closedAtMs >= priorStart) {
+      pt++;
+      pp += c.pnlUsd;
+    }
+  }
+  const currentWeekLosing = ct > 0 && cp < 0;
+  const priorWeekLosing = pt > 0 && pp < 0;
+  return {
+    currentWeekTrades: ct,
+    priorWeekTrades: pt,
+    currentWeekPnlUsd: cp,
+    priorWeekPnlUsd: pp,
+    currentWeekLosing,
+    priorWeekLosing,
+    noLosingWeek: !currentWeekLosing && !priorWeekLosing
+  };
+}
+function lateFavReadiness(args) {
+  const checks = {
+    enoughResolved: args.resolvedCount >= LATE_FAV_BAR.minResolved,
+    avgNetPositive: args.avgNetPct != null && Number.isFinite(args.avgNetPct) && args.avgNetPct > 0,
+    noLosingWeek: args.noLosingWeek === true,
+    drawdownOk: args.replayDrawdownPct != null && Number.isFinite(args.replayDrawdownPct) && args.replayDrawdownPct <= LATE_FAV_BAR.maxDrawdownPct
+  };
+  return { ready: Object.values(checks).every(Boolean), checks };
+}
+async function fetchLateFavGames(league, fetcher = defaultFetcher3) {
+  const data = await fetcher(`${KALSHI_BASE4}/markets?series_ticker=${league.kalshiSeries}&status=open&limit=1000`);
+  const markets = Array.isArray(data?.markets) ? data.markets : [];
+  const byEvent = /* @__PURE__ */ new Map();
+  for (const m of markets) {
+    if (m?.status !== "active" && m?.status !== "open") continue;
+    const ev = String(m?.event_ticker ?? "");
+    if (!ev) continue;
+    (byEvent.get(ev) ?? byEvent.set(ev, []).get(ev)).push(m);
+  }
+  const games = [];
+  for (const [eventTicker, ms] of Array.from(byEvent.entries())) {
+    if (ms.length !== 2) continue;
+    const side = (m) => {
+      const bid = dollarsToCents2(m.yes_bid_dollars), ask = dollarsToCents2(m.yes_ask_dollars), last2 = dollarsToCents2(m.last_price_dollars);
+      return {
+        ticker: String(m.ticker),
+        teamLabel: String(m.yes_sub_title ?? ""),
+        yesBid: bid,
+        yesAsk: ask,
+        lastPrice: last2,
+        volume: parseFloat(m.volume_fp ?? "0") || 0,
+        openInterest: parseFloat(m.open_interest_fp ?? "0") || 0
+      };
+    };
+    const sides = ms.map(side);
+    if (!sides[0].teamLabel || !sides[1].teamLabel) continue;
+    games.push({
+      eventTicker,
+      seriesTicker: league.kalshiSeries,
+      league: league.key,
+      sides,
+      closeTime: String(ms[0].close_time ?? ms[1].close_time ?? ""),
+      expectedEndTime: String(ms[0].expected_expiration_time ?? ms[0].close_time ?? ms[1].expected_expiration_time ?? ms[1].close_time ?? "")
+    });
+  }
+  return games;
+}
+async function fetchOddsApiGames2(league, fetcher) {
+  const key = process.env.ODDS_API_KEY;
+  const url2 = `https://api.the-odds-api.com/v4/sports/${league.oddsApiSportKey}/odds/?apiKey=${encodeURIComponent(key)}&regions=us&markets=h2h&oddsFormat=decimal`;
+  return normalizeOddsApiPayload(await fetcher(url2), league.key);
+}
+async function oddspapiSportId2(league, fetcher) {
+  if (Date.now() - _papiSportsCache2.at > 24 * 36e5) {
+    const key = process.env.ODDSPAPI_KEY;
+    const sports = await fetcher(`https://api.oddspapi.io/v4/sports?apiKey=${encodeURIComponent(key)}`);
+    const list = Array.isArray(sports) ? sports : sports?.data ?? [];
+    const map = /* @__PURE__ */ new Map();
+    for (const s of list) {
+      const slug = String(s?.slug ?? s?.name ?? "").toLowerCase();
+      const id = Number(s?.id ?? s?.sportId);
+      if (slug && Number.isFinite(id)) map.set(slug, id);
+    }
+    _papiSportsCache2.map = map;
+    _papiSportsCache2.at = Date.now();
+  }
+  for (const [slug, id] of Array.from(_papiSportsCache2.map.entries())) if (slug.includes(league.oddspapiSportSlug)) return id;
+  return null;
+}
+async function fetchOddsPapiGames2(league, fetcher, oddsCallBudget) {
+  const key = process.env.ODDSPAPI_KEY;
+  const sportId = await oddspapiSportId2(league, fetcher);
+  if (sportId == null) return [];
+  const from = new Date(Date.now() - 12 * 36e5).toISOString();
+  const to = new Date(Date.now() + 4 * 24 * 36e5).toISOString();
+  const fx = await fetcher(`https://api.oddspapi.io/v4/fixtures?sportId=${sportId}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&apiKey=${encodeURIComponent(key)}`);
+  const fixtures = (Array.isArray(fx) ? fx : fx?.data ?? []).filter((f) => f?.hasOdds !== false);
+  const catKey = `cat:${sportId}`;
+  let names = _papiCatalogCache2.get(catKey);
+  if (!names) {
+    names = /* @__PURE__ */ new Map();
+    try {
+      const cat = await fetcher(`https://api.oddspapi.io/v4/markets?sportId=${sportId}&apiKey=${encodeURIComponent(key)}`);
+      const list = Array.isArray(cat) ? cat : cat?.data ?? cat?.markets ?? [];
+      for (const m of list) {
+        const id = String(m?.id ?? m?.marketId ?? "");
+        if (id) names.set(id, String(m?.name ?? ""));
+      }
+    } catch {
+    }
+    _papiCatalogCache2.set(catKey, names);
+  }
+  const out = [];
+  for (const f of fixtures) {
+    if (oddsCallBudget.left <= 0) break;
+    const fixtureId = String(f?.fixtureId ?? f?.id ?? "");
+    if (!fixtureId) continue;
+    oddsCallBudget.left--;
+    try {
+      const odds = await fetcher(`https://api.oddspapi.io/v4/odds?fixtureId=${encodeURIComponent(fixtureId)}&apiKey=${encodeURIComponent(key)}`);
+      const ml = extractOddsPapiMoneyline(f, odds?.data ?? odds, names);
+      if (!ml) continue;
+      out.push({
+        source: "oddspapi",
+        league: league.key,
+        bookmaker: ml.bookmaker,
+        commenceTime: String(f?.startTime ?? f?.commenceTime ?? ""),
+        sides: ml.sides
+      });
+    } catch {
+    }
+  }
+  return out;
+}
+function localDateInTz3(ms, tz) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
+}
+function medianOf3(vals) {
+  const s = [...vals].sort((a, b) => a - b);
+  return s.length ? s[Math.floor(s.length / 2)] : 0;
+}
+async function fetchWeatherMembers(city, targetLocalDate) {
+  let gfs = [];
+  try {
+    gfs = await fetchEnsembleDailyMax(city, targetLocalDate);
+  } catch {
+  }
+  let ecmwf = [];
+  try {
+    ecmwf = await fetchEcmwfDailyMax(city, targetLocalDate);
+  } catch {
+  }
+  const members = [...gfs, ...ecmwf];
+  return { members, gfsCount: gfs.length, ecmwfCount: ecmwf.length, medianF: medianOf3(members) };
+}
+function lastLateFavoriteShadowCycle() {
+  return _lastCycle3;
+}
+async function runKalshiLateFavoriteShadowCycle(userId) {
+  const result = {
+    opened: 0,
+    resolved: 0,
+    snapshots: 0,
+    evaluated: 0,
+    matched: 0,
+    reasons: [],
+    at: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  if (!lateFavoriteShadowEnabled()) {
+    result.reasons.push("disabled (KALSHI_LATE_FAVORITE=off)");
+    _lastCycle3 = result;
+    return result;
+  }
+  await ensureKalshiLateFavoriteShadowTables();
+  result.resolved = await resolveLateFavoriteShadowTrades(userId).catch(() => 0);
+  await pruneKalshiPriceSnapshots().catch(() => -1);
+  const { rows: openCountRows } = await pool.query(
+    `SELECT count(*)::int AS n FROM kalshi_late_favorite_shadow_trades WHERE user_id=$1 AND status='open'`,
+    [userId]
+  );
+  let openTotal = Number(openCountRows[0]?.n ?? 0);
+  const now = Date.now();
+  const oddsBudget = { left: ODDS_CALL_CAP() };
+  const tryOpen = async (ins) => {
+    if (result.opened >= MAX_PER_CYCLE2() || openTotal >= MAX_OPEN6()) return false;
+    const id = await ins().catch(() => null);
+    if (!id) return false;
+    openTotal++;
+    result.opened++;
+    return true;
+  };
+  const source = configuredOddsSource();
+  if (!source) {
+    result.reasons.push("sports: idle \u2014 no odds API key configured (ODDSPAPI_KEY / ODDS_API_KEY); the weather half still runs");
+  } else {
+    for (const league of LEAGUES) {
+      try {
+        const games = await fetchLateFavGames(league).catch((e) => {
+          result.reasons.push(`${league.key}: Kalshi markets unavailable (${e.message})`);
+          return [];
+        });
+        const inWindow = games.filter((g) => {
+          const m = minutesToEnd(new Date(g.expectedEndTime).getTime(), now);
+          return Number.isFinite(m) && m >= WINDOW_MIN_MIN() && m <= WINDOW_MAX_MIN();
+        });
+        if (!inWindow.length) continue;
+        const bookGames = source === "oddspapi" ? await fetchOddsPapiGames2(league, defaultFetcher3, oddsBudget).catch(() => []) : await fetchOddsApiGames2(league, defaultFetcher3).catch(() => []);
+        if (!bookGames.length) {
+          result.reasons.push(`${league.key}: ${inWindow.length} in-window game(s) but no book games returned (${source})`);
+          continue;
+        }
+        for (const game of inWindow) {
+          result.evaluated++;
+          const bg = matchKalshiGame(game, bookGames);
+          if (!bg) continue;
+          result.matched++;
+          const probs = devigTwoWay(bg.sides[0].priceDec, bg.sides[1].priceDec);
+          if (!probs) continue;
+          const startMs = new Date(bg.commenceTime).getTime();
+          if (!Number.isFinite(startMs) || startMs > now + 15 * 6e4) continue;
+          const mins = minutesToEnd(new Date(game.expectedEndTime).getTime(), now);
+          const snapRows = [];
+          const openedTickers = /* @__PURE__ */ new Set();
+          for (const sideIdx of [0, 1]) {
+            const side = game.sides[sideIdx];
+            const bi = bookSideIndexFor(game, sideIdx, bg);
+            if (bi < 0) continue;
+            const modelProbPct = probs[bi] * 100;
+            const ask = side.yesAsk > 0 ? side.yesAsk : kalshiYesPriceCents(side);
+            const spread = side.yesBid > 0 ? ask - side.yesBid : SPREAD_MAX_CENTS3() + 1;
+            const liquidity = Math.max(side.openInterest || 0, side.volume || 0);
+            const edge = edgeAfterFeesPts(modelProbPct, ask);
+            snapRows.push({
+              lane: LANE3,
+              userId,
+              marketTicker: side.ticker,
+              eventTicker: game.eventTicker,
+              seriesTicker: game.seriesTicker,
+              yesBidCents: side.yesBid,
+              yesAskCents: side.yesAsk,
+              lastPriceCents: side.lastPrice,
+              volume: side.volume,
+              kind: "interval"
+            });
+            if (!lateFavEntryQualifies({
+              minutesToEnd: mins,
+              askCents: ask,
+              spreadCents: spread,
+              edgeAfterFeesPts: edge,
+              liquidity,
+              maxWindowMin: WINDOW_MAX_MIN(),
+              minWindowMin: WINDOW_MIN_MIN(),
+              minEntryCents: MIN_ENTRY_CENTS3(),
+              maxEntryCents: MAX_ENTRY_CENTS3(),
+              minEdgePts: MIN_EDGE_PTS(),
+              spreadMaxCents: SPREAD_MAX_CENTS3(),
+              minLiquidity: MIN_LIQUIDITY()
+            })) continue;
+            const { rows: dup } = await pool.query(
+              `SELECT id FROM kalshi_late_favorite_shadow_trades WHERE user_id=$1 AND ticker=$2 AND status='open'`,
+              [userId, side.ticker]
+            );
+            if (dup.length) continue;
+            const feePct = lateFavFeePct(ask / 100);
+            const notional = NOTIONAL_USD3();
+            const category = `sports:${league.key}`;
+            const modelSource = `${bg.source}:${bg.bookmaker}`;
+            const opened = await tryOpen(async () => {
+              const ins = await pool.query(
+                `INSERT INTO kalshi_late_favorite_shadow_trades
+                   (user_id, strategy, category, subject, opponent, league, series_ticker, event_ticker, ticker,
+                    entry_price_cents, entry_bid_cents, entry_ask_cents, model_prob_pct, edge_cents, model_source,
+                    minutes_to_close_at_entry, liquidity, event_end_time, contracts, notional_usd, fee_pct, cost_model)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,'placeholder')
+                 ON CONFLICT (user_id, ticker) WHERE status='open' DO NOTHING RETURNING id`,
+                [
+                  userId,
+                  STRATEGY3,
+                  category,
+                  bg.sides[bi].team,
+                  bg.sides[bi === 0 ? 1 : 0].team,
+                  league.key,
+                  game.seriesTicker,
+                  game.eventTicker,
+                  side.ticker,
+                  ask,
+                  side.yesBid || null,
+                  side.yesAsk || null,
+                  modelProbPct,
+                  edge,
+                  modelSource,
+                  mins,
+                  liquidity,
+                  game.expectedEndTime || null,
+                  notional / (ask / 100),
+                  notional,
+                  feePct
+                ]
+              ).catch(() => ({ rows: [] }));
+              const tradeId = ins.rows[0]?.id;
+              if (!tradeId) return null;
+              await pool.query(
+                `INSERT INTO kalshi_late_favorite_shadow_context
+                   (trade_id, user_id, strategy, category, ticker, model_prob_pct, model_source,
+                    market_ask_cents, market_bid_cents, edge_after_fees_pts, spread_cents, liquidity,
+                    minutes_to_close, hour_utc, book_home_price_dec, book_away_price_dec, maker_entry_cents)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT (trade_id) DO NOTHING`,
+                [
+                  tradeId,
+                  userId,
+                  STRATEGY3,
+                  category,
+                  side.ticker,
+                  modelProbPct,
+                  modelSource,
+                  ask,
+                  side.yesBid || null,
+                  edge,
+                  spread,
+                  liquidity,
+                  mins,
+                  (/* @__PURE__ */ new Date()).getUTCHours(),
+                  bg.sides[0].priceDec,
+                  bg.sides[1].priceDec,
+                  side.yesBid || null
+                ]
+              ).catch(() => {
+              });
+              return tradeId;
+            });
+            if (opened) openedTickers.add(side.ticker);
+          }
+          for (const s of snapRows) if (openedTickers.has(s.marketTicker)) s.kind = "decision";
+          result.snapshots += await recordKalshiPriceSnapshots(snapRows);
+        }
+      } catch (err) {
+        result.reasons.push(`${league.key}: ${err.message}`);
+      }
+    }
+  }
+  for (const key of ALL_CITY_KEYS) {
+    const city = WEATHER_CITIES[key];
+    try {
+      const event = await getKalshiCryptoEvent(city.series).catch(() => null);
+      if (!event || !event.brackets.length) continue;
+      const mins = minutesToEnd(new Date(event.closeTime).getTime(), now);
+      if (!Number.isFinite(mins) || mins < WINDOW_MIN_MIN() || mins > WINDOW_MAX_MIN()) continue;
+      result.evaluated++;
+      const targetDate = localDateInTz3(new Date(event.closeTime).getTime() - 6 * 36e5, city.tz);
+      const pool2 = await fetchWeatherMembers(city, targetDate);
+      if (!pool2.members.length) {
+        result.reasons.push(`${city.name}: in window but no ensemble members \u2014 no entries`);
+        continue;
+      }
+      const guard = biasGuardBlocks(pool2.medianF, event.brackets, num17("KALSHI_WEATHER_SHADOW_MAX_BIAS_DEGREES", 3));
+      if (guard.blocked) {
+        result.reasons.push(`${city.name}: SKIP entries \u2014 ensemble median ${pool2.medianF.toFixed(1)}\xB0F vs market favorite mid ${guard.favoriteMid?.toFixed(1)}\xB0F (station-bias guard); snapshots recorded`);
+      }
+      const snapRows = event.brackets.map((b) => ({
+        lane: LANE3,
+        userId,
+        marketTicker: b.ticker,
+        eventTicker: event.eventTicker,
+        seriesTicker: city.series,
+        yesBidCents: b.yesBid,
+        yesAskCents: b.yesAsk,
+        lastPriceCents: b.yesProbability,
+        volume: b.volume,
+        kind: "interval"
+      }));
+      const openedTickers = /* @__PURE__ */ new Set();
+      if (!guard.blocked) {
+        for (const b of event.brackets) {
+          if (!b.hasLiquidity) continue;
+          const ask = b.yesAsk > 0 ? b.yesAsk : b.yesProbability;
+          const spread = b.yesBid > 0 ? ask - b.yesBid : SPREAD_MAX_CENTS3() + 1;
+          const modelProbPct = Math.round(bucketProbFromMembers(pool2.members, b) * 1e3) / 10;
+          const edge = edgeAfterFeesPts(modelProbPct, ask);
+          const liquidity = b.volume || 0;
+          if (!lateFavEntryQualifies({
+            minutesToEnd: mins,
+            askCents: ask,
+            spreadCents: spread,
+            edgeAfterFeesPts: edge,
+            liquidity,
+            maxWindowMin: WINDOW_MAX_MIN(),
+            minWindowMin: WINDOW_MIN_MIN(),
+            minEntryCents: MIN_ENTRY_CENTS3(),
+            maxEntryCents: MAX_ENTRY_CENTS3(),
+            minEdgePts: MIN_EDGE_PTS(),
+            spreadMaxCents: SPREAD_MAX_CENTS3(),
+            minLiquidity: MIN_LIQUIDITY()
+          })) continue;
+          const { rows: dup } = await pool.query(
+            `SELECT id FROM kalshi_late_favorite_shadow_trades WHERE user_id=$1 AND ticker=$2 AND status='open'`,
+            [userId, b.ticker]
+          );
+          if (dup.length) continue;
+          const feePct = lateFavFeePct(ask / 100);
+          const notional = NOTIONAL_USD3();
+          const category = `weather:${city.code}`;
+          const opened = await tryOpen(async () => {
+            const ins = await pool.query(
+              `INSERT INTO kalshi_late_favorite_shadow_trades
+                 (user_id, strategy, category, subject, city_code, city_name, series_ticker, event_ticker, ticker,
+                  subtitle, target_date, entry_price_cents, entry_bid_cents, entry_ask_cents, model_prob_pct,
+                  edge_cents, model_source, minutes_to_close_at_entry, liquidity, event_end_time,
+                  contracts, notional_usd, fee_pct, cost_model)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,'placeholder')
+               ON CONFLICT (user_id, ticker) WHERE status='open' DO NOTHING RETURNING id`,
+              [
+                userId,
+                STRATEGY3,
+                category,
+                city.code,
+                city.code,
+                city.name,
+                city.series,
+                event.eventTicker,
+                b.ticker,
+                b.subtitle,
+                targetDate,
+                ask,
+                b.yesBid || null,
+                b.yesAsk || null,
+                modelProbPct,
+                edge,
+                "weather_ensemble",
+                mins,
+                liquidity,
+                event.closeTime || null,
+                notional / (ask / 100),
+                notional,
+                feePct
+              ]
+            ).catch(() => ({ rows: [] }));
+            const tradeId = ins.rows[0]?.id;
+            if (!tradeId) return null;
+            await pool.query(
+              `INSERT INTO kalshi_late_favorite_shadow_context
+                 (trade_id, user_id, strategy, category, ticker, model_prob_pct, model_source,
+                  market_ask_cents, market_bid_cents, edge_after_fees_pts, spread_cents, liquidity,
+                  minutes_to_close, hour_utc, ensemble_members, ensemble_median_f, maker_entry_cents)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT (trade_id) DO NOTHING`,
+              [
+                tradeId,
+                userId,
+                STRATEGY3,
+                category,
+                b.ticker,
+                modelProbPct,
+                "weather_ensemble",
+                ask,
+                b.yesBid || null,
+                edge,
+                spread,
+                liquidity,
+                mins,
+                (/* @__PURE__ */ new Date()).getUTCHours(),
+                pool2.members.length,
+                pool2.medianF,
+                b.yesBid || null
+              ]
+            ).catch(() => {
+            });
+            return tradeId;
+          });
+          if (opened) openedTickers.add(b.ticker);
+        }
+      }
+      for (const s of snapRows) if (openedTickers.has(s.marketTicker)) s.kind = "decision";
+      result.snapshots += await recordKalshiPriceSnapshots(snapRows);
+    } catch (err) {
+      result.reasons.push(`${city.name}: ${err.message}`);
+    }
+  }
+  _lastCycle3 = result;
+  return result;
+}
+async function resolveLateFavoriteShadowTrades(userId) {
+  await ensureKalshiLateFavoriteShadowTables();
+  const { rows } = await pool.query(
+    `SELECT t.id, t.ticker, t.event_ticker, t.series_ticker, t.entry_price_cents, t.entry_bid_cents, t.fee_pct, t.opened_at,
+            c.max_favorable_pct, c.max_adverse_pct
+       FROM kalshi_late_favorite_shadow_trades t
+       LEFT JOIN kalshi_late_favorite_shadow_context c ON c.trade_id = t.id
+      WHERE t.user_id=$1 AND t.status='open'`,
+    [userId]
+  );
+  let closed = 0;
+  for (const t of rows) {
+    try {
+      const st = await getKalshiMarketStatus(String(t.ticker));
+      if (!st) continue;
+      if (st.result === "yes" || st.result === "no") {
+        const yes = st.result === "yes";
+        const ret = lateFavSettlementReturnPct(Number(t.entry_price_cents), yes, Number(t.fee_pct) || 0);
+        const gross = yes ? (100 - Number(t.entry_price_cents)) / Number(t.entry_price_cents) * 100 : -100;
+        const makerRet = makerCounterfactualReturnPct(Number(t.entry_bid_cents), yes);
+        await pool.query(
+          `UPDATE kalshi_late_favorite_shadow_trades
+              SET status='closed', result=$2, exit_price_cents=$3, exit_reason='settlement',
+                  gross_return_pct=$4, return_pct=$5, r_multiple=$6, closed_at=now()
+            WHERE id=$1 AND status='open'`,
+          [t.id, st.result, yes ? 100 : 0, gross, ret, ret / 100]
+        );
+        await pool.query(
+          `UPDATE kalshi_late_favorite_shadow_context
+              SET closed_at=now(), exit_reason='settlement',
+                  hold_minutes=extract(epoch from (now() - $2::timestamptz)) / 60, net_pct=$3, maker_return_pct=$4
+            WHERE trade_id=$1`,
+          [t.id, t.opened_at, ret, makerRet]
+        ).catch(() => {
+        });
+        await recordKalshiPriceSnapshots([{
+          lane: LANE3,
+          userId,
+          marketTicker: String(t.ticker),
+          eventTicker: t.event_ticker,
+          seriesTicker: t.series_ticker,
+          yesBidCents: st.yesBid,
+          yesAskCents: st.yesAsk,
+          lastPriceCents: st.lastPrice,
+          kind: "settlement"
+        }]);
+        closed++;
+      } else if ((st.status === "closed" || st.status === "finalized") && Date.now() - new Date(t.opened_at).getTime() > 72 * 36e5) {
+        await pool.query(
+          `UPDATE kalshi_late_favorite_shadow_trades
+              SET status='expired', exit_reason='no_result_72h', exclude_from_stats=true, closed_at=now()
+            WHERE id=$1 AND status='open'`,
+          [t.id]
+        );
+        closed++;
+      } else {
+        const cur = st.lastPrice > 0 ? st.lastPrice : st.yesBid > 0 && st.yesAsk > 0 ? Math.round((st.yesBid + st.yesAsk) / 2) : 0;
+        if (cur > 0) {
+          const step = excursionStep(
+            {
+              maxFavorablePct: t.max_favorable_pct == null ? null : Number(t.max_favorable_pct),
+              maxAdversePct: t.max_adverse_pct == null ? null : Number(t.max_adverse_pct)
+            },
+            Number(t.entry_price_cents),
+            cur
+          );
+          await pool.query(
+            `UPDATE kalshi_late_favorite_shadow_context SET max_favorable_pct=$2, max_adverse_pct=$3 WHERE trade_id=$1`,
+            [t.id, step.maxFavorablePct, step.maxAdversePct]
+          ).catch(() => {
+          });
+        }
+      }
+    } catch {
+    }
+  }
+  return closed;
+}
+function lateFavBucketsOf(c) {
+  const b = {};
+  if (c.category) b.category = c.category;
+  if (c.edge_after_fees_pts != null) b.edge = c.edge_after_fees_pts < 5 ? "3-5pts" : c.edge_after_fees_pts < 8 ? "5-8pts" : "8pts+";
+  if (c.model_prob_pct != null) b.prob = c.model_prob_pct < 90 ? "85-90%" : c.model_prob_pct < 95 ? "90-95%" : "95%+";
+  if (c.minutes_to_close != null) b.window = c.minutes_to_close < 15 ? "0-15m" : c.minutes_to_close < 30 ? "15-30m" : "30-60m";
+  if (c.model_source) b.source = c.model_source.split(":")[0];
+  return b;
+}
+function quantile6(s, q) {
+  if (!s.length) return 0;
+  const p2 = (s.length - 1) * q, lo2 = Math.floor(p2), hi2 = Math.ceil(p2);
+  return s[lo2] + (s[hi2] - s[lo2]) * (p2 - lo2);
+}
+function aggregateLateFavStats(rows) {
+  const g = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    const v = Number(r.net_pct);
+    if (!Number.isFinite(v)) continue;
+    for (const [dim, bucket] of Object.entries({ ...lateFavBucketsOf(r), all: "all" })) {
+      const k2 = `${STRATEGY3}|${dim}|${bucket}`;
+      (g.get(k2) ?? g.set(k2, []).get(k2)).push(v);
+    }
+  }
+  return Array.from(g.entries()).map(([k2, v]) => {
+    const [strategy, dim, bucket] = k2.split("|");
+    const s = v.slice().sort((a, b) => a - b);
+    const med = quantile6(s, 0.5);
+    const verdict = s.length >= 15 ? med > 0.5 ? "favor" : med < -1 ? "avoid" : "learning" : "learning";
+    return { strategy, dim, bucket, n: s.length, medianNet: med, winRate: s.filter((x) => x > 0).length / s.length, verdict };
+  });
+}
+async function getKalshiLateFavoriteShadowReport(userId, days = 30) {
+  const windowDays = Number.isFinite(days) ? Math.max(1, Math.min(365, Math.floor(days))) : 30;
+  await ensureKalshiLateFavoriteShadowTables();
+  const validWhere = `user_id=$1 AND status='closed' AND exclude_from_stats IS NOT TRUE
+    AND return_pct IS NOT NULL AND closed_at >= now() - ($2::int * interval '1 day')`;
+  const simOn = accountSimEnabled();
+  const [summaryRes, byCategoryRes, openRes, recentRes, statsRows, snapshots, closesRes, takerMakerRes, readinessRes] = await Promise.all([
+    pool.query(
+      `SELECT (SELECT count(*)::int FROM kalshi_late_favorite_shadow_trades WHERE user_id=$1 AND status='open') AS open_count,
+         count(*)::int AS closed_count,
+         (count(*) FILTER (WHERE return_pct > 0))::int AS wins,
+         CASE WHEN count(*) > 0 THEN (count(*) FILTER (WHERE return_pct > 0))::float / count(*)::float END AS win_rate,
+         avg(return_pct)::float AS avg_return_pct, avg(r_multiple)::float AS avg_r,
+         COALESCE(sum(notional_usd * return_pct / 100), 0)::float AS est_net_pnl_usd,
+         (SELECT max(opened_at) FROM kalshi_late_favorite_shadow_trades WHERE user_id=$1) AS last_opened_at,
+         max(closed_at) AS last_closed_at
+       FROM kalshi_late_favorite_shadow_trades WHERE ${validWhere}`,
+      [userId, windowDays]
+    ),
+    pool.query(
+      `SELECT category, count(*)::int AS trades,
+         (count(*) FILTER (WHERE return_pct > 0))::int AS wins,
+         ((count(*) FILTER (WHERE return_pct > 0))::float / count(*)::float) AS win_rate,
+         avg(return_pct)::float AS avg_return_pct,
+         COALESCE(sum(notional_usd * return_pct / 100), 0)::float AS est_net_pnl_usd
+       FROM kalshi_late_favorite_shadow_trades WHERE ${validWhere} GROUP BY category ORDER BY trades DESC`,
+      [userId, windowDays]
+    ),
+    pool.query(
+      `SELECT t.id, t.category, t.subject, t.opponent, t.ticker, t.subtitle, t.entry_price_cents,
+         t.model_prob_pct, t.edge_cents, t.model_source, t.minutes_to_close_at_entry,
+         t.contracts, t.notional_usd, t.opened_at, t.event_end_time
+       FROM kalshi_late_favorite_shadow_trades t
+       WHERE t.user_id=$1 AND t.status='open' ORDER BY t.opened_at DESC LIMIT 30`,
+      [userId]
+    ),
+    pool.query(
+      `SELECT t.id, t.category, t.subject, t.opponent, t.ticker, t.subtitle, t.entry_price_cents,
+         t.result, t.return_pct, t.r_multiple, t.exit_reason, t.closed_at, t.model_prob_pct, t.edge_cents,
+         c.maker_return_pct
+       FROM kalshi_late_favorite_shadow_trades t
+       LEFT JOIN kalshi_late_favorite_shadow_context c ON c.trade_id = t.id
+       WHERE t.user_id=$1 AND t.status='closed' AND t.exclude_from_stats IS NOT TRUE AND t.return_pct IS NOT NULL
+         AND t.closed_at >= now() - ($2::int * interval '1 day')
+       ORDER BY t.closed_at DESC LIMIT 10`,
+      [userId, windowDays]
+    ),
+    pool.query(
+      `SELECT c.category, c.edge_after_fees_pts, c.model_prob_pct, c.minutes_to_close, c.model_source, c.net_pct
+       FROM kalshi_late_favorite_shadow_context c JOIN kalshi_late_favorite_shadow_trades t ON t.id = c.trade_id
+       WHERE c.user_id=$1 AND c.closed_at IS NOT NULL AND c.net_pct IS NOT NULL AND t.exclude_from_stats IS NOT TRUE
+         AND c.closed_at >= now() - interval '60 days'`,
+      [userId]
+    ),
+    countKalshiPriceSnapshots(LANE3, userId),
+    simOn ? pool.query(
+      `SELECT return_pct::float AS return_pct
+         FROM kalshi_late_favorite_shadow_trades
+         WHERE ${validWhere}
+         ORDER BY closed_at ASC, id ASC`,
+      [userId, windowDays]
+    ) : Promise.resolve(null),
+    pool.query(
+      `SELECT count(*)::int AS n,
+         COALESCE(sum(t.notional_usd * t.return_pct / 100), 0)::float AS taker_net,
+         COALESCE(sum(t.notional_usd * c.maker_return_pct / 100), 0)::float AS maker_net
+       FROM kalshi_late_favorite_shadow_trades t
+       JOIN kalshi_late_favorite_shadow_context c ON c.trade_id = t.id
+       WHERE t.user_id=$1 AND t.status='closed' AND t.exclude_from_stats IS NOT TRUE
+         AND t.return_pct IS NOT NULL AND c.maker_return_pct IS NOT NULL
+         AND t.closed_at >= now() - ($2::int * interval '1 day')`,
+      [userId, windowDays]
+    ),
+    // Readiness is graded on a fixed 90-day lookback, independent of the
+    // panel's display window — the bar does not move with the toggle.
+    pool.query(
+      `SELECT return_pct::float AS return_pct, notional_usd::float AS notional_usd, closed_at
+       FROM kalshi_late_favorite_shadow_trades
+       WHERE user_id=$1 AND status='closed' AND exclude_from_stats IS NOT TRUE AND return_pct IS NOT NULL
+         AND closed_at >= now() - interval '90 days'
+       ORDER BY closed_at ASC, id ASC`,
+      [userId]
+    )
+  ]);
+  const s = summaryRes.rows[0] || {};
+  const accountSim = simOn ? accountReplay((closesRes?.rows || []).map((r) => Number(r.return_pct))) : void 0;
+  const rRows = readinessRes.rows || [];
+  const rPcts = rRows.map((r) => Number(r.return_pct)).filter(Number.isFinite);
+  const rAvg = rPcts.length ? rPcts.reduce((a, b) => a + b, 0) / rPcts.length : null;
+  const rReplay = accountReplay(rPcts);
+  const flags = weeklyLosingFlags(
+    rRows.map((r) => ({ closedAtMs: new Date(r.closed_at).getTime(), pnlUsd: Number(r.notional_usd) * Number(r.return_pct) / 100 })),
+    Date.now()
+  );
+  const readinessEval = lateFavReadiness({
+    resolvedCount: rPcts.length,
+    avgNetPct: rAvg,
+    noLosingWeek: flags.noLosingWeek,
+    replayDrawdownPct: rReplay.maxDrawdownPct
+  });
+  const tm = takerMakerRes.rows[0] || {};
+  return {
+    enabled: lateFavoriteShadowEnabled(),
+    strategy: STRATEGY3,
+    gates: {
+      windowMaxMin: WINDOW_MAX_MIN(),
+      windowMinMin: WINDOW_MIN_MIN(),
+      minEdgePts: MIN_EDGE_PTS(),
+      minEntryCents: MIN_ENTRY_CENTS3(),
+      maxEntryCents: MAX_ENTRY_CENTS3(),
+      spreadMaxCents: SPREAD_MAX_CENTS3()
+    },
+    activation: {
+      oddspapiKeyConfigured: !!process.env.ODDSPAPI_KEY,
+      oddsApiKeyConfigured: !!process.env.ODDS_API_KEY,
+      activeSource: configuredOddsSource()
+    },
+    ...accountSim ? { accountSim } : {},
+    summary: {
+      openCount: Number(s.open_count ?? 0),
+      closedCount: Number(s.closed_count ?? 0),
+      wins: Number(s.wins ?? 0),
+      winRate: s.win_rate == null ? null : Number(s.win_rate),
+      avgReturnPct: s.avg_return_pct == null ? null : Number(s.avg_return_pct),
+      avgR: s.avg_r == null ? null : Number(s.avg_r),
+      estNetPnlUsd: Number(s.est_net_pnl_usd ?? 0),
+      snapshots,
+      lastOpenedAt: s.last_opened_at ?? null,
+      lastClosedAt: s.last_closed_at ?? null
+    },
+    readiness: {
+      windowDays: 90,
+      resolvedCount: rPcts.length,
+      minResolved: LATE_FAV_BAR.minResolved,
+      avgNetPct: rAvg,
+      noLosingWeek: flags.noLosingWeek,
+      currentWeekLosing: flags.currentWeekLosing,
+      priorWeekLosing: flags.priorWeekLosing,
+      replayDrawdownPct: rReplay.maxDrawdownPct,
+      maxDrawdownPct: LATE_FAV_BAR.maxDrawdownPct,
+      ready: readinessEval.ready,
+      checks: readinessEval.checks
+    },
+    takerMaker: {
+      closedCount: Number(tm.n ?? 0),
+      takerNetPnlUsd: Number(tm.taker_net ?? 0),
+      makerNetPnlUsd: Number(tm.maker_net ?? 0)
+    },
+    byCategory: byCategoryRes.rows.map((r) => ({
+      category: r.category,
+      trades: Number(r.trades),
+      wins: Number(r.wins),
+      win_rate: r.win_rate == null ? null : Number(r.win_rate),
+      avg_return_pct: r.avg_return_pct == null ? null : Number(r.avg_return_pct),
+      est_net_pnl_usd: Number(r.est_net_pnl_usd ?? 0)
+    })),
+    openPositions: openRes.rows,
+    recentCloses: recentRes.rows,
+    bucketStats: aggregateLateFavStats(statsRows.rows),
+    lastCycle: _lastCycle3
+  };
+}
+async function resolveOwnerUserId5() {
+  if (_ownerId5) return _ownerId5;
+  const env = Number(process.env.KALSHI_LATE_FAVORITE_USER_ID);
+  if (Number.isFinite(env) && env > 0) {
+    _ownerId5 = env;
+    return _ownerId5;
+  }
+  try {
+    const { rows } = await pool.query(`SELECT id FROM users WHERE is_admin = true ORDER BY id LIMIT 1`);
+    _ownerId5 = rows[0]?.id ?? 1;
+  } catch {
+    _ownerId5 = 1;
+  }
+  return _ownerId5;
+}
+function startKalshiLateFavoriteShadow() {
+  if (_started10) return;
+  _started10 = true;
+  if (!lateFavoriteShadowEnabled()) {
+    console.log("[kalshi-late-favorite] disabled (KALSHI_LATE_FAVORITE=off).");
+    return;
+  }
+  if (!configuredOddsSource() && !_idleLogged2) {
+    _idleLogged2 = true;
+    console.log("[kalshi-late-favorite] sports half idle \u2014 no odds API key configured (ODDSPAPI_KEY / ODDS_API_KEY). Weather half is keyless and active.");
+  }
+  const tick3 = async () => {
+    try {
+      const uid2 = await resolveOwnerUserId5();
+      if (uid2) await runKalshiLateFavoriteShadowCycle(uid2);
+      loopTick("kalshi-late-favorite");
+    } catch (e) {
+      console.error("[kalshi-late-favorite] tick failed (non-fatal):", e?.message ?? e);
+    }
+  };
+  setTimeout(tick3, 6 * 6e4).unref?.();
+  setInterval(tick3, EVERY_MS5()).unref?.();
+  console.log("[kalshi-late-favorite] started \u2014 SHADOW lane on late-window favorites vs book/ensemble models (no Kalshi credentials, no orders).");
+}
+var LANE3, STRATEGY3, lateFavoriteShadowEnabled, num17, WINDOW_MAX_MIN, WINDOW_MIN_MIN, MIN_ENTRY_CENTS3, MAX_ENTRY_CENTS3, MIN_EDGE_PTS, SPREAD_MAX_CENTS3, MIN_LIQUIDITY, MAX_OPEN6, MAX_PER_CYCLE2, ODDS_CALL_CAP, NOTIONAL_USD3, EVERY_MS5, LATE_FAV_BAR, lateFavFeePct, lateFavSettlementReturnPct, defaultFetcher3, KALSHI_BASE4, dollarsToCents2, _papiSportsCache2, _papiCatalogCache2, _lastCycle3, _ownerId5, _started10, _idleLogged2;
+var init_kalshi_late_favorite_shadow = __esm({
+  "server/services/kalshi-late-favorite-shadow.ts"() {
+    "use strict";
+    init_db();
+    init_crash_heartbeat();
+    init_ensure_kalshi_late_favorite_shadow_tables();
+    init_kalshi();
+    init_kalshi_price_snapshots();
+    init_kalshi_stock_shadow();
+    init_kalshi_sports_shadow();
+    init_kalshi_weather();
+    init_kalshi_weather_shadow();
+    LANE3 = "kalshi_late_favorite";
+    STRATEGY3 = "late_window_favorite";
+    lateFavoriteShadowEnabled = () => process.env.KALSHI_LATE_FAVORITE !== "off";
+    num17 = (n, d) => {
+      const v = Number(process.env[n]);
+      return Number.isFinite(v) && v > 0 ? v : d;
+    };
+    WINDOW_MAX_MIN = () => num17("KALSHI_LATE_FAV_WINDOW_MIN", 60);
+    WINDOW_MIN_MIN = () => num17("KALSHI_LATE_FAV_WINDOW_MIN_MIN", 2);
+    MIN_ENTRY_CENTS3 = () => Math.floor(num17("KALSHI_LATE_FAV_MIN_ENTRY_CENTS", 85));
+    MAX_ENTRY_CENTS3 = () => Math.floor(num17("KALSHI_LATE_FAV_MAX_ENTRY_CENTS", 97));
+    MIN_EDGE_PTS = () => num17("KALSHI_LATE_FAV_MIN_EDGE_PTS", 3);
+    SPREAD_MAX_CENTS3 = () => Math.floor(num17("KALSHI_LATE_FAV_SPREAD_MAX_CENTS", 4));
+    MIN_LIQUIDITY = () => num17("KALSHI_LATE_FAV_MIN_LIQUIDITY", 100);
+    MAX_OPEN6 = () => Math.floor(num17("KALSHI_LATE_FAV_MAX_OPEN", 40));
+    MAX_PER_CYCLE2 = () => Math.floor(num17("KALSHI_LATE_FAV_MAX_PER_CYCLE", 10));
+    ODDS_CALL_CAP = () => Math.floor(num17("KALSHI_LATE_FAV_ODDS_CALL_CAP", 8));
+    NOTIONAL_USD3 = () => num17("KALSHI_LATE_FAV_NOTIONAL_USD", 100);
+    EVERY_MS5 = () => num17("KALSHI_LATE_FAV_EVERY_MIN", 5) * 6e4;
+    LATE_FAV_BAR = { minResolved: 50, maxDrawdownPct: 10 };
+    lateFavFeePct = sportsFeePct;
+    lateFavSettlementReturnPct = sportsSettlementReturnPct;
+    defaultFetcher3 = async (url2) => {
+      const res2 = await fetch(url2, { headers: { "User-Agent": "VEDD-Trading-AI/1.0", Accept: "application/json" }, signal: AbortSignal.timeout(12e3) });
+      if (!res2.ok) throw new Error(`fetch ${res2.status} for ${url2.split("?")[0]}`);
+      return res2.json();
+    };
+    KALSHI_BASE4 = "https://api.elections.kalshi.com/trade-api/v2";
+    dollarsToCents2 = (v) => {
+      const n = parseFloat(String(v ?? ""));
+      return Number.isFinite(n) ? Math.round(n * 100) : 0;
+    };
+    _papiSportsCache2 = { at: 0, map: /* @__PURE__ */ new Map() };
+    _papiCatalogCache2 = /* @__PURE__ */ new Map();
+    _lastCycle3 = null;
+    _ownerId5 = null;
+    _started10 = false;
+    _idleLogged2 = false;
   }
 });
 
@@ -80088,12 +81079,12 @@ async function getSettingsOverview(userId) {
   }
   return { engines };
 }
-var num17, bool, text2, secs, ENGINES;
+var num18, bool, text2, secs, ENGINES;
 var init_settings_overview = __esm({
   "server/services/settings-overview.ts"() {
     "use strict";
     init_db();
-    num17 = (key, label, standard, from) => ({ key, from, label, standard, fmt: "num" });
+    num18 = (key, label, standard, from) => ({ key, from, label, standard, fmt: "num" });
     bool = (key, label, standard, from) => ({ key, from, label, standard, fmt: "bool" });
     text2 = (key, label, standard, from) => ({ key, from, label, standard, fmt: "text" });
     secs = (key, label, standard, from) => ({ key, from, label, standard, fmt: "secs" });
@@ -80103,24 +81094,24 @@ var init_settings_overview = __esm({
         name: "FX Engine",
         // Standards: getDefaultConfig() literal in live-trading-engine.ts.
         fields: [
-          num17("minConfidence", "Minimum confidence to trade", 70),
+          num18("minConfidence", "Minimum confidence to trade", 70),
           text2("strategyMode", "Strategy mode", "aggressive"),
-          num17("maxOpenTrades", "Max open trades at once", 5),
-          num17("riskPerTrade", "Risk per trade (%)", 1),
-          num17("maxRiskPerTradePct", "Hard cap: risk per trade (%)", 2),
-          num17("maxDailyLossPct", "Daily loss breaker (%)", 4),
-          num17("dailyLossLimit", "Daily loss limit (%)", 5),
-          num17("maxDrawdownPct", "Drawdown breaker below peak (%)", 8),
-          num17("drawdownShieldThreshold", "Drawdown shield (%)", 3),
-          num17("maxLotSize", "Max lot size", 0.1),
-          num17("maxLot", "Absolute lot ceiling (0 = none)", 0),
-          num17("maxDailyTrades", "Max trades per day (0 = unlimited)", 0),
-          num17("maxTradesPerPairPerDay", "Max trades per pair per day", 2),
+          num18("maxOpenTrades", "Max open trades at once", 5),
+          num18("riskPerTrade", "Risk per trade (%)", 1),
+          num18("maxRiskPerTradePct", "Hard cap: risk per trade (%)", 2),
+          num18("maxDailyLossPct", "Daily loss breaker (%)", 4),
+          num18("dailyLossLimit", "Daily loss limit (%)", 5),
+          num18("maxDrawdownPct", "Drawdown breaker below peak (%)", 8),
+          num18("drawdownShieldThreshold", "Drawdown shield (%)", 3),
+          num18("maxLotSize", "Max lot size", 0.1),
+          num18("maxLot", "Absolute lot ceiling (0 = none)", 0),
+          num18("maxDailyTrades", "Max trades per day (0 = unlimited)", 0),
+          num18("maxTradesPerPairPerDay", "Max trades per pair per day", 2),
           bool("trailingStopEnabled", "Trailing stops", true),
           bool("profitLockEnabled", "Profit lock from +1R", true),
-          num17("stopHoldUntilR", "Stop cannot tighten before (R)", 1),
+          num18("stopHoldUntilR", "Stop cannot tighten before (R)", 1),
           bool("propFirmMode", "Prop firm mode", false),
-          num17("propFirmDailyDrawdownLimit", "Prop firm daily drawdown (%)", 4),
+          num18("propFirmDailyDrawdownLimit", "Prop firm daily drawdown (%)", 4),
           bool("autoFlattenOnBreach", "Close trades when a breaker trips", false),
           bool("brainLearningMode", "Brain learning", true),
           bool("brainShadowEnabled", "Practice results feed the brain", true),
@@ -80137,12 +81128,12 @@ var init_settings_overview = __esm({
         name: "Sol Engine",
         // Standards: DEFAULT_CONFIG in sol-engine.ts.
         fields: [
-          num17("minConfidence", "Minimum confidence to trade", 65),
-          num17("riskPerTradePct", "Risk per trade (%)", 1),
-          num17("maxDailyTrades", "Max trades per day (0 = unlimited)", 0),
-          num17("maxTokens", "Max tokens tracked at once", 10),
+          num18("minConfidence", "Minimum confidence to trade", 65),
+          num18("riskPerTradePct", "Risk per trade (%)", 1),
+          num18("maxDailyTrades", "Max trades per day (0 = unlimited)", 0),
+          num18("maxTokens", "Max tokens tracked at once", 10),
           bool("shieldEnabled", "Loss shield", true),
-          num17("shieldThreshold", "Shield trips at drawdown (%)", 10),
+          num18("shieldThreshold", "Shield trips at drawdown (%)", 10),
           bool("useKelly", "Kelly position sizing", false),
           text2("directionFilter", "Direction filter", "buy_only"),
           bool("stopOrdersEnabled", "Stop orders", false),
@@ -80161,22 +81152,22 @@ var init_settings_overview = __esm({
         name: "Kalshi Engine",
         // Standards: DEFAULT_CONFIG in kalshi-engine.ts.
         fields: [
-          num17("minConfidence", "Minimum confidence to trade", 70),
-          num17("maxOpenTrades", "Max open trades at once", 3),
-          num17("maxTradesPerDay", "Max trades per day", 10),
-          num17("contractsPerTrade", "Contracts per trade", 5),
-          num17("riskPctPerTrade", "Risk per trade (%)", 5),
-          num17("takeProfitCents", "Take profit (%)", 50),
-          num17("stopLossCents", "Stop loss (%)", 40),
-          num17("minEntryPriceCents", "Cheapest entry allowed (cents)", 30),
+          num18("minConfidence", "Minimum confidence to trade", 70),
+          num18("maxOpenTrades", "Max open trades at once", 3),
+          num18("maxTradesPerDay", "Max trades per day", 10),
+          num18("contractsPerTrade", "Contracts per trade", 5),
+          num18("riskPctPerTrade", "Risk per trade (%)", 5),
+          num18("takeProfitCents", "Take profit (%)", 50),
+          num18("stopLossCents", "Stop loss (%)", 40),
+          num18("minEntryPriceCents", "Cheapest entry allowed (cents)", 30),
           bool("requireConfluence", "Requires confluence", true),
           bool("ruinGuardEnabled", "Ruin guard (bad-day halt)", true),
-          num17("dailyLossLimitPct", "Daily loss limit (%)", 5),
-          num17("maxDrawdownLimitPct", "Max drawdown limit (%)", 10),
+          num18("dailyLossLimitPct", "Daily loss limit (%)", 5),
+          num18("maxDrawdownLimitPct", "Max drawdown limit (%)", 10),
           bool("kalshiBrainGating", "Brain can hard-block setups", true),
           bool("brainLearningMode", "Brain learning", true),
           bool("weatherEnabled", "Weather engine", false),
-          num17("cooldownMinutes", "Cooldown between trades (min)", 20)
+          num18("cooldownMinutes", "Cooldown between trades (min)", 20)
         ],
         load: async (userId) => {
           const { getKalshiEngineState: getKalshiEngineState2 } = await Promise.resolve().then(() => (init_kalshi_engine(), kalshi_engine_exports));
@@ -80188,17 +81179,17 @@ var init_settings_overview = __esm({
         name: "Crypto Engine",
         // Standards: column defaults in ensure-cryptocom-engine-tables.ts.
         fields: [
-          num17("minConfidence", "Minimum confidence to trade", 70, "min_confidence"),
-          num17("maxOpenTrades", "Max open trades at once", 3, "max_open_trades"),
-          num17("riskPerTrade", "Risk per trade (%)", 1, "risk_per_trade"),
-          num17("dailyLossLimit", "Daily loss limit (%)", 5, "daily_loss_limit"),
-          num17("maxDailyTrades", "Max trades per day (0 = unlimited)", 0, "max_daily_trades"),
-          num17("drawdownShield", "Drawdown shield (%)", 3, "drawdown_shield_threshold"),
-          num17("leverage", "Leverage", 3, "leverage"),
+          num18("minConfidence", "Minimum confidence to trade", 70, "min_confidence"),
+          num18("maxOpenTrades", "Max open trades at once", 3, "max_open_trades"),
+          num18("riskPerTrade", "Risk per trade (%)", 1, "risk_per_trade"),
+          num18("dailyLossLimit", "Daily loss limit (%)", 5, "daily_loss_limit"),
+          num18("maxDailyTrades", "Max trades per day (0 = unlimited)", 0, "max_daily_trades"),
+          num18("drawdownShield", "Drawdown shield (%)", 3, "drawdown_shield_threshold"),
+          num18("leverage", "Leverage", 3, "leverage"),
           text2("directionFilter", "Direction filter", "both", "direction_filter"),
           bool("brainLearning", "Brain learning", true, "brain_learning_mode"),
           bool("cryptoBrain", "Crypto brain", true, "crypto_brain_enabled"),
-          num17("compositeScore", "Composite entry score needed", 72, "composite_min_edge_score"),
+          num18("compositeScore", "Composite entry score needed", 72, "composite_min_edge_score"),
           bool("autoExecution", "Auto execution", false, "enable_auto_execution"),
           bool("kelly", "Kelly position sizing", false, "use_kelly_criterion"),
           secs("scanInterval", "Scan interval", 12e4, "scan_interval_ms"),
@@ -80226,13 +81217,13 @@ __export(practice_costs_report_exports, {
 });
 function costModelConstants() {
   return {
-    cryptoFeeBps: num18("CRYPTO_PAPER_FEE_BPS", 30),
-    cryptoFeeDeepBps: num18("CRYPTO_PAPER_FEE_DEEP_BPS", 5),
-    cryptoFloorMult: num18("CRYPTO_PAPER_COST_FLOOR_MULT", 3),
-    solSlippagePct: num18("SOL_PAPER_SLIPPAGE_PCT", 0.5),
-    solFeePumpfunPct: num18("SOL_PAPER_FEE_PUMPFUN_PCT", 1),
-    solFeeDefaultPct: num18("SOL_PAPER_FEE_DEFAULT_PCT", 0.3),
-    solImpactFallbackPct: num18("SOL_PAPER_IMPACT_FALLBACK_PCT", 1)
+    cryptoFeeBps: num19("CRYPTO_PAPER_FEE_BPS", 30),
+    cryptoFeeDeepBps: num19("CRYPTO_PAPER_FEE_DEEP_BPS", 5),
+    cryptoFloorMult: num19("CRYPTO_PAPER_COST_FLOOR_MULT", 3),
+    solSlippagePct: num19("SOL_PAPER_SLIPPAGE_PCT", 0.5),
+    solFeePumpfunPct: num19("SOL_PAPER_FEE_PUMPFUN_PCT", 1),
+    solFeeDefaultPct: num19("SOL_PAPER_FEE_DEFAULT_PCT", 0.3),
+    solImpactFallbackPct: num19("SOL_PAPER_IMPACT_FALLBACK_PCT", 1)
   };
 }
 async function practiceCostReport(userId, days = 90) {
@@ -80266,12 +81257,12 @@ async function practiceCostReport(userId, days = 90) {
   }
   return out;
 }
-var num18, BANDS;
+var num19, BANDS;
 var init_practice_costs_report = __esm({
   "server/services/practice-costs-report.ts"() {
     "use strict";
     init_db();
-    num18 = (name, dflt) => {
+    num19 = (name, dflt) => {
       const v = Number(process.env[name]);
       return Number.isFinite(v) && v >= 0 ? v : dflt;
     };
@@ -93137,9 +94128,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "ce9e13d3";
-var BUILD_BRANCH = "main";
-var BUILT_AT = "2026-11-29T04:36:57.559Z";
+var BUILD_COMMIT = "92e932ce-dirty";
+var BUILD_BRANCH = "feat/kalshi-late-favorite";
+var BUILT_AT = "2026-11-29T05:32:06.290Z";
 
 // server/stripe.ts
 init_db();
@@ -111731,6 +112722,17 @@ Rules:
       res2.status(500).json({ error: err.message });
     }
   });
+  app2.get("/api/kalshi-late-favorite-shadow", async (req, res2) => {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
+    try {
+      const rawDays = Number(req.query.days);
+      const days = Number.isFinite(rawDays) ? Math.max(1, Math.min(365, Math.floor(rawDays))) : 30;
+      const { getKalshiLateFavoriteShadowReport: getKalshiLateFavoriteShadowReport2 } = await Promise.resolve().then(() => (init_kalshi_late_favorite_shadow(), kalshi_late_favorite_shadow_exports));
+      res2.json(await getKalshiLateFavoriteShadowReport2(req.user.id, days));
+    } catch (err) {
+      res2.status(500).json({ error: err.message });
+    }
+  });
   app2.get("/api/crypto-paper", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     try {
@@ -116343,16 +117345,16 @@ Respond with ONLY valid JSON:
     try {
       const { runRuinConeSimulation: runRuinConeSimulation2 } = await Promise.resolve().then(() => (init_ruin_cone(), ruin_cone_exports));
       const q = req.query;
-      const num19 = (v) => v != null && v !== "" ? Number(v) : void 0;
+      const num20 = (v) => v != null && v !== "" ? Number(v) : void 0;
       const result = await runRuinConeSimulation2(userId, {
-        numSimulations: num19(q.numSimulations),
-        numTrades: num19(q.numTrades),
-        startingEquity: num19(q.startingEquity),
-        dailyLossLimit: num19(q.dailyLossLimit),
-        maxDrawdownLimit: num19(q.maxDrawdownLimit),
-        consistencyRuleThreshold: num19(q.consistencyRuleThreshold),
-        profitTarget: num19(q.profitTarget),
-        sourceLimit: num19(q.sourceLimit),
+        numSimulations: num20(q.numSimulations),
+        numTrades: num20(q.numTrades),
+        startingEquity: num20(q.startingEquity),
+        dailyLossLimit: num20(q.dailyLossLimit),
+        maxDrawdownLimit: num20(q.maxDrawdownLimit),
+        consistencyRuleThreshold: num20(q.consistencyRuleThreshold),
+        profitTarget: num20(q.profitTarget),
+        sourceLimit: num20(q.sourceLimit),
         source: q.source ? String(q.source) : void 0,
         noCache: q.nocache === "1" || q.noCache === "true"
       });
@@ -129296,6 +130298,8 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
     startKalshiWeatherShadow2();
     const { startKalshiSportsShadow: startKalshiSportsShadow2 } = await Promise.resolve().then(() => (init_kalshi_sports_shadow(), kalshi_sports_shadow_exports));
     startKalshiSportsShadow2();
+    const { startKalshiLateFavoriteShadow: startKalshiLateFavoriteShadow2 } = await Promise.resolve().then(() => (init_kalshi_late_favorite_shadow(), kalshi_late_favorite_shadow_exports));
+    startKalshiLateFavoriteShadow2();
     const { startSolFollowerShadow: startSolFollowerShadow2 } = await Promise.resolve().then(() => (init_sol_follower(), sol_follower_exports));
     startSolFollowerShadow2();
     const { ensureJobWatchdog: ensureJobWatchdog2 } = await Promise.resolve().then(() => (init_explainer_video(), explainer_video_exports));

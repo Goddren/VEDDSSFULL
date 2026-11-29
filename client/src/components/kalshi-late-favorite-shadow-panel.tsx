@@ -80,7 +80,7 @@ export function KalshiLateFavoriteShadowPanel({ className = "" }: { className?: 
           <Hourglass className="h-5 w-5 text-amber-500" />
           <CardTitle className="text-lg">Kalshi Late-Window Favorites — Shadow</CardTitle>
           <Badge variant="secondary">SHADOW / SIMULATED</Badge>
-          <InfoExplainer label="About the late-window favorite shadow lane" testId="kalshi-late-favorite-shadow-info">
+          <InfoExplainer title="About the late-window favorite shadow lane" accent="border-l-amber-300/60">
             <p>
               In the last stretch of a game or a weather day, the winner is mostly known — but the market price
               doesn't always catch up. This lane waits for the final {data?.gates.windowMaxMin ?? 60} minutes before

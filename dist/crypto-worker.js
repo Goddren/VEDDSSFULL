@@ -17434,6 +17434,57 @@ var init_ensure_kalshi_sports_shadow_tables = __esm({
   }
 });
 
+// server/services/ensure-kalshi-late-favorite-shadow-tables.ts
+var ensure_kalshi_late_favorite_shadow_tables_exports = {};
+__export(ensure_kalshi_late_favorite_shadow_tables_exports, {
+  ensureKalshiLateFavoriteShadowTables: () => ensureKalshiLateFavoriteShadowTables
+});
+function ensureKalshiLateFavoriteShadowTables() {
+  if (!_ensured6) {
+    _ensured6 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_late_favorite_shadow_trades (
+      id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL DEFAULT 'late_window_favorite',
+      category text NOT NULL, subject text NOT NULL, opponent text,
+      league text, city_code text, city_name text,
+      series_ticker text NOT NULL, event_ticker text NOT NULL, ticker text NOT NULL,
+      subtitle text, target_date text,
+      direction text NOT NULL DEFAULT 'LONG',
+      entry_price_cents int NOT NULL, entry_bid_cents int, entry_ask_cents int,
+      model_prob_pct double precision NOT NULL, edge_cents double precision NOT NULL,
+      model_source text, minutes_to_close_at_entry double precision,
+      liquidity double precision, event_end_time timestamptz,
+      contracts double precision NOT NULL, notional_usd double precision NOT NULL,
+      fee_pct double precision NOT NULL DEFAULT 0, cost_model text NOT NULL DEFAULT 'placeholder',
+      status text NOT NULL DEFAULT 'open',
+      result text, exit_price_cents int, exit_reason text,
+      gross_return_pct double precision, return_pct double precision, r_multiple double precision,
+      exclude_from_stats boolean NOT NULL DEFAULT false,
+      opened_at timestamptz NOT NULL DEFAULT now(), closed_at timestamptz)`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_late_favorite_shadow_trades_user_status ON kalshi_late_favorite_shadow_trades (user_id, status)`)).then(() => pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS kalshi_late_favorite_shadow_trades_open_uniq ON kalshi_late_favorite_shadow_trades (user_id, ticker) WHERE status='open'`)).then(() => pool.query(`CREATE TABLE IF NOT EXISTS kalshi_late_favorite_shadow_context (
+      trade_id int PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL DEFAULT 'late_window_favorite',
+      category text NOT NULL, ticker text NOT NULL,
+      model_prob_pct double precision, model_source text,
+      market_ask_cents int, market_bid_cents int,
+      edge_after_fees_pts double precision, spread_cents int,
+      liquidity double precision, minutes_to_close double precision, hour_utc int,
+      book_home_price_dec double precision, book_away_price_dec double precision,
+      ensemble_members int, ensemble_median_f double precision,
+      maker_entry_cents int, maker_return_pct double precision,
+      max_favorable_pct double precision, max_adverse_pct double precision,
+      closed_at timestamptz, exit_reason text, hold_minutes double precision, net_pct double precision)`)).then(() => void 0).catch((e) => {
+      _ensured6 = null;
+      throw e;
+    });
+  }
+  return _ensured6;
+}
+var _ensured6;
+var init_ensure_kalshi_late_favorite_shadow_tables = __esm({
+  "server/services/ensure-kalshi-late-favorite-shadow-tables.ts"() {
+    "use strict";
+    init_db();
+    _ensured6 = null;
+  }
+});
+
 // server/services/sol-follower.ts
 var sol_follower_exports = {};
 __export(sol_follower_exports, {
@@ -17595,8 +17646,8 @@ function walletVerdict(s) {
   return { verdict: "proving", line: `Proving \u2014 ${s.trades}/${FOLLOWER_LIVE_BAR.trades} mirrors toward the bar, ${Math.round(wr * 100)}% wins, avg ${s.avgNetPct >= 0 ? "+" : ""}${s.avgNetPct.toFixed(1)}% net.` };
 }
 function ensureSolFollowerTables() {
-  if (!_ensured6) {
-    _ensured6 = (async () => {
+  if (!_ensured7) {
+    _ensured7 = (async () => {
       await pool.query(`CREATE TABLE IF NOT EXISTS sol_follower_wallets (
         id serial PRIMARY KEY, user_id int NOT NULL, wallet text NOT NULL, label text,
         last_signature text, last_polled_at timestamptz,
@@ -17620,11 +17671,11 @@ function ensureSolFollowerTables() {
         entry_lag_sec double precision, action text NOT NULL, detail text,
         UNIQUE (user_id, signature, mint, side))`);
     })().catch((e) => {
-      _ensured6 = null;
+      _ensured7 = null;
       throw e;
     });
   }
-  return _ensured6;
+  return _ensured7;
 }
 async function listFollowedWallets(userId) {
   await ensureSolFollowerTables();
@@ -18027,7 +18078,7 @@ async function getSolFollowerReport(userId) {
     recentClosed: recent
   };
 }
-var _envInt, _envNum, solFollowerShadowOn, FOLLOWER_POLL_MS, FOLLOWER_MAX_EVENT_AGE_SEC, FOLLOWER_SIZE_SOL, FOLLOWER_MAX_OPEN, FOLLOWER_MAX_PER_WALLET, FOLLOWER_TP_PCT, FOLLOWER_SL_PCT, FOLLOWER_MAX_HOLD_MIN, PUMP_FUN_PROGRAM_ID, WSOL_MINT, B58_ALPHABET, B58_MAP, keyStr, FOLLOWER_LIVE_BAR, _ensured6, _solUsdCache, _backoff, _started, _tickRunning;
+var _envInt, _envNum, solFollowerShadowOn, FOLLOWER_POLL_MS, FOLLOWER_MAX_EVENT_AGE_SEC, FOLLOWER_SIZE_SOL, FOLLOWER_MAX_OPEN, FOLLOWER_MAX_PER_WALLET, FOLLOWER_TP_PCT, FOLLOWER_SL_PCT, FOLLOWER_MAX_HOLD_MIN, PUMP_FUN_PROGRAM_ID, WSOL_MINT, B58_ALPHABET, B58_MAP, keyStr, FOLLOWER_LIVE_BAR, _ensured7, _solUsdCache, _backoff, _started, _tickRunning;
 var init_sol_follower = __esm({
   "server/services/sol-follower.ts"() {
     "use strict";
@@ -18058,7 +18109,7 @@ var init_sol_follower = __esm({
     B58_MAP = new Map(Array.from(B58_ALPHABET).map((c, i) => [c, i]));
     keyStr = (k) => typeof k === "string" ? k : k?.pubkey ?? "";
     FOLLOWER_LIVE_BAR = { trades: 50, winRate: 0.4 };
-    _ensured6 = null;
+    _ensured7 = null;
     _solUsdCache = null;
     _backoff = /* @__PURE__ */ new Map();
     _started = false;
@@ -18455,8 +18506,8 @@ __export(shadow_ledger_exports, {
   shadowLedgerSummary: () => shadowLedgerSummary
 });
 function ensureShadowLedger() {
-  if (!_ensured7) {
-    _ensured7 = (async () => {
+  if (!_ensured8) {
+    _ensured8 = (async () => {
       try {
         const { ensurePaperTable: ensurePaperTable2 } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
         await ensurePaperTable2();
@@ -18483,6 +18534,11 @@ function ensureShadowLedger() {
       } catch {
       }
       try {
+        const { ensureKalshiLateFavoriteShadowTables: ensureKalshiLateFavoriteShadowTables2 } = await Promise.resolve().then(() => (init_ensure_kalshi_late_favorite_shadow_tables(), ensure_kalshi_late_favorite_shadow_tables_exports));
+        await ensureKalshiLateFavoriteShadowTables2();
+      } catch {
+      }
+      try {
         const { ensureSolFollowerTables: ensureSolFollowerTables2 } = await Promise.resolve().then(() => (init_sol_follower(), sol_follower_exports));
         await ensureSolFollowerTables2();
       } catch {
@@ -18499,11 +18555,11 @@ function ensureShadowLedger() {
       }
       await pool.query(VIEW_SQL);
     })().catch((e) => {
-      _ensured7 = null;
+      _ensured8 = null;
       throw e;
     });
   }
-  return _ensured7;
+  return _ensured8;
 }
 async function shadowLedgerSummary(userId, days = 30) {
   await ensureShadowLedger();
@@ -18522,7 +18578,7 @@ async function shadowLedgerSummary(userId, days = 30) {
   ]);
   return { days, bySource, bySession, byDirection, best: slices.slice(0, 10), worst: slices.slice(-10).reverse(), h4Alignment: alignment };
 }
-var SESSION_SQL, VIEW_SQL, _ensured7;
+var SESSION_SQL, VIEW_SQL, _ensured8;
 var init_shadow_ledger = __esm({
   "server/services/shadow-ledger.ts"() {
     "use strict";
@@ -18654,6 +18710,25 @@ CREATE OR REPLACE VIEW shadow_ledger AS
     FROM kalshi_sports_shadow_trades s
    WHERE s.status = 'closed' AND s.return_pct IS NOT NULL AND s.exclude_from_stats IS NOT TRUE
   UNION ALL
+  -- Kalshi LATE-WINDOW FAVORITE shadow lane (kalshi-late-favorite-shadow.ts):
+  -- virtual YES buys on event markets (sports game-winners, weather
+  -- brackets) taken only in the last stretch before the event ends, when
+  -- an independent model (de-vigged book / weather ensemble) beat the ask
+  -- by the fee-adjusted edge bar, graded at Kalshi settlement. Binary
+  -- shape: r_multiple is return_pct/100 as stamped at close. Symbol = the
+  -- subject backed (team, or city code for weather). Expired/no-result
+  -- rows carry exclude_from_stats and never appear.
+  SELECT ('kalshi_late_favorite:' || f.id)::text, 'kalshi_late_favorite', 'kalshi', f.user_id,
+         f.strategy, f.subject, 'LONG',
+         f.opened_at, f.closed_at,
+         extract(hour from f.opened_at AT TIME ZONE 'UTC')::int,
+         ${SESSION_SQL("(f.opened_at AT TIME ZONE 'UTC')")},
+         NULL, NULL, NULL, NULL, true,
+         CASE WHEN f.return_pct > 0 THEN 'WIN' WHEN f.return_pct < 0 THEN 'LOSS' ELSE 'FLAT' END,
+         f.r_multiple::float, f.return_pct::float
+    FROM kalshi_late_favorite_shadow_trades f
+   WHERE f.status = 'closed' AND f.return_pct IS NOT NULL AND f.exclude_from_stats IS NOT TRUE
+  UNION ALL
   -- Strategy Studio shadow deployments (strategy-shadow.ts): the runner
   -- trading saved spec strategies virtually \u2014 fills resolved from bar
   -- prices into strategy_trades rows with mode='shadow'. R comes from
@@ -18694,7 +18769,7 @@ CREATE OR REPLACE VIEW shadow_ledger AS
    WHERE f.status = 'closed' AND f.net_pct IS NOT NULL
      AND NOT (abs(f.net_pct) >= 40 AND extract(epoch from (f.closed_at - f.opened_at)) < 120)
 `;
-    _ensured7 = null;
+    _ensured8 = null;
   }
 });
 
@@ -18714,8 +18789,8 @@ __export(shadow_lesson_gate_exports, {
   studioShadowLessonsOn: () => studioShadowLessonsOn
 });
 function ensureShadowLessonBlocksTable() {
-  if (!_ensured8) {
-    _ensured8 = pool.query(`CREATE TABLE IF NOT EXISTS shadow_lesson_blocks (
+  if (!_ensured9) {
+    _ensured9 = pool.query(`CREATE TABLE IF NOT EXISTS shadow_lesson_blocks (
       id serial PRIMARY KEY,
       lane text NOT NULL,
       user_id int NOT NULL,
@@ -18727,11 +18802,11 @@ function ensureShadowLessonBlocksTable() {
       median_pct double precision,
       reason text NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS shadow_lesson_blocks_lane_user_at ON shadow_lesson_blocks (lane, user_id, created_at DESC)`)).then(() => void 0).catch((e) => {
-      _ensured8 = null;
+      _ensured9 = null;
       throw e;
     });
   }
-  return _ensured8;
+  return _ensured9;
 }
 async function logShadowLessonBlock(b) {
   try {
@@ -18846,7 +18921,7 @@ async function getSolFollowerLessonVerdict(userId, force = false) {
   _followerCache.set(userId, { at: Date.now(), verdict });
   return verdict;
 }
-var solShadowLessonsOn, cryptoShadowLessonsOn, studioShadowLessonsOn, fxModelsLessonGateOn, _ensured8, _solCache, _followerCache;
+var solShadowLessonsOn, cryptoShadowLessonsOn, studioShadowLessonsOn, fxModelsLessonGateOn, _ensured9, _solCache, _followerCache;
 var init_shadow_lesson_gate = __esm({
   "server/services/shadow-lesson-gate.ts"() {
     "use strict";
@@ -18855,7 +18930,7 @@ var init_shadow_lesson_gate = __esm({
     cryptoShadowLessonsOn = () => process.env.CRYPTO_SHADOW_LESSONS !== "off";
     studioShadowLessonsOn = () => process.env.STUDIO_SHADOW_LESSONS !== "off";
     fxModelsLessonGateOn = () => process.env.FX_MODELS_LESSON_GATE !== "off";
-    _ensured8 = null;
+    _ensured9 = null;
     _solCache = /* @__PURE__ */ new Map();
     _followerCache = /* @__PURE__ */ new Map();
   }
@@ -40848,8 +40923,8 @@ var init_engine_consensus = __esm({
 
 // server/services/ensure-kalshi-perp-live-tables.ts
 function ensureKalshiPerpLiveTables() {
-  if (!_ensured9) {
-    _ensured9 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_live_trades (
+  if (!_ensured10) {
+    _ensured10 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_live_trades (
       id serial PRIMARY KEY, user_id int NOT NULL,
       shadow_trade_id int NOT NULL UNIQUE,
       strategy text NOT NULL, ticker text NOT NULL, underlying text NOT NULL,
@@ -40874,18 +40949,18 @@ function ensureKalshiPerpLiveTables() {
       fill_count double precision, remaining_count double precision, avg_fill_price double precision,
       error text, reconcile_attempts int NOT NULL DEFAULT 0,
       created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_perp_live_orders_trade ON kalshi_perp_live_orders (live_trade_id)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS fees_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS cost_model text`)).then(() => void 0).catch((e) => {
-      _ensured9 = null;
+      _ensured10 = null;
       throw e;
     });
   }
-  return _ensured9;
+  return _ensured10;
 }
-var _ensured9;
+var _ensured10;
 var init_ensure_kalshi_perp_live_tables = __esm({
   "server/services/ensure-kalshi-perp-live-tables.ts"() {
     "use strict";
     init_db();
-    _ensured9 = null;
+    _ensured10 = null;
   }
 });
 
