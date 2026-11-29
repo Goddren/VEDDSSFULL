@@ -215,6 +215,7 @@ async function main() {
   const unexpected = [...changed].filter((f) => {
     if (allowedExact.has(f)) return false;
     if (f.startsWith('dist/')) return false;                       // build output, committed with source
+    if (f === 'server/build-info.ts') return false;                // auto-generated build stamp, ditto
     if (/^scripts\/check-[a-z0-9-]+\.ts$/.test(f)) return false;   // sw-pin bumps, verified line-by-line in D3
     return true;
   });
