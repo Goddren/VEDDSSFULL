@@ -13058,6 +13058,226 @@ var init_ai_engine_budget = __esm({
   }
 });
 
+// server/services/ai-key-health.ts
+import { createHash } from "node:crypto";
+function aiKeyHealthEnabled(env = process.env) {
+  return env.AI_KEY_HEALTH !== "off";
+}
+function envMs(env, name, fallback) {
+  const n = Number(env[name]);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+function keyHealthCooldownMs(status, env = process.env) {
+  if (status === "auth_failed") return envMs(env, "AI_KEY_HEALTH_AUTH_COOLDOWN_MS", 6 * 60 * 6e4);
+  if (status === "out_of_credits") return envMs(env, "AI_KEY_HEALTH_CREDITS_COOLDOWN_MS", 6 * 60 * 6e4);
+  return envMs(env, "AI_KEY_HEALTH_RATE_COOLDOWN_MS", 15 * 6e4);
+}
+function platformFallbackDailyCap(env = process.env) {
+  const n = Number(env.PLATFORM_FALLBACK_DAILY_CAP);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 50;
+}
+function keyFingerprint(apiKey) {
+  return createHash("sha256").update(String(apiKey)).digest("hex").slice(0, 16);
+}
+function keyLast4(apiKey) {
+  const k = String(apiKey || "");
+  return k.length >= 4 ? k.slice(-4) : "";
+}
+function redactKeyMaterial(message) {
+  return String(message?.error?.message || message?.message || message || "").replace(/sk-[A-Za-z0-9_-]+/g, "[key]").replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [key]").slice(0, 220);
+}
+function classifyAiError(status, message) {
+  const msg = String(message?.error?.message || message?.message || message || "");
+  if (status === 402 || CREDIT_WORDS.test(msg)) return "out_of_credits";
+  if (status === 401) return "auth_failed";
+  if ((status === 403 || status == null) && AUTH_WORDS.test(msg)) return "auth_failed";
+  if (status === 429) return "rate_limited";
+  if (RATE_WORDS.test(msg)) return "rate_limited";
+  if (AUTH_WORDS.test(msg) && status != null && status >= 400 && status < 500) return "auth_failed";
+  return null;
+}
+function storeKeyFor(userId) {
+  return userId === PLATFORM_HEALTH_USER_ID ? PLATFORM_STORE_KEY : String(userId);
+}
+async function loadUserHealth(userId) {
+  if (healthLoaded.has(userId)) return;
+  const existing = healthLoading.get(userId);
+  if (existing) return existing;
+  const p = (async () => {
+    let blob = { providers: {} };
+    try {
+      const saved = await getRuntimeStateStrict(SCOPE2, storeKeyFor(userId));
+      if (saved && typeof saved === "object" && saved.providers && typeof saved.providers === "object") {
+        blob = { providers: saved.providers };
+      }
+    } catch {
+    }
+    if (!healthCache.has(userId)) healthCache.set(userId, blob);
+    healthLoaded.add(userId);
+    healthLoading.delete(userId);
+  })();
+  healthLoading.set(userId, p);
+  return p;
+}
+function warmKeyHealth(userId) {
+  if (!healthLoaded.has(userId)) void loadUserHealth(userId);
+}
+function persistUserHealth(userId) {
+  const prev = persistTimers2.get(userId);
+  if (prev) clearTimeout(prev);
+  persistTimers2.set(userId, setTimeout(() => {
+    persistTimers2.delete(userId);
+    const blob = healthCache.get(userId);
+    if (blob) saveRuntimeState(SCOPE2, storeKeyFor(userId), blob);
+  }, 400));
+}
+function blobFor(userId) {
+  let b = healthCache.get(userId);
+  if (!b) {
+    b = { providers: {} };
+    healthCache.set(userId, b);
+  }
+  return b;
+}
+function effectiveKeyHealth(userId, provider, fingerprint) {
+  const rec = healthCache.get(userId)?.providers?.[provider];
+  if (!rec) return null;
+  if (rec.fingerprint !== fingerprint) return null;
+  return rec;
+}
+function isKeyBenched(userId, provider, fingerprint, now = Date.now()) {
+  if (!aiKeyHealthEnabled()) return false;
+  warmKeyHealth(userId);
+  const rec = effectiveKeyHealth(userId, provider, fingerprint);
+  if (!rec) return false;
+  return typeof rec.benchedUntil === "number" && rec.benchedUntil > now;
+}
+function isPlatformKeyBenched(provider, fingerprint, now = Date.now()) {
+  return isKeyBenched(PLATFORM_HEALTH_USER_ID, provider, fingerprint, now);
+}
+function upsertRecord(userId, provider, fingerprint, last4, patch) {
+  const blob = blobFor(userId);
+  const prev = blob.providers[provider];
+  const base = prev && prev.fingerprint === fingerprint ? prev : {
+    status: "unchecked",
+    fingerprint,
+    last4,
+    lastCheckedAt: null,
+    lastProbeAt: null,
+    lastErrorStatus: null,
+    lastErrorMessage: null,
+    benchedUntil: null,
+    source: null
+  };
+  const next = { ...base, ...patch, fingerprint, last4: last4 || base.last4 };
+  blob.providers[provider] = next;
+  persistUserHealth(userId);
+  return next;
+}
+function noteKeyFailure(userId, provider, apiKey, error, now = Date.now()) {
+  if (!aiKeyHealthEnabled() || !apiKey) return null;
+  const status = error?.status ?? error?.statusCode ?? error?.response?.status ?? null;
+  const broken = classifyAiError(status, error);
+  if (!broken) return null;
+  upsertRecord(userId, provider, keyFingerprint(apiKey), keyLast4(apiKey), {
+    status: broken,
+    lastCheckedAt: new Date(now).toISOString(),
+    lastErrorStatus: typeof status === "number" ? status : null,
+    lastErrorMessage: redactKeyMaterial(error),
+    benchedUntil: now + keyHealthCooldownMs(broken),
+    source: "live"
+  });
+  return broken;
+}
+function notePlatformKeyFailure(provider, apiKey, error, now = Date.now()) {
+  return noteKeyFailure(PLATFORM_HEALTH_USER_ID, provider, apiKey, error, now);
+}
+function noteKeySuccess(userId, provider, apiKey, now = Date.now()) {
+  if (!aiKeyHealthEnabled() || !apiKey) return;
+  const fp = keyFingerprint(apiKey);
+  const rec = effectiveKeyHealth(userId, provider, fp);
+  if (rec && rec.status === "working" && !rec.benchedUntil) return;
+  upsertRecord(userId, provider, fp, keyLast4(apiKey), {
+    status: "working",
+    lastCheckedAt: new Date(now).toISOString(),
+    lastErrorStatus: null,
+    lastErrorMessage: null,
+    benchedUntil: null,
+    source: "live"
+  });
+}
+function notePlatformKeySuccess(provider, apiKey, now = Date.now()) {
+  noteKeySuccess(PLATFORM_HEALTH_USER_ID, provider, apiKey, now);
+}
+function utcDay2(now = Date.now()) {
+  return new Date(now).toISOString().slice(0, 10);
+}
+async function loadPlatformUsage(userId) {
+  if (platformUsageLoaded.has(userId)) return;
+  let blob = { day: utcDay2(), count: 0 };
+  try {
+    const saved = await getRuntimeStateStrict(SCOPE2, `platform-usage:${userId}`);
+    if (saved && typeof saved.day === "string" && typeof saved.count === "number") blob = saved;
+  } catch {
+  }
+  if (!platformUsageCache.has(userId)) platformUsageCache.set(userId, blob);
+  platformUsageLoaded.add(userId);
+}
+function warmPlatformUsage(userId) {
+  if (!platformUsageLoaded.has(userId)) void loadPlatformUsage(userId);
+}
+function persistPlatformUsage(userId) {
+  const prev = platformUsageTimers.get(userId);
+  if (prev) clearTimeout(prev);
+  platformUsageTimers.set(userId, setTimeout(() => {
+    platformUsageTimers.delete(userId);
+    const blob = platformUsageCache.get(userId);
+    if (blob) saveRuntimeState(SCOPE2, `platform-usage:${userId}`, blob);
+  }, 400));
+}
+function tryConsumePlatformFallback(userId, now = Date.now()) {
+  if (!aiKeyHealthEnabled()) return true;
+  warmPlatformUsage(userId);
+  let blob = platformUsageCache.get(userId);
+  if (!blob || blob.day !== utcDay2(now)) {
+    blob = { day: utcDay2(now), count: 0 };
+    platformUsageCache.set(userId, blob);
+  }
+  if (blob.count >= platformFallbackDailyCap()) return false;
+  blob.count += 1;
+  persistPlatformUsage(userId);
+  return true;
+}
+function keyHealthExhaustedError() {
+  const err = new Error("AI unavailable \u2014 every saved AI key is benched or the platform fallback is used up for today. Check AI Provider Keys.");
+  err.status = 503;
+  err.aiKeyHealthExhausted = true;
+  return err;
+}
+var CHAT_PROVIDER_PRIORITY, KEY_HEALTH_PROVIDERS, SCOPE2, PLATFORM_STORE_KEY, PLATFORM_HEALTH_USER_ID, DAY_MS, CREDIT_WORDS, AUTH_WORDS, RATE_WORDS, healthCache, healthLoaded, healthLoading, persistTimers2, platformUsageCache, platformUsageLoaded, platformUsageTimers;
+var init_ai_key_health = __esm({
+  "server/services/ai-key-health.ts"() {
+    "use strict";
+    init_runtime_state();
+    CHAT_PROVIDER_PRIORITY = ["openrouter", "openai", "groq", "anthropic", "google", "mistral"];
+    KEY_HEALTH_PROVIDERS = [...CHAT_PROVIDER_PRIORITY, "elevenlabs"];
+    SCOPE2 = "ai_key_health";
+    PLATFORM_STORE_KEY = "platform";
+    PLATFORM_HEALTH_USER_ID = 0;
+    DAY_MS = 24 * 60 * 6e4;
+    CREDIT_WORDS = /insufficient credits|no credits remaining|insufficient_quota|insufficient funds|credit balance|payment required|billing|exceeded your current quota|quota exceeded/i;
+    AUTH_WORDS = /missing authentication|invalid api key|invalid_api_key|incorrect api key|unauthorized|authentication|invalid token|api key not valid/i;
+    RATE_WORDS = /rate.?limit|too many requests|too many concurrent/i;
+    healthCache = /* @__PURE__ */ new Map();
+    healthLoaded = /* @__PURE__ */ new Set();
+    healthLoading = /* @__PURE__ */ new Map();
+    persistTimers2 = /* @__PURE__ */ new Map();
+    platformUsageCache = /* @__PURE__ */ new Map();
+    platformUsageLoaded = /* @__PURE__ */ new Set();
+    platformUsageTimers = /* @__PURE__ */ new Map();
+  }
+});
+
 // server/utils/pipUtils.ts
 function matchesAny(symbol, patterns) {
   const s = symbol.toUpperCase();
@@ -13741,7 +13961,7 @@ async function pairDailyStopVerdict(userId, symbol) {
   if (process.env.PAIR_DAILY_STOP_ENABLED === "false") return null;
   const sym = norm(symbol);
   if (!sym) return null;
-  const today = utcDay2();
+  const today = utcDay3();
   let entry = cache2.get(userId);
   try {
     if (!entry || entry.day !== today || Date.now() - entry.at > TTL_MS2) {
@@ -13819,13 +14039,13 @@ async function pairDailyStopTable(userId) {
     stats = cache2.get(userId)?.stats ?? /* @__PURE__ */ new Map();
   }
   return {
-    day: utcDay2(),
+    day: utcDay3(),
     limit: MAX_LOSING_SIGNALS,
     maxLoss: MAX_DAILY_LOSS,
     pairs: Array.from(stats.values()).sort((a, b) => a.netPnl - b.netPnl)
   };
 }
-var MAX_LOSING_SIGNALS, MAX_DAILY_LOSS, GROUP_MS, TTL_MS2, cache2, norm, utcDay2;
+var MAX_LOSING_SIGNALS, MAX_DAILY_LOSS, GROUP_MS, TTL_MS2, cache2, norm, utcDay3;
 var init_pair_daily_stop = __esm({
   "server/services/pair-daily-stop.ts"() {
     "use strict";
@@ -13835,7 +14055,7 @@ var init_pair_daily_stop = __esm({
     TTL_MS2 = Number(process.env.PAIR_DAILY_TTL_MS ?? 6e4);
     cache2 = /* @__PURE__ */ new Map();
     norm = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-    utcDay2 = () => (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    utcDay3 = () => (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   }
 });
 
@@ -14495,11 +14715,11 @@ function decisiveRejectVerdict(args) {
     grayZoneSkipped: "decisive_reject"
   };
 }
-function utcDay3() {
+function utcDay4() {
   return (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
 }
 function current(userId) {
-  const day = utcDay3();
+  const day = utcDay4();
   let s = byUser.get(userId);
   if (!s || s.day !== day) {
     s = { day, asked: 0, skippedDecisivePass: 0, skippedDecisiveReject: 0 };
@@ -14516,7 +14736,7 @@ function noteGrayZoneSkip(userId, kind) {
   else s.skippedDecisiveReject += 1;
 }
 function aiGrayZoneSummary() {
-  const day = utcDay3();
+  const day = utcDay4();
   let asked = 0, skippedDecisivePass = 0, skippedDecisiveReject = 0;
   byUser.forEach((s) => {
     if (s.day !== day) return;
@@ -14832,7 +15052,7 @@ var init_twelve_data = __esm({
 });
 
 // server/market-data/service.ts
-import { createHash } from "crypto";
+import { createHash as createHash2 } from "crypto";
 var MarketDataService, marketDataService;
 var init_service = __esm({
   "server/market-data/service.ts"() {
@@ -14864,7 +15084,7 @@ var init_service = __esm({
       }
       generateHash(bars) {
         const data = bars.map((b) => `${b.timestamp}:${b.close}`).join("|");
-        return createHash("md5").update(data).digest("hex");
+        return createHash2("md5").update(data).digest("hex");
       }
       async fetchMarketData(request) {
         if (request.assetType === "index") {
@@ -15537,7 +15757,7 @@ function cryptoPlanFromFields(fields, ctx) {
   return validateCryptoWatchPlan(candidate, { symbol: ctx.symbol, currentPrice: ctx.currentPrice, strategyKeys: ctx.strategyKeys });
 }
 function currentCounters(userId) {
-  const day = utcDay4();
+  const day = utcDay5();
   let s = countersByUser.get(userId);
   if (!s || s.day !== day) {
     s = { day, c: emptyCounters() };
@@ -15552,7 +15772,7 @@ function noteCryptoPlanEntry(userId) {
 async function persistCryptoWatchPlanCounters(userId) {
   try {
     const rec = {
-      day: utcDay4(),
+      day: utcDay5(),
       c: { ...currentCounters(userId) },
       activePlans: countActiveCryptoPlans(userId),
       at: Date.now()
@@ -15568,7 +15788,7 @@ async function persistCryptoWatchPlanCounters(userId) {
 }
 function cryptoWatchPlanCountersToday(userId) {
   const s = countersByUser.get(userId);
-  return s && s.day === utcDay4() ? { ...s.c } : emptyCounters();
+  return s && s.day === utcDay5() ? { ...s.c } : emptyCounters();
 }
 async function getBlob(userId) {
   const hit = cache4.get(userId);
@@ -15754,7 +15974,7 @@ async function cryptoWatchPlansSummaryAsync(userId, now = Date.now()) {
       if (blob) activePlans = countActiveInBlob(blob, now);
       else if (saved && typeof saved.activePlans === "number") activePlans = saved.activePlans;
     }
-    if (saved && saved.day === utcDay4() && saved.c && typeof saved.c === "object") {
+    if (saved && saved.day === utcDay5() && saved.c && typeof saved.c === "object") {
       const merged = emptyCounters();
       for (const k of Object.keys(merged)) {
         merged[k] = Math.max(Number(saved.c[k]) || 0, Number(local[k]) || 0);
@@ -15766,7 +15986,7 @@ async function cryptoWatchPlansSummaryAsync(userId, now = Date.now()) {
     return local;
   }
 }
-var cryptoWatchPlansEnabled, cryptoWatchPlanCooldownMs, CRYPTO_PLAN_MAX_DEEP_PER_CYCLE, cryptoPlanMaxDeepPerCycle, cryptoWatchPlanTimeoutMs, CRYPTO_PLAN_MIN_EXPIRY_MS, CRYPTO_PLAN_MAX_EXPIRY_MS, CRYPTO_PLAN_PRICE_SANITY_PCT, CRYPTO_PLAN_STOP_MIN_PCT, CRYPTO_PLAN_STOP_MAX_PCT, CRYPTO_PLAN_TARGET_R, cryptoPlanKey, isPos2, fmt, fmtRec, emptyCounters, countersByUser, utcDay4, defaultStore, store, cache4, loadStarted2;
+var cryptoWatchPlansEnabled, cryptoWatchPlanCooldownMs, CRYPTO_PLAN_MAX_DEEP_PER_CYCLE, cryptoPlanMaxDeepPerCycle, cryptoWatchPlanTimeoutMs, CRYPTO_PLAN_MIN_EXPIRY_MS, CRYPTO_PLAN_MAX_EXPIRY_MS, CRYPTO_PLAN_PRICE_SANITY_PCT, CRYPTO_PLAN_STOP_MIN_PCT, CRYPTO_PLAN_STOP_MAX_PCT, CRYPTO_PLAN_TARGET_R, cryptoPlanKey, isPos2, fmt, fmtRec, emptyCounters, countersByUser, utcDay5, defaultStore, store, cache4, loadStarted2;
 var init_crypto_watch_plans = __esm({
   "server/services/crypto-watch-plans.ts"() {
     "use strict";
@@ -15820,7 +16040,7 @@ var init_crypto_watch_plans = __esm({
       entriesViaPlan: 0
     });
     countersByUser = /* @__PURE__ */ new Map();
-    utcDay4 = () => (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    utcDay5 = () => (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
     defaultStore = {
       async load(userId) {
         const saved = await getRuntimeStateStrict("crypto_watch_plans", String(userId));
@@ -24810,7 +25030,7 @@ async function getPromotedRules(userId) {
   if (hit && Date.now() - hit.at < CACHE_MS3) return hit.rules;
   let rules = [];
   try {
-    const v = await getRuntimeStateStrict(SCOPE2, String(userId));
+    const v = await getRuntimeStateStrict(SCOPE3, String(userId));
     if (Array.isArray(v)) rules = v;
   } catch {
   }
@@ -24819,7 +25039,7 @@ async function getPromotedRules(userId) {
 }
 async function storeRules(userId, rules) {
   _cache5.set(userId, { at: Date.now(), rules });
-  saveRuntimeState(SCOPE2, String(userId), rules);
+  saveRuntimeState(SCOPE3, String(userId), rules);
 }
 async function hasWinningWeek(userId, lesson) {
   const dim = DIM_EXPR[lesson.dimension];
@@ -24920,7 +25140,7 @@ async function checkPromotedRules(userId, ctx) {
   }
   return null;
 }
-var SCOPE2, PROMOTABLE_DIMS, MIN_TRADES4, MAX_AVG_R, MAX_WIN_RATE, DIM_EXPR, _cache5, CACHE_MS3, normSym;
+var SCOPE3, PROMOTABLE_DIMS, MIN_TRADES4, MAX_AVG_R, MAX_WIN_RATE, DIM_EXPR, _cache5, CACHE_MS3, normSym;
 var init_promoted_rules = __esm({
   "server/services/promoted-rules.ts"() {
     "use strict";
@@ -24928,7 +25148,7 @@ var init_promoted_rules = __esm({
     init_runtime_state();
     init_shadow_lessons();
     init_shadow_ledger();
-    SCOPE2 = "promoted_rules";
+    SCOPE3 = "promoted_rules";
     PROMOTABLE_DIMS = ["session", "direction", "strategy", "strategy+symbol", "strategy+direction", "day_type"];
     MIN_TRADES4 = () => Number(process.env.PROMOTED_RULE_MIN_TRADES ?? 50);
     MAX_AVG_R = () => Number(process.env.PROMOTED_RULE_MAX_AVG_R ?? -0.2);
@@ -28458,13 +28678,13 @@ function selectStrategyForPair(symbol, data, htfBias, asiaHigh, asiaLow, utcHour
   const isXau2 = symbol.includes("XAU");
   const symUpper = symbol.toUpperCase();
   const isCrypto = symUpper.includes("BTC") || symUpper.includes("XBT") || symUpper.includes("ETH") || symUpper.includes("LTC") || symUpper.includes("XRP") || symUpper.includes("ADA") || symUpper.includes("SOL") || symUpper.includes("BNB") || symUpper.includes("DOT");
-  const utcDay5 = (/* @__PURE__ */ new Date()).getUTCDay();
-  const isWeekend = utcDay5 === 0 || utcDay5 === 6;
+  const utcDay6 = (/* @__PURE__ */ new Date()).getUTCDay();
+  const isWeekend = utcDay6 === 0 || utcDay6 === 6;
   const pricePct = (a, b) => Math.abs(a - b) / Math.max(b, 1e-5) * 100;
   const hasPattern = (...names) => patterns.some((p) => names.some((n) => p.toLowerCase().includes(n.toLowerCase())));
   if (isCrypto && isWeekend) {
     const isVolumeOk = volTrend === "surging" || volTrend === "above_average" || volTrend === "average";
-    const dayLabel = utcDay5 === 6 ? "Saturday" : "Sunday";
+    const dayLabel = utcDay6 === 6 ? "Saturday" : "Sunday";
     if (adxVal >= 22 && trend !== "NEUTRAL" && diSep >= 8 && isVolumeOk) {
       return {
         strategy: "btc_weekend_momentum",
@@ -38425,6 +38645,31 @@ function logAiFailure(userId, c, model, e, fellBackTo) {
   )).catch(() => {
   });
 }
+function clientKeyFingerprint(c) {
+  const raw = c?.apiKey ?? c?.client?.apiKey ?? null;
+  return typeof raw === "string" && raw.length >= 8 ? keyFingerprint(raw) : null;
+}
+function clientRawKey(c) {
+  const raw = c?.apiKey ?? c?.client?.apiKey ?? null;
+  return typeof raw === "string" && raw.length >= 8 ? raw : null;
+}
+function healthProviderFor(c) {
+  return String(c?.provider || "").replace(/-platform$/, "");
+}
+function logPlatformCapSkip(userId) {
+  const last2 = _platformCapLogSeen.get(String(userId)) || 0;
+  if (Date.now() - last2 < 10 * 6e4) return;
+  _platformCapLogSeen.set(String(userId), Date.now());
+  void Promise.resolve().then(() => (init_guard_events(), guard_events_exports)).then((g) => g.logGuard(
+    userId,
+    "ai_call_failed",
+    null,
+    `platform fallback cap reached \u2014 platform AI keys skipped for the rest of today (cap ${platformFallbackDailyCap()} platform calls/day, PLATFORM_FALLBACK_DAILY_CAP). Your own saved keys are not affected.`,
+    { reason: "platform_fallback_cap", scope: "key_health" },
+    "ai"
+  )).catch(() => {
+  });
+}
 function makeFailoverClient(clients, userId, opts) {
   const primary = clients[0];
   return {
@@ -38455,8 +38700,23 @@ function makeFailoverClient(clients, userId, opts) {
           }
           let lastErr;
           const attempts = [];
+          let attemptedAny = false;
+          const khEnabled = aiKeyHealthEnabled();
           for (let i = 0; i < clients.length; i++) {
             const c = clients[i];
+            const cFp = khEnabled ? clientKeyFingerprint(c) : null;
+            if (khEnabled && cFp) {
+              if (c.usedPlatformKey) {
+                if (isPlatformKeyBenched(healthProviderFor(c), cFp)) continue;
+                if (userId && !tryConsumePlatformFallback(userId)) {
+                  logPlatformCapSkip(userId);
+                  continue;
+                }
+              } else if (userId && isKeyBenched(userId, healthProviderFor(c), cFp)) {
+                continue;
+              }
+            }
+            attemptedAny = true;
             const p = { ...params };
             if (i > 0 && c.defaultModel) p.model = c.defaultModel;
             if (/gpt-oss|(^|\/)o[134](-|$)|deepseek-r1|reasoner|qwq/i.test(String(p.model || ""))) {
@@ -38471,6 +38731,13 @@ function makeFailoverClient(clients, userId, opts) {
                 });
               }
               recordAiHealth(userId, { ok: true, provider: c.provider, model: p.model, failedOver: i > 0, attempts, lastError: i > 0 ? lastErr?.message || null : null });
+              if (khEnabled && cFp) {
+                const raw = clientRawKey(c);
+                if (raw) {
+                  if (c.usedPlatformKey) notePlatformKeySuccess(healthProviderFor(c), raw);
+                  else if (userId) noteKeySuccess(userId, healthProviderFor(c), raw);
+                }
+              }
               if (userId && result?.usage) {
                 recordAiUsage({
                   userId,
@@ -38492,6 +38759,13 @@ function makeFailoverClient(clients, userId, opts) {
             } catch (e) {
               lastErr = e;
               logAiFailure(userId, c, p.model, e, i < clients.length - 1 ? clients[i + 1].provider : null);
+              if (khEnabled && cFp) {
+                const raw = clientRawKey(c);
+                if (raw) {
+                  if (c.usedPlatformKey) notePlatformKeyFailure(healthProviderFor(c), raw, e);
+                  else if (userId) noteKeyFailure(userId, healthProviderFor(c), raw, e);
+                }
+              }
               if (i < clients.length - 1) {
                 console.warn(`[AI failover] ${c.provider} failed (${e?.status ?? e?.message}); switching to ${clients[i + 1].provider}`);
                 continue;
@@ -38505,6 +38779,7 @@ function makeFailoverClient(clients, userId, opts) {
               throw e;
             }
           }
+          if (!attemptedAny && khEnabled && clients.length) throw keyHealthExhaustedError();
           throw lastErr;
         }
       }
@@ -40314,7 +40589,7 @@ Respond with this exact JSON structure:
     };
   }
 }
-var TOP_PROFITABLE_STRATEGIES, _openaiInstance, openai, AVAILABLE_VISION_MODELS, userModelPreferences, DEPRECATED_MODEL_MAP, DEFAULT_AI_MODEL, VISION_FALLBACK, KNOWN_VISION_MODEL_IDS, aiVisionConfirmationEnabled, aiMinConfidenceThreshold, ictStrategyEnabledMap, breakoutModeEnabledMap, trailingStopEnabledMap, breakoutModePriorState, _recentConfidence, _lastSavedToggles, smcStrategyEnabledMap, propFirmModeMap, propFirmContextMap, aiConfirmationLogs2, logIdCounter, adaptiveRegimeEnabledMap, VETERAN_JUDGE_MODEL, VETERAN_PERSONA, PROVIDER_MODELS, AnthropicAsOpenAI, PROVIDER_PRIORITY, _aiFailSeen, VEDD_IDENTITY_CONTEXT, MASTER_GRANT_WRITER_SYSTEM;
+var TOP_PROFITABLE_STRATEGIES, _openaiInstance, openai, AVAILABLE_VISION_MODELS, userModelPreferences, DEPRECATED_MODEL_MAP, DEFAULT_AI_MODEL, VISION_FALLBACK, KNOWN_VISION_MODEL_IDS, aiVisionConfirmationEnabled, aiMinConfidenceThreshold, ictStrategyEnabledMap, breakoutModeEnabledMap, trailingStopEnabledMap, breakoutModePriorState, _recentConfidence, _lastSavedToggles, smcStrategyEnabledMap, propFirmModeMap, propFirmContextMap, aiConfirmationLogs2, logIdCounter, adaptiveRegimeEnabledMap, VETERAN_JUDGE_MODEL, VETERAN_PERSONA, PROVIDER_MODELS, AnthropicAsOpenAI, PROVIDER_PRIORITY, _aiFailSeen, _platformCapLogSeen, VEDD_IDENTITY_CONTEXT, MASTER_GRANT_WRITER_SYSTEM;
 var init_openai = __esm({
   "server/openai.ts"() {
     "use strict";
@@ -40322,6 +40597,7 @@ var init_openai = __esm({
     init_confirmation_learning();
     init_ai_usage();
     init_ai_engine_budget();
+    init_ai_key_health();
     init_pipUtils();
     init_symbolAliases();
     TOP_PROFITABLE_STRATEGIES = [
@@ -40494,6 +40770,7 @@ Respond with valid JSON only. No markdown, no explanation.` : "Respond with vali
     };
     PROVIDER_PRIORITY = ["openrouter", "openai", "groq", "anthropic", "google", "mistral"];
     _aiFailSeen = /* @__PURE__ */ new Map();
+    _platformCapLogSeen = /* @__PURE__ */ new Map();
     VEDD_IDENTITY_CONTEXT = `
 VEDD AI Trading (VEDDBuild) is a fintech AI trading education platform with the following characteristics:
 - Mission: Democratizing access to institutional-grade AI trading tools and financial education for underserved communities
@@ -42844,7 +43121,7 @@ async function getCryptoPromotions(userId) {
   if (hit && Date.now() - hit.at < CACHE_MS5) return hit.promotions;
   let promotions = [];
   try {
-    const v = await getRuntimeStateStrict(SCOPE3, String(userId));
+    const v = await getRuntimeStateStrict(SCOPE4, String(userId));
     if (Array.isArray(v)) promotions = v;
   } catch {
   }
@@ -42853,7 +43130,7 @@ async function getCryptoPromotions(userId) {
 }
 async function storePromotions(userId, promotions) {
   _cache6.set(userId, { at: Date.now(), promotions });
-  saveRuntimeState(SCOPE3, String(userId), promotions);
+  saveRuntimeState(SCOPE4, String(userId), promotions);
 }
 async function getCryptoPromotionPanel(userId) {
   const [stats, promotions, aiJudge] = await Promise.all([
@@ -42940,14 +43217,14 @@ async function checkCryptoPromotion(userId, strategy, buckets) {
     return null;
   }
 }
-var SCOPE3, _cache6, CACHE_MS5;
+var SCOPE4, _cache6, CACHE_MS5;
 var init_crypto_shadow_promotions = __esm({
   "server/services/crypto-shadow-promotions.ts"() {
     "use strict";
     init_runtime_state();
     init_crypto_shadow();
     init_crypto_watch_plans();
-    SCOPE3 = "crypto_shadow_promotions";
+    SCOPE4 = "crypto_shadow_promotions";
     _cache6 = /* @__PURE__ */ new Map();
     CACHE_MS5 = 3e4;
   }
