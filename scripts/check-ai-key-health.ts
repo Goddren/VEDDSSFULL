@@ -360,7 +360,7 @@ async function main(): Promise<void> {
   }
 
   // ── L. service worker ────────────────────────────────────────────────
-  check('L1 sw bumped to vedd-v305', sw.includes("CACHE_VERSION = 'vedd-v305'"));
+  check('L1 sw bumped to vedd-v306', sw.includes("CACHE_VERSION = 'vedd-v306'"));
 
   console.log(`\n${total - failures}/${total} checks passed${failures ? ` — ${failures} FAILED` : ''}`);
   process.exit(failures ? 1 : 0);
