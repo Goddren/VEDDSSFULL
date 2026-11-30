@@ -93522,6 +93522,157 @@ function summarizeClosed(dbRows, cacheRows) {
   return { trades, wins, losses, flat: trades - wins - losses, pnl };
 }
 
+// server/services/trade-stats.ts
+init_storage();
+function unifiedTradeStatsEnabled() {
+  return process.env.UNIFIED_TRADE_STATS !== "off";
+}
+var CHICAGO_TZ = "America/Chicago";
+var _chicagoFmt = new Intl.DateTimeFormat("en-US", {
+  timeZone: CHICAGO_TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23"
+});
+function _chicagoParts(ms) {
+  const parts = _chicagoFmt.formatToParts(new Date(ms));
+  const get = (type) => Number(parts.find((p2) => p2.type === type)?.value || 0);
+  return {
+    year: get("year"),
+    month: get("month"),
+    day: get("day"),
+    hour: get("hour") % 24,
+    minute: get("minute"),
+    second: get("second")
+  };
+}
+function _chicagoOffsetMs(utcMs) {
+  const p2 = _chicagoParts(utcMs);
+  const asUTC = Date.UTC(p2.year, p2.month - 1, p2.day, p2.hour, p2.minute, p2.second);
+  return asUTC - Math.floor(utcMs / 1e3) * 1e3;
+}
+function _chicagoMidnightUtcMs(year, month, day) {
+  const guess = Date.UTC(year, month - 1, day, 0, 0, 0);
+  let start = guess - _chicagoOffsetMs(guess);
+  const refined = guess - _chicagoOffsetMs(start);
+  if (refined !== start) start = refined;
+  return start;
+}
+function chicagoDayWindow(ts = /* @__PURE__ */ new Date()) {
+  const p2 = _chicagoParts(ts.getTime());
+  const startMs = _chicagoMidnightUtcMs(p2.year, p2.month, p2.day);
+  const next = new Date(Date.UTC(p2.year, p2.month - 1, p2.day) + 864e5);
+  const endMs = _chicagoMidnightUtcMs(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate());
+  const mm = String(p2.month).padStart(2, "0");
+  const dd = String(p2.day).padStart(2, "0");
+  return { start: new Date(startMs), end: new Date(endMs), dateStr: `${p2.year}-${mm}-${dd}` };
+}
+var TRADELOCKER_SOURCES = /* @__PURE__ */ new Set(["tradelocker", "tradelocker_auto", "dxtrade"]);
+var NON_MT5_SOURCES = /* @__PURE__ */ new Set(["tradelocker", "tradelocker_auto", "dxtrade", "kalshi", "polymarket", "solana"]);
+function classifyTradeBucket(source) {
+  const s = source || "";
+  if (TRADELOCKER_SOURCES.has(s)) return "tradelocker";
+  if (NON_MT5_SOURCES.has(s)) return "other";
+  return "mt5";
+}
+function _outcomeOfDb(result) {
+  if (result === "WIN") return "WIN";
+  if (result === "LOSS") return "LOSS";
+  if (result === "BREAKEVEN") return "BREAKEVEN";
+  return "OTHER";
+}
+function _outcomeOfPnl(pnl) {
+  if (pnl > 0) return "WIN";
+  if (pnl < 0) return "LOSS";
+  return "BREAKEVEN";
+}
+function mergeUnifiedClosedTrades(dbRows, cacheRows) {
+  const out = [];
+  const dbTickets = /* @__PURE__ */ new Set();
+  for (const t of dbRows || []) {
+    if (!t || !t.result || t.result === "PENDING") continue;
+    const closeMs = new Date(t.closedAt || t.createdAt).getTime();
+    if (!Number.isFinite(closeMs)) continue;
+    if (t.mt5Ticket != null && t.mt5Ticket !== "") dbTickets.add(String(t.mt5Ticket));
+    const pnl = t.profitLoss || 0;
+    out.push({
+      ...t,
+      closeTimeMs: closeMs,
+      closedAt: new Date(closeMs).toISOString(),
+      pnl,
+      profitLoss: pnl,
+      outcome: _outcomeOfDb(t.result),
+      bucket: classifyTradeBucket(t.source),
+      source: t.source || "",
+      symbol: t.symbol || "",
+      ticket: t.mt5Ticket != null && t.mt5Ticket !== "" ? String(t.mt5Ticket) : null,
+      connectionId: t.connectionId ?? null
+    });
+  }
+  for (const t of cacheRows || []) {
+    if (!t) continue;
+    const ticket = t.ticket != null && t.ticket !== "" ? String(t.ticket) : null;
+    if (ticket && dbTickets.has(ticket)) continue;
+    const closeMs = new Date(t.closeTime || t.timestamp || 0).getTime();
+    if (!Number.isFinite(closeMs) || closeMs <= 0) continue;
+    const pnl = t.profit || 0;
+    const outcome = _outcomeOfPnl(pnl);
+    out.push({
+      ...t,
+      closeTimeMs: closeMs,
+      closedAt: new Date(closeMs).toISOString(),
+      createdAt: new Date(closeMs).toISOString(),
+      pnl,
+      profitLoss: pnl,
+      result: outcome === "OTHER" ? "BREAKEVEN" : outcome,
+      outcome,
+      bucket: "mt5",
+      source: "mt5_ea",
+      symbol: t.symbol || "",
+      ticket,
+      connectionId: null
+    });
+  }
+  out.sort((a, b) => b.closeTimeMs - a.closeTimeMs);
+  return out;
+}
+async function loadUnifiedClosedTrades(userId, dbRows) {
+  const rows = dbRows ?? await storage.getAiTradeResults(userId, 5e3);
+  const cacheRows = global.mt5ClosedTrades?.[userId]?.trades || [];
+  return mergeUnifiedClosedTrades(rows, cacheRows);
+}
+function summarizeUnified(rows) {
+  let wins = 0;
+  let losses = 0;
+  let breakeven = 0;
+  let pnl = 0;
+  for (const r of rows || []) {
+    pnl += r.pnl || 0;
+    if (r.outcome === "WIN") wins++;
+    else if (r.outcome === "LOSS") losses++;
+    else if (r.outcome === "BREAKEVEN") breakeven++;
+  }
+  const trades = rows?.length || 0;
+  const decided = wins + losses;
+  return {
+    trades,
+    wins,
+    losses,
+    breakeven,
+    other: trades - wins - losses - breakeven,
+    flat: trades - wins - losses,
+    pnl: Math.round(pnl * 100) / 100,
+    winRate: decided > 0 ? Math.round(wins / decided * 100) : 0
+  };
+}
+function rowsInWindow(rows, startMs, endMs) {
+  return (rows || []).filter((r) => r.closeTimeMs >= startMs && (endMs === void 0 || r.closeTimeMs < endMs));
+}
+
 // server/services/exec-error-text.ts
 var GENERIC = "Execution error \u2014 details in the trade log";
 var INTERNAL_TOKENS = [
@@ -94128,9 +94279,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "dedabb41-dirty";
-var BUILD_BRANCH = "main";
-var BUILT_AT = "2026-11-29T23:55:23.001Z";
+var BUILD_COMMIT = "9753a928";
+var BUILD_BRANCH = "feat/unified-trade-stats";
+var BUILT_AT = "2026-11-30T11:50:33.124Z";
 
 // server/stripe.ts
 init_db();
@@ -108758,8 +108909,9 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
     } catch (_) {
       tlDataComplete = false;
     }
+    const unified = unifiedTradeStatsEnabled();
     const now = /* @__PURE__ */ new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const todayStart = unified ? chicagoDayWindow(now).start : new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const weekStart2 = tradingWeekStartUTC();
     const allDbTrades = await storage.getAiTradeResults(userId, 5e3);
     const cachedTrades = global.mt5ClosedTrades?.[userId]?.trades || [];
@@ -108819,8 +108971,18 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
       tlDataComplete = false;
     }
     const unrealizedPnL = mt5UnrealizedPnL + tlUnrealizedPnL;
-    const todaySum = summarizeClosed(todayDb, todayCache);
-    const weekSum = summarizeClosed(weekDb, weekCache);
+    let unifiedTodaySum = null;
+    let unifiedWeekSum = null;
+    let unifiedWeekPnls = null;
+    if (unified) {
+      const unifiedRows = await loadUnifiedClosedTrades(userId, allDbTrades);
+      const weekRowsU = rowsInWindow(unifiedRows, weekStart2.getTime());
+      unifiedTodaySum = summarizeUnified(rowsInWindow(unifiedRows, todayStart.getTime()));
+      unifiedWeekSum = summarizeUnified(weekRowsU);
+      unifiedWeekPnls = weekRowsU.map((r) => r.pnl);
+    }
+    const todaySum = unifiedTodaySum ?? summarizeClosed(todayDb, todayCache);
+    const weekSum = unifiedWeekSum ?? summarizeClosed(weekDb, weekCache);
     const todayClosedProfit = todaySum.pnl + tlTodayClosedPnL;
     const weekClosedProfit = weekSum.pnl + tlWeekClosedPnL;
     const todayTrades = todaySum.trades;
@@ -108846,15 +109008,20 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
     const weekWinCount = weekSum.wins;
     const weekLossCount = weekSum.losses;
     const todayLosses = todaySum.losses;
-    const weekAllPnL = [
+    const weekAllPnL = unifiedWeekPnls ?? [
       ...weekDb.map((t) => t.profitLoss || 0),
       ...weekCache.map((t) => t.profit || 0)
     ];
     const bestTrade = weekAllPnL.length > 0 ? Math.max(...weekAllPnL) : 0;
     const worstTrade = weekAllPnL.length > 0 ? Math.min(...weekAllPnL) : 0;
+    const todayWinRateOut = unifiedTodaySum ? unifiedTodaySum.winRate : todayTrades > 0 ? Math.round(todayWins / todayTrades * 100) : 0;
+    const weekWinRateOut = unifiedWeekSum ? unifiedWeekSum.winRate : weekTrades > 0 ? Math.round(weekWins / weekTrades * 100) : 0;
     res2.json({
       todayClosedProfit: Math.round(todayClosedProfit * 100) / 100,
-      todayTotalProfit: Math.round((todayClosedProfit + unrealizedPnL) * 100) / 100,
+      // Unified: the "total" is realized-only — floating P&L is NEVER folded
+      // into a today/week figure; it is exposed separately as unrealizedPnL
+      // below. Legacy (flag off): closed + unrealized, as before.
+      todayTotalProfit: Math.round((unified ? todayClosedProfit : todayClosedProfit + unrealizedPnL) * 100) / 100,
       todayTrades,
       todayWins,
       todayLosses,
@@ -108862,14 +109029,14 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
       // $0 cache closes) — previously invisible, which made the counts look
       // like they didn't add up.
       todayFlat: todaySum.flat,
-      todayWinRate: todayTrades > 0 ? Math.round(todayWins / todayTrades * 100) : 0,
+      todayWinRate: todayWinRateOut,
       weekClosedProfit: Math.round(weekClosedProfit * 100) / 100,
-      weekTotalProfit: Math.round((weekClosedProfit + unrealizedPnL) * 100) / 100,
+      weekTotalProfit: Math.round((unified ? weekClosedProfit : weekClosedProfit + unrealizedPnL) * 100) / 100,
       weekTrades,
       weekWins: weekWinCount,
       weekLosses: weekLossCount,
       weekFlat: weekSum.flat,
-      weekWinRate: weekTrades > 0 ? Math.round(weekWins / weekTrades * 100) : 0,
+      weekWinRate: weekWinRateOut,
       bestTrade: Math.round(bestTrade * 100) / 100,
       worstTrade: Math.round(worstTrade * 100) / 100,
       unrealizedPnL: Math.round(unrealizedPnL * 100) / 100,
@@ -109944,6 +110111,7 @@ Respond with ONLY valid JSON:
   app2.post("/api/weekly-strategy/update-progress", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     const userId = req.user.id;
+    const unified = unifiedTradeStatsEnabled();
     try {
       await syncTradeLockerOutcomes(userId);
     } catch (_) {
@@ -109976,6 +110144,35 @@ Respond with ONLY valid JSON:
         const todayProfitFallback = todayTradesFallback.reduce((s, t) => s + (t.profitLoss || 0), 0);
         const openPositionsFallback = global.mt5OpenPositions?.[userId]?.positions || [];
         const unrealizedPnLFallback = openPositionsFallback.reduce((s, p2) => s + (p2.profit || 0), 0);
+        if (unified) {
+          const fbRows = await loadUnifiedClosedTrades(userId, dbTradesFallback);
+          const fbWeekSum = summarizeUnified(rowsInWindow(fbRows, weekStartFallback.getTime()));
+          const fbTodaySum = summarizeUnified(rowsInWindow(fbRows, chicagoDayWindow(_fbNow).start.getTime()));
+          return res2.json({
+            hasStrategy: false,
+            currentProfit: fbWeekSum.pnl,
+            progressTrades: fbWeekSum.trades,
+            progressWinRate: fbWeekSum.winRate,
+            progressPercentage: 0,
+            targetRemaining: 0,
+            daysRemaining: Math.max(1, 5 - (/* @__PURE__ */ new Date()).getDay()),
+            unrealizedPnL: Math.round(unrealizedPnLFallback * 100) / 100,
+            totalPnL: Math.round((fbWeekSum.pnl + unrealizedPnLFallback) * 100) / 100,
+            activeTradeCount: openPositionsFallback.length,
+            activeTrades: openPositionsFallback.slice(0, 5),
+            todayClosedProfit: fbTodaySum.pnl,
+            todayTotalProfit: fbTodaySum.pnl,
+            todayTrades: fbTodaySum.trades,
+            todayWins: fbTodaySum.wins,
+            todayWinRate: fbTodaySum.winRate,
+            dailyTarget: 0,
+            dailyProgressClosed: 0,
+            dailyProgressTotal: 0,
+            veddSSAILive: false,
+            lastPositionUpdate: null,
+            pairDailyStats: {}
+          });
+        }
         return res2.json({
           hasStrategy: false,
           currentProfit: Math.round(weekProfitFallback * 100) / 100,
@@ -110034,11 +110231,13 @@ Respond with ONLY valid JSON:
       const ticket = t.ticket?.toString();
       return tradeDate >= weekStart2 && (!ticket || !dbTickets.has(ticket));
     });
-    const weekSummary = summarizeClosed(dbWeekTrades, cacheWeekTrades);
+    const uniRows = unified ? await loadUnifiedClosedTrades(userId, dbTrades) : null;
+    const uniWeekRows = uniRows ? rowsInWindow(uniRows, weekStart2.getTime()) : null;
+    const weekSummary = uniWeekRows ? summarizeUnified(uniWeekRows) : summarizeClosed(dbWeekTrades, cacheWeekTrades);
     const closedProfit = weekSummary.pnl;
     const tradeCount = weekSummary.trades;
     const wins = weekSummary.wins;
-    const winRate2 = tradeCount > 0 ? Math.round(wins / tradeCount * 100) : 0;
+    const winRate2 = unified && weekSummary.winRate !== void 0 ? weekSummary.winRate : tradeCount > 0 ? Math.round(wins / tradeCount * 100) : 0;
     const openPosData = global.mt5OpenPositions?.[userId];
     const allOpenPositions = openPosData?.positions || [];
     const activeTrades = allOpenPositions.filter((p2) => {
@@ -110076,39 +110275,61 @@ Respond with ONLY valid JSON:
       };
     });
     const _nowLocal = /* @__PURE__ */ new Date();
-    const todayStart = new Date(_nowLocal.getFullYear(), _nowLocal.getMonth(), _nowLocal.getDate());
+    const todayStart = unified ? chicagoDayWindow(_nowLocal).start : new Date(_nowLocal.getFullYear(), _nowLocal.getMonth(), _nowLocal.getDate());
     const pairDailyStats = {};
     for (const pair of planPairs) {
-      const pairDbToday = dbWeekTrades.filter((t) => {
-        const sym2 = (t.symbol || "").toUpperCase().replace("/", "");
-        return sym2 === pair && new Date(t.closedAt || t.createdAt) >= todayStart;
-      });
-      const pairCacheToday = cacheWeekTrades.filter((t) => {
-        const sym2 = (t.symbol || "").toUpperCase().replace("/", "");
-        return sym2 === pair && new Date(t.closeTime || t.timestamp || 0) >= todayStart;
-      });
-      const pairDbWeek = dbWeekTrades.filter((t) => (t.symbol || "").toUpperCase().replace("/", "") === pair);
-      const pairCacheWeek = cacheWeekTrades.filter((t) => (t.symbol || "").toUpperCase().replace("/", "") === pair);
-      const todayTrades = pairDbToday.length + pairCacheToday.length;
-      const todayWins = pairDbToday.filter((t) => t.result === "WIN").length + pairCacheToday.filter((t) => (t.profit || 0) > 0).length;
-      const todayLosses = pairDbToday.filter((t) => t.result === "LOSS").length + pairCacheToday.filter((t) => (t.profit || 0) < 0).length;
-      const todayProfit = pairDbToday.reduce((s, t) => s + (t.profitLoss || 0), 0) + pairCacheToday.reduce((s, t) => s + (t.profit || 0), 0);
-      const weekTrades2 = pairDbWeek.length + pairCacheWeek.length;
-      const weekWins = pairDbWeek.filter((t) => t.result === "WIN").length + pairCacheWeek.filter((t) => (t.profit || 0) > 0).length;
-      const weekLosses = pairDbWeek.filter((t) => t.result === "LOSS").length + pairCacheWeek.filter((t) => (t.profit || 0) < 0).length;
-      const weekProfit = pairDbWeek.reduce((s, t) => s + (t.profitLoss || 0), 0) + pairCacheWeek.reduce((s, t) => s + (t.profit || 0), 0);
+      let todayTrades = 0, todayWins = 0, todayLosses = 0, todayProfit = 0;
+      let weekTrades2 = 0, weekWins = 0, weekLosses = 0, weekProfit = 0;
+      let pairWinRateToday = 0, pairWinRateWeek = 0;
+      if (uniWeekRows) {
+        const pairWeekRows = uniWeekRows.filter((t) => (t.symbol || "").toUpperCase().replace("/", "") === pair);
+        const pairTodayRows = pairWeekRows.filter((t) => t.closeTimeMs >= todayStart.getTime());
+        const sT = summarizeUnified(pairTodayRows);
+        const sW = summarizeUnified(pairWeekRows);
+        todayTrades = sT.trades;
+        todayWins = sT.wins;
+        todayLosses = sT.losses;
+        todayProfit = sT.pnl;
+        pairWinRateToday = sT.winRate;
+        weekTrades2 = sW.trades;
+        weekWins = sW.wins;
+        weekLosses = sW.losses;
+        weekProfit = sW.pnl;
+        pairWinRateWeek = sW.winRate;
+      } else {
+        const pairDbToday = dbWeekTrades.filter((t) => {
+          const sym2 = (t.symbol || "").toUpperCase().replace("/", "");
+          return sym2 === pair && new Date(t.closedAt || t.createdAt) >= todayStart;
+        });
+        const pairCacheToday = cacheWeekTrades.filter((t) => {
+          const sym2 = (t.symbol || "").toUpperCase().replace("/", "");
+          return sym2 === pair && new Date(t.closeTime || t.timestamp || 0) >= todayStart;
+        });
+        const pairDbWeek = dbWeekTrades.filter((t) => (t.symbol || "").toUpperCase().replace("/", "") === pair);
+        const pairCacheWeek = cacheWeekTrades.filter((t) => (t.symbol || "").toUpperCase().replace("/", "") === pair);
+        todayTrades = pairDbToday.length + pairCacheToday.length;
+        todayWins = pairDbToday.filter((t) => t.result === "WIN").length + pairCacheToday.filter((t) => (t.profit || 0) > 0).length;
+        todayLosses = pairDbToday.filter((t) => t.result === "LOSS").length + pairCacheToday.filter((t) => (t.profit || 0) < 0).length;
+        todayProfit = pairDbToday.reduce((s, t) => s + (t.profitLoss || 0), 0) + pairCacheToday.reduce((s, t) => s + (t.profit || 0), 0);
+        pairWinRateToday = todayTrades > 0 ? Math.round(todayWins / todayTrades * 100) : 0;
+        weekTrades2 = pairDbWeek.length + pairCacheWeek.length;
+        weekWins = pairDbWeek.filter((t) => t.result === "WIN").length + pairCacheWeek.filter((t) => (t.profit || 0) > 0).length;
+        weekLosses = pairDbWeek.filter((t) => t.result === "LOSS").length + pairCacheWeek.filter((t) => (t.profit || 0) < 0).length;
+        weekProfit = pairDbWeek.reduce((s, t) => s + (t.profitLoss || 0), 0) + pairCacheWeek.reduce((s, t) => s + (t.profit || 0), 0);
+        pairWinRateWeek = weekTrades2 > 0 ? Math.round(weekWins / weekTrades2 * 100) : 0;
+      }
       const openPos = activeTrades.find((p2) => (p2.symbol || "").toUpperCase().replace("/", "") === pair);
       pairDailyStats[pair] = {
         tradesToday: todayTrades,
         winsToday: todayWins,
         lossesToday: todayLosses,
         profitToday: Math.round(todayProfit * 100) / 100,
-        winRateToday: todayTrades > 0 ? Math.round(todayWins / todayTrades * 100) : 0,
+        winRateToday: pairWinRateToday,
         tradesWeek: weekTrades2,
         winsWeek: weekWins,
         lossesWeek: weekLosses,
         profitWeek: Math.round(weekProfit * 100) / 100,
-        winRateWeek: weekTrades2 > 0 ? Math.round(weekWins / weekTrades2 * 100) : 0,
+        winRateWeek: pairWinRateWeek,
         openLots: openPos?.lots || 0,
         openProfit: openPos ? Math.round((openPos.profit || 0) * 100) / 100 : 0
       };
@@ -110140,9 +110361,9 @@ Respond with ONLY valid JSON:
       const ticket = t.ticket?.toString();
       return !ticket || !todayDbTickets.has(ticket);
     });
-    const todaySummary = summarizeClosed(todayAllDbTrades, todayCacheDeduped);
+    const todaySummary = uniRows ? summarizeUnified(rowsInWindow(uniRows, todayStart.getTime())) : summarizeClosed(todayAllDbTrades, todayCacheDeduped);
     const todayClosedProfit = todaySummary.pnl;
-    const todayTotalProfit = Math.round((todayClosedProfit + unrealizedPnL) * 100) / 100;
+    const todayTotalProfit = unified ? Math.round(todayClosedProfit * 100) / 100 : Math.round((todayClosedProfit + unrealizedPnL) * 100) / 100;
     const tradingDaysInWeek = 5;
     const daysLeft = getDaysRemainingInWeek();
     const dailyTarget = strategy.profitTarget > 0 ? Math.round(strategy.profitTarget / tradingDaysInWeek * 100) / 100 : 0;
@@ -110150,7 +110371,7 @@ Respond with ONLY valid JSON:
     const dailyProgressTotal = dailyTarget > 0 ? Math.min(100, Math.max(0, Math.round(todayTotalProfit / dailyTarget * 100))) : 0;
     const todayWinsAll = todaySummary.wins;
     const todayTradesAll = todaySummary.trades;
-    const todayWinRateAll = todayTradesAll > 0 ? Math.round(todayWinsAll / todayTradesAll * 100) : 0;
+    const todayWinRateAll = unified && todaySummary.winRate !== void 0 ? todaySummary.winRate : todayTradesAll > 0 ? Math.round(todayWinsAll / todayTradesAll * 100) : 0;
     try {
       await storage.updateWeeklyStrategyProgress(userId, {
         currentProfit: strategy.currentProfit,
@@ -114047,9 +114268,14 @@ Format each recommendation as a clear, concise action item.`;
     syncDxtradeOutcomes(userId).catch(() => {
     });
     try {
+      const unified = unifiedTradeStatsEnabled();
       const all = await storage.getAiTradeResults(userId, 5e3);
-      const closed = all.filter((t) => t.result && t.result !== "PENDING" && t.closedAt).sort((a, b) => new Date(b.closedAt).getTime() - new Date(a.closedAt).getTime());
+      const closed = unified ? await loadUnifiedClosedTrades(userId, all) : all.filter((t) => t.result && t.result !== "PENDING" && t.closedAt).sort((a, b) => new Date(b.closedAt).getTime() - new Date(a.closedAt).getTime());
       const tally = (rows) => {
+        if (unified) {
+          const s = summarizeUnified(rows);
+          return { trades: s.trades, wins: s.wins, losses: s.losses, breakeven: s.breakeven, other: s.other, winRate: s.winRate, totalPnl: s.pnl };
+        }
         const wins = rows.filter((r) => r.result === "WIN").length;
         const losses = rows.filter((r) => r.result === "LOSS").length;
         const be = rows.filter((r) => r.result === "BREAKEVEN").length;
@@ -114059,8 +114285,8 @@ Format each recommendation as a clear, concise action item.`;
         return { trades: rows.length, wins, losses, breakeven: be, other, winRate: decided > 0 ? Math.round(wins / decided * 100) : 0, totalPnl: pnl };
       };
       const isTLSource = (s) => s === "tradelocker" || s === "tradelocker_auto";
-      const mt5Rows = closed.filter((t) => t.source === "mt5_ea" || t.source === "mt5_copier");
-      const tlRows = closed.filter((t) => isTLSource(t.source));
+      const mt5Rows = unified ? closed.filter((t) => t.bucket === "mt5") : closed.filter((t) => t.source === "mt5_ea" || t.source === "mt5_copier");
+      const tlRows = unified ? closed.filter((t) => t.bucket === "tradelocker") : closed.filter((t) => isTLSource(t.source));
       let tradelockerAccounts = [];
       try {
         const tlConns = (await storage.getUserTradelockerConnections(userId)).filter((c) => c.isActive);
@@ -114108,7 +114334,7 @@ Format each recommendation as a clear, concise action item.`;
         else break;
       }
       const _tpNow = /* @__PURE__ */ new Date();
-      const dayStart = new Date(_tpNow.getFullYear(), _tpNow.getMonth(), _tpNow.getDate());
+      const dayStart = unified ? chicagoDayWindow(_tpNow).start : new Date(_tpNow.getFullYear(), _tpNow.getMonth(), _tpNow.getDate());
       const todayRows = closed.filter((t) => new Date(t.closedAt) >= dayStart);
       const _chrono = [...closed].reverse();
       let _cum = 0;
@@ -114135,21 +114361,23 @@ Format each recommendation as a clear, concise action item.`;
       const { pool: _perfPool } = await Promise.resolve().then(() => (init_db(), db_exports));
       const _todayStr = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
       const _ledgerToday = /* @__PURE__ */ new Map();
-      try {
-        const { rows: _lt } = await _perfPool.query(
-          `SELECT connection_type, connection_id, realized_pnl FROM prop_firm_daily_pnl WHERE user_id=$1 AND trade_date=$2`,
-          [userId, _todayStr]
-        );
-        for (const r of _lt) _ledgerToday.set(`${r.connection_type}_${r.connection_id}`, Math.round((Number(r.realized_pnl) || 0) * 100) / 100);
-      } catch (_) {
+      if (!unified) {
+        try {
+          const { rows: _lt } = await _perfPool.query(
+            `SELECT connection_type, connection_id, realized_pnl FROM prop_firm_daily_pnl WHERE user_id=$1 AND trade_date=$2`,
+            [userId, _todayStr]
+          );
+          for (const r of _lt) _ledgerToday.set(`${r.connection_type}_${r.connection_id}`, Math.round((Number(r.realized_pnl) || 0) * 100) / 100);
+        } catch (_) {
+        }
       }
       const realizedTodayOf = (type, id, rows) => {
         const k2 = `${type}_${id}`;
         return _ledgerToday.has(k2) ? _ledgerToday.get(k2) : todayOf(rows);
       };
-      const liveToday = (realized, unrealized) => Math.round((realized + (unrealized || 0)) * 100) / 100;
+      const liveToday = (realized, unrealized) => unified ? Math.round(realized * 100) / 100 : Math.round((realized + (unrealized || 0)) * 100) / 100;
       const accountCurves = [];
-      const mt5Only = closed.filter((t) => t.source === "mt5_ea" || t.source === "mt5_copier");
+      const mt5Only = mt5Rows;
       if (mt5Only.length > 0) {
         const mt5Open = global.mt5OpenPositions?.[userId]?.positions || [];
         const mt5Unreal = Math.round(mt5Open.reduce((s, p2) => s + (p2.profit || 0), 0) * 100) / 100;
@@ -114277,10 +114505,14 @@ Format each recommendation as a clear, concise action item.`;
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     const userId = req.user.id;
     try {
-      const all = await storage.getAiTradeResults(userId, 500);
-      const dayStart = /* @__PURE__ */ new Date();
-      dayStart.setUTCHours(0, 0, 0, 0);
-      const today = all.filter((t) => t.result && t.result !== "PENDING" && t.closedAt && new Date(t.closedAt) >= dayStart);
+      const unified = unifiedTradeStatsEnabled();
+      const _reviewWindow = unified ? chicagoDayWindow() : null;
+      const dayStart = _reviewWindow ? _reviewWindow.start : (() => {
+        const d = /* @__PURE__ */ new Date();
+        d.setUTCHours(0, 0, 0, 0);
+        return d;
+      })();
+      const today = unified ? rowsInWindow(await loadUnifiedClosedTrades(userId), dayStart.getTime()) : (await storage.getAiTradeResults(userId, 500)).filter((t) => t.result && t.result !== "PENDING" && t.closedAt && new Date(t.closedAt) >= dayStart);
       if (today.length === 0) {
         return res2.json({ hasData: false, message: "No closed trades recorded today yet. (If you traded, your MT5 EA may not be posting closed trades \u2014 TradeLocker closes sync automatically.)" });
       }
@@ -114312,7 +114544,7 @@ Format each recommendation as a clear, concise action item.`;
         return h < 7 ? "Asian" : h < 13 ? "London" : h < 20 ? "New York" : "Late NY";
       };
       const byPair = groupPnl((t) => (t.symbol || "").toUpperCase()).sort((a, b) => a.pnl - b.pnl);
-      const bySource = groupPnl((t) => t.source === "tradelocker" ? "TradeLocker" : "MT5").sort((a, b) => a.pnl - b.pnl);
+      const bySource = groupPnl((t) => unified ? t.bucket === "tradelocker" ? "TradeLocker" : "MT5" : t.source === "tradelocker" ? "TradeLocker" : "MT5").sort((a, b) => a.pnl - b.pnl);
       const bySession = groupPnl(sessionOf3).sort((a, b) => a.pnl - b.pnl);
       const biggestLoss = losses.slice().sort((a, b) => (a.profitLoss || 0) - (b.profitLoss || 0))[0];
       const reasons = [];
@@ -114329,7 +114561,7 @@ Format each recommendation as a clear, concise action item.`;
       if (biggestLoss) reasons.push(`Biggest single loss: ${(biggestLoss.symbol || "").toUpperCase()} ${biggestLoss.direction} $${(biggestLoss.profitLoss || 0).toFixed(2)}${biggestLoss.aiConfidence ? ` (entered at ${biggestLoss.aiConfidence}% conf)` : ""}.`);
       res2.json({
         hasData: true,
-        date: dayStart.toISOString().slice(0, 10),
+        date: _reviewWindow ? _reviewWindow.dateStr : dayStart.toISOString().slice(0, 10),
         summary: { trades: today.length, wins: wins.length, losses: losses.length, winRate: winRate2, totalPnl: pnl, avgConfLosers: lConf, avgConfWinners: wConf, stoppedOut: stoppedOut.length },
         reasons,
         worstPairs: byPair.filter((p2) => p2.pnl < 0).slice(0, 4),
@@ -114344,7 +114576,7 @@ Format each recommendation as a clear, concise action item.`;
             result: t.result,
             profitLoss: Math.round((t.profitLoss || 0) * 100) / 100,
             confidence: t.aiConfidence || 0,
-            source: t.source === "tradelocker" ? "TradeLocker" : "MT5",
+            source: unified ? t.bucket === "tradelocker" ? "TradeLocker" : "MT5" : t.source === "tradelocker" ? "TradeLocker" : "MT5",
             reason: t.result === "WIN" ? "Winner" : wasStopped ? "Hit stop loss" : t.result === "LOSS" ? "Closed in loss (early/manual)" : "Breakeven",
             closedAt: t.closedAt
           };
@@ -118101,12 +118333,14 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       await syncDxtradeOutcomes(userId);
     } catch (_) {
     }
+    const unified = unifiedTradeStatsEnabled();
     const todayStart = /* @__PURE__ */ new Date();
     todayStart.setUTCHours(0, 0, 0, 0);
+    if (unified) todayStart.setTime(chicagoDayWindow().start.getTime());
     const weekStart2 = new Date(getWeekStart());
     const todayStartTs = Math.floor(todayStart.getTime() / 1e3);
     const weekStartTs = Math.floor(weekStart2.getTime() / 1e3);
-    const _allClosed = await storage.getAiTradeResults(userId, 500).then(
+    const _allClosed = unified ? await loadUnifiedClosedTrades(userId).catch(() => []) : await storage.getAiTradeResults(userId, 500).then(
       (rows) => rows.filter((t) => t.result && t.result !== "PENDING" && t.closedAt)
     ).catch(() => []);
     const _tlSources = /* @__PURE__ */ new Set(["tradelocker", "kalshi", "polymarket", "solana"]);
@@ -118116,7 +118350,7 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       const isOnline = !!mt5Acct?.connected;
       const bal = mt5Acct?.balance ?? 0;
       const eq21 = mt5Acct?.equity ?? bal;
-      const mt5Results = _allClosed.filter((t) => !_tlSources.has(t.source || "manual"));
+      const mt5Results = unified ? _allClosed.filter((t) => t.bucket === "mt5") : _allClosed.filter((t) => !_tlSources.has(t.source || "manual"));
       const dailyPnl = Math.round(mt5Results.filter((t) => new Date(t.closedAt) >= todayStart).reduce((s, t) => s + (t.profitLoss || 0), 0) * 100) / 100;
       const weeklyPnl = Math.round(mt5Results.filter((t) => new Date(t.closedAt) >= weekStart2).reduce((s, t) => s + (t.profitLoss || 0), 0) * 100) / 100;
       mt5 = { balance: bal, equity: eq21, dailyPnl, weeklyPnl, isOnline };
@@ -118127,7 +118361,7 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
     try {
       const conns = await storage.getUserTradelockerConnections(userId);
       const active = conns.filter((c) => c.isActive);
-      const tlDbResults = _allClosed.filter((t) => t.source === "tradelocker");
+      const tlDbResults = unified ? _allClosed.filter((t) => t.bucket === "tradelocker") : _allClosed.filter((t) => t.source === "tradelocker");
       const _tlCache = global.tlAccountData?.[userId] || {};
       await Promise.all(active.map(async (conn) => {
         const connResults = tlDbResults.filter((t) => t.connectionId === conn.id);
