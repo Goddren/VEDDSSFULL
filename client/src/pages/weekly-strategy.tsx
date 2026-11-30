@@ -2064,8 +2064,13 @@ export default function WeeklyStrategyPage() {
                 <div className="flex items-center gap-3 text-xs">
                   <span className="text-gray-400">
                     ${todayClosedProfit.toFixed(2)}
-                    {todayTotalProfit > todayClosedProfit && (
-                      <span className="text-yellow-400/70"> (+${(todayTotalProfit - todayClosedProfit).toFixed(2)} open)</span>
+                    {/* Floating P&L is annotated from the separately returned
+                        unrealizedPnL field — the headline stays the realized
+                        figure. (Was todayTotalProfit − todayClosedProfit;
+                        identical while the server folded floating into the
+                        total, and the unified stats no longer do.) */}
+                    {unrealizedPnL > 0 && (
+                      <span className="text-yellow-400/70"> (+${unrealizedPnL.toFixed(2)} open)</span>
                     )}
                     {' '}/ ${dailyTarget > 0 ? dailyTarget.toFixed(2) : ((strategy.profitTarget || 0) / 5).toFixed(2)}
                   </span>
