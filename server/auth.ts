@@ -7,6 +7,16 @@ import { promisify } from "util";
 import { storage } from "./storage";
 import { User as SelectUser } from "@shared/schema";
 import { veddTokenService } from "./services/vedd-token-service";
+import {
+  ssoHubLoginEnabled,
+  validateSsoParams,
+  createSsoCode,
+  consumeSsoCode,
+  verifyPkceS256,
+  ssoExchangeThrottled,
+  SSO_HUB_ORIGIN,
+  type SsoAuthorizeParams,
+} from "./services/sso-login";
 import { fireConversionHook } from "./veddConversionHook";
 import { sendWelcomeEmail, sendPasswordResetEmail } from "./email";
 import jwt from "jsonwebtoken";
@@ -208,6 +218,104 @@ export function setupAuth(app: Express) {
       success: true,
       user: userWithoutPassword
     });
+  });
+
+  // ── SSO handoff for the Strategy Hub ("Sign in with your VEDD account") ──
+  // The hub lives on another domain and cannot read this session cookie, so
+  // it runs an authorization-code + PKCE flow against these two endpoints.
+  // All of the security logic lives in server/services/sso-login.ts.
+  app.get("/api/sso/authorize", (req, res) => {
+    if (!ssoHubLoginEnabled()) {
+      return res.status(404).json({ error: "not_found" });
+    }
+
+    const q = req.query as Record<string, string | undefined>;
+    let params: SsoAuthorizeParams | null = null;
+
+    if (q.code_challenge || q.client_id || q.redirect_uri) {
+      // Fresh entry from the hub: validate strictly against the allowlist.
+      params = validateSsoParams({
+        clientId: q.client_id,
+        redirectUri: q.redirect_uri,
+        state: q.state,
+        codeChallenge: q.code_challenge,
+        codeChallengeMethod: q.code_challenge_method,
+        responseType: q.response_type,
+      });
+      if (!params) {
+        // Never redirect on a validation failure — that would be an open redirect.
+        return res.status(400).json({ error: "invalid_request" });
+      }
+    } else {
+      // Post-login bounce: the login page sends the browser back here with no
+      // params; the validated params were stashed in the session pre-login.
+      const stash = (req.session as any)?.ssoAuthorize as
+        | SsoAuthorizeParams
+        | undefined;
+      if (stash) params = stash;
+    }
+
+    if (!params) {
+      return res.status(400).json({ error: "invalid_request" });
+    }
+
+    if (!req.isAuthenticated()) {
+      (req.session as any).ssoAuthorize = params;
+      return res.redirect("/auth?sso=1");
+    }
+
+    delete (req.session as any).ssoAuthorize;
+    const code = createSsoCode((req.user as SelectUser).id, params.codeChallenge);
+    const target = new URL(params.redirectUri);
+    target.searchParams.set("code", code);
+    target.searchParams.set("state", params.state);
+    return res.redirect(target.toString());
+  });
+
+  const ssoExchangeCors = (req: any, res: any) => {
+    if (req.headers.origin === SSO_HUB_ORIGIN) {
+      res.setHeader("Access-Control-Allow-Origin", SSO_HUB_ORIGIN);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    }
+  };
+
+  app.options("/api/sso/exchange", (req, res) => {
+    ssoExchangeCors(req, res);
+    return res.status(204).end();
+  });
+
+  app.post("/api/sso/exchange", async (req, res) => {
+    ssoExchangeCors(req, res);
+    if (!ssoHubLoginEnabled()) {
+      return res.status(404).json({ error: "not_found" });
+    }
+    if (ssoExchangeThrottled(req.ip || "unknown")) {
+      return res.status(429).json({ error: "temporarily_unavailable" });
+    }
+    const invalid = () => res.status(400).json({ error: "invalid_grant" });
+    try {
+      const code = typeof req.body?.code === "string" ? req.body.code : "";
+      const verifier =
+        typeof req.body?.code_verifier === "string" ? req.body.code_verifier : "";
+      if (!code || !verifier) return invalid();
+
+      // Consuming burns the code even if the PKCE check then fails.
+      const record = consumeSsoCode(code);
+      if (!record) return invalid();
+      if (!verifyPkceS256(verifier, record.codeChallenge)) return invalid();
+
+      const user = await storage.getUser(record.userId);
+      if (!user) return invalid();
+
+      return res.json({
+        user: { id: user.id, username: user.username, email: user.email },
+      });
+    } catch (error) {
+      console.error("[SSO] exchange error:", error);
+      return invalid();
+    }
   });
 
   // ── Password reset flow ───────────────────────────────────────────────────

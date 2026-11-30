@@ -115,6 +115,18 @@ export default function AuthPage() {
 
   // Redirect if already logged in
   if (user) {
+    // SSO handoff (Strategy Hub): the user arrived from /api/sso/authorize,
+    // which stashed the request in the session and sent them here to log in.
+    // Bounce back to the authorize endpoint instead of the dashboard so it
+    // can mint the one-time code and return them to the hub.
+    if (new URLSearchParams(window.location.search).get("sso") === "1") {
+      window.location.replace("/api/sso/authorize");
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-app">
+          <Loader2 className="h-8 w-8 animate-spin" />
+        </div>
+      );
+    }
     return <Redirect to="/dashboard" />;
   }
 
