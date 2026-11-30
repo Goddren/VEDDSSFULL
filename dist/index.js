@@ -94279,9 +94279,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "9753a928";
-var BUILD_BRANCH = "feat/unified-trade-stats";
-var BUILT_AT = "2026-11-30T11:50:33.124Z";
+var BUILD_COMMIT = "09acf2f0-dirty";
+var BUILD_BRANCH = "feat/vedd-sso-login";
+var BUILT_AT = "2026-11-30T12:35:32.222Z";
 
 // server/stripe.ts
 init_db();
@@ -120798,8 +120798,8 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
     if (!walletAddress || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(walletAddress)) {
       return res2.status(400).json({ error: "Invalid wallet address format" });
     }
-    const { randomBytes: randomBytes4 } = await import("crypto");
-    const nonce = randomBytes4(16).toString("hex");
+    const { randomBytes: randomBytes5 } = await import("crypto");
+    const nonce = randomBytes5(16).toString("hex");
     const issuedAt = (/* @__PURE__ */ new Date()).toISOString();
     const message = `Sign in to VEDD AI
 
@@ -128285,12 +128285,86 @@ init_vedd_token_service();
 import passport from "passport";
 import { Strategy as LocalStrategy } from "passport-local";
 import session2 from "express-session";
-import { scrypt as scrypt2, randomBytes as randomBytes2, timingSafeEqual } from "crypto";
+import { scrypt as scrypt2, randomBytes as randomBytes3, timingSafeEqual as timingSafeEqual2 } from "crypto";
 import { promisify as promisify2 } from "util";
+
+// server/services/sso-login.ts
+import { createHash as createHash3, randomBytes as randomBytes2, timingSafeEqual } from "crypto";
+var SSO_CLIENT_ID = "strategy-hub";
+var SSO_REDIRECT_URI = "https://vedd-strategy-hub.lovable.app/auth/callback";
+var SSO_HUB_ORIGIN = "https://vedd-strategy-hub.lovable.app";
+var SSO_CODE_TTL_MS = 12e4;
+var EXCHANGE_WINDOW_MS = 6e4;
+var EXCHANGE_MAX_PER_WINDOW = 30;
+function ssoHubLoginEnabled() {
+  return process.env.SSO_HUB_LOGIN !== "off";
+}
+function isAllowedSsoRequest(clientId, redirectUri) {
+  return clientId === SSO_CLIENT_ID && redirectUri === SSO_REDIRECT_URI;
+}
+function base64UrlSha256(input) {
+  return createHash3("sha256").update(input).digest("base64url");
+}
+function verifyPkceS256(verifier, challenge) {
+  if (!verifier || !challenge) return false;
+  const computed = base64UrlSha256(verifier);
+  if (computed.length !== challenge.length) return false;
+  return timingSafeEqual(Buffer.from(computed), Buffer.from(challenge));
+}
+function validateSsoParams(p2) {
+  if (!p2.clientId || !p2.redirectUri || !p2.state || !p2.codeChallenge) {
+    return null;
+  }
+  if (p2.codeChallengeMethod !== "S256") return null;
+  if (p2.responseType && p2.responseType !== "code") return null;
+  if (!isAllowedSsoRequest(p2.clientId, p2.redirectUri)) return null;
+  return {
+    clientId: p2.clientId,
+    redirectUri: p2.redirectUri,
+    state: p2.state,
+    codeChallenge: p2.codeChallenge
+  };
+}
+var codeStore = /* @__PURE__ */ new Map();
+function sweepExpired(now) {
+  if (codeStore.size < 64) return;
+  codeStore.forEach((rec, code) => {
+    if (rec.expiresAt <= now) codeStore.delete(code);
+  });
+}
+function createSsoCode(userId, codeChallenge, now = Date.now()) {
+  sweepExpired(now);
+  const code = randomBytes2(32).toString("base64url");
+  codeStore.set(code, {
+    userId,
+    codeChallenge,
+    expiresAt: now + SSO_CODE_TTL_MS
+  });
+  return code;
+}
+function consumeSsoCode(code, now = Date.now()) {
+  const rec = codeStore.get(code);
+  if (!rec) return null;
+  codeStore.delete(code);
+  if (rec.expiresAt <= now) return null;
+  return rec;
+}
+var exchangeHits = /* @__PURE__ */ new Map();
+function ssoExchangeThrottled(ip, now = Date.now()) {
+  const rec = exchangeHits.get(ip);
+  if (!rec || now - rec.windowStart >= EXCHANGE_WINDOW_MS) {
+    exchangeHits.set(ip, { count: 1, windowStart: now });
+    return false;
+  }
+  rec.count += 1;
+  return rec.count > EXCHANGE_MAX_PER_WINDOW;
+}
+
+// server/auth.ts
 import jwt2 from "jsonwebtoken";
 var scryptAsync2 = promisify2(scrypt2);
 async function hashPassword(password) {
-  const salt = randomBytes2(16).toString("hex");
+  const salt = randomBytes3(16).toString("hex");
   const buf = await scryptAsync2(password, salt, 64);
   return `${buf.toString("hex")}.${salt}`;
 }
@@ -128298,7 +128372,7 @@ async function comparePasswords(supplied, stored) {
   const [hashed, salt] = stored.split(".");
   const hashedBuf = Buffer.from(hashed, "hex");
   const suppliedBuf = await scryptAsync2(supplied, salt, 64);
-  return timingSafeEqual(hashedBuf, suppliedBuf);
+  return timingSafeEqual2(hashedBuf, suppliedBuf);
 }
 function setupAuth(app2) {
   const sessionSettings = {
@@ -128450,6 +128524,80 @@ function setupAuth(app2) {
       success: true,
       user: userWithoutPassword
     });
+  });
+  app2.get("/api/sso/authorize", (req, res2) => {
+    if (!ssoHubLoginEnabled()) {
+      return res2.status(404).json({ error: "not_found" });
+    }
+    const q = req.query;
+    let params = null;
+    if (q.code_challenge || q.client_id || q.redirect_uri) {
+      params = validateSsoParams({
+        clientId: q.client_id,
+        redirectUri: q.redirect_uri,
+        state: q.state,
+        codeChallenge: q.code_challenge,
+        codeChallengeMethod: q.code_challenge_method,
+        responseType: q.response_type
+      });
+      if (!params) {
+        return res2.status(400).json({ error: "invalid_request" });
+      }
+    } else {
+      const stash = req.session?.ssoAuthorize;
+      if (stash) params = stash;
+    }
+    if (!params) {
+      return res2.status(400).json({ error: "invalid_request" });
+    }
+    if (!req.isAuthenticated()) {
+      req.session.ssoAuthorize = params;
+      return res2.redirect("/auth?sso=1");
+    }
+    delete req.session.ssoAuthorize;
+    const code = createSsoCode(req.user.id, params.codeChallenge);
+    const target = new URL(params.redirectUri);
+    target.searchParams.set("code", code);
+    target.searchParams.set("state", params.state);
+    return res2.redirect(target.toString());
+  });
+  const ssoExchangeCors = (req, res2) => {
+    if (req.headers.origin === SSO_HUB_ORIGIN) {
+      res2.setHeader("Access-Control-Allow-Origin", SSO_HUB_ORIGIN);
+      res2.setHeader("Vary", "Origin");
+      res2.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+      res2.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    }
+  };
+  app2.options("/api/sso/exchange", (req, res2) => {
+    ssoExchangeCors(req, res2);
+    return res2.status(204).end();
+  });
+  app2.post("/api/sso/exchange", async (req, res2) => {
+    ssoExchangeCors(req, res2);
+    if (!ssoHubLoginEnabled()) {
+      return res2.status(404).json({ error: "not_found" });
+    }
+    if (ssoExchangeThrottled(req.ip || "unknown")) {
+      return res2.status(429).json({ error: "temporarily_unavailable" });
+    }
+    const invalid = () => res2.status(400).json({ error: "invalid_grant" });
+    try {
+      const code = typeof req.body?.code === "string" ? req.body.code : "";
+      const verifier = typeof req.body?.code_verifier === "string" ? req.body.code_verifier : "";
+      if (!code || !verifier) return invalid();
+      const record = consumeSsoCode(code);
+      if (!record) return invalid();
+      if (!verifyPkceS256(verifier, record.codeChallenge)) return invalid();
+      const user = await storage.getUser(record.userId);
+      if (!user) return invalid();
+      return res2.json({
+        user: { id: user.id, username: user.username, email: user.email }
+      });
+    } catch (error) {
+      console.error("[SSO] exchange error:", error);
+      return invalid();
+    }
   });
   const JWT_SECRET = process.env.SESSION_SECRET || "vedd-reset-secret";
   app2.post("/api/forgot-password", async (req, res2) => {
@@ -128752,11 +128900,11 @@ var initialAchievements = [
 init_db();
 init_schema();
 import { eq as eq19 } from "drizzle-orm";
-import { scrypt as scrypt3, randomBytes as randomBytes3 } from "crypto";
+import { scrypt as scrypt3, randomBytes as randomBytes4 } from "crypto";
 import { promisify as promisify3 } from "util";
 var scryptAsync3 = promisify3(scrypt3);
 async function hashPassword2(password) {
-  const salt = randomBytes3(16).toString("hex");
+  const salt = randomBytes4(16).toString("hex");
   const buf = await scryptAsync3(password, salt, 64);
   return `${buf.toString("hex")}.${salt}`;
 }

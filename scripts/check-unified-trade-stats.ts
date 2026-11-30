@@ -18,7 +18,7 @@
  * G. Kill switch: UNIFIED_TRADE_STATS=off disables; anything else enables.
  * H. Source pins: all five endpoints use the shared helper behind the flag;
  *    the platform-monitors scope fix is present; the vedd-live-engine status
- *    goalTracker and live-trading-engine.ts are untouched; sw vedd-v306.
+ *    goalTracker and live-trading-engine.ts are untouched; sw vedd-v307.
  *
  * Run: npx tsx scripts/check-unified-trade-stats.ts  (no DATABASE_URL needed)
  */
@@ -200,7 +200,7 @@ async function main() {
     read('server/services/trade-stats.ts').includes("America/Chicago")
     && read('server/services/trade-stats.ts').includes("UNIFIED_TRADE_STATS")
     && read('server/services/trade-stats.ts').includes('setUTCHours(21, 0, 0, 0)'));
-  check('H12 service worker bumped to vedd-v306', read('client/public/sw.js').includes("CACHE_VERSION = 'vedd-v306'"));
+  check('H12 service worker bumped to vedd-v307', read('client/public/sw.js').includes("CACHE_VERSION = 'vedd-v307'"));
 
   console.log(`\nunified-trade-stats: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
