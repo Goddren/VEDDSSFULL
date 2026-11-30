@@ -12,8 +12,11 @@
  *   B. humanizeExecError — internal call chains never survive; a clean
  *      broker message passes through; null stays null.
  *   C. One daily/weekly source — daily-summary and update-progress both
- *      count through summarizeClosed; daily-summary exposes the flat
- *      residual; update-progress reads the same 5000-row history.
+ *      count through ONE shared helper: summarizeUnified over the shared
+ *      trade-stats loader (the Nov 30 unification), with the legacy
+ *      summarizeClosed computation retained verbatim behind
+ *      UNIFIED_TRADE_STATS=off; daily-summary exposes the flat residual;
+ *      update-progress reads the same 5000-row history.
  *   D. /polymarket-engine no longer renders the duplicated Kalshi
  *      auto-trader block; the credentials section + /kalshi link remain.
  *   E. The footer carries no duplicated app nav and no second logo.
@@ -72,9 +75,9 @@ const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
 // ── C. One daily/weekly source ───────────────────────────────────────────
 {
   const routes = src('../server/routes.ts');
-  check('C1 daily-summary counts via summarizeClosed', routes.includes('const todaySum = summarizeClosed(todayDb, todayCache)'));
-  check('C2 update-progress week counts via summarizeClosed', routes.includes('const weekSummary = summarizeClosed(dbWeekTrades, cacheWeekTrades)'));
-  check('C3 update-progress today counts via summarizeClosed', routes.includes('const todaySummary = summarizeClosed(todayAllDbTrades, todayCacheDeduped)'));
+  check('C1 daily-summary counts via the shared unified summary (legacy summarizeClosed behind the flag)', routes.includes('unifiedTodaySum ?? summarizeClosed(todayDb, todayCache)'));
+  check('C2 update-progress week counts via the shared unified summary (legacy summarizeClosed behind the flag)', routes.includes('summarizeUnified(uniWeekRows) : summarizeClosed(dbWeekTrades, cacheWeekTrades)'));
+  check('C3 update-progress today counts via the shared unified summary (legacy summarizeClosed behind the flag)', routes.includes('summarizeUnified(rowsInWindow(uniRows') && routes.includes('summarizeClosed(todayAllDbTrades, todayCacheDeduped)'));
   check('C4 daily-summary exposes the flat residual', routes.includes('todayFlat:') && routes.includes('weekFlat:'));
   check('C5 prop-firm dashboard prefers the TL sync snapshot', routes.includes('const liveBal = propLive?.balance ?? tlLive.accounts[0]?.balance'));
   check('C6 balance history drops epoch/invalid dates', (routes.match(/Date\.UTC\(2000, 0, 1\)/g) || []).length >= 2);
