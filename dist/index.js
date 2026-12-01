@@ -13696,6 +13696,517 @@ var init_crypto_paper = __esm({
   }
 });
 
+// server/services/win-side-brain.ts
+var win_side_brain_exports = {};
+__export(win_side_brain_exports, {
+  FAVOR_MIN_AVG_R: () => FAVOR_MIN_AVG_R,
+  FAVOR_MIN_N: () => FAVOR_MIN_N,
+  FAVOR_MIN_WIN_RATE: () => FAVOR_MIN_WIN_RATE,
+  PATH_MARKS_MIN: () => PATH_MARKS_MIN,
+  RECIPE_BAR_MAX_WR_DROP: () => RECIPE_BAR_MAX_WR_DROP,
+  RECIPE_BAR_MIN_DELTA_R: () => RECIPE_BAR_MIN_DELTA_R,
+  RECIPE_BAR_MIN_SHARED: () => RECIPE_BAR_MIN_SHARED,
+  RECIPE_IDS: () => RECIPE_IDS,
+  RECIPE_NAMES: () => RECIPE_NAMES,
+  aggregateFavorBuckets: () => aggregateFavorBuckets,
+  buildWinSideLoopSection: () => buildWinSideLoopSection,
+  computeGradeProof: () => computeGradeProof,
+  computeRecipeReports: () => computeRecipeReports,
+  computeWinSideFavorBuckets: () => computeWinSideFavorBuckets,
+  favorMatchFor: () => favorMatchFor,
+  getRecipeDefaults: () => getRecipeDefaults,
+  getWinSidePanelReport: () => getWinSidePanelReport,
+  gradeR1: () => gradeR1,
+  gradeR2: () => gradeR2,
+  gradeR3: () => gradeR3,
+  gradeR4: () => gradeR4,
+  gradeRecipe: () => gradeRecipe,
+  gradeSetup: () => gradeSetup,
+  gradeSizeMultiplier: () => gradeSizeMultiplier,
+  gradeStrategyRecipes: () => gradeStrategyRecipes,
+  newExcursionState: () => newExcursionState,
+  observeExcursionCandle: () => observeExcursionCandle,
+  orderedCheckpoints: () => orderedCheckpoints,
+  parsePathR: () => parsePathR,
+  peakRof: () => peakRof,
+  rFromReturnPct: () => rFromReturnPct,
+  recipeDefaultsCached: () => recipeDefaultsCached,
+  setRecipeDefault: () => setRecipeDefault,
+  signedReturnPct: () => signedReturnPct,
+  summarizeGradeProof: () => summarizeGradeProof,
+  targetRof: () => targetRof,
+  winSideBrainOn: () => winSideBrainOn,
+  winSideBucketsOf: () => winSideBucketsOf,
+  winSideGradingOn: () => winSideGradingOn,
+  winSideRecipesOn: () => winSideRecipesOn,
+  withCloseCheckpoint: () => withCloseCheckpoint
+});
+function signedReturnPct(direction, entry, price) {
+  if (!(entry > 0)) return 0;
+  return (direction === "short" ? entry - price : price - entry) / entry * 100;
+}
+function rFromReturnPct(returnPct, slPct) {
+  if (!(slPct > 0)) return null;
+  return returnPct / slPct;
+}
+function newExcursionState(seed) {
+  return {
+    peakGainPct: seed?.peakGainPct ?? 0,
+    peakLossPct: seed?.peakLossPct ?? 0,
+    peakGainAtMin: seed?.peakGainAtMin ?? null,
+    peakLossAtMin: seed?.peakLossAtMin ?? null,
+    pathR: seed?.pathR ? { ...seed.pathR } : {}
+  };
+}
+function observeExcursionCandle(st, obs) {
+  if (obs.gainPct > st.peakGainPct) {
+    st.peakGainPct = obs.gainPct;
+    st.peakGainAtMin = obs.atMin;
+  }
+  if (obs.adversePct > st.peakLossPct) {
+    st.peakLossPct = obs.adversePct;
+    st.peakLossAtMin = obs.atMin;
+  }
+  if (obs.closeR != null && Number.isFinite(obs.closeR)) {
+    for (const m of PATH_MARKS_MIN) {
+      if (obs.atMin >= m && st.pathR[String(m)] == null) st.pathR[String(m)] = obs.closeR;
+    }
+  }
+}
+function withCloseCheckpoint(pathR, finalR) {
+  if (pathR == null || finalR == null || !Number.isFinite(finalR)) return pathR;
+  return { ...pathR, close: finalR };
+}
+function parsePathR(v) {
+  if (v == null) return null;
+  let o = v;
+  if (typeof v === "string") {
+    try {
+      o = JSON.parse(v);
+    } catch {
+      return null;
+    }
+  }
+  if (typeof o !== "object" || Array.isArray(o)) return null;
+  const out = {};
+  for (const [k2, val] of Object.entries(o)) {
+    const n = Number(val);
+    if (Number.isFinite(n)) out[k2] = n;
+  }
+  return Object.keys(out).length ? out : null;
+}
+function orderedCheckpoints(pathR) {
+  if (!pathR) return [];
+  return PATH_MARKS_MIN.filter((m) => pathR[String(m)] != null).map((m) => [m, pathR[String(m)]]);
+}
+function targetRof(t) {
+  if (!(t.entryPrice > 0) || !(t.slPct > 0)) return null;
+  const r = signedReturnPct(t.direction, t.entryPrice, t.takeProfit) / t.slPct;
+  return Number.isFinite(r) && r > 0 ? r : null;
+}
+function peakRof(t) {
+  if (t.peakGainPct == null || !(t.slPct > 0)) return null;
+  return t.peakGainPct / t.slPct;
+}
+function gradeR1(t) {
+  if (t.rMultiple == null) return null;
+  const cps = orderedCheckpoints(t.pathR);
+  const peakR = peakRof(t);
+  if (!cps.length && peakR == null) return null;
+  const targetR = targetRof(t);
+  let armed = false;
+  for (const [min, r] of cps) {
+    if (armed && r <= 0) return 0;
+    if (targetR != null && r >= targetR) return targetR;
+    if (r >= 1 || peakR != null && peakR >= 1 && t.peakGainAtMin != null && min >= t.peakGainAtMin) armed = true;
+  }
+  if (!armed && peakR != null && peakR >= 1) armed = true;
+  if (t.exitReason === "target" && targetR != null) return targetR;
+  if (!armed) return t.rMultiple;
+  return Math.max(0, t.rMultiple);
+}
+function gradeR2(t) {
+  const r1 = gradeR1(t);
+  if (r1 == null || t.rMultiple == null) return null;
+  const peakR = peakRof(t);
+  const reached = orderedCheckpoints(t.pathR).some(([, r]) => r >= 1) || peakR != null && peakR >= 1;
+  if (!reached) return t.rMultiple;
+  return 0.5 + 0.5 * r1;
+}
+function gradeR3(t) {
+  if (t.rMultiple == null || t.peakLossPct == null || !(t.slPct > 0)) return null;
+  const maeR = t.peakLossPct / t.slPct;
+  if (maeR > 1.5) return -1.5;
+  if (t.exitReason === "target") return targetRof(t) ?? t.rMultiple;
+  if (t.exitReason === "stop") {
+    const cps = orderedCheckpoints(t.pathR);
+    return cps.length ? cps[cps.length - 1][1] : t.rMultiple;
+  }
+  return t.rMultiple;
+}
+function gradeR4(t) {
+  if (t.rMultiple == null) return null;
+  const r120 = t.pathR?.["120"];
+  if (r120 == null) return null;
+  return r120 < 0.3 ? r120 : t.rMultiple;
+}
+function gradeRecipe(t, recipe) {
+  switch (recipe) {
+    case "R0":
+      return t.rMultiple;
+    case "R1":
+      return gradeR1(t);
+    case "R2":
+      return gradeR2(t);
+    case "R3":
+      return gradeR3(t);
+    case "R4":
+      return gradeR4(t);
+  }
+}
+function maxDrawdownR(series) {
+  let cum = 0, peak = 0, dd = 0;
+  for (const r of series) {
+    cum += r;
+    if (cum > peak) peak = cum;
+    if (peak - cum > dd) dd = peak - cum;
+  }
+  return dd;
+}
+function gradeStrategyRecipes(strategy, trades) {
+  const standings = RECIPE_IDS.map((recipe) => {
+    const pairs = [];
+    for (const t of trades) {
+      const g = gradeRecipe(t, recipe);
+      const c = gradeRecipe(t, "R0");
+      if (g != null && c != null) pairs.push({ control: c, graded: g });
+    }
+    const n = pairs.length;
+    const avg = (xs) => xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+    const wr = (xs) => xs.length ? xs.filter((x) => x > 0).length / xs.length : null;
+    const avgR = avg(pairs.map((p2) => p2.graded));
+    const avgC = avg(pairs.map((p2) => p2.control));
+    const winRate2 = wr(pairs.map((p2) => p2.graded));
+    const wrC = wr(pairs.map((p2) => p2.control));
+    const dd = maxDrawdownR(pairs.map((p2) => p2.graded));
+    const ddC = maxDrawdownR(pairs.map((p2) => p2.control));
+    const deltaR = avgR != null && avgC != null ? avgR - avgC : null;
+    const deltaWinRate = winRate2 != null && wrC != null ? winRate2 - wrC : null;
+    const barReasons = [];
+    if (recipe !== "R0") {
+      if (n < RECIPE_BAR_MIN_SHARED) barReasons.push(`needs ${RECIPE_BAR_MIN_SHARED} shared signals (has ${n})`);
+      if (deltaR == null || deltaR < RECIPE_BAR_MIN_DELTA_R) barReasons.push(`needs \u0394R \u2265 +${RECIPE_BAR_MIN_DELTA_R} (has ${deltaR == null ? "\u2014" : deltaR.toFixed(2)})`);
+      if (deltaWinRate == null || deltaWinRate < -RECIPE_BAR_MAX_WR_DROP) barReasons.push("win rate drops more than 3 points vs control");
+      if (dd > ddC + 1e-9) barReasons.push("replay drawdown worse than control");
+    }
+    return {
+      recipe,
+      n,
+      avgR,
+      winRate: winRate2,
+      totalR: pairs.reduce((a, p2) => a + p2.graded, 0),
+      maxDrawdownR: dd,
+      deltaR,
+      deltaWinRate,
+      clearsBar: recipe !== "R0" && barReasons.length === 0,
+      barReasons
+    };
+  });
+  const challengers = standings.filter((s) => s.recipe !== "R0" && s.n > 0 && s.deltaR != null).sort((a, b) => b.deltaR - a.deltaR);
+  const shared = standings.find((s) => s.recipe === "R0")?.n ?? 0;
+  return {
+    strategy,
+    shared,
+    standings,
+    leader: challengers.length ? challengers[0].recipe : null,
+    leaderDeltaR: challengers.length ? challengers[0].deltaR : null
+  };
+}
+function winSideBucketsOf(c) {
+  const b = {};
+  if (c.session_et) b.session = c.session_et;
+  if (c.direction) b.side = c.direction;
+  if (c.atr_pct != null) b.volatility = c.atr_pct < 0.5 ? "atr<0.5%" : c.atr_pct < 1 ? "atr0.5-1%" : c.atr_pct < 2 ? "atr1-2%" : "atr2%+";
+  if (c.funding_rate_at_entry != null) b.funding = c.funding_rate_at_entry < 0 ? "negative" : c.funding_rate_at_entry > 0 ? "positive" : "zero";
+  if (c.htf_aligned != null) b.htf = c.htf_aligned ? "aligned" : "against";
+  if (c.hour_et != null) {
+    const s = Math.floor(c.hour_et / 4) * 4;
+    b.hourEt = `${String(s).padStart(2, "0")}-${String(s + 4).padStart(2, "0")}ET`;
+  }
+  if (c.vp_position) b.vp = c.vp_position;
+  if (c.ai_judge_verdict) b.judge = c.ai_judge_verdict;
+  return b;
+}
+function aggregateFavorBuckets(rows) {
+  const g = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    if (r.rMultiple == null || !Number.isFinite(r.rMultiple)) continue;
+    for (const [dim, bucket] of Object.entries(winSideBucketsOf(r))) {
+      const k2 = `${r.strategy}|${dim}|${bucket}`;
+      (g.get(k2) ?? g.set(k2, []).get(k2)).push(r.rMultiple);
+    }
+  }
+  return Array.from(g.entries()).map(([k2, v]) => {
+    const [strategy, dim, bucket] = k2.split("|");
+    const avgR = v.reduce((a, b) => a + b, 0) / v.length;
+    const winRate2 = v.filter((x) => x > 0).length / v.length;
+    return {
+      strategy,
+      dim,
+      bucket,
+      n: v.length,
+      avgR,
+      winRate: winRate2,
+      favor: v.length >= FAVOR_MIN_N && avgR >= FAVOR_MIN_AVG_R && winRate2 >= FAVOR_MIN_WIN_RATE
+    };
+  }).sort((a, b) => b.avgR - a.avgR || b.n - a.n);
+}
+function favorMatchFor(favorBuckets, strategy, candidate) {
+  return favorBuckets.some((b) => b.favor && b.strategy === strategy && candidate[b.dim] === b.bucket);
+}
+function gradeSetup(legs, active) {
+  const enabled = [legs.favor];
+  if (active.judge) enabled.push(legs.judge);
+  if (active.plan) enabled.push(legs.plan);
+  const trueCount = enabled.filter(Boolean).length;
+  if (legs.favor && trueCount === enabled.length) return "A";
+  if (trueCount >= 1) return "B";
+  return "C";
+}
+function gradeSizeMultiplier(grade) {
+  if (grade === "A") return 1;
+  if (grade === "B") return 0.5;
+  if (grade === "C") return 0;
+  return 1;
+}
+async function getRecipeDefaults(userId) {
+  try {
+    const v = await getRuntimeStateStrict(DEFAULTS_SCOPE, defaultsKey(userId));
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const out = {};
+      for (const [k2, val] of Object.entries(v)) {
+        if (RECIPE_IDS.includes(val) && val !== "R0") out[k2] = val;
+      }
+      return out;
+    }
+  } catch {
+  }
+  return {};
+}
+async function setRecipeDefault(userId, strategy, recipe) {
+  const cur = await getRecipeDefaults(userId);
+  if (recipe === "R0") delete cur[strategy];
+  else cur[strategy] = recipe;
+  saveRuntimeState(DEFAULTS_SCOPE, defaultsKey(userId), cur);
+  _defaultsCache.delete(userId);
+  return cur;
+}
+async function recipeDefaultsCached(userId) {
+  const hit = _defaultsCache.get(userId);
+  if (hit && Date.now() - hit.at < 6e4) return hit.defaults;
+  const defaults = await getRecipeDefaults(userId).catch(() => ({}));
+  _defaultsCache.set(userId, { at: Date.now(), defaults });
+  return defaults;
+}
+async function loadRecipeTrades(userId, days, cap = 2e3) {
+  const { rows } = await pool.query(
+    `SELECT strategy, direction, entry_price, take_profit, sl_pct, r_multiple, exit_reason,
+            peak_gain_pct, peak_gain_at_min, peak_loss_pct, path_r
+       FROM kalshi_perp_shadow_trades
+      WHERE user_id=$1 AND status='closed' AND exclude_from_stats IS NOT TRUE
+        AND r_multiple IS NOT NULL AND path_r IS NOT NULL
+        AND closed_at >= now() - ($2::int * interval '1 day')
+      ORDER BY closed_at ASC LIMIT $3`,
+    [userId, days, cap]
+  ).catch(() => ({ rows: [] }));
+  const byStrategy = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    const t = {
+      strategy: String(r.strategy),
+      direction: String(r.direction),
+      entryPrice: Number(r.entry_price),
+      takeProfit: Number(r.take_profit),
+      slPct: Number(r.sl_pct),
+      rMultiple: r.r_multiple == null ? null : Number(r.r_multiple),
+      exitReason: r.exit_reason == null ? null : String(r.exit_reason),
+      peakGainPct: r.peak_gain_pct == null ? null : Number(r.peak_gain_pct),
+      peakGainAtMin: r.peak_gain_at_min == null ? null : Number(r.peak_gain_at_min),
+      peakLossPct: r.peak_loss_pct == null ? null : Number(r.peak_loss_pct),
+      pathR: parsePathR(r.path_r)
+    };
+    (byStrategy.get(t.strategy) ?? byStrategy.set(t.strategy, []).get(t.strategy)).push(t);
+  }
+  return byStrategy;
+}
+async function computeRecipeReports(userId, days = 60) {
+  const byStrategy = await loadRecipeTrades(userId, days);
+  return Array.from(byStrategy.entries()).map(([strategy, trades]) => gradeStrategyRecipes(strategy, trades)).sort((a, b) => b.shared - a.shared || a.strategy.localeCompare(b.strategy));
+}
+async function loadFavorRows(userId, sinceMs, untilMs) {
+  const { rows } = await pool.query(
+    `SELECT c.strategy, t.r_multiple, c.session_et, c.direction, c.atr_pct, c.funding_rate_at_entry,
+            c.htf_aligned, c.hour_et, c.vp_position, c.ai_judge_verdict
+       FROM kalshi_perp_shadow_context c JOIN kalshi_perp_shadow_trades t ON t.id = c.trade_id
+      WHERE c.user_id=$1 AND c.closed_at IS NOT NULL AND t.r_multiple IS NOT NULL
+        AND t.exclude_from_stats IS NOT TRUE AND abs(t.return_pct) <= 100
+        AND ($2::timestamptz IS NULL OR c.closed_at >= $2)
+        AND ($3::timestamptz IS NULL OR c.closed_at < $3)`,
+    [userId, sinceMs ? new Date(sinceMs).toISOString() : null, untilMs ? new Date(untilMs).toISOString() : null]
+  ).catch(() => ({ rows: [] }));
+  return rows.map((r) => ({
+    strategy: String(r.strategy),
+    rMultiple: r.r_multiple == null ? null : Number(r.r_multiple),
+    session_et: r.session_et,
+    direction: r.direction,
+    atr_pct: r.atr_pct == null ? null : Number(r.atr_pct),
+    funding_rate_at_entry: r.funding_rate_at_entry == null ? null : Number(r.funding_rate_at_entry),
+    htf_aligned: r.htf_aligned,
+    hour_et: r.hour_et == null ? null : Number(r.hour_et),
+    vp_position: r.vp_position,
+    ai_judge_verdict: r.ai_judge_verdict
+  }));
+}
+async function computeWinSideFavorBuckets(userId, days = 60) {
+  const key = `${userId}|${days}`;
+  const hit = _favorCache.get(key);
+  if (hit && Date.now() - hit.at < 15 * 6e4) return hit.buckets;
+  const rows = await loadFavorRows(userId, Date.now() - days * 864e5, null);
+  const buckets = aggregateFavorBuckets(rows);
+  _favorCache.set(key, { at: Date.now(), buckets });
+  return buckets;
+}
+function summarizeGradeProof(rows) {
+  const acc = { a: [], b: [], c: [] };
+  for (const r of rows) {
+    if (r.rMultiple == null || !Number.isFinite(r.rMultiple)) continue;
+    if (r.grade === "A") acc.a.push(r.rMultiple);
+    else if (r.grade === "B") acc.b.push(r.rMultiple);
+    else if (r.grade === "C") acc.c.push(r.rMultiple);
+  }
+  const sum = (xs) => ({ n: xs.length, avgR: xs.length ? xs.reduce((x, y) => x + y, 0) / xs.length : null });
+  const a = sum(acc.a), c = sum(acc.c);
+  return {
+    a,
+    b: sum(acc.b),
+    c,
+    // The grading is "working" only when A-graded trades actually
+    // out-earn C-graded ones on real counts — otherwise the panel
+    // says so instead of letting the labels pose as skill.
+    working: a.avgR != null && c.avgR != null && a.n >= 10 && c.n >= 10 ? a.avgR > c.avgR : null
+  };
+}
+async function computeGradeProof(userId, days = 60) {
+  const { rows } = await pool.query(
+    `SELECT c.setup_grade AS grade, t.r_multiple
+       FROM kalshi_perp_shadow_context c JOIN kalshi_perp_shadow_trades t ON t.id = c.trade_id
+      WHERE c.user_id=$1 AND c.closed_at IS NOT NULL AND c.setup_grade IS NOT NULL
+        AND t.r_multiple IS NOT NULL AND t.exclude_from_stats IS NOT TRUE
+        AND c.closed_at >= now() - ($2::int * interval '1 day')
+      LIMIT 2000`,
+    [userId, days]
+  ).catch(() => ({ rows: [] }));
+  return summarizeGradeProof(rows.map((r) => ({ grade: r.grade, rMultiple: r.r_multiple == null ? null : Number(r.r_multiple) })));
+}
+async function getWinSidePanelReport(userId) {
+  const base = {
+    enabled: winSideBrainOn(),
+    recipesEnabled: winSideRecipesOn(),
+    gradingEnabled: winSideGradingOn(),
+    strategies: [],
+    favorBuckets: [],
+    favorCount: 0,
+    gradeProof: { a: { n: 0, avgR: null }, b: { n: 0, avgR: null }, c: { n: 0, avgR: null }, working: null },
+    proposals: [],
+    defaults: {}
+  };
+  if (!base.enabled) return base;
+  const [strategies, buckets, gradeProof, defaults] = await Promise.all([
+    computeRecipeReports(userId).catch(() => []),
+    computeWinSideFavorBuckets(userId).catch(() => []),
+    computeGradeProof(userId).catch(() => base.gradeProof),
+    getRecipeDefaults(userId).catch(() => ({}))
+  ]);
+  const favorBuckets = buckets.filter((b) => b.favor);
+  const proposals = [];
+  if (base.recipesEnabled) {
+    for (const rep of strategies) {
+      for (const s of rep.standings) {
+        if (s.clearsBar && defaults[rep.strategy] !== s.recipe) {
+          proposals.push({ strategy: rep.strategy, recipe: s.recipe, deltaR: s.deltaR, n: s.n });
+        }
+      }
+    }
+  }
+  return { ...base, strategies, favorBuckets, favorCount: favorBuckets.length, gradeProof, proposals, defaults };
+}
+async function buildWinSideLoopSection(userId, curStartMs, priorStartMs) {
+  const empty = {
+    recipeLeaders: [],
+    newFavor: [],
+    droppedFavor: [],
+    gradeProof: { a: { n: 0, avgR: null }, b: { n: 0, avgR: null }, c: { n: 0, avgR: null }, working: null },
+    proposals: 0
+  };
+  if (!winSideBrainOn()) return empty;
+  try {
+    const [reports, curRows, priorRows, gradeProof, defaults] = await Promise.all([
+      computeRecipeReports(userId).catch(() => []),
+      loadFavorRows(userId, curStartMs, null),
+      loadFavorRows(userId, priorStartMs, curStartMs),
+      computeGradeProof(userId).catch(() => empty.gradeProof),
+      getRecipeDefaults(userId).catch(() => ({}))
+    ]);
+    const curFavor = new Set(aggregateFavorBuckets(curRows).filter((b) => b.favor).map(favorKey));
+    const priorFavor = new Set(aggregateFavorBuckets(priorRows).filter((b) => b.favor).map(favorKey));
+    let proposals = 0;
+    if (winSideRecipesOn()) {
+      for (const rep of reports) {
+        for (const s of rep.standings) if (s.clearsBar && defaults[rep.strategy] !== s.recipe) proposals++;
+      }
+    }
+    return {
+      recipeLeaders: reports.filter((r) => r.leader != null).map((r) => ({ strategy: r.strategy, leader: r.leader, deltaR: r.leaderDeltaR, shared: r.shared })),
+      newFavor: Array.from(curFavor).filter((k2) => !priorFavor.has(k2)),
+      droppedFavor: Array.from(priorFavor).filter((k2) => !curFavor.has(k2)),
+      gradeProof,
+      proposals
+    };
+  } catch {
+    return empty;
+  }
+}
+var winSideBrainOn, winSideRecipesOn, winSideGradingOn, PATH_MARKS_MIN, RECIPE_IDS, RECIPE_NAMES, RECIPE_BAR_MIN_SHARED, RECIPE_BAR_MIN_DELTA_R, RECIPE_BAR_MAX_WR_DROP, FAVOR_MIN_N, FAVOR_MIN_AVG_R, FAVOR_MIN_WIN_RATE, DEFAULTS_SCOPE, defaultsKey, _defaultsCache, _favorCache, favorKey;
+var init_win_side_brain = __esm({
+  "server/services/win-side-brain.ts"() {
+    "use strict";
+    init_db();
+    init_runtime_state();
+    winSideBrainOn = () => process.env.WIN_SIDE_BRAIN !== "off";
+    winSideRecipesOn = () => winSideBrainOn() && process.env.WIN_SIDE_RECIPES !== "off";
+    winSideGradingOn = () => winSideBrainOn() && process.env.WIN_SIDE_GRADING !== "off";
+    PATH_MARKS_MIN = [15, 30, 60, 120, 240];
+    RECIPE_IDS = ["R0", "R1", "R2", "R3", "R4"];
+    RECIPE_NAMES = {
+      R0: "Control \u2014 exactly as traded",
+      R1: "Trail at +1R \u2014 stop moves to breakeven",
+      R2: "Bank half at +1R, trail the rest",
+      R3: "Wide stop \u2014 1.5\xD7 the distance",
+      R4: "Time stop \u2014 out at 2h if under +0.3R"
+    };
+    RECIPE_BAR_MIN_SHARED = 50;
+    RECIPE_BAR_MIN_DELTA_R = 0.15;
+    RECIPE_BAR_MAX_WR_DROP = 0.03;
+    FAVOR_MIN_N = 30;
+    FAVOR_MIN_AVG_R = 0.25;
+    FAVOR_MIN_WIN_RATE = 0.45;
+    DEFAULTS_SCOPE = "win_side_brain";
+    defaultsKey = (userId) => `recipe_defaults:${userId}`;
+    _defaultsCache = /* @__PURE__ */ new Map();
+    _favorCache = /* @__PURE__ */ new Map();
+    favorKey = (b) => `${b.strategy}|${b.dim}|${b.bucket}`;
+  }
+});
+
 // server/services/improvement-loop.ts
 var improvement_loop_exports = {};
 __export(improvement_loop_exports, {
@@ -13834,7 +14345,7 @@ function appendSnapshot(history, snap, cap) {
   const next = [...history, snap];
   return next.length > cap ? next.slice(next.length - cap) : next;
 }
-function buildSnapshot2(atMs, bounds, trends, throttled) {
+function buildSnapshot2(atMs, bounds, trends, throttled, winSide) {
   const iso = (ms) => new Date(ms).toISOString();
   return {
     at: iso(atMs),
@@ -13843,7 +14354,8 @@ function buildSnapshot2(atMs, bounds, trends, throttled) {
     priorStart: iso(bounds.priorStart),
     priorEnd: iso(bounds.curStart),
     strategies: trends,
-    throttled
+    throttled,
+    ...winSide ? { winSide } : {}
   };
 }
 async function loadSnapshots() {
@@ -14050,7 +14562,17 @@ async function runImprovementEvaluation(nowMs = Date.now()) {
         );
       }
     }
-    const snap = buildSnapshot2(nowMs, bounds, trends, entries);
+    let winSide;
+    const perpUser = trends.find((t) => t.engine === "kalshi_perp");
+    if (perpUser) {
+      try {
+        const { buildWinSideLoopSection: buildWinSideLoopSection2 } = await Promise.resolve().then(() => (init_win_side_brain(), win_side_brain_exports));
+        winSide = await buildWinSideLoopSection2(perpUser.userId, bounds.curStart, bounds.priorStart);
+      } catch (e) {
+        console.error("[improvement-loop] win-side section failed (non-fatal):", e?.message || e);
+      }
+    }
+    const snap = buildSnapshot2(nowMs, bounds, trends, entries, winSide);
     const history = await loadSnapshots();
     saveRuntimeState(SNAPSHOT_SCOPE, STORE_KEY, appendSnapshot(history, snap, improvementSnapshotCap()));
     _lastSnapshot = snap;
@@ -14090,7 +14612,8 @@ async function getImprovementLoopHealth() {
     lastEvaluationAt: snap?.at ?? null,
     engines,
     throttled: active.map((e) => ({ userId: e.userId, engine: e.engine, strategy: e.strategy, pausedUntil: e.pausedUntil })),
-    throttleCount: active.length
+    throttleCount: active.length,
+    winSide: snap?.winSide ?? null
   };
 }
 function startImprovementLoop() {
@@ -17033,7 +17556,7 @@ function ensureKalshiPerpShadowTables() {
       funding_rate_at_entry double precision, session_et text, hour_utc int, hour_et int, day_of_week int,
       earnings_within_48h boolean, corporate_action_pending boolean, live_gate_blocked boolean,
       leverage_estimate double precision, tags text[], advice_at_entry text,
-      closed_at timestamptz, exit_reason text, hold_minutes double precision, net_pct double precision, funding_paid_usd double precision)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_poc double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_vah double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_val double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_position text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_verdict text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_confidence double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_model text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_failure text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_metered boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_model text NOT NULL DEFAULT 'legacy'`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_estimate_usd double precision NOT NULL DEFAULT 0`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS stats_invalid_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_virtual_equity_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_mode text`)).then(() => void 0).catch((e) => {
+      closed_at timestamptz, exit_reason text, hold_minutes double precision, net_pct double precision, funding_paid_usd double precision)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_poc double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_vah double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_val double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_position text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_verdict text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_confidence double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_model text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_failure text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_metered boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_model text NOT NULL DEFAULT 'legacy'`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_estimate_usd double precision NOT NULL DEFAULT 0`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS stats_invalid_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_virtual_equity_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_mode text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_favor boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_judge boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_plan boolean`)).then(() => void 0).catch((e) => {
       _ensured3 = null;
       throw e;
     });
@@ -67416,7 +67939,7 @@ function ensureKalshiPerpLiveTables() {
       status text NOT NULL DEFAULT 'sending',
       fill_count double precision, remaining_count double precision, avg_fill_price double precision,
       error text, reconcile_attempts int NOT NULL DEFAULT 0,
-      created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_perp_live_orders_trade ON kalshi_perp_live_orders (live_trade_id)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS fees_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS cost_model text`)).then(() => void 0).catch((e) => {
+      created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_perp_live_orders_trade ON kalshi_perp_live_orders (live_trade_id)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS fees_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS cost_model text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => void 0).catch((e) => {
       _ensured12 = null;
       throw e;
     });
@@ -75201,6 +75724,7 @@ async function getKalshiStockShadowReport(userId, days = 30) {
     governedCloses: Number(tbRow.governed_closes) || 0,
     avgNetPctGuided: tbRow.avg_net_pct_guided == null ? null : Number(tbRow.avg_net_pct_guided)
   };
+  const winSide = await getWinSidePanelReport(userId).catch(() => void 0);
   return {
     days: windowDays,
     ...accountSim ? { accountSim } : {},
@@ -75208,6 +75732,7 @@ async function getKalshiStockShadowReport(userId, days = 30) {
     aiJudge,
     aiWatchPlans,
     trailBrain,
+    ...winSide ? { winSide } : {},
     summary: {
       openCount: Number(s.open_count) || 0,
       closedCount: Number(s.closed_count) || 0,
@@ -75352,12 +75877,15 @@ async function closeTrade(t, exit, why, fundingUsd, exclude, fundingModel) {
     exclude = true;
     console.warn(`[kalshi-stock-shadow] close quarantined as invalid (${invalidReason}): trade ${t.id} ${t.ticker} entry=${t.entry_price} exit=${exit} gross=${gross} fundingPct=${fundingPct} net=${net}`);
   }
+  const winPathJson = t._winPath ? JSON.stringify(withCloseCheckpoint(t._winPath, r)) : null;
   const upd = await pool.query(
     `UPDATE kalshi_perp_shadow_trades SET status='closed', exit_price=$2, exit_reason=$3, gross_return_pct=$4, return_pct=$5,
        r_multiple=$6, funding_accrued_usd=$7, exclude_from_stats=$8, funding_estimate_usd=0,
        funding_model=CASE WHEN $9::text IS NOT NULL THEN $9 ELSE funding_model END,
-       stats_invalid_reason=$10, closed_at=now() WHERE id=$1 AND status='open'`,
-    [t.id, exit, why, gross, net, r, fundingUsd, exclude, fundingModel ?? null, invalidReason]
+       stats_invalid_reason=$10,
+       path_r=CASE WHEN $11::jsonb IS NOT NULL THEN $11 ELSE path_r END,
+       closed_at=now() WHERE id=$1 AND status='open'`,
+    [t.id, exit, why, gross, net, r, fundingUsd, exclude, fundingModel ?? null, invalidReason, winPathJson]
   );
   if (!upd.rowCount) return false;
   if (smallAccountEnabled() && !exclude && net != null && Number(t.notional_usd) > 0) {
@@ -75397,6 +75925,16 @@ async function resolveKalshiStockShadowTrades(userId) {
       }
     }
     const openedMs = new Date(t.opened_at).getTime();
+    const wsOn = winSideBrainOn();
+    const wsRecipesOn = winSideRecipesOn();
+    const exc = wsOn ? newExcursionState({
+      peakGainPct: Number(t.peak_gain_pct) || 0,
+      peakLossPct: Number(t.peak_loss_pct) || 0,
+      peakGainAtMin: t.peak_gain_at_min == null ? null : Number(t.peak_gain_at_min),
+      peakLossAtMin: t.peak_loss_at_min == null ? null : Number(t.peak_loss_at_min),
+      pathR: parsePathR(t.path_r) ?? {}
+    }) : null;
+    const recipeDefault = wsRecipesOn ? (await recipeDefaultsCached(userId).catch(() => ({})))[String(t.strategy)] : void 0;
     const ca = actions.find((a) => a.ticker === t.ticker && a.status !== "cancelled" && a.status !== "lapsed" && a.effectiveMs != null && a.effectiveMs > openedMs && a.effectiveMs <= Date.now());
     const minsSinceOpen = Math.max(1, Math.min(5e3, Math.ceil((Date.now() - openedMs) / 6e4) + 5));
     const candles = await getPerpCandles(t.ticker, 1, minsSinceOpen).catch(() => []);
@@ -75418,6 +75956,16 @@ async function resolveKalshiStockShadowTrades(userId) {
           });
           t.peak_gain_pct = gain;
         }
+        if (exc) {
+          const adverse = short ? (cd.ask.h - t.entry_price) / t.entry_price * 100 : (t.entry_price - cd.bid.l) / t.entry_price * 100;
+          const closePx = short ? cd.ask.c : cd.bid.c;
+          observeExcursionCandle(exc, {
+            atMin: (cd.t - openedMs) / 6e4,
+            gainPct: gain,
+            adversePct: adverse,
+            closeR: rFromReturnPct(signedReturnPct(String(t.direction), Number(t.entry_price), closePx), Number(t.sl_pct))
+          });
+        }
         if (short ? cd.ask.h >= t.stop_loss : cd.bid.l <= t.stop_loss) {
           exit = short ? Math.max(t.stop_loss, cd.ask.o) : Math.min(t.stop_loss, cd.bid.o);
           why = "stop";
@@ -75434,10 +75982,26 @@ async function resolveKalshiStockShadowTrades(userId) {
             }
           }
         }
+        if ((recipeDefault === "R1" || recipeDefault === "R2") && Number(t.sl_pct) > 0 && (Number(t.peak_gain_pct) || 0) / Number(t.sl_pct) >= 1) {
+          const be = Number(t.entry_price);
+          if (short ? cd.ask.h >= be : cd.bid.l <= be) {
+            exit = short ? Math.max(be, cd.ask.o) : Math.min(be, cd.bid.o);
+            why = "recipe_trail";
+            break;
+          }
+        }
         if (short ? cd.ask.l <= t.take_profit : cd.bid.h >= t.take_profit) {
           exit = Number(t.take_profit);
           why = "target";
           break;
+        }
+      }
+      if (!why && recipeDefault === "R4" && ageH >= 2 && latest) {
+        const curR = rFromReturnPct(signedReturnPct(String(t.direction), Number(t.entry_price), latest.c), Number(t.sl_pct));
+        if (curR != null && curR < 0.3) {
+          const touch = await getPerpTouch(t.ticker).catch(() => null);
+          exit = touch ? short ? touch.ask : touch.bid : latest.c;
+          why = "recipe_time_stop";
         }
       }
       if (!why && ageH >= t.max_hours) {
@@ -75448,6 +76012,17 @@ async function resolveKalshiStockShadowTrades(userId) {
     } else if (ageH >= t.max_hours + 24) {
       exit = null;
       why = "no price";
+    }
+    if (exc && candles.length) {
+      t._winPath = exc.pathR;
+      const dirty = exc.peakLossPct !== (Number(t.peak_loss_pct) || 0) || exc.peakGainAtMin !== (t.peak_gain_at_min == null ? null : Number(t.peak_gain_at_min)) || exc.peakLossAtMin !== (t.peak_loss_at_min == null ? null : Number(t.peak_loss_at_min)) || JSON.stringify(exc.pathR) !== JSON.stringify(parsePathR(t.path_r) ?? {});
+      if (dirty) {
+        await pool.query(
+          `UPDATE kalshi_perp_shadow_trades SET peak_loss_pct=$2, peak_gain_at_min=$3, peak_loss_at_min=$4, path_r=$5::jsonb WHERE id=$1`,
+          [t.id, exc.peakLossPct, exc.peakGainAtMin, exc.peakLossAtMin, JSON.stringify(exc.pathR)]
+        ).catch(() => {
+        });
+      }
     }
     if (!why) {
       if (t.cost_model === COST_MODEL_EXACT) {
@@ -75480,6 +76055,9 @@ async function runKalshiStockShadowCycle(userId) {
     Promise.resolve().then(() => (init_corporateActionGuard(), corporateActionGuard_exports))
   ]);
   const stats = await computeKalshiStockShadowStats(userId).catch(() => []);
+  const wsOn = winSideBrainOn();
+  const wsFavorBuckets = wsOn ? await computeWinSideFavorBuckets(userId).catch(() => []) : [];
+  const wsDefaults = winSideRecipesOn() ? await recipeDefaultsCached(userId).catch(() => ({})) : {};
   const judgeOn = kalshiPerpAiJudgeEnabled();
   const plansOn = kalshiPerpWatchPlansEnabled();
   const planCycle = newPerpPlanCycle();
@@ -75649,7 +76227,8 @@ async function runKalshiStockShadowCycle(userId) {
       if (recent.some((o) => o.strategy === sig.strategy && o.underlying === mkt.underlying)) continue;
       const short = sig.direction === "short";
       const entry = short ? bid : ask;
-      const stop = short ? entry * (1 + slPct / 100) : entry * (1 - slPct / 100);
+      const effSlPct = wsDefaults[sig.strategy] === "R3" ? slPct * 1.5 : slPct;
+      const stop = short ? entry * (1 + effSlPct / 100) : entry * (1 - effSlPct / 100);
       const target = short ? entry * (1 - slPct * RR() / 100) : entry * (1 + slPct * RR() / 100);
       let contracts;
       let notional;
@@ -75658,7 +76237,7 @@ async function runKalshiStockShadowCycle(userId) {
         const sized = sizePerpByRisk({
           equityUsd: saWallet.equityUsd,
           price: entry,
-          slPct,
+          slPct: effSlPct,
           mode: perpSaMode(saWallet.equityUsd),
           availableMarginUsd: saWallet.equityUsd,
           leverage: Number.isFinite(levRaw) && levRaw > 0 ? levRaw : 5
@@ -75774,7 +76353,7 @@ async function runKalshiStockShadowCycle(userId) {
             signalDirection: sig.direction,
             signalScore: sig.score,
             entryPrice: entry,
-            slPct,
+            slPct: effSlPct,
             atrPct,
             fundingRate: fundEst?.rate ?? null,
             h1Trend,
@@ -75830,19 +76409,44 @@ async function runKalshiStockShadowCycle(userId) {
         `INSERT INTO kalshi_perp_shadow_trades (user_id, strategy, ticker, underlying, direction, entry_price, entry_bid, entry_ask,
            stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, funding_model, score, max_hours)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
-        [userId, sig.strategy, mkt.ticker, mkt.underlying, sig.direction, entry, bid, ask, stop, target, slPct, contracts, notional, costBps, costModel, exactEra ? COST_MODEL_EXACT : "legacy", sig.score, paperMaxHoursFor2(sig.strategy)]
+        [userId, sig.strategy, mkt.ticker, mkt.underlying, sig.direction, entry, bid, ask, stop, target, effSlPct, contracts, notional, costBps, costModel, exactEra ? COST_MODEL_EXACT : "legacy", sig.score, paperMaxHoursFor2(sig.strategy)]
       );
       const id = ins.rows[0]?.id;
       if (!id) continue;
       const adviceAtEntry = budgetDegradedEntry ? `${adviceFor3(stats, sig.strategy, ctx)} | ${KALSHI_PERP_DEGRADED_CONTEXT_LINE}` : adviceFor3(stats, sig.strategy, ctx);
+      let setupGrade = null;
+      let gradeFavor = null;
+      let gradeJudge = null;
+      let gradePlan = null;
+      if (wsOn) {
+        const legs = {
+          favor: favorMatchFor(wsFavorBuckets, sig.strategy, winSideBucketsOf({
+            session_et: ctx.session_et,
+            direction: sig.direction,
+            atr_pct: atrPct,
+            funding_rate_at_entry: fundEst?.rate ?? null,
+            htf_aligned: aligned,
+            hour_et: et.hour,
+            vp_position: vpPos,
+            ai_judge_verdict: judge?.verdict ?? null
+          })),
+          judge: judgeOn ? judge?.verdict === "approve" : false,
+          plan: plansOn ? viaPlan : false
+        };
+        setupGrade = gradeSetup(legs, { judge: judgeOn, plan: plansOn });
+        gradeFavor = legs.favor;
+        gradeJudge = judgeOn ? legs.judge : null;
+        gradePlan = plansOn ? legs.plan : null;
+      }
       await pool.query(
         `INSERT INTO kalshi_perp_shadow_context (trade_id, user_id, strategy, ticker, direction, spread_bps, volume_24h_usd, open_interest,
            atr_pct, h1_trend, h4_trend, htf_aligned, funding_rate_at_entry, session_et, hour_utc, hour_et, day_of_week,
            earnings_within_48h, corporate_action_pending, live_gate_blocked, leverage_estimate, tags, advice_at_entry,
            vp_poc, vp_vah, vp_val, vp_position,
            ai_judge_verdict, ai_judge_confidence, ai_judge_reason, ai_judge_model, ai_judge_failure, ai_judge_metered,
-           sa_virtual_equity_usd, sa_mode)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35) ON CONFLICT (trade_id) DO NOTHING`,
+           sa_virtual_equity_usd, sa_mode,
+           setup_grade, grade_favor, grade_judge, grade_plan)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39) ON CONFLICT (trade_id) DO NOTHING`,
         [
           id,
           userId,
@@ -75878,7 +76482,11 @@ async function runKalshiStockShadowCycle(userId) {
           judge?.failure ?? null,
           judge ? judge.metered : null,
           saOn && saWallet ? saWallet.equityUsd : null,
-          saOn && saWallet ? perpSaMode(saWallet.equityUsd) : null
+          saOn && saWallet ? perpSaMode(saWallet.equityUsd) : null,
+          setupGrade,
+          gradeFavor,
+          gradeJudge,
+          gradePlan
         ]
       ).catch(() => {
       });
@@ -75943,6 +76551,7 @@ var init_kalshi_stock_shadow = __esm({
     init_kalshi_perps();
     init_kalshi_orb();
     init_kalshi_perp_brain();
+    init_win_side_brain();
     init_kalshi_earnings_calendar();
     init_kalshi_funding_fade();
     init_kalshi_perp_costs();
@@ -76725,7 +77334,26 @@ async function processLiveEntries(userId, state, markets, pendingCa) {
     const short = s.direction === "short";
     if (short ? touch.ask >= Number(s.stop_loss) : touch.bid <= Number(s.stop_loss)) continue;
     const entryBasis = short ? touch.bid : touch.ask;
-    const sizing = saOn ? sizeLiveEntrySA(equityUsd, entryBasis, Number(s.sl_pct), marginBalance?.availableUsd ?? marginBalance?.equityUsd ?? null) : sizeLiveEntry(equityUsd, entryBasis);
+    let sizing = saOn ? sizeLiveEntrySA(equityUsd, entryBasis, Number(s.sl_pct), marginBalance?.availableUsd ?? marginBalance?.equityUsd ?? null) : sizeLiveEntry(equityUsd, entryBasis);
+    let setupGrade = null;
+    if (winSideGradingOn()) {
+      const { rows: gRows } = await pool.query(
+        `SELECT setup_grade FROM kalshi_perp_shadow_context WHERE trade_id=$1`,
+        [s.id]
+      ).catch(() => ({ rows: [] }));
+      const g = gRows[0]?.setup_grade;
+      setupGrade = g === "A" || g === "B" || g === "C" ? g : null;
+      const mult = gradeSizeMultiplier(setupGrade);
+      if (mult === 0) {
+        block(`${strategy}/${s.ticker}: win-side grade C \u2014 a shadow-only setup (no FAVOR match, no judge approve, no plan trigger), no live entry`);
+        continue;
+      }
+      if (mult < 1 && sizing.contracts > 0) {
+        const minInc = saOn ? SA_MIN_INCREMENT() : 1;
+        const scaled = Math.floor(sizing.contracts * mult / minInc) * minInc;
+        sizing = { ...sizing, contracts: scaled, notionalUsd: scaled * entryBasis };
+      }
+    }
     if (sizing.contracts < (saOn ? SA_MIN_INCREMENT() : 1)) {
       block(`${strategy}/${s.ticker}: ${sizing.reason}`);
       continue;
@@ -76739,8 +77367,8 @@ async function processLiveEntries(userId, state, markets, pendingCa) {
     }
     const ins = await pool.query(
       `INSERT INTO kalshi_perp_live_trades (user_id, shadow_trade_id, strategy, ticker, underlying, direction,
-         contracts, stop_loss, take_profit, sl_pct, notional_usd, max_hours, entry_client_order_id, status, notes)
-       VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8,$9,0,$10,$11,'pending_entry',$12)
+         contracts, stop_loss, take_profit, sl_pct, notional_usd, max_hours, entry_client_order_id, status, notes, setup_grade)
+       VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8,$9,0,$10,$11,'pending_entry',$12,$13)
        ON CONFLICT (shadow_trade_id) DO NOTHING RETURNING id`,
       [
         userId,
@@ -76754,7 +77382,8 @@ async function processLiveEntries(userId, state, markets, pendingCa) {
         s.sl_pct,
         s.max_hours,
         `vedd-perp-e${s.id}`,
-        saOn ? `small-account mode=${saMode} equity=$${equityUsd.toFixed(2)} risk=${state.saRiskPct ?? "legacy"}%/trade; ` : null
+        saOn ? `small-account mode=${saMode} equity=$${equityUsd.toFixed(2)} risk=${state.saRiskPct ?? "legacy"}%/trade; ` : null,
+        setupGrade
       ]
     );
     const liveId = ins.rows[0]?.id;
@@ -76989,6 +77618,7 @@ var init_kalshi_perp_live = __esm({
     init_trail_brain();
     init_ensure_kalshi_perp_shadow_tables();
     init_runtime_state();
+    init_win_side_brain();
     init_kalshi_perps();
     init_kalshi_trading();
     init_kalshi_stock_shadow();
@@ -94279,9 +94909,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "09acf2f0-dirty";
-var BUILD_BRANCH = "feat/vedd-sso-login";
-var BUILT_AT = "2026-11-30T12:35:32.222Z";
+var BUILD_COMMIT = "4fc2ab9a-dirty";
+var BUILD_BRANCH = "feat/win-side-brain";
+var BUILT_AT = "2026-12-01T18:10:23.973Z";
 
 // server/stripe.ts
 init_db();
@@ -112908,6 +113538,21 @@ Rules:
       const days = Number.isFinite(rawDays) ? Math.max(1, Math.min(365, Math.floor(rawDays))) : 30;
       const { getKalshiStockShadowReport: getKalshiStockShadowReport2 } = await Promise.resolve().then(() => (init_kalshi_stock_shadow(), kalshi_stock_shadow_exports));
       res2.json(await getKalshiStockShadowReport2(req.user.id, days));
+    } catch (err) {
+      res2.status(500).json({ error: err.message });
+    }
+  });
+  app2.post("/api/kalshi-win-side/recipe-default", async (req, res2) => {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
+    try {
+      const { setRecipeDefault: setRecipeDefault2, RECIPE_IDS: RECIPE_IDS2, winSideRecipesOn: winSideRecipesOn2 } = await Promise.resolve().then(() => (init_win_side_brain(), win_side_brain_exports));
+      if (!winSideRecipesOn2()) return res2.status(409).json({ error: "Win-side recipes are switched off (WIN_SIDE_BRAIN / WIN_SIDE_RECIPES)" });
+      const strategy = typeof req.body?.strategy === "string" ? req.body.strategy.trim() : "";
+      const recipe = typeof req.body?.recipe === "string" ? req.body.recipe : "";
+      if (!strategy) return res2.status(400).json({ error: "strategy is required" });
+      if (!RECIPE_IDS2.includes(recipe)) return res2.status(400).json({ error: `recipe must be one of ${RECIPE_IDS2.join(", ")}` });
+      const defaults = await setRecipeDefault2(req.user.id, strategy, recipe);
+      res2.json({ ok: true, defaults });
     } catch (err) {
       res2.status(500).json({ error: err.message });
     }

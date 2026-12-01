@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BarChart3 } from "lucide-react";
 import { InfoExplainer } from "@/components/info-explainer";
 import { KalshiPerpArmingSection } from "@/components/kalshi-perp-arming";
@@ -142,6 +142,41 @@ interface KalshiPerpWatchPlans {
   entriesViaPlan: number;
 }
 
+interface KalshiWinSideStanding {
+  recipe: string;
+  n: number;
+  avgR: number | null;
+  winRate: number | null;
+  deltaR: number | null;
+  clearsBar: boolean;
+  barReasons: string[];
+}
+
+interface KalshiWinSideStrategy {
+  strategy: string;
+  shared: number;
+  standings: KalshiWinSideStanding[];
+  leader: string | null;
+  leaderDeltaR: number | null;
+}
+
+interface KalshiWinSide {
+  enabled: boolean;
+  recipesEnabled: boolean;
+  gradingEnabled: boolean;
+  strategies: KalshiWinSideStrategy[];
+  favorBuckets: Array<{ strategy: string; dim: string; bucket: string; n: number; avgR: number; winRate: number }>;
+  favorCount: number;
+  gradeProof: {
+    a: { n: number; avgR: number | null };
+    b: { n: number; avgR: number | null };
+    c: { n: number; avgR: number | null };
+    working: boolean | null;
+  };
+  proposals: Array<{ strategy: string; recipe: string; deltaR: number | null; n: number }>;
+  defaults: Record<string, string>;
+}
+
 interface KalshiShadowReport {
   days: number;
   summary: KalshiShadowSummary;
@@ -152,7 +187,16 @@ interface KalshiShadowReport {
   perpBrain?: KalshiPerpBrain;
   aiJudge?: KalshiAiJudge;
   aiWatchPlans?: KalshiPerpWatchPlans;
+  winSide?: KalshiWinSide;
 }
+
+const RECIPE_PLAIN: Record<string, string> = {
+  R0: "as traded (the control)",
+  R1: "trail at +1R — once a trade is up one full risk unit, the stop moves to break-even",
+  R2: "bank half at +1R, trail the rest",
+  R3: "wide stop — 1.5× the room before it can stop out",
+  R4: "time stop — out at 2 hours if it is not working yet",
+};
 
 const DAY_OPTIONS = [7, 30, 90] as const;
 
@@ -581,6 +625,148 @@ function SectionTitle({ children, detail }: { children: ReactNode; detail?: stri
   );
 }
 
+function WinSideSection({ winSide, days }: { winSide: KalshiWinSide; days: number }) {
+  const queryClient = useQueryClient();
+  const [pending, setPending] = useState<string | null>(null);
+  const [tapError, setTapError] = useState<string | null>(null);
+
+  const setDefault = async (strategy: string, recipe: string) => {
+    const key = `${strategy}|${recipe}`;
+    setPending(key);
+    setTapError(null);
+    try {
+      const res = await fetch("/api/kalshi-win-side/recipe-default", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ strategy, recipe }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body?.error || `Request failed (${res.status})`);
+      }
+      await queryClient.invalidateQueries({ queryKey: [`/api/kalshi-stock-shadow?days=${days}`] });
+    } catch (e: any) {
+      setTapError(e?.message || "That tap did not land — try again.");
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const proof = winSide.gradeProof;
+  const raced = winSide.strategies.filter((s) => s.shared > 0);
+
+  return (
+    <div className="mt-2 rounded-lg bg-black/20 px-3 py-2.5">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <h3 className="text-[11px] font-bold text-gray-100">Win-side brain</h3>
+        <span className="text-[9px] font-bold uppercase tracking-wider text-gray-500">
+          {winSide.enabled ? "learning how to win, not just what to avoid" : "switched off"}
+        </span>
+      </div>
+      {winSide.enabled ? (
+        <>
+          <p className="mt-1 text-[10px] leading-snug text-gray-400">
+            Every closed shadow trade gets replayed five ways of <i>running</i> a trade — as traded, trailing the stop, banking half early, a wider stop, a time stop — and the brain keeps score on the same trades, so the comparison is honest. Setups that actually make money get marked, and every new trade gets a grade: <b className="text-gray-200">A</b> means the setup's record is proven, the judge approved, and a plan lined up; <b className="text-gray-200">C</b> means none of that. On live trades, A runs full size, B runs half, C stays shadow-only.
+          </p>
+
+          {raced.length ? (
+            <div className="mt-1.5 space-y-0.5">
+              {raced.map((s) => {
+                const current = winSide.defaults[s.strategy];
+                const leaderStanding = s.standings.find((x) => x.recipe === s.leader);
+                return (
+                  <p key={s.strategy} className="text-[10px] leading-snug tabular-nums text-gray-400">
+                    <span className="font-semibold text-gray-200">{strategyLabel(s.strategy)}</span>
+                    {" — "}
+                    {s.leader && leaderStanding
+                      ? <>best so far: <b className="text-gray-200">{s.leader}</b> ({RECIPE_PLAIN[s.leader] ?? s.leader}) at {fmtR(leaderStanding.avgR)}, <span className={leaderStanding.deltaR != null && leaderStanding.deltaR >= 0 ? "text-emerald-300" : "text-red-300"}>{leaderStanding.deltaR != null ? `${leaderStanding.deltaR >= 0 ? "+" : ""}${leaderStanding.deltaR.toFixed(2)}R vs as traded` : "—"}</span> over {leaderStanding.n} trades</>
+                      : <>no way of running it has beaten as-traded yet ({s.shared} trades replayed)</>}
+                    {current ? <> · running now: <b className="text-gray-200">{current}</b></> : null}
+                  </p>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="mt-1 text-[10px] leading-snug text-gray-500">The replay scoreboard fills in as shadow trades close with their full path recorded — new trades are already carrying it.</p>
+          )}
+
+          {winSide.proposals.length ? (
+            <div className="mt-1.5 space-y-1">
+              {winSide.proposals.map((p) => (
+                <div key={`${p.strategy}|${p.recipe}`} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <p className="text-[10px] leading-snug text-gray-300">
+                    <b>{p.recipe} cleared the bar for {strategyLabel(p.strategy)}</b> — {p.deltaR != null ? `+${p.deltaR.toFixed(2)}R` : ""} over as-traded across {p.n} trades, win rate and worst dip no worse. Nothing changes until you tap.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={pending != null}
+                    onClick={() => setDefault(p.strategy, p.recipe)}
+                    className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-200 disabled:opacity-50"
+                  >
+                    {pending === `${p.strategy}|${p.recipe}` ? "Setting…" : `Make ${p.recipe} the default`}
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {Object.entries(winSide.defaults).length ? (
+            <div className="mt-1.5 space-y-1">
+              {Object.entries(winSide.defaults).map(([strategy, recipe]) => (
+                <div key={strategy} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <p className="text-[10px] leading-snug text-gray-400">
+                    {strategyLabel(strategy)} is running <b className="text-gray-200">{recipe}</b> ({RECIPE_PLAIN[recipe] ?? recipe}).
+                    {recipe === "R2" ? " In shadow it runs as the trail half — banking half needs a live position to split." : ""}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={pending != null}
+                    onClick={() => setDefault(strategy, "R0")}
+                    className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-bold text-gray-200 disabled:opacity-50"
+                  >
+                    {pending === `${strategy}|R0` ? "Setting…" : "Back to as-traded"}
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {tapError ? <p className="mt-1 text-[10px] leading-snug text-red-300">{tapError}</p> : null}
+
+          {winSide.favorBuckets.length ? (
+            <div className="mt-1.5 space-y-0.5">
+              <p className="text-[10px] font-semibold text-gray-200">Setups that make money (30+ trades, avg +0.25R or better, winning at least 45%):</p>
+              {winSide.favorBuckets.slice(0, 8).map((b, i) => (
+                <p key={i} className="text-[10px] leading-snug tabular-nums text-gray-400">
+                  <span className="font-semibold text-gray-200">{strategyLabel(b.strategy)}</span>
+                  {" · "}{bucketDimLabel(b.dim)}: {bucketValueLabel(b.dim, b.bucket)}
+                  {" · "}{b.n} trades · avg {fmtR(b.avgR)} · win rate {fmtWinRate(b.winRate)}
+                </p>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-1.5 text-[10px] leading-snug text-gray-500">No setup has earned the money-making mark yet — it takes 30+ trades in the same setup with a real winning record. That bar does not move.</p>
+          )}
+
+          <p className="mt-1.5 text-[10px] leading-snug tabular-nums text-gray-400">
+            <span className="font-semibold text-gray-200">Are the grades real?</span>
+            {" "}A trades: {proof.a.n} closed, avg {fmtR(proof.a.avgR)} · C trades: {proof.c.n} closed, avg {fmtR(proof.c.avgR)}.
+            {" "}
+            {proof.working === true
+              ? <span className="text-emerald-300">A is out-earning C — the grading is working.</span>
+              : proof.working === false
+                ? <span className="text-red-300">A is NOT out-earning C — the grading is not working yet, and this panel will keep saying so.</span>
+                : <span className="text-gray-500">Not enough graded trades closed yet to judge the judge.</span>}
+          </p>
+        </>
+      ) : (
+        <p className="mt-1 text-[10px] leading-snug text-gray-500">The win-side brain is off right now. The lane still records everything the old way — it is just not replaying trades, marking money-making setups, or grading new ones.</p>
+      )}
+    </div>
+  );
+}
+
 export function KalshiShadowPanel({ className = "" }: { className?: string }) {
   const [days, setDays] = useState<(typeof DAY_OPTIONS)[number]>(30);
   const { data, isLoading, isError } = useQuery<KalshiShadowReport>({
@@ -748,6 +934,8 @@ export function KalshiShadowPanel({ className = "" }: { className?: string }) {
               )}
             </div>
           ) : null}
+
+          {data.winSide ? <WinSideSection winSide={data.winSide} days={days} /> : null}
 
           {data.aiJudge ? (
             <div className="mt-2 rounded-lg bg-black/20 px-3 py-2.5">

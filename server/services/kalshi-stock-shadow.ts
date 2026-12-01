@@ -122,6 +122,12 @@ import {
   getPerpBrainBlockSummary, classifyVpPosition, vpValueEdgeBlock, type VpPosition,
 } from './kalshi-perp-brain';
 import {
+  winSideBrainOn, winSideRecipesOn, newExcursionState, observeExcursionCandle,
+  withCloseCheckpoint, parsePathR, signedReturnPct, rFromReturnPct,
+  computeWinSideFavorBuckets, favorMatchFor, winSideBucketsOf, gradeSetup,
+  recipeDefaultsCached, getWinSidePanelReport, type ExcursionState,
+} from './win-side-brain';
+import {
   perpEarningsEnabled, earningsWindowH, getEarningsInfo, earningsBlockApplies, earningsStampValue,
   type EarningsLookup,
 } from './kalshi-earnings-calendar';
@@ -580,6 +586,10 @@ export interface KalshiStockShadowReport {
   // Trail Brain on this lane (trail-brain.ts): activation mode in force
   // and the guided-close evidence for the window.
   trailBrain: KalshiPerpTrailBrainReport;
+  // Win-Side Brain (win-side-brain.ts): recipe standings, FAVOR
+  // buckets, the grade proof, and proposals awaiting Chris's tap.
+  // Optional — absent only when the report itself fails to load it.
+  winSide?: import('./win-side-brain').WinSidePanelReport;
 }
 
 export interface KalshiPerpTrailBrainReport {
@@ -938,6 +948,11 @@ export async function getKalshiStockShadowReport(userId: number, days = 30): Pro
     avgNetPctGuided: tbRow.avg_net_pct_guided == null ? null : Number(tbRow.avg_net_pct_guided),
   };
 
+  // Win-Side Brain panel section: recipe standings, FAVOR buckets,
+  // grade proof, proposals. Fail-soft like every section above — the
+  // panel renders without it rather than not at all.
+  const winSide = await getWinSidePanelReport(userId).catch(() => undefined);
+
   return {
     days: windowDays,
     ...(accountSim ? { accountSim } : {}),
@@ -945,6 +960,7 @@ export async function getKalshiStockShadowReport(userId: number, days = 30): Pro
     aiJudge,
     aiWatchPlans,
     trailBrain,
+    ...(winSide ? { winSide } : {}),
     summary: {
       openCount: Number(s.open_count) || 0,
       closedCount: Number(s.closed_count) || 0,
@@ -1149,12 +1165,20 @@ async function closeTrade(t: any, exit: number | null, why: string, fundingUsd: 
   // 'estimate'); legacy rows keep the stamp they opened with. The
   // in-window estimate column is zeroed — booked truth is
   // funding_accrued_usd alone.
+  // Win-Side Brain: the resolver hands the walked path over on the row
+  // object (t._winPath); the close stamps its terminal checkpoint with
+  // the R computed HERE, so 'close' in path_r is the booked truth, not
+  // a resolver-side estimate. No walked path (corporate-action close)
+  // → the stored path_r is preserved untouched.
+  const winPathJson = t._winPath ? JSON.stringify(withCloseCheckpoint(t._winPath, r)) : null;
   const upd = await pool.query(
     `UPDATE kalshi_perp_shadow_trades SET status='closed', exit_price=$2, exit_reason=$3, gross_return_pct=$4, return_pct=$5,
        r_multiple=$6, funding_accrued_usd=$7, exclude_from_stats=$8, funding_estimate_usd=0,
        funding_model=CASE WHEN $9::text IS NOT NULL THEN $9 ELSE funding_model END,
-       stats_invalid_reason=$10, closed_at=now() WHERE id=$1 AND status='open'`,
-    [t.id, exit, why, gross, net, r, fundingUsd, exclude, fundingModel ?? null, invalidReason]);
+       stats_invalid_reason=$10,
+       path_r=CASE WHEN $11::jsonb IS NOT NULL THEN $11 ELSE path_r END,
+       closed_at=now() WHERE id=$1 AND status='open'`,
+    [t.id, exit, why, gross, net, r, fundingUsd, exclude, fundingModel ?? null, invalidReason, winPathJson]);
   if (!upd.rowCount) return false;
   // Small-account mirror: compound the virtual wallet by this close's
   // net $ result (notional × net%). Excluded closes (corporate action,
@@ -1200,6 +1224,22 @@ export async function resolveKalshiStockShadowTrades(userId: number): Promise<nu
       }
     }
     const openedMs = new Date(t.opened_at).getTime();
+    // Win-Side Brain (win-side-brain.ts): the excursion state for this
+    // pass — seeded from the stored row, then fully re-derived by the
+    // candle walk below (the walk covers the trade's whole life every
+    // pass, so the record is a deterministic re-derivation). The
+    // strategy's default recipe (Chris's panel tap) is consulted here
+    // too; both are inert when their kill switches are off.
+    const wsOn = winSideBrainOn();
+    const wsRecipesOn = winSideRecipesOn();
+    const exc: ExcursionState | null = wsOn ? newExcursionState({
+      peakGainPct: Number(t.peak_gain_pct) || 0,
+      peakLossPct: Number(t.peak_loss_pct) || 0,
+      peakGainAtMin: t.peak_gain_at_min == null ? null : Number(t.peak_gain_at_min),
+      peakLossAtMin: t.peak_loss_at_min == null ? null : Number(t.peak_loss_at_min),
+      pathR: parsePathR(t.path_r) ?? {},
+    }) : null;
+    const recipeDefault = wsRecipesOn ? (await recipeDefaultsCached(userId).catch(() => ({} as Partial<Record<string, string>>)))[String(t.strategy)] : undefined;
     // Corporate action that became effective while the position was open:
     // force-close at the last mark and exclude the row from stats — the
     // price series itself adjusts across the action, so any "return"
@@ -1237,6 +1277,19 @@ export async function resolveKalshiStockShadowTrades(userId: number): Promise<nu
           await pool.query(`UPDATE kalshi_perp_shadow_trades SET peak_gain_pct=$2 WHERE id=$1`, [t.id, gain]).catch(() => {});
           t.peak_gain_pct = gain;
         }
+        // Win-Side excursion: the adverse mirror, the peak timings and
+        // the R checkpoints fold from THIS SAME candle — the walk is
+        // the price-watch that already maintains peak_gain_pct, so the
+        // record costs no new market-data calls.
+        if (exc) {
+          const adverse = short ? ((cd.ask.h - t.entry_price) / t.entry_price) * 100 : ((t.entry_price - cd.bid.l) / t.entry_price) * 100;
+          const closePx = short ? cd.ask.c : cd.bid.c;
+          observeExcursionCandle(exc, {
+            atMin: (cd.t - openedMs) / 60_000,
+            gainPct: gain, adversePct: adverse,
+            closeR: rFromReturnPct(signedReturnPct(String(t.direction), Number(t.entry_price), closePx), Number(t.sl_pct)),
+          });
+        }
         if (short ? cd.ask.h >= t.stop_loss : cd.bid.l <= t.stop_loss) {
           exit = short ? Math.max(t.stop_loss, cd.ask.o) : Math.min(t.stop_loss, cd.bid.o); why = 'stop'; break;
         }
@@ -1249,13 +1302,54 @@ export async function resolveKalshiStockShadowTrades(userId: number): Promise<nu
             }
           }
         }
+        // Win-Side default recipe R1/R2 (Chris's tap): once the trade
+        // has reached +1R (the running peak, this candle included —
+        // the same convention the trail brain above uses), the stop
+        // sits at breakeven and a touch of entry closes the trade,
+        // priced at the touch like the hard stop. R2 runs as its
+        // trail half here: the one-row shadow model cannot book a
+        // partial, so the bank-half lives in R2's graded number only.
+        if ((recipeDefault === 'R1' || recipeDefault === 'R2') && Number(t.sl_pct) > 0
+          && (Number(t.peak_gain_pct) || 0) / Number(t.sl_pct) >= 1) {
+          const be = Number(t.entry_price);
+          if (short ? cd.ask.h >= be : cd.bid.l <= be) {
+            exit = short ? Math.max(be, cd.ask.o) : Math.min(be, cd.bid.o); why = 'recipe_trail'; break;
+          }
+        }
         if (short ? cd.ask.l <= t.take_profit : cd.bid.h >= t.take_profit) { exit = Number(t.take_profit); why = 'target'; break; }
+      }
+      // Win-Side default recipe R4 (Chris's tap): the 2h time stop —
+      // a trade still under +0.3R at the 2h mark is dead weight and
+      // closes at the touch, exactly like the lane's own time limit.
+      if (!why && recipeDefault === 'R4' && ageH >= 2 && latest) {
+        const curR = rFromReturnPct(signedReturnPct(String(t.direction), Number(t.entry_price), latest.c), Number(t.sl_pct));
+        if (curR != null && curR < 0.3) {
+          const touch = await getPerpTouch(t.ticker).catch(() => null);
+          exit = touch ? (short ? touch.ask : touch.bid) : latest.c; why = 'recipe_time_stop';
+        }
       }
       if (!why && ageH >= t.max_hours) {
         const touch = await getPerpTouch(t.ticker).catch(() => null);
         exit = touch ? (short ? touch.ask : touch.bid) : latest.c; why = 'time limit';
       }
     } else if (ageH >= t.max_hours + 24) { exit = null; why = 'no price'; }
+    // Win-Side excursion flush: one write per resolver pass, only when
+    // the walk actually moved the record; the path is also handed to
+    // the close (t._winPath) so its terminal checkpoint is stamped
+    // with the booked R. Still-open trades keep the partial path —
+    // the checkpoints are the record recipe grading reads.
+    if (exc && candles.length) {
+      t._winPath = exc.pathR;
+      const dirty = exc.peakLossPct !== (Number(t.peak_loss_pct) || 0)
+        || exc.peakGainAtMin !== (t.peak_gain_at_min == null ? null : Number(t.peak_gain_at_min))
+        || exc.peakLossAtMin !== (t.peak_loss_at_min == null ? null : Number(t.peak_loss_at_min))
+        || JSON.stringify(exc.pathR) !== JSON.stringify(parsePathR(t.path_r) ?? {});
+      if (dirty) {
+        await pool.query(
+          `UPDATE kalshi_perp_shadow_trades SET peak_loss_pct=$2, peak_gain_at_min=$3, peak_loss_at_min=$4, path_r=$5::jsonb WHERE id=$1`,
+          [t.id, exc.peakLossPct, exc.peakGainAtMin, exc.peakLossAtMin, JSON.stringify(exc.pathR)]).catch(() => {});
+      }
+    }
     if (!why) {
       // Still open: refresh the exact-era in-window funding estimate for
       // the next 4pm ET print (display-only — it is replaced by the
@@ -1288,6 +1382,16 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
     import('./cryptocom-scanner'), import('./options-scanner'), import('./strategy-backtest'), import('./crypto-paper'), import('../utils/corporateActionGuard'),
   ]);
   const stats = await computeKalshiStockShadowStats(userId).catch(() => [] as KalshiBucketStat[]);
+  // Win-Side Brain (win-side-brain.ts): this cycle's FAVOR map (cached
+  // 15 minutes inside the module — the same cadence as the bucket
+  // stats above) and the recipe defaults Chris tapped on the panel.
+  // Both are inert when their kill switches are off, and neither is
+  // consulted by any gate — FAVOR feeds the entry's grade stamp only,
+  // and a default recipe changes how the trade is MANAGED, never
+  // whether it may open.
+  const wsOn = winSideBrainOn();
+  const wsFavorBuckets = wsOn ? await computeWinSideFavorBuckets(userId).catch(() => []) : [];
+  const wsDefaults = winSideRecipesOn() ? await recipeDefaultsCached(userId).catch(() => ({} as Partial<Record<string, string>>)) : {};
   // AI judge evidence base (2026-11-22 scope refinement): the lane's own
   // recent closes, gathered ONCE per entry cycle and only when the judge
   // is on — grouped by underlying (ticker history + last-10 closes) and
@@ -1528,7 +1632,18 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
       if (recent.some((o) => o.strategy === sig.strategy && o.underlying === mkt.underlying)) continue;
       const short = sig.direction === 'short';
       const entry = short ? bid : ask;
-      const stop = short ? entry * (1 + slPct / 100) : entry * (1 - slPct / 100);
+      // Win-Side default recipe R3 (Chris's tap): this strategy's new
+      // entries run the wide stop — 1.5× the lane's stop distance, the
+      // target unchanged (the graded R3 geometry). effSlPct flows into
+      // the stop/target, the small-account sizing (a wider stop sizes
+      // DOWN at the same risk % — the ladder's rule, unchanged) and
+      // the plan/judge inputs, so every layer sees the same trade.
+      const effSlPct = (wsDefaults as any)[sig.strategy] === 'R3' ? slPct * 1.5 : slPct;
+      const stop = short ? entry * (1 + effSlPct / 100) : entry * (1 - effSlPct / 100);
+      // The target stays at the BASE stop's distance (slPct × RR) —
+      // R3's graded hypothesis is "same trade, wider stop", not a
+      // farther target; moving both would grade one trade and run
+      // another.
       const target = short ? entry * (1 - slPct * RR() / 100) : entry * (1 + slPct * RR() / 100);
       // Small-account mirror sizing: the SAME ladder math the live lane
       // runs (same bands/risks/caps, fractional contracts), against the
@@ -1543,7 +1658,7 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
       if (saOn && saWallet) {
         const levRaw = Number(process.env.KALSHI_PERP_LIVE_ASSUMED_LEVERAGE);
         const sized = sizePerpByRisk({
-          equityUsd: saWallet.equityUsd, price: entry, slPct, mode: perpSaMode(saWallet.equityUsd),
+          equityUsd: saWallet.equityUsd, price: entry, slPct: effSlPct, mode: perpSaMode(saWallet.equityUsd),
           availableMarginUsd: saWallet.equityUsd, leverage: Number.isFinite(levRaw) && levRaw > 0 ? levRaw : 5,
         });
         if (sized.contracts < SA_MIN_INCREMENT()) continue;
@@ -1670,7 +1785,7 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
           res = await resolvePerpWatchPlan({
             userId, ticker: mkt.ticker, underlying: mkt.underlying, strategy: sig.strategy,
             signalDirection: sig.direction, signalScore: sig.score,
-            entryPrice: entry, slPct, atrPct,
+            entryPrice: entry, slPct: effSlPct, atrPct,
             fundingRate: fundEst?.rate ?? null, h1Trend, h4Trend, vpPosition: vpPos,
             earningsWithin48h: earnings48,
             recentCloses: h1Bars.slice(-12).map((b) => b.c),
@@ -1724,7 +1839,7 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
         `INSERT INTO kalshi_perp_shadow_trades (user_id, strategy, ticker, underlying, direction, entry_price, entry_bid, entry_ask,
            stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, funding_model, score, max_hours)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
-        [userId, sig.strategy, mkt.ticker, mkt.underlying, sig.direction, entry, bid, ask, stop, target, slPct, contracts, notional, costBps, costModel, exactEra ? COST_MODEL_EXACT : 'legacy', sig.score, paperMaxHoursFor(sig.strategy)]);
+        [userId, sig.strategy, mkt.ticker, mkt.underlying, sig.direction, entry, bid, ask, stop, target, effSlPct, contracts, notional, costBps, costModel, exactEra ? COST_MODEL_EXACT : 'legacy', sig.score, paperMaxHoursFor(sig.strategy)]);
       const id = ins.rows[0]?.id;
       if (!id) continue;
       // Degraded entries also carry the plain-voice context line on the
@@ -1733,21 +1848,50 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
       const adviceAtEntry = budgetDegradedEntry
         ? `${adviceFor(stats, sig.strategy, ctx)} | ${KALSHI_PERP_DEGRADED_CONTEXT_LINE}`
         : adviceFor(stats, sig.strategy, ctx);
+      // ── Win-Side Brain setup grade (win-side-brain.ts): stamp the
+      // candidate A / B / C from its three legs — a FAVOR-bucket match
+      // (the R-based win map, NOT the median-net gate favor above),
+      // the AI judge's approve, and a triggered watch plan. The grade
+      // is a record here: it never blocks, sizes, or alters this
+      // shadow entry. On the LIVE lane it scales size (WIN_SIDE_
+      // GRADING); the grade-proof readout grades the grader itself.
+      // Legs whose layer is off are stamped NULL, not false.
+      let setupGrade: string | null = null;
+      let gradeFavor: boolean | null = null;
+      let gradeJudge: boolean | null = null;
+      let gradePlan: boolean | null = null;
+      if (wsOn) {
+        const legs = {
+          favor: favorMatchFor(wsFavorBuckets, sig.strategy, winSideBucketsOf({
+            session_et: ctx.session_et, direction: sig.direction, atr_pct: atrPct,
+            funding_rate_at_entry: fundEst?.rate ?? null, htf_aligned: aligned,
+            hour_et: et.hour, vp_position: vpPos, ai_judge_verdict: judge?.verdict ?? null,
+          })),
+          judge: judgeOn ? judge?.verdict === 'approve' : false,
+          plan: plansOn ? viaPlan : false,
+        };
+        setupGrade = gradeSetup(legs, { judge: judgeOn, plan: plansOn });
+        gradeFavor = legs.favor;
+        gradeJudge = judgeOn ? legs.judge : null;
+        gradePlan = plansOn ? legs.plan : null;
+      }
       await pool.query(
         `INSERT INTO kalshi_perp_shadow_context (trade_id, user_id, strategy, ticker, direction, spread_bps, volume_24h_usd, open_interest,
            atr_pct, h1_trend, h4_trend, htf_aligned, funding_rate_at_entry, session_et, hour_utc, hour_et, day_of_week,
            earnings_within_48h, corporate_action_pending, live_gate_blocked, leverage_estimate, tags, advice_at_entry,
            vp_poc, vp_vah, vp_val, vp_position,
            ai_judge_verdict, ai_judge_confidence, ai_judge_reason, ai_judge_model, ai_judge_failure, ai_judge_metered,
-           sa_virtual_equity_usd, sa_mode)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35) ON CONFLICT (trade_id) DO NOTHING`,
+           sa_virtual_equity_usd, sa_mode,
+           setup_grade, grade_favor, grade_judge, grade_plan)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39) ON CONFLICT (trade_id) DO NOTHING`,
         [id, userId, sig.strategy, mkt.ticker, sig.direction, spreadBps, mkt.volume24hNotionalUsd, mkt.openInterest,
          atrPct, h1Trend, h4Trend, aligned, fundEst?.rate ?? null, ctx.session_et, new Date(now).getUTCHours(), et.hour, et.dow,
          earnings48, pendingCa.has(mkt.ticker), agreeing < 2, mkt.leverageEstimate, tags, adviceAtEntry,
          vpProfile?.poc ?? null, vpProfile?.vah ?? null, vpProfile?.val ?? null, vpPos,
          judge?.verdict ?? null, judge?.confidence ?? null, judge?.reason ?? null,
          judge?.model ?? null, judge?.failure ?? null, judge ? judge.metered : null,
-         saOn && saWallet ? saWallet.equityUsd : null, saOn && saWallet ? perpSaMode(saWallet.equityUsd) : null]).catch(() => {});
+         saOn && saWallet ? saWallet.equityUsd : null, saOn && saWallet ? perpSaMode(saWallet.equityUsd) : null,
+         setupGrade, gradeFavor, gradeJudge, gradePlan]).catch(() => {});
       open.push({ strategy: sig.strategy, underlying: mkt.underlying });
       if (viaPlan) notePerpPlanEntry(userId);
       opened++;

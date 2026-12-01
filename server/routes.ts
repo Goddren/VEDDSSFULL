@@ -18449,6 +18449,24 @@ Rules:
       res.json(await getKalshiStockShadowReport((req.user as User).id, days));
     } catch (err: any) { res.status(500).json({ error: err.message }); }
   });
+  // Win-Side Brain (win-side-brain.ts): Chris's tap on a recipe
+  // proposal — set (or, with recipe "R0", clear) a strategy's default
+  // exit-management recipe. This is the ONLY write the win-side build
+  // exposes: nothing in the build promotes itself, and the tap is the
+  // session user's own. Body: { strategy: string, recipe: "R0".."R4" }.
+  app.post("/api/kalshi-win-side/recipe-default", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const { setRecipeDefault, RECIPE_IDS, winSideRecipesOn } = await import('./services/win-side-brain');
+      if (!winSideRecipesOn()) return res.status(409).json({ error: "Win-side recipes are switched off (WIN_SIDE_BRAIN / WIN_SIDE_RECIPES)" });
+      const strategy = typeof req.body?.strategy === 'string' ? req.body.strategy.trim() : '';
+      const recipe = typeof req.body?.recipe === 'string' ? req.body.recipe : '';
+      if (!strategy) return res.status(400).json({ error: "strategy is required" });
+      if (!RECIPE_IDS.includes(recipe as any)) return res.status(400).json({ error: `recipe must be one of ${RECIPE_IDS.join(', ')}` });
+      const defaults = await setRecipeDefault((req.user as User).id, strategy, recipe as any);
+      res.json({ ok: true, defaults });
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
   // Kalshi stock-perp LIVE lane: read-only panel report — lane state
   // (kill switch, pause/halt, margin-enabled), per-strategy arm + promotion
   // -bar status, live positions reconciled against Kalshi, unknown
