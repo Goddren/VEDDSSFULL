@@ -87,6 +87,32 @@ export function ensureKalshiPerpShadowTables(): Promise<void> {
       // before this build — no backfill is possible or attempted.
       .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_virtual_equity_usd double precision`))
       .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_mode text`))
+      // Win-Side Brain (2026-12-01, win-side-brain.ts): complete the
+      // excursion record on the TRADES row — peak_gain_pct has been
+      // recorded since the lane opened but its adverse mirror never
+      // was. peak_loss_pct is the max adverse excursion (a positive
+      // magnitude, same convention as peak_gain_pct); the *_at_min
+      // columns say when (minutes after open) each peak printed;
+      // path_r is a JSONB object keyed by minute mark ("15","30","60",
+      // "120","240","close") holding the trade's R multiple at that
+      // mark — the ordered path exit recipes are graded against.
+      // Updated by the same candle walk that maintains peak_gain_pct;
+      // no new market-data calls. Rows opened before this build carry
+      // NULLs and are excluded from recipe grading — no backfill is
+      // possible or attempted.
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`))
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`))
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`))
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`))
+      // Win-Side Brain setup grading: the grade stamped on the CONTEXT
+      // row at entry (the established place for entry stamps) plus the
+      // three legs that produced it, so any grade can be audited back
+      // to its evidence. NULL on every row opened with the master
+      // switch off or before this build.
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS setup_grade text`))
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_favor boolean`))
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_judge boolean`))
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_plan boolean`))
       .then(() => undefined)
       .catch((e) => { _ensured = null; throw e; });
   }

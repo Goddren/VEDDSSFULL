@@ -14,7 +14,7 @@
  *    switch; authorize validates before it ever redirects and stashes for
  *    the post-login bounce; exchange consumes the code and returns exactly
  *    {id, username, email} — no password material anywhere; the login page
- *    bounces sso=1 users back to authorize; sw vedd-v307.
+ *    bounces sso=1 users back to authorize; sw vedd-v308.
  *
  * Run: npx tsx scripts/check-sso-hub-login.ts  (no DATABASE_URL needed)
  */
@@ -115,7 +115,7 @@ async function main() {
   check('G10 exchange failure is uniform invalid_grant', authTs.includes('error: "invalid_grant"'));
   check('G11 no password material in the SSO service', !/password/i.test(ssoTs));
   check('G12 login page bounces sso=1 back to authorize', authPage.includes('get("sso") === "1"') && authPage.includes('window.location.replace("/api/sso/authorize")'));
-  check('G13 sw bumped to vedd-v307', sw.includes('vedd-v307'));
+  check('G13 sw bumped to vedd-v308', sw.includes('vedd-v308'));
 
   console.log(`\n${pass} passed, ${fail} failed`);
   if (fail > 0) process.exit(1);

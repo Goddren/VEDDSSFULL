@@ -84,6 +84,7 @@ import { ensureKalshiPerpLiveTables } from './ensure-kalshi-perp-live-tables';
 import { trailBrainConsult, trailBrainStopPrice, stampTrailBrainTrade, kalshiPerpTrailActivation } from './trail-brain';
 import { ensureKalshiPerpShadowTables } from './ensure-kalshi-perp-shadow-tables';
 import { getRuntimeStateStrict, saveRuntimeState } from './runtime-state';
+import { winSideGradingOn, gradeSizeMultiplier, type SetupGrade } from './win-side-brain';
 import {
   getPerpTouch, getPerpCandles, getPerpCorporateActions, getPerpMarkets, perpHost, type PerpBar,
 } from './kalshi-perps';
@@ -966,9 +967,30 @@ async function processLiveEntries(
     const short = s.direction === 'short';
     if (short ? touch.ask >= Number(s.stop_loss) : touch.bid <= Number(s.stop_loss)) continue; // setup already failed
     const entryBasis = short ? touch.bid : touch.ask;
-    const sizing = saOn
+    let sizing = saOn
       ? sizeLiveEntrySA(equityUsd, entryBasis, Number(s.sl_pct), marginBalance?.availableUsd ?? marginBalance?.equityUsd ?? null)
       : sizeLiveEntry(equityUsd, entryBasis);
+    // Win-Side Brain grade sizing (win-side-brain.ts, WIN_SIDE_GRADING):
+    // the mirrored shadow entry's stamped grade scales the size the
+    // lane's own systems just computed — A full, B half, C no live
+    // entry. The multiplier can only ever SHRINK the lane's sizing,
+    // never raise it above the small-account ladder / legacy target;
+    // an ungraded entry (grading was off when it opened) sizes exactly
+    // as before. The scaled size still faces the minimum check below.
+    let setupGrade: SetupGrade | null = null;
+    if (winSideGradingOn()) {
+      const { rows: gRows } = await pool.query(
+        `SELECT setup_grade FROM kalshi_perp_shadow_context WHERE trade_id=$1`, [s.id]).catch(() => ({ rows: [] as any[] }));
+      const g = gRows[0]?.setup_grade;
+      setupGrade = g === 'A' || g === 'B' || g === 'C' ? g : null;
+      const mult = gradeSizeMultiplier(setupGrade);
+      if (mult === 0) { block(`${strategy}/${s.ticker}: win-side grade C — a shadow-only setup (no FAVOR match, no judge approve, no plan trigger), no live entry`); continue; }
+      if (mult < 1 && sizing.contracts > 0) {
+        const minInc = saOn ? SA_MIN_INCREMENT() : 1;
+        const scaled = Math.floor((sizing.contracts * mult) / minInc) * minInc;
+        sizing = { ...sizing, contracts: scaled, notionalUsd: scaled * entryBasis };
+      }
+    }
     if (sizing.contracts < (saOn ? SA_MIN_INCREMENT() : 1)) { block(`${strategy}/${s.ticker}: ${sizing.reason}`); continue; }
     // Gate 5b (small-account form): the usable balance must cover the
     // margin for THIS trade — the notional the ladder actually sized —
@@ -980,11 +1002,12 @@ async function processLiveEntries(
 
     const ins = await pool.query(
       `INSERT INTO kalshi_perp_live_trades (user_id, shadow_trade_id, strategy, ticker, underlying, direction,
-         contracts, stop_loss, take_profit, sl_pct, notional_usd, max_hours, entry_client_order_id, status, notes)
-       VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8,$9,0,$10,$11,'pending_entry',$12)
+         contracts, stop_loss, take_profit, sl_pct, notional_usd, max_hours, entry_client_order_id, status, notes, setup_grade)
+       VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8,$9,0,$10,$11,'pending_entry',$12,$13)
        ON CONFLICT (shadow_trade_id) DO NOTHING RETURNING id`,
       [userId, s.id, strategy, s.ticker, s.underlying, s.direction, s.stop_loss, s.take_profit, s.sl_pct, s.max_hours, `vedd-perp-e${s.id}`,
-       saOn ? `small-account mode=${saMode} equity=$${equityUsd.toFixed(2)} risk=${state.saRiskPct ?? 'legacy'}%/trade; ` : null]);
+       saOn ? `small-account mode=${saMode} equity=$${equityUsd.toFixed(2)} risk=${state.saRiskPct ?? 'legacy'}%/trade; ` : null,
+       setupGrade]);
     const liveId = ins.rows[0]?.id;
     if (!liveId) continue; // raced with another cycle — the other intent owns it
     ordersToday++;
