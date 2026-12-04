@@ -40,7 +40,7 @@ import {
   BarChart3, Webhook, Wallet, Scan, Coins, KeyRound, Rocket, Brain, Shirt,
   Radio, Star, CheckCircle2, AlertTriangle, Loader2, ExternalLink, TrendingUp, Code2, Activity,
   DollarSign, Globe, Search, Shield, Flame, Calculator, Target, Link as LinkIcon, RefreshCcw,
-  PowerOff, LayoutDashboard, Copy, Layers, Bot, Server, Heart, Building2, Calendar, Cable,
+  PowerOff, LayoutDashboard, Copy, Layers, Bot, Server, Heart, Building2, Calendar, Cable, Trophy,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 
@@ -806,6 +806,14 @@ const Header: React.FC = () => {
                       <div className="flex items-center w-full">
                         <GraduationCap className="mr-2 h-4 w-4" />
                         <span>Ambassador Program</span>
+                      </div>
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="cursor-pointer" asChild>
+                    <Link href="/vault-home">
+                      <div className="flex items-center w-full text-red-400">
+                        <Trophy className="mr-2 h-4 w-4" />
+                        <span>Vault Home</span>
                       </div>
                     </Link>
                   </DropdownMenuItem>
