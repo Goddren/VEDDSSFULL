@@ -122,6 +122,7 @@ import ReferralHubPage from "@/pages/referral-hub";
 import AmbassadorRecruitmentPage from "@/pages/ambassador-recruitment";
 import AmbassadorLandingPage from "@/pages/ambassador-landing-page";
 import AmbassadorFreePathPage from "@/pages/ambassador-free-path";
+import VaultHomePage from "@/pages/vault-home";
 import TokenInvestmentsPage from "@/pages/token-investments";
 import MicroGrowthPage from "@/pages/micro-growth";
 import ActivityHubPage from "@/pages/activity-hub";
@@ -263,6 +264,7 @@ function AppLayout() {
             <ProtectedRoute path="/ambassador/challenge/:id" component={ChallengeSession} />
             <ProtectedRoute path="/ambassador/sales-script" component={AmbassadorSalesScriptPage} />
             <ProtectedRoute path="/ambassador/free-path" component={AmbassadorFreePathPage} />
+            <ProtectedRoute path="/vault-home" component={VaultHomePage} />
             <ProtectedRoute path="/ambassador/content-studio" component={ContentStudioPage} />
             <ProtectedRoute path="/lead-hunter" component={LeadHunterPage} />
             <ProtectedRoute path="/ambassador-prime" component={AmbassadorPrimePage} />

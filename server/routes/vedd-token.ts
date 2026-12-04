@@ -1,8 +1,8 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { veddTokenService, DAILY_VEDD_CAP, WEEKLY_VEDD_CAP } from '../services/vedd-token-service';
 import { db } from '../db';
-import { users, veddPoolWallets, veddRewardConfig, ambassadorActionRewards, veddTransferJobs, referrals, veddWalletBlacklist } from '@shared/schema';
-import { TOKEN_REWARDS } from '@shared/token-rewards';
+import { users, veddPoolWallets, veddRewardConfig, ambassadorActionRewards, veddTransferJobs, referrals, veddWalletBlacklist, subscriptionPlans, subscriptionTokenPayments } from '@shared/schema';
+import { TOKEN_REWARDS, resolveVaultRank, nextVaultRank, VAULT_REDEMPTIONS } from '@shared/token-rewards';
 import { eq, desc, sql, and } from 'drizzle-orm';
 
 const router = Router();
@@ -149,6 +149,137 @@ router.get('/daily-missions', async (req: Request, res: Response) => {
 });
 
 /* ─── Trigger a trackable action reward ─────────────────────────────────── */
+/* ─── Vault Home (YG → OG member rewards dashboard, Dec 4, 2026) ──────────
+   Spec: goals/veddbuild-app-and-content-studio-improvements/files/
+   VAULT-HOME-SPEC.md. Ranks key on LIFETIME earned tokens (shared/
+   token-rewards.ts is the single source of truth). Redemption spends
+   against lifetime earnings minus prior applied redemptions, recorded in
+   the existing subscription_token_payments table. Kill switch:
+   VAULT_HOME=off disables redemption (the read endpoint stays up so the
+   page can explain itself). */
+
+async function getRedeemedTokens(userId: number): Promise<number> {
+  const [row] = await db.select({
+    total: sql<number>`COALESCE(SUM(${subscriptionTokenPayments.tokenAmount}),0)`,
+  })
+    .from(subscriptionTokenPayments)
+    .where(and(
+      eq(subscriptionTokenPayments.userId, userId),
+      eq(subscriptionTokenPayments.status, 'applied'),
+    ));
+  return Number(row?.total || 0);
+}
+
+router.get('/vault-home', async (req: Request, res: Response) => {
+  try {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Not authenticated' });
+    const userId = (req.user as any).id;
+
+    const earnings = await veddTokenService.getUserTotalEarnings(userId);
+    const redeemedTokens = await getRedeemedTokens(userId);
+    const spendable = Math.max(0, earnings.total - redeemedTokens);
+
+    const [user] = await db.select({
+      username: users.username,
+      subscriptionPlanId: users.subscriptionPlanId,
+      subscriptionStatus: users.subscriptionStatus,
+      subscriptionCurrentPeriodEnd: users.subscriptionCurrentPeriodEnd,
+    }).from(users).where(eq(users.id, userId)).limit(1);
+
+    res.json({
+      username: user?.username ?? null,
+      lifetimeEarned: earnings.total,
+      pending: earnings.pending,
+      verified: earnings.completed,
+      redeemedTokens,
+      spendable,
+      rank: resolveVaultRank(earnings.total),
+      nextRank: nextVaultRank(earnings.total),
+      subscription: {
+        planId: user?.subscriptionPlanId ?? null,
+        status: user?.subscriptionStatus ?? 'none',
+        currentPeriodEnd: user?.subscriptionCurrentPeriodEnd ?? null,
+      },
+      redemptionsEnabled: process.env.VAULT_HOME !== 'off',
+    });
+  } catch (err: any) {
+    console.error('[vault-home]', err);
+    res.status(500).json({ error: 'Failed to load Vault Home' });
+  }
+});
+
+router.post('/redeem', async (req: Request, res: Response) => {
+  try {
+    if (process.env.VAULT_HOME === 'off') {
+      return res.status(403).json({ error: 'Redemption is turned off right now.' });
+    }
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Not authenticated' });
+    const userId = (req.user as any).id;
+
+    const tokens = Number(req.body?.tokens);
+    const redemption = VAULT_REDEMPTIONS.find(r => r.tokens === tokens);
+    if (!redemption) return res.status(400).json({ error: 'That is not a redemption option.' });
+
+    const [user] = await db.select({
+      stripeSubscriptionId: users.stripeSubscriptionId,
+      subscriptionStatus: users.subscriptionStatus,
+      subscriptionCurrentPeriodEnd: users.subscriptionCurrentPeriodEnd,
+    }).from(users).where(eq(users.id, userId)).limit(1);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    // A live paid subscription already covers the member — token time is
+    // for members without one (a Stripe webhook would fight the grant).
+    if (user.stripeSubscriptionId && user.subscriptionStatus === 'active') {
+      return res.status(409).json({ error: 'You already have a paid plan running. Token time is for when you don\'t.' });
+    }
+
+    const earnings = await veddTokenService.getUserTotalEarnings(userId);
+    const redeemedTokens = await getRedeemedTokens(userId);
+    const spendable = Math.max(0, earnings.total - redeemedTokens);
+    if (spendable < redemption.tokens) {
+      return res.status(400).json({ error: `Not enough tokens yet — you have ${Math.floor(spendable)} spendable and this takes ${redemption.tokens}.`, spendable });
+    }
+
+    const [premium] = await db.select().from(subscriptionPlans)
+      .where(eq(subscriptionPlans.name, 'Premium')).limit(1);
+    if (!premium) return res.status(500).json({ error: 'Premium plan not found' });
+
+    const now = new Date();
+    const existingEnd = user.subscriptionCurrentPeriodEnd ? new Date(user.subscriptionCurrentPeriodEnd) : null;
+    const periodStart = existingEnd && existingEnd > now ? existingEnd : now;
+    const periodEnd = new Date(periodStart.getTime() + redemption.days * 24 * 60 * 60 * 1000);
+    const usdEquivalent = Math.round((premium.price / 100) * (redemption.days / 30) * 100) / 100;
+    const exchangeRate = usdEquivalent > 0 ? redemption.tokens / usdEquivalent : 0;
+
+    await db.insert(subscriptionTokenPayments).values({
+      userId,
+      subscriptionPlanId: premium.id,
+      tokenAmount: redemption.tokens,
+      usdEquivalent,
+      exchangeRate,
+      periodStart,
+      periodEnd,
+      status: 'applied',
+    });
+    await db.update(users).set({
+      subscriptionPlanId: premium.id,
+      subscriptionStatus: 'active',
+      subscriptionCurrentPeriodEnd: periodEnd,
+    }).where(eq(users.id, userId));
+
+    res.json({
+      ok: true,
+      planName: premium.name,
+      days: redemption.days,
+      periodEnd,
+      spendable: spendable - redemption.tokens,
+    });
+  } catch (err: any) {
+    console.error('[vault-home redeem]', err);
+    res.status(500).json({ error: 'Redemption failed' });
+  }
+});
+
 router.post('/track', async (req: Request, res: Response) => {
   try {
     if (!req.isAuthenticated()) return res.status(401).json({ error: 'Not authenticated' });

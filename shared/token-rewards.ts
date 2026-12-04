@@ -81,6 +81,64 @@ export type AmbassadorTier = (typeof AMBASSADOR_TIERS)[number];
 /** Flat in-app credits to a referrer when their referral subscribes (before tier commission). */
 export const REFERRAL_SUBSCRIPTION_BASE_CREDITS = 200;
 
+// ── Vault Home ranks (YG → OG) ─────────────────────────────────────────────
+// Chris's direction (Dec 4, 2026): the member rewards dashboard ("Vault
+// Home") does not mirror the old reward presentation — it UPDATES it with
+// a rank ladder in VEDD's voice, Young Gun (YG) up to OG. Ranks key on
+// LIFETIME earned tokens, so spending tokens never demotes anyone. The
+// anchors keep the existing milestone prices (500 = 1 free week,
+// 2,000 = 1 free month) so nothing already promised to users changes.
+export const VAULT_RANKS = [
+  { rank: 0, name: 'Young Gun',   short: 'YG',          minLifetime: 0,    blurb: 'You are in. Paper trading and shadow watch are open — learn how it works while you earn.' },
+  { rank: 1, name: 'Runner',      short: 'Runner',      minLifetime: 100,  blurb: 'First steps done. Monthly draw entry and community posting unlocked.' },
+  { rank: 2, name: 'Hustler',     short: 'Hustler',     minLifetime: 500,  blurb: 'Consistency is paying. Your first free week is claimable.' },
+  { rank: 3, name: 'Playmaker',   short: 'Playmaker',   minLifetime: 1000, blurb: 'You make plays now. Merch Tier 1 and strategy reviews unlocked.' },
+  { rank: 4, name: 'Shot Caller', short: 'Shot Caller', minLifetime: 2000, blurb: 'A full free month is claimable. Merch Tier 2 and early access unlocked.' },
+  { rank: 5, name: 'Boss',        short: 'Boss',        minLifetime: 3500, blurb: 'Boss level. Bigger merch credit and priority community access.' },
+  { rank: 6, name: 'OG',          short: 'OG',          minLifetime: 8000, blurb: 'Top of the ladder. Top merch tier and featured-member eligibility.' },
+] as const;
+
+export type VaultRank = (typeof VAULT_RANKS)[number];
+
+/** The rank a lifetime-earned total has reached (highest rung at or below it). */
+export function resolveVaultRank(lifetimeEarned: number): VaultRank {
+  let current: VaultRank = VAULT_RANKS[0];
+  for (const r of VAULT_RANKS) if (lifetimeEarned >= r.minLifetime) current = r;
+  return current;
+}
+
+/** The next rank above the lifetime total, or null at the top of the ladder. */
+export function nextVaultRank(lifetimeEarned: number): VaultRank | null {
+  for (const r of VAULT_RANKS) if (lifetimeEarned < r.minLifetime) return r;
+  return null;
+}
+
+/** Token-for-time redemptions (the Vault Home claim buttons). Prices follow
+ *  FREE_PATH_MILESTONES / EARNED_VEDD_PER_MONTH — never a second rate. */
+export const VAULT_REDEMPTIONS = [
+  { tokens: 500,  days: 7,  label: '1 Free Week' },
+  { tokens: 2000, days: 30, label: '1 Free Month' },
+] as const;
+
+/** Vault Home perks, keyed to the rank that unlocks them. `kind` tells the
+ *  page how the perk is claimed: 'redeem' posts to the redeem endpoint,
+ *  'link' navigates, 'info' is a standing entitlement shown with a check. */
+export const VAULT_PERKS = [
+  { id: 'paper_shadow',    minRank: 0, kind: 'link',   title: 'Paper Trading + Shadow Watch', description: 'Trade with practice money and watch the brain\'s shadow lanes work live. No real money at risk while you learn.' },
+  { id: 'daily_missions',  minRank: 0, kind: 'info',   title: 'Daily Missions Board',         description: 'A short list every day — lessons, devotionals, and watching the brain — each one pays tokens.' },
+  { id: 'monthly_draw',    minRank: 1, kind: 'info',   title: 'Monthly Draw Entry',           description: 'Runners and up are in the monthly draw automatically.' },
+  { id: 'free_week',       minRank: 2, kind: 'redeem', title: 'Claim: 1 Free Week',           description: 'Trade 500 earned tokens for a free week of Premium access.', redemptionTokens: 500 },
+  { id: 'merch_tier_1',    minRank: 3, kind: 'link',   title: 'Merch Tier 1',                 description: 'Your first clothing tier. Store codes land when the VEDD store opens — your tier stays locked in.' },
+  { id: 'strategy_reviews',minRank: 3, kind: 'info',   title: 'Strategy Reviews',             description: 'Review the weekly strategy with the community and earn for it.' },
+  { id: 'free_month',      minRank: 4, kind: 'redeem', title: 'Claim: 1 Free Month',          description: 'Trade 2,000 earned tokens for a free month of Premium access.', redemptionTokens: 2000 },
+  { id: 'merch_tier_2',    minRank: 4, kind: 'link',   title: 'Merch Tier 2',                 description: 'Bigger clothing credit tier, plus early access to drops and new features.' },
+  { id: 'priority',        minRank: 5, kind: 'info',   title: 'Priority Community Access',    description: 'Bosses get priority in community sessions and event seats.' },
+  { id: 'merch_tier_3',    minRank: 6, kind: 'link',   title: 'Merch Tier 3 — OG Gear',       description: 'The top clothing tier. OG-only gear when the store opens.' },
+  { id: 'featured',        minRank: 6, kind: 'info',   title: 'Featured Member Eligibility',  description: 'OGs can be picked for the Vault Home featured-member spotlight.' },
+] as const;
+
+export type VaultPerk = (typeof VAULT_PERKS)[number];
+
 /** Highest tier reached for a completed-referral count, or null if below Bronze. */
 export function resolveAmbassadorTier(referralCount: number): AmbassadorTier | null {
   let current: AmbassadorTier | null = null;

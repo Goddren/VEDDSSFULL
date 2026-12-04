@@ -8801,10 +8801,24 @@ __export(token_rewards_exports, {
   REFERRAL_SUBSCRIPTION_BASE_CREDITS: () => REFERRAL_SUBSCRIPTION_BASE_CREDITS,
   SUBSCRIPTION_PRICE_CENTS: () => SUBSCRIPTION_PRICE_CENTS,
   TOKEN_REWARDS: () => TOKEN_REWARDS,
+  VAULT_PERKS: () => VAULT_PERKS,
+  VAULT_RANKS: () => VAULT_RANKS,
+  VAULT_REDEMPTIONS: () => VAULT_REDEMPTIONS,
   WEEKLY_VEDD_CAP: () => WEEKLY_VEDD_CAP,
+  nextVaultRank: () => nextVaultRank,
   resolveAmbassadorTier: () => resolveAmbassadorTier,
+  resolveVaultRank: () => resolveVaultRank,
   tierCommissionCredits: () => tierCommissionCredits
 });
+function resolveVaultRank(lifetimeEarned) {
+  let current2 = VAULT_RANKS[0];
+  for (const r of VAULT_RANKS) if (lifetimeEarned >= r.minLifetime) current2 = r;
+  return current2;
+}
+function nextVaultRank(lifetimeEarned) {
+  for (const r of VAULT_RANKS) if (lifetimeEarned < r.minLifetime) return r;
+  return null;
+}
 function resolveAmbassadorTier(referralCount) {
   let current2 = null;
   for (const t of AMBASSADOR_TIERS) if (referralCount >= t.minReferrals) current2 = t;
@@ -8815,7 +8829,7 @@ function tierCommissionCredits(referralCount, planPriceCents) {
   if (!tier || !tier.commissionPct) return 0;
   return Math.round(planPriceCents * (tier.commissionPct / 100));
 }
-var TOKEN_REWARDS, JOURNEY_FREE_MONTH_TOKENS, EARNED_VEDD_PER_MONTH, FREE_PATH_MILESTONES, DAILY_VEDD_CAP, WEEKLY_VEDD_CAP, SUBSCRIPTION_PRICE_CENTS, AMBASSADOR_TIERS, REFERRAL_SUBSCRIPTION_BASE_CREDITS;
+var TOKEN_REWARDS, JOURNEY_FREE_MONTH_TOKENS, EARNED_VEDD_PER_MONTH, FREE_PATH_MILESTONES, DAILY_VEDD_CAP, WEEKLY_VEDD_CAP, SUBSCRIPTION_PRICE_CENTS, AMBASSADOR_TIERS, REFERRAL_SUBSCRIPTION_BASE_CREDITS, VAULT_RANKS, VAULT_REDEMPTIONS, VAULT_PERKS;
 var init_token_rewards = __esm({
   "shared/token-rewards.ts"() {
     "use strict";
@@ -8872,6 +8886,32 @@ var init_token_rewards = __esm({
       { name: "Platinum", minReferrals: 100, monthlyCredits: 5e4, commissionPct: 15 }
     ];
     REFERRAL_SUBSCRIPTION_BASE_CREDITS = 200;
+    VAULT_RANKS = [
+      { rank: 0, name: "Young Gun", short: "YG", minLifetime: 0, blurb: "You are in. Paper trading and shadow watch are open \u2014 learn how it works while you earn." },
+      { rank: 1, name: "Runner", short: "Runner", minLifetime: 100, blurb: "First steps done. Monthly draw entry and community posting unlocked." },
+      { rank: 2, name: "Hustler", short: "Hustler", minLifetime: 500, blurb: "Consistency is paying. Your first free week is claimable." },
+      { rank: 3, name: "Playmaker", short: "Playmaker", minLifetime: 1e3, blurb: "You make plays now. Merch Tier 1 and strategy reviews unlocked." },
+      { rank: 4, name: "Shot Caller", short: "Shot Caller", minLifetime: 2e3, blurb: "A full free month is claimable. Merch Tier 2 and early access unlocked." },
+      { rank: 5, name: "Boss", short: "Boss", minLifetime: 3500, blurb: "Boss level. Bigger merch credit and priority community access." },
+      { rank: 6, name: "OG", short: "OG", minLifetime: 8e3, blurb: "Top of the ladder. Top merch tier and featured-member eligibility." }
+    ];
+    VAULT_REDEMPTIONS = [
+      { tokens: 500, days: 7, label: "1 Free Week" },
+      { tokens: 2e3, days: 30, label: "1 Free Month" }
+    ];
+    VAULT_PERKS = [
+      { id: "paper_shadow", minRank: 0, kind: "link", title: "Paper Trading + Shadow Watch", description: "Trade with practice money and watch the brain's shadow lanes work live. No real money at risk while you learn." },
+      { id: "daily_missions", minRank: 0, kind: "info", title: "Daily Missions Board", description: "A short list every day \u2014 lessons, devotionals, and watching the brain \u2014 each one pays tokens." },
+      { id: "monthly_draw", minRank: 1, kind: "info", title: "Monthly Draw Entry", description: "Runners and up are in the monthly draw automatically." },
+      { id: "free_week", minRank: 2, kind: "redeem", title: "Claim: 1 Free Week", description: "Trade 500 earned tokens for a free week of Premium access.", redemptionTokens: 500 },
+      { id: "merch_tier_1", minRank: 3, kind: "link", title: "Merch Tier 1", description: "Your first clothing tier. Store codes land when the VEDD store opens \u2014 your tier stays locked in." },
+      { id: "strategy_reviews", minRank: 3, kind: "info", title: "Strategy Reviews", description: "Review the weekly strategy with the community and earn for it." },
+      { id: "free_month", minRank: 4, kind: "redeem", title: "Claim: 1 Free Month", description: "Trade 2,000 earned tokens for a free month of Premium access.", redemptionTokens: 2e3 },
+      { id: "merch_tier_2", minRank: 4, kind: "link", title: "Merch Tier 2", description: "Bigger clothing credit tier, plus early access to drops and new features." },
+      { id: "priority", minRank: 5, kind: "info", title: "Priority Community Access", description: "Bosses get priority in community sessions and event seats." },
+      { id: "merch_tier_3", minRank: 6, kind: "link", title: "Merch Tier 3 \u2014 OG Gear", description: "The top clothing tier. OG-only gear when the store opens." },
+      { id: "featured", minRank: 6, kind: "info", title: "Featured Member Eligibility", description: "OGs can be picked for the Vault Home featured-member spotlight." }
+    ];
   }
 });
 
@@ -94909,9 +94949,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "4fc2ab9a-dirty";
-var BUILD_BRANCH = "feat/win-side-brain";
-var BUILT_AT = "2026-12-01T18:10:23.973Z";
+var BUILD_COMMIT = "f8b8cdb8-dirty";
+var BUILD_BRANCH = "feat/vault-home";
+var BUILT_AT = "2026-12-04T23:04:38.376Z";
 
 // server/stripe.ts
 init_db();
@@ -96006,7 +96046,7 @@ init_db();
 init_schema();
 init_token_rewards();
 import { Router } from "express";
-import { eq as eq11, desc as desc4, sql as sql10 } from "drizzle-orm";
+import { eq as eq11, desc as desc4, sql as sql10, and as and8 } from "drizzle-orm";
 var router = Router();
 async function requireAdmin(req, res2, next) {
   if (!req.isAuthenticated()) {
@@ -96122,6 +96162,109 @@ router.get("/daily-missions", async (req, res2) => {
   } catch (err) {
     console.error("[daily-missions]", err);
     res2.status(500).json({ error: "Failed to load daily missions" });
+  }
+});
+async function getRedeemedTokens(userId) {
+  const [row] = await db.select({
+    total: sql10`COALESCE(SUM(${subscriptionTokenPayments.tokenAmount}),0)`
+  }).from(subscriptionTokenPayments).where(and8(
+    eq11(subscriptionTokenPayments.userId, userId),
+    eq11(subscriptionTokenPayments.status, "applied")
+  ));
+  return Number(row?.total || 0);
+}
+router.get("/vault-home", async (req, res2) => {
+  try {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    const userId = req.user.id;
+    const earnings = await veddTokenService.getUserTotalEarnings(userId);
+    const redeemedTokens = await getRedeemedTokens(userId);
+    const spendable = Math.max(0, earnings.total - redeemedTokens);
+    const [user] = await db.select({
+      username: users.username,
+      subscriptionPlanId: users.subscriptionPlanId,
+      subscriptionStatus: users.subscriptionStatus,
+      subscriptionCurrentPeriodEnd: users.subscriptionCurrentPeriodEnd
+    }).from(users).where(eq11(users.id, userId)).limit(1);
+    res2.json({
+      username: user?.username ?? null,
+      lifetimeEarned: earnings.total,
+      pending: earnings.pending,
+      verified: earnings.completed,
+      redeemedTokens,
+      spendable,
+      rank: resolveVaultRank(earnings.total),
+      nextRank: nextVaultRank(earnings.total),
+      subscription: {
+        planId: user?.subscriptionPlanId ?? null,
+        status: user?.subscriptionStatus ?? "none",
+        currentPeriodEnd: user?.subscriptionCurrentPeriodEnd ?? null
+      },
+      redemptionsEnabled: process.env.VAULT_HOME !== "off"
+    });
+  } catch (err) {
+    console.error("[vault-home]", err);
+    res2.status(500).json({ error: "Failed to load Vault Home" });
+  }
+});
+router.post("/redeem", async (req, res2) => {
+  try {
+    if (process.env.VAULT_HOME === "off") {
+      return res2.status(403).json({ error: "Redemption is turned off right now." });
+    }
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    const userId = req.user.id;
+    const tokens = Number(req.body?.tokens);
+    const redemption = VAULT_REDEMPTIONS.find((r) => r.tokens === tokens);
+    if (!redemption) return res2.status(400).json({ error: "That is not a redemption option." });
+    const [user] = await db.select({
+      stripeSubscriptionId: users.stripeSubscriptionId,
+      subscriptionStatus: users.subscriptionStatus,
+      subscriptionCurrentPeriodEnd: users.subscriptionCurrentPeriodEnd
+    }).from(users).where(eq11(users.id, userId)).limit(1);
+    if (!user) return res2.status(404).json({ error: "User not found" });
+    if (user.stripeSubscriptionId && user.subscriptionStatus === "active") {
+      return res2.status(409).json({ error: "You already have a paid plan running. Token time is for when you don't." });
+    }
+    const earnings = await veddTokenService.getUserTotalEarnings(userId);
+    const redeemedTokens = await getRedeemedTokens(userId);
+    const spendable = Math.max(0, earnings.total - redeemedTokens);
+    if (spendable < redemption.tokens) {
+      return res2.status(400).json({ error: `Not enough tokens yet \u2014 you have ${Math.floor(spendable)} spendable and this takes ${redemption.tokens}.`, spendable });
+    }
+    const [premium] = await db.select().from(subscriptionPlans).where(eq11(subscriptionPlans.name, "Premium")).limit(1);
+    if (!premium) return res2.status(500).json({ error: "Premium plan not found" });
+    const now = /* @__PURE__ */ new Date();
+    const existingEnd = user.subscriptionCurrentPeriodEnd ? new Date(user.subscriptionCurrentPeriodEnd) : null;
+    const periodStart = existingEnd && existingEnd > now ? existingEnd : now;
+    const periodEnd = new Date(periodStart.getTime() + redemption.days * 24 * 60 * 60 * 1e3);
+    const usdEquivalent = Math.round(premium.price / 100 * (redemption.days / 30) * 100) / 100;
+    const exchangeRate = usdEquivalent > 0 ? redemption.tokens / usdEquivalent : 0;
+    await db.insert(subscriptionTokenPayments).values({
+      userId,
+      subscriptionPlanId: premium.id,
+      tokenAmount: redemption.tokens,
+      usdEquivalent,
+      exchangeRate,
+      periodStart,
+      periodEnd,
+      status: "applied"
+    });
+    await db.update(users).set({
+      subscriptionPlanId: premium.id,
+      subscriptionStatus: "active",
+      subscriptionCurrentPeriodEnd: periodEnd
+    }).where(eq11(users.id, userId));
+    res2.json({
+      ok: true,
+      planName: premium.name,
+      days: redemption.days,
+      periodEnd,
+      spendable: spendable - redemption.tokens
+    });
+  } catch (err) {
+    console.error("[vault-home redeem]", err);
+    res2.status(500).json({ error: "Redemption failed" });
   }
 });
 router.post("/track", async (req, res2) => {
