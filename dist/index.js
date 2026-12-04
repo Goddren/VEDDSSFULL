@@ -94909,9 +94909,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "4fc2ab9a-dirty";
-var BUILD_BRANCH = "feat/win-side-brain";
-var BUILT_AT = "2026-12-01T18:10:23.973Z";
+var BUILD_COMMIT = "f8b8cdb8-dirty";
+var BUILD_BRANCH = "fix/boot-schema-push";
+var BUILT_AT = "2026-12-04T21:53:52.885Z";
 
 // server/stripe.ts
 init_db();
@@ -130530,12 +130530,16 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
     } catch (err) {
       console.error("[startup] stop_orders table creation failed (non-fatal):", err.message);
     }
-    try {
-      console.log("[startup] Running full schema sync (db:push)...");
-      execSync("npm run db:push -- --force", { stdio: "pipe", timeout: 12e4, env: { ...process.env } });
-      console.log("[startup] Full schema sync complete.");
-    } catch (err) {
-      console.error("[startup] Full schema sync failed (non-fatal, critical columns already added above):", err.message?.slice(0, 200));
+    if (process.env.BOOT_SCHEMA_PUSH === "on") {
+      try {
+        console.log("[startup] Running full schema sync (db:push)...");
+        execSync("npm run db:push -- --force", { stdio: "pipe", timeout: 12e4, env: { ...process.env } });
+        console.log("[startup] Full schema sync complete.");
+      } catch (err) {
+        console.error("[startup] Full schema sync failed (non-fatal, critical columns already added above):", err.message?.slice(0, 200));
+      }
+    } else {
+      console.log('[startup] Full schema sync skipped (BOOT_SCHEMA_PUSH is not "on" \u2014 push --force drops non-schema tables).');
     }
     try {
       await db.execute(sql17`UPDATE subscription_plans SET name = 'Yearly', interval = 'yearly', description = 'Annual subscription — all Premium features with yearly renewal. Best value for serious traders.', price = 100000 WHERE id = 4 AND (name = 'Lifetime' OR interval = 'lifetime')`);
