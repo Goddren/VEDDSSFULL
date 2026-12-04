@@ -6,7 +6,7 @@ import {
   Coins, Webhook, Wallet, DollarSign, Globe, Search, BarChart3,
   LineChart, Scan, Brain, Radio, Rocket, Heart, X,
   FlaskConical, Shield, BarChart2, Lock, Building2, Shirt, MapPin, TrendingDown,
-  PowerOff, AlertTriangle, Video, Layers, Cable, Code2, Activity,
+  PowerOff, AlertTriangle, Video, Layers, Cable, Code2, Activity, Trophy,
 } from 'lucide-react';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
@@ -47,6 +47,7 @@ const aiToolItems = [
 const communityItems = [
   { name: 'Activity Hub', path: '/activity',                              icon: Flame,       color: '#ef4444' },
   { name: 'Community',    path: '/community',                             icon: Users,       color: '#8b5cf6' },
+  { name: 'Vault Home',   path: '/vault-home',                            icon: Trophy,      color: '#dc2626' },
   { name: 'Free to Pro',  path: '/ambassador/free-path',                  icon: Rocket,      color: '#22c55e' },
   { name: "Today's Posts", path: '/ambassador/agent',                     icon: Rocket,      color: '#22c55e' },
   { name: 'Training',     path: '/ambassador-training',                   icon: GraduationCap, color: '#f59e0b' },
