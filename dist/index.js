@@ -95134,9 +95134,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "ff5420ad-dirty";
-var BUILD_BRANCH = "feat/kalshi-ed25519-keys";
-var BUILT_AT = "2026-12-05T02:25:02.562Z";
+var BUILD_COMMIT = "271dd368";
+var BUILD_BRANCH = "feat/vault-home-leads-transitions";
+var BUILT_AT = "2026-12-05T02:37:04.488Z";
 
 // server/stripe.ts
 init_db();
@@ -96231,6 +96231,79 @@ init_db();
 init_schema();
 init_token_rewards();
 import { Router } from "express";
+
+// server/vault-leads.ts
+var LEAD_SOURCES = ["finder", "outreach", "page", "manual"];
+function normalizeContact(raw) {
+  const trimmed = String(raw || "").trim();
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(trimmed)) return trimmed.toLowerCase();
+  const digits = trimmed.replace(/\D/g, "");
+  if (digits.length >= 7 && /^[\d\s()+.\-]+$/.test(trimmed)) return digits;
+  return trimmed.toLowerCase().replace(/\s+/g, "");
+}
+function looksLikeContact(contactNorm) {
+  if (!contactNorm) return false;
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(contactNorm)) return true;
+  if (/^\d{7,15}$/.test(contactNorm)) return true;
+  return /^@?[a-z0-9._-]{2,40}$/.test(contactNorm);
+}
+function cleanReferralCode(raw) {
+  if (typeof raw !== "string") return null;
+  const code = raw.trim();
+  return code ? code.slice(0, 64) : null;
+}
+function validateLeadInput(body) {
+  if (body && typeof body.website === "string" && body.website.trim() !== "") {
+    return { ok: false, spam: true };
+  }
+  const contactRaw = typeof body?.contact === "string" ? body.contact : "";
+  const contactNorm = normalizeContact(contactRaw);
+  if (!contactNorm) return { ok: false, error: "A contact (email, phone, or handle) is required." };
+  if (!looksLikeContact(contactNorm)) {
+    return { ok: false, error: "That contact does not look right \u2014 use an email, phone number, or handle." };
+  }
+  const sourceRaw = typeof body?.source === "string" ? body.source : "manual";
+  if (!LEAD_SOURCES.includes(sourceRaw)) {
+    return { ok: false, error: `Source must be one of: ${LEAD_SOURCES.join(", ")}.` };
+  }
+  const name = typeof body?.name === "string" ? body.name.trim().slice(0, 120) : "";
+  const notes = typeof body?.notes === "string" ? body.notes.trim().slice(0, 500) : "";
+  return {
+    ok: true,
+    value: {
+      name: name || null,
+      contact: contactRaw.trim(),
+      contactNorm,
+      source: sourceRaw,
+      referralCode: cleanReferralCode(body?.referralCode ?? body?.ref),
+      notes: notes || null
+    }
+  };
+}
+function deriveCircleStatus(input) {
+  if (input.stripeActive) return "paid";
+  if (input.trialTool) return "trial";
+  if (input.pathDayCount >= 1) return "on_path";
+  return "signed_up";
+}
+function circleStatusLabel(status, pathDay = 0, trialTool = null) {
+  switch (status) {
+    case "new":
+      return "New lead";
+    case "invited":
+      return "Invited";
+    case "signed_up":
+      return "Started free";
+    case "on_path":
+      return `On the Path \u2014 Day ${Math.max(1, pathDay)}`;
+    case "trial":
+      return trialTool ? `Trial unlocked: ${trialTool}` : "Trial unlocked";
+    case "paid":
+      return "Paid";
+  }
+}
+
+// server/routes/vedd-token.ts
 import { eq as eq11, desc as desc4, sql as sql10, and as and8 } from "drizzle-orm";
 var router = Router();
 async function requireAdmin(req, res2, next) {
@@ -96369,7 +96442,9 @@ router.get("/vault-home", async (req, res2) => {
       username: users.username,
       subscriptionPlanId: users.subscriptionPlanId,
       subscriptionStatus: users.subscriptionStatus,
-      subscriptionCurrentPeriodEnd: users.subscriptionCurrentPeriodEnd
+      subscriptionCurrentPeriodEnd: users.subscriptionCurrentPeriodEnd,
+      referralCode: users.referralCode,
+      veddTokenBalance: users.veddTokenBalance
     }).from(users).where(eq11(users.id, userId)).limit(1);
     res2.json({
       username: user?.username ?? null,
@@ -96378,6 +96453,15 @@ router.get("/vault-home", async (req, res2) => {
       verified: earnings.completed,
       redeemedTokens,
       spendable,
+      /* The earn currency IS the VEDD token (Solana mint
+         Ch7WbPBy5XjL1UULwWYwh75DsVdXhFUVXtiNvNGopump — see the
+         tokenomics page). lifetimeEarned above is VEDD earned in the
+         reward ledger (ambassador_action_rewards); veddTokenBalance is
+         the VEDD actually delivered to the member's connected wallet by
+         completed transfer jobs (users.vedd_token_balance). Both are
+         real ledgers — the page shows both, never a blended number. */
+      veddTokenBalance: Number(user?.veddTokenBalance || 0),
+      referralCode: user?.referralCode ?? null,
       rank: resolveVaultRank(earnings.total),
       nextRank: nextVaultRank(earnings.total),
       subscription: {
@@ -96385,7 +96469,9 @@ router.get("/vault-home", async (req, res2) => {
         status: user?.subscriptionStatus ?? "none",
         currentPeriodEnd: user?.subscriptionCurrentPeriodEnd ?? null
       },
-      redemptionsEnabled: process.env.VAULT_HOME !== "off"
+      redemptionsEnabled: process.env.VAULT_HOME !== "off",
+      leadsEnabled: process.env.VAULT_HOME_LEADS !== "off",
+      transitionsEnabled: process.env.VAULT_TRANSITIONS !== "off"
     });
   } catch (err) {
     console.error("[vault-home]", err);
@@ -96523,10 +96609,269 @@ router.get("/path", async (req, res2) => {
       lesson: t.lesson,
       unlocked: pathDayCount >= t.pathDay
     }));
-    res2.json({ date: dayStr, pillars, pillarsDone, complete, streak, veddedDays, pathDayCount, trials });
+    const byDay = new Map(dayRows.map((d) => [String(d.day).slice(0, 10), d]));
+    const recentDays = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(todayStart);
+      d.setDate(d.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      const row = byDay.get(key);
+      recentDays.push({ day: key, pillarsDone: Number(row?.pillars_done || 0), complete: !!row?.complete });
+    }
+    res2.json({ date: dayStr, pillars, pillarsDone, complete, streak, veddedDays, pathDayCount, trials, recentDays });
   } catch (err) {
     console.error("[vedded-path]", err);
     res2.status(500).json({ error: "Failed to load the Path" });
+  }
+});
+var leadsEnsured = false;
+async function ensureLeadsTable() {
+  if (leadsEnsured) return;
+  await db.execute(sql10`
+    CREATE TABLE IF NOT EXISTS vedd_leads (
+      id serial PRIMARY KEY,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      name text,
+      contact text NOT NULL,
+      contact_norm text NOT NULL,
+      source text NOT NULL DEFAULT 'manual',
+      referral_code text,
+      referrer_user_id int,
+      status text NOT NULL DEFAULT 'new',
+      path_day int NOT NULL DEFAULT 0,
+      linked_user_id int,
+      notes text
+    )`);
+  await db.execute(sql10`
+    CREATE UNIQUE INDEX IF NOT EXISTS vedd_leads_dedupe_idx
+      ON vedd_leads (contact_norm, source)`);
+  await db.execute(sql10`
+    CREATE INDEX IF NOT EXISTS vedd_leads_referrer_idx
+      ON vedd_leads (referrer_user_id)`);
+  leadsEnsured = true;
+}
+function rowsOf(raw) {
+  return Array.isArray(raw) ? raw : raw?.rows || [];
+}
+var leadHits = /* @__PURE__ */ new Map();
+function leadRateLimited(ip) {
+  const now = Date.now();
+  const windowStart = now - 60 * 60 * 1e3;
+  const hits = (leadHits.get(ip) || []).filter((t) => t > windowStart);
+  hits.push(now);
+  leadHits.set(ip, hits);
+  return hits.length > 20;
+}
+router.post("/leads", async (req, res2) => {
+  try {
+    if (process.env.VAULT_HOME_LEADS === "off") {
+      return res2.status(403).json({ error: "Lead intake is turned off right now." });
+    }
+    const parsed = validateLeadInput(req.body || {});
+    if (!parsed.ok) {
+      if (parsed.spam) return res2.status(202).json({ ok: true });
+      return res2.status(400).json({ error: parsed.error });
+    }
+    if (leadRateLimited(req.ip || "unknown")) {
+      return res2.status(429).json({ error: "Too many leads from here in the last hour \u2014 try again later." });
+    }
+    await ensureLeadsTable();
+    const lead = parsed.value;
+    let referrerUserId = null;
+    if (lead.referralCode) {
+      const [referrer] = await db.select({ id: users.id }).from(users).where(eq11(users.referralCode, lead.referralCode)).limit(1);
+      referrerUserId = referrer?.id ?? null;
+    }
+    const existing = rowsOf(await db.execute(sql10`
+      SELECT id FROM vedd_leads
+      WHERE contact_norm = ${lead.contactNorm} AND source = ${lead.source}
+      LIMIT 1
+    `));
+    if (existing.length > 0) {
+      return res2.json({ id: Number(existing[0].id), deduped: true });
+    }
+    let linkedUserId = null;
+    let status = "new";
+    if (lead.contactNorm.includes("@")) {
+      const [member] = await db.select({ id: users.id }).from(users).where(sql10`lower(${users.email}) = ${lead.contactNorm}`).limit(1);
+      if (member) {
+        linkedUserId = member.id;
+        status = "signed_up";
+      }
+    }
+    const inserted = rowsOf(await db.execute(sql10`
+      INSERT INTO vedd_leads (name, contact, contact_norm, source, referral_code, referrer_user_id, status, linked_user_id, notes)
+      VALUES (${lead.name}, ${lead.contact}, ${lead.contactNorm}, ${lead.source}, ${lead.referralCode}, ${referrerUserId}, ${status}, ${linkedUserId}, ${lead.notes})
+      RETURNING id
+    `));
+    res2.status(201).json({ id: Number(inserted[0]?.id) });
+  } catch (err) {
+    console.error("[vault-leads intake]", err);
+    res2.status(500).json({ error: "Failed to save the lead" });
+  }
+});
+router.get("/leads/unassigned", requireAdmin, async (req, res2) => {
+  try {
+    if (process.env.VAULT_HOME_LEADS === "off") {
+      return res2.status(403).json({ error: "Lead intake is turned off right now." });
+    }
+    await ensureLeadsTable();
+    const pool2 = rowsOf(await db.execute(sql10`
+      SELECT id, created_at, name, contact, source, referral_code, status, notes
+      FROM vedd_leads
+      WHERE referrer_user_id IS NULL
+      ORDER BY created_at DESC
+      LIMIT 200
+    `));
+    res2.json({
+      leads: pool2.map((l) => ({
+        id: Number(l.id),
+        createdAt: l.created_at,
+        name: l.name ?? null,
+        contact: l.contact,
+        source: l.source,
+        referralCode: l.referral_code ?? null,
+        status: l.status,
+        notes: l.notes ?? null
+      }))
+    });
+  } catch (err) {
+    console.error("[vault-leads pool]", err);
+    res2.status(500).json({ error: "Failed to load the lead pool" });
+  }
+});
+router.get("/circle", async (req, res2) => {
+  try {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    const userId = req.user.id;
+    const [me] = await db.select({ referralCode: users.referralCode }).from(users).where(eq11(users.id, userId)).limit(1);
+    if (process.env.VAULT_HOME_LEADS === "off") {
+      return res2.json({
+        enabled: false,
+        referralCode: me?.referralCode ?? null,
+        counts: { leads: 0, started: 0, onPath: 0, paid: 0 },
+        weeklyTokens: 0,
+        members: []
+      });
+    }
+    await ensureLeadsTable();
+    await ensurePathTable();
+    const referred = await db.select({
+      id: users.id,
+      username: users.username,
+      subscriptionStatus: users.subscriptionStatus,
+      stripeSubscriptionId: users.stripeSubscriptionId,
+      joinedAt: referrals2.createdAt
+    }).from(referrals2).innerJoin(users, eq11(referrals2.referredId, users.id)).where(eq11(referrals2.referrerId, userId));
+    const myLeads = rowsOf(await db.execute(sql10`
+      SELECT id, created_at, name, contact, source, status, path_day, linked_user_id
+      FROM vedd_leads
+      WHERE referrer_user_id = ${userId}
+      ORDER BY created_at DESC
+      LIMIT 100
+    `));
+    const memberIds = new Set(referred.map((r) => r.id));
+    for (const l of myLeads) if (l.linked_user_id) memberIds.add(Number(l.linked_user_id));
+    const pathDayByUser = /* @__PURE__ */ new Map();
+    if (memberIds.size > 0) {
+      const idList = Array.from(memberIds);
+      const rawPath = rowsOf(await db.execute(sql10`
+        SELECT user_id, COUNT(*) AS path_days
+        FROM vedded_path_days
+        WHERE user_id IN (${sql10.join(idList.map((id) => sql10`${id}`), sql10`, `)}) AND pillars_done >= 1
+        GROUP BY user_id
+      `));
+      for (const r of rawPath) pathDayByUser.set(Number(r.user_id), Number(r.path_days));
+    }
+    const trialFor = (pathDayCount) => {
+      let tool = null;
+      for (const t of PATH_TRIALS) if (pathDayCount >= t.pathDay) tool = t.tool;
+      return tool;
+    };
+    const members = [];
+    const seenUserIds = /* @__PURE__ */ new Set();
+    for (const r of referred) {
+      seenUserIds.add(r.id);
+      const pathDay = pathDayByUser.get(r.id) || 0;
+      const trialTool = trialFor(pathDay);
+      const status = deriveCircleStatus({
+        stripeActive: !!r.stripeSubscriptionId && r.subscriptionStatus === "active",
+        pathDayCount: pathDay,
+        trialTool
+      });
+      members.push({
+        key: `member-${r.id}`,
+        kind: "member",
+        name: r.username,
+        status,
+        statusLabel: circleStatusLabel(status, pathDay, trialTool),
+        pathDay,
+        joinedAt: r.joinedAt
+      });
+    }
+    for (const l of myLeads) {
+      const linkedId = l.linked_user_id ? Number(l.linked_user_id) : null;
+      if (linkedId && seenUserIds.has(linkedId)) continue;
+      if (linkedId) {
+        const pathDay = pathDayByUser.get(linkedId) || 0;
+        const trialTool = trialFor(pathDay);
+        const status = deriveCircleStatus({ stripeActive: false, pathDayCount: pathDay, trialTool });
+        members.push({
+          key: `lead-${l.id}`,
+          kind: "lead",
+          name: l.name || l.contact,
+          status,
+          statusLabel: circleStatusLabel(status, pathDay, trialTool),
+          pathDay,
+          joinedAt: l.created_at
+        });
+      } else {
+        const status = l.status || "new";
+        members.push({
+          key: `lead-${l.id}`,
+          kind: "lead",
+          name: l.name || l.contact,
+          status,
+          statusLabel: circleStatusLabel(status, Number(l.path_day || 0), null),
+          pathDay: Number(l.path_day || 0),
+          joinedAt: l.created_at
+        });
+      }
+    }
+    members.sort((a, b) => b.pathDay - a.pathDay);
+    const counts = {
+      leads: members.length,
+      started: members.filter((m) => ["signed_up", "on_path", "trial", "paid"].includes(m.status)).length,
+      onPath: members.filter((m) => m.status === "on_path" || m.status === "trial").length,
+      paid: members.filter((m) => m.status === "paid").length
+    };
+    let weeklyTokens = 0;
+    if (memberIds.size > 0) {
+      const now = /* @__PURE__ */ new Date();
+      const day = now.getDay();
+      const weekStart2 = new Date(now);
+      weekStart2.setDate(now.getDate() + (day === 0 ? -6 : 1 - day));
+      weekStart2.setHours(0, 0, 0, 0);
+      const idList = Array.from(memberIds);
+      const rawWeek = rowsOf(await db.execute(sql10`
+        SELECT COALESCE(SUM(total_reward), 0) AS total
+        FROM ambassador_action_rewards
+        WHERE user_id IN (${sql10.join(idList.map((id) => sql10`${id}`), sql10`, `)})
+          AND created_at >= ${weekStart2.toISOString()}
+      `));
+      weeklyTokens = Number(rawWeek[0]?.total || 0);
+    }
+    res2.json({
+      enabled: true,
+      referralCode: me?.referralCode ?? null,
+      counts,
+      weeklyTokens,
+      members: members.map((m, i) => ({ ...m, rank: i + 1 }))
+    });
+  } catch (err) {
+    console.error("[vault-circle]", err);
+    res2.status(500).json({ error: "Failed to load your circle" });
   }
 });
 router.post("/track", async (req, res2) => {
@@ -96884,7 +97229,7 @@ async function ensureFeedTables() {
   ensured8 = true;
 }
 var ITEM_KEY_RE = /^(sol|copy|perp):\d+$/;
-function rowsOf(result) {
+function rowsOf2(result) {
   return Array.isArray(result) ? result : result?.rows ?? [];
 }
 router2.get("/feed", async (req, res2) => {
@@ -96956,7 +97301,7 @@ router2.get("/feed", async (req, res2) => {
           ORDER BY ctl.opened_at DESC LIMIT 50`,
         [userId]
       );
-      for (const r of rowsOf(result)) {
+      for (const r of rowsOf2(result)) {
         items.push({
           key: `copy:${r.id}`,
           lane: "fx",
@@ -96987,7 +97332,7 @@ router2.get("/feed", async (req, res2) => {
         `SELECT following_id FROM follows WHERE follower_id = $1`,
         [userId]
       );
-      const ids = [userId, ...rowsOf(followed).map((r) => Number(r.following_id))];
+      const ids = [userId, ...rowsOf2(followed).map((r) => Number(r.following_id))];
       const result = await pool.query(
         `SELECT t.id, t.user_id, t.strategy, t.ticker, t.direction, t.entry_price,
                 t.exit_price, t.return_pct, t.r_multiple, t.status, t.exit_reason,
@@ -96998,7 +97343,7 @@ router2.get("/feed", async (req, res2) => {
           ORDER BY t.opened_at DESC LIMIT 50`,
         [ids]
       );
-      for (const r of rowsOf(result)) {
+      for (const r of rowsOf2(result)) {
         const mine = Number(r.user_id) === userId;
         items.push({
           key: `perp:${r.id}`,
@@ -97072,10 +97417,10 @@ router2.get("/feed", async (req, res2) => {
         `SELECT item_key, COUNT(*)::int AS c FROM trade_feed_shares WHERE item_key = ANY($1::text[]) GROUP BY item_key`,
         [keys]
       );
-      const lc = new Map(rowsOf(likeCounts).map((r) => [r.item_key, Number(r.c)]));
-      const cc = new Map(rowsOf(commentCounts).map((r) => [r.item_key, Number(r.c)]));
-      const sc = new Map(rowsOf(shareCounts).map((r) => [r.item_key, Number(r.c)]));
-      const mine = new Set(rowsOf(myLikes).map((r) => r.item_key));
+      const lc = new Map(rowsOf2(likeCounts).map((r) => [r.item_key, Number(r.c)]));
+      const cc = new Map(rowsOf2(commentCounts).map((r) => [r.item_key, Number(r.c)]));
+      const sc = new Map(rowsOf2(shareCounts).map((r) => [r.item_key, Number(r.c)]));
+      const mine = new Set(rowsOf2(myLikes).map((r) => r.item_key));
       for (const item of top) {
         item.likeCount = lc.get(item.key) || 0;
         item.commentCount = cc.get(item.key) || 0;
@@ -97102,7 +97447,7 @@ router2.post("/like", async (req, res2) => {
       [userId, itemKey]
     );
     let liked;
-    if (rowsOf(existing).length) {
+    if (rowsOf2(existing).length) {
       await pool.query(`DELETE FROM trade_feed_likes WHERE user_id = $1 AND item_key = $2`, [userId, itemKey]);
       liked = false;
     } else {
@@ -97113,7 +97458,7 @@ router2.post("/like", async (req, res2) => {
       `SELECT COUNT(*)::int AS c FROM trade_feed_likes WHERE item_key = $1`,
       [itemKey]
     );
-    res2.json({ liked, likeCount: Number(rowsOf(count)[0]?.c || 0) });
+    res2.json({ liked, likeCount: Number(rowsOf2(count)[0]?.c || 0) });
   } catch (err) {
     console.error("[trader-feed like]", err);
     res2.status(500).json({ error: "Like failed" });
@@ -97133,7 +97478,7 @@ router2.get("/comments", async (req, res2) => {
         ORDER BY c.created_at ASC LIMIT 100`,
       [itemKey]
     );
-    res2.json({ comments: rowsOf(result) });
+    res2.json({ comments: rowsOf2(result) });
   } catch (err) {
     console.error("[trader-feed comments]", err);
     res2.status(500).json({ error: "Failed to load comments" });
@@ -97154,9 +97499,9 @@ router2.post("/comment", async (req, res2) => {
        RETURNING id, body, created_at`,
       [userId, itemKey, body]
     );
-    const row = rowsOf(result)[0];
+    const row = rowsOf2(result)[0];
     const me = await pool.query(`SELECT username FROM users WHERE id = $1`, [userId]);
-    res2.json({ comment: { ...row, username: rowsOf(me)[0]?.username ?? "You" } });
+    res2.json({ comment: { ...row, username: rowsOf2(me)[0]?.username ?? "You" } });
   } catch (err) {
     console.error("[trader-feed comment]", err);
     res2.status(500).json({ error: "Comment failed" });
@@ -97191,7 +97536,7 @@ router2.get("/record/user/:id", async (req, res2) => {
     if (!Number.isFinite(targetId)) return res2.status(400).json({ error: "Bad trader reference." });
     const rec = await pool.query(RECORD_SQL, [targetId]);
     const user = await pool.query(`SELECT username FROM users WHERE id = $1`, [targetId]);
-    res2.json({ username: rowsOf(user)[0]?.username ?? "Trader", record: shapeRecord(rowsOf(rec)[0]) });
+    res2.json({ username: rowsOf2(user)[0]?.username ?? "Trader", record: shapeRecord(rowsOf2(rec)[0]) });
   } catch (err) {
     console.error("[trader-feed record]", err);
     res2.status(500).json({ error: "Failed to load the record" });
@@ -97207,7 +97552,7 @@ router2.get("/discover", async (req, res2) => {
       `SELECT following_id FROM follows WHERE follower_id = $1`,
       [userId]
     );
-    const following = new Set(rowsOf(followedRes).map((r) => Number(r.following_id)));
+    const following = new Set(rowsOf2(followedRes).map((r) => Number(r.following_id)));
     const tradersRes = await pool.query(
       `SELECT t.user_id, u.username,
               (COUNT(*) FILTER (WHERE t.status='closed' AND t.exclude_from_stats IS NOT TRUE))::int AS trades,
@@ -97223,7 +97568,7 @@ router2.get("/discover", async (req, res2) => {
         ORDER BY trades DESC LIMIT 20`,
       [userId]
     );
-    const traders = rowsOf(tradersRes).map((r) => ({
+    const traders = rowsOf2(tradersRes).map((r) => ({
       userId: Number(r.user_id),
       username: r.username,
       record: shapeRecord(r),
@@ -97292,7 +97637,7 @@ router2.post("/share", async (req, res2) => {
       `SELECT COUNT(*)::int AS c FROM trade_feed_shares WHERE item_key = $1`,
       [itemKey]
     );
-    res2.json({ shareCount: Number(rowsOf(count)[0]?.c || 0) });
+    res2.json({ shareCount: Number(rowsOf2(count)[0]?.c || 0) });
   } catch (err) {
     console.error("[trader-feed share]", err);
     res2.status(500).json({ error: "Share failed" });

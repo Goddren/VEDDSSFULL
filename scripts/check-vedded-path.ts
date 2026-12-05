@@ -71,7 +71,7 @@ function main() {
   check('D2 Path section rendered', page.includes('The VEDDED Path'));
   check('D3 streak + VEDDED days shown', page.includes('day streak') && page.includes('VEDDED days'));
   check('D4 trials render locked and unlocked', page.includes('t.unlocked'));
-  check('D5 sw bumped to vedd-v312', sw.includes('vedd-v312'));
+  check('D5 sw at vedd-v312 or later', (() => { const m = sw.match(/vedd-v(\d+)/); return !!m && Number(m[1]) >= 312; })());
 
   console.log('E. Diff scope vs 9f8acd20');
   {
