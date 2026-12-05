@@ -31,6 +31,11 @@ export const TOKEN_REWARDS = {
   grant_apply: 25,
   training_module: 50,
   devotional_streak_bonus: 200,
+  // Vault daily lesson videos (Dec 5, 2026): priced at the training-module
+  // rate — a watched lesson IS a completed module. Once per day each,
+  // enforced by the vedd_reward_config rows (max_daily_rewards = 1).
+  lesson_video_core: 50,
+  lesson_video_marketing: 50,
 } as const;
 
 export type TokenRewardAction = keyof typeof TOKEN_REWARDS;
@@ -149,10 +154,10 @@ export const VAULT_PERKS = [
  *  invent a second economy. All five pillars done in a day = a VEDDED
  *  day. Spec: VEDDED-PATH-SPEC.md. */
 export const PATH_PILLARS = [
-  { id: 'word',  name: 'The Word', blurb: 'The daily devotional — one Word, one lesson, filed by number.', href: '/devotional',            actions: ['devotional_solo', 'devotional_group'] },
-  { id: 'learn', name: 'Learn',    blurb: 'The day\'s education module — how the tools actually work.',   href: '/ambassador-training',   actions: ['training_module'] },
+  { id: 'word',  name: 'The Word', blurb: 'The daily devotional — one Word, one lesson, filed by number.', href: '/devotional',            actions: ['devotional_solo', 'devotional_group', 'lesson_video_core'] },
+  { id: 'learn', name: 'Learn',    blurb: 'The day\'s education module — how the tools actually work.',   href: '/ambassador-training',   actions: ['training_module', 'lesson_video_core'] },
   { id: 'watch', name: 'Watch',    blurb: 'Watch the brain work — the Cams Center wall, analysis, or strategy review.', href: '/cams-center',         actions: ['live_monitor_check', 'analysis_view', 'strategy_review'] },
-  { id: 'move',  name: 'Move',     blurb: 'The call to action — a marketing lesson done in VEDD\'s own tools, pre-approved copy only.', href: '/ambassador/content-studio', actions: ['daily_post', 'blog_share', 'daily_comment'] },
+  { id: 'move',  name: 'Move',     blurb: 'The call to action — a marketing lesson done in VEDD\'s own tools, pre-approved copy only.', href: '/ambassador/content-studio', actions: ['daily_post', 'blog_share', 'daily_comment', 'lesson_video_marketing'] },
   { id: 'prove', name: 'Prove',    blurb: 'Complete the day\'s Free-to-Pro journey step. Finish the day.', href: '/ambassador/free-path', actions: ['journey_day_complete'] },
 ] as const;
 

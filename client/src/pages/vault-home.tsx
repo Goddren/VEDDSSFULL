@@ -61,6 +61,15 @@ type MissionsData = {
   devotionalDaysThisWeek: number; tasks: MissionTask[];
 };
 
+type DailyLesson = {
+  id: string; label: string; title: string; word: string; detail: string;
+  videoUrl: string; cards: string[]; completed: boolean; reward: number;
+};
+type DailyLessonsData = {
+  enabled: boolean; pathDay: number;
+  core: DailyLesson | null; marketing: DailyLesson | null;
+};
+
 type CircleMember = {
   key: string; kind: string; name: string; status: string;
   statusLabel: string; pathDay: number; joinedAt: string | null; rank: number;
@@ -84,6 +93,8 @@ const MISSION_LINKS: Record<string, string> = {
   daily_comment: "/community",
   grant_apply: "/grants",
   training_module: "/ambassador-training",
+  lesson_video_core: "/vault-home",
+  lesson_video_marketing: "/vault-home",
   daily_post: "/social-hub",
   event_hosting: "/community",
   event_attendance: "/community",
@@ -112,6 +123,8 @@ const EARN_LABELS: Record<string, string> = {
   grant_apply: "Apply for a grant",
   training_module: "Finish a training module",
   devotional_streak_bonus: "5-day devotional streak bonus",
+  lesson_video_core: "Watch today's core lesson video",
+  lesson_video_marketing: "Watch today's marketing lesson video",
 };
 
 const PERK_LINKS: Record<string, string> = {
@@ -144,6 +157,55 @@ function AnimatedNumber({ value, active = true }: { value: number; active?: bool
   return <span className="num-slot">{fmt(shown)}</span>;
 }
 
+/** One daily lesson: narrated video + its explainer cards + the count-it
+ *  button. Watching is the member's word (same honor system as the rest
+ *  of the missions board); the server enforces once-a-day per track. */
+function DailyLessonCard({ lesson, pillarLine, pending, onComplete }: {
+  lesson: DailyLesson;
+  pillarLine: string;
+  pending: boolean;
+  onComplete: () => void;
+}) {
+  return (
+    <div className="rounded-2xl border border-gray-800 bg-gray-900/60 p-4">
+      <p className="text-xs font-bold uppercase tracking-widest text-red-400">{lesson.label} · {pillarLine}</p>
+      <h3 className="text-xl font-extrabold mt-1">{lesson.title}</h3>
+      <p className="text-sm text-gray-400 mt-0.5">
+        The word: <span className="text-gray-200 font-semibold">{lesson.word}</span> · {lesson.detail}
+      </p>
+      <video
+        className="w-full max-w-[320px] mx-auto mt-3 rounded-xl border border-gray-800 bg-black block"
+        style={{ aspectRatio: "9 / 16" }}
+        controls
+        playsInline
+        preload="none"
+        poster={lesson.cards[0]}
+        src={lesson.videoUrl}
+      />
+      <div className="flex gap-2 mt-3 overflow-x-auto pb-1" aria-label={`${lesson.title} explainer cards`}>
+        {lesson.cards.map((c, i) => (
+          <img key={c} src={c} alt={`${lesson.title} explainer card ${i + 1}`} loading="lazy"
+            className="h-32 w-auto rounded-lg border border-gray-800 shrink-0" />
+        ))}
+      </div>
+      {lesson.completed ? (
+        <p className="mt-3 inline-flex items-center gap-2 text-sm font-bold text-emerald-400">
+          <Check className="h-4 w-4" /> Counted for today · +{lesson.reward} VEDD
+        </p>
+      ) : (
+        <button
+          type="button"
+          onClick={onComplete}
+          disabled={pending}
+          className="mt-3 inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-500 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+        >
+          <Coins className="h-4 w-4" /> I watched it — count my lesson (+{lesson.reward})
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function VaultHomePage() {
   const [redeemMsg, setRedeemMsg] = useState<string | null>(null);
   const [redeemErr, setRedeemErr] = useState<string | null>(null);
@@ -166,6 +228,10 @@ export default function VaultHomePage() {
     queryKey: ["/api/vedd/circle"],
     queryFn: () => apiRequest("GET", "/api/vedd/circle").then((r) => r.json()),
     enabled: !!home && home.leadsEnabled,
+  });
+  const { data: lessons } = useQuery<DailyLessonsData>({
+    queryKey: ["/api/vedd/daily-lessons"],
+    queryFn: () => apiRequest("GET", "/api/vedd/daily-lessons").then((r) => r.json()),
   });
 
   const [ringRef, ringInView] = useInView<HTMLDivElement>();
@@ -206,6 +272,20 @@ export default function VaultHomePage() {
     onError: (err: any) => {
       setRedeemMsg(null);
       setRedeemErr(err?.message || "That claim did not go through. Try again in a minute.");
+    },
+  });
+
+  const lessonComplete = useMutation({
+    mutationFn: (track: "core" | "marketing") =>
+      apiRequest("POST", "/api/vedd/lesson-complete", { track }).then((r) => r.json()),
+    onSuccess: (data: any) => {
+      if (data?.rewarded) {
+        setToast({ amount: data.amount ?? 50, label: "Lesson counted", key: Date.now() });
+      }
+      queryClient.invalidateQueries({ queryKey: ["/api/vedd/daily-lessons"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/vedd/path"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/vedd/vault-home"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/vedd/daily-missions"] });
     },
   });
 
@@ -405,6 +485,36 @@ export default function VaultHomePage() {
                       )}
                     </div>
                   ))}
+                </div>
+              </RevealSection>
+            )}
+
+            {/* ── Today's Lessons: the tunnel's daily teaching ──── */}
+            {lessons?.enabled && lessons.core && lessons.marketing && (
+              <RevealSection variant="fade-rise" disabled={!transitions}>
+                <h2 className="text-lg font-bold flex items-center gap-2">
+                  <BookOpen className="h-5 w-5 text-red-500" /> Today's Lessons — Path Day {lessons.pathDay}
+                </h2>
+                <p className="text-sm text-gray-400 mt-1">
+                  Two short videos a day, with a voice walking you through them. The core lesson
+                  carries the <span className="text-gray-200 font-semibold">Word</span> and the{" "}
+                  <span className="text-gray-200 font-semibold">Learn</span>. The marketing lesson
+                  carries the <span className="text-gray-200 font-semibold">Move</span>. Watch the
+                  whole lesson, then count it — 50 VEDD each, once a day.
+                </p>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
+                  <DailyLessonCard
+                    lesson={lessons.core}
+                    pillarLine="The Word + Learn"
+                    pending={lessonComplete.isPending}
+                    onComplete={() => lessonComplete.mutate("core")}
+                  />
+                  <DailyLessonCard
+                    lesson={lessons.marketing}
+                    pillarLine="The Move"
+                    pending={lessonComplete.isPending}
+                    onComplete={() => lessonComplete.mutate("marketing")}
+                  />
                 </div>
               </RevealSection>
             )}

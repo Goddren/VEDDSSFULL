@@ -8860,7 +8860,12 @@ var init_token_rewards = __esm({
       blog_share: 20,
       grant_apply: 25,
       training_module: 50,
-      devotional_streak_bonus: 200
+      devotional_streak_bonus: 200,
+      // Vault daily lesson videos (Dec 5, 2026): priced at the training-module
+      // rate — a watched lesson IS a completed module. Once per day each,
+      // enforced by the vedd_reward_config rows (max_daily_rewards = 1).
+      lesson_video_core: 50,
+      lesson_video_marketing: 50
     };
     JOURNEY_FREE_MONTH_TOKENS = 2e3;
     EARNED_VEDD_PER_MONTH = 2e3;
@@ -8920,10 +8925,10 @@ var init_token_rewards = __esm({
       { id: "free_year", minRank: 6, kind: "redeem", title: "Claim: 1 Free Year (Path price)", description: "The VEDDED Path discount \u2014 12,000 earned tokens for a full free year of Premium. Half the straight rate, earned on the calendar.", redemptionTokens: 12e3 }
     ];
     PATH_PILLARS = [
-      { id: "word", name: "The Word", blurb: "The daily devotional \u2014 one Word, one lesson, filed by number.", href: "/devotional", actions: ["devotional_solo", "devotional_group"] },
-      { id: "learn", name: "Learn", blurb: "The day's education module \u2014 how the tools actually work.", href: "/ambassador-training", actions: ["training_module"] },
+      { id: "word", name: "The Word", blurb: "The daily devotional \u2014 one Word, one lesson, filed by number.", href: "/devotional", actions: ["devotional_solo", "devotional_group", "lesson_video_core"] },
+      { id: "learn", name: "Learn", blurb: "The day's education module \u2014 how the tools actually work.", href: "/ambassador-training", actions: ["training_module", "lesson_video_core"] },
       { id: "watch", name: "Watch", blurb: "Watch the brain work \u2014 the Cams Center wall, analysis, or strategy review.", href: "/cams-center", actions: ["live_monitor_check", "analysis_view", "strategy_review"] },
-      { id: "move", name: "Move", blurb: "The call to action \u2014 a marketing lesson done in VEDD's own tools, pre-approved copy only.", href: "/ambassador/content-studio", actions: ["daily_post", "blog_share", "daily_comment"] },
+      { id: "move", name: "Move", blurb: "The call to action \u2014 a marketing lesson done in VEDD's own tools, pre-approved copy only.", href: "/ambassador/content-studio", actions: ["daily_post", "blog_share", "daily_comment", "lesson_video_marketing"] },
       { id: "prove", name: "Prove", blurb: "Complete the day's Free-to-Pro journey step. Finish the day.", href: "/ambassador/free-path", actions: ["journey_day_complete"] }
     ];
     PATH_TRIALS = [
@@ -95134,9 +95139,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "5de68763-dirty";
-var BUILD_BRANCH = "feat/cams-pop-share-brain";
-var BUILT_AT = "2026-12-05T05:04:19.841Z";
+var BUILD_COMMIT = "641e4a0e-dirty";
+var BUILD_BRANCH = "feat/vault-daily-lessons";
+var BUILT_AT = "2026-12-05T08:06:20.290Z";
 
 // server/stripe.ts
 init_db();
@@ -96232,6 +96237,58 @@ init_schema();
 init_token_rewards();
 import { Router } from "express";
 
+// shared/lesson-videos.ts
+function coreLesson(num21, slug, title, word, verse) {
+  const nn = num21.padStart(2, "0");
+  return {
+    id: `core-${num21}`,
+    label: `Lesson ${num21}`,
+    title,
+    word,
+    detail: verse,
+    videoUrl: `/lesson-media/core/vedd-lesson-${nn}-${slug}.mp4`,
+    cards: [1, 2, 3, 4, 5].map((i) => `/lesson-media/core/cards-${nn}/card${i}.png`)
+  };
+}
+var CORE_LESSONS = [
+  coreLesson("1", "knowledge", "Knowledge", "Chart", "Hosea 4:6"),
+  coreLesson("2", "wisdom", "Wisdom", "Risk rule", "Proverbs 4:7"),
+  coreLesson("3", "understanding", "Understanding", "Trade journal", "Proverbs 16:22"),
+  coreLesson("4", "freedom", "Culture / Freedom", "Routine", "John 8:32"),
+  coreLesson("5", "power", "Power / Refinement", "Position size", "Luke 14:28"),
+  coreLesson("6", "equality", "Equality", "Revenge trade", "Proverbs 11:1"),
+  coreLesson("7", "god", "God", "Self-mastery", "Psalm 82:6"),
+  coreLesson("8", "build-destroy", "Build / Destroy", "Guard", "Ecclesiastes 3:3"),
+  coreLesson("9", "born", "Born", "Strategy", "Proverbs 21:5"),
+  coreLesson("0", "cipher", "Cipher", "Review", "Ecclesiastes 4:9")
+];
+function marketingLesson(n, slug, title, backing, detail) {
+  return {
+    id: `marketing-${n}`,
+    label: `Marketing ${n}`,
+    title,
+    word: backing,
+    detail,
+    videoUrl: `/lesson-media/marketing/vedd-marketing-m${n}-${slug}.mp4`,
+    cards: [1, 2, 3, 4, 5].map((i) => `/lesson-media/marketing/cards-m${n}/card${i}.png`)
+  };
+}
+var MARKETING_LESSONS = [
+  marketingLesson(1, "drop-real-content", "Drop Real Content", "Knowledge", "Backing: Knowledge \u2014 Hosea 4:6"),
+  marketingLesson(2, "show-up-live", "Show Up Live", "Wisdom", "Backing: Wisdom \u2014 Proverbs 4:7"),
+  marketingLesson(3, "build-the-community", "Build the Community", "Cipher", "Backing: Cipher \u2014 Ecclesiastes 4:9"),
+  marketingLesson(4, "represent-the-brand-right", "Represent the Brand Right", "Equality", "Backing: Equality \u2014 Proverbs 11:1"),
+  marketingLesson(5, "grow-the-bag", "Grow the Bag", "Born", "Backing: Born \u2014 Proverbs 21:5"),
+  marketingLesson(6, "know-your-niche", "Know Your Niche", "Guerrilla rule 1", "Everything is aimed \u2014 nothing generic"),
+  marketingLesson(7, "ride-the-current-event", "Ride the Current Event", "Guerrilla rule 2", "Today's content hooks to something alive today"),
+  marketingLesson(8, "teach-dont-sell", "Teach, Don't Sell", "Guerrilla rule 3", "The education is the marketing \u2014 value first"),
+  marketingLesson(9, "warm-outreach-tactics", "Warm Outreach Tactics", "Guerrilla rule 4", "Warm only \u2014 raised hands first, never cold blasts")
+];
+function lessonForPathDay(track, pathDay) {
+  const idx = ((Math.max(1, pathDay) - 1) % track.length + track.length) % track.length;
+  return track[idx];
+}
+
 // server/vault-leads.ts
 var LEAD_SOURCES = ["finder", "outreach", "page", "manual"];
 function normalizeContact(raw) {
@@ -96622,6 +96679,69 @@ router.get("/path", async (req, res2) => {
   } catch (err) {
     console.error("[vedded-path]", err);
     res2.status(500).json({ error: "Failed to load the Path" });
+  }
+});
+router.get("/daily-lessons", async (req, res2) => {
+  try {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    const userId = req.user.id;
+    if (process.env.VAULT_LESSONS === "off") return res2.json({ enabled: false, pathDay: 1, core: null, marketing: null });
+    await ensurePathTable();
+    const todayStart = /* @__PURE__ */ new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const rawToday = await db.execute(sql10`
+      SELECT action_type, COUNT(*) as count
+      FROM ambassador_action_rewards
+      WHERE user_id = ${userId} AND created_at >= ${todayStart.toISOString()}
+      GROUP BY action_type
+    `);
+    const todayRows = Array.isArray(rawToday) ? rawToday : rawToday.rows || [];
+    const todayMap = {};
+    for (const r of todayRows) todayMap[r.action_type] = Number(r.count);
+    const pillarsDone = PATH_PILLARS.filter((p2) => p2.actions.some((a) => (todayMap[a] || 0) > 0)).length;
+    const dayStr = todayStart.toISOString().slice(0, 10);
+    if (pillarsDone > 0) {
+      await db.execute(sql10`
+        INSERT INTO vedded_path_days (user_id, day, pillars_done, complete, updated_at)
+        VALUES (${userId}, ${dayStr}::date, ${pillarsDone}, ${pillarsDone === PATH_PILLARS.length}, now())
+        ON CONFLICT (user_id, day) DO UPDATE
+          SET pillars_done = EXCLUDED.pillars_done, complete = EXCLUDED.complete, updated_at = now()
+      `);
+    }
+    const rawDays = await db.execute(sql10`
+      SELECT COUNT(*) as count FROM vedded_path_days
+      WHERE user_id = ${userId} AND pillars_done >= 1
+    `);
+    const dayRows = Array.isArray(rawDays) ? rawDays : rawDays.rows || [];
+    const pathDayCount = Number(dayRows[0]?.count || 0);
+    const pathDay = pathDayCount + (pillarsDone > 0 ? 0 : 1);
+    res2.json({
+      enabled: true,
+      pathDay,
+      core: { ...lessonForPathDay(CORE_LESSONS, pathDay), completed: (todayMap["lesson_video_core"] || 0) > 0, reward: TOKEN_REWARDS.lesson_video_core },
+      marketing: { ...lessonForPathDay(MARKETING_LESSONS, pathDay), completed: (todayMap["lesson_video_marketing"] || 0) > 0, reward: TOKEN_REWARDS.lesson_video_marketing }
+    });
+  } catch (err) {
+    console.error("[daily-lessons]", err);
+    res2.status(500).json({ error: "Failed to load today's lessons" });
+  }
+});
+router.post("/lesson-complete", async (req, res2) => {
+  try {
+    if (process.env.VAULT_LESSONS === "off") {
+      return res2.status(403).json({ error: "Lessons are turned off right now." });
+    }
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    const userId = req.user.id;
+    const track = req.body?.track;
+    const actionType = track === "core" ? "lesson_video_core" : track === "marketing" ? "lesson_video_marketing" : null;
+    if (!actionType) return res2.status(400).json({ error: "track must be core or marketing" });
+    const result = await veddTokenService.enqueueReward(userId, actionType);
+    if (!result) return res2.json({ rewarded: false, message: "Already counted for today, or the daily limit is reached." });
+    res2.json({ rewarded: true, rewardId: result.rewardId, amount: TOKEN_REWARDS[actionType] });
+  } catch (err) {
+    console.error("[lesson-complete]", err);
+    res2.status(500).json({ error: "Failed to record the lesson" });
   }
 });
 var leadsEnsured = false;
@@ -131626,6 +131746,8 @@ async function seedVeddRewardConfig() {
     { actionType: "blog_share", baseAmount: 20, streakMultiplier: 1, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: "Shared a blog article" },
     { actionType: "grant_apply", baseAmount: 25, streakMultiplier: 1, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: "Applied for a grant" },
     { actionType: "training_module", baseAmount: 50, streakMultiplier: 1, maxDailyRewards: 3, requiresVerification: false, isActive: true, description: "Completed an ambassador training module" },
+    { actionType: "lesson_video_core", baseAmount: 50, streakMultiplier: 1, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: "Watched today's Vault core lesson video" },
+    { actionType: "lesson_video_marketing", baseAmount: 50, streakMultiplier: 1, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: "Watched today's Vault marketing lesson video" },
     { actionType: "devotional_streak_bonus", baseAmount: 200, streakMultiplier: 1, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: "5-day devotional streak bonus" }
   ];
   for (const config of configs) {
@@ -131831,6 +131953,11 @@ app.use("/downloads", express2.static(path23.join(process.cwd(), "public/downloa
       res2.setHeader("Content-Disposition", 'attachment; filename="' + path23.basename(filePath) + '"');
     }
   }
+}));
+app.use("/lesson-media", express2.static(process.env.LESSON_MEDIA_DIR || "/opt/vedd-media", {
+  fallthrough: true,
+  index: false,
+  maxAge: "7d"
 }));
 app.use((req, res2, next) => {
   const start = Date.now();
@@ -132811,6 +132938,8 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
           ('live_monitor_check',      5,  1.0, 1, false, true, 'Checked live trading monitor'),
           ('grant_apply',            25,  1.0, 1, false, true, 'Started or submitted a grant application'),
           ('training_module',        50,  1.0, 3, false, true, 'Completed an ambassador training module'),
+          ('lesson_video_core',      50,  1.0, 1, false, true, 'Watched today''s Vault core lesson video'),
+          ('lesson_video_marketing', 50,  1.0, 1, false, true, 'Watched today''s Vault marketing lesson video'),
           ('devotional_streak_bonus',200, 1.0, 1, false, true, '5-day devotional streak bonus (weekly)')
         ON CONFLICT (action_type) DO UPDATE SET base_amount = EXCLUDED.base_amount
           WHERE vedd_reward_config.action_type IN ('devotional_solo','devotional_group')`);
