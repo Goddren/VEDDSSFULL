@@ -6,6 +6,7 @@ import {
   Radio, BookOpen, Flame, Shirt, Sparkles, Users, CalendarDays,
 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import CamsCenterCard from "@/components/cams-center-card";
 import {
   TOKEN_REWARDS, VAULT_RANKS, VAULT_PERKS, VAULT_REDEMPTIONS, FREE_PATH_MILESTONES,
 } from "@shared/token-rewards";
@@ -273,6 +274,9 @@ export default function VaultHomePage() {
           </div>
         </div>
       )}
+
+      {/* ── Cams Center: the Watch pillar's home ────────────── */}
+      <CamsCenterCard />
 
       {/* ── Watch it work: paper + shadow ───────────────────── */}
       <div>

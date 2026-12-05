@@ -40,7 +40,7 @@ import {
   BarChart3, Webhook, Wallet, Scan, Coins, KeyRound, Rocket, Brain, Shirt,
   Radio, Star, CheckCircle2, AlertTriangle, Loader2, ExternalLink, TrendingUp, Code2, Activity,
   DollarSign, Globe, Search, Shield, Flame, Calculator, Target, Link as LinkIcon, RefreshCcw,
-  PowerOff, LayoutDashboard, Copy, Layers, Bot, Server, Heart, Building2, Calendar, Cable, Trophy,
+  PowerOff, LayoutDashboard, Copy, Layers, Bot, Server, Heart, Building2, Calendar, Cable, Trophy, Video,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 
@@ -822,6 +822,14 @@ const Header: React.FC = () => {
                       <div className="flex items-center w-full text-red-400">
                         <TrendingUp className="mr-2 h-4 w-4" />
                         <span>Trader Feed</span>
+                      </div>
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="cursor-pointer" asChild>
+                    <Link href="/cams-center">
+                      <div className="flex items-center w-full text-red-400">
+                        <Video className="mr-2 h-4 w-4" />
+                        <span>Cams Center</span>
                       </div>
                     </Link>
                   </DropdownMenuItem>
