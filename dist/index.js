@@ -95134,9 +95134,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "5921008d-dirty";
-var BUILD_BRANCH = "fix/wallet-connection-audit";
-var BUILT_AT = "2026-12-05T03:46:14.016Z";
+var BUILD_COMMIT = "5de68763-dirty";
+var BUILD_BRANCH = "feat/cams-pop-share-brain";
+var BUILT_AT = "2026-12-05T05:04:19.841Z";
 
 // server/stripe.ts
 init_db();
@@ -130582,6 +130582,28 @@ async function injectBlogSeoMeta(html, url2) {
 // server/vite.ts
 var viteLogger = createLogger();
 var TEMPLATE_VERSION = nanoid();
+var JOIN_OG = {
+  title: "Are you VEDDed? Let's find out. | VEDD AI Trading Vault",
+  description: "Watch AI trading engines practice-trade live \u2014 real prices, pretend money. Start free, learn the words, follow the Path.",
+  url: "https://veddbuild.com/join",
+  image: "https://veddbuild.com/og-join.png"
+};
+function injectJoinSeoMeta(html, url2) {
+  if (!/^\/join(\?|$)/.test(url2)) return html;
+  let out = html;
+  out = out.replace(/<title>.*?<\/title>/, `<title>${JOIN_OG.title}</title>`);
+  out = out.replace(/<meta name="description" content=".*?"\s*\/>/, `<meta name="description" content="${JOIN_OG.description}" />`);
+  out = out.replace(/<link rel="canonical" href=".*?"\s*\/>/, `<link rel="canonical" href="${JOIN_OG.url}" />`);
+  out = out.replace(/<meta property="og:url" content=".*?"\s*\/>/, `<meta property="og:url" content="${JOIN_OG.url}" />`);
+  out = out.replace(/<meta property="og:title" content=".*?"\s*\/>/, `<meta property="og:title" content="${JOIN_OG.title}" />`);
+  out = out.replace(/<meta property="og:description" content=".*?"\s*\/>/, `<meta property="og:description" content="${JOIN_OG.description}" />`);
+  out = out.replace(/<meta property="og:image" content=".*?"\s*\/>/, `<meta property="og:image" content="${JOIN_OG.image}" />`);
+  out = out.replace(/<meta name="twitter:url" content=".*?"\s*\/>/, `<meta name="twitter:url" content="${JOIN_OG.url}" />`);
+  out = out.replace(/<meta name="twitter:title" content=".*?"\s*\/>/, `<meta name="twitter:title" content="${JOIN_OG.title}" />`);
+  out = out.replace(/<meta name="twitter:description" content=".*?"\s*\/>/, `<meta name="twitter:description" content="${JOIN_OG.description}" />`);
+  out = out.replace(/<meta name="twitter:image" content=".*?"\s*\/>/, `<meta name="twitter:image" content="${JOIN_OG.image}" />`);
+  return out;
+}
 function log(message, source = "express") {
   const formattedTime = (/* @__PURE__ */ new Date()).toLocaleTimeString("en-US", {
     hour: "numeric",
@@ -130629,6 +130651,7 @@ async function setupVite(app2, server) {
       );
       let page = await vite.transformIndexHtml(url2, template);
       page = await injectBlogSeoMeta(page, url2);
+      page = injectJoinSeoMeta(page, url2);
       res2.status(200).set({
         "Content-Type": "text/html",
         "Cache-Control": "no-cache, no-store, must-revalidate",
@@ -130703,6 +130726,7 @@ function serveStatic(app2) {
       });
       let html = await fs20.promises.readFile(indexPath, "utf-8");
       html = await injectBlogSeoMeta(html, req.originalUrl);
+      html = injectJoinSeoMeta(html, req.originalUrl);
       html = html.replace("<head>", "<head>" + versionScript);
       res2.send(html);
     } catch {

@@ -21,9 +21,17 @@
  *    Your Circle on the page, PageTransition + per-section reveals,
  *    token toast, streak strip, CSS kill-switch + reduced-motion
  *    handling, sw vedd-v314.
- * E. Diff scope vs 8fc6bdeb (main, incl. PR #137, merged into the
- *    branch): no engine/brain/service file touched, shared/ untouched,
- *    token prices unchanged.
+ * E. Diff scope vs 5de68763 (main, incl. PRs #138/#139/#140): no
+ *    engine/brain/service file touched, shared/ untouched, token
+ *    prices unchanged. (Base moved forward when the pop-pass branch
+ *    stacked on the merged PRs; the one name-match exception is the
+ *    new client-side brain-mark.tsx — an SVG icon component, not a
+ *    brain service.)
+ * F. /join interactive v2 (CAMS-CENTER-POP-SPEC.md §C): the "ARE YOU
+ *    VEDDED?" 3-tap check, a reveal that maps answers to a starting
+ *    pillar (never a score), the start-flow CTAs, the email capture in
+ *    the reveal, the ref persisting through the flow, and the "Why
+ *    starting matters" value blocks with their lesson chips.
  *
  * Run: npx tsx scripts/check-vault-leads.ts
  */
@@ -148,20 +156,41 @@ function main() {
   check('D21 page root carries the transitions flag', page.includes('data-transitions={transitions ? "on" : "off"}'));
   check('D22 sw at vedd-v314 or later', (() => { const m = sw.match(/vedd-v(\d+)/); return !!m && Number(m[1]) >= 314; })());
 
-  console.log('E. Diff scope vs 8fc6bdeb');
+  console.log('E. Diff scope vs 5de68763');
   {
     let changed: string[] = [];
     try {
-      changed = execSync('git diff --name-only 8fc6bdeb', { encoding: 'utf8' }).split('\n').filter(Boolean);
+      changed = execSync('git diff --name-only 5de68763', { encoding: 'utf8' }).split('\n').filter(Boolean);
     } catch { check('E0 git diff available', false, 'could not run git diff'); }
     check('E1 no engine/brain/service file touched',
-      changed.filter(f => f.startsWith('server/services/') || f.includes('engine') || f.includes('brain')).length === 0,
+      changed.filter(f => (f.startsWith('server/services/') || f.includes('engine') || f.includes('brain')) && f !== 'client/src/components/brain-mark.tsx').length === 0,
       changed.join(','));
     check('E2 shared/ untouched (no second economy, no price changes)',
       changed.filter(f => f.startsWith('shared/')).length === 0, changed.join(','));
     check('E3 no AI-call files touched',
       changed.filter(f => f.includes('openai')).length === 0, changed.join(','));
   }
+
+  console.log('F. /join interactive v2 — "Are you VEDDed?"');
+  check('F1 the hook headline + 3-tap subline',
+    join.includes('ARE YOU VEDDED?') && join.includes("Let's find out — 3 quick taps"));
+  check('F2 all three questions render',
+    ['Have you ever traded with real money?', "When a trade goes against you, what's the move?", "Who's watching your risk while you sleep?"]
+      .every(q => join.includes(q)));
+  check('F3 the reveal maps to a starting pillar, never a score',
+    join.includes('resultFor') && join.includes('Your starting pillar') && join.includes("didn't score you") &&
+    !/your score|you scored|% match/i.test(join));
+  check('F4 primary CTA is the start flow', join.includes('Start free — Day 1') && join.includes('authHref'));
+  check('F5 watch-first CTA present, honest about the login wall',
+    join.includes('Watch the Cams first') && join.includes('needs you signed in first'));
+  check('F6 email capture lives in the reveal, Day 1 label', join.includes('Send me my Day 1 start'));
+  check('F7 the four value blocks', join.includes('Why starting matters') &&
+    ['Free means free', 'Learn the words', 'A leash on every trade', 'Your people earn with you'].every(t => join.includes(t)));
+  check('F8 lesson chips carry Mathematics + verse',
+    ['Lesson 4 — Freedom · John 8:32', 'Lesson 1 — Knowledge · Hosea 4:6',
+     'Lesson 5 — Power / Refinement · Luke 14:28', 'Lesson 0 — Cipher · Ecclesiastes 4:9'].every(c => join.includes(c)));
+  check('F9 the 30% is stated with no income promise',
+    join.includes('30% of their plan') && join.includes('nobody here will promise you a number'));
 
   console.log(`\ncheck-vault-leads: ${pass} passed, ${fail} failed`);
   if (fail) process.exit(1);

@@ -145,6 +145,124 @@
 [data-transitions="off"] .rank-ring-progress { transition: none !important; }
 [data-transitions="off"] .check-draw path { animation: none !important; stroke-dashoffset: 0 !important; }
 
+/* ─── Cams Center pop pass (Dec 4, 2026) ────────────────────────────────────
+   The wall is a control room: panels power on in sequence, scanning lanes
+   breathe, and every motion dresses REAL payload data — a lane with no
+   trades still says so, just in a frame that looks alive. Accents ride in
+   on per-panel CSS vars (--cams-accent / --cams-accent-soft) set from the
+   panel's lane: Sol amber, Kalshi red, Crypto green, FX blue, Brain
+   purple — low saturation over the cream/black/red DNA. Transforms and
+   opacity only; the page pauses everything when the tab hides
+   (.cams-root[data-paused="true"]), and reduced motion flattens it all. */
+
+/* Panels power on: fade-up with a brief brightness bloom (an accent glow
+   overlay fading out — opacity only), sequenced by inline delay. */
+.cams-panel-enter { animation: cams-power-on 0.55s cubic-bezier(0.22, 0.8, 0.32, 1) both; }
+.cams-panel-enter::after {
+  content: ""; position: absolute; inset: 0; border-radius: 1rem; pointer-events: none;
+  background: radial-gradient(120% 90% at 50% 0%, var(--cams-accent-soft, rgba(248, 113, 113, 0.16)), transparent 70%);
+  opacity: 0; animation: cams-bloom 0.9s ease-out both;
+}
+@keyframes cams-power-on {
+  from { opacity: 0; transform: translateY(14px) scale(0.985); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes cams-bloom {
+  0% { opacity: 0.9; }
+  100% { opacity: 0; }
+}
+
+/* Scan sweep: a slow accent gradient crossing ACTIVE (scanning) panels. */
+.cams-sweep { position: relative; overflow: hidden; }
+.cams-sweep::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(105deg, transparent 42%, var(--cams-accent-soft, rgba(248, 113, 113, 0.16)) 50%, transparent 58%);
+  transform: translateX(-110%);
+  animation: cams-sweep-move 4.5s ease-in-out infinite;
+}
+@keyframes cams-sweep-move {
+  0% { transform: translateX(-110%); }
+  55%, 100% { transform: translateX(110%); }
+}
+
+/* Radar ping ring on a live status light. */
+.cams-ping { position: relative; }
+.cams-ping::after {
+  content: ""; position: absolute; inset: -4px; border-radius: 9999px;
+  border: 2px solid var(--cams-accent, #34d399);
+  animation: cams-ping-ring 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+@keyframes cams-ping-ring {
+  0% { transform: scale(0.55); opacity: 0.8; }
+  80%, 100% { transform: scale(1.55); opacity: 0; }
+}
+
+/* Value tick: a number that just changed between refreshes pops once. */
+.cams-tick { display: inline-block; animation: cams-tick-pop 0.6s ease; }
+@keyframes cams-tick-pop {
+  0% { transform: scale(1); }
+  30% { transform: scale(1.22); }
+  100% { transform: scale(1); }
+}
+
+/* Resolved rows that are NEW since the last refresh slide in. */
+.cams-row-in { animation: vault-fade-rise 0.5s ease both; }
+
+/* Activity pulse strip: dots are the REAL events of the last hour, laid
+   out by their payload timestamps; an empty hour idles with one slow,
+   dim sweep instead of fake beats. */
+.cams-pulse-dot { animation: cams-dot-beat 2.4s ease-in-out infinite; }
+@keyframes cams-dot-beat {
+  0%, 100% { transform: scale(1); opacity: 0.85; }
+  50% { transform: scale(1.35); opacity: 1; }
+}
+.cams-idle-sweep {
+  position: absolute; top: 0; bottom: 0; width: 22%; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(156, 163, 175, 0.14), transparent);
+  animation: cams-idle-move 5.5s linear infinite;
+}
+@keyframes cams-idle-move {
+  from { transform: translateX(-110%); }
+  to   { transform: translateX(560%); }
+}
+
+/* The working brain: an SVG node network that lights up in sequence.
+   Tempo follows REAL brain activity in the payload — .brain-tempo-fast
+   when the brain panel is scanning, .brain-tempo-idle otherwise. */
+.brain-node {
+  transform-box: fill-box; transform-origin: center;
+  animation: brain-node-glow 2.6s ease-in-out infinite;
+}
+.brain-link { animation: brain-link-pulse 2.6s ease-in-out infinite; }
+.brain-tempo-fast .brain-node { animation-duration: 0.95s; }
+.brain-tempo-fast .brain-link { animation-duration: 0.95s; }
+@keyframes brain-node-glow {
+  0%, 100% { opacity: 0.35; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.3); }
+}
+@keyframes brain-link-pulse {
+  0%, 100% { opacity: 0.16; }
+  50% { opacity: 0.5; }
+}
+
+/* The share button breathes a soft brain-purple ring — the most tappable
+   thing on the card, without shouting. */
+.brain-breathe { animation: brain-breathe-ring 2.4s ease-in-out infinite; }
+@keyframes brain-breathe-ring {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(167, 139, 250, 0.45); }
+  50% { box-shadow: 0 0 0 7px rgba(167, 139, 250, 0); }
+}
+
+/* Tab hidden → the whole wall holds still (the poll already pauses). */
+.cams-root[data-paused="true"] * { animation-play-state: paused !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cams-panel-enter, .cams-panel-enter::after, .cams-sweep::before, .cams-ping::after,
+  .cams-tick, .cams-row-in, .cams-pulse-dot, .cams-idle-sweep,
+  .brain-node, .brain-link, .brain-breathe { animation: none !important; }
+  .cams-panel-enter { opacity: 1 !important; }
+}
+
 /* Mission card */
 .mission-card {
   background: #131519;

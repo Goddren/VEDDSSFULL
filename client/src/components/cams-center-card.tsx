@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Video, ChevronRight } from "lucide-react";
@@ -65,7 +66,10 @@ export default function CamsCenterCard() {
             Watch every engine practice-trade, live — no real money, just the brain learning.
           </p>
           <p className="text-sm mt-2 flex items-center gap-2">
-            <span className={`inline-block h-2 w-2 rounded-full ${data.lanesScanning > 0 ? "bg-emerald-400 motion-safe:animate-pulse" : "bg-gray-500"}`} />
+            <span
+              style={{ "--cams-accent": "#34d399" } as CSSProperties}
+              className={`inline-block h-2 w-2 rounded-full ${data.lanesScanning > 0 ? "bg-emerald-400 motion-safe:animate-pulse cams-ping" : "bg-gray-500"}`}
+            />
             <span className="text-gray-300">
               {data.lanesScanning} of {data.panels.length} lanes scanning now · {data.totalOpen} practice trades open
             </span>
