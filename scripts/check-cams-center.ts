@@ -18,11 +18,17 @@
  *    /cams-center.
  * E. Diff scope: no engine/brain/AI service file is modified; the only
  *    shared change is token-rewards.ts (the Watch pillar href).
- * F. Service worker bumped to vedd-v315 (v314 is PR #138's).
+ * F. Service worker bumped to vedd-v316 (v315 is the Cams Center's).
+ * G. Pop pass (Dec 4, 2026, CAMS-CENTER-POP-SPEC.md): per-lane accents,
+ *    power-on entrances, ping + sweep on scanning panels, count-up and
+ *    tick-on-change numbers, an activity pulse built ONLY from payload
+ *    timestamps, the working-brain mark whose tempo follows the brain
+ *    panel's real status, the brain share button, off-tab pause,
+ *    reduced-motion flattening, and the /join OG card injection.
  *
  * Run: npx tsx scripts/check-cams-center.ts
  */
-import { readFileSync } from 'fs';
+import { readFileSync, existsSync } from 'fs';
 import { execSync } from 'child_process';
 import {
   deriveLaneStatus, laneStatusLabel, summarizeResolved, resultOf, emptyPanel, unavailablePanel,
@@ -139,7 +145,43 @@ function main() {
 
   console.log('F. Service worker');
   const sw = readFileSync('client/public/sw.js', 'utf8');
-  check('F1 sw bumped to vedd-v315', sw.includes('vedd-v315'));
+  check('F1 sw bumped to vedd-v316', sw.includes('vedd-v316'));
+
+  console.log('G. Pop pass — color + motion on real data only');
+  const css = readFileSync('client/src/index.css', 'utf8');
+  const brain = readFileSync('client/src/components/brain-mark.tsx', 'utf8');
+  const viteTs = readFileSync('server/vite.ts', 'utf8');
+  check('G1 per-lane accents defined (amber/red/green/blue/purple)',
+    page.includes('ACCENTS') && ['#f59e0b', '#f87171', '#34d399', '#38bdf8', '#a78bfa'].every((h) => page.includes(h)));
+  check('G2 panels power on in sequence with a bloom',
+    page.includes('cams-panel-enter') && page.includes('animationDelay') &&
+    css.includes('@keyframes cams-power-on') && css.includes('@keyframes cams-bloom'));
+  check('G3 scanning panels ping + sweep in their accent',
+    page.includes('cams-ping') && page.includes('cams-sweep') &&
+    css.includes('@keyframes cams-ping-ring') && css.includes('@keyframes cams-sweep-move'));
+  check('G4 counters count up through the shared hook', page.includes('useCountUp') && page.includes('CNum'));
+  check('G5 value ticks only when the value changed',
+    page.includes('TickPct') && page.includes('prev.current !== value') && css.includes('@keyframes cams-tick-pop'));
+  check('G6 resolved rows new since last refresh slide in', page.includes('useNewKeys') && page.includes('cams-row-in'));
+  check('G7 activity pulse is built from payload timestamps only',
+    page.includes('ActivityPulse') && page.includes('3_600_000') && page.includes('b.recent') && page.includes('p.feed'));
+  check('G8 a quiet hour idles honestly — no fake beats',
+    page.includes('No events in the last hour') && page.includes('cams-idle-sweep'));
+  check('G9 working brain mark: nodes + tempo classes in CSS',
+    brain.includes('brain-node') && brain.includes('brain-tempo-') &&
+    css.includes('@keyframes brain-node-glow') && css.includes('.brain-tempo-fast .brain-node'));
+  check('G10 brain tempo follows the brain panel\u2019s real status',
+    page.includes('tempo={panel.status === "scanning" ? "fast" : "idle"}'));
+  check('G11 the share button is the brain button',
+    share.includes('BrainMark') && share.includes('Share the Brain') && share.includes('brain-breathe') &&
+    css.includes('@keyframes brain-breathe-ring'));
+  check('G12 animations pause when the tab hides',
+    page.includes('data-paused') && page.includes('visibilitychange') && css.includes('.cams-root[data-paused="true"]'));
+  check('G13 reduced motion flattens the whole pop pass',
+    css.includes('.cams-panel-enter, .cams-panel-enter::after') && css.includes('.brain-node, .brain-link, .brain-breathe'));
+  check('G14 /join OG card injected server-side (bots never run the SPA)',
+    viteTs.includes('injectJoinSeoMeta') && viteTs.includes("Are you VEDDed? Let's find out.") && viteTs.includes('og-join.png'));
+  check('G15 the OG image is a real public asset', existsSync('client/public/og-join.png'));
 
   console.log(`\ncheck-cams-center: ${pass} passed, ${fail} failed`);
   if (fail) process.exit(1);
