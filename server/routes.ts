@@ -18640,10 +18640,15 @@ Rules:
     const userId = (req.user as User).id;
     try {
       const { pool } = await import('./db');
-      const hw = (await pool.query(`SELECT address FROM defi_hot_wallets WHERE user_id=$1 AND is_active=true LIMIT 1`, [userId])).rows[0];
+      const hw = (await pool.query(`SELECT address, chain FROM defi_hot_wallets WHERE user_id=$1 AND is_active=true LIMIT 1`, [userId])).rows[0];
       if (!hw) return res.json({ connected: false });
       const cfg = (await pool.query(`SELECT defi_chain FROM cryptocom_engine_configs WHERE user_id=$1`, [userId])).rows[0];
-      const chain = cfg?.defi_chain || 'ethereum';
+      // Fall back to the chain the wallet itself was connected on, then the
+      // schema default ('base'). The old 'ethereum' fallback contradicted
+      // both (defi_chain DEFAULT 'base'; the connect form defaults to Base),
+      // so a Base hot wallet with no engine-config row yet filtered its
+      // holdings to Ethereum and the panel showed $0 USDC / 0 gas.
+      const chain = cfg?.defi_chain || hw.chain || 'base';
       const nativeSym: Record<string, string> = { ethereum: 'ETH', base: 'ETH', arbitrum: 'ETH', optimism: 'ETH', polygon: 'POL' };
       const { getOnchainBalances } = await import('./services/onchain-balances');
       const bal = await getOnchainBalances(hw.address).catch(() => null);
@@ -23320,8 +23325,14 @@ Respond with ONLY valid JSON:
     const { privateKey, label, chain } = req.body || {};
     if (!privateKey) return res.status(400).json({ error: "privateKey required" });
     try {
-      const { addressFromPrivateKey } = await import('./services/defi-swap');
+      const { addressFromPrivateKey, DEFI_CHAINS } = await import('./services/defi-swap');
       const { encryptApiSecret } = await import('./cryptocom');
+      // Verify the chain BEFORE saving: any string used to be stored as-is,
+      // so a bad chain "connected" fine and only failed later at swap time.
+      const chainKey = chain ? String(chain).trim().toLowerCase() : 'base';
+      if (!DEFI_CHAINS[chainKey]) {
+        return res.status(400).json({ error: `That chain isn't supported yet — pick one of: ${Object.keys(DEFI_CHAINS).join(', ')}.` });
+      }
       const address = addressFromPrivateKey(String(privateKey));
       const enc = encryptApiSecret(String(privateKey).trim());
       const { pool } = await import('./db');
@@ -23329,7 +23340,7 @@ Respond with ONLY valid JSON:
         `INSERT INTO defi_hot_wallets (user_id, address, encrypted_private_key, label, chain)
          VALUES ($1,$2,$3,$4,$5)
          ON CONFLICT (user_id) DO UPDATE SET address=$2, encrypted_private_key=$3, label=$4, chain=$5, is_active=true`,
-        [userId, address, enc, label ? String(label) : null, chain ? String(chain) : 'base']
+        [userId, address, enc, label ? String(label) : null, chainKey]
       );
       res.json({ ok: true, address });
     } catch (err: any) {
@@ -23341,7 +23352,12 @@ Respond with ONLY valid JSON:
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
     const userId = (req.user as User).id;
     const { pool } = await import('./db');
-    const { rows } = await pool.query(`SELECT address, label, chain, is_active FROM defi_hot_wallets WHERE user_id=$1`, [userId]);
+    // Only an ACTIVE row counts as connected — every other reader of this
+    // table (executor, gas manager, scanner, snapshot) filters is_active,
+    // and the client renders "connected" off the address alone, so an
+    // inactive row returned here would show connected while nothing could
+    // actually trade through it.
+    const { rows } = await pool.query(`SELECT address, label, chain, is_active FROM defi_hot_wallets WHERE user_id=$1 AND is_active=true`, [userId]);
     res.json(rows[0] ? { address: rows[0].address, label: rows[0].label, chain: rows[0].chain, isActive: rows[0].is_active } : null);
   });
 
