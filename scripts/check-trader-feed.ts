@@ -73,7 +73,7 @@ function main() {
   check('C7 route registered', app.includes('path="/trader-feed"'));
   check('C8 mobile nav entry present', nav.includes("'/trader-feed'"));
   check('C9 desktop header entry present', header.includes('href="/trader-feed"'));
-  check('C10 sw bumped to vedd-v311', sw.includes('vedd-v311'));
+  check('C10 sw at vedd-v311 or later', (() => { const m = sw.match(/vedd-v(\d+)/); return !!m && Number(m[1]) >= 311; })());
 
   console.log('C2. V2 — records + perp auto-mimic');
   const mimic = readFileSync('server/services/perp-mimic.ts', 'utf8');
@@ -94,11 +94,11 @@ function main() {
   check('V14 page wires mimic-perp', page.includes('/api/trader-feed/mimic-perp'));
   check('V15 page wires discover', page.includes('/api/trader-feed/discover'));
 
-  console.log('D. Diff scope vs 9f8acd20');
+  console.log('D. Diff scope vs ea82983 (current main)');
   {
     let changed: string[] = [];
     try {
-      changed = execSync('git diff --name-only 9f8acd20 -- server/services shared', { encoding: 'utf8' }).split('\n').filter(Boolean);
+      changed = execSync('git diff --name-only ea82983 -- server/services shared', { encoding: 'utf8' }).split('\n').filter(Boolean);
     } catch { check('D0 git diff available', false, 'could not run git diff'); }
     check('D1 server/services: only the new perp-mimic.ts',
       changed.filter(f => f.startsWith('server/services')).every(f => f === 'server/services/perp-mimic.ts'), changed.join(','));

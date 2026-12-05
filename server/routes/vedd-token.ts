@@ -2,7 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { veddTokenService, DAILY_VEDD_CAP, WEEKLY_VEDD_CAP } from '../services/vedd-token-service';
 import { db } from '../db';
 import { users, veddPoolWallets, veddRewardConfig, ambassadorActionRewards, veddTransferJobs, referrals, veddWalletBlacklist, subscriptionPlans, subscriptionTokenPayments } from '@shared/schema';
-import { TOKEN_REWARDS, resolveVaultRank, nextVaultRank, VAULT_REDEMPTIONS } from '@shared/token-rewards';
+import { TOKEN_REWARDS, resolveVaultRank, nextVaultRank, VAULT_REDEMPTIONS, PATH_PILLARS, PATH_TRIALS } from '@shared/token-rewards';
 import { eq, desc, sql, and } from 'drizzle-orm';
 
 const router = Router();
@@ -277,6 +277,97 @@ router.post('/redeem', async (req: Request, res: Response) => {
   } catch (err: any) {
     console.error('[vault-home redeem]', err);
     res.status(500).json({ error: 'Redemption failed' });
+  }
+});
+
+/* ─── The VEDDED Path (Vault Home v2, Dec 4, 2026) ────────────────────────
+   Spec: goals/veddbuild-app-and-content-studio-improvements/files/
+   VEDDED-PATH-SPEC.md. The daily calendar that tests whether a member is
+   VEDDED: five pillars a day (Word / Learn / Watch / Move / Prove), each
+   derived from the SAME ambassador_action_rewards the missions board
+   reads — no second economy, no second count. A day with all five is a
+   VEDDED day. Path Day N = the Nth day with at least one pillar done;
+   tool trials unlock on Path Days (PATH_TRIALS). Day rows persist in
+   vedded_path_days so streaks survive. */
+
+let pathEnsured = false;
+async function ensurePathTable(): Promise<void> {
+  if (pathEnsured) return;
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS vedded_path_days (
+      user_id int NOT NULL,
+      day date NOT NULL,
+      pillars_done int NOT NULL DEFAULT 0,
+      complete boolean NOT NULL DEFAULT false,
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (user_id, day)
+    )`);
+  pathEnsured = true;
+}
+
+router.get('/path', async (req: Request, res: Response) => {
+  try {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Not authenticated' });
+    const userId = (req.user as any).id;
+    await ensurePathTable();
+
+    const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
+    const rawToday = await db.execute(sql`
+      SELECT action_type, COUNT(*) as count
+      FROM ambassador_action_rewards
+      WHERE user_id = ${userId} AND created_at >= ${todayStart.toISOString()}
+      GROUP BY action_type
+    `);
+    const todayRows: any[] = Array.isArray(rawToday) ? rawToday : (rawToday as any).rows || [];
+    const todayMap: Record<string, number> = {};
+    for (const r of todayRows) todayMap[r.action_type] = Number(r.count);
+
+    const pillars = PATH_PILLARS.map(p => ({
+      id: p.id, name: p.name, blurb: p.blurb, href: p.href,
+      done: (p.actions as readonly string[]).some(a => (todayMap[a] || 0) > 0),
+    }));
+    const pillarsDone = pillars.filter(p => p.done).length;
+    const complete = pillarsDone === PATH_PILLARS.length;
+
+    const dayStr = todayStart.toISOString().slice(0, 10);
+    if (pillarsDone > 0 || complete) {
+      await db.execute(sql`
+        INSERT INTO vedded_path_days (user_id, day, pillars_done, complete, updated_at)
+        VALUES (${userId}, ${dayStr}::date, ${pillarsDone}, ${complete}, now())
+        ON CONFLICT (user_id, day) DO UPDATE
+          SET pillars_done = EXCLUDED.pillars_done, complete = EXCLUDED.complete, updated_at = now()
+      `);
+    }
+
+    const rawDays = await db.execute(sql`
+      SELECT day::text as day, pillars_done, complete
+      FROM vedded_path_days WHERE user_id = ${userId}
+      ORDER BY day DESC LIMIT 400
+    `);
+    const dayRows: any[] = Array.isArray(rawDays) ? rawDays : (rawDays as any).rows || [];
+    const pathDayCount = dayRows.filter(d => Number(d.pillars_done) >= 1).length;
+    const veddedDays = dayRows.filter(d => d.complete).length;
+
+    // Streak: consecutive complete days ending today, or ending yesterday
+    // (today still in progress does not break a streak).
+    const completeSet = new Set(dayRows.filter(d => d.complete).map(d => String(d.day).slice(0, 10)));
+    let streak = 0;
+    const cursor = new Date(todayStart);
+    if (!completeSet.has(dayStr)) cursor.setDate(cursor.getDate() - 1);
+    while (completeSet.has(cursor.toISOString().slice(0, 10))) {
+      streak++;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+
+    const trials = PATH_TRIALS.map(t => ({
+      pathDay: t.pathDay, tool: t.tool, href: t.href, lesson: t.lesson,
+      unlocked: pathDayCount >= t.pathDay,
+    }));
+
+    res.json({ date: dayStr, pillars, pillarsDone, complete, streak, veddedDays, pathDayCount, trials });
+  } catch (err: any) {
+    console.error('[vedded-path]', err);
+    res.status(500).json({ error: 'Failed to load the Path' });
   }
 });
 
