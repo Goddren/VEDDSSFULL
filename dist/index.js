@@ -8922,7 +8922,7 @@ var init_token_rewards = __esm({
     PATH_PILLARS = [
       { id: "word", name: "The Word", blurb: "The daily devotional \u2014 one Word, one lesson, filed by number.", href: "/devotional", actions: ["devotional_solo", "devotional_group"] },
       { id: "learn", name: "Learn", blurb: "The day's education module \u2014 how the tools actually work.", href: "/ambassador-training", actions: ["training_module"] },
-      { id: "watch", name: "Watch", blurb: "Watch the brain work \u2014 monitor, analysis, or strategy review.", href: "/live-monitor", actions: ["live_monitor_check", "analysis_view", "strategy_review"] },
+      { id: "watch", name: "Watch", blurb: "Watch the brain work \u2014 the Cams Center wall, analysis, or strategy review.", href: "/cams-center", actions: ["live_monitor_check", "analysis_view", "strategy_review"] },
       { id: "move", name: "Move", blurb: "The call to action \u2014 a marketing lesson done in VEDD's own tools, pre-approved copy only.", href: "/ambassador/content-studio", actions: ["daily_post", "blog_share", "daily_comment"] },
       { id: "prove", name: "Prove", blurb: "Complete the day's Free-to-Pro journey step. Finish the day.", href: "/ambassador/free-path", actions: ["journey_day_complete"] }
     ];
@@ -14407,13 +14407,13 @@ function appendSnapshot(history, snap, cap) {
   return next.length > cap ? next.slice(next.length - cap) : next;
 }
 function buildSnapshot2(atMs, bounds, trends, throttled, winSide) {
-  const iso = (ms) => new Date(ms).toISOString();
+  const iso2 = (ms) => new Date(ms).toISOString();
   return {
-    at: iso(atMs),
-    curStart: iso(bounds.curStart),
-    curEnd: iso(bounds.curEnd),
-    priorStart: iso(bounds.priorStart),
-    priorEnd: iso(bounds.curStart),
+    at: iso2(atMs),
+    curStart: iso2(bounds.curStart),
+    curEnd: iso2(bounds.curEnd),
+    priorStart: iso2(bounds.priorStart),
+    priorEnd: iso2(bounds.curStart),
     strategies: trends,
     throttled,
     ...winSide ? { winSide } : {}
@@ -14488,7 +14488,7 @@ async function readLedgerTrends(bounds, th) {
   const { ensureShadowLedger: ensureShadowLedger2 } = await Promise.resolve().then(() => (init_shadow_ledger(), shadow_ledger_exports));
   await ensureShadowLedger2();
   const sources = Object.keys(LEDGER_SOURCES);
-  const iso = (ms) => new Date(ms).toISOString();
+  const iso2 = (ms) => new Date(ms).toISOString();
   const { rows } = await pool.query(
     `SELECT user_id, source, strategy,
             CASE WHEN closed_at >= $3::timestamptz THEN 'cur' ELSE 'prior' END AS win,
@@ -14500,7 +14500,7 @@ async function readLedgerTrends(bounds, th) {
       WHERE closed_at >= $1::timestamptz AND closed_at < $2::timestamptz
         AND source = ANY($4::text[])
       GROUP BY user_id, source, strategy, win`,
-    [iso(bounds.priorStart), iso(bounds.curEnd), iso(bounds.curStart), sources]
+    [iso2(bounds.priorStart), iso2(bounds.curEnd), iso2(bounds.curStart), sources]
   );
   const acc = /* @__PURE__ */ new Map();
   for (const r of rows) {
@@ -14543,7 +14543,7 @@ async function readLedgerTrends(bounds, th) {
   return trends;
 }
 async function readFxLiveTrends(bounds, th) {
-  const iso = (ms) => new Date(ms).toISOString();
+  const iso2 = (ms) => new Date(ms).toISOString();
   const { rows } = await pool.query(
     `SELECT user_id, COALESCE(strategy_mode, 'unknown') AS strategy,
             CASE WHEN closed_at >= $3::timestamptz THEN 'cur' ELSE 'prior' END AS win,
@@ -14553,7 +14553,7 @@ async function readFxLiveTrends(bounds, th) {
        FROM fx_brain_outcomes
       WHERE closed_at >= $1::timestamptz AND closed_at < $2::timestamptz AND realised_rr IS NOT NULL
       GROUP BY user_id, strategy, win`,
-    [iso(bounds.priorStart), iso(bounds.curEnd), iso(bounds.curStart)]
+    [iso2(bounds.priorStart), iso2(bounds.curEnd), iso2(bounds.curStart)]
   );
   const acc = /* @__PURE__ */ new Map();
   for (const r of rows) {
@@ -25311,7 +25311,7 @@ function logDecisionShadow(r) {
     _seen.set(k2, Date.now());
     if (_seen.size > 5e3) _seen.clear();
   }
-  const num20 = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
+  const num21 = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
   void ensureDecisionShadowTable().then(() => pool.query(
     `INSERT INTO fx_decision_shadow (user_id, scan_id, symbol, session, hour_utc, lane, mode, acted, picked, ai_status,
        direction, score, terms, entry, sl, tp, gate_result)
@@ -25328,11 +25328,11 @@ function logDecisionShadow(r) {
       !!r.picked,
       r.aiStatus ?? null,
       r.direction ?? null,
-      num20(r.score),
+      num21(r.score),
       r.terms == null ? null : JSON.stringify(r.terms),
-      num20(r.entry),
-      num20(r.sl),
-      num20(r.tp),
+      num21(r.entry),
+      num21(r.sl),
+      num21(r.tp),
       r.gateResult ?? null
     ]
   )).catch(() => {
@@ -27828,9 +27828,9 @@ function parseNewsEventTime(time, nowMs = Date.now()) {
     const d = new Date(nowMs);
     return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, m, sec);
   }
-  const iso = s.includes("T") ? s : s.replace(" ", "T");
-  const hasOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso);
-  const t = Date.parse(hasOffset ? iso : `${iso}Z`);
+  const iso2 = s.includes("T") ? s : s.replace(" ", "T");
+  const hasOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso2);
+  const t = Date.parse(hasOffset ? iso2 : `${iso2}Z`);
   return Number.isFinite(t) ? t : null;
 }
 async function fetchNewsContext(pairs) {
@@ -39273,9 +39273,9 @@ function computeNewsProximity(upcomingEvents, blockThresholdMinutes = 15) {
     try {
       let eventMs = null;
       const t = ev.time || "";
-      const iso = new Date(t);
-      if (!isNaN(iso.getTime())) {
-        eventMs = iso.getTime();
+      const iso2 = new Date(t);
+      if (!isNaN(iso2.getTime())) {
+        eventMs = iso2.getTime();
       } else {
         const relMatch = t.match(/in\s+(\d+)\s*min/i);
         if (relMatch) eventMs = now + parseInt(relMatch[1]) * 6e4;
@@ -55253,9 +55253,9 @@ function withTimeout(p2, ms = READ_TIMEOUT_MS) {
     new Promise((_, rej) => setTimeout(() => rej(new Error("read timed out")), ms))
   ]);
 }
-function ageOf(iso) {
-  if (!iso) return null;
-  const t = new Date(iso).getTime();
+function ageOf(iso2) {
+  if (!iso2) return null;
+  const t = new Date(iso2).getTime();
   if (!Number.isFinite(t)) return null;
   return Math.max(0, Math.floor((Date.now() - t) / 1e3));
 }
@@ -55716,7 +55716,7 @@ async function getCryptoEngineHealth() {
     artifactAt = rows[0]?.last_at ? new Date(rows[0].last_at) : null;
   } catch {
   }
-  const iso = (v) => v ? new Date(v).toISOString() : null;
+  const iso2 = (v) => v ? new Date(v).toISOString() : null;
   let lastRunAt = null;
   let lastRunState = null;
   let runner = null;
@@ -55729,21 +55729,21 @@ async function getCryptoEngineHealth() {
     phase2 = row.phase ?? null;
     scansCompleted = row.scans_completed ?? null;
     wedged = (row.skipped_ticks ?? 0) >= 3;
-    lastRunAt = iso(row.scan_finished_at ?? row.scan_started_at ?? row.tick_at);
+    lastRunAt = iso2(row.scan_finished_at ?? row.scan_started_at ?? row.tick_at);
     lastRunState = row.last_error ? "error" : phase2 === "idle" ? "ok" : phase2;
     hbMs = Math.max(0, ...[row.tick_at, row.scan_finished_at, row.scan_started_at, row.updated_at].filter(Boolean).map((d) => new Date(d).getTime()));
   }
   const lastActivityMs = Math.max(hbMs, artifactAt?.getTime() ?? 0) || null;
   const lastActivityAt = lastActivityMs ? new Date(lastActivityMs).toISOString() : null;
-  const ageMinutes = lastActivityMs ? Math.round((Date.now() - lastActivityMs) / 6e4 * 10) / 10 : null;
+  const ageMinutes2 = lastActivityMs ? Math.round((Date.now() - lastActivityMs) / 6e4 * 10) / 10 : null;
   let status;
   let message;
-  if (lastActivityMs == null || ageMinutes == null) {
+  if (lastActivityMs == null || ageMinutes2 == null) {
     status = "never";
     message = "Crypto: no scanner heartbeat and no crypto trades/decisions on record \u2014 the engine may never have run against this database, or its schedule is not set up.";
-  } else if (ageMinutes <= staleAfterMin) {
+  } else if (ageMinutes2 <= staleAfterMin) {
     status = "ok";
-    const bits = [`Crypto OK \u2014 last activity ${ageMinutes} min ago`];
+    const bits = [`Crypto OK \u2014 last activity ${ageMinutes2} min ago`];
     if (runner) bits.push(`runner: ${runner}`);
     if (scansCompleted != null) bits.push(`${scansCompleted} scans completed`);
     if (wedged) bits.push(`WARNING: the scan may be wedged at phase "${phase2}" (${row?.skipped_ticks} skipped ticks)`);
@@ -55751,9 +55751,9 @@ async function getCryptoEngineHealth() {
     message = bits.join(" \xB7 ") + ".";
   } else {
     status = "stale";
-    message = `Crypto STALE \u2014 no scanner tick or crypto activity for ${ageMinutes} min (threshold ${staleAfterMin} min). ${runner === "background worker" ? "The worker service may be down or wedged" : "The Render cron job may be paused, deleted, or failing"} \u2014 check the service. Last scan: ${lastRunAt ?? "unknown"}${phase2 ? ` (phase ${phase2})` : ""}.`;
+    message = `Crypto STALE \u2014 no scanner tick or crypto activity for ${ageMinutes2} min (threshold ${staleAfterMin} min). ${runner === "background worker" ? "The worker service may be down or wedged" : "The Render cron job may be paused, deleted, or failing"} \u2014 check the service. Last scan: ${lastRunAt ?? "unknown"}${phase2 ? ` (phase ${phase2})` : ""}.`;
   }
-  return { status, lastRunAt, lastRunState, lastActivityAt, ageMinutes, staleAfterMin, message, runner, phase: phase2, scansCompleted, wedged };
+  return { status, lastRunAt, lastRunState, lastActivityAt, ageMinutes: ageMinutes2, staleAfterMin, message, runner, phase: phase2, scansCompleted, wedged };
 }
 var STALE_MIN;
 var init_crypto_health = __esm({
@@ -56700,12 +56700,12 @@ function linregSlope(values) {
   const xs = values.map((_, i) => i);
   const mx = xs.reduce((a, b) => a + b, 0) / n;
   const my = values.reduce((a, b) => a + b, 0) / n;
-  let num20 = 0, den = 0;
+  let num21 = 0, den = 0;
   for (let i = 0; i < n; i++) {
-    num20 += (xs[i] - mx) * (values[i] - my);
+    num21 += (xs[i] - mx) * (values[i] - my);
     den += (xs[i] - mx) ** 2;
   }
-  return den === 0 ? 0 : num20 / den;
+  return den === 0 ? 0 : num21 / den;
 }
 function ensembleSignal(candles) {
   const price = candles[candles.length - 1].close;
@@ -61855,9 +61855,9 @@ function isoOrNull(v) {
   const d = new Date(v);
   return Number.isFinite(d.getTime()) ? d.toISOString() : null;
 }
-function agoText(iso) {
-  if (!iso) return "no recorded activity";
-  const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1e3));
+function agoText(iso2) {
+  if (!iso2) return "no recorded activity";
+  const s = Math.max(0, Math.floor((Date.now() - new Date(iso2).getTime()) / 1e3));
   if (s < 90) return `${s}s ago`;
   if (s < 5400) return `${Math.round(s / 60)} min ago`;
   if (s < 172800) return `${Math.round(s / 3600)}h ago`;
@@ -62874,8 +62874,8 @@ async function addTradeSetupAnnotations(originalImagePath, analysis, outputFilen
         analysis.takeProfit,
         ...supportResistanceLevels
       ].map((p2) => {
-        const num20 = parseFloat(p2.replace(/[^0-9.-]/g, ""));
-        return isNaN(num20) ? 0 : num20;
+        const num21 = parseFloat(p2.replace(/[^0-9.-]/g, ""));
+        return isNaN(num21) ? 0 : num21;
       }).filter((p2) => p2 > 0);
       if (prices.length === 0) return chartArea.top + chartArea.height * 0.5;
       const minPrice = Math.min(...prices);
@@ -67512,7 +67512,7 @@ async function guardedStats(userId, guard) {
         [userId, guard.id, String(WINDOW_DAYS), guard.promotedAt]
       );
       const r3 = rows2[0] ?? {};
-      return { trades: Number(r3.trades) || 0, wins: Number(r3.wins) || 0, avgFinal: num9(r3.avg_final), avgGiveback: num9(r3.avg_giveback) };
+      return { trades: Number(r3.trades) || 0, wins: Number(r3.wins) || 0, avgFinal: num10(r3.avg_final), avgGiveback: num10(r3.avg_giveback) };
     }
     await ensureSolTrailGuardColumns();
     const { rows } = await pool.query(
@@ -67526,7 +67526,7 @@ async function guardedStats(userId, guard) {
       [userId, guard.id, String(WINDOW_DAYS), guard.promotedAt]
     );
     const r = rows[0] ?? {};
-    return { trades: Number(r.trades) || 0, wins: Number(r.wins) || 0, avgFinal: num9(r.avg_final), avgGiveback: num9(r.avg_giveback) };
+    return { trades: Number(r.trades) || 0, wins: Number(r.wins) || 0, avgFinal: num10(r.avg_final), avgGiveback: num10(r.avg_giveback) };
   } catch (e) {
     console.error(`[trail-guard-learning] guarded stats failed for guard ${guard.id} (non-fatal):`, e?.message || e);
     return null;
@@ -67549,7 +67549,7 @@ async function computedBaseline(userId, guard) {
       );
       const r3 = rows2[0] ?? {};
       if ((Number(r3.trades) || 0) < 5) return null;
-      return { trades: Number(r3.trades) || 0, wins: Number(r3.wins) || 0, avgFinal: num9(r3.avg_final), avgGiveback: num9(r3.avg_giveback) };
+      return { trades: Number(r3.trades) || 0, wins: Number(r3.wins) || 0, avgFinal: num10(r3.avg_final), avgGiveback: num10(r3.avg_giveback) };
     }
     await ensureSolTrailGuardColumns();
     const { rows } = await pool.query(
@@ -67564,7 +67564,7 @@ async function computedBaseline(userId, guard) {
     );
     const r = rows[0] ?? {};
     if ((Number(r.trades) || 0) < 5) return null;
-    return { trades: Number(r.trades) || 0, wins: Number(r.wins) || 0, avgFinal: num9(r.avg_final), avgGiveback: num9(r.avg_giveback) };
+    return { trades: Number(r.trades) || 0, wins: Number(r.wins) || 0, avgFinal: num10(r.avg_final), avgGiveback: num10(r.avg_giveback) };
   } catch (e) {
     console.error(`[trail-guard-learning] baseline stats failed for guard ${guard.id} (non-fatal):`, e?.message || e);
     return null;
@@ -67674,7 +67674,7 @@ function startTrailGuardLearning() {
   }, THROTTLE_MS).unref?.();
   console.log("[trail-guard-learning] started \u2014 trail guards judged against their own record every 30 min.");
 }
-var MIN_GUARDED, WINDOW_DAYS, EVAL_SCOPE, THROTTLE_MS, FINAL_R2, num9, _lastEval, _started4;
+var MIN_GUARDED, WINDOW_DAYS, EVAL_SCOPE, THROTTLE_MS, FINAL_R2, num10, _lastEval, _started4;
 var init_trail_guard_learning = __esm({
   "server/services/trail-guard-learning.ts"() {
     "use strict";
@@ -67694,7 +67694,7 @@ var init_trail_guard_learning = __esm({
        WHEN lower(t.direction) IN ('short','sell') AND t.stop_loss > t.entry_price
          THEN (t.entry_price - t.exit_price) / (t.stop_loss - t.entry_price)
        ELSE NULL END`;
-    num9 = (v) => v == null || isNaN(Number(v)) ? null : Math.round(Number(v) * 100) / 100;
+    num10 = (v) => v == null || isNaN(Number(v)) ? null : Math.round(Number(v) * 100) / 100;
     _lastEval = /* @__PURE__ */ new Map();
     _started4 = false;
   }
@@ -67727,8 +67727,8 @@ async function trailBrainGroupEvidence(userId, g) {
       });
       const merge = (a, b) => ({
         trades: a.trades + b.trades,
-        avgFinal: a.nFinal + b.nFinal > 0 ? num10((a.sumFinal + b.sumFinal) / (a.nFinal + b.nFinal)) : null,
-        avgGiveback: a.nGb + b.nGb > 0 ? num10((a.sumGb + b.sumGb) / (a.nGb + b.nGb)) : null
+        avgFinal: a.nFinal + b.nFinal > 0 ? num11((a.sumFinal + b.sumFinal) / (a.nFinal + b.nFinal)) : null,
+        avgGiveback: a.nGb + b.nGb > 0 ? num11((a.sumGb + b.sumGb) / (a.nGb + b.nGb)) : null
       });
       const liveBrain = await pool.query(
         `SELECT COUNT(*)::int AS trades, SUM(${CRYPTO_FINAL_R}) AS sum_final, COUNT(${CRYPTO_FINAL_R})::int AS n_final,
@@ -67781,7 +67781,7 @@ async function trailBrainGroupEvidence(userId, g) {
           params
         );
         const r = rows[0] ?? {};
-        return { trades: Number(r.trades) || 0, avgFinal: num10(r.avg_final), avgGiveback: num10(r.avg_giveback) };
+        return { trades: Number(r.trades) || 0, avgFinal: num11(r.avg_final), avgGiveback: num11(r.avg_giveback) };
       };
       brain = await q(
         `user_id = $1 AND trail_brain_group = $2 AND closed_at >= now() - ($3 || ' days')::interval`,
@@ -67802,7 +67802,7 @@ async function trailBrainGroupEvidence(userId, g) {
           params
         );
         const r = rows[0] ?? {};
-        return { trades: Number(r.trades) || 0, avgFinal: num10(r.avg_final), avgGiveback: num10(r.avg_giveback) };
+        return { trades: Number(r.trades) || 0, avgFinal: num11(r.avg_final), avgGiveback: num11(r.avg_giveback) };
       };
       brain = await q(
         `user_id = $1 AND trail_brain_group = $2 AND status = 'closed' AND closed_at >= now() - ($3 || ' days')::interval`,
@@ -67822,7 +67822,7 @@ async function trailBrainGroupEvidence(userId, g) {
           params
         );
         const r = rows[0] ?? {};
-        return { trades: Number(r.trades) || 0, avgFinal: num10(r.avg_final), avgGiveback: num10(r.avg_giveback) };
+        return { trades: Number(r.trades) || 0, avgFinal: num11(r.avg_final), avgGiveback: num11(r.avg_giveback) };
       };
       brain = await q(
         `user_id = $1 AND trail_brain_group = $2 AND closed_at IS NOT NULL AND closed_at >= now() - ($3 || ' days')::interval`,
@@ -67843,7 +67843,7 @@ async function trailBrainGroupEvidence(userId, g) {
           params
         );
         const r = rows[0] ?? {};
-        return { trades: Number(r.trades) || 0, avgFinal: num10(r.avg_final), avgGiveback: num10(r.avg_giveback) };
+        return { trades: Number(r.trades) || 0, avgFinal: num11(r.avg_final), avgGiveback: num11(r.avg_giveback) };
       };
       brain = await q(
         `user_id = $1 AND trail_brain_group = $2 AND status = 'closed' AND closed_at >= now() - ($3 || ' days')::interval`,
@@ -67983,7 +67983,7 @@ function startTrailBrainLearning() {
   }, THROTTLE_MS2).unref?.();
   console.log("[trail-brain] learning started \u2014 trail parameters re-scored every 30 min.");
 }
-var WINDOW_DAYS2, THROTTLE_MS2, num10, EMPTY, CRYPTO_FINAL_R, _lastRun2, _started5;
+var WINDOW_DAYS2, THROTTLE_MS2, num11, EMPTY, CRYPTO_FINAL_R, _lastRun2, _started5;
 var init_trail_brain_learning = __esm({
   "server/services/trail-brain-learning.ts"() {
     "use strict";
@@ -67993,7 +67993,7 @@ var init_trail_brain_learning = __esm({
     init_trail_brain();
     WINDOW_DAYS2 = 90;
     THROTTLE_MS2 = 30 * 6e4;
-    num10 = (v) => v == null || isNaN(Number(v)) ? null : Math.round(Number(v) * 100) / 100;
+    num11 = (v) => v == null || isNaN(Number(v)) ? null : Math.round(Number(v) * 100) / 100;
     EMPTY = { trades: 0, avgFinal: null, avgGiveback: null };
     CRYPTO_FINAL_R = `
   CASE WHEN t.stop_loss IS NULL OR t.exit_price IS NULL THEN NULL
@@ -68488,17 +68488,17 @@ async function getEarningsInfo(symbol, universe, nowMs = Date.now(), fetcher = f
   const snap = await ensureEarningsSnapshot(universe, nowMs, fetcher).catch(() => null);
   return lookupInSnapshot(snap, symbol);
 }
-var perpEarningsEnabled, num11, earningsWindowH, FETCH_DAYS, NASDAQ_URL, STATE_SCOPE, STATE_KEY, etPartsFmt2, UNKNOWN_LOOKUP, fetchNasdaqEarningsDay, _snap, _loaded, _refreshing;
+var perpEarningsEnabled, num12, earningsWindowH, FETCH_DAYS, NASDAQ_URL, STATE_SCOPE, STATE_KEY, etPartsFmt2, UNKNOWN_LOOKUP, fetchNasdaqEarningsDay, _snap, _loaded, _refreshing;
 var init_kalshi_earnings_calendar = __esm({
   "server/services/kalshi-earnings-calendar.ts"() {
     "use strict";
     init_runtime_state();
     perpEarningsEnabled = () => process.env.KALSHI_PERP_EARNINGS !== "off";
-    num11 = (n, d) => {
+    num12 = (n, d) => {
       const v = Number(process.env[n]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
-    earningsWindowH = () => num11("KALSHI_PERP_EARNINGS_WINDOW_H", 48);
+    earningsWindowH = () => num12("KALSHI_PERP_EARNINGS_WINDOW_H", 48);
     FETCH_DAYS = 4;
     NASDAQ_URL = "https://api.nasdaq.com/api/calendar/earnings";
     STATE_SCOPE = "kalshi_earnings_calendar";
@@ -68590,18 +68590,18 @@ function fundingFadeForTicker(ticker, book, minHistory = fundingFadeMinHistory()
   }
   return decideFundingFade(t.latestRate, book.pool, "lane", minHistory);
 }
-var fundingFadeEnabled, num12, fundingFadeMinHistory, fundingFadeWindowDays, BOOK_TTL_MS, _bookCache;
+var fundingFadeEnabled, num13, fundingFadeMinHistory, fundingFadeWindowDays, BOOK_TTL_MS, _bookCache;
 var init_kalshi_funding_fade = __esm({
   "server/services/kalshi-funding-fade.ts"() {
     "use strict";
     init_kalshi_perps();
     fundingFadeEnabled = () => process.env.KALSHI_FUNDING_FADE !== "off";
-    num12 = (n, d) => {
+    num13 = (n, d) => {
       const v = Number(process.env[n]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
-    fundingFadeMinHistory = () => Math.floor(num12("KALSHI_FUNDING_FADE_MIN_HISTORY", 30));
-    fundingFadeWindowDays = () => num12("KALSHI_FUNDING_FADE_WINDOW_DAYS", 90);
+    fundingFadeMinHistory = () => Math.floor(num13("KALSHI_FUNDING_FADE_MIN_HISTORY", 30));
+    fundingFadeWindowDays = () => num13("KALSHI_FUNDING_FADE_WINDOW_DAYS", 90);
     BOOK_TTL_MS = 30 * 6e4;
     _bookCache = null;
   }
@@ -75672,7 +75672,7 @@ function aggregateKalshiStats(rows) {
       (g.get(k2) ?? g.set(k2, []).get(k2)).push(v);
     }
   }
-  const minN = num13("KALSHI_STOCK_SHADOW_STATS_MIN_N", 15), fav = num13("KALSHI_STOCK_SHADOW_FAVOR_MEDIAN_PCT", 0.5), avd = num13("KALSHI_STOCK_SHADOW_AVOID_MEDIAN_PCT", 1);
+  const minN = num14("KALSHI_STOCK_SHADOW_STATS_MIN_N", 15), fav = num14("KALSHI_STOCK_SHADOW_FAVOR_MEDIAN_PCT", 0.5), avd = num14("KALSHI_STOCK_SHADOW_AVOID_MEDIAN_PCT", 1);
   return Array.from(g.entries()).map(([k2, v]) => {
     const [strategy, dim, bucket] = k2.split("|");
     const s = v.slice().sort((a, b) => a - b);
@@ -76764,7 +76764,7 @@ function startKalshiStockShadow() {
   setInterval(tick3, TICK_MS3).unref?.();
   console.log("[kalshi-stock-shadow] started \u2014 SHADOW lane on public Kalshi perp data (no credentials, no orders).");
 }
-var stockOrbEnabled, num13, stockShadowEnabled, accountSimEnabled, MAX_OPEN2, MAX_PER_STRAT2, COOLDOWN_MS2, EVERY_MS2, TICK_MS3, NOTIONAL2, MIN_CONF, FEE_BPS, SL_LO, SL_HI, ATR_MULT2, RR, maxValidReturnPct, maxValidEntryUsd, statsRepairEnabled, STATS_REPAIR_REASON, _statsRepair, CRYPTO_PORTS, OPTIONS_PORTS, etFmt, _statsCache2, toIso, emaTrend, crossUp, crossDown, rsiAbove, rsiBelow, rsiCrossUp, rsiCrossDown, emaAbove, emaBelow, FX_PORTS, PERP_STRATEGY_KEYS, OPTIONS_CFG, _lastEntryRun, _ownerId, _started6, _tickInFlight;
+var stockOrbEnabled, num14, stockShadowEnabled, accountSimEnabled, MAX_OPEN2, MAX_PER_STRAT2, COOLDOWN_MS2, EVERY_MS2, TICK_MS3, NOTIONAL2, MIN_CONF, FEE_BPS, SL_LO, SL_HI, ATR_MULT2, RR, maxValidReturnPct, maxValidEntryUsd, statsRepairEnabled, STATS_REPAIR_REASON, _statsRepair, CRYPTO_PORTS, OPTIONS_PORTS, etFmt, _statsCache2, toIso, emaTrend, crossUp, crossDown, rsiAbove, rsiBelow, rsiCrossUp, rsiCrossDown, emaAbove, emaBelow, FX_PORTS, PERP_STRATEGY_KEYS, OPTIONS_CFG, _lastEntryRun, _ownerId, _started6, _tickInFlight;
 var init_kalshi_stock_shadow = __esm({
   "server/services/kalshi-stock-shadow.ts"() {
     "use strict";
@@ -76786,26 +76786,26 @@ var init_kalshi_stock_shadow = __esm({
     init_kalshi_trading();
     init_ai_budget_degrade();
     stockOrbEnabled = () => process.env.KALSHI_STOCK_ORB !== "off";
-    num13 = (n, d) => {
+    num14 = (n, d) => {
       const v = Number(process.env[n]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     stockShadowEnabled = () => process.env.KALSHI_STOCK_SHADOW !== "off";
     accountSimEnabled = () => process.env.KALSHI_ACCOUNT_SIM !== "off";
-    MAX_OPEN2 = () => Math.floor(num13("KALSHI_STOCK_SHADOW_MAX_OPEN", 45));
-    MAX_PER_STRAT2 = () => Math.floor(num13("KALSHI_STOCK_SHADOW_MAX_PER_STRATEGY", 4));
-    COOLDOWN_MS2 = () => num13("KALSHI_STOCK_SHADOW_COOLDOWN_MIN", 60) * 6e4;
-    EVERY_MS2 = () => num13("KALSHI_STOCK_SHADOW_EVERY_MIN", 5) * 6e4;
+    MAX_OPEN2 = () => Math.floor(num14("KALSHI_STOCK_SHADOW_MAX_OPEN", 45));
+    MAX_PER_STRAT2 = () => Math.floor(num14("KALSHI_STOCK_SHADOW_MAX_PER_STRATEGY", 4));
+    COOLDOWN_MS2 = () => num14("KALSHI_STOCK_SHADOW_COOLDOWN_MIN", 60) * 6e4;
+    EVERY_MS2 = () => num14("KALSHI_STOCK_SHADOW_EVERY_MIN", 5) * 6e4;
     TICK_MS3 = 5 * 6e4;
-    NOTIONAL2 = () => num13("KALSHI_STOCK_SHADOW_NOTIONAL_USD", 250);
-    MIN_CONF = () => num13("KALSHI_STOCK_SHADOW_MIN_CONFIDENCE", 70);
-    FEE_BPS = () => num13("KALSHI_STOCK_SHADOW_FEE_BPS", 20);
-    SL_LO = () => num13("KALSHI_STOCK_SHADOW_SL_MIN_PCT", 0.8);
-    SL_HI = () => num13("KALSHI_STOCK_SHADOW_SL_MAX_PCT", 4);
-    ATR_MULT2 = () => num13("KALSHI_STOCK_SHADOW_SL_ATR_MULT", 1.5);
-    RR = () => num13("KALSHI_STOCK_SHADOW_RR", 2);
-    maxValidReturnPct = () => num13("KALSHI_STOCK_SHADOW_MAX_VALID_RETURN_PCT", 100);
-    maxValidEntryUsd = () => num13("KALSHI_STOCK_SHADOW_MAX_VALID_ENTRY_USD", 1e6);
+    NOTIONAL2 = () => num14("KALSHI_STOCK_SHADOW_NOTIONAL_USD", 250);
+    MIN_CONF = () => num14("KALSHI_STOCK_SHADOW_MIN_CONFIDENCE", 70);
+    FEE_BPS = () => num14("KALSHI_STOCK_SHADOW_FEE_BPS", 20);
+    SL_LO = () => num14("KALSHI_STOCK_SHADOW_SL_MIN_PCT", 0.8);
+    SL_HI = () => num14("KALSHI_STOCK_SHADOW_SL_MAX_PCT", 4);
+    ATR_MULT2 = () => num14("KALSHI_STOCK_SHADOW_SL_ATR_MULT", 1.5);
+    RR = () => num14("KALSHI_STOCK_SHADOW_RR", 2);
+    maxValidReturnPct = () => num14("KALSHI_STOCK_SHADOW_MAX_VALID_RETURN_PCT", 100);
+    maxValidEntryUsd = () => num14("KALSHI_STOCK_SHADOW_MAX_VALID_ENTRY_USD", 1e6);
     statsRepairEnabled = () => process.env.KALSHI_PERP_STATS_REPAIR !== "off";
     STATS_REPAIR_REASON = "auto-repair: invalid close geometry";
     _statsRepair = null;
@@ -77833,7 +77833,7 @@ function startKalshiPerpLive() {
   setInterval(tick3, 6e4).unref?.();
   console.log(perpLiveEnabled() ? "[kalshi-perp-live] started \u2014 LIVE perp lane: entries require arm + promotion bar + margin-enabled, re-verified every cycle." : "[kalshi-perp-live] started with KALSHI_PERP_LIVE=off \u2014 entries disabled; exit monitoring + reconciliation active.");
 }
-var num14, perpLiveEnabled, NOTIONAL3, MAX_OPEN3, MAX_PER_STRAT3, MAX_ORDERS_DAY, MAX_EQUITY_PCT, ASSUMED_LEVERAGE, DAILY_LOSS_PCT, SIGNAL_MAX_AGE_MIN, EXIT_SLIPPAGE_PCT, ERROR_STORM_LIMIT, ERROR_PAUSE_MS, AMBIGUOUS_ABANDON_MS, ARM_SCOPES, STATE_SCOPE2, defaultState, utcDayKey, _exitWatermark, _livePeakEnsured, _ownerId2, _started7;
+var num15, perpLiveEnabled, NOTIONAL3, MAX_OPEN3, MAX_PER_STRAT3, MAX_ORDERS_DAY, MAX_EQUITY_PCT, ASSUMED_LEVERAGE, DAILY_LOSS_PCT, SIGNAL_MAX_AGE_MIN, EXIT_SLIPPAGE_PCT, ERROR_STORM_LIMIT, ERROR_PAUSE_MS, AMBIGUOUS_ABANDON_MS, ARM_SCOPES, STATE_SCOPE2, defaultState, utcDayKey, _exitWatermark, _livePeakEnsured, _ownerId2, _started7;
 var init_kalshi_perp_live = __esm({
   "server/services/kalshi-perp-live.ts"() {
     "use strict";
@@ -77849,20 +77849,20 @@ var init_kalshi_perp_live = __esm({
     init_kalshi_stock_shadow();
     init_kalshi_perp_costs();
     init_kalshi_perp_small_account();
-    num14 = (n, d) => {
+    num15 = (n, d) => {
       const v = Number(process.env[n]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     perpLiveEnabled = () => process.env.KALSHI_PERP_LIVE !== "off";
-    NOTIONAL3 = () => num14("KALSHI_PERP_LIVE_NOTIONAL_USD", 250);
-    MAX_OPEN3 = () => Math.max(1, Math.floor(num14("KALSHI_PERP_LIVE_MAX_OPEN", 3)));
-    MAX_PER_STRAT3 = () => Math.max(1, Math.floor(num14("KALSHI_PERP_LIVE_MAX_PER_STRATEGY", 2)));
-    MAX_ORDERS_DAY = () => Math.max(1, Math.floor(num14("KALSHI_PERP_LIVE_MAX_ORDERS_PER_DAY", 10)));
-    MAX_EQUITY_PCT = () => num14("KALSHI_PERP_LIVE_MAX_EQUITY_PCT_PER_TRADE", 25);
-    ASSUMED_LEVERAGE = () => num14("KALSHI_PERP_LIVE_ASSUMED_LEVERAGE", 5);
-    DAILY_LOSS_PCT = () => num14("KALSHI_PERP_LIVE_DAILY_LOSS_PCT", 5);
-    SIGNAL_MAX_AGE_MIN = () => num14("KALSHI_PERP_LIVE_SIGNAL_MAX_AGE_MIN", 10);
-    EXIT_SLIPPAGE_PCT = () => num14("KALSHI_PERP_LIVE_EXIT_SLIPPAGE_PCT", 0.5);
+    NOTIONAL3 = () => num15("KALSHI_PERP_LIVE_NOTIONAL_USD", 250);
+    MAX_OPEN3 = () => Math.max(1, Math.floor(num15("KALSHI_PERP_LIVE_MAX_OPEN", 3)));
+    MAX_PER_STRAT3 = () => Math.max(1, Math.floor(num15("KALSHI_PERP_LIVE_MAX_PER_STRATEGY", 2)));
+    MAX_ORDERS_DAY = () => Math.max(1, Math.floor(num15("KALSHI_PERP_LIVE_MAX_ORDERS_PER_DAY", 10)));
+    MAX_EQUITY_PCT = () => num15("KALSHI_PERP_LIVE_MAX_EQUITY_PCT_PER_TRADE", 25);
+    ASSUMED_LEVERAGE = () => num15("KALSHI_PERP_LIVE_ASSUMED_LEVERAGE", 5);
+    DAILY_LOSS_PCT = () => num15("KALSHI_PERP_LIVE_DAILY_LOSS_PCT", 5);
+    SIGNAL_MAX_AGE_MIN = () => num15("KALSHI_PERP_LIVE_SIGNAL_MAX_AGE_MIN", 10);
+    EXIT_SLIPPAGE_PCT = () => num15("KALSHI_PERP_LIVE_EXIT_SLIPPAGE_PCT", 0.5);
     ERROR_STORM_LIMIT = 3;
     ERROR_PAUSE_MS = 30 * 6e4;
     AMBIGUOUS_ABANDON_MS = 15 * 6e4;
@@ -78840,7 +78840,7 @@ function startKalshiWeatherShadow() {
   setInterval(tick3, EVERY_MS3()).unref?.();
   console.log("[kalshi-weather-shadow] started \u2014 SHADOW lane on Open-Meteo ensembles + public Kalshi data (no credentials, no orders).");
 }
-var LANE, STRATEGY, weatherEnsembleShadowEnabled, num15, MIN_EDGE_CENTS, MIN_ENTRY_CENTS, MAX_ENTRY_CENTS, SPREAD_MAX_CENTS, MAX_BIAS_DEGREES, MAX_OPEN4, MAX_PER_EVENT, NOTIONAL_USD, EVERY_MS3, ALL_CITY_KEYS, defaultFetcher, _ecmwfCache, _nwsCache, _lastCycle, _ownerId3, _started8;
+var LANE, STRATEGY, weatherEnsembleShadowEnabled, num16, MIN_EDGE_CENTS, MIN_ENTRY_CENTS, MAX_ENTRY_CENTS, SPREAD_MAX_CENTS, MAX_BIAS_DEGREES, MAX_OPEN4, MAX_PER_EVENT, NOTIONAL_USD, EVERY_MS3, ALL_CITY_KEYS, defaultFetcher, _ecmwfCache, _nwsCache, _lastCycle, _ownerId3, _started8;
 var init_kalshi_weather_shadow = __esm({
   "server/services/kalshi-weather-shadow.ts"() {
     "use strict";
@@ -78854,19 +78854,19 @@ var init_kalshi_weather_shadow = __esm({
     LANE = "kalshi_weather_shadow";
     STRATEGY = "weather_ensemble";
     weatherEnsembleShadowEnabled = () => process.env.KALSHI_WEATHER_ENSEMBLE !== "off";
-    num15 = (n, d) => {
+    num16 = (n, d) => {
       const v = Number(process.env[n]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
-    MIN_EDGE_CENTS = () => num15("KALSHI_WEATHER_SHADOW_MIN_EDGE_CENTS", 8);
-    MIN_ENTRY_CENTS = () => Math.floor(num15("KALSHI_WEATHER_SHADOW_MIN_ENTRY_CENTS", 15));
-    MAX_ENTRY_CENTS = () => Math.floor(num15("KALSHI_WEATHER_SHADOW_MAX_ENTRY_CENTS", 96));
-    SPREAD_MAX_CENTS = () => Math.floor(num15("KALSHI_WEATHER_SHADOW_SPREAD_MAX_CENTS", 12));
-    MAX_BIAS_DEGREES = () => num15("KALSHI_WEATHER_SHADOW_MAX_BIAS_DEGREES", 3);
-    MAX_OPEN4 = () => Math.floor(num15("KALSHI_WEATHER_SHADOW_MAX_OPEN", 30));
-    MAX_PER_EVENT = () => Math.floor(num15("KALSHI_WEATHER_SHADOW_MAX_PER_EVENT", 3));
-    NOTIONAL_USD = () => num15("KALSHI_WEATHER_SHADOW_NOTIONAL_USD", 100);
-    EVERY_MS3 = () => num15("KALSHI_WEATHER_SHADOW_EVERY_MIN", 30) * 6e4;
+    MIN_EDGE_CENTS = () => num16("KALSHI_WEATHER_SHADOW_MIN_EDGE_CENTS", 8);
+    MIN_ENTRY_CENTS = () => Math.floor(num16("KALSHI_WEATHER_SHADOW_MIN_ENTRY_CENTS", 15));
+    MAX_ENTRY_CENTS = () => Math.floor(num16("KALSHI_WEATHER_SHADOW_MAX_ENTRY_CENTS", 96));
+    SPREAD_MAX_CENTS = () => Math.floor(num16("KALSHI_WEATHER_SHADOW_SPREAD_MAX_CENTS", 12));
+    MAX_BIAS_DEGREES = () => num16("KALSHI_WEATHER_SHADOW_MAX_BIAS_DEGREES", 3);
+    MAX_OPEN4 = () => Math.floor(num16("KALSHI_WEATHER_SHADOW_MAX_OPEN", 30));
+    MAX_PER_EVENT = () => Math.floor(num16("KALSHI_WEATHER_SHADOW_MAX_PER_EVENT", 3));
+    NOTIONAL_USD = () => num16("KALSHI_WEATHER_SHADOW_NOTIONAL_USD", 100);
+    EVERY_MS3 = () => num16("KALSHI_WEATHER_SHADOW_EVERY_MIN", 30) * 6e4;
     ALL_CITY_KEYS = Object.keys(WEATHER_CITIES);
     defaultFetcher = async (url2) => {
       const res2 = await fetch(url2, { headers: { "User-Agent": "VEDD-Trading-AI/1.0" }, signal: AbortSignal.timeout(1e4) });
@@ -79556,7 +79556,7 @@ function startKalshiSportsShadow() {
   setInterval(tick3, EVERY_MS4()).unref?.();
   console.log("[kalshi-sports-shadow] started \u2014 SHADOW lane on de-vigged book odds vs public Kalshi prices (no Kalshi credentials, no orders).");
 }
-var LANE2, STRATEGY2, sportsOddsShadowEnabled, num16, MIN_DIVERGENCE_PTS, MIN_ENTRY_CENTS2, MAX_ENTRY_CENTS2, SPREAD_MAX_CENTS2, MAX_OPEN5, MAX_PER_CYCLE, ODDSPAPI_ODDS_CALL_CAP, NOTIONAL_USD2, EVERY_MS4, LEAGUES, BOOK_PREFERENCE, defaultFetcher2, KALSHI_BASE3, dollarsToCents, _papiSportsCache, _papiCatalogCache, _lastCycle2, _ownerId4, _started9, _idleLogged;
+var LANE2, STRATEGY2, sportsOddsShadowEnabled, num17, MIN_DIVERGENCE_PTS, MIN_ENTRY_CENTS2, MAX_ENTRY_CENTS2, SPREAD_MAX_CENTS2, MAX_OPEN5, MAX_PER_CYCLE, ODDSPAPI_ODDS_CALL_CAP, NOTIONAL_USD2, EVERY_MS4, LEAGUES, BOOK_PREFERENCE, defaultFetcher2, KALSHI_BASE3, dollarsToCents, _papiSportsCache, _papiCatalogCache, _lastCycle2, _ownerId4, _started9, _idleLogged;
 var init_kalshi_sports_shadow = __esm({
   "server/services/kalshi-sports-shadow.ts"() {
     "use strict";
@@ -79569,19 +79569,19 @@ var init_kalshi_sports_shadow = __esm({
     LANE2 = "kalshi_sports_shadow";
     STRATEGY2 = "sports_odds_benchmark";
     sportsOddsShadowEnabled = () => process.env.KALSHI_SPORTS_ODDS !== "off";
-    num16 = (n, d) => {
+    num17 = (n, d) => {
       const v = Number(process.env[n]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
-    MIN_DIVERGENCE_PTS = () => num16("KALSHI_SPORTS_SHADOW_MIN_DIVERGENCE_PTS", 4);
-    MIN_ENTRY_CENTS2 = () => Math.floor(num16("KALSHI_SPORTS_SHADOW_MIN_ENTRY_CENTS", 5));
-    MAX_ENTRY_CENTS2 = () => Math.floor(num16("KALSHI_SPORTS_SHADOW_MAX_ENTRY_CENTS", 96));
-    SPREAD_MAX_CENTS2 = () => Math.floor(num16("KALSHI_SPORTS_SHADOW_SPREAD_MAX_CENTS", 10));
-    MAX_OPEN5 = () => Math.floor(num16("KALSHI_SPORTS_SHADOW_MAX_OPEN", 40));
-    MAX_PER_CYCLE = () => Math.floor(num16("KALSHI_SPORTS_SHADOW_MAX_PER_CYCLE", 10));
-    ODDSPAPI_ODDS_CALL_CAP = () => Math.floor(num16("KALSHI_SPORTS_ODDSPAPI_CALL_CAP", 8));
-    NOTIONAL_USD2 = () => num16("KALSHI_SPORTS_SHADOW_NOTIONAL_USD", 100);
-    EVERY_MS4 = () => num16("KALSHI_SPORTS_SHADOW_EVERY_MIN", 360) * 6e4;
+    MIN_DIVERGENCE_PTS = () => num17("KALSHI_SPORTS_SHADOW_MIN_DIVERGENCE_PTS", 4);
+    MIN_ENTRY_CENTS2 = () => Math.floor(num17("KALSHI_SPORTS_SHADOW_MIN_ENTRY_CENTS", 5));
+    MAX_ENTRY_CENTS2 = () => Math.floor(num17("KALSHI_SPORTS_SHADOW_MAX_ENTRY_CENTS", 96));
+    SPREAD_MAX_CENTS2 = () => Math.floor(num17("KALSHI_SPORTS_SHADOW_SPREAD_MAX_CENTS", 10));
+    MAX_OPEN5 = () => Math.floor(num17("KALSHI_SPORTS_SHADOW_MAX_OPEN", 40));
+    MAX_PER_CYCLE = () => Math.floor(num17("KALSHI_SPORTS_SHADOW_MAX_PER_CYCLE", 10));
+    ODDSPAPI_ODDS_CALL_CAP = () => Math.floor(num17("KALSHI_SPORTS_ODDSPAPI_CALL_CAP", 8));
+    NOTIONAL_USD2 = () => num17("KALSHI_SPORTS_SHADOW_NOTIONAL_USD", 100);
+    EVERY_MS4 = () => num17("KALSHI_SPORTS_SHADOW_EVERY_MIN", 360) * 6e4;
     LEAGUES = [
       { key: "NFL", kalshiSeries: "KXNFLGAME", oddsApiSportKey: "americanfootball_nfl", oddspapiSportSlug: "american-football" },
       { key: "NBA", kalshiSeries: "KXNBAGAME", oddsApiSportKey: "basketball_nba", oddspapiSportSlug: "basketball" },
@@ -80035,7 +80035,7 @@ async function runKalshiLateFavoriteShadowCycle(userId) {
         result.reasons.push(`${city.name}: in window but no ensemble members \u2014 no entries`);
         continue;
       }
-      const guard = biasGuardBlocks(pool2.medianF, event.brackets, num17("KALSHI_WEATHER_SHADOW_MAX_BIAS_DEGREES", 3));
+      const guard = biasGuardBlocks(pool2.medianF, event.brackets, num18("KALSHI_WEATHER_SHADOW_MAX_BIAS_DEGREES", 3));
       if (guard.blocked) {
         result.reasons.push(`${city.name}: SKIP entries \u2014 ensemble median ${pool2.medianF.toFixed(1)}\xB0F vs market favorite mid ${guard.favoriteMid?.toFixed(1)}\xB0F (station-bias guard); snapshots recorded`);
       }
@@ -80471,7 +80471,7 @@ function startKalshiLateFavoriteShadow() {
   setInterval(tick3, EVERY_MS5()).unref?.();
   console.log("[kalshi-late-favorite] started \u2014 SHADOW lane on late-window favorites vs book/ensemble models (no Kalshi credentials, no orders).");
 }
-var LANE3, STRATEGY3, lateFavoriteShadowEnabled, num17, WINDOW_MAX_MIN, WINDOW_MIN_MIN, MIN_ENTRY_CENTS3, MAX_ENTRY_CENTS3, MIN_EDGE_PTS, SPREAD_MAX_CENTS3, MIN_LIQUIDITY, MAX_OPEN6, MAX_PER_CYCLE2, ODDS_CALL_CAP, NOTIONAL_USD3, EVERY_MS5, LATE_FAV_BAR, lateFavFeePct, lateFavSettlementReturnPct, defaultFetcher3, KALSHI_BASE4, dollarsToCents2, _papiSportsCache2, _papiCatalogCache2, _lastCycle3, _ownerId5, _started10, _idleLogged2;
+var LANE3, STRATEGY3, lateFavoriteShadowEnabled, num18, WINDOW_MAX_MIN, WINDOW_MIN_MIN, MIN_ENTRY_CENTS3, MAX_ENTRY_CENTS3, MIN_EDGE_PTS, SPREAD_MAX_CENTS3, MIN_LIQUIDITY, MAX_OPEN6, MAX_PER_CYCLE2, ODDS_CALL_CAP, NOTIONAL_USD3, EVERY_MS5, LATE_FAV_BAR, lateFavFeePct, lateFavSettlementReturnPct, defaultFetcher3, KALSHI_BASE4, dollarsToCents2, _papiSportsCache2, _papiCatalogCache2, _lastCycle3, _ownerId5, _started10, _idleLogged2;
 var init_kalshi_late_favorite_shadow = __esm({
   "server/services/kalshi-late-favorite-shadow.ts"() {
     "use strict";
@@ -80487,22 +80487,22 @@ var init_kalshi_late_favorite_shadow = __esm({
     LANE3 = "kalshi_late_favorite";
     STRATEGY3 = "late_window_favorite";
     lateFavoriteShadowEnabled = () => process.env.KALSHI_LATE_FAVORITE !== "off";
-    num17 = (n, d) => {
+    num18 = (n, d) => {
       const v = Number(process.env[n]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
-    WINDOW_MAX_MIN = () => num17("KALSHI_LATE_FAV_WINDOW_MIN", 60);
-    WINDOW_MIN_MIN = () => num17("KALSHI_LATE_FAV_WINDOW_MIN_MIN", 2);
-    MIN_ENTRY_CENTS3 = () => Math.floor(num17("KALSHI_LATE_FAV_MIN_ENTRY_CENTS", 85));
-    MAX_ENTRY_CENTS3 = () => Math.floor(num17("KALSHI_LATE_FAV_MAX_ENTRY_CENTS", 97));
-    MIN_EDGE_PTS = () => num17("KALSHI_LATE_FAV_MIN_EDGE_PTS", 3);
-    SPREAD_MAX_CENTS3 = () => Math.floor(num17("KALSHI_LATE_FAV_SPREAD_MAX_CENTS", 4));
-    MIN_LIQUIDITY = () => num17("KALSHI_LATE_FAV_MIN_LIQUIDITY", 100);
-    MAX_OPEN6 = () => Math.floor(num17("KALSHI_LATE_FAV_MAX_OPEN", 40));
-    MAX_PER_CYCLE2 = () => Math.floor(num17("KALSHI_LATE_FAV_MAX_PER_CYCLE", 10));
-    ODDS_CALL_CAP = () => Math.floor(num17("KALSHI_LATE_FAV_ODDS_CALL_CAP", 8));
-    NOTIONAL_USD3 = () => num17("KALSHI_LATE_FAV_NOTIONAL_USD", 100);
-    EVERY_MS5 = () => num17("KALSHI_LATE_FAV_EVERY_MIN", 5) * 6e4;
+    WINDOW_MAX_MIN = () => num18("KALSHI_LATE_FAV_WINDOW_MIN", 60);
+    WINDOW_MIN_MIN = () => num18("KALSHI_LATE_FAV_WINDOW_MIN_MIN", 2);
+    MIN_ENTRY_CENTS3 = () => Math.floor(num18("KALSHI_LATE_FAV_MIN_ENTRY_CENTS", 85));
+    MAX_ENTRY_CENTS3 = () => Math.floor(num18("KALSHI_LATE_FAV_MAX_ENTRY_CENTS", 97));
+    MIN_EDGE_PTS = () => num18("KALSHI_LATE_FAV_MIN_EDGE_PTS", 3);
+    SPREAD_MAX_CENTS3 = () => Math.floor(num18("KALSHI_LATE_FAV_SPREAD_MAX_CENTS", 4));
+    MIN_LIQUIDITY = () => num18("KALSHI_LATE_FAV_MIN_LIQUIDITY", 100);
+    MAX_OPEN6 = () => Math.floor(num18("KALSHI_LATE_FAV_MAX_OPEN", 40));
+    MAX_PER_CYCLE2 = () => Math.floor(num18("KALSHI_LATE_FAV_MAX_PER_CYCLE", 10));
+    ODDS_CALL_CAP = () => Math.floor(num18("KALSHI_LATE_FAV_ODDS_CALL_CAP", 8));
+    NOTIONAL_USD3 = () => num18("KALSHI_LATE_FAV_NOTIONAL_USD", 100);
+    EVERY_MS5 = () => num18("KALSHI_LATE_FAV_EVERY_MIN", 5) * 6e4;
     LATE_FAV_BAR = { minResolved: 50, maxDrawdownPct: 10 };
     lateFavFeePct = sportsFeePct;
     lateFavSettlementReturnPct = sportsSettlementReturnPct;
@@ -81934,12 +81934,12 @@ async function getSettingsOverview(userId) {
   }
   return { engines };
 }
-var num18, bool, text2, secs, ENGINES;
+var num19, bool, text2, secs, ENGINES;
 var init_settings_overview = __esm({
   "server/services/settings-overview.ts"() {
     "use strict";
     init_db();
-    num18 = (key, label, standard, from) => ({ key, from, label, standard, fmt: "num" });
+    num19 = (key, label, standard, from) => ({ key, from, label, standard, fmt: "num" });
     bool = (key, label, standard, from) => ({ key, from, label, standard, fmt: "bool" });
     text2 = (key, label, standard, from) => ({ key, from, label, standard, fmt: "text" });
     secs = (key, label, standard, from) => ({ key, from, label, standard, fmt: "secs" });
@@ -81949,24 +81949,24 @@ var init_settings_overview = __esm({
         name: "FX Engine",
         // Standards: getDefaultConfig() literal in live-trading-engine.ts.
         fields: [
-          num18("minConfidence", "Minimum confidence to trade", 70),
+          num19("minConfidence", "Minimum confidence to trade", 70),
           text2("strategyMode", "Strategy mode", "aggressive"),
-          num18("maxOpenTrades", "Max open trades at once", 5),
-          num18("riskPerTrade", "Risk per trade (%)", 1),
-          num18("maxRiskPerTradePct", "Hard cap: risk per trade (%)", 2),
-          num18("maxDailyLossPct", "Daily loss breaker (%)", 4),
-          num18("dailyLossLimit", "Daily loss limit (%)", 5),
-          num18("maxDrawdownPct", "Drawdown breaker below peak (%)", 8),
-          num18("drawdownShieldThreshold", "Drawdown shield (%)", 3),
-          num18("maxLotSize", "Max lot size", 0.1),
-          num18("maxLot", "Absolute lot ceiling (0 = none)", 0),
-          num18("maxDailyTrades", "Max trades per day (0 = unlimited)", 0),
-          num18("maxTradesPerPairPerDay", "Max trades per pair per day", 2),
+          num19("maxOpenTrades", "Max open trades at once", 5),
+          num19("riskPerTrade", "Risk per trade (%)", 1),
+          num19("maxRiskPerTradePct", "Hard cap: risk per trade (%)", 2),
+          num19("maxDailyLossPct", "Daily loss breaker (%)", 4),
+          num19("dailyLossLimit", "Daily loss limit (%)", 5),
+          num19("maxDrawdownPct", "Drawdown breaker below peak (%)", 8),
+          num19("drawdownShieldThreshold", "Drawdown shield (%)", 3),
+          num19("maxLotSize", "Max lot size", 0.1),
+          num19("maxLot", "Absolute lot ceiling (0 = none)", 0),
+          num19("maxDailyTrades", "Max trades per day (0 = unlimited)", 0),
+          num19("maxTradesPerPairPerDay", "Max trades per pair per day", 2),
           bool("trailingStopEnabled", "Trailing stops", true),
           bool("profitLockEnabled", "Profit lock from +1R", true),
-          num18("stopHoldUntilR", "Stop cannot tighten before (R)", 1),
+          num19("stopHoldUntilR", "Stop cannot tighten before (R)", 1),
           bool("propFirmMode", "Prop firm mode", false),
-          num18("propFirmDailyDrawdownLimit", "Prop firm daily drawdown (%)", 4),
+          num19("propFirmDailyDrawdownLimit", "Prop firm daily drawdown (%)", 4),
           bool("autoFlattenOnBreach", "Close trades when a breaker trips", false),
           bool("brainLearningMode", "Brain learning", true),
           bool("brainShadowEnabled", "Practice results feed the brain", true),
@@ -81983,12 +81983,12 @@ var init_settings_overview = __esm({
         name: "Sol Engine",
         // Standards: DEFAULT_CONFIG in sol-engine.ts.
         fields: [
-          num18("minConfidence", "Minimum confidence to trade", 65),
-          num18("riskPerTradePct", "Risk per trade (%)", 1),
-          num18("maxDailyTrades", "Max trades per day (0 = unlimited)", 0),
-          num18("maxTokens", "Max tokens tracked at once", 10),
+          num19("minConfidence", "Minimum confidence to trade", 65),
+          num19("riskPerTradePct", "Risk per trade (%)", 1),
+          num19("maxDailyTrades", "Max trades per day (0 = unlimited)", 0),
+          num19("maxTokens", "Max tokens tracked at once", 10),
           bool("shieldEnabled", "Loss shield", true),
-          num18("shieldThreshold", "Shield trips at drawdown (%)", 10),
+          num19("shieldThreshold", "Shield trips at drawdown (%)", 10),
           bool("useKelly", "Kelly position sizing", false),
           text2("directionFilter", "Direction filter", "buy_only"),
           bool("stopOrdersEnabled", "Stop orders", false),
@@ -82007,22 +82007,22 @@ var init_settings_overview = __esm({
         name: "Kalshi Engine",
         // Standards: DEFAULT_CONFIG in kalshi-engine.ts.
         fields: [
-          num18("minConfidence", "Minimum confidence to trade", 70),
-          num18("maxOpenTrades", "Max open trades at once", 3),
-          num18("maxTradesPerDay", "Max trades per day", 10),
-          num18("contractsPerTrade", "Contracts per trade", 5),
-          num18("riskPctPerTrade", "Risk per trade (%)", 5),
-          num18("takeProfitCents", "Take profit (%)", 50),
-          num18("stopLossCents", "Stop loss (%)", 40),
-          num18("minEntryPriceCents", "Cheapest entry allowed (cents)", 30),
+          num19("minConfidence", "Minimum confidence to trade", 70),
+          num19("maxOpenTrades", "Max open trades at once", 3),
+          num19("maxTradesPerDay", "Max trades per day", 10),
+          num19("contractsPerTrade", "Contracts per trade", 5),
+          num19("riskPctPerTrade", "Risk per trade (%)", 5),
+          num19("takeProfitCents", "Take profit (%)", 50),
+          num19("stopLossCents", "Stop loss (%)", 40),
+          num19("minEntryPriceCents", "Cheapest entry allowed (cents)", 30),
           bool("requireConfluence", "Requires confluence", true),
           bool("ruinGuardEnabled", "Ruin guard (bad-day halt)", true),
-          num18("dailyLossLimitPct", "Daily loss limit (%)", 5),
-          num18("maxDrawdownLimitPct", "Max drawdown limit (%)", 10),
+          num19("dailyLossLimitPct", "Daily loss limit (%)", 5),
+          num19("maxDrawdownLimitPct", "Max drawdown limit (%)", 10),
           bool("kalshiBrainGating", "Brain can hard-block setups", true),
           bool("brainLearningMode", "Brain learning", true),
           bool("weatherEnabled", "Weather engine", false),
-          num18("cooldownMinutes", "Cooldown between trades (min)", 20)
+          num19("cooldownMinutes", "Cooldown between trades (min)", 20)
         ],
         load: async (userId) => {
           const { getKalshiEngineState: getKalshiEngineState2 } = await Promise.resolve().then(() => (init_kalshi_engine(), kalshi_engine_exports));
@@ -82034,17 +82034,17 @@ var init_settings_overview = __esm({
         name: "Crypto Engine",
         // Standards: column defaults in ensure-cryptocom-engine-tables.ts.
         fields: [
-          num18("minConfidence", "Minimum confidence to trade", 70, "min_confidence"),
-          num18("maxOpenTrades", "Max open trades at once", 3, "max_open_trades"),
-          num18("riskPerTrade", "Risk per trade (%)", 1, "risk_per_trade"),
-          num18("dailyLossLimit", "Daily loss limit (%)", 5, "daily_loss_limit"),
-          num18("maxDailyTrades", "Max trades per day (0 = unlimited)", 0, "max_daily_trades"),
-          num18("drawdownShield", "Drawdown shield (%)", 3, "drawdown_shield_threshold"),
-          num18("leverage", "Leverage", 3, "leverage"),
+          num19("minConfidence", "Minimum confidence to trade", 70, "min_confidence"),
+          num19("maxOpenTrades", "Max open trades at once", 3, "max_open_trades"),
+          num19("riskPerTrade", "Risk per trade (%)", 1, "risk_per_trade"),
+          num19("dailyLossLimit", "Daily loss limit (%)", 5, "daily_loss_limit"),
+          num19("maxDailyTrades", "Max trades per day (0 = unlimited)", 0, "max_daily_trades"),
+          num19("drawdownShield", "Drawdown shield (%)", 3, "drawdown_shield_threshold"),
+          num19("leverage", "Leverage", 3, "leverage"),
           text2("directionFilter", "Direction filter", "both", "direction_filter"),
           bool("brainLearning", "Brain learning", true, "brain_learning_mode"),
           bool("cryptoBrain", "Crypto brain", true, "crypto_brain_enabled"),
-          num18("compositeScore", "Composite entry score needed", 72, "composite_min_edge_score"),
+          num19("compositeScore", "Composite entry score needed", 72, "composite_min_edge_score"),
           bool("autoExecution", "Auto execution", false, "enable_auto_execution"),
           bool("kelly", "Kelly position sizing", false, "use_kelly_criterion"),
           secs("scanInterval", "Scan interval", 12e4, "scan_interval_ms"),
@@ -82072,13 +82072,13 @@ __export(practice_costs_report_exports, {
 });
 function costModelConstants() {
   return {
-    cryptoFeeBps: num19("CRYPTO_PAPER_FEE_BPS", 30),
-    cryptoFeeDeepBps: num19("CRYPTO_PAPER_FEE_DEEP_BPS", 5),
-    cryptoFloorMult: num19("CRYPTO_PAPER_COST_FLOOR_MULT", 3),
-    solSlippagePct: num19("SOL_PAPER_SLIPPAGE_PCT", 0.5),
-    solFeePumpfunPct: num19("SOL_PAPER_FEE_PUMPFUN_PCT", 1),
-    solFeeDefaultPct: num19("SOL_PAPER_FEE_DEFAULT_PCT", 0.3),
-    solImpactFallbackPct: num19("SOL_PAPER_IMPACT_FALLBACK_PCT", 1)
+    cryptoFeeBps: num20("CRYPTO_PAPER_FEE_BPS", 30),
+    cryptoFeeDeepBps: num20("CRYPTO_PAPER_FEE_DEEP_BPS", 5),
+    cryptoFloorMult: num20("CRYPTO_PAPER_COST_FLOOR_MULT", 3),
+    solSlippagePct: num20("SOL_PAPER_SLIPPAGE_PCT", 0.5),
+    solFeePumpfunPct: num20("SOL_PAPER_FEE_PUMPFUN_PCT", 1),
+    solFeeDefaultPct: num20("SOL_PAPER_FEE_DEFAULT_PCT", 0.3),
+    solImpactFallbackPct: num20("SOL_PAPER_IMPACT_FALLBACK_PCT", 1)
   };
 }
 async function practiceCostReport(userId, days = 90) {
@@ -82112,12 +82112,12 @@ async function practiceCostReport(userId, days = 90) {
   }
   return out;
 }
-var num19, BANDS;
+var num20, BANDS;
 var init_practice_costs_report = __esm({
   "server/services/practice-costs-report.ts"() {
     "use strict";
     init_db();
-    num19 = (name, dflt) => {
+    num20 = (name, dflt) => {
       const v = Number(process.env[name]);
       return Number.isFinite(v) && v >= 0 ? v : dflt;
     };
@@ -95134,9 +95134,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "271dd368";
-var BUILD_BRANCH = "feat/vault-home-leads-transitions";
-var BUILT_AT = "2026-12-05T02:37:04.488Z";
+var BUILD_COMMIT = "332466ee-dirty";
+var BUILD_BRANCH = "feat/cams-center";
+var BUILT_AT = "2026-12-05T03:43:56.012Z";
 
 // server/stripe.ts
 init_db();
@@ -97645,11 +97645,592 @@ router2.post("/share", async (req, res2) => {
 });
 var trader_feed_default = router2;
 
+// server/routes/cams-center.ts
+init_db();
+import { Router as Router3 } from "express";
+
+// server/services/cams-center-core.ts
+var SCANNING_WINDOW_MS = 20 * 6e4;
+var IDLE_WINDOW_MS = 24 * 36e5;
+function deriveLaneStatus(lastActivityAt, nowMs) {
+  if (!lastActivityAt) return "off";
+  const t = Date.parse(lastActivityAt);
+  if (!Number.isFinite(t)) return "off";
+  const age = nowMs - t;
+  if (age <= SCANNING_WINDOW_MS) return "scanning";
+  if (age <= IDLE_WINDOW_MS) return "idle";
+  return "off";
+}
+function laneStatusLabel(status, lastActivityAt) {
+  if (status === "scanning") return "Scanning now";
+  if (status === "idle") return "Quiet right now";
+  return lastActivityAt ? "Off \u2014 nothing recent" : "No activity yet";
+}
+function resultOf(returnPct, rMultiple2) {
+  const v = rMultiple2 ?? returnPct;
+  if (v == null || !Number.isFinite(v) || v === 0) return "flat";
+  return v > 0 ? "win" : "loss";
+}
+function summarizeResolved(rows, openCount) {
+  const resolved = rows.length;
+  const wins = rows.filter((r) => resultOf(r.returnPct, r.rMultiple) === "win").length;
+  const rs = rows.map((r) => r.rMultiple).filter((v) => v != null && Number.isFinite(v));
+  const ps = rows.map((r) => r.returnPct).filter((v) => v != null && Number.isFinite(v));
+  return {
+    open: openCount,
+    resolved,
+    wins,
+    winRatePct: resolved > 0 ? Math.round(wins / resolved * 1e3) / 10 : null,
+    avgR: rs.length ? Math.round(rs.reduce((a, b) => a + b, 0) / rs.length * 100) / 100 : null,
+    avgPct: ps.length ? Math.round(ps.reduce((a, b) => a + b, 0) / ps.length * 100) / 100 : null
+  };
+}
+function ageMinutes(openedAt, nowMs) {
+  if (!openedAt) return null;
+  const t = Date.parse(openedAt);
+  if (!Number.isFinite(t)) return null;
+  return Math.max(0, Math.round((nowMs - t) / 6e4));
+}
+function truncate(text3, max = 140) {
+  if (!text3) return null;
+  const s = String(text3).replace(/\s+/g, " ").trim();
+  if (!s) return null;
+  return s.length > max ? `${s.slice(0, max - 1)}\u2026` : s;
+}
+var ZERO_TOTALS = { open: 0, resolved: 0, wins: 0, winRatePct: null, avgR: null, avgPct: null };
+function unavailablePanel(base) {
+  return {
+    note: null,
+    ...base,
+    lastActivityAt: base.lastActivityAt ?? null,
+    status: "off",
+    statusLabel: "Could not be read",
+    unavailable: true,
+    empty: true,
+    emptyNote: "This lane could not be read just now. The rest of the wall is live \u2014 this one will catch up on the next refresh.",
+    totals: ZERO_TOTALS,
+    books: [],
+    subfeeds: [],
+    feed: [],
+    stats: []
+  };
+}
+
+// server/routes/cams-center.ts
+var router3 = Router3();
+var iso = (v) => v ? new Date(v).toISOString() : null;
+var num9 = (v) => v == null || !Number.isFinite(Number(v)) ? null : Number(v);
+function resolvedRow(r, symbolKey = "symbol") {
+  const returnPct = num9(r.return_pct ?? r.net_pct);
+  const rMultiple2 = num9(r.r_multiple);
+  return {
+    symbol: String(r[symbolKey] ?? ""),
+    direction: r.direction ?? null,
+    result: resultOf(returnPct, rMultiple2),
+    returnPct,
+    rMultiple: rMultiple2,
+    exitReason: r.exit_reason ?? r.close_reason ?? null,
+    closedAt: iso(r.closed_at ?? r.resolved_at)
+  };
+}
+async function readBook(userId, book, opts) {
+  const now = Date.now();
+  const openRes = await pool.query(
+    `SELECT ${opts.openSelect} FROM ${book.table}
+      WHERE user_id = $1 AND status = 'open' ORDER BY opened_at DESC LIMIT 8`,
+    [userId]
+  );
+  const open2 = openRes.rows.map((r) => ({
+    symbol: String(r[book.symbolCol] ?? ""),
+    direction: r.direction ?? null,
+    entry: num9(r.entry_price),
+    entryLabel: r.entry_price_cents != null ? `${r.entry_price_cents}\xA2` : null,
+    currentPct: opts.currentPct ? opts.currentPct(r) : null,
+    bestPct: opts.bestPctCol ? num9(r[opts.bestPctCol]) : null,
+    note: opts.note ? opts.note(r) : r.strategy ? String(r.strategy) : null,
+    openedAt: iso(r.opened_at),
+    ageMin: ageMinutes(iso(r.opened_at), now)
+  }));
+  const resRes = await pool.query(
+    `SELECT ${book.symbolCol}, ${book.hasDirection ? "direction" : "NULL AS direction"}, ${book.returnCol} AS return_pct, r_multiple,
+            ${book.reasonCol} AS exit_reason, ${book.closedAtCol} AS closed_at
+       FROM ${book.table}
+      WHERE user_id = $1 AND status <> 'open' AND ${book.returnCol} IS NOT NULL
+      ORDER BY ${book.closedAtCol} DESC NULLS LAST LIMIT 1000`,
+    [userId]
+  );
+  const resolvedRows = resRes.rows.map((r) => ({ returnPct: num9(r.return_pct), rMultiple: num9(r.r_multiple) }));
+  const totals = summarizeResolved(resolvedRows, openRes.rows.length);
+  const recent = resRes.rows.slice(0, 5).map((r) => resolvedRow(r, book.symbolCol));
+  const actRes = await pool.query(
+    `SELECT max(greatest(opened_at, coalesce(${book.closedAtCol}, opened_at))) AS last_at
+       FROM ${book.table} WHERE user_id = $1`,
+    [userId]
+  );
+  return {
+    book: { id: book.id, title: book.title, totals, open: open2, recent },
+    lastActivityAt: iso(actRes.rows[0]?.last_at)
+  };
+}
+function finishPanel(base, hasContent) {
+  const status = deriveLaneStatus(base.lastActivityAt, Date.now());
+  return {
+    ...base,
+    status,
+    statusLabel: laneStatusLabel(status, base.lastActivityAt),
+    unavailable: false,
+    empty: !hasContent
+  };
+}
+async function solPanel(userId) {
+  const base = {
+    id: "sol",
+    title: "Sol \u2014 Wallet Follower Shadow",
+    subtitle: "Shadow = the follower mirrors real wallets with pretend SOL on real prices, behind a proven bar, so it learns without risking a dollar.",
+    lastActivityAt: null,
+    emptyNote: null,
+    note: null,
+    subfeeds: [],
+    feed: [],
+    stats: [],
+    totals: summarizeResolved([], 0)
+  };
+  try {
+    const { book, lastActivityAt } = await readBook(userId, {
+      id: "sol-follower",
+      title: "Follower shadow book",
+      table: "sol_follower_positions",
+      symbolCol: "symbol",
+      closedAtCol: "closed_at",
+      returnCol: "net_pct",
+      reasonCol: "close_reason",
+      hasDirection: false
+    }, {
+      openSelect: "symbol, entry_price, last_price, leader_label, opened_at",
+      note: (r) => r.leader_label ? `Mirroring ${r.leader_label}` : "Mirroring a followed wallet",
+      currentPct: (r) => num9(r.entry_price) && num9(r.last_price) ? Math.round((Number(r.last_price) / Number(r.entry_price) - 1) * 1e4) / 100 : null
+    });
+    const polled = await pool.query(
+      `SELECT max(last_polled_at) AS p FROM sol_follower_wallets WHERE user_id = $1`,
+      [userId]
+    );
+    const polledAt = iso(polled.rows[0]?.p);
+    const last2 = [lastActivityAt, polledAt].filter(Boolean).sort().slice(-1)[0] ?? null;
+    const has2 = book.totals.open > 0 || book.totals.resolved > 0;
+    return finishPanel({ ...base, lastActivityAt: last2, totals: book.totals, books: [book], emptyNote: has2 ? null : "No mirrored trades yet \u2014 the follower is watching the wallets you follow and has not seen a buy worth mirroring." }, has2);
+  } catch {
+    return unavailablePanel(base);
+  }
+}
+async function kalshiPanel(userId) {
+  const base = {
+    id: "kalshi-perps",
+    title: "Kalshi Perpetuals \u2014 Shadow",
+    subtitle: "Shadow = the perp brain trades pretend money on real Kalshi prices while it proves itself. The AI judge scores entries \u2014 it never blocks them.",
+    lastActivityAt: null,
+    emptyNote: null,
+    note: null,
+    subfeeds: [],
+    feed: [],
+    stats: [],
+    totals: summarizeResolved([], 0)
+  };
+  try {
+    const { book, lastActivityAt } = await readBook(userId, {
+      id: "kalshi-perp",
+      title: "Perp shadow book",
+      table: "kalshi_perp_shadow_trades",
+      symbolCol: "ticker",
+      closedAtCol: "closed_at",
+      returnCol: "return_pct",
+      reasonCol: "exit_reason",
+      hasDirection: true
+    }, {
+      openSelect: "ticker, direction, entry_price, peak_gain_pct, strategy, opened_at",
+      bestPctCol: "peak_gain_pct"
+    });
+    let feed = [];
+    try {
+      const j = await pool.query(
+        `SELECT t.ticker, c.ai_judge_verdict AS verdict, c.ai_judge_confidence AS conf, t.opened_at
+           FROM kalshi_perp_shadow_context c JOIN kalshi_perp_shadow_trades t ON t.id = c.trade_id
+          WHERE c.user_id = $1 AND c.ai_judge_verdict IS NOT NULL
+          ORDER BY t.opened_at DESC LIMIT 3`,
+        [userId]
+      );
+      feed = j.rows.map((r) => ({
+        kind: "AI judge",
+        text: `${r.ticker}: the judge said \u201C${r.verdict}\u201D${num9(r.conf) != null ? ` (${Math.round(Number(r.conf) * 100)}% sure)` : ""} \u2014 scored, never blocking.`,
+        at: iso(r.opened_at)
+      }));
+    } catch {
+      feed = [];
+    }
+    const subDefs = [
+      { id: "late-favorite", title: "Late-Window Favorite", table: "kalshi_late_favorite_shadow_trades" },
+      { id: "weather", title: "Weather Ensemble", table: "kalshi_weather_shadow_trades" },
+      { id: "sports", title: "Sports Odds Benchmark", table: "kalshi_sports_shadow_trades" }
+    ];
+    const subfeeds = [];
+    let subLast = null;
+    for (const sd of subDefs) {
+      try {
+        const sub = await readBook(userId, {
+          id: sd.id,
+          title: sd.title,
+          table: sd.table,
+          symbolCol: "ticker",
+          closedAtCol: "closed_at",
+          returnCol: "return_pct",
+          reasonCol: "exit_reason",
+          hasDirection: true
+        }, { openSelect: "ticker, direction, entry_price_cents, opened_at", note: () => sd.title });
+        const st = deriveLaneStatus(sub.lastActivityAt, Date.now());
+        subfeeds.push({
+          id: sd.id,
+          title: sd.title,
+          status: st,
+          statusLabel: laneStatusLabel(st, sub.lastActivityAt),
+          lastActivityAt: sub.lastActivityAt,
+          totals: sub.book.totals,
+          latest: sub.book.recent[0] ?? null
+        });
+        if (sub.lastActivityAt && (!subLast || sub.lastActivityAt > subLast)) subLast = sub.lastActivityAt;
+      } catch {
+      }
+    }
+    const last2 = [lastActivityAt, subLast].filter(Boolean).sort().slice(-1)[0] ?? null;
+    const has2 = book.totals.open > 0 || book.totals.resolved > 0 || subfeeds.some((s) => s.totals.open > 0 || s.totals.resolved > 0);
+    return finishPanel({
+      ...base,
+      lastActivityAt: last2,
+      totals: book.totals,
+      books: [book],
+      subfeeds,
+      feed,
+      emptyNote: has2 ? null : "No perp shadow trades yet \u2014 the lane scans on its own clock and only trades setups that pass its gates."
+    }, has2);
+  } catch {
+    return unavailablePanel(base);
+  }
+}
+async function cryptoDefiPanel(userId) {
+  const base = {
+    id: "crypto-defi",
+    title: "Crypto \u2014 DeFi Shadow + Paper",
+    subtitle: "Two practice books on real Base prices: the shadow book grades every strategy, the paper book runs the full engine with pretend money.",
+    lastActivityAt: null,
+    emptyNote: null,
+    note: null,
+    subfeeds: [],
+    feed: [],
+    stats: [],
+    totals: summarizeResolved([], 0)
+  };
+  try {
+    const shadow = await readBook(userId, {
+      id: "crypto-shadow",
+      title: "Shadow book",
+      table: "crypto_shadow_trades",
+      symbolCol: "symbol",
+      closedAtCol: "closed_at",
+      returnCol: "return_pct",
+      reasonCol: "exit_reason",
+      hasDirection: true
+    }, { openSelect: "symbol, direction, entry_price, peak_gain_pct, strategy, opened_at", bestPctCol: "peak_gain_pct" });
+    const paper = await readBook(userId, {
+      id: "crypto-paper",
+      title: "Paper book",
+      table: "crypto_paper_trades",
+      symbolCol: "symbol",
+      closedAtCol: "closed_at",
+      returnCol: "return_pct",
+      reasonCol: "exit_reason",
+      hasDirection: true
+    }, { openSelect: "symbol, direction, entry_price, strategy, opened_at" });
+    let feed = [];
+    try {
+      const j = await pool.query(
+        `SELECT t.symbol, c.judge_verdict AS verdict, c.judge_confidence AS conf, t.opened_at
+           FROM crypto_shadow_context c JOIN crypto_shadow_trades t ON t.id = c.trade_id
+          WHERE c.user_id = $1 AND c.judge_verdict IS NOT NULL
+          ORDER BY t.opened_at DESC LIMIT 3`,
+        [userId]
+      );
+      feed = j.rows.map((r) => ({
+        kind: "AI judge",
+        text: `${r.symbol}: the judge said \u201C${r.verdict}\u201D${num9(r.conf) != null ? ` (${Math.round(Number(r.conf) * 100)}% sure)` : ""} \u2014 scored, never blocking.`,
+        at: iso(r.opened_at)
+      }));
+    } catch {
+      feed = [];
+    }
+    const merged = await pool.query(
+      `SELECT return_pct, r_multiple FROM (
+         SELECT return_pct, r_multiple, closed_at FROM crypto_shadow_trades WHERE user_id = $1 AND status <> 'open' AND return_pct IS NOT NULL
+         UNION ALL
+         SELECT return_pct, r_multiple, closed_at FROM crypto_paper_trades WHERE user_id = $1 AND status <> 'open' AND return_pct IS NOT NULL
+       ) u ORDER BY closed_at DESC NULLS LAST LIMIT 1000`,
+      [userId]
+    );
+    const mergedTotals = summarizeResolved(
+      merged.rows.map((r) => ({ returnPct: num9(r.return_pct), rMultiple: num9(r.r_multiple) })),
+      shadow.book.totals.open + paper.book.totals.open
+    );
+    const last2 = [shadow.lastActivityAt, paper.lastActivityAt].filter(Boolean).sort().slice(-1)[0] ?? null;
+    const has2 = mergedTotals.resolved > 0 || mergedTotals.open > 0;
+    return finishPanel({
+      ...base,
+      lastActivityAt: last2,
+      totals: mergedTotals,
+      books: [shadow.book, paper.book],
+      feed,
+      emptyNote: has2 ? null : "No practice trades yet \u2014 the crypto scanner is parked until this lane is switched on, so both books are empty by design right now."
+    }, has2);
+  } catch {
+    return unavailablePanel(base);
+  }
+}
+async function cryptoPerpsPanel(userId) {
+  const base = {
+    id: "crypto-perps",
+    title: "Crypto Perps \u2014 Crypto.com Engine",
+    subtitle: "The perps engine (BTC / ETH / SOL) thinking out loud: every scan decision it made, in plain words.",
+    lastActivityAt: null,
+    emptyNote: null,
+    note: "This engine has no practice book of its own \u2014 when it practices, the trades land in the Crypto Paper book above. This feed is its real decision log.",
+    subfeeds: [],
+    books: [],
+    feed: [],
+    stats: [],
+    totals: summarizeResolved([], 0)
+  };
+  try {
+    const act = await pool.query(
+      `SELECT symbol, decision, reasoning, score, created_at FROM cryptocom_engine_activity
+        WHERE user_id = $1 ORDER BY created_at DESC LIMIT 5`,
+      [userId]
+    );
+    const feed = act.rows.map((r) => ({
+      kind: "Engine decision",
+      text: `${r.symbol}: ${r.decision}${num9(r.score) != null ? ` (score ${Math.round(Number(r.score))})` : ""}${r.reasoning ? ` \u2014 ${truncate(r.reasoning, 120)}` : ""}`,
+      at: iso(r.created_at)
+    }));
+    let lastActivityAt = feed[0]?.at ?? null;
+    const stats = [];
+    try {
+      const hb2 = await pool.query(`SELECT tick_at, phase, last_error FROM crypto_engine_heartbeat WHERE id = 1`);
+      const row = hb2.rows[0];
+      if (row) {
+        const tick3 = iso(row.tick_at);
+        if (tick3 && (!lastActivityAt || tick3 > lastActivityAt)) lastActivityAt = tick3;
+        if (row.phase) stats.push({ label: "Worker phase", value: String(row.phase) });
+        if (row.last_error) stats.push({ label: "Last worker error", value: truncate(row.last_error, 100) ?? "" });
+      }
+    } catch {
+    }
+    const has2 = feed.length > 0;
+    return finishPanel({
+      ...base,
+      lastActivityAt,
+      feed,
+      stats,
+      emptyNote: has2 ? null : "No engine decisions logged yet \u2014 the perps engine has not scanned since this server started."
+    }, has2);
+  } catch {
+    return unavailablePanel(base);
+  }
+}
+async function fxPanel(userId) {
+  const base = {
+    id: "fx",
+    title: "FX \u2014 Brain Shadow",
+    subtitle: "When the live FX engine gets blocked, the brain practices the trade in shadow anyway \u2014 so a blocked idea still teaches its lesson.",
+    lastActivityAt: null,
+    emptyNote: null,
+    note: null,
+    subfeeds: [],
+    feed: [],
+    stats: [],
+    totals: summarizeResolved([], 0)
+  };
+  try {
+    const now = Date.now();
+    const openRes = await pool.query(
+      `SELECT symbol, direction, entry, source, reason, created_at FROM brain_shadow_trades
+        WHERE user_id = $1 AND status = 'open' ORDER BY created_at DESC LIMIT 8`,
+      [userId]
+    );
+    const open2 = openRes.rows.map((r) => ({
+      symbol: String(r.symbol ?? ""),
+      direction: r.direction ?? null,
+      entry: num9(r.entry),
+      entryLabel: null,
+      currentPct: null,
+      bestPct: null,
+      note: truncate(r.reason) ?? (r.source ? `Blocked live entry (${r.source})` : "Blocked live entry"),
+      openedAt: iso(r.created_at),
+      ageMin: ageMinutes(iso(r.created_at), now)
+    }));
+    const resRes = await pool.query(
+      `SELECT symbol, direction, r_multiple, resolved_at FROM brain_shadow_trades
+        WHERE user_id = $1 AND status <> 'open' AND r_multiple IS NOT NULL
+        ORDER BY resolved_at DESC NULLS LAST LIMIT 1000`,
+      [userId]
+    );
+    const totals = summarizeResolved(
+      resRes.rows.map((r) => ({ returnPct: null, rMultiple: num9(r.r_multiple) })),
+      openRes.rows.length
+    );
+    const recent = resRes.rows.slice(0, 5).map((r) => ({
+      symbol: String(r.symbol ?? ""),
+      direction: r.direction ?? null,
+      result: resultOf(null, num9(r.r_multiple)),
+      returnPct: null,
+      rMultiple: num9(r.r_multiple),
+      exitReason: null,
+      closedAt: iso(r.resolved_at)
+    }));
+    const act = await pool.query(
+      `SELECT max(greatest(created_at, coalesce(resolved_at, created_at))) AS last_at FROM brain_shadow_trades WHERE user_id = $1`,
+      [userId]
+    );
+    const book = { id: "fx-brain-shadow", title: "Brain shadow book", totals, open: open2, recent };
+    const has2 = totals.open > 0 || totals.resolved > 0;
+    return finishPanel({
+      ...base,
+      lastActivityAt: iso(act.rows[0]?.last_at),
+      totals,
+      books: [book],
+      emptyNote: has2 ? null : "No shadow trades yet \u2014 the brain only opens one when a live FX entry gets blocked, and none has been blocked yet."
+    }, has2);
+  } catch {
+    return unavailablePanel(base);
+  }
+}
+async function brainPanel(userId) {
+  const base = {
+    id: "brain",
+    title: "The Brain \u2014 Across Every Engine",
+    subtitle: "What the brain blocked, scored, and learned lately \u2014 the lessons it is carrying into the next trade.",
+    lastActivityAt: null,
+    emptyNote: null,
+    note: null,
+    subfeeds: [],
+    books: [],
+    totals: summarizeResolved([], 0)
+  };
+  try {
+    const items = [];
+    const push = (kind, text3, at) => items.push({ kind, text: text3, at, _t: at ? Date.parse(at) : 0 });
+    try {
+      const blocks = await pool.query(
+        `SELECT lane, strategy_key, bucket, reason, created_at FROM shadow_lesson_blocks
+          WHERE user_id = $1 ORDER BY created_at DESC LIMIT 4`,
+        [userId]
+      );
+      for (const r of blocks.rows) {
+        push("Lesson block", `${r.lane} \xB7 ${r.strategy_key} \xB7 ${r.bucket} \u2014 ${truncate(r.reason, 120) ?? "blocked by a learned lesson"}`, iso(r.created_at));
+      }
+    } catch {
+    }
+    try {
+      const opens = await pool.query(
+        `SELECT symbol, direction, source, created_at FROM brain_shadow_trades
+          WHERE user_id = $1 ORDER BY created_at DESC LIMIT 3`,
+        [userId]
+      );
+      for (const r of opens.rows) {
+        push("Brain shadow", `${r.symbol} ${r.direction ?? ""} \u2014 a blocked live entry being practiced in shadow (${r.source ?? "fx"})`, iso(r.created_at));
+      }
+    } catch {
+    }
+    try {
+      const j = await pool.query(
+        `SELECT t.ticker AS symbol, c.ai_judge_verdict AS verdict, t.opened_at AS at FROM kalshi_perp_shadow_context c
+           JOIN kalshi_perp_shadow_trades t ON t.id = c.trade_id
+          WHERE c.user_id = $1 AND c.ai_judge_verdict IS NOT NULL ORDER BY t.opened_at DESC LIMIT 2`,
+        [userId]
+      );
+      for (const r of j.rows) push("AI judge", `${r.symbol}: judged \u201C${r.verdict}\u201D on a perp shadow entry \u2014 score only, never a gate.`, iso(r.at));
+    } catch {
+    }
+    items.sort((a, b) => b._t - a._t);
+    const feed = items.slice(0, 6).map(({ _t, ...rest }) => rest);
+    const stats = [];
+    try {
+      const c = await pool.query(
+        `SELECT count(*)::int AS n FROM shadow_lesson_blocks WHERE user_id = $1 AND created_at > now() - interval '7 days'`,
+        [userId]
+      );
+      stats.push({ label: "Lesson blocks, last 7 days", value: String(c.rows[0]?.n ?? 0) });
+    } catch {
+    }
+    try {
+      const c = await pool.query(
+        `SELECT count(*)::int AS n FROM brain_shadow_trades WHERE user_id = $1 AND status = 'open'`,
+        [userId]
+      );
+      stats.push({ label: "Brain shadow trades open now", value: String(c.rows[0]?.n ?? 0) });
+    } catch {
+    }
+    const lastActivityAt = feed[0]?.at ?? null;
+    const has2 = feed.length > 0;
+    const p2 = finishPanel({
+      ...base,
+      lastActivityAt,
+      feed,
+      stats,
+      emptyNote: has2 ? null : "Nothing learned yet on this fresh start \u2014 the brain files its first lesson the first time a lane blocks or scores a trade."
+    }, has2);
+    return p2;
+  } catch {
+    return unavailablePanel({ ...base, feed: [] });
+  }
+}
+router3.get("/", async (req, res2) => {
+  try {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    if (process.env.CAMS_CENTER === "off") {
+      return res2.json({ enabled: false, generatedAt: (/* @__PURE__ */ new Date()).toISOString(), refreshSec: 45, referralCode: null, lanesScanning: 0, totalOpen: 0, panels: [] });
+    }
+    const userId = req.user.id;
+    const panels = await Promise.all([
+      solPanel(userId),
+      kalshiPanel(userId),
+      cryptoDefiPanel(userId),
+      cryptoPerpsPanel(userId),
+      fxPanel(userId),
+      brainPanel(userId)
+    ]);
+    let referralCode = null;
+    try {
+      const rc = await pool.query(`SELECT referral_code FROM users WHERE id = $1`, [userId]);
+      referralCode = rc.rows[0]?.referral_code ?? null;
+    } catch {
+      referralCode = null;
+    }
+    res2.json({
+      enabled: true,
+      generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      refreshSec: 45,
+      referralCode,
+      lanesScanning: panels.filter((p2) => p2.status === "scanning").length,
+      totalOpen: panels.reduce((a, p2) => a + p2.totals.open, 0),
+      panels
+    });
+  } catch (error) {
+    console.error("Error building cams center:", error);
+    res2.status(500).json({ error: "Failed to build the cams center" });
+  }
+});
+var cams_center_default = router3;
+
 // server/routes/tradovate.ts
 init_storage();
 init_tradovate();
 init_futures_instruments();
-import { Router as Router3 } from "express";
+import { Router as Router4 } from "express";
 
 // server/futures-prop-firms.ts
 var FUTURES_PROP_FIRM_PRESETS = {
@@ -98173,7 +98754,7 @@ namespace NinjaTrader.NinjaScript.Strategies
 
 // server/routes/tradovate.ts
 init_futures_scanner();
-var router3 = Router3();
+var router4 = Router4();
 function requireAuth(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
@@ -98184,13 +98765,13 @@ function requireAuth(req, res2) {
 function getUserId(req) {
   return req.user.id;
 }
-router3.get("/tradovate/api-status", (_req, res2) => {
+router4.get("/tradovate/api-status", (_req, res2) => {
   const cid = process.env.TRADOVATE_CID;
   const sec = process.env.TRADOVATE_SEC;
   const configured = !!(cid && parseInt(cid, 10) > 0 && sec && sec.length > 0);
   res2.json({ configured, message: configured ? "Tradovate API ready" : "Tradovate API credentials not yet configured by admin" });
 });
-router3.get("/tradovate/connection", async (req, res2) => {
+router4.get("/tradovate/connection", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   try {
     const connection2 = await storage.getUserTradovateConnection(getUserId(req));
@@ -98201,7 +98782,7 @@ router3.get("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router3.post("/tradovate/connection", async (req, res2) => {
+router4.post("/tradovate/connection", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -98241,7 +98822,7 @@ router3.post("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router3.patch("/tradovate/connection", async (req, res2) => {
+router4.patch("/tradovate/connection", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -98259,7 +98840,7 @@ router3.patch("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router3.delete("/tradovate/connection", async (req, res2) => {
+router4.delete("/tradovate/connection", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -98271,7 +98852,7 @@ router3.delete("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router3.post("/tradovate/test", async (req, res2) => {
+router4.post("/tradovate/test", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -98311,7 +98892,7 @@ router3.post("/tradovate/test", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router3.get("/tradovate/account", async (req, res2) => {
+router4.get("/tradovate/account", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -98350,7 +98931,7 @@ router3.get("/tradovate/account", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router3.get("/tradovate/positions", async (req, res2) => {
+router4.get("/tradovate/positions", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -98371,7 +98952,7 @@ router3.get("/tradovate/positions", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router3.get("/tradovate/trades", async (req, res2) => {
+router4.get("/tradovate/trades", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -98381,7 +98962,7 @@ router3.get("/tradovate/trades", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router3.post("/tradovate/execute", async (req, res2) => {
+router4.post("/tradovate/execute", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -98450,21 +99031,21 @@ router3.post("/tradovate/execute", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router3.get("/futures/instruments", (_req, res2) => {
+router4.get("/futures/instruments", (_req, res2) => {
   res2.json({ instruments: Object.values(FUTURES_INSTRUMENTS) });
 });
-router3.get("/futures/strategies/:symbol", (req, res2) => {
+router4.get("/futures/strategies/:symbol", (req, res2) => {
   const { symbol } = req.params;
   const strategies = getFuturesStrategiesForSymbol(symbol);
   res2.json({ symbol: symbol.toUpperCase(), strategies, total: FUTURES_PROVEN_STRATEGIES.length });
 });
-router3.get("/futures/strategies", (_req, res2) => {
+router4.get("/futures/strategies", (_req, res2) => {
   res2.json({ strategies: FUTURES_PROVEN_STRATEGIES });
 });
-router3.get("/futures/prop-firm-presets", (_req, res2) => {
+router4.get("/futures/prop-firm-presets", (_req, res2) => {
   res2.json({ presets: buildPresetsTableResponse() });
 });
-router3.post("/futures/contract-size", (req, res2) => {
+router4.post("/futures/contract-size", (req, res2) => {
   const { symbol, accountBalance, riskPercent, entryPrice, stopLossPrice } = req.body;
   if (!symbol || !accountBalance || !riskPercent) {
     return res2.status(400).json({ error: "symbol, accountBalance, riskPercent required" });
@@ -98481,7 +99062,7 @@ router3.post("/futures/contract-size", (req, res2) => {
   const maxContracts = Math.floor(accountBalance * riskPercent / 100 / dollarRiskPerContract);
   res2.json({ contracts: Math.max(1, maxContracts), dollarRisk: dollarRiskPerContract * Math.max(1, maxContracts), instrument: inst });
 });
-router3.post("/futures/generate-ninjatrader", async (req, res2) => {
+router4.post("/futures/generate-ninjatrader", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const { symbol, analyses, config } = req.body;
   if (!symbol) return res2.status(400).json({ error: "symbol required" });
@@ -98497,14 +99078,14 @@ router3.post("/futures/generate-ninjatrader", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router3.get("/futures-engine/config", async (req, res2) => {
+router4.get("/futures-engine/config", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   let config = await storage.getUserFuturesEngineConfig(userId);
   if (!config) config = await storage.upsertFuturesEngineConfig(userId, {});
   res2.json(config);
 });
-router3.patch("/futures-engine/config", async (req, res2) => {
+router4.patch("/futures-engine/config", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const allowed = [
@@ -98566,21 +99147,21 @@ router3.patch("/futures-engine/config", async (req, res2) => {
   const config = await storage.upsertFuturesEngineConfig(userId, updateData);
   res2.json(config);
 });
-router3.post("/futures-brain/learn", async (req, res2) => {
+router4.post("/futures-brain/learn", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const { runFuturesBrainLearning: runFuturesBrainLearning2 } = await Promise.resolve().then(() => (init_futures_brain(), futures_brain_exports));
   const brain = await runFuturesBrainLearning2(userId);
   res2.json({ learned: true, ...brain });
 });
-router3.get("/futures-brain/status", async (req, res2) => {
+router4.get("/futures-brain/status", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const { getOrRefreshFuturesBrain: getOrRefreshFuturesBrain2 } = await Promise.resolve().then(() => (init_futures_brain(), futures_brain_exports));
   const brain = await getOrRefreshFuturesBrain2(userId);
   res2.json({ learned: !!brain, ...brain || {} });
 });
-router3.get("/futures-brain/summary", async (req, res2) => {
+router4.get("/futures-brain/summary", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const trades = await storage.getUserFuturesEngineTrades(userId, 500);
@@ -98615,7 +99196,7 @@ router3.get("/futures-brain/summary", async (req, res2) => {
   })).sort((a, b) => b.winRate - a.winRate).slice(0, 15);
   res2.json({ sourceBreakdown, topSetups, totalClosedLast30d: closed.length });
 });
-router3.get("/futures-engine/consensus", (req, res2) => {
+router4.get("/futures-engine/consensus", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const consensus = global.futuresEngineConsensus?.[userId] || [];
@@ -98627,7 +99208,7 @@ router3.get("/futures-engine/consensus", (req, res2) => {
   };
   res2.json({ consensus, summary, updatedAt: consensus[0]?.timestamp || null });
 });
-router3.post("/tradovate/scanner/start", async (req, res2) => {
+router4.post("/tradovate/scanner/start", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -98684,7 +99265,7 @@ router3.post("/tradovate/scanner/start", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router3.post("/tradovate/scanner/stop", async (req, res2) => {
+router4.post("/tradovate/scanner/stop", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   stopFuturesScanner(userId);
@@ -98692,7 +99273,7 @@ router3.post("/tradovate/scanner/stop", async (req, res2) => {
   });
   res2.json({ success: true, status: "stopped" });
 });
-router3.get("/tradovate/scanner/status", (req, res2) => {
+router4.get("/tradovate/scanner/status", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const state = getFuturesScannerState(userId);
@@ -98710,19 +99291,19 @@ router3.get("/tradovate/scanner/status", (req, res2) => {
     symbolPerformance: state.symbolPerformance
   });
 });
-router3.get("/tradovate/scanner/activities", (req, res2) => {
+router4.get("/tradovate/scanner/activities", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const limit = parseInt(req.query.limit || "50", 10);
   res2.json({ activities: getFuturesScannerActivities(userId, limit) });
 });
-router3.get("/tradovate/scanner/signals", (req, res2) => {
+router4.get("/tradovate/scanner/signals", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const limit = parseInt(req.query.limit || "20", 10);
   res2.json({ signals: getFuturesScannerSignals(userId, limit) });
 });
-router3.post("/tradovate/scanner/outcome", (req, res2) => {
+router4.post("/tradovate/scanner/outcome", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const { symbol, won, rMultiple: rMultiple2 } = req.body;
@@ -98730,12 +99311,12 @@ router3.post("/tradovate/scanner/outcome", (req, res2) => {
   recordFuturesTradeOutcome(userId, symbol, won, rMultiple2 || 0);
   res2.json({ success: true });
 });
-var tradovate_default = router3;
+var tradovate_default = router4;
 
 // server/routes/moomoo.ts
 init_moomoo();
-import { Router as Router4 } from "express";
-var router4 = Router4();
+import { Router as Router5 } from "express";
+var router5 = Router5();
 function requireAuth2(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
@@ -98746,7 +99327,7 @@ function requireAuth2(req, res2) {
 function getUserId2(req) {
   return req.user.id;
 }
-router4.get("/moomoo/status", (req, res2) => {
+router5.get("/moomoo/status", (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc) return res2.json({ connected: false, isPaper: true, message: "Not connected" });
@@ -98757,7 +99338,7 @@ router4.get("/moomoo/status", (req, res2) => {
     message: svc.isConnected() ? svc.isPaperMode() ? "Paper trading active" : "Live OpenD connection active" : "Connecting..."
   });
 });
-router4.post("/moomoo/connect", async (req, res2) => {
+router5.post("/moomoo/connect", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId2(req);
   try {
@@ -98782,12 +99363,12 @@ router4.post("/moomoo/connect", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router4.delete("/moomoo/connection", (req, res2) => {
+router5.delete("/moomoo/connection", (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   removeMoomooService(getUserId2(req));
   res2.json({ success: true, message: "Moomoo disconnected" });
 });
-router4.get("/moomoo/account", async (req, res2) => {
+router5.get("/moomoo/account", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
@@ -98798,7 +99379,7 @@ router4.get("/moomoo/account", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router4.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
+router5.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
@@ -98809,7 +99390,7 @@ router4.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router4.post("/moomoo/options-order", async (req, res2) => {
+router5.post("/moomoo/options-order", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
@@ -98824,14 +99405,14 @@ router4.post("/moomoo/options-order", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-var moomoo_default = router4;
+var moomoo_default = router5;
 
 // server/routes/bizBuilder.ts
 init_db();
 init_schema();
-import { Router as Router5 } from "express";
+import { Router as Router6 } from "express";
 import { eq as eq12, desc as desc5 } from "drizzle-orm";
-var router5 = Router5();
+var router6 = Router6();
 function requireAuth3(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
@@ -98883,7 +99464,7 @@ var BANK_URLS = {
   relay: process.env.RELAY_REF_URL || "https://relayfi.com",
   found: process.env.FOUND_REF_URL || "https://found.com"
 };
-router5.post("/biz-builder/create", async (req, res2) => {
+router6.post("/biz-builder/create", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   const userId = getUserId3(req);
   try {
@@ -98919,7 +99500,7 @@ Return JSON: {
     res2.status(500).json({ error: e.message });
   }
 });
-router5.get("/biz-builder/my-profile", async (req, res2) => {
+router6.get("/biz-builder/my-profile", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   const userId = getUserId3(req);
   try {
@@ -98939,7 +99520,7 @@ router5.get("/biz-builder/my-profile", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router5.get("/biz-builder/:profileId", async (req, res2) => {
+router6.get("/biz-builder/:profileId", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -98959,7 +99540,7 @@ router5.get("/biz-builder/:profileId", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router5.post("/biz-builder/:profileId/name-check", async (req, res2) => {
+router6.post("/biz-builder/:profileId/name-check", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -98981,7 +99562,7 @@ router5.post("/biz-builder/:profileId/name-check", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router5.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
+router6.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -98998,7 +99579,7 @@ router5.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router5.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
+router6.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -99015,7 +99596,7 @@ router5.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router5.post("/biz-builder/:profileId/generate-credit-tasks", async (req, res2) => {
+router6.post("/biz-builder/:profileId/generate-credit-tasks", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -99067,7 +99648,7 @@ Return a JSON array: [{ "task_name": "string", "task_type": "net30"|"credit_moni
     res2.status(500).json({ error: e.message });
   }
 });
-router5.post("/biz-builder/:profileId/generate-funding-matches", async (req, res2) => {
+router6.post("/biz-builder/:profileId/generate-funding-matches", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -99100,7 +99681,7 @@ Return a JSON array: [{ "funder_name": "string", "funder_type": "grant"|"cdfi"|"
     res2.status(500).json({ error: e.message });
   }
 });
-router5.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
+router6.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const taskId = parseInt(req.params.taskId);
@@ -99118,7 +99699,7 @@ router5.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-var bizBuilder_default = router5;
+var bizBuilder_default = router6;
 
 // server/routes.ts
 init_vedd_token_service();
@@ -100486,6 +101067,7 @@ async function registerRoutes(app2, existingServer) {
   newsService.initialize(process.env.FINNHUB_API_KEY, process.env.OPENAI_API_KEY);
   app2.use("/api/vedd", vedd_token_default);
   app2.use("/api/trader-feed", trader_feed_default);
+  app2.use("/api/cams-center", cams_center_default);
   app2.use("/api", tradovate_default);
   app2.use("/api", moomoo_default);
   app2.use("/api", bizBuilder_default);
@@ -119426,16 +120008,16 @@ Respond with ONLY valid JSON:
     try {
       const { runRuinConeSimulation: runRuinConeSimulation2 } = await Promise.resolve().then(() => (init_ruin_cone(), ruin_cone_exports));
       const q = req.query;
-      const num20 = (v) => v != null && v !== "" ? Number(v) : void 0;
+      const num21 = (v) => v != null && v !== "" ? Number(v) : void 0;
       const result = await runRuinConeSimulation2(userId, {
-        numSimulations: num20(q.numSimulations),
-        numTrades: num20(q.numTrades),
-        startingEquity: num20(q.startingEquity),
-        dailyLossLimit: num20(q.dailyLossLimit),
-        maxDrawdownLimit: num20(q.maxDrawdownLimit),
-        consistencyRuleThreshold: num20(q.consistencyRuleThreshold),
-        profitTarget: num20(q.profitTarget),
-        sourceLimit: num20(q.sourceLimit),
+        numSimulations: num21(q.numSimulations),
+        numTrades: num21(q.numTrades),
+        startingEquity: num21(q.startingEquity),
+        dailyLossLimit: num21(q.dailyLossLimit),
+        maxDrawdownLimit: num21(q.maxDrawdownLimit),
+        consistencyRuleThreshold: num21(q.consistencyRuleThreshold),
+        profitTarget: num21(q.profitTarget),
+        sourceLimit: num21(q.sourceLimit),
         source: q.source ? String(q.source) : void 0,
         noCache: q.nocache === "1" || q.noCache === "true"
       });

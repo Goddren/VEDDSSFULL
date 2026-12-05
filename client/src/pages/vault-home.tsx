@@ -10,6 +10,7 @@ import {
   TOKEN_REWARDS, VAULT_RANKS, VAULT_PERKS, VAULT_REDEMPTIONS, FREE_PATH_MILESTONES,
 } from "@shared/token-rewards";
 import { PageTransition, RevealSection, useCountUp, useInView } from "@/components/vault-motion";
+import CamsCenterCard from "@/components/cams-center-card";
 
 /* Vault Home — the YG → OG member rewards dashboard (Dec 4, 2026).
    Specs: VAULT-HOME-SPEC.md (v1), VEDDED-PATH-SPEC.md (v2),
@@ -407,6 +408,9 @@ export default function VaultHomePage() {
                 </div>
               </RevealSection>
             )}
+
+            {/* ── Cams Center: the Watch pillar's home ────────────── */}
+            <CamsCenterCard />
 
             {/* ── Watch it work: paper + shadow ─────────────────── */}
             <div>

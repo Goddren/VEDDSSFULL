@@ -151,7 +151,7 @@ export const VAULT_PERKS = [
 export const PATH_PILLARS = [
   { id: 'word',  name: 'The Word', blurb: 'The daily devotional — one Word, one lesson, filed by number.', href: '/devotional',            actions: ['devotional_solo', 'devotional_group'] },
   { id: 'learn', name: 'Learn',    blurb: 'The day\'s education module — how the tools actually work.',   href: '/ambassador-training',   actions: ['training_module'] },
-  { id: 'watch', name: 'Watch',    blurb: 'Watch the brain work — monitor, analysis, or strategy review.', href: '/live-monitor',         actions: ['live_monitor_check', 'analysis_view', 'strategy_review'] },
+  { id: 'watch', name: 'Watch',    blurb: 'Watch the brain work — the Cams Center wall, analysis, or strategy review.', href: '/cams-center',         actions: ['live_monitor_check', 'analysis_view', 'strategy_review'] },
   { id: 'move',  name: 'Move',     blurb: 'The call to action — a marketing lesson done in VEDD\'s own tools, pre-approved copy only.', href: '/ambassador/content-studio', actions: ['daily_post', 'blog_share', 'daily_comment'] },
   { id: 'prove', name: 'Prove',    blurb: 'Complete the day\'s Free-to-Pro journey step. Finish the day.', href: '/ambassador/free-path', actions: ['journey_day_complete'] },
 ] as const;

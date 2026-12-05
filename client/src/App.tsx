@@ -125,6 +125,7 @@ import AmbassadorFreePathPage from "@/pages/ambassador-free-path";
 import VaultHomePage from "@/pages/vault-home";
 import JoinPage from "@/pages/join";
 import TraderFeedPage from "@/pages/trader-feed";
+import CamsCenterPage from "@/pages/cams-center";
 import TokenInvestmentsPage from "@/pages/token-investments";
 import MicroGrowthPage from "@/pages/micro-growth";
 import ActivityHubPage from "@/pages/activity-hub";
@@ -268,6 +269,7 @@ function AppLayout() {
             <ProtectedRoute path="/ambassador/free-path" component={AmbassadorFreePathPage} />
             <ProtectedRoute path="/vault-home" component={VaultHomePage} />
             <ProtectedRoute path="/trader-feed" component={TraderFeedPage} />
+            <ProtectedRoute path="/cams-center" component={CamsCenterPage} />
             <ProtectedRoute path="/ambassador/content-studio" component={ContentStudioPage} />
             <ProtectedRoute path="/lead-hunter" component={LeadHunterPage} />
             <ProtectedRoute path="/ambassador-prime" component={AmbassadorPrimePage} />
