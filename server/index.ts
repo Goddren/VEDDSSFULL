@@ -1729,6 +1729,13 @@ async function withRetry<T>(
     const { startSolFollowerShadow } = await import('./services/sol-follower');
     startSolFollowerShadow();
 
+    // Perp MIMIC (Trader Feed, Dec 4, 2026) — mirrors followed traders'
+    // Kalshi perp SHADOW trades into the mimicker's own shadow book on
+    // the same terms, fresh signals only. No credentials, no orders;
+    // kill switches PERP_MIMIC=off / TRADER_FEED=off.
+    const { startPerpMimicLoop } = await import('./services/perp-mimic');
+    startPerpMimicLoop();
+
     // Content Studio video-job watchdog — resumes explainer/clip/reel jobs
     // whose in-process runner died with a previous boot (deploy/restart),
     // so a video finishes server-side even when the user has closed the

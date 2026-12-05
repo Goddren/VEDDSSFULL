@@ -818,6 +818,14 @@ const Header: React.FC = () => {
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem className="cursor-pointer" asChild>
+                    <Link href="/trader-feed">
+                      <div className="flex items-center w-full text-red-400">
+                        <TrendingUp className="mr-2 h-4 w-4" />
+                        <span>Trader Feed</span>
+                      </div>
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="cursor-pointer" asChild>
                     <Link href="/ambassador/free-path">
                       <div className="flex items-center w-full text-emerald-400">
                         <Rocket className="mr-2 h-4 w-4" />
