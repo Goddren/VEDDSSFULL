@@ -14512,10 +14512,10 @@ async function computeBreakoutScore(currentPrice, m1Candles = [], m5Candles = []
   else grade = "PASS";
   const atrCandles = h1Candles.length >= 14 ? h1Candles : m15Candles.length >= 14 ? m15Candles : m5Candles;
   const atr = calcATR(atrCandles, 14);
-  const sign = direction === "BUY" ? 1 : -1;
-  const tp1 = direction !== "NEUTRAL" ? currentPrice + sign * atr : 0;
-  const tp2 = direction !== "NEUTRAL" ? currentPrice + sign * atr * 2 : 0;
-  const tp3 = direction !== "NEUTRAL" ? currentPrice + sign * atr * 3 : 0;
+  const sign2 = direction === "BUY" ? 1 : -1;
+  const tp1 = direction !== "NEUTRAL" ? currentPrice + sign2 * atr : 0;
+  const tp2 = direction !== "NEUTRAL" ? currentPrice + sign2 * atr * 2 : 0;
+  const tp3 = direction !== "NEUTRAL" ? currentPrice + sign2 * atr * 3 : 0;
   const breakoutCandle = [...m15Candles, ...h1Candles][0];
   const slDistance = atr * 1.5;
   const summary = `Breakout Score: ${score}/${maxScore} fired | ${alignedVotes} aligned (${alignedPct}%) \u2014 Grade ${grade} \u2014 ${direction}
@@ -41174,12 +41174,16 @@ async function getOrRefreshToken(userId, creds) {
 function signKalshiRequest(privateKeyPem, timestampMs, method, endpoint) {
   const pathOnly = endpoint.split("?")[0];
   const message = String(timestampMs) + method.toUpperCase() + KALSHI_PATH_PREFIX + pathOnly;
-  const sign = crypto7.createSign("sha256");
-  sign.update(message);
-  sign.end();
-  return sign.sign(
+  const keyObject = crypto7.createPrivateKey(privateKeyPem);
+  if (keyObject.asymmetricKeyType === "ed25519") {
+    return crypto7.sign(null, Buffer.from(message, "utf8"), keyObject).toString("base64");
+  }
+  const sign2 = crypto7.createSign("sha256");
+  sign2.update(message);
+  sign2.end();
+  return sign2.sign(
     {
-      key: privateKeyPem,
+      key: keyObject,
       padding: crypto7.constants.RSA_PKCS1_PSS_PADDING,
       saltLength: crypto7.constants.RSA_PSS_SALTLEN_DIGEST
     },

@@ -22978,7 +22978,9 @@ Respond with ONLY valid JSON:
         deleteKalshiCredentials(userId);
         const raw = test.error || "";
         let msg = `Kalshi rejected the key: ${raw}`;
-        if (/\b(401|403)\b/.test(raw) || /unauthorized|forbidden|signature|authentication/i.test(raw)) {
+        if (/unsupported crypto operation/i.test(raw)) {
+          msg = "That key can't sign Kalshi requests. Use a key created on Kalshi's API Keys page (kalshi.com/account/api) — both the standard Ed25519 key and an RSA key work here.";
+        } else if (/\b(401|403)\b/.test(raw) || /unauthorized|forbidden|signature|authentication/i.test(raw)) {
           msg = "Kalshi rejected the API key. Double-check the Key ID matches the private key, that the key is still active in your Kalshi dashboard (kalshi.com/account/api), and that you pasted the whole private key file.";
         } else if (/timeout|ENOTFOUND|fetch failed|network/i.test(raw)) {
           msg = "Couldn't reach Kalshi to verify the key. Please try again in a moment.";
