@@ -55553,13 +55553,13 @@ async function buildAccountSnapshots(userId) {
     }
   }
   try {
-    const { rows } = await pool.query(`SELECT id, wallet_address, chain FROM defi_wallets WHERE user_id = $1 ORDER BY id LIMIT 5`, [userId]);
+    const { rows } = await pool.query(`SELECT id, address FROM defi_wallets WHERE user_id = $1 AND is_active = true ORDER BY id LIMIT 5`, [userId]);
     for (const w of rows) {
       let balance = null;
       let status = "unknown";
       try {
         const { getOnchainBalances: getOnchainBalances2 } = await Promise.resolve().then(() => (init_onchain_balances(), onchain_balances_exports));
-        const sum = await withTimeout(getOnchainBalances2(w.wallet_address), 8e3);
+        const sum = await withTimeout(getOnchainBalances2(w.address), 8e3);
         balance = typeof sum?.totalUsd === "number" ? sum.totalUsd : null;
         status = balance != null ? "ok" : "unknown";
       } catch {
@@ -55569,7 +55569,7 @@ async function buildAccountSnapshots(userId) {
         id: `defi:${w.id}`,
         provider: "DeFi Wallet",
         kind: "wallet",
-        label: `Wallet ${maskTail(w.wallet_address)}${w.chain ? ` (${w.chain})` : ""}`,
+        label: `Wallet ${maskTail(w.address)}`,
         accountType: "live",
         currency: "USD",
         balance,
@@ -95134,9 +95134,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "332466ee-dirty";
-var BUILD_BRANCH = "feat/cams-center";
-var BUILT_AT = "2026-12-05T03:43:56.012Z";
+var BUILD_COMMIT = "5921008d-dirty";
+var BUILD_BRANCH = "fix/wallet-connection-audit";
+var BUILT_AT = "2026-12-05T03:46:14.016Z";
 
 // server/stripe.ts
 init_db();
@@ -115489,10 +115489,10 @@ Rules:
     const userId = req.user.id;
     try {
       const { pool: pool2 } = await Promise.resolve().then(() => (init_db(), db_exports));
-      const hw = (await pool2.query(`SELECT address FROM defi_hot_wallets WHERE user_id=$1 AND is_active=true LIMIT 1`, [userId])).rows[0];
+      const hw = (await pool2.query(`SELECT address, chain FROM defi_hot_wallets WHERE user_id=$1 AND is_active=true LIMIT 1`, [userId])).rows[0];
       if (!hw) return res2.json({ connected: false });
       const cfg = (await pool2.query(`SELECT defi_chain FROM cryptocom_engine_configs WHERE user_id=$1`, [userId])).rows[0];
-      const chain = cfg?.defi_chain || "ethereum";
+      const chain = cfg?.defi_chain || hw.chain || "base";
       const nativeSym = { ethereum: "ETH", base: "ETH", arbitrum: "ETH", optimism: "ETH", polygon: "POL" };
       const { getOnchainBalances: getOnchainBalances2 } = await Promise.resolve().then(() => (init_onchain_balances(), onchain_balances_exports));
       const bal = await getOnchainBalances2(hw.address).catch(() => null);
@@ -119421,8 +119421,12 @@ Respond with ONLY valid JSON:
     const { privateKey, label, chain } = req.body || {};
     if (!privateKey) return res2.status(400).json({ error: "privateKey required" });
     try {
-      const { addressFromPrivateKey: addressFromPrivateKey2 } = await Promise.resolve().then(() => (init_defi_swap(), defi_swap_exports));
+      const { addressFromPrivateKey: addressFromPrivateKey2, DEFI_CHAINS: DEFI_CHAINS2 } = await Promise.resolve().then(() => (init_defi_swap(), defi_swap_exports));
       const { encryptApiSecret: encryptApiSecret3 } = await Promise.resolve().then(() => (init_cryptocom(), cryptocom_exports));
+      const chainKey = chain ? String(chain).trim().toLowerCase() : "base";
+      if (!DEFI_CHAINS2[chainKey]) {
+        return res2.status(400).json({ error: `That chain isn't supported yet \u2014 pick one of: ${Object.keys(DEFI_CHAINS2).join(", ")}.` });
+      }
       const address = addressFromPrivateKey2(String(privateKey));
       const enc = encryptApiSecret3(String(privateKey).trim());
       const { pool: pool2 } = await Promise.resolve().then(() => (init_db(), db_exports));
@@ -119430,7 +119434,7 @@ Respond with ONLY valid JSON:
         `INSERT INTO defi_hot_wallets (user_id, address, encrypted_private_key, label, chain)
          VALUES ($1,$2,$3,$4,$5)
          ON CONFLICT (user_id) DO UPDATE SET address=$2, encrypted_private_key=$3, label=$4, chain=$5, is_active=true`,
-        [userId, address, enc, label ? String(label) : null, chain ? String(chain) : "base"]
+        [userId, address, enc, label ? String(label) : null, chainKey]
       );
       res2.json({ ok: true, address });
     } catch (err) {
@@ -119441,7 +119445,7 @@ Respond with ONLY valid JSON:
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     const userId = req.user.id;
     const { pool: pool2 } = await Promise.resolve().then(() => (init_db(), db_exports));
-    const { rows } = await pool2.query(`SELECT address, label, chain, is_active FROM defi_hot_wallets WHERE user_id=$1`, [userId]);
+    const { rows } = await pool2.query(`SELECT address, label, chain, is_active FROM defi_hot_wallets WHERE user_id=$1 AND is_active=true`, [userId]);
     res2.json(rows[0] ? { address: rows[0].address, label: rows[0].label, chain: rows[0].chain, isActive: rows[0].is_active } : null);
   });
   app2.delete("/api/defi/hotwallet", async (req, res2) => {

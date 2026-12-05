@@ -276,19 +276,24 @@ export async function buildAccountSnapshots(userId: number): Promise<{ accounts:
 
   // ── DeFi wallets (rows + on-chain read for EVM addresses) ────────────────
   try {
-    const { rows } = await pool.query(`SELECT id, wallet_address, chain FROM defi_wallets WHERE user_id = $1 ORDER BY id LIMIT 5`, [userId]);
+    // defi_wallets columns are (id, user_id, address, label, wallet_type,
+    // is_active, …) per ensure-defi-wallets-table.ts — there is NO
+    // wallet_address or chain column. The old query named both, threw on
+    // every call, and the catch below swallowed it, so connected DeFi
+    // wallets silently never appeared in the account snapshots.
+    const { rows } = await pool.query(`SELECT id, address FROM defi_wallets WHERE user_id = $1 AND is_active = true ORDER BY id LIMIT 5`, [userId]);
     for (const w of rows) {
       let balance: number | null = null;
       let status: AccountFreshness = 'unknown';
       try {
         const { getOnchainBalances } = await import('./onchain-balances');
-        const sum: any = await withTimeout(getOnchainBalances(w.wallet_address), 8_000);
+        const sum: any = await withTimeout(getOnchainBalances(w.address), 8_000);
         balance = typeof sum?.totalUsd === 'number' ? sum.totalUsd : null;
         status = balance != null ? 'ok' : 'unknown';
       } catch { status = 'error'; }
       accounts.push({
         id: `defi:${w.id}`, provider: 'DeFi Wallet', kind: 'wallet',
-        label: `Wallet ${maskTail(w.wallet_address)}${w.chain ? ` (${w.chain})` : ''}`,
+        label: `Wallet ${maskTail(w.address)}`,
         accountType: 'live', currency: 'USD', balance, equity: balance,
         unrealizedPnl: null, openPositions: null, connected: true, status,
         asOf: status === 'ok' ? new Date().toISOString() : null, ageSeconds: status === 'ok' ? 0 : null,
