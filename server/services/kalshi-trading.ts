@@ -121,7 +121,7 @@ function normalizePrivateKey(raw: string): string {
   try {
     crypto.createPrivateKey(pem);
   } catch {
-    throw new Error('Private key is not a valid RSA PEM. Paste the full contents of the key file Kalshi gave you, including the "-----BEGIN ... PRIVATE KEY-----" and "-----END ... PRIVATE KEY-----" lines.');
+    throw new Error('Private key is not a valid PEM. Paste the full contents of the key file Kalshi gave you, including the "-----BEGIN ... PRIVATE KEY-----" and "-----END ... PRIVATE KEY-----" lines.');
   }
   return pem;
 }
@@ -182,11 +182,23 @@ async function getOrRefreshToken(userId: number, creds: KalshiCredentials): Prom
 
 // ── RSA signing for API key auth ──────────────────────────────────────────────
 
-function signKalshiRequest(privateKeyPem: string, timestampMs: number, method: string, endpoint: string): string {
+export function signKalshiRequest(privateKeyPem: string, timestampMs: number, method: string, endpoint: string): string {
   // Kalshi signs `timestampMs + METHOD + /trade-api/v2 + path`.
   // Strip any query string — the signature covers the path only.
   const pathOnly = endpoint.split('?')[0];
   const message = String(timestampMs) + method.toUpperCase() + KALSHI_PATH_PREFIX + pathOnly;
+  const keyObject = crypto.createPrivateKey(privateKeyPem);
+  // Kalshi issues TWO key types (docs.kalshi.com/getting_started/api_keys,
+  // Dec 2026): Ed25519 is now the DEFAULT at key creation and signs the
+  // pre-sign text directly (RFC 8032, no pre-hash); RSA keys sign with
+  // RSASSA-PSS. Kalshi verifies with whichever algorithm matches the
+  // registered public key, so the client must match the key it was given.
+  // Feeding an Ed25519 key through the RSA-PSS path throws Node's
+  // "Unsupported crypto operation" — that was the real cause of the
+  // "Kalshi rejected the key" error users hit when saving a fresh key.
+  if (keyObject.asymmetricKeyType === 'ed25519') {
+    return crypto.sign(null, Buffer.from(message, 'utf8'), keyObject).toString('base64');
+  }
   const sign = crypto.createSign('sha256');
   sign.update(message);
   sign.end();
@@ -194,7 +206,7 @@ function signKalshiRequest(privateKeyPem: string, timestampMs: number, method: s
   // default PKCS#1 v1.5. Wrong padding → 401 "invalid signature".
   return sign.sign(
     {
-      key: privateKeyPem,
+      key: keyObject,
       padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
       saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST,
     },
