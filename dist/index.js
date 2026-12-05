@@ -8798,6 +8798,8 @@ __export(token_rewards_exports, {
   EARNED_VEDD_PER_MONTH: () => EARNED_VEDD_PER_MONTH,
   FREE_PATH_MILESTONES: () => FREE_PATH_MILESTONES,
   JOURNEY_FREE_MONTH_TOKENS: () => JOURNEY_FREE_MONTH_TOKENS,
+  PATH_PILLARS: () => PATH_PILLARS,
+  PATH_TRIALS: () => PATH_TRIALS,
   REFERRAL_SUBSCRIPTION_BASE_CREDITS: () => REFERRAL_SUBSCRIPTION_BASE_CREDITS,
   SUBSCRIPTION_PRICE_CENTS: () => SUBSCRIPTION_PRICE_CENTS,
   TOKEN_REWARDS: () => TOKEN_REWARDS,
@@ -8829,7 +8831,7 @@ function tierCommissionCredits(referralCount, planPriceCents) {
   if (!tier || !tier.commissionPct) return 0;
   return Math.round(planPriceCents * (tier.commissionPct / 100));
 }
-var TOKEN_REWARDS, JOURNEY_FREE_MONTH_TOKENS, EARNED_VEDD_PER_MONTH, FREE_PATH_MILESTONES, DAILY_VEDD_CAP, WEEKLY_VEDD_CAP, SUBSCRIPTION_PRICE_CENTS, AMBASSADOR_TIERS, REFERRAL_SUBSCRIPTION_BASE_CREDITS, VAULT_RANKS, VAULT_REDEMPTIONS, VAULT_PERKS;
+var TOKEN_REWARDS, JOURNEY_FREE_MONTH_TOKENS, EARNED_VEDD_PER_MONTH, FREE_PATH_MILESTONES, DAILY_VEDD_CAP, WEEKLY_VEDD_CAP, SUBSCRIPTION_PRICE_CENTS, AMBASSADOR_TIERS, REFERRAL_SUBSCRIPTION_BASE_CREDITS, VAULT_RANKS, VAULT_REDEMPTIONS, VAULT_PERKS, PATH_PILLARS, PATH_TRIALS;
 var init_token_rewards = __esm({
   "shared/token-rewards.ts"() {
     "use strict";
@@ -8897,7 +8899,11 @@ var init_token_rewards = __esm({
     ];
     VAULT_REDEMPTIONS = [
       { tokens: 500, days: 7, label: "1 Free Week" },
-      { tokens: 2e3, days: 30, label: "1 Free Month" }
+      { tokens: 2e3, days: 30, label: "1 Free Month" },
+      /* The VEDDED Path price (Chris's call, Dec 4, 2026: "Discount") — the
+         free year costs HALF the straight rate (12 × 2,000 = 24,000) because
+         it is earned by working the daily calendar, not just stacking. */
+      { tokens: 12e3, days: 365, label: "1 Free Year \u2014 VEDDED Path price" }
     ];
     VAULT_PERKS = [
       { id: "paper_shadow", minRank: 0, kind: "link", title: "Paper Trading + Shadow Watch", description: "Trade with practice money and watch the brain's shadow lanes work live. No real money at risk while you learn." },
@@ -8910,7 +8916,22 @@ var init_token_rewards = __esm({
       { id: "merch_tier_2", minRank: 4, kind: "link", title: "Merch Tier 2", description: "Bigger clothing credit tier, plus early access to drops and new features." },
       { id: "priority", minRank: 5, kind: "info", title: "Priority Community Access", description: "Bosses get priority in community sessions and event seats." },
       { id: "merch_tier_3", minRank: 6, kind: "link", title: "Merch Tier 3 \u2014 OG Gear", description: "The top clothing tier. OG-only gear when the store opens." },
-      { id: "featured", minRank: 6, kind: "info", title: "Featured Member Eligibility", description: "OGs can be picked for the Vault Home featured-member spotlight." }
+      { id: "featured", minRank: 6, kind: "info", title: "Featured Member Eligibility", description: "OGs can be picked for the Vault Home featured-member spotlight." },
+      { id: "free_year", minRank: 6, kind: "redeem", title: "Claim: 1 Free Year (Path price)", description: "The VEDDED Path discount \u2014 12,000 earned tokens for a full free year of Premium. Half the straight rate, earned on the calendar.", redemptionTokens: 12e3 }
+    ];
+    PATH_PILLARS = [
+      { id: "word", name: "The Word", blurb: "The daily devotional \u2014 one Word, one lesson, filed by number.", href: "/devotional", actions: ["devotional_solo", "devotional_group"] },
+      { id: "learn", name: "Learn", blurb: "The day's education module \u2014 how the tools actually work.", href: "/ambassador-training", actions: ["training_module"] },
+      { id: "watch", name: "Watch", blurb: "Watch the brain work \u2014 monitor, analysis, or strategy review.", href: "/live-monitor", actions: ["live_monitor_check", "analysis_view", "strategy_review"] },
+      { id: "move", name: "Move", blurb: "The call to action \u2014 a marketing lesson done in VEDD's own tools, pre-approved copy only.", href: "/ambassador/content-studio", actions: ["daily_post", "blog_share", "daily_comment"] },
+      { id: "prove", name: "Prove", blurb: "Complete the day's Free-to-Pro journey step. Finish the day.", href: "/ambassador/free-path", actions: ["journey_day_complete"] }
+    ];
+    PATH_TRIALS = [
+      { pathDay: 3, tool: "Content Studio", href: "/ambassador/content-studio", lesson: "Make your first post with the Studio \u2014 your Move pillar gets easier from here." },
+      { pathDay: 7, tool: "Strategy Studio", href: "/strategy-studio", lesson: "Build your first strategy and read its health like the brain does." },
+      { pathDay: 14, tool: "Trader Feed", href: "/trader-feed", lesson: "Follow a trader, read their record first, then watch their trades land." },
+      { pathDay: 21, tool: "Brain Marketplace", href: "/brain-marketplace", lesson: "Browse real brain listings and what their proof actually says." },
+      { pathDay: 30, tool: "Kalshi Perp Shadow Book", href: "/kalshi", lesson: "Watch the perp lane practice for a week \u2014 entries, exits, and the why." }
     ];
   }
 });
@@ -94949,9 +94970,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "29523228-dirty";
-var BUILD_BRANCH = "feat/vault-home-desktop-nav";
-var BUILT_AT = "2026-12-04T23:49:59.514Z";
+var BUILD_COMMIT = "9f8acd20-dirty";
+var BUILD_BRANCH = "feat/vedded-path";
+var BUILT_AT = "2026-12-05T01:02:34.525Z";
 
 // server/stripe.ts
 init_db();
@@ -96265,6 +96286,83 @@ router.post("/redeem", async (req, res2) => {
   } catch (err) {
     console.error("[vault-home redeem]", err);
     res2.status(500).json({ error: "Redemption failed" });
+  }
+});
+var pathEnsured = false;
+async function ensurePathTable() {
+  if (pathEnsured) return;
+  await db.execute(sql10`
+    CREATE TABLE IF NOT EXISTS vedded_path_days (
+      user_id int NOT NULL,
+      day date NOT NULL,
+      pillars_done int NOT NULL DEFAULT 0,
+      complete boolean NOT NULL DEFAULT false,
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (user_id, day)
+    )`);
+  pathEnsured = true;
+}
+router.get("/path", async (req, res2) => {
+  try {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    const userId = req.user.id;
+    await ensurePathTable();
+    const todayStart = /* @__PURE__ */ new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const rawToday = await db.execute(sql10`
+      SELECT action_type, COUNT(*) as count
+      FROM ambassador_action_rewards
+      WHERE user_id = ${userId} AND created_at >= ${todayStart.toISOString()}
+      GROUP BY action_type
+    `);
+    const todayRows = Array.isArray(rawToday) ? rawToday : rawToday.rows || [];
+    const todayMap = {};
+    for (const r of todayRows) todayMap[r.action_type] = Number(r.count);
+    const pillars = PATH_PILLARS.map((p2) => ({
+      id: p2.id,
+      name: p2.name,
+      blurb: p2.blurb,
+      href: p2.href,
+      done: p2.actions.some((a) => (todayMap[a] || 0) > 0)
+    }));
+    const pillarsDone = pillars.filter((p2) => p2.done).length;
+    const complete = pillarsDone === PATH_PILLARS.length;
+    const dayStr = todayStart.toISOString().slice(0, 10);
+    if (pillarsDone > 0 || complete) {
+      await db.execute(sql10`
+        INSERT INTO vedded_path_days (user_id, day, pillars_done, complete, updated_at)
+        VALUES (${userId}, ${dayStr}::date, ${pillarsDone}, ${complete}, now())
+        ON CONFLICT (user_id, day) DO UPDATE
+          SET pillars_done = EXCLUDED.pillars_done, complete = EXCLUDED.complete, updated_at = now()
+      `);
+    }
+    const rawDays = await db.execute(sql10`
+      SELECT day::text as day, pillars_done, complete
+      FROM vedded_path_days WHERE user_id = ${userId}
+      ORDER BY day DESC LIMIT 400
+    `);
+    const dayRows = Array.isArray(rawDays) ? rawDays : rawDays.rows || [];
+    const pathDayCount = dayRows.filter((d) => Number(d.pillars_done) >= 1).length;
+    const veddedDays = dayRows.filter((d) => d.complete).length;
+    const completeSet = new Set(dayRows.filter((d) => d.complete).map((d) => String(d.day).slice(0, 10)));
+    let streak = 0;
+    const cursor = new Date(todayStart);
+    if (!completeSet.has(dayStr)) cursor.setDate(cursor.getDate() - 1);
+    while (completeSet.has(cursor.toISOString().slice(0, 10))) {
+      streak++;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    const trials = PATH_TRIALS.map((t) => ({
+      pathDay: t.pathDay,
+      tool: t.tool,
+      href: t.href,
+      lesson: t.lesson,
+      unlocked: pathDayCount >= t.pathDay
+    }));
+    res2.json({ date: dayStr, pillars, pillarsDone, complete, streak, veddedDays, pathDayCount, trials });
+  } catch (err) {
+    console.error("[vedded-path]", err);
+    res2.status(500).json({ error: "Failed to load the Path" });
   }
 });
 router.post("/track", async (req, res2) => {

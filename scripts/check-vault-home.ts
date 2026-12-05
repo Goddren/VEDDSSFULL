@@ -95,7 +95,7 @@ function main() {
   check('D10 page has no hardcoded token prices', !/tokens:\s*(500|2000),\s*days/.test(page));
   check('D11 route registered', app.includes('path="/vault-home"'));
   check('D12 nav entry present', nav.includes("'/vault-home'"));
-  check('D13 sw bumped to vedd-v309', sw.includes("vedd-v309"));
+  check('D13 sw at vedd-v309 or later', (() => { const m = sw.match(/vedd-v(\d+)/); return !!m && Number(m[1]) >= 309; })());
 
   console.log('E. Diff scope vs f8b8cdb8');
   {

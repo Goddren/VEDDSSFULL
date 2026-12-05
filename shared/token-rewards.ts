@@ -118,6 +118,10 @@ export function nextVaultRank(lifetimeEarned: number): VaultRank | null {
 export const VAULT_REDEMPTIONS = [
   { tokens: 500,  days: 7,  label: '1 Free Week' },
   { tokens: 2000, days: 30, label: '1 Free Month' },
+  /* The VEDDED Path price (Chris's call, Dec 4, 2026: "Discount") — the
+     free year costs HALF the straight rate (12 × 2,000 = 24,000) because
+     it is earned by working the daily calendar, not just stacking. */
+  { tokens: 12000, days: 365, label: '1 Free Year — VEDDED Path price' },
 ] as const;
 
 /** Vault Home perks, keyed to the rank that unlocks them. `kind` tells the
@@ -135,6 +139,36 @@ export const VAULT_PERKS = [
   { id: 'priority',        minRank: 5, kind: 'info',   title: 'Priority Community Access',    description: 'Bosses get priority in community sessions and event seats.' },
   { id: 'merch_tier_3',    minRank: 6, kind: 'link',   title: 'Merch Tier 3 — OG Gear',       description: 'The top clothing tier. OG-only gear when the store opens.' },
   { id: 'featured',        minRank: 6, kind: 'info',   title: 'Featured Member Eligibility',  description: 'OGs can be picked for the Vault Home featured-member spotlight.' },
+  { id: 'free_year',       minRank: 6, kind: 'redeem', title: 'Claim: 1 Free Year (Path price)', description: 'The VEDDED Path discount — 12,000 earned tokens for a full free year of Premium. Half the straight rate, earned on the calendar.', redemptionTokens: 12000 },
+] as const;
+
+/** ─── The VEDDED Path (Vault Home v2, Dec 4, 2026) ────────────────────────
+ *  The daily calendar that tests whether a member is VEDDED. Five pillars
+ *  a day, each mapped to actions that ALREADY exist and ALREADY pay the
+ *  TOKEN_REWARDS prices above — the Path organizes them, it does not
+ *  invent a second economy. All five pillars done in a day = a VEDDED
+ *  day. Spec: VEDDED-PATH-SPEC.md. */
+export const PATH_PILLARS = [
+  { id: 'word',  name: 'The Word', blurb: 'The daily devotional — one Word, one lesson, filed by number.', href: '/devotional',            actions: ['devotional_solo', 'devotional_group'] },
+  { id: 'learn', name: 'Learn',    blurb: 'The day\'s education module — how the tools actually work.',   href: '/ambassador-training',   actions: ['training_module'] },
+  { id: 'watch', name: 'Watch',    blurb: 'Watch the brain work — monitor, analysis, or strategy review.', href: '/live-monitor',         actions: ['live_monitor_check', 'analysis_view', 'strategy_review'] },
+  { id: 'move',  name: 'Move',     blurb: 'The call to action — a marketing lesson done in VEDD\'s own tools, pre-approved copy only.', href: '/ambassador/content-studio', actions: ['daily_post', 'blog_share', 'daily_comment'] },
+  { id: 'prove', name: 'Prove',    blurb: 'Complete the day\'s Free-to-Pro journey step. Finish the day.', href: '/ambassador/free-path', actions: ['journey_day_complete'] },
+] as const;
+
+export type PathPillar = (typeof PATH_PILLARS)[number];
+
+/** Tool trials unlocked by showing up — Path Day N = the Nth day the
+ *  member completes at least one pillar. Each trial lands WITH its lesson
+ *  (the Learn pillar of that day teaches the tool). V1 trials are guided
+ *  unlocks: the app gates pages by login today, not by tier — the unlock
+ *  is recorded and presented, hard tier enforcement is a separate build. */
+export const PATH_TRIALS = [
+  { pathDay: 3,  tool: 'Content Studio',     href: '/ambassador/content-studio', lesson: 'Make your first post with the Studio — your Move pillar gets easier from here.' },
+  { pathDay: 7,  tool: 'Strategy Studio',    href: '/strategy-studio',           lesson: 'Build your first strategy and read its health like the brain does.' },
+  { pathDay: 14, tool: 'Trader Feed',        href: '/trader-feed',               lesson: 'Follow a trader, read their record first, then watch their trades land.' },
+  { pathDay: 21, tool: 'Brain Marketplace',  href: '/brain-marketplace',         lesson: 'Browse real brain listings and what their proof actually says.' },
+  { pathDay: 30, tool: 'Kalshi Perp Shadow Book', href: '/kalshi',               lesson: 'Watch the perp lane practice for a week — entries, exits, and the why.' },
 ] as const;
 
 export type VaultPerk = (typeof VAULT_PERKS)[number];
