@@ -11811,10 +11811,10 @@ async function computeBreakoutScore(currentPrice, m1Candles = [], m5Candles = []
   else grade = "PASS";
   const atrCandles = h1Candles.length >= 14 ? h1Candles : m15Candles.length >= 14 ? m15Candles : m5Candles;
   const atr3 = calcATR(atrCandles, 14);
-  const sign3 = direction === "BUY" ? 1 : -1;
-  const tp1 = direction !== "NEUTRAL" ? currentPrice + sign3 * atr3 : 0;
-  const tp2 = direction !== "NEUTRAL" ? currentPrice + sign3 * atr3 * 2 : 0;
-  const tp3 = direction !== "NEUTRAL" ? currentPrice + sign3 * atr3 * 3 : 0;
+  const sign4 = direction === "BUY" ? 1 : -1;
+  const tp1 = direction !== "NEUTRAL" ? currentPrice + sign4 * atr3 : 0;
+  const tp2 = direction !== "NEUTRAL" ? currentPrice + sign4 * atr3 * 2 : 0;
+  const tp3 = direction !== "NEUTRAL" ? currentPrice + sign4 * atr3 * 3 : 0;
   const breakoutCandle = [...m15Candles, ...h1Candles][0];
   const slDistance = atr3 * 1.5;
   const summary = `Breakout Score: ${score}/${maxScore} fired | ${alignedVotes} aligned (${alignedPct}%) \u2014 Grade ${grade} \u2014 ${direction}
@@ -54633,6 +54633,7 @@ __export(kalshi_trading_exports, {
   placeKalshiOrder: () => placeKalshiOrder,
   saveKalshiApiKey: () => saveKalshiApiKey,
   saveKalshiCredentials: () => saveKalshiCredentials,
+  signKalshiRequest: () => signKalshiRequest,
   testKalshiCredentials: () => testKalshiCredentials
 });
 import * as fs3 from "fs";
@@ -54682,7 +54683,7 @@ ${wrapped}
   try {
     crypto7.createPrivateKey(pem);
   } catch {
-    throw new Error('Private key is not a valid RSA PEM. Paste the full contents of the key file Kalshi gave you, including the "-----BEGIN ... PRIVATE KEY-----" and "-----END ... PRIVATE KEY-----" lines.');
+    throw new Error('Private key is not a valid PEM. Paste the full contents of the key file Kalshi gave you, including the "-----BEGIN ... PRIVATE KEY-----" and "-----END ... PRIVATE KEY-----" lines.');
   }
   return pem;
 }
@@ -54729,12 +54730,16 @@ async function getOrRefreshToken(userId, creds) {
 function signKalshiRequest(privateKeyPem, timestampMs, method, endpoint) {
   const pathOnly = endpoint.split("?")[0];
   const message = String(timestampMs) + method.toUpperCase() + KALSHI_PATH_PREFIX + pathOnly;
-  const sign3 = crypto7.createSign("sha256");
-  sign3.update(message);
-  sign3.end();
-  return sign3.sign(
+  const keyObject = crypto7.createPrivateKey(privateKeyPem);
+  if (keyObject.asymmetricKeyType === "ed25519") {
+    return crypto7.sign(null, Buffer.from(message, "utf8"), keyObject).toString("base64");
+  }
+  const sign4 = crypto7.createSign("sha256");
+  sign4.update(message);
+  sign4.end();
+  return sign4.sign(
     {
-      key: privateKeyPem,
+      key: keyObject,
       padding: crypto7.constants.RSA_PKCS1_PSS_PADDING,
       saltLength: crypto7.constants.RSA_PSS_SALTLEN_DIGEST
     },
@@ -94970,9 +94975,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "9f8acd20-dirty";
-var BUILD_BRANCH = "feat/vedded-path";
-var BUILT_AT = "2026-12-05T01:02:34.525Z";
+var BUILD_COMMIT = "ea829832-dirty";
+var BUILD_BRANCH = "feat/kalshi-ed25519-keys";
+var BUILT_AT = "2026-12-05T02:19:14.738Z";
 
 // server/stripe.ts
 init_db();
@@ -95302,7 +95307,7 @@ import { eq as eq9 } from "drizzle-orm";
 import crypto9 from "crypto";
 var PORTAL_URL = process.env.VEDD_PORTAL_URL || "";
 var WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || "";
-function sign2(body) {
+function sign3(body) {
   return crypto9.createHmac("sha256", WEBHOOK_SECRET).update(body).digest("hex");
 }
 async function fireConversionHook(payload2) {
@@ -95311,7 +95316,7 @@ async function fireConversionHook(payload2) {
     return;
   }
   const body = JSON.stringify(payload2);
-  const sig = sign2(body);
+  const sig = sign3(body);
   try {
     const res2 = await fetch(`${PORTAL_URL}/webhook/signup`, {
       method: "POST",
@@ -117559,7 +117564,9 @@ Respond with ONLY valid JSON:
         deleteKalshiCredentials2(userId);
         const raw = test.error || "";
         let msg = `Kalshi rejected the key: ${raw}`;
-        if (/\b(401|403)\b/.test(raw) || /unauthorized|forbidden|signature|authentication/i.test(raw)) {
+        if (/unsupported crypto operation/i.test(raw)) {
+          msg = "That key can't sign Kalshi requests. Use a key created on Kalshi's API Keys page (kalshi.com/account/api) \u2014 both the standard Ed25519 key and an RSA key work here.";
+        } else if (/\b(401|403)\b/.test(raw) || /unauthorized|forbidden|signature|authentication/i.test(raw)) {
           msg = "Kalshi rejected the API key. Double-check the Key ID matches the private key, that the key is still active in your Kalshi dashboard (kalshi.com/account/api), and that you pasted the whole private key file.";
         } else if (/timeout|ENOTFOUND|fetch failed|network/i.test(raw)) {
           msg = "Couldn't reach Kalshi to verify the key. Please try again in a moment.";
