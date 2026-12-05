@@ -3,6 +3,7 @@ import { veddTokenService, DAILY_VEDD_CAP, WEEKLY_VEDD_CAP } from '../services/v
 import { db } from '../db';
 import { users, veddPoolWallets, veddRewardConfig, ambassadorActionRewards, veddTransferJobs, referrals, veddWalletBlacklist, subscriptionPlans, subscriptionTokenPayments } from '@shared/schema';
 import { TOKEN_REWARDS, resolveVaultRank, nextVaultRank, VAULT_REDEMPTIONS, PATH_PILLARS, PATH_TRIALS } from '@shared/token-rewards';
+import { CORE_LESSONS, MARKETING_LESSONS, lessonForPathDay } from '@shared/lesson-videos';
 import { validateLeadInput, deriveCircleStatus, circleStatusLabel } from '../vault-leads';
 import { eq, desc, sql, and } from 'drizzle-orm';
 
@@ -394,6 +395,83 @@ router.get('/path', async (req: Request, res: Response) => {
   } catch (err: any) {
     console.error('[vedded-path]', err);
     res.status(500).json({ error: 'Failed to load the Path' });
+  }
+});
+
+/* ─── Vault Daily Lessons (Dec 5, 2026) ──────────────────────────────────
+   The narrated lesson videos inside the VEDDED Path. Rotation is by Path
+   Day (shared/lesson-videos.ts): the core track serves the Word + Learn
+   pillars, the marketing track serves Move. Completion pays through the
+   SAME reward service as every other action (lesson_video_core /
+   lesson_video_marketing, 50 each, once a day each via vedd_reward_config)
+   — no second economy. Kill switch: VAULT_LESSONS=off. */
+
+router.get('/daily-lessons', async (req: Request, res: Response) => {
+  try {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Not authenticated' });
+    const userId = (req.user as any).id;
+    if (process.env.VAULT_LESSONS === 'off') return res.json({ enabled: false, pathDay: 1, core: null, marketing: null });
+    await ensurePathTable();
+
+    const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
+    const rawToday = await db.execute(sql`
+      SELECT action_type, COUNT(*) as count
+      FROM ambassador_action_rewards
+      WHERE user_id = ${userId} AND created_at >= ${todayStart.toISOString()}
+      GROUP BY action_type
+    `);
+    const todayRows: any[] = Array.isArray(rawToday) ? rawToday : (rawToday as any).rows || [];
+    const todayMap: Record<string, number> = {};
+    for (const r of todayRows) todayMap[r.action_type] = Number(r.count);
+
+    const pillarsDone = PATH_PILLARS.filter(p =>
+      (p.actions as readonly string[]).some(a => (todayMap[a] || 0) > 0)).length;
+    const dayStr = todayStart.toISOString().slice(0, 10);
+    if (pillarsDone > 0) {
+      await db.execute(sql`
+        INSERT INTO vedded_path_days (user_id, day, pillars_done, complete, updated_at)
+        VALUES (${userId}, ${dayStr}::date, ${pillarsDone}, ${pillarsDone === PATH_PILLARS.length}, now())
+        ON CONFLICT (user_id, day) DO UPDATE
+          SET pillars_done = EXCLUDED.pillars_done, complete = EXCLUDED.complete, updated_at = now()
+      `);
+    }
+    const rawDays = await db.execute(sql`
+      SELECT COUNT(*) as count FROM vedded_path_days
+      WHERE user_id = ${userId} AND pillars_done >= 1
+    `);
+    const dayRows: any[] = Array.isArray(rawDays) ? rawDays : (rawDays as any).rows || [];
+    const pathDayCount = Number(dayRows[0]?.count || 0);
+    const pathDay = pathDayCount + (pillarsDone > 0 ? 0 : 1);
+
+    res.json({
+      enabled: true,
+      pathDay,
+      core: { ...lessonForPathDay(CORE_LESSONS, pathDay), completed: (todayMap['lesson_video_core'] || 0) > 0, reward: TOKEN_REWARDS.lesson_video_core },
+      marketing: { ...lessonForPathDay(MARKETING_LESSONS, pathDay), completed: (todayMap['lesson_video_marketing'] || 0) > 0, reward: TOKEN_REWARDS.lesson_video_marketing },
+    });
+  } catch (err: any) {
+    console.error('[daily-lessons]', err);
+    res.status(500).json({ error: 'Failed to load today\'s lessons' });
+  }
+});
+
+router.post('/lesson-complete', async (req: Request, res: Response) => {
+  try {
+    if (process.env.VAULT_LESSONS === 'off') {
+      return res.status(403).json({ error: 'Lessons are turned off right now.' });
+    }
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Not authenticated' });
+    const userId = (req.user as any).id;
+    const track = req.body?.track;
+    const actionType = track === 'core' ? 'lesson_video_core'
+      : track === 'marketing' ? 'lesson_video_marketing' : null;
+    if (!actionType) return res.status(400).json({ error: 'track must be core or marketing' });
+    const result = await veddTokenService.enqueueReward(userId, actionType);
+    if (!result) return res.json({ rewarded: false, message: 'Already counted for today, or the daily limit is reached.' });
+    res.json({ rewarded: true, rewardId: result.rewardId, amount: TOKEN_REWARDS[actionType] });
+  } catch (err: any) {
+    console.error('[lesson-complete]', err);
+    res.status(500).json({ error: 'Failed to record the lesson' });
   }
 });
 

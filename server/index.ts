@@ -130,6 +130,16 @@ app.use('/downloads', express.static(path.join(process.cwd(), 'public/downloads'
   }
 }));
 
+// Vault daily lesson media (Dec 5, 2026): narrated lesson videos + explainer
+// cards live OUTSIDE the repo in LESSON_MEDIA_DIR (default /opt/vedd-media)
+// and are served read-only. A missing dir is harmless — requests fall
+// through to the SPA and the Vault Home section simply has no media.
+app.use('/lesson-media', express.static(process.env.LESSON_MEDIA_DIR || '/opt/vedd-media', {
+  fallthrough: true,
+  index: false,
+  maxAge: '7d',
+}));
+
 app.use((req, res, next) => {
   const start = Date.now();
   const path = req.path;
@@ -1256,6 +1266,8 @@ async function withRetry<T>(
           ('live_monitor_check',      5,  1.0, 1, false, true, 'Checked live trading monitor'),
           ('grant_apply',            25,  1.0, 1, false, true, 'Started or submitted a grant application'),
           ('training_module',        50,  1.0, 3, false, true, 'Completed an ambassador training module'),
+          ('lesson_video_core',      50,  1.0, 1, false, true, 'Watched today''s Vault core lesson video'),
+          ('lesson_video_marketing', 50,  1.0, 1, false, true, 'Watched today''s Vault marketing lesson video'),
           ('devotional_streak_bonus',200, 1.0, 1, false, true, '5-day devotional streak bonus (weekly)')
         ON CONFLICT (action_type) DO UPDATE SET base_amount = EXCLUDED.base_amount
           WHERE vedd_reward_config.action_type IN ('devotional_solo','devotional_group')`);

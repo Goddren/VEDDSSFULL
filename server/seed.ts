@@ -314,6 +314,8 @@ export async function seedVeddRewardConfig() {
     { actionType: 'blog_share', baseAmount: 20, streakMultiplier: 1.0, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: 'Shared a blog article' },
     { actionType: 'grant_apply', baseAmount: 25, streakMultiplier: 1.0, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: 'Applied for a grant' },
     { actionType: 'training_module', baseAmount: 50, streakMultiplier: 1.0, maxDailyRewards: 3, requiresVerification: false, isActive: true, description: 'Completed an ambassador training module' },
+    { actionType: 'lesson_video_core', baseAmount: 50, streakMultiplier: 1.0, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: 'Watched today\'s Vault core lesson video' },
+    { actionType: 'lesson_video_marketing', baseAmount: 50, streakMultiplier: 1.0, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: 'Watched today\'s Vault marketing lesson video' },
     { actionType: 'devotional_streak_bonus', baseAmount: 200, streakMultiplier: 1.0, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: '5-day devotional streak bonus' },
   ];
 
