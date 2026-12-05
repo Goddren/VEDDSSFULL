@@ -60,6 +60,91 @@
 .vedd-tap-bounce { animation: vedd-tap-bounce 0.35s ease; }
 .vedd-ring-pulse { animation: vedd-ring-pulse 2.2s ease-in-out infinite; }
 
+/* ─── Vault Home v3 transitions (Dec 4, 2026) ───────────────────────────────
+   Page-to-page: .page-transition (fade + slight rise on route change).
+   Section-to-section: each Vault Home section has its OWN entrance —
+   rank ring draws itself, missions stagger, perks slide, circle fades
+   up — driven by .vault-reveal-* + .is-in from vault-motion.tsx.
+   Kill switch VAULT_TRANSITIONS=off lands as data-transitions="off" on
+   the page root and flattens everything below, same as reduced motion. */
+@keyframes vault-page-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.page-transition { animation: vault-page-in 0.45s cubic-bezier(0.22, 0.8, 0.32, 1) both; }
+
+@keyframes vault-fade-rise {
+  from { opacity: 0; transform: translateY(16px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes vault-slide-in {
+  from { opacity: 0; transform: translateX(28px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+.vault-reveal { opacity: 0; }
+.vault-reveal-fade-rise.is-in { animation: vault-fade-rise 0.6s ease both; }
+.vault-reveal-slide.is-in     { animation: vault-slide-in 0.6s ease both; }
+.vault-reveal-pop.is-in       { animation: vedd-burst-in 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+/* Missions board: rows stagger in one by one */
+.vault-reveal-stagger > * { opacity: 0; }
+.vault-reveal-stagger.is-in > * { animation: vault-fade-rise 0.5s ease both; }
+.vault-reveal-stagger.is-in > *:nth-child(2)  { animation-delay: 0.05s; }
+.vault-reveal-stagger.is-in > *:nth-child(3)  { animation-delay: 0.10s; }
+.vault-reveal-stagger.is-in > *:nth-child(4)  { animation-delay: 0.15s; }
+.vault-reveal-stagger.is-in > *:nth-child(5)  { animation-delay: 0.20s; }
+.vault-reveal-stagger.is-in > *:nth-child(6)  { animation-delay: 0.25s; }
+.vault-reveal-stagger.is-in > *:nth-child(7)  { animation-delay: 0.30s; }
+.vault-reveal-stagger.is-in > *:nth-child(8)  { animation-delay: 0.35s; }
+.vault-reveal-stagger.is-in > *:nth-child(9)  { animation-delay: 0.40s; }
+.vault-reveal-stagger.is-in > *:nth-child(n+10) { animation-delay: 0.45s; }
+
+/* Rank ring draws itself when the card scrolls into view */
+.rank-ring-progress { transition: stroke-dashoffset 1.15s cubic-bezier(0.22, 0.8, 0.32, 1); }
+
+/* Mission check draws its checkmark */
+.check-draw path { stroke-dasharray: 26; stroke-dashoffset: 26; animation: vault-check-draw 0.5s 0.1s ease forwards; }
+@keyframes vault-check-draw { to { stroke-dashoffset: 0; } }
+
+/* "Ready" pulse on a claim the member can actually afford */
+.pulse-ready { animation: vault-pulse-ready 1.8s ease-in-out infinite; }
+@keyframes vault-pulse-ready {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45); }
+  50%      { box-shadow: 0 0 0 7px rgba(220, 38, 38, 0); }
+}
+
+/* Streak flame flicker */
+.flame-flicker { animation: vault-flame 1.5s ease-in-out infinite; transform-origin: 50% 90%; }
+@keyframes vault-flame {
+  0%, 100% { transform: scale(1) rotate(-1.5deg); }
+  50%      { transform: scale(1.14) rotate(1.5deg); }
+}
+
+/* Token toast: mission complete → "+N VEDD" slides up */
+.token-toast { animation: vault-toast-in 0.35s cubic-bezier(0.22, 0.8, 0.32, 1) both; }
+@keyframes vault-toast-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.96); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Animated counters sit in fixed-size slots — no layout shift */
+.num-slot { font-variant-numeric: tabular-nums; display: inline-block; min-width: 1ch; }
+
+@media (prefers-reduced-motion: reduce) {
+  .page-transition, .vault-reveal, .token-toast, .pulse-ready, .flame-flicker { animation: none !important; }
+  .vault-reveal, .vault-reveal-stagger > * { opacity: 1 !important; }
+  .rank-ring-progress { transition: none !important; }
+  .check-draw path { animation: none !important; stroke-dashoffset: 0 !important; }
+}
+[data-transitions="off"] .page-transition,
+[data-transitions="off"] .vault-reveal,
+[data-transitions="off"] .token-toast,
+[data-transitions="off"] .pulse-ready,
+[data-transitions="off"] .flame-flicker { animation: none !important; }
+[data-transitions="off"] .vault-reveal,
+[data-transitions="off"] .vault-reveal-stagger > * { opacity: 1 !important; }
+[data-transitions="off"] .rank-ring-progress { transition: none !important; }
+[data-transitions="off"] .check-draw path { animation: none !important; stroke-dashoffset: 0 !important; }
+
 /* Mission card */
 .mission-card {
   background: #131519;

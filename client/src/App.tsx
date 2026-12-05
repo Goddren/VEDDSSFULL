@@ -123,6 +123,7 @@ import AmbassadorRecruitmentPage from "@/pages/ambassador-recruitment";
 import AmbassadorLandingPage from "@/pages/ambassador-landing-page";
 import AmbassadorFreePathPage from "@/pages/ambassador-free-path";
 import VaultHomePage from "@/pages/vault-home";
+import JoinPage from "@/pages/join";
 import TraderFeedPage from "@/pages/trader-feed";
 import TokenInvestmentsPage from "@/pages/token-investments";
 import MicroGrowthPage from "@/pages/micro-growth";
@@ -274,6 +275,9 @@ function AppLayout() {
             
             {/* Public event page (no auth required) */}
             <Route path="/event/:slug" component={PublicEventPage} />
+
+            {/* Referral landing — /join?ref=CODE starts new members on the Path */}
+            <Route path="/join" component={JoinPage} />
             
             {/* Protected routes */}
             <ProtectedRoute path="/vault" component={PlayerDashboard} />

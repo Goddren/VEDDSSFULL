@@ -109,7 +109,13 @@ export default function AuthPage() {
       ...(eventSlug ? { referralEventSlug: eventSlug } : {}),
     };
     registerMutation.mutate(dataWithRef as any, {
-      onSuccess: () => { sessionStorage.removeItem('referralCode'); sessionStorage.removeItem('referralEventSlug'); setReferralCode(null); }
+      onSuccess: () => {
+        // A referred signup lands on Vault Home — VEDDED Path Day 1 —
+        // not the generic dashboard (Vault Home v3). The flag is
+        // consumed by the logged-in redirect below, once.
+        try { if (referralCode) sessionStorage.setItem('veddRefLanding', '1'); } catch {}
+        sessionStorage.removeItem('referralCode'); sessionStorage.removeItem('referralEventSlug'); setReferralCode(null);
+      }
     });
   };
 
@@ -127,6 +133,13 @@ export default function AuthPage() {
         </div>
       );
     }
+    // Referred signups open on Vault Home (Path Day 1) — see onRegisterSubmit.
+    try {
+      if (sessionStorage.getItem('veddRefLanding') === '1') {
+        sessionStorage.removeItem('veddRefLanding');
+        return <Redirect to="/vault-home" />;
+      }
+    } catch {}
     return <Redirect to="/dashboard" />;
   }
 
