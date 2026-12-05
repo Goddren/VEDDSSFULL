@@ -63559,6 +63559,165 @@ var init_vedd_token_service = __esm({
   }
 });
 
+// server/services/perp-mimic.ts
+var perp_mimic_exports = {};
+__export(perp_mimic_exports, {
+  PERP_MIMIC_FRESH_WINDOW_MIN: () => PERP_MIMIC_FRESH_WINDOW_MIN,
+  ensurePerpMimicTables: () => ensurePerpMimicTables,
+  getMimickedSourceIds: () => getMimickedSourceIds,
+  setPerpMimic: () => setPerpMimic,
+  startPerpMimicLoop: () => startPerpMimicLoop
+});
+async function ensurePerpMimicTables() {
+  if (ensured7) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS perp_mimic_links (
+      id serial PRIMARY KEY,
+      mimicker_user_id int NOT NULL,
+      source_user_id int NOT NULL,
+      active boolean NOT NULL DEFAULT true,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      UNIQUE (mimicker_user_id, source_user_id)
+    )`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS perp_mimic_positions (
+      id serial PRIMARY KEY,
+      link_id int NOT NULL,
+      source_trade_id int NOT NULL UNIQUE,
+      mimic_trade_id int NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )`);
+  ensured7 = true;
+}
+async function setPerpMimic(mimickerUserId, sourceUserId, active) {
+  await ensurePerpMimicTables();
+  await pool.query(
+    `INSERT INTO perp_mimic_links (mimicker_user_id, source_user_id, active)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (mimicker_user_id, source_user_id)
+     DO UPDATE SET active = EXCLUDED.active`,
+    [mimickerUserId, sourceUserId, active]
+  );
+  if (active) {
+    await pool.query(
+      `INSERT INTO follows (follower_id, following_id) VALUES ($1, $2)
+       ON CONFLICT DO NOTHING`,
+      [mimickerUserId, sourceUserId]
+    );
+  }
+}
+async function getMimickedSourceIds(mimickerUserId) {
+  await ensurePerpMimicTables();
+  const { rows } = await pool.query(
+    `SELECT source_user_id FROM perp_mimic_links WHERE mimicker_user_id = $1 AND active`,
+    [mimickerUserId]
+  );
+  return rows.map((r) => Number(r.source_user_id));
+}
+async function mimicTick() {
+  await ensurePerpMimicTables();
+  const { rows: links } = await pool.query(
+    `SELECT id, mimicker_user_id, source_user_id FROM perp_mimic_links WHERE active`
+  );
+  for (const link of links) {
+    const { rows: fresh } = await pool.query(
+      `SELECT t.* FROM kalshi_perp_shadow_trades t
+        WHERE t.user_id = $1 AND t.status = 'open'
+          AND t.strategy <> 'mimic'
+          AND t.opened_at >= now() - ($2::int * interval '1 minute')
+          AND NOT EXISTS (SELECT 1 FROM perp_mimic_positions p WHERE p.source_trade_id = t.id)
+        ORDER BY t.opened_at ASC LIMIT 10`,
+      [link.source_user_id, PERP_MIMIC_FRESH_WINDOW_MIN]
+    );
+    for (const t of fresh) {
+      const inserted = await pool.query(
+        `INSERT INTO kalshi_perp_shadow_trades
+           (user_id, strategy, ticker, underlying, direction, entry_price,
+            entry_bid, entry_ask, stop_loss, take_profit, sl_pct, contracts,
+            notional_usd, cost_bps, cost_model, score, max_hours,
+            exclude_from_stats)
+         VALUES ($1, 'mimic', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, true)
+         RETURNING id`,
+        [
+          link.mimicker_user_id,
+          t.ticker,
+          t.underlying,
+          t.direction,
+          t.entry_price,
+          t.entry_bid,
+          t.entry_ask,
+          t.stop_loss,
+          t.take_profit,
+          t.sl_pct,
+          t.contracts,
+          t.notional_usd,
+          t.cost_bps,
+          t.cost_model,
+          t.score,
+          t.max_hours
+        ]
+      );
+      const mimicId = inserted.rows?.[0]?.id;
+      if (mimicId) {
+        await pool.query(
+          `INSERT INTO perp_mimic_positions (link_id, source_trade_id, mimic_trade_id)
+           VALUES ($1, $2, $3) ON CONFLICT (source_trade_id) DO NOTHING`,
+          [link.id, t.id, mimicId]
+        );
+      }
+    }
+    const { rows: exits } = await pool.query(
+      `SELECT s.exit_price, s.exit_reason, s.gross_return_pct, s.return_pct,
+              s.r_multiple, m.id AS mimic_id
+         FROM perp_mimic_positions p
+         JOIN kalshi_perp_shadow_trades s ON s.id = p.source_trade_id
+         JOIN kalshi_perp_shadow_trades m ON m.id = p.mimic_trade_id
+        WHERE p.link_id = $1 AND s.status = 'closed' AND m.status = 'open'`,
+      [link.id]
+    );
+    for (const e of exits) {
+      await pool.query(
+        `UPDATE kalshi_perp_shadow_trades
+            SET status = 'closed', exit_price = $2,
+                exit_reason = $3, gross_return_pct = $4, return_pct = $5,
+                r_multiple = $6, closed_at = now()
+          WHERE id = $1 AND status = 'open'`,
+        [
+          e.mimic_id,
+          e.exit_price,
+          e.exit_reason ? `mimic: ${e.exit_reason}` : "mimic: source closed",
+          e.gross_return_pct,
+          e.return_pct,
+          e.r_multiple
+        ]
+      );
+    }
+  }
+}
+function startPerpMimicLoop() {
+  if (started3) return;
+  if (process.env.PERP_MIMIC === "off" || process.env.TRADER_FEED === "off") {
+    console.log("[perp-mimic] disabled by kill switch");
+    return;
+  }
+  started3 = true;
+  setInterval(() => {
+    mimicTick().catch((e) => console.error("[perp-mimic] tick failed:", e?.message ?? e));
+  }, TICK_MS2).unref?.();
+  console.log("[perp-mimic] started \u2014 SHADOW mimicry for Kalshi perps (no credentials, no orders).");
+}
+var PERP_MIMIC_FRESH_WINDOW_MIN, TICK_MS2, ensured7, started3;
+var init_perp_mimic = __esm({
+  "server/services/perp-mimic.ts"() {
+    "use strict";
+    init_db();
+    PERP_MIMIC_FRESH_WINDOW_MIN = 15;
+    TICK_MS2 = 6e4;
+    ensured7 = false;
+    started3 = false;
+  }
+});
+
 // server/services/futures-brain.ts
 var futures_brain_exports = {};
 __export(futures_brain_exports, {
@@ -64178,8 +64337,8 @@ __export(social_autopilot_exports, {
   startSocialAutopilot: () => startSocialAutopilot
 });
 function ensureSocialTables() {
-  if (!ensured8) {
-    ensured8 = pool.query(`
+  if (!ensured9) {
+    ensured9 = pool.query(`
       CREATE TABLE IF NOT EXISTS social_posts (
         id serial PRIMARY KEY,
         kind text NOT NULL,
@@ -64199,10 +64358,10 @@ function ensureSocialTables() {
       CREATE INDEX IF NOT EXISTS social_posts_status_idx ON social_posts (status, created_at);
     `).then(() => void 0).catch((e) => {
       console.error("[social] ensure failed:", e?.message || e);
-      ensured8 = null;
+      ensured9 = null;
     });
   }
-  return ensured8;
+  return ensured9;
 }
 async function renderCard(c) {
   const W = 1080, H2 = 1080, F = "DejaVu Sans, Arial, Helvetica, sans-serif";
@@ -64792,7 +64951,7 @@ async function previewKind(kind) {
   const d = kind === "challenge_daily" ? await buildChallengeDaily() : kind === "weekly_recap" ? await buildWeeklyRecap() : kind === "shadow_progress" ? await buildShadowProgress() : await buildEngineInsight();
   return { draft: d, png: d ? await renderCard(d.card) : void 0 };
 }
-var OWNER, SITE, RISK, TAGS_IG, ensured8, esc, pct2, lvl, pick2, CH_CONN;
+var OWNER, SITE, RISK, TAGS_IG, ensured9, esc, pct2, lvl, pick2, CH_CONN;
 var init_social_autopilot = __esm({
   "server/services/social-autopilot.ts"() {
     "use strict";
@@ -64802,7 +64961,7 @@ var init_social_autopilot = __esm({
     SITE = () => (process.env.PUBLIC_SITE_URL || "https://veddbuild.com").replace(/\/$/, "");
     RISK = "Not financial advice. Trading involves risk; past results don\u2019t guarantee future returns.";
     TAGS_IG = "#algotrading #forex #aitrading #tradingbot #buildinpublic #propfirm #tradingjourney";
-    ensured8 = null;
+    ensured9 = null;
     esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     pct2 = (x, d = 1) => `${x >= 0 ? "+" : ""}${x.toFixed(d)}%`;
     lvl = (l) => String(l || "").replace(/\s*\(negative\)/i, "");
@@ -64834,8 +64993,8 @@ function whopEnabled() {
   return !!process.env.WHOP_API_KEY && Object.keys(whopPlanMap()).length > 0;
 }
 function ensureWhopSchema() {
-  if (!ensured9) {
-    ensured9 = pool.query(`
+  if (!ensured10) {
+    ensured10 = pool.query(`
       ALTER TABLE users ADD COLUMN IF NOT EXISTS whop_membership_id text;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS whop_user_id text;
       CREATE TABLE IF NOT EXISTS whop_webhook_events (
@@ -64846,10 +65005,10 @@ function ensureWhopSchema() {
       );
     `).then(() => void 0).catch((e) => {
       console.error("[whop] schema ensure failed:", e?.message || e);
-      ensured9 = null;
+      ensured10 = null;
     });
   }
-  return ensured9;
+  return ensured10;
 }
 async function createWhopCheckout(userId, veddPlanId) {
   const key = process.env.WHOP_API_KEY;
@@ -64966,7 +65125,7 @@ async function handleWhopEvent(webhookId, evt) {
       return { handled: false, note: `unhandled ${type}` };
   }
 }
-var API_BASE, SITE2, NAMED, ensured9;
+var API_BASE, SITE2, NAMED, ensured10;
 var init_whop = __esm({
   "server/whop.ts"() {
     "use strict";
@@ -64974,7 +65133,7 @@ var init_whop = __esm({
     API_BASE = () => (process.env.WHOP_API_BASE || "https://api.whop.com/api/v1").replace(/\/$/, "");
     SITE2 = () => (process.env.PUBLIC_SITE_URL || "https://veddbuild.com").replace(/\/$/, "");
     NAMED = { 2: "STARTER", 3: "PREMIUM", 4: "YEARLY" };
-    ensured9 = null;
+    ensured10 = null;
   }
 });
 
@@ -66428,13 +66587,13 @@ __export(fx_models_replay_exports, {
   tsMs: () => tsMs
 });
 function ensureFxModelReplayTables() {
-  if (!ensured10) {
-    ensured10 = pool.query(DDL4).then(() => void 0).catch((e) => {
+  if (!ensured11) {
+    ensured11 = pool.query(DDL4).then(() => void 0).catch((e) => {
       console.error("[fx-models-replay] ensure tables failed (non-fatal):", e?.message || e);
-      ensured10 = null;
+      ensured11 = null;
     });
   }
-  return ensured10;
+  return ensured11;
 }
 function barsBefore(bars, asOfMs, lastN) {
   const out = (bars || []).filter((b) => tsMs(b) < asOfMs);
@@ -66910,7 +67069,7 @@ async function resumeFxModelReplayRuns() {
     console.error("[fx-models-replay] resume scan failed (non-fatal):", e?.message || e);
   }
 }
-var fxModelsReplayOn, HOUR_MS, DAY_MS2, DDL4, ensured10, tsMs, CACHE_PROVIDERS, lteMod, activeRuns, KNOWN_DIFFERENCES;
+var fxModelsReplayOn, HOUR_MS, DAY_MS2, DDL4, ensured11, tsMs, CACHE_PROVIDERS, lteMod, activeRuns, KNOWN_DIFFERENCES;
 var init_fx_models_replay = __esm({
   "server/services/fx-models-replay.ts"() {
     "use strict";
@@ -66973,7 +67132,7 @@ CREATE TABLE IF NOT EXISTS fx_model_replay_decisions (
 );
 CREATE INDEX IF NOT EXISTS fx_model_replay_decisions_run_idx ON fx_model_replay_decisions (run_id, id);
 `;
-    ensured10 = null;
+    ensured11 = null;
     tsMs = (b) => {
       const raw = Number(b?.timestamp);
       return raw < 1e12 ? raw * 1e3 : raw;
@@ -72807,8 +72966,8 @@ async function releaseCryptoRunLock() {
   }
 }
 function startCryptocomEngineScanner() {
-  if (started3) return;
-  started3 = true;
+  if (started4) return;
+  started4 = true;
   const RETRY_MS = 6e4;
   const tryStart = () => {
     acquireCryptoRunLock().then((locked) => {
@@ -72861,7 +73020,7 @@ function startCryptocomEngineScanner() {
   };
   tryStart();
 }
-var MIN_SCAN_INTERVAL_MS, lastScanAt, scanCursor, defiUniverse, CRYPTO_SL_ATR_MULT, CRYPTO_MIN_RR, _modelUniverse, _gasStatus, ROTATE_AFTER_H, ROTATE_FLAT_PCT, ROTATE_MIN_SCORE, STRATEGY_RUNNERS, AUTO_STRATEGIES, sessionPeakEquity, EXIT_BUDGET_MS, ENTRY_BUDGET_MS, userInFlight, _cycleNo, USER_CONCURRENCY, started3, scanInFlight, _skippedTicks, _scansCompleted, WORKER_ID, _hbBooted, CRYPTO_RUN_LOCK_KEY, _holdsRunLock, STALE_AFTER_MS;
+var MIN_SCAN_INTERVAL_MS, lastScanAt, scanCursor, defiUniverse, CRYPTO_SL_ATR_MULT, CRYPTO_MIN_RR, _modelUniverse, _gasStatus, ROTATE_AFTER_H, ROTATE_FLAT_PCT, ROTATE_MIN_SCORE, STRATEGY_RUNNERS, AUTO_STRATEGIES, sessionPeakEquity, EXIT_BUDGET_MS, ENTRY_BUDGET_MS, userInFlight, _cycleNo, USER_CONCURRENCY, started4, scanInFlight, _skippedTicks, _scansCompleted, WORKER_ID, _hbBooted, CRYPTO_RUN_LOCK_KEY, _holdsRunLock, STALE_AFTER_MS;
 var init_cryptocom_scanner = __esm({
   "server/services/cryptocom-scanner.ts"() {
     "use strict";
@@ -72905,7 +73064,7 @@ var init_cryptocom_scanner = __esm({
     userInFlight = /* @__PURE__ */ new Set();
     _cycleNo = 0;
     USER_CONCURRENCY = Math.max(1, Math.floor(Number(process.env.CRYPTO_USER_CONCURRENCY) || 4));
-    started3 = false;
+    started4 = false;
     scanInFlight = false;
     _skippedTicks = 0;
     _scansCompleted = 0;
@@ -74368,15 +74527,15 @@ async function runOptionsEngineScan() {
   }
 }
 function startOptionsEngineScanner() {
-  if (started4) return;
-  started4 = true;
+  if (started5) return;
+  started5 = true;
   const LOOP_INTERVAL_MS = 6e4;
   setInterval(() => {
     runOptionsEngineScan().then(() => loopTick("options-scanner")).catch((e) => recordProcessError("guardedJob", e, "options-scanner"));
   }, LOOP_INTERVAL_MS);
   console.log("[options-scanner] Background options-engine scan loop started (60s tick, per-user throttled, strategies: orb/volume_profile/breakout/momentum/order_flow/auto).");
 }
-var MIN_SCAN_INTERVAL_MS2, lastScanAt2, MAX_OPEN_PER_SYMBOL2, MAX_DAILY_ENTRIES_PER_SYMBOL2, SYMBOL_COOLDOWN_MS2, CORRELATED_BASKET_CAP, CORRELATED_BASKETS, STRATEGY_RUNNERS2, OPTIONS_STRATEGY_RUNNERS, sessionPeakEquity2, OPTIONS_USER_BUDGET_MS, optionsUserInFlight, optionsScanRunning, optionsCycle, started4;
+var MIN_SCAN_INTERVAL_MS2, lastScanAt2, MAX_OPEN_PER_SYMBOL2, MAX_DAILY_ENTRIES_PER_SYMBOL2, SYMBOL_COOLDOWN_MS2, CORRELATED_BASKET_CAP, CORRELATED_BASKETS, STRATEGY_RUNNERS2, OPTIONS_STRATEGY_RUNNERS, sessionPeakEquity2, OPTIONS_USER_BUDGET_MS, optionsUserInFlight, optionsScanRunning, optionsCycle, started5;
 var init_options_scanner = __esm({
   "server/services/options-scanner.ts"() {
     "use strict";
@@ -74414,7 +74573,7 @@ var init_options_scanner = __esm({
     optionsUserInFlight = /* @__PURE__ */ new Set();
     optionsScanRunning = false;
     optionsCycle = 0;
-    started4 = false;
+    started5 = false;
   }
 });
 
@@ -75352,7 +75511,7 @@ __export(kalshi_stock_shadow_exports, {
   stockShadowEnabled: () => stockShadowEnabled
 });
 function stockShadowCadence() {
-  return { tickMs: TICK_MS2, entryEveryMs: EVERY_MS2(), maxOpen: MAX_OPEN2(), maxPerStrategy: MAX_PER_STRAT2(), cooldownMs: COOLDOWN_MS2() };
+  return { tickMs: TICK_MS3, entryEveryMs: EVERY_MS2(), maxOpen: MAX_OPEN2(), maxPerStrategy: MAX_PER_STRAT2(), cooldownMs: COOLDOWN_MS2() };
 }
 function isValidShadowReturnPct(v) {
   const n = typeof v === "number" ? v : Number(v);
@@ -76576,10 +76735,10 @@ function startKalshiStockShadow() {
     }
   };
   setTimeout(tick3, 3 * 6e4).unref?.();
-  setInterval(tick3, TICK_MS2).unref?.();
+  setInterval(tick3, TICK_MS3).unref?.();
   console.log("[kalshi-stock-shadow] started \u2014 SHADOW lane on public Kalshi perp data (no credentials, no orders).");
 }
-var stockOrbEnabled, num13, stockShadowEnabled, accountSimEnabled, MAX_OPEN2, MAX_PER_STRAT2, COOLDOWN_MS2, EVERY_MS2, TICK_MS2, NOTIONAL2, MIN_CONF, FEE_BPS, SL_LO, SL_HI, ATR_MULT2, RR, maxValidReturnPct, maxValidEntryUsd, statsRepairEnabled, STATS_REPAIR_REASON, _statsRepair, CRYPTO_PORTS, OPTIONS_PORTS, etFmt, _statsCache2, toIso, emaTrend, crossUp, crossDown, rsiAbove, rsiBelow, rsiCrossUp, rsiCrossDown, emaAbove, emaBelow, FX_PORTS, PERP_STRATEGY_KEYS, OPTIONS_CFG, _lastEntryRun, _ownerId, _started6, _tickInFlight;
+var stockOrbEnabled, num13, stockShadowEnabled, accountSimEnabled, MAX_OPEN2, MAX_PER_STRAT2, COOLDOWN_MS2, EVERY_MS2, TICK_MS3, NOTIONAL2, MIN_CONF, FEE_BPS, SL_LO, SL_HI, ATR_MULT2, RR, maxValidReturnPct, maxValidEntryUsd, statsRepairEnabled, STATS_REPAIR_REASON, _statsRepair, CRYPTO_PORTS, OPTIONS_PORTS, etFmt, _statsCache2, toIso, emaTrend, crossUp, crossDown, rsiAbove, rsiBelow, rsiCrossUp, rsiCrossDown, emaAbove, emaBelow, FX_PORTS, PERP_STRATEGY_KEYS, OPTIONS_CFG, _lastEntryRun, _ownerId, _started6, _tickInFlight;
 var init_kalshi_stock_shadow = __esm({
   "server/services/kalshi-stock-shadow.ts"() {
     "use strict";
@@ -76611,7 +76770,7 @@ var init_kalshi_stock_shadow = __esm({
     MAX_PER_STRAT2 = () => Math.floor(num13("KALSHI_STOCK_SHADOW_MAX_PER_STRATEGY", 4));
     COOLDOWN_MS2 = () => num13("KALSHI_STOCK_SHADOW_COOLDOWN_MIN", 60) * 6e4;
     EVERY_MS2 = () => num13("KALSHI_STOCK_SHADOW_EVERY_MIN", 5) * 6e4;
-    TICK_MS2 = 5 * 6e4;
+    TICK_MS3 = 5 * 6e4;
     NOTIONAL2 = () => num13("KALSHI_STOCK_SHADOW_NOTIONAL_USD", 250);
     MIN_CONF = () => num13("KALSHI_STOCK_SHADOW_MIN_CONFIDENCE", 70);
     FEE_BPS = () => num13("KALSHI_STOCK_SHADOW_FEE_BPS", 20);
@@ -86416,8 +86575,8 @@ async function renderSceneViaReplicate(scene, script, aspect, presenterImage, pr
   }
   if (!res2.ok) throw new Error(`Replicate ${res2.status}: ${(await res2.text().catch(() => "")).slice(0, 200)}`);
   let data = await res2.json();
-  const started8 = Date.now();
-  while ((data.status === "starting" || data.status === "processing") && Date.now() - started8 < MAX_WAIT_MS) {
+  const started9 = Date.now();
+  while ((data.status === "starting" || data.status === "processing") && Date.now() - started9 < MAX_WAIT_MS) {
     await new Promise((r) => setTimeout(r, POLL_MS));
     const poll = await fetch(data.urls.get, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(2e4) });
     if (poll.ok) data = await poll.json();
@@ -92976,7 +93135,7 @@ function scheduleNext() {
     await grantMonthlyTierCreditsOncePerMonth().catch(() => {
     });
     scheduleNext();
-  }, TICK_MS3);
+  }, TICK_MS4);
 }
 async function startTierCreditScheduler() {
   try {
@@ -92989,7 +93148,7 @@ async function startTierCreditScheduler() {
     console.error("[TierCredits] scheduler start failed (non-fatal):", e?.message ?? e);
   }
 }
-var _timer, TICK_MS3;
+var _timer, TICK_MS4;
 var init_tier_credit_scheduler = __esm({
   "server/services/tier-credit-scheduler.ts"() {
     "use strict";
@@ -92998,7 +93157,7 @@ var init_tier_credit_scheduler = __esm({
     init_storage();
     init_token_rewards();
     _timer = null;
-    TICK_MS3 = 24 * 60 * 60 * 1e3;
+    TICK_MS4 = 24 * 60 * 60 * 1e3;
   }
 });
 
@@ -93108,14 +93267,14 @@ async function syncUserDxtradeOutcomes(userId) {
   return added;
 }
 function startDxtradeSync() {
-  if (started5) return;
-  started5 = true;
+  if (started6) return;
+  started6 = true;
   setInterval(() => {
     syncAllDxtradeOutcomes().then(() => loopTick("dxtrade-sync")).catch((e) => recordProcessError("guardedJob", e, "dxtrade-sync"));
   }, SYNC_INTERVAL_MS2);
   console.log("[DX Sync] Background DXtrade outcome sync started (90s interval).");
 }
-var SYNC_INTERVAL_MS2, LOOKBACK_MS, started5, running;
+var SYNC_INTERVAL_MS2, LOOKBACK_MS, started6, running;
 var init_dxtrade_sync = __esm({
   "server/services/dxtrade-sync.ts"() {
     "use strict";
@@ -93125,7 +93284,7 @@ var init_dxtrade_sync = __esm({
     init_storage();
     SYNC_INTERVAL_MS2 = 9e4;
     LOOKBACK_MS = 30 * 24 * 3600 * 1e3;
-    started5 = false;
+    started6 = false;
     running = false;
   }
 });
@@ -93249,11 +93408,11 @@ __export(strategy_runner_exports, {
   startStrategyRunner: () => startStrategyRunner
 });
 function startStrategyRunner() {
-  if (started6) return;
-  started6 = true;
+  if (started7) return;
+  started7 = true;
   setInterval(() => {
     tick().then(() => loopTick("strategy-runner")).catch((e) => recordProcessError("guardedJob", e, "strategy-runner"));
-  }, TICK_MS4);
+  }, TICK_MS5);
   console.log("[Strategy Runner] Deployment runner started (30s interval).");
 }
 async function tick() {
@@ -93783,7 +93942,7 @@ async function dispatchBreakeven(dep, open2, newStop, newTp) {
   }
   return false;
 }
-var TICK_MS4, TF_API, TF_MS, CRYPTOS, CONTRACT_SIZE3, started6, ticking, _lessonStateCache;
+var TICK_MS5, TF_API, TF_MS, CRYPTOS, CONTRACT_SIZE3, started7, ticking, _lessonStateCache;
 var init_strategy_runner = __esm({
   "server/services/strategy-runner.ts"() {
     "use strict";
@@ -93797,12 +93956,12 @@ var init_strategy_runner = __esm({
     init_strategy_shadow();
     init_strategy_spec();
     init_pipUtils();
-    TICK_MS4 = 3e4;
+    TICK_MS5 = 3e4;
     TF_API = { M1: "1min", M5: "5min", M15: "15min", M30: "30min", H1: "1h", H4: "4h", D1: "1day" };
     TF_MS = { M1: 6e4, M5: 3e5, M15: 9e5, M30: 18e5, H1: 36e5, H4: 144e5, D1: 864e5 };
     CRYPTOS = /* @__PURE__ */ new Set(["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "LTCUSD", "DOGEUSD"]);
     CONTRACT_SIZE3 = { XAUUSD: 100, XAGUSD: 5e3, BTCUSD: 1, ETHUSD: 10, SOLUSD: 100, XRPUSD: 1e4 };
-    started6 = false;
+    started7 = false;
     ticking = false;
     _lessonStateCache = /* @__PURE__ */ new Map();
   }
@@ -94082,20 +94241,20 @@ async function tick2() {
   loopTick("fx-paper-monitor");
 }
 function startFxPaperMonitor() {
-  if (started7) return;
-  started7 = true;
-  console.log(`[fx-paper-monitor] started \u2014 closing open FX paper trades on SL/TP every ${TICK_MS5 / 6e4} min (max-hold ${MAX_HOLD_MS / 36e5}h).`);
+  if (started8) return;
+  started8 = true;
+  console.log(`[fx-paper-monitor] started \u2014 closing open FX paper trades on SL/TP every ${TICK_MS6 / 6e4} min (max-hold ${MAX_HOLD_MS / 36e5}h).`);
   setInterval(() => {
     tick2().catch((e) => {
       console.error("[fx-paper-monitor] tick error:", e?.message ?? e);
       recordProcessError("guardedJob", e, "fx-paper-monitor");
     });
-  }, TICK_MS5);
+  }, TICK_MS6);
   setTimeout(() => {
     tick2().catch((e) => recordProcessError("guardedJob", e, "fx-paper-monitor"));
   }, 15e3);
 }
-var TICK_MS5, MAX_HOLD_MS, started7;
+var TICK_MS6, MAX_HOLD_MS, started8;
 var init_fx_paper_monitor = __esm({
   "server/services/fx-paper-monitor.ts"() {
     "use strict";
@@ -94103,9 +94262,9 @@ var init_fx_paper_monitor = __esm({
     init_crash_heartbeat();
     init_process_guards();
     init_service();
-    TICK_MS5 = 3 * 60 * 1e3;
+    TICK_MS6 = 3 * 60 * 1e3;
     MAX_HOLD_MS = 3 * 24 * 60 * 60 * 1e3;
-    started7 = false;
+    started8 = false;
   }
 });
 
@@ -94949,9 +95108,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "9f8acd20-dirty";
+var BUILD_COMMIT = "3d570a7b-dirty";
 var BUILD_BRANCH = "feat/trader-feed";
-var BUILT_AT = "2026-12-05T00:18:47.989Z";
+var BUILT_AT = "2026-12-05T00:52:13.024Z";
 
 // server/stripe.ts
 init_db();
@@ -96591,9 +96750,9 @@ var vedd_token_default = router;
 init_db();
 import { Router as Router2 } from "express";
 var router2 = Router2();
-var ensured7 = false;
+var ensured8 = false;
 async function ensureFeedTables() {
-  if (ensured7) return;
+  if (ensured8) return;
   await pool.query(`
     CREATE TABLE IF NOT EXISTS trade_feed_likes (
       user_id int NOT NULL,
@@ -96619,7 +96778,7 @@ async function ensureFeedTables() {
       item_key text NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now()
     )`);
-  ensured7 = true;
+  ensured8 = true;
 }
 var ITEM_KEY_RE = /^(sol|copy|perp):\d+$/;
 function rowsOf(result) {
@@ -96763,6 +96922,33 @@ router2.get("/feed", async (req, res2) => {
     } catch (e) {
       console.error("[trader-feed] perp source failed:", e?.message ?? e);
     }
+    try {
+      const { getSolFollowerReport: getSolFollowerReport2 } = await Promise.resolve().then(() => (init_sol_follower(), sol_follower_exports));
+      const report = await getSolFollowerReport2(userId);
+      const byWallet = new Map((report.wallets || []).map((w) => [w.wallet, w.score]));
+      for (const item of items) {
+        if (item.lane === "crypto" && item.wallet && byWallet.has(item.wallet)) {
+          const s = byWallet.get(item.wallet);
+          item.record = {
+            trades: s.trades,
+            wins: s.wins,
+            winRate: s.trades ? Math.round(s.wins / s.trades * 100) : null,
+            avgPct: s.avgNetPct,
+            avgR: s.avgR,
+            verdictLine: s.verdictLine
+          };
+        }
+      }
+    } catch {
+    }
+    try {
+      const { getMimickedSourceIds: getMimickedSourceIds2 } = await Promise.resolve().then(() => (init_perp_mimic(), perp_mimic_exports));
+      const mimicking = new Set(await getMimickedSourceIds2(userId));
+      for (const item of items) {
+        if (item.lane === "perps" && item.sourceUserId) item.mimicking = mimicking.has(item.sourceUserId);
+      }
+    } catch {
+    }
     items.sort((a, b) => a.at < b.at ? 1 : -1);
     const top = items.slice(0, 60);
     if (top.length) {
@@ -96871,6 +97057,120 @@ router2.post("/comment", async (req, res2) => {
   } catch (err) {
     console.error("[trader-feed comment]", err);
     res2.status(500).json({ error: "Comment failed" });
+  }
+});
+var RECORD_SQL = `
+  SELECT
+    (COUNT(*) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE))::int AS trades,
+    (COUNT(*) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE AND return_pct > 0))::int AS wins,
+    AVG(return_pct) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE) AS avg_pct,
+    AVG(r_multiple) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE) AS avg_r,
+    SUM(return_pct) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE) AS net_pct,
+    (COUNT(*) FILTER (WHERE status='open'))::int AS open_count
+  FROM kalshi_perp_shadow_trades WHERE user_id = $1`;
+function shapeRecord(r) {
+  const trades = Number(r?.trades || 0);
+  const wins = Number(r?.wins || 0);
+  return {
+    trades,
+    wins,
+    winRate: trades ? Math.round(wins / trades * 100) : null,
+    avgPct: r?.avg_pct != null ? Number(r.avg_pct) : null,
+    avgR: r?.avg_r != null ? Number(r.avg_r) : null,
+    netPct: r?.net_pct != null ? Number(r.net_pct) : null,
+    openCount: Number(r?.open_count || 0)
+  };
+}
+router2.get("/record/user/:id", async (req, res2) => {
+  try {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    const targetId = Number(req.params.id);
+    if (!Number.isFinite(targetId)) return res2.status(400).json({ error: "Bad trader reference." });
+    const rec = await pool.query(RECORD_SQL, [targetId]);
+    const user = await pool.query(`SELECT username FROM users WHERE id = $1`, [targetId]);
+    res2.json({ username: rowsOf(user)[0]?.username ?? "Trader", record: shapeRecord(rowsOf(rec)[0]) });
+  } catch (err) {
+    console.error("[trader-feed record]", err);
+    res2.status(500).json({ error: "Failed to load the record" });
+  }
+});
+router2.get("/discover", async (req, res2) => {
+  try {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    const userId = req.user.id;
+    const { getMimickedSourceIds: getMimickedSourceIds2 } = await Promise.resolve().then(() => (init_perp_mimic(), perp_mimic_exports));
+    const mimicking = new Set(await getMimickedSourceIds2(userId));
+    const followedRes = await pool.query(
+      `SELECT following_id FROM follows WHERE follower_id = $1`,
+      [userId]
+    );
+    const following = new Set(rowsOf(followedRes).map((r) => Number(r.following_id)));
+    const tradersRes = await pool.query(
+      `SELECT t.user_id, u.username,
+              (COUNT(*) FILTER (WHERE t.status='closed' AND t.exclude_from_stats IS NOT TRUE))::int AS trades,
+              (COUNT(*) FILTER (WHERE t.status='closed' AND t.exclude_from_stats IS NOT TRUE AND t.return_pct > 0))::int AS wins,
+              AVG(t.return_pct) FILTER (WHERE t.status='closed' AND t.exclude_from_stats IS NOT TRUE) AS avg_pct,
+              AVG(t.r_multiple) FILTER (WHERE t.status='closed' AND t.exclude_from_stats IS NOT TRUE) AS avg_r,
+              SUM(t.return_pct) FILTER (WHERE t.status='closed' AND t.exclude_from_stats IS NOT TRUE) AS net_pct,
+              (COUNT(*) FILTER (WHERE t.status='open'))::int AS open_count
+         FROM kalshi_perp_shadow_trades t
+         JOIN users u ON u.id = t.user_id
+        WHERE t.user_id <> $1
+        GROUP BY t.user_id, u.username
+        ORDER BY trades DESC LIMIT 20`,
+      [userId]
+    );
+    const traders = rowsOf(tradersRes).map((r) => ({
+      userId: Number(r.user_id),
+      username: r.username,
+      record: shapeRecord(r),
+      following: following.has(Number(r.user_id)),
+      mimicking: mimicking.has(Number(r.user_id))
+    }));
+    let wallets = [];
+    try {
+      const { getSolFollowerReport: getSolFollowerReport2 } = await Promise.resolve().then(() => (init_sol_follower(), sol_follower_exports));
+      const report = await getSolFollowerReport2(userId);
+      wallets = (report.wallets || []).map((w) => ({
+        wallet: w.wallet,
+        label: w.label,
+        record: w.score ? {
+          trades: w.score.trades,
+          wins: w.score.wins,
+          winRate: w.score.trades ? Math.round(w.score.wins / w.score.trades * 100) : null,
+          avgPct: w.score.avgNetPct,
+          avgR: w.score.avgR,
+          verdict: w.score.verdict,
+          verdictLine: w.score.verdictLine,
+          openCount: w.score.openCount
+        } : null
+      }));
+    } catch (e) {
+      console.error("[trader-feed discover] sol source failed:", e?.message ?? e);
+    }
+    res2.json({ traders, wallets });
+  } catch (err) {
+    console.error("[trader-feed discover]", err);
+    res2.status(500).json({ error: "Failed to load discovery" });
+  }
+});
+router2.post("/mimic-perp", async (req, res2) => {
+  try {
+    if (process.env.TRADER_FEED === "off" || process.env.PERP_MIMIC === "off") {
+      return res2.status(403).json({ error: "Perp mimic is turned off right now." });
+    }
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    const userId = req.user.id;
+    const sourceUserId = Number(req.body?.sourceUserId);
+    const active = req.body?.active !== false;
+    if (!Number.isFinite(sourceUserId)) return res2.status(400).json({ error: "Bad trader reference." });
+    if (sourceUserId === userId) return res2.status(400).json({ error: "You cannot mimic yourself." });
+    const { setPerpMimic: setPerpMimic2 } = await Promise.resolve().then(() => (init_perp_mimic(), perp_mimic_exports));
+    await setPerpMimic2(userId, sourceUserId, active);
+    res2.json({ ok: true, mimicking: active });
+  } catch (err) {
+    console.error("[trader-feed mimic-perp]", err);
+    res2.status(500).json({ error: "Mimic change failed" });
   }
 });
 router2.post("/share", async (req, res2) => {
@@ -113223,8 +113523,8 @@ Rules:
       if (!fxModelsReplayOn2()) return res2.status(404).json({ error: "Replay is off" });
       if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
       const days = Math.max(1, Math.min(14, Math.floor(Number(req.body?.days) || 14)));
-      const { run, started: started8 } = await startFxModelReplay2(req.user.id, days);
-      res2.json({ success: true, started: started8, run, simulation: true });
+      const { run, started: started9 } = await startFxModelReplay2(req.user.id, days);
+      res2.json({ success: true, started: started9, run, simulation: true });
     } catch (e) {
       res2.status(500).json({ error: e?.message || "failed" });
     }
@@ -131783,6 +132083,8 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
     startKalshiLateFavoriteShadow2();
     const { startSolFollowerShadow: startSolFollowerShadow2 } = await Promise.resolve().then(() => (init_sol_follower(), sol_follower_exports));
     startSolFollowerShadow2();
+    const { startPerpMimicLoop: startPerpMimicLoop2 } = await Promise.resolve().then(() => (init_perp_mimic(), perp_mimic_exports));
+    startPerpMimicLoop2();
     const { ensureJobWatchdog: ensureJobWatchdog2 } = await Promise.resolve().then(() => (init_explainer_video(), explainer_video_exports));
     ensureJobWatchdog2();
     try {

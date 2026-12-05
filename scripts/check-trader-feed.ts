@@ -75,13 +75,33 @@ function main() {
   check('C9 desktop header entry present', header.includes('href="/trader-feed"'));
   check('C10 sw bumped to vedd-v311', sw.includes('vedd-v311'));
 
+  console.log('C2. V2 — records + perp auto-mimic');
+  const mimic = readFileSync('server/services/perp-mimic.ts', 'utf8');
+  const index = readFileSync('server/index.ts', 'utf8');
+  check('V1 record endpoint exists', router.includes("router.get('/record/user/:id'"));
+  check('V2 discover endpoint exists', router.includes("router.get('/discover'"));
+  check('V3 records computed from the real shadow book', router.includes('kalshi_perp_shadow_trades') && router.includes('winRate'));
+  check('V4 mimic-perp endpoint exists', router.includes("router.post('/mimic-perp'"));
+  check('V5 self-mimic refused', router.includes('You cannot mimic yourself'));
+  check('V6 mimic engine mirrors fresh opens only', mimic.includes('PERP_MIMIC_FRESH_WINDOW_MIN') && mimic.includes("interval '1 minute'"));
+  check('V7 mirrors never count in stats', mimic.includes('exclude_from_stats') && mimic.includes("strategy <> 'mimic'"));
+  check('V8 mirrors exit on source terms', mimic.includes("mimic: ") && mimic.includes("s.status = 'closed'"));
+  check('V9 mimic loop has no order path', !/placeOrder|executeTrade|submitOrder|createOrder/i.test(mimic));
+  check('V10 mimic kill switches present', mimic.includes("PERP_MIMIC === 'off'") && mimic.includes("TRADER_FEED === 'off'"));
+  check('V11 mimic loop started at boot', index.includes('startPerpMimicLoop()'));
+  check('V12 mimicking implies following', mimic.includes('INSERT INTO follows'));
+  check('V13 page shows records before mimic', page.includes('RecordLine') && page.includes('records first'));
+  check('V14 page wires mimic-perp', page.includes('/api/trader-feed/mimic-perp'));
+  check('V15 page wires discover', page.includes('/api/trader-feed/discover'));
+
   console.log('D. Diff scope vs 9f8acd20');
   {
     let changed: string[] = [];
     try {
       changed = execSync('git diff --name-only 9f8acd20 -- server/services shared', { encoding: 'utf8' }).split('\n').filter(Boolean);
     } catch { check('D0 git diff available', false, 'could not run git diff'); }
-    check('D1 server/services untouched', changed.filter(f => f.startsWith('server/services')).length === 0, changed.join(','));
+    check('D1 server/services: only the new perp-mimic.ts',
+      changed.filter(f => f.startsWith('server/services')).every(f => f === 'server/services/perp-mimic.ts'), changed.join(','));
     check('D2 shared/ untouched', changed.filter(f => f.startsWith('shared/')).length === 0, changed.join(','));
   }
 

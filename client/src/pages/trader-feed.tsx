@@ -13,12 +13,20 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
    TRADER-FEED-SPEC.md. Every number on this page comes from a real book —
    shadow and practice trades are labeled as exactly that. */
 
+type RecordSummary = {
+  trades: number; wins: number; winRate: number | null;
+  avgPct: number | null; avgR: number | null; netPct?: number | null;
+  verdictLine?: string; openCount?: number;
+};
+
 type FeedItem = {
   key: string;
   lane: "crypto" | "perps" | "fx";
   source: string;
   sourceUserId: number | null;
   mine: boolean;
+  record?: RecordSummary | null;
+  mimicking?: boolean;
   wallet: string | null;
   symbol: string;
   side: string;
@@ -60,6 +68,20 @@ function resultLine(item: FeedItem): { text: string; cls: string } {
     };
   }
   return { text: "Closed", cls: "text-gray-400" };
+}
+
+function RecordLine({ record }: { record: RecordSummary }) {
+  if (!record || record.trades === 0) {
+    return <p className="text-xs text-gray-500 mt-1">Record: no closed trades yet — nothing proven either way.</p>;
+  }
+  return (
+    <p className="text-xs text-gray-400 mt-1">
+      Record: {record.trades} closed · {record.winRate ?? "—"}% wins
+      {record.avgPct != null && <> · avg {record.avgPct >= 0 ? "+" : ""}{record.avgPct.toFixed(1)}%</>}
+      {record.avgR != null && <> · avg {record.avgR >= 0 ? "+" : ""}{record.avgR.toFixed(2)}R</>}
+      {record.verdictLine && <> — {record.verdictLine}</>}
+    </p>
+  );
 }
 
 function shareCaption(item: FeedItem): string {
@@ -107,6 +129,14 @@ function TradeCard({ item }: { item: FeedItem }) {
       apiRequest("POST", "/api/social/follow", { followingId: item.sourceUserId }).then((r) => r.json()),
     onSuccess: () => setMimicked(true),
   });
+  const mimicPerp = useMutation({
+    mutationFn: (active: boolean) =>
+      apiRequest("POST", "/api/trader-feed/mimic-perp", { sourceUserId: item.sourceUserId, active }).then((r) => r.json()),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/trader-feed/feed"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/trader-feed/discover"] });
+    },
+  });
 
   const onShare = async () => {
     const caption = shareCaption(item);
@@ -150,6 +180,7 @@ function TradeCard({ item }: { item: FeedItem }) {
         {item.exitPrice != null && <> · out at {item.exitPrice}</>}
         {item.note && <> · {item.note}</>}
       </p>
+      {item.record && <RecordLine record={item.record} />}
 
       <div className="flex items-center gap-2 mt-3 flex-wrap">
         <button
@@ -181,13 +212,22 @@ function TradeCard({ item }: { item: FeedItem }) {
           </button>
         )}
         {canFollowTrader && (
-          <button
-            onClick={() => followTrader.mutate()}
-            disabled={followTrader.isPending || mimicked}
-            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold bg-red-600 text-white disabled:bg-gray-700 disabled:text-gray-400 ml-auto"
-          >
-            <Users className="h-4 w-4" /> {mimicked ? "Following" : "Follow trader"}
-          </button>
+          <>
+            <button
+              onClick={() => followTrader.mutate()}
+              disabled={followTrader.isPending || mimicked}
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold border border-gray-700 text-gray-300 disabled:text-gray-500 ml-auto"
+            >
+              <Users className="h-4 w-4" /> {mimicked ? "Following" : "Follow"}
+            </button>
+            <button
+              onClick={() => mimicPerp.mutate(!item.mimicking)}
+              disabled={mimicPerp.isPending}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold ${item.mimicking ? "bg-gray-700 text-gray-300" : "bg-red-600 text-white"}`}
+            >
+              <Repeat className="h-4 w-4" /> {item.mimicking ? "Mimicking · Stop" : "Mimic trades"}
+            </button>
+          </>
         )}
       </div>
 
@@ -224,6 +264,75 @@ function TradeCard({ item }: { item: FeedItem }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+type DiscoverTrader = {
+  userId: number; username: string; record: RecordSummary;
+  following: boolean; mimicking: boolean;
+};
+type DiscoverWallet = {
+  wallet: string; label: string | null;
+  record: (RecordSummary & { verdict?: string }) | null;
+};
+
+function DiscoverSection() {
+  const { data } = useQuery<{ traders: DiscoverTrader[]; wallets: DiscoverWallet[] }>({
+    queryKey: ["/api/trader-feed/discover"],
+    queryFn: () => apiRequest("GET", "/api/trader-feed/discover").then((r) => r.json()),
+  });
+  const mimicPerp = useMutation({
+    mutationFn: (args: { sourceUserId: number; active: boolean }) =>
+      apiRequest("POST", "/api/trader-feed/mimic-perp", args).then((r) => r.json()),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/trader-feed/discover"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/trader-feed/feed"] });
+    },
+  });
+
+  const traders = data?.traders || [];
+  const wallets = data?.wallets || [];
+  if (!traders.length && !wallets.length) return null;
+
+  return (
+    <div>
+      <h2 className="text-lg font-bold">Traders & wallets — records first</h2>
+      <p className="text-sm text-gray-400 mt-1">
+        Past results before anybody mimics anybody. Mimicking a perp trader mirrors their fresh
+        shadow trades into your own shadow book automatically — same entries, same stops, same targets.
+      </p>
+      <div className="space-y-3 mt-3">
+        {traders.map((t) => (
+          <div key={t.userId} className="rounded-2xl border border-gray-800 bg-gray-900/60 p-4">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-bold text-sm">{t.username}</span>
+              <span className="text-[10px] uppercase tracking-wider rounded-full border border-gray-700 px-2 py-0.5 text-gray-400">Kalshi perps · shadow</span>
+              {t.record.openCount ? <span className="text-xs text-sky-400">{t.record.openCount} open now</span> : null}
+              <button
+                onClick={() => mimicPerp.mutate({ sourceUserId: t.userId, active: !t.mimicking })}
+                disabled={mimicPerp.isPending}
+                className={`ml-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold ${t.mimicking ? "bg-gray-700 text-gray-300" : "bg-red-600 text-white"}`}
+              >
+                <Repeat className="h-4 w-4" /> {t.mimicking ? "Mimicking · Stop" : "Mimic trades"}
+              </button>
+            </div>
+            <RecordLine record={t.record} />
+          </div>
+        ))}
+        {wallets.map((w) => (
+          <div key={w.wallet} className="rounded-2xl border border-gray-800 bg-gray-900/60 p-4">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-bold text-sm">{w.label || "Followed wallet"}</span>
+              <span className="text-[10px] uppercase tracking-wider rounded-full border border-gray-700 px-2 py-0.5 text-gray-400">Sol wallet · shadow follow</span>
+              <span className="text-xs text-emerald-400 ml-auto">Auto-mimic on (shadow)</span>
+            </div>
+            {w.record ? <RecordLine record={w.record} /> : (
+              <p className="text-xs text-gray-500 mt-1">Record: no closed mirrors yet.</p>
+            )}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -266,6 +375,8 @@ export default function TraderFeedPage() {
           </button>
         ))}
       </div>
+
+      <DiscoverSection />
 
       {isLoading && <p className="text-gray-400">Loading the feed…</p>}
 

@@ -66,6 +66,8 @@ type FeedItem = {
   commentCount: number;
   shareCount: number;
   likedByMe: boolean;
+  record?: any;
+  mimicking?: boolean;
 };
 
 function rowsOf(result: any): any[] {
@@ -176,6 +178,30 @@ router.get('/feed', async (req: Request, res: Response) => {
       console.error('[trader-feed] perp source failed:', (e as any)?.message ?? e);
     }
 
+    // Attach wallet records (score before you mimic) + mimic state.
+    try {
+      const { getSolFollowerReport } = await import('../services/sol-follower');
+      const report = await getSolFollowerReport(userId);
+      const byWallet = new Map((report.wallets || []).map((w: any) => [w.wallet, w.score]));
+      for (const item of items) {
+        if (item.lane === 'crypto' && item.wallet && byWallet.has(item.wallet)) {
+          const s: any = byWallet.get(item.wallet);
+          item.record = {
+            trades: s.trades, wins: s.wins,
+            winRate: s.trades ? Math.round((s.wins / s.trades) * 100) : null,
+            avgPct: s.avgNetPct, avgR: s.avgR, verdictLine: s.verdictLine,
+          };
+        }
+      }
+    } catch { /* records are an enhancement — the feed still stands without them */ }
+    try {
+      const { getMimickedSourceIds } = await import('../services/perp-mimic');
+      const mimicking = new Set(await getMimickedSourceIds(userId));
+      for (const item of items) {
+        if (item.lane === 'perps' && item.sourceUserId) item.mimicking = mimicking.has(item.sourceUserId);
+      }
+    } catch { /* same — enhancement only */ }
+
     items.sort((a, b) => (a.at < b.at ? 1 : -1));
     const top = items.slice(0, 60);
 
@@ -274,6 +300,129 @@ router.post('/comment', async (req: Request, res: Response) => {
   } catch (err: any) {
     console.error('[trader-feed comment]', err);
     res.status(500).json({ error: 'Comment failed' });
+  }
+});
+
+/* ─── Records + discovery + perp mimic (Trader Feed v2, Dec 4, 2026) ─────
+   Chris's rule: nobody mimics blind — the trader's past results show
+   BEFORE the mimic button means anything. All aggregates are computed
+   from the real shadow book; mimic mirrors never count in a trader's
+   record (exclude_from_stats + strategy <> 'mimic' on the source side
+   is enforced by the mimic engine itself). */
+
+const RECORD_SQL = `
+  SELECT
+    (COUNT(*) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE))::int AS trades,
+    (COUNT(*) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE AND return_pct > 0))::int AS wins,
+    AVG(return_pct) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE) AS avg_pct,
+    AVG(r_multiple) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE) AS avg_r,
+    SUM(return_pct) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE) AS net_pct,
+    (COUNT(*) FILTER (WHERE status='open'))::int AS open_count
+  FROM kalshi_perp_shadow_trades WHERE user_id = $1`;
+
+function shapeRecord(r: any) {
+  const trades = Number(r?.trades || 0);
+  const wins = Number(r?.wins || 0);
+  return {
+    trades,
+    wins,
+    winRate: trades ? Math.round((wins / trades) * 100) : null,
+    avgPct: r?.avg_pct != null ? Number(r.avg_pct) : null,
+    avgR: r?.avg_r != null ? Number(r.avg_r) : null,
+    netPct: r?.net_pct != null ? Number(r.net_pct) : null,
+    openCount: Number(r?.open_count || 0),
+  };
+}
+
+router.get('/record/user/:id', async (req: Request, res: Response) => {
+  try {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Not authenticated' });
+    const targetId = Number(req.params.id);
+    if (!Number.isFinite(targetId)) return res.status(400).json({ error: 'Bad trader reference.' });
+    const rec: any = await pool.query(RECORD_SQL, [targetId]);
+    const user: any = await pool.query(`SELECT username FROM users WHERE id = $1`, [targetId]);
+    res.json({ username: rowsOf(user)[0]?.username ?? 'Trader', record: shapeRecord(rowsOf(rec)[0]) });
+  } catch (err: any) {
+    console.error('[trader-feed record]', err);
+    res.status(500).json({ error: 'Failed to load the record' });
+  }
+});
+
+router.get('/discover', async (req: Request, res: Response) => {
+  try {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Not authenticated' });
+    const userId = (req.user as any).id;
+
+    const { getMimickedSourceIds } = await import('../services/perp-mimic');
+    const mimicking = new Set(await getMimickedSourceIds(userId));
+    const followedRes: any = await pool.query(
+      `SELECT following_id FROM follows WHERE follower_id = $1`, [userId]);
+    const following = new Set(rowsOf(followedRes).map((r: any) => Number(r.following_id)));
+
+    const tradersRes: any = await pool.query(
+      `SELECT t.user_id, u.username,
+              (COUNT(*) FILTER (WHERE t.status='closed' AND t.exclude_from_stats IS NOT TRUE))::int AS trades,
+              (COUNT(*) FILTER (WHERE t.status='closed' AND t.exclude_from_stats IS NOT TRUE AND t.return_pct > 0))::int AS wins,
+              AVG(t.return_pct) FILTER (WHERE t.status='closed' AND t.exclude_from_stats IS NOT TRUE) AS avg_pct,
+              AVG(t.r_multiple) FILTER (WHERE t.status='closed' AND t.exclude_from_stats IS NOT TRUE) AS avg_r,
+              SUM(t.return_pct) FILTER (WHERE t.status='closed' AND t.exclude_from_stats IS NOT TRUE) AS net_pct,
+              (COUNT(*) FILTER (WHERE t.status='open'))::int AS open_count
+         FROM kalshi_perp_shadow_trades t
+         JOIN users u ON u.id = t.user_id
+        WHERE t.user_id <> $1
+        GROUP BY t.user_id, u.username
+        ORDER BY trades DESC LIMIT 20`, [userId]);
+    const traders = rowsOf(tradersRes).map((r: any) => ({
+      userId: Number(r.user_id),
+      username: r.username,
+      record: shapeRecord(r),
+      following: following.has(Number(r.user_id)),
+      mimicking: mimicking.has(Number(r.user_id)),
+    }));
+
+    let wallets: any[] = [];
+    try {
+      const { getSolFollowerReport } = await import('../services/sol-follower');
+      const report = await getSolFollowerReport(userId);
+      wallets = (report.wallets || []).map((w: any) => ({
+        wallet: w.wallet,
+        label: w.label,
+        record: w.score ? {
+          trades: w.score.trades, wins: w.score.wins,
+          winRate: w.score.trades ? Math.round((w.score.wins / w.score.trades) * 100) : null,
+          avgPct: w.score.avgNetPct, avgR: w.score.avgR,
+          verdict: w.score.verdict, verdictLine: w.score.verdictLine,
+          openCount: w.score.openCount,
+        } : null,
+      }));
+    } catch (e) {
+      console.error('[trader-feed discover] sol source failed:', (e as any)?.message ?? e);
+    }
+
+    res.json({ traders, wallets });
+  } catch (err: any) {
+    console.error('[trader-feed discover]', err);
+    res.status(500).json({ error: 'Failed to load discovery' });
+  }
+});
+
+router.post('/mimic-perp', async (req: Request, res: Response) => {
+  try {
+    if (process.env.TRADER_FEED === 'off' || process.env.PERP_MIMIC === 'off') {
+      return res.status(403).json({ error: 'Perp mimic is turned off right now.' });
+    }
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Not authenticated' });
+    const userId = (req.user as any).id;
+    const sourceUserId = Number(req.body?.sourceUserId);
+    const active = req.body?.active !== false;
+    if (!Number.isFinite(sourceUserId)) return res.status(400).json({ error: 'Bad trader reference.' });
+    if (sourceUserId === userId) return res.status(400).json({ error: 'You cannot mimic yourself.' });
+    const { setPerpMimic } = await import('../services/perp-mimic');
+    await setPerpMimic(userId, sourceUserId, active);
+    res.json({ ok: true, mimicking: active });
+  } catch (err: any) {
+    console.error('[trader-feed mimic-perp]', err);
+    res.status(500).json({ error: 'Mimic change failed' });
   }
 });
 
