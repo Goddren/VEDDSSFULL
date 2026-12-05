@@ -3,6 +3,7 @@ import { veddTokenService, DAILY_VEDD_CAP, WEEKLY_VEDD_CAP } from '../services/v
 import { db } from '../db';
 import { users, veddPoolWallets, veddRewardConfig, ambassadorActionRewards, veddTransferJobs, referrals, veddWalletBlacklist, subscriptionPlans, subscriptionTokenPayments } from '@shared/schema';
 import { TOKEN_REWARDS, resolveVaultRank, nextVaultRank, VAULT_REDEMPTIONS, PATH_PILLARS, PATH_TRIALS } from '@shared/token-rewards';
+import { validateLeadInput, deriveCircleStatus, circleStatusLabel } from '../vault-leads';
 import { eq, desc, sql, and } from 'drizzle-orm';
 
 const router = Router();
@@ -184,6 +185,8 @@ router.get('/vault-home', async (req: Request, res: Response) => {
       subscriptionPlanId: users.subscriptionPlanId,
       subscriptionStatus: users.subscriptionStatus,
       subscriptionCurrentPeriodEnd: users.subscriptionCurrentPeriodEnd,
+      referralCode: users.referralCode,
+      veddTokenBalance: users.veddTokenBalance,
     }).from(users).where(eq(users.id, userId)).limit(1);
 
     res.json({
@@ -193,6 +196,15 @@ router.get('/vault-home', async (req: Request, res: Response) => {
       verified: earnings.completed,
       redeemedTokens,
       spendable,
+      /* The earn currency IS the VEDD token (Solana mint
+         Ch7WbPBy5XjL1UULwWYwh75DsVdXhFUVXtiNvNGopump — see the
+         tokenomics page). lifetimeEarned above is VEDD earned in the
+         reward ledger (ambassador_action_rewards); veddTokenBalance is
+         the VEDD actually delivered to the member's connected wallet by
+         completed transfer jobs (users.vedd_token_balance). Both are
+         real ledgers — the page shows both, never a blended number. */
+      veddTokenBalance: Number(user?.veddTokenBalance || 0),
+      referralCode: user?.referralCode ?? null,
       rank: resolveVaultRank(earnings.total),
       nextRank: nextVaultRank(earnings.total),
       subscription: {
@@ -201,6 +213,8 @@ router.get('/vault-home', async (req: Request, res: Response) => {
         currentPeriodEnd: user?.subscriptionCurrentPeriodEnd ?? null,
       },
       redemptionsEnabled: process.env.VAULT_HOME !== 'off',
+      leadsEnabled: process.env.VAULT_HOME_LEADS !== 'off',
+      transitionsEnabled: process.env.VAULT_TRANSITIONS !== 'off',
     });
   } catch (err: any) {
     console.error('[vault-home]', err);
@@ -364,10 +378,344 @@ router.get('/path', async (req: Request, res: Response) => {
       unlocked: pathDayCount >= t.pathDay,
     }));
 
-    res.json({ date: dayStr, pillars, pillarsDone, complete, streak, veddedDays, pathDayCount, trials });
+    // The last 7 calendar days, oldest first, gaps filled with zeros —
+    // the streak strip on Vault Home renders straight from this.
+    const byDay = new Map(dayRows.map(d => [String(d.day).slice(0, 10), d]));
+    const recentDays: { day: string; pillarsDone: number; complete: boolean }[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(todayStart);
+      d.setDate(d.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      const row = byDay.get(key);
+      recentDays.push({ day: key, pillarsDone: Number(row?.pillars_done || 0), complete: !!row?.complete });
+    }
+
+    res.json({ date: dayStr, pillars, pillarsDone, complete, streak, veddedDays, pathDayCount, trials, recentDays });
   } catch (err: any) {
     console.error('[vedded-path]', err);
     res.status(500).json({ error: 'Failed to load the Path' });
+  }
+});
+
+/* ─── Vault Home v3: lead intake + Your Circle (Dec 4, 2026) ─────────────
+   Spec: goals/veddbuild-app-and-content-studio-improvements/files/
+   VAULT-HOME-LEADS-TRANSITIONS-SPEC.md. The AI agent team and the
+   landing CTAs write leads to vedd_leads; a lead carrying a member's
+   referral code is attributed to that member and shows up in their
+   Vault Home "Your Circle" next to their real referred members, with
+   status derived live from account + Path state — no second count.
+   Kill switch: VAULT_HOME_LEADS=off closes intake and empties Circle. */
+
+let leadsEnsured = false;
+async function ensureLeadsTable(): Promise<void> {
+  if (leadsEnsured) return;
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS vedd_leads (
+      id serial PRIMARY KEY,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      name text,
+      contact text NOT NULL,
+      contact_norm text NOT NULL,
+      source text NOT NULL DEFAULT 'manual',
+      referral_code text,
+      referrer_user_id int,
+      status text NOT NULL DEFAULT 'new',
+      path_day int NOT NULL DEFAULT 0,
+      linked_user_id int,
+      notes text
+    )`);
+  await db.execute(sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS vedd_leads_dedupe_idx
+      ON vedd_leads (contact_norm, source)`);
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS vedd_leads_referrer_idx
+      ON vedd_leads (referrer_user_id)`);
+  leadsEnsured = true;
+}
+
+function rowsOf(raw: any): any[] {
+  return Array.isArray(raw) ? raw : (raw as any)?.rows || [];
+}
+
+/* Basic per-IP intake throttle: 20 leads an hour is generous for a
+   landing form and useless for a spam farm. In-memory by design — a
+   restart resetting the window is an acceptable trade at this scale. */
+const leadHits = new Map<string, number[]>();
+function leadRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const windowStart = now - 60 * 60 * 1000;
+  const hits = (leadHits.get(ip) || []).filter(t => t > windowStart);
+  hits.push(now);
+  leadHits.set(ip, hits);
+  return hits.length > 20;
+}
+
+router.post('/leads', async (req: Request, res: Response) => {
+  try {
+    if (process.env.VAULT_HOME_LEADS === 'off') {
+      return res.status(403).json({ error: 'Lead intake is turned off right now.' });
+    }
+    const parsed = validateLeadInput(req.body || {});
+    if (!parsed.ok) {
+      // Honeypot hit: answer like a success, store nothing.
+      if ((parsed as any).spam) return res.status(202).json({ ok: true });
+      return res.status(400).json({ error: (parsed as any).error });
+    }
+    if (leadRateLimited(req.ip || 'unknown')) {
+      return res.status(429).json({ error: 'Too many leads from here in the last hour — try again later.' });
+    }
+    await ensureLeadsTable();
+    const lead = parsed.value;
+
+    // Attribution: a referral code that matches a member attributes the
+    // lead to them. An unknown code is kept on the row (it may be a
+    // typo'd real code) but attributes nobody — the lead sits in the
+    // unassigned pool until then.
+    let referrerUserId: number | null = null;
+    if (lead.referralCode) {
+      const [referrer] = await db.select({ id: users.id })
+        .from(users)
+        .where(eq(users.referralCode, lead.referralCode))
+        .limit(1);
+      referrerUserId = referrer?.id ?? null;
+    }
+
+    // Dedupe on contact + source: the same person from the same source
+    // is one lead, however many times it is sent.
+    const existing = rowsOf(await db.execute(sql`
+      SELECT id FROM vedd_leads
+      WHERE contact_norm = ${lead.contactNorm} AND source = ${lead.source}
+      LIMIT 1
+    `));
+    if (existing.length > 0) {
+      return res.json({ id: Number(existing[0].id), deduped: true });
+    }
+
+    // A lead whose email already belongs to a member is already started.
+    let linkedUserId: number | null = null;
+    let status = 'new';
+    if (lead.contactNorm.includes('@')) {
+      const [member] = await db.select({ id: users.id })
+        .from(users)
+        .where(sql`lower(${users.email}) = ${lead.contactNorm}`)
+        .limit(1);
+      if (member) { linkedUserId = member.id; status = 'signed_up'; }
+    }
+
+    const inserted = rowsOf(await db.execute(sql`
+      INSERT INTO vedd_leads (name, contact, contact_norm, source, referral_code, referrer_user_id, status, linked_user_id, notes)
+      VALUES (${lead.name}, ${lead.contact}, ${lead.contactNorm}, ${lead.source}, ${lead.referralCode}, ${referrerUserId}, ${status}, ${linkedUserId}, ${lead.notes})
+      RETURNING id
+    `));
+    res.status(201).json({ id: Number(inserted[0]?.id) });
+  } catch (err: any) {
+    console.error('[vault-leads intake]', err);
+    res.status(500).json({ error: 'Failed to save the lead' });
+  }
+});
+
+/* The unassigned pool — leads with no member to attribute them to.
+   Owner account only (the router's admin gate): nobody else should be
+   browsing unclaimed people's contact details. */
+router.get('/leads/unassigned', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    if (process.env.VAULT_HOME_LEADS === 'off') {
+      return res.status(403).json({ error: 'Lead intake is turned off right now.' });
+    }
+    await ensureLeadsTable();
+    const pool = rowsOf(await db.execute(sql`
+      SELECT id, created_at, name, contact, source, referral_code, status, notes
+      FROM vedd_leads
+      WHERE referrer_user_id IS NULL
+      ORDER BY created_at DESC
+      LIMIT 200
+    `));
+    res.json({
+      leads: pool.map(l => ({
+        id: Number(l.id),
+        createdAt: l.created_at,
+        name: l.name ?? null,
+        contact: l.contact,
+        source: l.source,
+        referralCode: l.referral_code ?? null,
+        status: l.status,
+        notes: l.notes ?? null,
+      })),
+    });
+  } catch (err: any) {
+    console.error('[vault-leads pool]', err);
+    res.status(500).json({ error: 'Failed to load the lead pool' });
+  }
+});
+
+router.get('/circle', async (req: Request, res: Response) => {
+  try {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Not authenticated' });
+    const userId = (req.user as any).id;
+
+    const [me] = await db.select({ referralCode: users.referralCode })
+      .from(users).where(eq(users.id, userId)).limit(1);
+
+    if (process.env.VAULT_HOME_LEADS === 'off') {
+      return res.json({
+        enabled: false,
+        referralCode: me?.referralCode ?? null,
+        counts: { leads: 0, started: 0, onPath: 0, paid: 0 },
+        weeklyTokens: 0,
+        members: [],
+      });
+    }
+    await ensureLeadsTable();
+    await ensurePathTable();
+
+    // My real referred members (the referrals table is the record).
+    const referred = await db.select({
+      id: users.id,
+      username: users.username,
+      subscriptionStatus: users.subscriptionStatus,
+      stripeSubscriptionId: users.stripeSubscriptionId,
+      joinedAt: referrals.createdAt,
+    })
+      .from(referrals)
+      .innerJoin(users, eq(referrals.referredId, users.id))
+      .where(eq(referrals.referrerId, userId));
+
+    // My attributed leads.
+    const myLeads = rowsOf(await db.execute(sql`
+      SELECT id, created_at, name, contact, source, status, path_day, linked_user_id
+      FROM vedd_leads
+      WHERE referrer_user_id = ${userId}
+      ORDER BY created_at DESC
+      LIMIT 100
+    `));
+
+    // Path day counts for every real user in the circle, one query —
+    // the same count /api/vedd/path reports (days with ≥1 pillar done).
+    const memberIds = new Set<number>(referred.map(r => r.id));
+    for (const l of myLeads) if (l.linked_user_id) memberIds.add(Number(l.linked_user_id));
+    const pathDayByUser = new Map<number, number>();
+    if (memberIds.size > 0) {
+      const idList = Array.from(memberIds);
+      const rawPath = rowsOf(await db.execute(sql`
+        SELECT user_id, COUNT(*) AS path_days
+        FROM vedded_path_days
+        WHERE user_id IN (${sql.join(idList.map(id => sql`${id}`), sql`, `)}) AND pillars_done >= 1
+        GROUP BY user_id
+      `));
+      for (const r of rawPath) pathDayByUser.set(Number(r.user_id), Number(r.path_days));
+    }
+
+    const trialFor = (pathDayCount: number): string | null => {
+      let tool: string | null = null;
+      for (const t of PATH_TRIALS) if (pathDayCount >= t.pathDay) tool = t.tool;
+      return tool;
+    };
+
+    type CircleMember = {
+      key: string;
+      kind: 'member' | 'lead';
+      name: string;
+      status: string;
+      statusLabel: string;
+      pathDay: number;
+      joinedAt: any;
+    };
+    const members: CircleMember[] = [];
+    const seenUserIds = new Set<number>();
+
+    for (const r of referred) {
+      seenUserIds.add(r.id);
+      const pathDay = pathDayByUser.get(r.id) || 0;
+      const trialTool = trialFor(pathDay);
+      const status = deriveCircleStatus({
+        stripeActive: !!r.stripeSubscriptionId && r.subscriptionStatus === 'active',
+        pathDayCount: pathDay,
+        trialTool,
+      });
+      members.push({
+        key: `member-${r.id}`,
+        kind: 'member',
+        name: r.username,
+        status,
+        statusLabel: circleStatusLabel(status, pathDay, trialTool),
+        pathDay,
+        joinedAt: r.joinedAt,
+      });
+    }
+
+    for (const l of myLeads) {
+      const linkedId = l.linked_user_id ? Number(l.linked_user_id) : null;
+      if (linkedId && seenUserIds.has(linkedId)) continue; // already shown as a member
+      if (linkedId) {
+        // A lead that matched a member's email but came outside the
+        // referral flow — show their real Path state, not the stored one.
+        const pathDay = pathDayByUser.get(linkedId) || 0;
+        const trialTool = trialFor(pathDay);
+        const status = deriveCircleStatus({ stripeActive: false, pathDayCount: pathDay, trialTool });
+        members.push({
+          key: `lead-${l.id}`,
+          kind: 'lead',
+          name: l.name || l.contact,
+          status,
+          statusLabel: circleStatusLabel(status, pathDay, trialTool),
+          pathDay,
+          joinedAt: l.created_at,
+        });
+      } else {
+        const status = (l.status as string) || 'new';
+        members.push({
+          key: `lead-${l.id}`,
+          kind: 'lead',
+          name: l.name || l.contact,
+          status,
+          statusLabel: circleStatusLabel(status as any, Number(l.path_day || 0), null),
+          pathDay: Number(l.path_day || 0),
+          joinedAt: l.created_at,
+        });
+      }
+    }
+
+    // The mini-leaderboard: furthest along the Path first.
+    members.sort((a, b) => b.pathDay - a.pathDay);
+
+    const counts = {
+      leads: members.length,
+      started: members.filter(m => ['signed_up', 'on_path', 'trial', 'paid'].includes(m.status)).length,
+      onPath: members.filter(m => m.status === 'on_path' || m.status === 'trial').length,
+      paid: members.filter(m => m.status === 'paid').length,
+    };
+
+    // "Your circle earned X VEDD this week" — summed from the same real
+    // reward rows the missions board reads, this week (Mon-start, the
+    // same week boundary as /daily-missions).
+    let weeklyTokens = 0;
+    if (memberIds.size > 0) {
+      const now = new Date();
+      const day = now.getDay();
+      const weekStart = new Date(now);
+      weekStart.setDate(now.getDate() + (day === 0 ? -6 : 1 - day));
+      weekStart.setHours(0, 0, 0, 0);
+      const idList = Array.from(memberIds);
+      const rawWeek = rowsOf(await db.execute(sql`
+        SELECT COALESCE(SUM(total_reward), 0) AS total
+        FROM ambassador_action_rewards
+        WHERE user_id IN (${sql.join(idList.map(id => sql`${id}`), sql`, `)})
+          AND created_at >= ${weekStart.toISOString()}
+      `));
+      weeklyTokens = Number(rawWeek[0]?.total || 0);
+    }
+
+    res.json({
+      enabled: true,
+      referralCode: me?.referralCode ?? null,
+      counts,
+      weeklyTokens,
+      members: members.map((m, i) => ({ ...m, rank: i + 1 })),
+    });
+  } catch (err: any) {
+    console.error('[vault-circle]', err);
+    res.status(500).json({ error: 'Failed to load your circle' });
   }
 });
 
