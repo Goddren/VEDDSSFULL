@@ -21,8 +21,9 @@
  *    Your Circle on the page, PageTransition + per-section reveals,
  *    token toast, streak strip, CSS kill-switch + reduced-motion
  *    handling, sw vedd-v314.
- * E. Diff scope vs 8abfa68b (main at branch point): no engine/brain/
- *    service file touched, shared/ untouched, token prices unchanged.
+ * E. Diff scope vs 8fc6bdeb (main, incl. PR #137, merged into the
+ *    branch): no engine/brain/service file touched, shared/ untouched,
+ *    token prices unchanged.
  *
  * Run: npx tsx scripts/check-vault-leads.ts
  */
@@ -147,11 +148,11 @@ function main() {
   check('D21 page root carries the transitions flag', page.includes('data-transitions={transitions ? "on" : "off"}'));
   check('D22 sw at vedd-v314 or later', (() => { const m = sw.match(/vedd-v(\d+)/); return !!m && Number(m[1]) >= 314; })());
 
-  console.log('E. Diff scope vs 8abfa68b');
+  console.log('E. Diff scope vs 8fc6bdeb');
   {
     let changed: string[] = [];
     try {
-      changed = execSync('git diff --name-only 8abfa68b', { encoding: 'utf8' }).split('\n').filter(Boolean);
+      changed = execSync('git diff --name-only 8fc6bdeb', { encoding: 'utf8' }).split('\n').filter(Boolean);
     } catch { check('E0 git diff available', false, 'could not run git diff'); }
     check('E1 no engine/brain/service file touched',
       changed.filter(f => f.startsWith('server/services/') || f.includes('engine') || f.includes('brain')).length === 0,
