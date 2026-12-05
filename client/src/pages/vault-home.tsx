@@ -34,6 +34,17 @@ type MissionTask = {
   category: string; description: string; completedCount: number;
   earnedVedd: number; completed: boolean;
 };
+type PathData = {
+  date: string;
+  pillars: { id: string; name: string; blurb: string; href: string; done: boolean }[];
+  pillarsDone: number;
+  complete: boolean;
+  streak: number;
+  veddedDays: number;
+  pathDayCount: number;
+  trials: { pathDay: number; tool: string; href: string; lesson: string; unlocked: boolean }[];
+};
+
 type MissionsData = {
   dailyEarned: number; weeklyEarned: number; dailyCap: number; weeklyCap: number;
   devotionalDaysThisWeek: number; tasks: MissionTask[];
@@ -103,6 +114,10 @@ export default function VaultHomePage() {
   const { data: missions } = useQuery<MissionsData>({
     queryKey: ["/api/vedd/daily-missions"],
     queryFn: () => apiRequest("GET", "/api/vedd/daily-missions").then((r) => r.json()),
+  });
+  const { data: path } = useQuery<PathData>({
+    queryKey: ["/api/vedd/path"],
+    queryFn: () => apiRequest("GET", "/api/vedd/path").then((r) => r.json()),
   });
 
   const redeem = useMutation({
@@ -202,6 +217,60 @@ export default function VaultHomePage() {
         <div className="rounded-2xl border border-amber-700/50 bg-gray-900/60 p-5 flex items-center gap-3">
           <Trophy className="h-6 w-6 text-amber-400 shrink-0" />
           <p className="text-sm text-gray-300">Top of the ladder. OG status — every perk on this page is yours.</p>
+        </div>
+      )}
+
+      {/* ── The VEDDED Path: today's calendar ───────────────── */}
+      {path && (
+        <div>
+          <h2 className="text-lg font-bold flex items-center gap-2">
+            <Flame className="h-5 w-5 text-red-500" /> The VEDDED Path — today
+          </h2>
+          <p className="text-sm text-gray-400 mt-1">
+            Five beats a day. Finish all five and the day counts as VEDDED. This calendar is the
+            road to the free year at the Path price — 12,000 tokens, half the straight rate.
+          </p>
+          <div className="flex gap-4 mt-3 text-sm">
+            <span className="text-gray-300"><span className="font-extrabold text-amber-400">{path.streak}</span> day streak</span>
+            <span className="text-gray-300"><span className="font-extrabold text-amber-400">{path.veddedDays}</span> VEDDED days</span>
+            <span className="text-gray-300">Path Day <span className="font-extrabold text-amber-400">{path.pathDayCount + (path.pillarsDone > 0 ? 0 : 1)}</span></span>
+            <span className={`ml-auto font-bold ${path.complete ? "text-emerald-400" : "text-gray-400"}`}>
+              {path.complete ? "Today is VEDDED ✓" : `${path.pillarsDone} of 5 done`}
+            </span>
+          </div>
+          <div className="rounded-2xl border border-gray-800 bg-gray-900/60 mt-3 divide-y divide-gray-800">
+            {path.pillars.map((p, i) => (
+              <Link key={p.id} href={p.href} className="flex items-center gap-3 p-4 hover:bg-gray-800/40 transition-colors">
+                <span className="flex h-7 w-7 items-center justify-center rounded-md bg-gray-800 text-[11px] font-extrabold text-red-400 shrink-0">{i + 1}</span>
+                <span className={`flex h-6 w-6 items-center justify-center rounded-full border ${p.done ? "bg-emerald-600 border-emerald-600" : "border-gray-600"}`}>
+                  {p.done && <Check className="h-4 w-4 text-white" />}
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="block font-semibold text-sm">{p.name}</span>
+                  <span className="block text-xs text-gray-400 truncate">{p.blurb}</span>
+                </span>
+                <ChevronRight className="h-4 w-4 text-gray-600" />
+              </Link>
+            ))}
+          </div>
+
+          <h3 className="text-sm font-bold uppercase tracking-widest text-gray-500 mt-5">Tool trials on the Path</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+            {path.trials.map((t) => (
+              <div key={t.pathDay} className={`rounded-xl border p-4 ${t.unlocked ? "border-red-900/60 bg-gray-900/60" : "border-gray-800 bg-gray-900/40 opacity-70"}`}>
+                <p className="text-xs text-gray-500">Path Day {t.pathDay}</p>
+                <p className="font-bold mt-0.5 flex items-center gap-2">
+                  {t.unlocked ? t.tool : <><Lock className="h-4 w-4 text-gray-500" /> {t.tool}</>}
+                </p>
+                <p className="text-xs text-gray-400 mt-1">{t.lesson}</p>
+                {t.unlocked && (
+                  <Link href={t.href} className="inline-flex items-center gap-1 text-sm text-red-400 font-semibold mt-2">
+                    Open the tool <ChevronRight className="h-4 w-4" />
+                  </Link>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
