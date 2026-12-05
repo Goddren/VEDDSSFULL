@@ -64178,8 +64178,8 @@ __export(social_autopilot_exports, {
   startSocialAutopilot: () => startSocialAutopilot
 });
 function ensureSocialTables() {
-  if (!ensured7) {
-    ensured7 = pool.query(`
+  if (!ensured8) {
+    ensured8 = pool.query(`
       CREATE TABLE IF NOT EXISTS social_posts (
         id serial PRIMARY KEY,
         kind text NOT NULL,
@@ -64199,10 +64199,10 @@ function ensureSocialTables() {
       CREATE INDEX IF NOT EXISTS social_posts_status_idx ON social_posts (status, created_at);
     `).then(() => void 0).catch((e) => {
       console.error("[social] ensure failed:", e?.message || e);
-      ensured7 = null;
+      ensured8 = null;
     });
   }
-  return ensured7;
+  return ensured8;
 }
 async function renderCard(c) {
   const W = 1080, H2 = 1080, F = "DejaVu Sans, Arial, Helvetica, sans-serif";
@@ -64792,7 +64792,7 @@ async function previewKind(kind) {
   const d = kind === "challenge_daily" ? await buildChallengeDaily() : kind === "weekly_recap" ? await buildWeeklyRecap() : kind === "shadow_progress" ? await buildShadowProgress() : await buildEngineInsight();
   return { draft: d, png: d ? await renderCard(d.card) : void 0 };
 }
-var OWNER, SITE, RISK, TAGS_IG, ensured7, esc, pct2, lvl, pick2, CH_CONN;
+var OWNER, SITE, RISK, TAGS_IG, ensured8, esc, pct2, lvl, pick2, CH_CONN;
 var init_social_autopilot = __esm({
   "server/services/social-autopilot.ts"() {
     "use strict";
@@ -64802,7 +64802,7 @@ var init_social_autopilot = __esm({
     SITE = () => (process.env.PUBLIC_SITE_URL || "https://veddbuild.com").replace(/\/$/, "");
     RISK = "Not financial advice. Trading involves risk; past results don\u2019t guarantee future returns.";
     TAGS_IG = "#algotrading #forex #aitrading #tradingbot #buildinpublic #propfirm #tradingjourney";
-    ensured7 = null;
+    ensured8 = null;
     esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     pct2 = (x, d = 1) => `${x >= 0 ? "+" : ""}${x.toFixed(d)}%`;
     lvl = (l) => String(l || "").replace(/\s*\(negative\)/i, "");
@@ -64834,8 +64834,8 @@ function whopEnabled() {
   return !!process.env.WHOP_API_KEY && Object.keys(whopPlanMap()).length > 0;
 }
 function ensureWhopSchema() {
-  if (!ensured8) {
-    ensured8 = pool.query(`
+  if (!ensured9) {
+    ensured9 = pool.query(`
       ALTER TABLE users ADD COLUMN IF NOT EXISTS whop_membership_id text;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS whop_user_id text;
       CREATE TABLE IF NOT EXISTS whop_webhook_events (
@@ -64846,10 +64846,10 @@ function ensureWhopSchema() {
       );
     `).then(() => void 0).catch((e) => {
       console.error("[whop] schema ensure failed:", e?.message || e);
-      ensured8 = null;
+      ensured9 = null;
     });
   }
-  return ensured8;
+  return ensured9;
 }
 async function createWhopCheckout(userId, veddPlanId) {
   const key = process.env.WHOP_API_KEY;
@@ -64966,7 +64966,7 @@ async function handleWhopEvent(webhookId, evt) {
       return { handled: false, note: `unhandled ${type}` };
   }
 }
-var API_BASE, SITE2, NAMED, ensured8;
+var API_BASE, SITE2, NAMED, ensured9;
 var init_whop = __esm({
   "server/whop.ts"() {
     "use strict";
@@ -64974,7 +64974,7 @@ var init_whop = __esm({
     API_BASE = () => (process.env.WHOP_API_BASE || "https://api.whop.com/api/v1").replace(/\/$/, "");
     SITE2 = () => (process.env.PUBLIC_SITE_URL || "https://veddbuild.com").replace(/\/$/, "");
     NAMED = { 2: "STARTER", 3: "PREMIUM", 4: "YEARLY" };
-    ensured8 = null;
+    ensured9 = null;
   }
 });
 
@@ -66428,13 +66428,13 @@ __export(fx_models_replay_exports, {
   tsMs: () => tsMs
 });
 function ensureFxModelReplayTables() {
-  if (!ensured9) {
-    ensured9 = pool.query(DDL4).then(() => void 0).catch((e) => {
+  if (!ensured10) {
+    ensured10 = pool.query(DDL4).then(() => void 0).catch((e) => {
       console.error("[fx-models-replay] ensure tables failed (non-fatal):", e?.message || e);
-      ensured9 = null;
+      ensured10 = null;
     });
   }
-  return ensured9;
+  return ensured10;
 }
 function barsBefore(bars, asOfMs, lastN) {
   const out = (bars || []).filter((b) => tsMs(b) < asOfMs);
@@ -66910,7 +66910,7 @@ async function resumeFxModelReplayRuns() {
     console.error("[fx-models-replay] resume scan failed (non-fatal):", e?.message || e);
   }
 }
-var fxModelsReplayOn, HOUR_MS, DAY_MS2, DDL4, ensured9, tsMs, CACHE_PROVIDERS, lteMod, activeRuns, KNOWN_DIFFERENCES;
+var fxModelsReplayOn, HOUR_MS, DAY_MS2, DDL4, ensured10, tsMs, CACHE_PROVIDERS, lteMod, activeRuns, KNOWN_DIFFERENCES;
 var init_fx_models_replay = __esm({
   "server/services/fx-models-replay.ts"() {
     "use strict";
@@ -66973,7 +66973,7 @@ CREATE TABLE IF NOT EXISTS fx_model_replay_decisions (
 );
 CREATE INDEX IF NOT EXISTS fx_model_replay_decisions_run_idx ON fx_model_replay_decisions (run_id, id);
 `;
-    ensured9 = null;
+    ensured10 = null;
     tsMs = (b) => {
       const raw = Number(b?.timestamp);
       return raw < 1e12 ? raw * 1e3 : raw;
@@ -94949,9 +94949,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "29523228-dirty";
-var BUILD_BRANCH = "feat/vault-home-desktop-nav";
-var BUILT_AT = "2026-12-04T23:49:59.514Z";
+var BUILD_COMMIT = "9f8acd20-dirty";
+var BUILD_BRANCH = "feat/trader-feed";
+var BUILT_AT = "2026-12-05T00:18:47.989Z";
 
 // server/stripe.ts
 init_db();
@@ -96587,11 +96587,321 @@ router.get("/live-price", async (_req, res2) => {
 });
 var vedd_token_default = router;
 
+// server/routes/trader-feed.ts
+init_db();
+import { Router as Router2 } from "express";
+var router2 = Router2();
+var ensured7 = false;
+async function ensureFeedTables() {
+  if (ensured7) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS trade_feed_likes (
+      user_id int NOT NULL,
+      item_key text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (user_id, item_key)
+    )`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS trade_feed_comments (
+      id serial PRIMARY KEY,
+      user_id int NOT NULL,
+      item_key text NOT NULL,
+      body text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )`);
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS trade_feed_comments_item
+    ON trade_feed_comments (item_key, created_at)`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS trade_feed_shares (
+      id serial PRIMARY KEY,
+      user_id int NOT NULL,
+      item_key text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )`);
+  ensured7 = true;
+}
+var ITEM_KEY_RE = /^(sol|copy|perp):\d+$/;
+function rowsOf(result) {
+  return Array.isArray(result) ? result : result?.rows ?? [];
+}
+router2.get("/feed", async (req, res2) => {
+  try {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    const userId = req.user.id;
+    await ensureFeedTables();
+    const items = [];
+    try {
+      const { getSolFollowerReport: getSolFollowerReport2 } = await Promise.resolve().then(() => (init_sol_follower(), sol_follower_exports));
+      const report = await getSolFollowerReport2(userId);
+      for (const p2 of report.open || []) {
+        items.push({
+          key: `sol:${p2.id}`,
+          lane: "crypto",
+          source: p2.leader_label || "Followed wallet",
+          sourceUserId: null,
+          mine: false,
+          wallet: p2.leader_wallet,
+          symbol: p2.symbol || "SOL token",
+          side: "Follow buy",
+          status: "open",
+          entryPrice: p2.entry_price != null ? Number(p2.entry_price) : null,
+          exitPrice: null,
+          resultPct: null,
+          resultUsd: null,
+          note: "Shadow follow \u2014 practice book, no real orders.",
+          at: new Date(p2.opened_at).toISOString(),
+          likeCount: 0,
+          commentCount: 0,
+          shareCount: 0,
+          likedByMe: false
+        });
+      }
+      for (const p2 of report.recentClosed || []) {
+        items.push({
+          key: `sol:${p2.id}`,
+          lane: "crypto",
+          source: p2.leader_label || "Followed wallet",
+          sourceUserId: null,
+          mine: false,
+          wallet: p2.leader_wallet,
+          symbol: p2.symbol || "SOL token",
+          side: "Follow buy",
+          status: "closed",
+          entryPrice: p2.entry_price != null ? Number(p2.entry_price) : null,
+          exitPrice: null,
+          resultPct: p2.net_pct != null ? Number(p2.net_pct) : null,
+          resultUsd: null,
+          note: p2.close_reason ? `Closed: ${p2.close_reason}. Shadow follow \u2014 practice book.` : "Shadow follow \u2014 practice book.",
+          at: new Date(p2.closed_at || p2.opened_at).toISOString(),
+          likeCount: 0,
+          commentCount: 0,
+          shareCount: 0,
+          likedByMe: false
+        });
+      }
+    } catch (e) {
+      console.error("[trader-feed] sol source failed:", e?.message ?? e);
+    }
+    try {
+      const result = await pool.query(
+        `SELECT ctl.id, ctl.pair, ctl.direction, ctl.entry_price, ctl.exit_price,
+                ctl.pnl, ctl.status, ctl.opened_at, ctl.closed_at,
+                u.username AS source_username
+           FROM copy_trade_logs ctl
+           JOIN users u ON u.id = ctl.source_user_id
+          WHERE ctl.copier_id = $1
+          ORDER BY ctl.opened_at DESC LIMIT 50`,
+        [userId]
+      );
+      for (const r of rowsOf(result)) {
+        items.push({
+          key: `copy:${r.id}`,
+          lane: "fx",
+          source: r.source_username || "Trader",
+          sourceUserId: null,
+          mine: false,
+          wallet: null,
+          symbol: r.pair,
+          side: r.direction,
+          status: r.status,
+          entryPrice: r.entry_price != null ? Number(r.entry_price) : null,
+          exitPrice: r.exit_price != null ? Number(r.exit_price) : null,
+          resultPct: null,
+          resultUsd: r.pnl != null ? Number(r.pnl) : null,
+          note: "Your copied trade \u2014 mirrored from this trader.",
+          at: new Date(r.closed_at || r.opened_at).toISOString(),
+          likeCount: 0,
+          commentCount: 0,
+          shareCount: 0,
+          likedByMe: false
+        });
+      }
+    } catch (e) {
+      console.error("[trader-feed] copy source failed:", e?.message ?? e);
+    }
+    try {
+      const followed = await pool.query(
+        `SELECT following_id FROM follows WHERE follower_id = $1`,
+        [userId]
+      );
+      const ids = [userId, ...rowsOf(followed).map((r) => Number(r.following_id))];
+      const result = await pool.query(
+        `SELECT t.id, t.user_id, t.strategy, t.ticker, t.direction, t.entry_price,
+                t.exit_price, t.return_pct, t.r_multiple, t.status, t.exit_reason,
+                t.opened_at, t.closed_at, u.username
+           FROM kalshi_perp_shadow_trades t
+           JOIN users u ON u.id = t.user_id
+          WHERE t.user_id = ANY($1::int[])
+          ORDER BY t.opened_at DESC LIMIT 50`,
+        [ids]
+      );
+      for (const r of rowsOf(result)) {
+        const mine = Number(r.user_id) === userId;
+        items.push({
+          key: `perp:${r.id}`,
+          lane: "perps",
+          source: mine ? "Your perp book" : r.username || "Trader",
+          sourceUserId: Number(r.user_id),
+          mine,
+          wallet: null,
+          symbol: r.ticker,
+          side: r.direction,
+          status: r.status,
+          entryPrice: r.entry_price != null ? Number(r.entry_price) : null,
+          exitPrice: r.exit_price != null ? Number(r.exit_price) : null,
+          resultPct: r.return_pct != null ? Number(r.return_pct) : null,
+          resultUsd: null,
+          note: `Strategy: ${r.strategy}. Shadow book \u2014 practice trades, not live orders.${r.exit_reason ? ` Exit: ${r.exit_reason}.` : ""}`,
+          at: new Date(r.closed_at || r.opened_at).toISOString(),
+          likeCount: 0,
+          commentCount: 0,
+          shareCount: 0,
+          likedByMe: false
+        });
+      }
+    } catch (e) {
+      console.error("[trader-feed] perp source failed:", e?.message ?? e);
+    }
+    items.sort((a, b) => a.at < b.at ? 1 : -1);
+    const top = items.slice(0, 60);
+    if (top.length) {
+      const keys = top.map((i) => i.key);
+      const likeCounts = await pool.query(
+        `SELECT item_key, COUNT(*)::int AS c FROM trade_feed_likes WHERE item_key = ANY($1::text[]) GROUP BY item_key`,
+        [keys]
+      );
+      const myLikes = await pool.query(
+        `SELECT item_key FROM trade_feed_likes WHERE user_id = $1 AND item_key = ANY($2::text[])`,
+        [userId, keys]
+      );
+      const commentCounts = await pool.query(
+        `SELECT item_key, COUNT(*)::int AS c FROM trade_feed_comments WHERE item_key = ANY($1::text[]) GROUP BY item_key`,
+        [keys]
+      );
+      const shareCounts = await pool.query(
+        `SELECT item_key, COUNT(*)::int AS c FROM trade_feed_shares WHERE item_key = ANY($1::text[]) GROUP BY item_key`,
+        [keys]
+      );
+      const lc = new Map(rowsOf(likeCounts).map((r) => [r.item_key, Number(r.c)]));
+      const cc = new Map(rowsOf(commentCounts).map((r) => [r.item_key, Number(r.c)]));
+      const sc = new Map(rowsOf(shareCounts).map((r) => [r.item_key, Number(r.c)]));
+      const mine = new Set(rowsOf(myLikes).map((r) => r.item_key));
+      for (const item of top) {
+        item.likeCount = lc.get(item.key) || 0;
+        item.commentCount = cc.get(item.key) || 0;
+        item.shareCount = sc.get(item.key) || 0;
+        item.likedByMe = mine.has(item.key);
+      }
+    }
+    res2.json({ items: top });
+  } catch (err) {
+    console.error("[trader-feed feed]", err);
+    res2.status(500).json({ error: "Failed to load the trader feed" });
+  }
+});
+router2.post("/like", async (req, res2) => {
+  try {
+    if (process.env.TRADER_FEED === "off") return res2.status(403).json({ error: "Trader Feed is turned off right now." });
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    const userId = req.user.id;
+    const itemKey = String(req.body?.itemKey || "");
+    if (!ITEM_KEY_RE.test(itemKey)) return res2.status(400).json({ error: "Bad trade reference." });
+    await ensureFeedTables();
+    const existing = await pool.query(
+      `SELECT 1 FROM trade_feed_likes WHERE user_id = $1 AND item_key = $2`,
+      [userId, itemKey]
+    );
+    let liked;
+    if (rowsOf(existing).length) {
+      await pool.query(`DELETE FROM trade_feed_likes WHERE user_id = $1 AND item_key = $2`, [userId, itemKey]);
+      liked = false;
+    } else {
+      await pool.query(`INSERT INTO trade_feed_likes (user_id, item_key) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [userId, itemKey]);
+      liked = true;
+    }
+    const count = await pool.query(
+      `SELECT COUNT(*)::int AS c FROM trade_feed_likes WHERE item_key = $1`,
+      [itemKey]
+    );
+    res2.json({ liked, likeCount: Number(rowsOf(count)[0]?.c || 0) });
+  } catch (err) {
+    console.error("[trader-feed like]", err);
+    res2.status(500).json({ error: "Like failed" });
+  }
+});
+router2.get("/comments", async (req, res2) => {
+  try {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    const itemKey = String(req.query.itemKey || "");
+    if (!ITEM_KEY_RE.test(itemKey)) return res2.status(400).json({ error: "Bad trade reference." });
+    await ensureFeedTables();
+    const result = await pool.query(
+      `SELECT c.id, c.body, c.created_at, u.username
+         FROM trade_feed_comments c
+         JOIN users u ON u.id = c.user_id
+        WHERE c.item_key = $1
+        ORDER BY c.created_at ASC LIMIT 100`,
+      [itemKey]
+    );
+    res2.json({ comments: rowsOf(result) });
+  } catch (err) {
+    console.error("[trader-feed comments]", err);
+    res2.status(500).json({ error: "Failed to load comments" });
+  }
+});
+router2.post("/comment", async (req, res2) => {
+  try {
+    if (process.env.TRADER_FEED === "off") return res2.status(403).json({ error: "Trader Feed is turned off right now." });
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    const userId = req.user.id;
+    const itemKey = String(req.body?.itemKey || "");
+    const body = String(req.body?.body || "").trim();
+    if (!ITEM_KEY_RE.test(itemKey)) return res2.status(400).json({ error: "Bad trade reference." });
+    if (!body || body.length > 500) return res2.status(400).json({ error: "Comment must be 1\u2013500 characters." });
+    await ensureFeedTables();
+    const result = await pool.query(
+      `INSERT INTO trade_feed_comments (user_id, item_key, body) VALUES ($1, $2, $3)
+       RETURNING id, body, created_at`,
+      [userId, itemKey, body]
+    );
+    const row = rowsOf(result)[0];
+    const me = await pool.query(`SELECT username FROM users WHERE id = $1`, [userId]);
+    res2.json({ comment: { ...row, username: rowsOf(me)[0]?.username ?? "You" } });
+  } catch (err) {
+    console.error("[trader-feed comment]", err);
+    res2.status(500).json({ error: "Comment failed" });
+  }
+});
+router2.post("/share", async (req, res2) => {
+  try {
+    if (process.env.TRADER_FEED === "off") return res2.status(403).json({ error: "Trader Feed is turned off right now." });
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    const userId = req.user.id;
+    const itemKey = String(req.body?.itemKey || "");
+    if (!ITEM_KEY_RE.test(itemKey)) return res2.status(400).json({ error: "Bad trade reference." });
+    await ensureFeedTables();
+    await pool.query(
+      `INSERT INTO trade_feed_shares (user_id, item_key) VALUES ($1, $2)`,
+      [userId, itemKey]
+    );
+    const count = await pool.query(
+      `SELECT COUNT(*)::int AS c FROM trade_feed_shares WHERE item_key = $1`,
+      [itemKey]
+    );
+    res2.json({ shareCount: Number(rowsOf(count)[0]?.c || 0) });
+  } catch (err) {
+    console.error("[trader-feed share]", err);
+    res2.status(500).json({ error: "Share failed" });
+  }
+});
+var trader_feed_default = router2;
+
 // server/routes/tradovate.ts
 init_storage();
 init_tradovate();
 init_futures_instruments();
-import { Router as Router2 } from "express";
+import { Router as Router3 } from "express";
 
 // server/futures-prop-firms.ts
 var FUTURES_PROP_FIRM_PRESETS = {
@@ -97115,7 +97425,7 @@ namespace NinjaTrader.NinjaScript.Strategies
 
 // server/routes/tradovate.ts
 init_futures_scanner();
-var router2 = Router2();
+var router3 = Router3();
 function requireAuth(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
@@ -97126,13 +97436,13 @@ function requireAuth(req, res2) {
 function getUserId(req) {
   return req.user.id;
 }
-router2.get("/tradovate/api-status", (_req, res2) => {
+router3.get("/tradovate/api-status", (_req, res2) => {
   const cid = process.env.TRADOVATE_CID;
   const sec = process.env.TRADOVATE_SEC;
   const configured = !!(cid && parseInt(cid, 10) > 0 && sec && sec.length > 0);
   res2.json({ configured, message: configured ? "Tradovate API ready" : "Tradovate API credentials not yet configured by admin" });
 });
-router2.get("/tradovate/connection", async (req, res2) => {
+router3.get("/tradovate/connection", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   try {
     const connection2 = await storage.getUserTradovateConnection(getUserId(req));
@@ -97143,7 +97453,7 @@ router2.get("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router2.post("/tradovate/connection", async (req, res2) => {
+router3.post("/tradovate/connection", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -97183,7 +97493,7 @@ router2.post("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router2.patch("/tradovate/connection", async (req, res2) => {
+router3.patch("/tradovate/connection", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -97201,7 +97511,7 @@ router2.patch("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router2.delete("/tradovate/connection", async (req, res2) => {
+router3.delete("/tradovate/connection", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -97213,7 +97523,7 @@ router2.delete("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router2.post("/tradovate/test", async (req, res2) => {
+router3.post("/tradovate/test", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -97253,7 +97563,7 @@ router2.post("/tradovate/test", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router2.get("/tradovate/account", async (req, res2) => {
+router3.get("/tradovate/account", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -97292,7 +97602,7 @@ router2.get("/tradovate/account", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router2.get("/tradovate/positions", async (req, res2) => {
+router3.get("/tradovate/positions", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -97313,7 +97623,7 @@ router2.get("/tradovate/positions", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router2.get("/tradovate/trades", async (req, res2) => {
+router3.get("/tradovate/trades", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -97323,7 +97633,7 @@ router2.get("/tradovate/trades", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router2.post("/tradovate/execute", async (req, res2) => {
+router3.post("/tradovate/execute", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -97392,21 +97702,21 @@ router2.post("/tradovate/execute", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router2.get("/futures/instruments", (_req, res2) => {
+router3.get("/futures/instruments", (_req, res2) => {
   res2.json({ instruments: Object.values(FUTURES_INSTRUMENTS) });
 });
-router2.get("/futures/strategies/:symbol", (req, res2) => {
+router3.get("/futures/strategies/:symbol", (req, res2) => {
   const { symbol } = req.params;
   const strategies = getFuturesStrategiesForSymbol(symbol);
   res2.json({ symbol: symbol.toUpperCase(), strategies, total: FUTURES_PROVEN_STRATEGIES.length });
 });
-router2.get("/futures/strategies", (_req, res2) => {
+router3.get("/futures/strategies", (_req, res2) => {
   res2.json({ strategies: FUTURES_PROVEN_STRATEGIES });
 });
-router2.get("/futures/prop-firm-presets", (_req, res2) => {
+router3.get("/futures/prop-firm-presets", (_req, res2) => {
   res2.json({ presets: buildPresetsTableResponse() });
 });
-router2.post("/futures/contract-size", (req, res2) => {
+router3.post("/futures/contract-size", (req, res2) => {
   const { symbol, accountBalance, riskPercent, entryPrice, stopLossPrice } = req.body;
   if (!symbol || !accountBalance || !riskPercent) {
     return res2.status(400).json({ error: "symbol, accountBalance, riskPercent required" });
@@ -97423,7 +97733,7 @@ router2.post("/futures/contract-size", (req, res2) => {
   const maxContracts = Math.floor(accountBalance * riskPercent / 100 / dollarRiskPerContract);
   res2.json({ contracts: Math.max(1, maxContracts), dollarRisk: dollarRiskPerContract * Math.max(1, maxContracts), instrument: inst });
 });
-router2.post("/futures/generate-ninjatrader", async (req, res2) => {
+router3.post("/futures/generate-ninjatrader", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const { symbol, analyses, config } = req.body;
   if (!symbol) return res2.status(400).json({ error: "symbol required" });
@@ -97439,14 +97749,14 @@ router2.post("/futures/generate-ninjatrader", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router2.get("/futures-engine/config", async (req, res2) => {
+router3.get("/futures-engine/config", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   let config = await storage.getUserFuturesEngineConfig(userId);
   if (!config) config = await storage.upsertFuturesEngineConfig(userId, {});
   res2.json(config);
 });
-router2.patch("/futures-engine/config", async (req, res2) => {
+router3.patch("/futures-engine/config", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const allowed = [
@@ -97508,21 +97818,21 @@ router2.patch("/futures-engine/config", async (req, res2) => {
   const config = await storage.upsertFuturesEngineConfig(userId, updateData);
   res2.json(config);
 });
-router2.post("/futures-brain/learn", async (req, res2) => {
+router3.post("/futures-brain/learn", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const { runFuturesBrainLearning: runFuturesBrainLearning2 } = await Promise.resolve().then(() => (init_futures_brain(), futures_brain_exports));
   const brain = await runFuturesBrainLearning2(userId);
   res2.json({ learned: true, ...brain });
 });
-router2.get("/futures-brain/status", async (req, res2) => {
+router3.get("/futures-brain/status", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const { getOrRefreshFuturesBrain: getOrRefreshFuturesBrain2 } = await Promise.resolve().then(() => (init_futures_brain(), futures_brain_exports));
   const brain = await getOrRefreshFuturesBrain2(userId);
   res2.json({ learned: !!brain, ...brain || {} });
 });
-router2.get("/futures-brain/summary", async (req, res2) => {
+router3.get("/futures-brain/summary", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const trades = await storage.getUserFuturesEngineTrades(userId, 500);
@@ -97557,7 +97867,7 @@ router2.get("/futures-brain/summary", async (req, res2) => {
   })).sort((a, b) => b.winRate - a.winRate).slice(0, 15);
   res2.json({ sourceBreakdown, topSetups, totalClosedLast30d: closed.length });
 });
-router2.get("/futures-engine/consensus", (req, res2) => {
+router3.get("/futures-engine/consensus", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const consensus = global.futuresEngineConsensus?.[userId] || [];
@@ -97569,7 +97879,7 @@ router2.get("/futures-engine/consensus", (req, res2) => {
   };
   res2.json({ consensus, summary, updatedAt: consensus[0]?.timestamp || null });
 });
-router2.post("/tradovate/scanner/start", async (req, res2) => {
+router3.post("/tradovate/scanner/start", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -97626,7 +97936,7 @@ router2.post("/tradovate/scanner/start", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router2.post("/tradovate/scanner/stop", async (req, res2) => {
+router3.post("/tradovate/scanner/stop", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   stopFuturesScanner(userId);
@@ -97634,7 +97944,7 @@ router2.post("/tradovate/scanner/stop", async (req, res2) => {
   });
   res2.json({ success: true, status: "stopped" });
 });
-router2.get("/tradovate/scanner/status", (req, res2) => {
+router3.get("/tradovate/scanner/status", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const state = getFuturesScannerState(userId);
@@ -97652,19 +97962,19 @@ router2.get("/tradovate/scanner/status", (req, res2) => {
     symbolPerformance: state.symbolPerformance
   });
 });
-router2.get("/tradovate/scanner/activities", (req, res2) => {
+router3.get("/tradovate/scanner/activities", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const limit = parseInt(req.query.limit || "50", 10);
   res2.json({ activities: getFuturesScannerActivities(userId, limit) });
 });
-router2.get("/tradovate/scanner/signals", (req, res2) => {
+router3.get("/tradovate/scanner/signals", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const limit = parseInt(req.query.limit || "20", 10);
   res2.json({ signals: getFuturesScannerSignals(userId, limit) });
 });
-router2.post("/tradovate/scanner/outcome", (req, res2) => {
+router3.post("/tradovate/scanner/outcome", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const { symbol, won, rMultiple: rMultiple2 } = req.body;
@@ -97672,12 +97982,12 @@ router2.post("/tradovate/scanner/outcome", (req, res2) => {
   recordFuturesTradeOutcome(userId, symbol, won, rMultiple2 || 0);
   res2.json({ success: true });
 });
-var tradovate_default = router2;
+var tradovate_default = router3;
 
 // server/routes/moomoo.ts
 init_moomoo();
-import { Router as Router3 } from "express";
-var router3 = Router3();
+import { Router as Router4 } from "express";
+var router4 = Router4();
 function requireAuth2(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
@@ -97688,7 +97998,7 @@ function requireAuth2(req, res2) {
 function getUserId2(req) {
   return req.user.id;
 }
-router3.get("/moomoo/status", (req, res2) => {
+router4.get("/moomoo/status", (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc) return res2.json({ connected: false, isPaper: true, message: "Not connected" });
@@ -97699,7 +98009,7 @@ router3.get("/moomoo/status", (req, res2) => {
     message: svc.isConnected() ? svc.isPaperMode() ? "Paper trading active" : "Live OpenD connection active" : "Connecting..."
   });
 });
-router3.post("/moomoo/connect", async (req, res2) => {
+router4.post("/moomoo/connect", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId2(req);
   try {
@@ -97724,12 +98034,12 @@ router3.post("/moomoo/connect", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router3.delete("/moomoo/connection", (req, res2) => {
+router4.delete("/moomoo/connection", (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   removeMoomooService(getUserId2(req));
   res2.json({ success: true, message: "Moomoo disconnected" });
 });
-router3.get("/moomoo/account", async (req, res2) => {
+router4.get("/moomoo/account", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
@@ -97740,7 +98050,7 @@ router3.get("/moomoo/account", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router3.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
+router4.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
@@ -97751,7 +98061,7 @@ router3.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router3.post("/moomoo/options-order", async (req, res2) => {
+router4.post("/moomoo/options-order", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
@@ -97766,14 +98076,14 @@ router3.post("/moomoo/options-order", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-var moomoo_default = router3;
+var moomoo_default = router4;
 
 // server/routes/bizBuilder.ts
 init_db();
 init_schema();
-import { Router as Router4 } from "express";
+import { Router as Router5 } from "express";
 import { eq as eq12, desc as desc5 } from "drizzle-orm";
-var router4 = Router4();
+var router5 = Router5();
 function requireAuth3(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
@@ -97825,7 +98135,7 @@ var BANK_URLS = {
   relay: process.env.RELAY_REF_URL || "https://relayfi.com",
   found: process.env.FOUND_REF_URL || "https://found.com"
 };
-router4.post("/biz-builder/create", async (req, res2) => {
+router5.post("/biz-builder/create", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   const userId = getUserId3(req);
   try {
@@ -97861,7 +98171,7 @@ Return JSON: {
     res2.status(500).json({ error: e.message });
   }
 });
-router4.get("/biz-builder/my-profile", async (req, res2) => {
+router5.get("/biz-builder/my-profile", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   const userId = getUserId3(req);
   try {
@@ -97881,7 +98191,7 @@ router4.get("/biz-builder/my-profile", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router4.get("/biz-builder/:profileId", async (req, res2) => {
+router5.get("/biz-builder/:profileId", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -97901,7 +98211,7 @@ router4.get("/biz-builder/:profileId", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router4.post("/biz-builder/:profileId/name-check", async (req, res2) => {
+router5.post("/biz-builder/:profileId/name-check", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -97923,7 +98233,7 @@ router4.post("/biz-builder/:profileId/name-check", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router4.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
+router5.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -97940,7 +98250,7 @@ router4.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router4.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
+router5.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -97957,7 +98267,7 @@ router4.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router4.post("/biz-builder/:profileId/generate-credit-tasks", async (req, res2) => {
+router5.post("/biz-builder/:profileId/generate-credit-tasks", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -98009,7 +98319,7 @@ Return a JSON array: [{ "task_name": "string", "task_type": "net30"|"credit_moni
     res2.status(500).json({ error: e.message });
   }
 });
-router4.post("/biz-builder/:profileId/generate-funding-matches", async (req, res2) => {
+router5.post("/biz-builder/:profileId/generate-funding-matches", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -98042,7 +98352,7 @@ Return a JSON array: [{ "funder_name": "string", "funder_type": "grant"|"cdfi"|"
     res2.status(500).json({ error: e.message });
   }
 });
-router4.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
+router5.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const taskId = parseInt(req.params.taskId);
@@ -98060,7 +98370,7 @@ router4.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-var bizBuilder_default = router4;
+var bizBuilder_default = router5;
 
 // server/routes.ts
 init_vedd_token_service();
@@ -99427,6 +99737,7 @@ async function registerRoutes(app2, existingServer) {
   setupTwilio();
   newsService.initialize(process.env.FINNHUB_API_KEY, process.env.OPENAI_API_KEY);
   app2.use("/api/vedd", vedd_token_default);
+  app2.use("/api/trader-feed", trader_feed_default);
   app2.use("/api", tradovate_default);
   app2.use("/api", moomoo_default);
   app2.use("/api", bizBuilder_default);

@@ -428,6 +428,7 @@ function tlSignalGuard(params: {
   return { allow: true, reason: 'Passed all signal quality gates' };
 }
 import veddTokenRouter from "./routes/vedd-token";
+import traderFeedRouter from "./routes/trader-feed";
 import tradovateRouter from "./routes/tradovate";
 import moomooRouter from "./routes/moomoo";
 import bizBuilderRouter from "./routes/bizBuilder";
@@ -1261,6 +1262,7 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
 
   // Register VEDD token routes
   app.use('/api/vedd', veddTokenRouter);
+  app.use('/api/trader-feed', traderFeedRouter);
   app.use('/api', tradovateRouter);
   app.use('/api', moomooRouter);
   app.use('/api', bizBuilderRouter);
