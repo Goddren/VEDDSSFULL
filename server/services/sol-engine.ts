@@ -9,6 +9,7 @@ import { weekendBoostActive, boostedMinConfidence, weekendBoostSizeMultiplier } 
 import { solLearnedRulesOn, SOL_LR, learnedExitStep, blendGain, cappedSlPct, isFallingEntry, isSolStrategyPaused } from './sol-learned-rules';
 import { solTrailGuardFor, type SolTrailProfile } from './trail-guards';
 import { trailBrainSolConsult, trailBrainDecide } from './trail-brain';
+import type { ExcursionState } from './win-side-brain';
 
 // ── Sol-engine "edge" config (ported from the proven crypto engine) ──────────
 // Brain + gating default ON to match the crypto engine. Confluence gate applies
@@ -162,6 +163,12 @@ export interface SolAutoPosition {
   status: 'open' | 'closed';
   // Trailing stop — staged volume-momentum model
   peakPrice?: number;
+  /** Win-Side Brain (win-side-lanes.ts): low-water price + excursion
+   *  state, maintained by the SHADOW monitor only. Like peakPrice,
+   *  these live in memory and reset if the process restarts — the
+   *  close record keeps whatever was folded up to the close. */
+  troughPrice?: number;
+  exc?: ExcursionState;
   trailingActive?: boolean;
   breakevenActive?: boolean;
   /** Learned rules: gain % at which half the paper/shadow position was banked. */
@@ -2125,6 +2132,7 @@ async function evaluateShadowEntries(userId: number, state: SolEngineState, scan
         openedAt: now.toISOString(),
         status: 'open',
         peakPrice: tokenPrice,
+        troughPrice: tokenPrice,
         trailingActive: false,
         breakevenActive: false,
         entryVolume24h: tk.volume24h || 0,
@@ -2148,6 +2156,27 @@ async function evaluateShadowEntries(userId: number, state: SolEngineState, scan
         hour_utc: now.getUTCHours(), liquidity_usd: ctx.liquidityUsd, dex: dexKey, price_change_1h: ctx.priceChange1h,
         price_change_24h: ctx.priceChange24h, token_age_hours: ctx.tokenAgeHours, buy_ratio_1h: ctx.buyRatio1h, buy_ratio_24h: ctx.buyRatio24h,
       });
+      // Win-Side Brain setup grade (win-side-lanes.ts): this lane has
+      // no AI judge and no watch plans, so the grade rests on the
+      // FAVOR leg alone (inactive legs never count against the
+      // candidate). A record only — the entry stands exactly as before.
+      try {
+        const wsb = await import('./win-side-brain');
+        if (wsb.winSideBrainOn()) {
+          const wsl = await import('./win-side-lanes');
+          const fav = await wsl.computeLaneFavorBuckets('sol', userId).catch(() => []);
+          const legs = {
+            favor: wsb.favorMatchFor(fav, strat.id, wsl.solWinSideBucketsOf({
+              session: statsMod.sessionOf(now.getUTCHours()), hour_utc: now.getUTCHours(),
+              liquidity_usd: ctx.liquidityUsd, price_change_1h: ctx.priceChange1h,
+              buy_ratio_1h: ctx.buyRatio1h, token_age_hours: ctx.tokenAgeHours, dex: dexKey,
+            })),
+            judge: false, plan: false,
+          };
+          (ctx as any).setupGrade = wsb.gradeSetup(legs, { judge: false, plan: false });
+          (ctx as any).gradeFavor = legs.favor;
+        }
+      } catch { /* the grade is a record; it never blocks an entry */ }
       state.shadowPositions.push(pos);
       upsertPosition(userId, pos).catch(() => {});
       statsMod.recordSolShadowEntry(ctx, advice.verdict === 'learning' ? 'learning' : `${advice.verdict}: ${advice.reasons.join('; ')}`.slice(0, 500)).catch(() => {});
@@ -2165,6 +2194,8 @@ async function evaluateShadowEntries(userId: number, state: SolEngineState, scan
 async function monitorShadowPositions(userId: number, state: SolEngineState) {
   const openPositions = state.shadowPositions.filter(p => p.status === 'open');
   if (openPositions.length === 0) return;
+  const wsb = await import('./win-side-brain').catch(() => null);
+  const wsOn = !!wsb && wsb.winSideBrainOn();
   // No scan-price fallback (see SOL_BIG_MOVE_PCT).
   const priceMap = await fetchPricesByMint(openPositions.map(p => p.mint)).catch(() => ({} as Record<string, number>));
   for (const pos of openPositions) {
@@ -2181,6 +2212,21 @@ async function monitorShadowPositions(userId: number, state: SolEngineState) {
     pos.currentPrice = currentPrice;
     if (!pos.peakPrice || currentPrice > pos.peakPrice) pos.peakPrice = currentPrice;
     const rawGainPct = ((currentPrice - pos.entryPrice) / pos.entryPrice) * 100;
+    // Win-Side Brain excursion fold (win-side-lanes.ts): this monitor's
+    // own polled prices — the running high-water/low-water marks plus
+    // an R checkpoint at the first poll at or past each fixed mark.
+    // Prices between polls are never reconstructed.
+    if (wsOn && wsb) {
+      if (!pos.troughPrice || currentPrice < pos.troughPrice) pos.troughPrice = currentPrice;
+      if (!pos.exc) pos.exc = wsb.newExcursionState();
+      const peakGain = pos.peakPrice && pos.entryPrice > 0 ? ((pos.peakPrice - pos.entryPrice) / pos.entryPrice) * 100 : 0;
+      const troughLoss = pos.troughPrice && pos.entryPrice > 0 ? Math.max((pos.entryPrice - pos.troughPrice) / pos.entryPrice * 100, 0) : 0;
+      wsb.observeExcursionCandle(pos.exc, {
+        atMin: (Date.now() - new Date(pos.openedAt).getTime()) / 60000,
+        gainPct: Math.max(peakGain, 0), adversePct: troughLoss,
+        closeR: pos.slPct > 0 ? rawGainPct / pos.slPct : null,
+      });
+    }
     const isWin = rawGainPct >= pos.targetPct;
     const isLoss = rawGainPct <= -pos.slPct;
     // Learned rules: breakeven floor, half off at +15%, trail the rest.
@@ -2229,6 +2275,12 @@ async function monitorShadowPositions(userId: number, state: SolEngineState) {
         trailGuardId: pos.trailGuardId ?? null, trailGuardAction: pos.trailGuardAction ?? null,
         trailGuardProfile: pos.trailGuardProfile ?? null,
         trailBrainVersion: pos.trailBrainVersion ?? null, trailBrainGroup: pos.trailBrainGroup ?? null,
+        peakLossPct: pos.exc?.peakLossPct ?? null,
+        peakGainAtMin: pos.exc?.peakGainAtMin ?? null,
+        peakLossAtMin: pos.exc?.peakLossAtMin ?? null,
+        pathR: pos.exc && wsb ? wsb.withCloseCheckpoint(pos.exc.pathR, pos.closePnlPct != null && pos.slPct > 0 ? pos.closePnlPct / pos.slPct : null) : null,
+        slPct: pos.slPct, targetPct: pos.targetPct,
+        rMultiple: pos.closePnlPct != null && pos.slPct > 0 ? pos.closePnlPct / pos.slPct : null,
       })).catch(() => {});
       state.closedShadowPositions.unshift(pos);
       if (state.closedShadowPositions.length > 50) state.closedShadowPositions = state.closedShadowPositions.slice(0, 50);
