@@ -94,6 +94,12 @@ export interface PerpJudgeCandidate {
    *  SMALL account whose survival outranks trade count. Absent → the
    *  prompt is byte-identical to the pre-build prompt. */
   accountContext?: PerpAccountContext | null;
+  /** Daily sentiment brief line (sentiment-brief.ts): the shared market
+   *  mood — Fear & Greed, the crypto tape, the crash flag. CONTEXT ONLY:
+   *  the judge still scores on the lane's own evidence and the brief
+   *  never gates. Absent → the prompt is byte-identical to the
+   *  pre-build prompt. */
+  sentimentBriefLine?: string | null;
 }
 
 // ── lane-history aggregates (pure; the lane gathers, the judge weighs) ─────
@@ -301,6 +307,7 @@ export function buildJudgePrompt(c: PerpJudgeCandidate): { system: string; user:
     `BUCKET EVIDENCE (the lane's record on setups like this): ${evidenceLines.length ? '' : 'no bucket has enough history yet'}`,
     ...evidenceLines.map((l) => `  ${l}`),
     c.accountContext ? formatPerpAccountContext(c.accountContext) : null,
+    c.sentimentBriefLine ? `MARKET SENTIMENT BRIEF (context only — it never approves or rejects by itself): ${c.sentimentBriefLine}` : null,
     `Lane advice stamp for this candidate: ${c.adviceAtEntry || 'no verdict yet (still learning)'}`,
     pattern,
     `Weigh this ${c.direction} entry against that history and pattern evidence — approve, reject, or unsure?`,

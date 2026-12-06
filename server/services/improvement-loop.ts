@@ -137,6 +137,10 @@ export interface ImprovementSnapshot {
    *  A-vs-C grade proof, and proposals awaiting Chris's tap. Present
    *  when a kalshi_perp user was evaluated and the build is on. */
   winSide?: import('./win-side-brain').WinSideLoopSection;
+  /** Win-Side Brain, all-lanes extension (win-side-lanes.ts): the same
+   *  section computed for the Sol / crypto / FX shadow lanes. Present
+   *  alongside `winSide` when the build is on. */
+  winSideLanes?: Partial<Record<import('./win-side-lanes').WinSideLane, import('./win-side-brain').WinSideLoopSection>>;
 }
 
 export interface ThrottleTransition {
@@ -302,7 +306,7 @@ export function appendSnapshot(history: ImprovementSnapshot[], snap: Improvement
 }
 
 /** Shape a snapshot object from evaluated trends + the live throttle set. Pure. */
-export function buildSnapshot(atMs: number, bounds: { priorStart: number; curStart: number; curEnd: number }, trends: StrategyTrend[], throttled: ThrottleEntry[], winSide?: ImprovementSnapshot['winSide']): ImprovementSnapshot {
+export function buildSnapshot(atMs: number, bounds: { priorStart: number; curStart: number; curEnd: number }, trends: StrategyTrend[], throttled: ThrottleEntry[], winSide?: ImprovementSnapshot['winSide'], winSideLanes?: ImprovementSnapshot['winSideLanes']): ImprovementSnapshot {
   const iso = (ms: number) => new Date(ms).toISOString();
   return {
     at: iso(atMs),
@@ -310,6 +314,7 @@ export function buildSnapshot(atMs: number, bounds: { priorStart: number; curSta
     priorStart: iso(bounds.priorStart), priorEnd: iso(bounds.curStart),
     strategies: trends, throttled,
     ...(winSide ? { winSide } : {}),
+    ...(winSideLanes ? { winSideLanes } : {}),
   };
 }
 
@@ -560,7 +565,24 @@ export async function runImprovementEvaluation(nowMs: number = Date.now()): Prom
       }
     }
 
-    const snap = buildSnapshot(nowMs, bounds, trends, entries, winSide);
+    // Win-Side Brain, all-lanes extension: the same section for the
+    // Sol / crypto / FX shadow lanes, computed for the same user.
+    // Fail-soft per lane — a lane failure never sinks the evaluation.
+    let winSideLanes: ImprovementSnapshot['winSideLanes'];
+    if (perpUser) {
+      try {
+        const { buildLaneWinSideLoopSection, WIN_SIDE_LANES } = await import('./win-side-lanes');
+        const sections: NonNullable<ImprovementSnapshot['winSideLanes']> = {};
+        for (const lane of WIN_SIDE_LANES) {
+          sections[lane] = await buildLaneWinSideLoopSection(lane, perpUser.userId, bounds.curStart, bounds.priorStart);
+        }
+        winSideLanes = sections;
+      } catch (e: any) {
+        console.error('[improvement-loop] win-side lanes section failed (non-fatal):', e?.message || e);
+      }
+    }
+
+    const snap = buildSnapshot(nowMs, bounds, trends, entries, winSide, winSideLanes);
     const history = await loadSnapshots();
     saveRuntimeState(SNAPSHOT_SCOPE, STORE_KEY, appendSnapshot(history, snap, improvementSnapshotCap()));
     _lastSnapshot = snap;
@@ -583,6 +605,8 @@ export interface ImprovementLoopHealth {
   throttleCount: number;
   /** Latest snapshot's Win-Side Brain section, when present. */
   winSide: import('./win-side-brain').WinSideLoopSection | null;
+  /** Latest snapshot's per-lane Win-Side sections (Sol/crypto/FX). */
+  winSideLanes: ImprovementSnapshot['winSideLanes'] | null;
 }
 
 /** The /api/health summary: latest snapshot's per-engine classification
@@ -613,6 +637,7 @@ export async function getImprovementLoopHealth(): Promise<ImprovementLoopHealth>
     throttled: active.map((e) => ({ userId: e.userId, engine: e.engine, strategy: e.strategy, pausedUntil: e.pausedUntil })),
     throttleCount: active.length,
     winSide: snap?.winSide ?? null,
+    winSideLanes: snap?.winSideLanes ?? null,
   };
 }
 

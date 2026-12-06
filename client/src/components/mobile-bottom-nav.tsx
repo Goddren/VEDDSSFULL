@@ -6,8 +6,10 @@ import {
   Coins, Webhook, Wallet, DollarSign, Globe, Search, BarChart3,
   LineChart, Scan, Brain, Radio, Rocket, Heart, X,
   FlaskConical, Shield, BarChart2, Lock, Building2, Shirt, MapPin, TrendingDown,
-  PowerOff, AlertTriangle, Video, Layers, Cable, Code2, Activity,
+  PowerOff, AlertTriangle, Video, Layers, Cable, Code2, Activity, Trophy,
+  Gauge,
 } from 'lucide-react';
+import { useAgentCenterAccess } from '@/components/agent-center-hooks';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/queryClient';
@@ -47,6 +49,9 @@ const aiToolItems = [
 const communityItems = [
   { name: 'Activity Hub', path: '/activity',                              icon: Flame,       color: '#ef4444' },
   { name: 'Community',    path: '/community',                             icon: Users,       color: '#8b5cf6' },
+  { name: 'Vault Home',   path: '/vault-home',                            icon: Trophy,      color: '#dc2626' },
+  { name: 'Trader Feed',  path: '/trader-feed',                           icon: TrendingUp,  color: '#dc2626' },
+  { name: 'Cams Center',  path: '/cams-center',                           icon: Video,       color: '#dc2626' },
   { name: 'Free to Pro',  path: '/ambassador/free-path',                  icon: Rocket,      color: '#22c55e' },
   { name: "Today's Posts", path: '/ambassador/agent',                     icon: Rocket,      color: '#22c55e' },
   { name: 'Training',     path: '/ambassador-training',                   icon: GraduationCap, color: '#f59e0b' },
@@ -163,6 +168,19 @@ export function MobileBottomNav() {
   const [open, setOpen] = useState(false);
   const [killConfirm, setKillConfirm] = useState(false);
   const { user, logoutMutation } = useAuth();
+
+  /* Agent Center tile appears ONLY for members the server clears for it
+     (admins + Gold/Platinum ambassadors) — everyone else never sees it. */
+  const { data: agentCenterAccess } = useAgentCenterAccess();
+  const camsIdx = communityItems.findIndex(i => i.path === '/cams-center');
+  const insertAt = camsIdx >= 0 ? camsIdx + 1 : communityItems.length;
+  const communityNavItems = agentCenterAccess?.enabled && agentCenterAccess?.allowed
+    ? [
+        ...communityItems.slice(0, insertAt),
+        { name: 'Agent Center', path: '/agent-center', icon: Gauge, color: '#dc2626' },
+        ...communityItems.slice(insertAt),
+      ]
+    : communityItems;
 
   // ── Engine status ──────────────────────────────────
   const { data: engineStatus } = useQuery<any>({
@@ -779,7 +797,7 @@ export function MobileBottomNav() {
           </a>
 
           <div className="grid grid-cols-3 gap-2">
-            {communityItems.map(item => (
+            {communityNavItems.map(item => (
               <NavTile key={item.path} {...item} isActive={isActive(item.path)} onClose={close} />
             ))}
           </div>

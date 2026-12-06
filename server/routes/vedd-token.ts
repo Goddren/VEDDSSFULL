@@ -1,8 +1,10 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { veddTokenService, DAILY_VEDD_CAP, WEEKLY_VEDD_CAP } from '../services/vedd-token-service';
 import { db } from '../db';
-import { users, veddPoolWallets, veddRewardConfig, ambassadorActionRewards, veddTransferJobs, referrals, veddWalletBlacklist } from '@shared/schema';
-import { TOKEN_REWARDS } from '@shared/token-rewards';
+import { users, veddPoolWallets, veddRewardConfig, ambassadorActionRewards, veddTransferJobs, referrals, veddWalletBlacklist, subscriptionPlans, subscriptionTokenPayments } from '@shared/schema';
+import { TOKEN_REWARDS, resolveVaultRank, nextVaultRank, VAULT_REDEMPTIONS, PATH_PILLARS, PATH_TRIALS } from '@shared/token-rewards';
+import { CORE_LESSONS, MARKETING_LESSONS, lessonForPathDay } from '@shared/lesson-videos';
+import { validateLeadInput, deriveCircleStatus, circleStatusLabel } from '../vault-leads';
 import { eq, desc, sql, and } from 'drizzle-orm';
 
 const router = Router();
@@ -149,6 +151,652 @@ router.get('/daily-missions', async (req: Request, res: Response) => {
 });
 
 /* ─── Trigger a trackable action reward ─────────────────────────────────── */
+/* ─── Vault Home (YG → OG member rewards dashboard, Dec 4, 2026) ──────────
+   Spec: goals/veddbuild-app-and-content-studio-improvements/files/
+   VAULT-HOME-SPEC.md. Ranks key on LIFETIME earned tokens (shared/
+   token-rewards.ts is the single source of truth). Redemption spends
+   against lifetime earnings minus prior applied redemptions, recorded in
+   the existing subscription_token_payments table. Kill switch:
+   VAULT_HOME=off disables redemption (the read endpoint stays up so the
+   page can explain itself). */
+
+async function getRedeemedTokens(userId: number): Promise<number> {
+  const [row] = await db.select({
+    total: sql<number>`COALESCE(SUM(${subscriptionTokenPayments.tokenAmount}),0)`,
+  })
+    .from(subscriptionTokenPayments)
+    .where(and(
+      eq(subscriptionTokenPayments.userId, userId),
+      eq(subscriptionTokenPayments.status, 'applied'),
+    ));
+  return Number(row?.total || 0);
+}
+
+router.get('/vault-home', async (req: Request, res: Response) => {
+  try {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Not authenticated' });
+    const userId = (req.user as any).id;
+
+    const earnings = await veddTokenService.getUserTotalEarnings(userId);
+    const redeemedTokens = await getRedeemedTokens(userId);
+    const spendable = Math.max(0, earnings.total - redeemedTokens);
+
+    const [user] = await db.select({
+      username: users.username,
+      subscriptionPlanId: users.subscriptionPlanId,
+      subscriptionStatus: users.subscriptionStatus,
+      subscriptionCurrentPeriodEnd: users.subscriptionCurrentPeriodEnd,
+      referralCode: users.referralCode,
+      veddTokenBalance: users.veddTokenBalance,
+    }).from(users).where(eq(users.id, userId)).limit(1);
+
+    res.json({
+      username: user?.username ?? null,
+      lifetimeEarned: earnings.total,
+      pending: earnings.pending,
+      verified: earnings.completed,
+      redeemedTokens,
+      spendable,
+      /* The earn currency IS the VEDD token (Solana mint
+         Ch7WbPBy5XjL1UULwWYwh75DsVdXhFUVXtiNvNGopump — see the
+         tokenomics page). lifetimeEarned above is VEDD earned in the
+         reward ledger (ambassador_action_rewards); veddTokenBalance is
+         the VEDD actually delivered to the member's connected wallet by
+         completed transfer jobs (users.vedd_token_balance). Both are
+         real ledgers — the page shows both, never a blended number. */
+      veddTokenBalance: Number(user?.veddTokenBalance || 0),
+      referralCode: user?.referralCode ?? null,
+      rank: resolveVaultRank(earnings.total),
+      nextRank: nextVaultRank(earnings.total),
+      subscription: {
+        planId: user?.subscriptionPlanId ?? null,
+        status: user?.subscriptionStatus ?? 'none',
+        currentPeriodEnd: user?.subscriptionCurrentPeriodEnd ?? null,
+      },
+      redemptionsEnabled: process.env.VAULT_HOME !== 'off',
+      leadsEnabled: process.env.VAULT_HOME_LEADS !== 'off',
+      transitionsEnabled: process.env.VAULT_TRANSITIONS !== 'off',
+    });
+  } catch (err: any) {
+    console.error('[vault-home]', err);
+    res.status(500).json({ error: 'Failed to load Vault Home' });
+  }
+});
+
+router.post('/redeem', async (req: Request, res: Response) => {
+  try {
+    if (process.env.VAULT_HOME === 'off') {
+      return res.status(403).json({ error: 'Redemption is turned off right now.' });
+    }
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Not authenticated' });
+    const userId = (req.user as any).id;
+
+    const tokens = Number(req.body?.tokens);
+    const redemption = VAULT_REDEMPTIONS.find(r => r.tokens === tokens);
+    if (!redemption) return res.status(400).json({ error: 'That is not a redemption option.' });
+
+    const [user] = await db.select({
+      stripeSubscriptionId: users.stripeSubscriptionId,
+      subscriptionStatus: users.subscriptionStatus,
+      subscriptionCurrentPeriodEnd: users.subscriptionCurrentPeriodEnd,
+    }).from(users).where(eq(users.id, userId)).limit(1);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    // A live paid subscription already covers the member — token time is
+    // for members without one (a Stripe webhook would fight the grant).
+    if (user.stripeSubscriptionId && user.subscriptionStatus === 'active') {
+      return res.status(409).json({ error: 'You already have a paid plan running. Token time is for when you don\'t.' });
+    }
+
+    const earnings = await veddTokenService.getUserTotalEarnings(userId);
+    const redeemedTokens = await getRedeemedTokens(userId);
+    const spendable = Math.max(0, earnings.total - redeemedTokens);
+    if (spendable < redemption.tokens) {
+      return res.status(400).json({ error: `Not enough tokens yet — you have ${Math.floor(spendable)} spendable and this takes ${redemption.tokens}.`, spendable });
+    }
+
+    const [premium] = await db.select().from(subscriptionPlans)
+      .where(eq(subscriptionPlans.name, 'Premium')).limit(1);
+    if (!premium) return res.status(500).json({ error: 'Premium plan not found' });
+
+    const now = new Date();
+    const existingEnd = user.subscriptionCurrentPeriodEnd ? new Date(user.subscriptionCurrentPeriodEnd) : null;
+    const periodStart = existingEnd && existingEnd > now ? existingEnd : now;
+    const periodEnd = new Date(periodStart.getTime() + redemption.days * 24 * 60 * 60 * 1000);
+    const usdEquivalent = Math.round((premium.price / 100) * (redemption.days / 30) * 100) / 100;
+    const exchangeRate = usdEquivalent > 0 ? redemption.tokens / usdEquivalent : 0;
+
+    await db.insert(subscriptionTokenPayments).values({
+      userId,
+      subscriptionPlanId: premium.id,
+      tokenAmount: redemption.tokens,
+      usdEquivalent,
+      exchangeRate,
+      periodStart,
+      periodEnd,
+      status: 'applied',
+    });
+    await db.update(users).set({
+      subscriptionPlanId: premium.id,
+      subscriptionStatus: 'active',
+      subscriptionCurrentPeriodEnd: periodEnd,
+    }).where(eq(users.id, userId));
+
+    res.json({
+      ok: true,
+      planName: premium.name,
+      days: redemption.days,
+      periodEnd,
+      spendable: spendable - redemption.tokens,
+    });
+  } catch (err: any) {
+    console.error('[vault-home redeem]', err);
+    res.status(500).json({ error: 'Redemption failed' });
+  }
+});
+
+/* ─── The VEDDED Path (Vault Home v2, Dec 4, 2026) ────────────────────────
+   Spec: goals/veddbuild-app-and-content-studio-improvements/files/
+   VEDDED-PATH-SPEC.md. The daily calendar that tests whether a member is
+   VEDDED: five pillars a day (Word / Learn / Watch / Move / Prove), each
+   derived from the SAME ambassador_action_rewards the missions board
+   reads — no second economy, no second count. A day with all five is a
+   VEDDED day. Path Day N = the Nth day with at least one pillar done;
+   tool trials unlock on Path Days (PATH_TRIALS). Day rows persist in
+   vedded_path_days so streaks survive. */
+
+let pathEnsured = false;
+async function ensurePathTable(): Promise<void> {
+  if (pathEnsured) return;
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS vedded_path_days (
+      user_id int NOT NULL,
+      day date NOT NULL,
+      pillars_done int NOT NULL DEFAULT 0,
+      complete boolean NOT NULL DEFAULT false,
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (user_id, day)
+    )`);
+  pathEnsured = true;
+}
+
+router.get('/path', async (req: Request, res: Response) => {
+  try {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Not authenticated' });
+    const userId = (req.user as any).id;
+    await ensurePathTable();
+
+    const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
+    const rawToday = await db.execute(sql`
+      SELECT action_type, COUNT(*) as count
+      FROM ambassador_action_rewards
+      WHERE user_id = ${userId} AND created_at >= ${todayStart.toISOString()}
+      GROUP BY action_type
+    `);
+    const todayRows: any[] = Array.isArray(rawToday) ? rawToday : (rawToday as any).rows || [];
+    const todayMap: Record<string, number> = {};
+    for (const r of todayRows) todayMap[r.action_type] = Number(r.count);
+
+    const pillars = PATH_PILLARS.map(p => ({
+      id: p.id, name: p.name, blurb: p.blurb, href: p.href,
+      done: (p.actions as readonly string[]).some(a => (todayMap[a] || 0) > 0),
+    }));
+    const pillarsDone = pillars.filter(p => p.done).length;
+    const complete = pillarsDone === PATH_PILLARS.length;
+
+    const dayStr = todayStart.toISOString().slice(0, 10);
+    if (pillarsDone > 0 || complete) {
+      await db.execute(sql`
+        INSERT INTO vedded_path_days (user_id, day, pillars_done, complete, updated_at)
+        VALUES (${userId}, ${dayStr}::date, ${pillarsDone}, ${complete}, now())
+        ON CONFLICT (user_id, day) DO UPDATE
+          SET pillars_done = EXCLUDED.pillars_done, complete = EXCLUDED.complete, updated_at = now()
+      `);
+    }
+
+    const rawDays = await db.execute(sql`
+      SELECT day::text as day, pillars_done, complete
+      FROM vedded_path_days WHERE user_id = ${userId}
+      ORDER BY day DESC LIMIT 400
+    `);
+    const dayRows: any[] = Array.isArray(rawDays) ? rawDays : (rawDays as any).rows || [];
+    const pathDayCount = dayRows.filter(d => Number(d.pillars_done) >= 1).length;
+    const veddedDays = dayRows.filter(d => d.complete).length;
+
+    // Streak: consecutive complete days ending today, or ending yesterday
+    // (today still in progress does not break a streak).
+    const completeSet = new Set(dayRows.filter(d => d.complete).map(d => String(d.day).slice(0, 10)));
+    let streak = 0;
+    const cursor = new Date(todayStart);
+    if (!completeSet.has(dayStr)) cursor.setDate(cursor.getDate() - 1);
+    while (completeSet.has(cursor.toISOString().slice(0, 10))) {
+      streak++;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+
+    const trials = PATH_TRIALS.map(t => ({
+      pathDay: t.pathDay, tool: t.tool, href: t.href, lesson: t.lesson,
+      unlocked: pathDayCount >= t.pathDay,
+    }));
+
+    // The last 7 calendar days, oldest first, gaps filled with zeros —
+    // the streak strip on Vault Home renders straight from this.
+    const byDay = new Map(dayRows.map(d => [String(d.day).slice(0, 10), d]));
+    const recentDays: { day: string; pillarsDone: number; complete: boolean }[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(todayStart);
+      d.setDate(d.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      const row = byDay.get(key);
+      recentDays.push({ day: key, pillarsDone: Number(row?.pillars_done || 0), complete: !!row?.complete });
+    }
+
+    res.json({ date: dayStr, pillars, pillarsDone, complete, streak, veddedDays, pathDayCount, trials, recentDays });
+  } catch (err: any) {
+    console.error('[vedded-path]', err);
+    res.status(500).json({ error: 'Failed to load the Path' });
+  }
+});
+
+/* ─── Vault Daily Lessons (Dec 5, 2026) ──────────────────────────────────
+   The narrated lesson videos inside the VEDDED Path. Rotation is by Path
+   Day (shared/lesson-videos.ts): the core track serves the Word + Learn
+   pillars, the marketing track serves Move. Completion pays through the
+   SAME reward service as every other action (lesson_video_core /
+   lesson_video_marketing, 50 each, once a day each via vedd_reward_config)
+   — no second economy. Kill switch: VAULT_LESSONS=off. */
+
+router.get('/daily-lessons', async (req: Request, res: Response) => {
+  try {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Not authenticated' });
+    const userId = (req.user as any).id;
+    if (process.env.VAULT_LESSONS === 'off') return res.json({ enabled: false, pathDay: 1, core: null, marketing: null });
+    await ensurePathTable();
+
+    const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
+    const rawToday = await db.execute(sql`
+      SELECT action_type, COUNT(*) as count
+      FROM ambassador_action_rewards
+      WHERE user_id = ${userId} AND created_at >= ${todayStart.toISOString()}
+      GROUP BY action_type
+    `);
+    const todayRows: any[] = Array.isArray(rawToday) ? rawToday : (rawToday as any).rows || [];
+    const todayMap: Record<string, number> = {};
+    for (const r of todayRows) todayMap[r.action_type] = Number(r.count);
+
+    const pillarsDone = PATH_PILLARS.filter(p =>
+      (p.actions as readonly string[]).some(a => (todayMap[a] || 0) > 0)).length;
+    const dayStr = todayStart.toISOString().slice(0, 10);
+    if (pillarsDone > 0) {
+      await db.execute(sql`
+        INSERT INTO vedded_path_days (user_id, day, pillars_done, complete, updated_at)
+        VALUES (${userId}, ${dayStr}::date, ${pillarsDone}, ${pillarsDone === PATH_PILLARS.length}, now())
+        ON CONFLICT (user_id, day) DO UPDATE
+          SET pillars_done = EXCLUDED.pillars_done, complete = EXCLUDED.complete, updated_at = now()
+      `);
+    }
+    const rawDays = await db.execute(sql`
+      SELECT COUNT(*) as count FROM vedded_path_days
+      WHERE user_id = ${userId} AND pillars_done >= 1
+    `);
+    const dayRows: any[] = Array.isArray(rawDays) ? rawDays : (rawDays as any).rows || [];
+    const pathDayCount = Number(dayRows[0]?.count || 0);
+    const pathDay = pathDayCount + (pillarsDone > 0 ? 0 : 1);
+
+    res.json({
+      enabled: true,
+      pathDay,
+      core: { ...lessonForPathDay(CORE_LESSONS, pathDay), completed: (todayMap['lesson_video_core'] || 0) > 0, reward: TOKEN_REWARDS.lesson_video_core },
+      marketing: { ...lessonForPathDay(MARKETING_LESSONS, pathDay), completed: (todayMap['lesson_video_marketing'] || 0) > 0, reward: TOKEN_REWARDS.lesson_video_marketing },
+    });
+  } catch (err: any) {
+    console.error('[daily-lessons]', err);
+    res.status(500).json({ error: 'Failed to load today\'s lessons' });
+  }
+});
+
+router.post('/lesson-complete', async (req: Request, res: Response) => {
+  try {
+    if (process.env.VAULT_LESSONS === 'off') {
+      return res.status(403).json({ error: 'Lessons are turned off right now.' });
+    }
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Not authenticated' });
+    const userId = (req.user as any).id;
+    const track = req.body?.track;
+    const actionType = track === 'core' ? 'lesson_video_core'
+      : track === 'marketing' ? 'lesson_video_marketing' : null;
+    if (!actionType) return res.status(400).json({ error: 'track must be core or marketing' });
+    const result = await veddTokenService.enqueueReward(userId, actionType);
+    if (!result) return res.json({ rewarded: false, message: 'Already counted for today, or the daily limit is reached.' });
+    res.json({ rewarded: true, rewardId: result.rewardId, amount: TOKEN_REWARDS[actionType] });
+  } catch (err: any) {
+    console.error('[lesson-complete]', err);
+    res.status(500).json({ error: 'Failed to record the lesson' });
+  }
+});
+
+/* ─── Vault Home v3: lead intake + Your Circle (Dec 4, 2026) ─────────────
+   Spec: goals/veddbuild-app-and-content-studio-improvements/files/
+   VAULT-HOME-LEADS-TRANSITIONS-SPEC.md. The AI agent team and the
+   landing CTAs write leads to vedd_leads; a lead carrying a member's
+   referral code is attributed to that member and shows up in their
+   Vault Home "Your Circle" next to their real referred members, with
+   status derived live from account + Path state — no second count.
+   Kill switch: VAULT_HOME_LEADS=off closes intake and empties Circle. */
+
+let leadsEnsured = false;
+async function ensureLeadsTable(): Promise<void> {
+  if (leadsEnsured) return;
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS vedd_leads (
+      id serial PRIMARY KEY,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      name text,
+      contact text NOT NULL,
+      contact_norm text NOT NULL,
+      source text NOT NULL DEFAULT 'manual',
+      referral_code text,
+      referrer_user_id int,
+      status text NOT NULL DEFAULT 'new',
+      path_day int NOT NULL DEFAULT 0,
+      linked_user_id int,
+      notes text
+    )`);
+  await db.execute(sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS vedd_leads_dedupe_idx
+      ON vedd_leads (contact_norm, source)`);
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS vedd_leads_referrer_idx
+      ON vedd_leads (referrer_user_id)`);
+  leadsEnsured = true;
+}
+
+function rowsOf(raw: any): any[] {
+  return Array.isArray(raw) ? raw : (raw as any)?.rows || [];
+}
+
+/* Basic per-IP intake throttle: 20 leads an hour is generous for a
+   landing form and useless for a spam farm. In-memory by design — a
+   restart resetting the window is an acceptable trade at this scale. */
+const leadHits = new Map<string, number[]>();
+function leadRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const windowStart = now - 60 * 60 * 1000;
+  const hits = (leadHits.get(ip) || []).filter(t => t > windowStart);
+  hits.push(now);
+  leadHits.set(ip, hits);
+  return hits.length > 20;
+}
+
+router.post('/leads', async (req: Request, res: Response) => {
+  try {
+    if (process.env.VAULT_HOME_LEADS === 'off') {
+      return res.status(403).json({ error: 'Lead intake is turned off right now.' });
+    }
+    const parsed = validateLeadInput(req.body || {});
+    if (!parsed.ok) {
+      // Honeypot hit: answer like a success, store nothing.
+      if ((parsed as any).spam) return res.status(202).json({ ok: true });
+      return res.status(400).json({ error: (parsed as any).error });
+    }
+    if (leadRateLimited(req.ip || 'unknown')) {
+      return res.status(429).json({ error: 'Too many leads from here in the last hour — try again later.' });
+    }
+    await ensureLeadsTable();
+    const lead = parsed.value;
+
+    // Attribution: a referral code that matches a member attributes the
+    // lead to them. An unknown code is kept on the row (it may be a
+    // typo'd real code) but attributes nobody — the lead sits in the
+    // unassigned pool until then.
+    let referrerUserId: number | null = null;
+    if (lead.referralCode) {
+      const [referrer] = await db.select({ id: users.id })
+        .from(users)
+        .where(eq(users.referralCode, lead.referralCode))
+        .limit(1);
+      referrerUserId = referrer?.id ?? null;
+    }
+
+    // Dedupe on contact + source: the same person from the same source
+    // is one lead, however many times it is sent.
+    const existing = rowsOf(await db.execute(sql`
+      SELECT id FROM vedd_leads
+      WHERE contact_norm = ${lead.contactNorm} AND source = ${lead.source}
+      LIMIT 1
+    `));
+    if (existing.length > 0) {
+      return res.json({ id: Number(existing[0].id), deduped: true });
+    }
+
+    // A lead whose email already belongs to a member is already started.
+    let linkedUserId: number | null = null;
+    let status = 'new';
+    if (lead.contactNorm.includes('@')) {
+      const [member] = await db.select({ id: users.id })
+        .from(users)
+        .where(sql`lower(${users.email}) = ${lead.contactNorm}`)
+        .limit(1);
+      if (member) { linkedUserId = member.id; status = 'signed_up'; }
+    }
+
+    const inserted = rowsOf(await db.execute(sql`
+      INSERT INTO vedd_leads (name, contact, contact_norm, source, referral_code, referrer_user_id, status, linked_user_id, notes)
+      VALUES (${lead.name}, ${lead.contact}, ${lead.contactNorm}, ${lead.source}, ${lead.referralCode}, ${referrerUserId}, ${status}, ${linkedUserId}, ${lead.notes})
+      RETURNING id
+    `));
+    res.status(201).json({ id: Number(inserted[0]?.id) });
+  } catch (err: any) {
+    console.error('[vault-leads intake]', err);
+    res.status(500).json({ error: 'Failed to save the lead' });
+  }
+});
+
+/* The unassigned pool — leads with no member to attribute them to.
+   Owner account only (the router's admin gate): nobody else should be
+   browsing unclaimed people's contact details. */
+router.get('/leads/unassigned', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    if (process.env.VAULT_HOME_LEADS === 'off') {
+      return res.status(403).json({ error: 'Lead intake is turned off right now.' });
+    }
+    await ensureLeadsTable();
+    const pool = rowsOf(await db.execute(sql`
+      SELECT id, created_at, name, contact, source, referral_code, status, notes
+      FROM vedd_leads
+      WHERE referrer_user_id IS NULL
+      ORDER BY created_at DESC
+      LIMIT 200
+    `));
+    res.json({
+      leads: pool.map(l => ({
+        id: Number(l.id),
+        createdAt: l.created_at,
+        name: l.name ?? null,
+        contact: l.contact,
+        source: l.source,
+        referralCode: l.referral_code ?? null,
+        status: l.status,
+        notes: l.notes ?? null,
+      })),
+    });
+  } catch (err: any) {
+    console.error('[vault-leads pool]', err);
+    res.status(500).json({ error: 'Failed to load the lead pool' });
+  }
+});
+
+router.get('/circle', async (req: Request, res: Response) => {
+  try {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Not authenticated' });
+    const userId = (req.user as any).id;
+
+    const [me] = await db.select({ referralCode: users.referralCode })
+      .from(users).where(eq(users.id, userId)).limit(1);
+
+    if (process.env.VAULT_HOME_LEADS === 'off') {
+      return res.json({
+        enabled: false,
+        referralCode: me?.referralCode ?? null,
+        counts: { leads: 0, started: 0, onPath: 0, paid: 0 },
+        weeklyTokens: 0,
+        members: [],
+      });
+    }
+    await ensureLeadsTable();
+    await ensurePathTable();
+
+    // My real referred members (the referrals table is the record).
+    const referred = await db.select({
+      id: users.id,
+      username: users.username,
+      subscriptionStatus: users.subscriptionStatus,
+      stripeSubscriptionId: users.stripeSubscriptionId,
+      joinedAt: referrals.createdAt,
+    })
+      .from(referrals)
+      .innerJoin(users, eq(referrals.referredId, users.id))
+      .where(eq(referrals.referrerId, userId));
+
+    // My attributed leads.
+    const myLeads = rowsOf(await db.execute(sql`
+      SELECT id, created_at, name, contact, source, status, path_day, linked_user_id
+      FROM vedd_leads
+      WHERE referrer_user_id = ${userId}
+      ORDER BY created_at DESC
+      LIMIT 100
+    `));
+
+    // Path day counts for every real user in the circle, one query —
+    // the same count /api/vedd/path reports (days with ≥1 pillar done).
+    const memberIds = new Set<number>(referred.map(r => r.id));
+    for (const l of myLeads) if (l.linked_user_id) memberIds.add(Number(l.linked_user_id));
+    const pathDayByUser = new Map<number, number>();
+    if (memberIds.size > 0) {
+      const idList = Array.from(memberIds);
+      const rawPath = rowsOf(await db.execute(sql`
+        SELECT user_id, COUNT(*) AS path_days
+        FROM vedded_path_days
+        WHERE user_id IN (${sql.join(idList.map(id => sql`${id}`), sql`, `)}) AND pillars_done >= 1
+        GROUP BY user_id
+      `));
+      for (const r of rawPath) pathDayByUser.set(Number(r.user_id), Number(r.path_days));
+    }
+
+    const trialFor = (pathDayCount: number): string | null => {
+      let tool: string | null = null;
+      for (const t of PATH_TRIALS) if (pathDayCount >= t.pathDay) tool = t.tool;
+      return tool;
+    };
+
+    type CircleMember = {
+      key: string;
+      kind: 'member' | 'lead';
+      name: string;
+      status: string;
+      statusLabel: string;
+      pathDay: number;
+      joinedAt: any;
+    };
+    const members: CircleMember[] = [];
+    const seenUserIds = new Set<number>();
+
+    for (const r of referred) {
+      seenUserIds.add(r.id);
+      const pathDay = pathDayByUser.get(r.id) || 0;
+      const trialTool = trialFor(pathDay);
+      const status = deriveCircleStatus({
+        stripeActive: !!r.stripeSubscriptionId && r.subscriptionStatus === 'active',
+        pathDayCount: pathDay,
+        trialTool,
+      });
+      members.push({
+        key: `member-${r.id}`,
+        kind: 'member',
+        name: r.username,
+        status,
+        statusLabel: circleStatusLabel(status, pathDay, trialTool),
+        pathDay,
+        joinedAt: r.joinedAt,
+      });
+    }
+
+    for (const l of myLeads) {
+      const linkedId = l.linked_user_id ? Number(l.linked_user_id) : null;
+      if (linkedId && seenUserIds.has(linkedId)) continue; // already shown as a member
+      if (linkedId) {
+        // A lead that matched a member's email but came outside the
+        // referral flow — show their real Path state, not the stored one.
+        const pathDay = pathDayByUser.get(linkedId) || 0;
+        const trialTool = trialFor(pathDay);
+        const status = deriveCircleStatus({ stripeActive: false, pathDayCount: pathDay, trialTool });
+        members.push({
+          key: `lead-${l.id}`,
+          kind: 'lead',
+          name: l.name || l.contact,
+          status,
+          statusLabel: circleStatusLabel(status, pathDay, trialTool),
+          pathDay,
+          joinedAt: l.created_at,
+        });
+      } else {
+        const status = (l.status as string) || 'new';
+        members.push({
+          key: `lead-${l.id}`,
+          kind: 'lead',
+          name: l.name || l.contact,
+          status,
+          statusLabel: circleStatusLabel(status as any, Number(l.path_day || 0), null),
+          pathDay: Number(l.path_day || 0),
+          joinedAt: l.created_at,
+        });
+      }
+    }
+
+    // The mini-leaderboard: furthest along the Path first.
+    members.sort((a, b) => b.pathDay - a.pathDay);
+
+    const counts = {
+      leads: members.length,
+      started: members.filter(m => ['signed_up', 'on_path', 'trial', 'paid'].includes(m.status)).length,
+      onPath: members.filter(m => m.status === 'on_path' || m.status === 'trial').length,
+      paid: members.filter(m => m.status === 'paid').length,
+    };
+
+    // "Your circle earned X VEDD this week" — summed from the same real
+    // reward rows the missions board reads, this week (Mon-start, the
+    // same week boundary as /daily-missions).
+    let weeklyTokens = 0;
+    if (memberIds.size > 0) {
+      const now = new Date();
+      const day = now.getDay();
+      const weekStart = new Date(now);
+      weekStart.setDate(now.getDate() + (day === 0 ? -6 : 1 - day));
+      weekStart.setHours(0, 0, 0, 0);
+      const idList = Array.from(memberIds);
+      const rawWeek = rowsOf(await db.execute(sql`
+        SELECT COALESCE(SUM(total_reward), 0) AS total
+        FROM ambassador_action_rewards
+        WHERE user_id IN (${sql.join(idList.map(id => sql`${id}`), sql`, `)})
+          AND created_at >= ${weekStart.toISOString()}
+      `));
+      weeklyTokens = Number(rawWeek[0]?.total || 0);
+    }
+
+    res.json({
+      enabled: true,
+      referralCode: me?.referralCode ?? null,
+      counts,
+      weeklyTokens,
+      members: members.map((m, i) => ({ ...m, rank: i + 1 })),
+    });
+  } catch (err: any) {
+    console.error('[vault-circle]', err);
+    res.status(500).json({ error: 'Failed to load your circle' });
+  }
+});
+
 router.post('/track', async (req: Request, res: Response) => {
   try {
     if (!req.isAuthenticated()) return res.status(401).json({ error: 'Not authenticated' });

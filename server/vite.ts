@@ -12,6 +12,41 @@ const viteLogger = createLogger();
 // stable version stamp set once at server start — prevents Vite HMR infinite reload loop
 const TEMPLATE_VERSION = nanoid();
 
+/* ─── /join social-card meta (Dec 4, 2026) ───────────────────────────────
+   Same pattern as injectBlogSeoMeta (services/blog-seo.ts), for the one
+   URL the ambassador share flow sends: /join?ref=CODE. The shared link
+   has to sell the click before it is ever opened, and unfurl bots never
+   run the SPA — so the static HTML for /join carries the quiz hook as
+   its title/description and the designed og-join.png (client/public,
+   rendered text on the cream/red DNA) as its card image. Static copy,
+   no DB read, no per-ref personalization (the card is the same honest
+   pitch for every recipient). Lives here rather than in a new service
+   file: it is part of how this module serves HTML. */
+const JOIN_OG = {
+  title: "Are you VEDDed? Let's find out. | VEDD AI Trading Vault",
+  description:
+    "Watch AI trading engines practice-trade live — real prices, pretend money. Start free, learn the words, follow the Path.",
+  url: "https://veddbuild.com/join",
+  image: "https://veddbuild.com/og-join.png",
+};
+
+function injectJoinSeoMeta(html: string, url: string): string {
+  if (!/^\/join(\?|$)/.test(url)) return html;
+  let out = html;
+  out = out.replace(/<title>.*?<\/title>/, `<title>${JOIN_OG.title}</title>`);
+  out = out.replace(/<meta name="description" content=".*?"\s*\/>/, `<meta name="description" content="${JOIN_OG.description}" />`);
+  out = out.replace(/<link rel="canonical" href=".*?"\s*\/>/, `<link rel="canonical" href="${JOIN_OG.url}" />`);
+  out = out.replace(/<meta property="og:url" content=".*?"\s*\/>/, `<meta property="og:url" content="${JOIN_OG.url}" />`);
+  out = out.replace(/<meta property="og:title" content=".*?"\s*\/>/, `<meta property="og:title" content="${JOIN_OG.title}" />`);
+  out = out.replace(/<meta property="og:description" content=".*?"\s*\/>/, `<meta property="og:description" content="${JOIN_OG.description}" />`);
+  out = out.replace(/<meta property="og:image" content=".*?"\s*\/>/, `<meta property="og:image" content="${JOIN_OG.image}" />`);
+  out = out.replace(/<meta name="twitter:url" content=".*?"\s*\/>/, `<meta name="twitter:url" content="${JOIN_OG.url}" />`);
+  out = out.replace(/<meta name="twitter:title" content=".*?"\s*\/>/, `<meta name="twitter:title" content="${JOIN_OG.title}" />`);
+  out = out.replace(/<meta name="twitter:description" content=".*?"\s*\/>/, `<meta name="twitter:description" content="${JOIN_OG.description}" />`);
+  out = out.replace(/<meta name="twitter:image" content=".*?"\s*\/>/, `<meta name="twitter:image" content="${JOIN_OG.image}" />`);
+  return out;
+}
+
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {
     hour: "numeric",
@@ -72,6 +107,7 @@ export async function setupVite(app: Express, server: Server) {
       );
       let page = await vite.transformIndexHtml(url, template);
       page = await injectBlogSeoMeta(page, url);
+      page = injectJoinSeoMeta(page, url);
       res.status(200).set({
         "Content-Type": "text/html",
         "Cache-Control": "no-cache, no-store, must-revalidate",
@@ -171,6 +207,7 @@ export function serveStatic(app: Express) {
       });
       let html = await fs.promises.readFile(indexPath, "utf-8");
       html = await injectBlogSeoMeta(html, req.originalUrl);
+      html = injectJoinSeoMeta(html, req.originalUrl);
       // Inject version check as the very first thing inside <head>
       html = html.replace("<head>", "<head>" + versionScript);
       res.send(html);
