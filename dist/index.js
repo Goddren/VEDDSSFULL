@@ -96046,9 +96046,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "61ebd8a9-dirty";
-var BUILD_BRANCH = "feat/legal-compliance-audit";
-var BUILT_AT = "2026-12-06T17:00:57.476Z";
+var BUILD_COMMIT = "a13ceee6-dirty";
+var BUILD_BRANCH = "feat/business-owners-course";
+var BUILT_AT = "2026-12-06T18:23:56.358Z";
 
 // server/stripe.ts
 init_db();
@@ -97210,6 +97210,24 @@ var MARKETING_LESSONS = [
   marketingLesson(7, "ride-the-current-event", "Ride the Current Event", "Guerrilla rule 2", "Today's content hooks to something alive today"),
   marketingLesson(8, "teach-dont-sell", "Teach, Don't Sell", "Guerrilla rule 3", "The education is the marketing \u2014 value first"),
   marketingLesson(9, "warm-outreach-tactics", "Warm Outreach Tactics", "Guerrilla rule 4", "Warm only \u2014 raised hands first, never cold blasts")
+];
+function businessLesson(n, slug, title, hook, detail) {
+  const nn = String(n).padStart(2, "0");
+  return {
+    id: `business-${n}`,
+    label: `Business ${n}`,
+    title,
+    word: hook,
+    detail,
+    videoUrl: `/lesson-media/business/vedd-business-${nn}-${slug}.mp4`,
+    cards: [1, 2, 3, 4, 5].map((i) => `/lesson-media/business/cards-${nn}/card${i}.png`)
+  };
+}
+var BUSINESS_LESSONS = [
+  businessLesson(1, "new-hire", "AI Is a New Hire", "The frame", "Train it once on your business \u2014 then it works like staff"),
+  businessLesson(2, "messages-marketing", "The Message Pile & Marketing in One Sitting", "The daily hours", "A day of messages in minutes; a month of marketing in one sitting"),
+  businessLesson(3, "money-paperwork", "Money & Paperwork", "The invisible hours", "Invoices, billing errors, price checks \u2014 the paperwork that eats the week"),
+  businessLesson(4, "growth-30-day", "Customers, Growth & Your 30-Day Plan", "The plan", "Three tasks, one per week \u2014 then count the hours you got back")
 ];
 function lessonForPathDay(track, pathDay) {
   const idx = ((Math.max(1, pathDay) - 1) % track.length + track.length) % track.length;

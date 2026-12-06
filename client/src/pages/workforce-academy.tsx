@@ -19,6 +19,7 @@ import {
 import { useState, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+import { BUSINESS_LESSONS } from "@shared/lesson-videos";
 
 // ─── Real Lesson Content ─────────────────────────────────────────────────────
 
@@ -35,6 +36,7 @@ interface Lesson {
   timeEstimate: string;
   sections: LessonSection[];
   keyTakeaways: string[];
+  media?: { videoUrl: string; cards: string[] };
 }
 
 interface AssessmentQuestion {
@@ -1265,6 +1267,63 @@ const LESSON_CONTENT: Record<number, CourseContent> = {
       ],
     },
   },
+  // ── Course 14: AI for Business Owners ─────────────────────────────────────
+  14: {
+    lessons: [
+      {
+        number: 1, title: "AI Is a New Hire", timeEstimate: "20 min",
+        media: { videoUrl: BUSINESS_LESSONS[0].videoUrl, cards: BUSINESS_LESSONS[0].cards },
+        sections: [
+          { heading: "A New Hire, Not a Search Engine", content: "Most owners try AI once, get a generic answer, and quit. The tool wasn't the problem — the training was. A search engine gives you the internet's answer. A new hire gives you YOUR answer, once they've been trained on your business.\n\nAI works the second way. It's fast, it writes well, and it knows a little about everything — but on day one it knows nothing about your shop, your customers, or your prices. Everything in this course is the training you'd give any hire: what we do, who we serve, how we talk, and what 'done right' looks like." },
+          { heading: "The Business Profile — Train It Once", content: "The single highest-value page in this course. Write one page about your business:\n\n• What you sell and what it costs\n• Who your customers are\n• Your hours, location, and how people reach you\n• How you talk — formal, friendly, straight-to-the-point\n• What makes you different from the place down the street\n\nSave it. Paste it in whenever you start a new conversation with the AI. From that moment, every draft it writes sounds like your business instead of a textbook. Owners who skip this step get generic output forever; owners who do it once get staff-quality drafts from then on." },
+          { heading: "How to Give an Order", content: "A weak order sounds like this: 'Write a post about my sale.' A trained order sounds like this: 'Using my business profile, write a short, friendly post about our Saturday sale — 20% off everything, aimed at the moms who shop here, in my voice, with one line telling them to come before noon.'\n\nThree parts, every time: the JOB (what to make), the BACKGROUND (your profile + the facts), and what DONE looks like (length, tone, audience). Thirty extra seconds of ordering saves ten minutes of fixing.", isExample: true },
+        ],
+        keyTakeaways: ["AI is a new hire, not a search engine — it performs after it's trained, not before", "The one-page Business Profile is the training; write it once, use it every time", "Give every order three parts: the job, the background, and what 'done' looks like"],
+      },
+      {
+        number: 2, title: "The Message Pile & Marketing in One Sitting", timeEstimate: "25 min",
+        media: { videoUrl: BUSINESS_LESSONS[1].videoUrl, cards: BUSINESS_LESSONS[1].cards },
+        sections: [
+          { heading: "The Message Pile", content: "Ask any owner where the day goes and they'll point at the phone: customer questions, quote requests, 'are you open,' 'how much,' 'can you do it by Friday.' One to two hours a day, every day, in fragments that break up real work.\n\nWith your profile loaded, the AI drafts each reply in your voice from a few words of input from you. You read it, tap approve, send. The pile that took an hour takes ten minutes — and nothing sits unanswered overnight, which is where customers quietly go elsewhere." },
+          { heading: "Reviews, Follow-Ups, and the Question You Always Get", content: "Three drafts cover most of the pile:\n\n1. REVIEW REPLIES — every review, good or bad, answered in minutes. Bad reviews get a calm, professional reply that future customers judge you by.\n2. FOLLOW-UPS — the estimate you sent Tuesday that never got chased. AI writes the nudge; forgotten follow-ups are found money.\n3. YOUR #1 QUESTION — the one you answer fifty times. Draft it once, perfectly, and reuse it forever.", isExample: true },
+          { heading: "A Month of Marketing in One Sitting", content: "Marketing dies because it's a Sunday-night job. Replace it with one sitting a month: feed the AI your services, your seasons, and your offers, and build 8–12 posts from your own photos in one pass. Then take one promotion and have it written three ways — a post, a text message, and a flyer.\n\nThe rule that keeps it yours: AI drafts, the owner approves. Nothing posts itself, nothing goes out with your name on it that you haven't read." },
+        ],
+        keyTakeaways: ["The message pile is 1–2 hours a day; drafted replies cut it to minutes", "Reviews, follow-ups, and your most-asked question are three reusable drafts", "A month of marketing is one sitting — AI drafts, you approve, nothing auto-posts"],
+      },
+      {
+        number: 3, title: "Money & Paperwork", timeEstimate: "25 min",
+        media: { videoUrl: BUSINESS_LESSONS[2].videoUrl, cards: BUSINESS_LESSONS[2].cards },
+        sections: [
+          { heading: "Invoices and Quotes From Bullet Points", content: "You already do the hard part — knowing the job and the price. The slow part is typing it into a clean document. Give the AI your bullet points (the work, the materials, the total) and get back a formatted quote or invoice in your business's name, ready to send.\n\nSame move works for estimates, proposals, and the 'can you put that in writing' requests that stall jobs." },
+          { heading: "Catch the Billing Errors", content: "Real example from OpenAI's published OpenWorks stories: two founders of a gift-wrap company in Arkansas used AI to match their purchase orders against shipping records. The mismatches exposed errors in vendor bills — they disputed the charges and avoided thousands of dollars in chargebacks.\n\nThe lesson isn't the software. It's the habit: paperwork you used to spot-check, AI can check line by line, every time.", isExample: true },
+          { heading: "Price Checks and Inventory", content: "Second published example: at a sign shop in Fargo, the production specialist spent hours every week tracking inventory and comparing vendor prices. With AI doing the checking, the same work takes 15–20 minutes — saving two to five hours a week, every week.\n\nA gift shop in the same program went further and built its own simple dashboard to track a thousand-plus products and keep bestsellers in stock — a build the owner estimated would have cost around $50,000 to commission. You may never need the dashboard. The price checks alone pay for this lesson.", isExample: true },
+        ],
+        keyTakeaways: ["Quotes and invoices: you supply the bullets, AI does the typing", "Matching orders to bills catches vendor errors worth real money", "Weekly price checks drop from hours to about twenty minutes"],
+      },
+      {
+        number: 4, title: "Customers, Growth & Your 30-Day Plan", timeEstimate: "20 min",
+        media: { videoUrl: BUSINESS_LESSONS[3].videoUrl, cards: BUSINESS_LESSONS[3].cards },
+        sections: [
+          { heading: "Getting Found and Getting Answered", content: "Growth with AI is not tricks — it's aim and speed. Aim: one published example is a Charleston grower who stopped knocking on random doors; AI helped him find the nearby restaurants actually serving his product, identify the chefs to contact, and draft outreach in his own voice. His response rate rose from 20% to 75%, with 10 new restaurant customers in four months.\n\nSpeed: customers who ask a question at 9 PM and get a good answer at 9 PM buy from you. Your drafted replies (Lesson 2) make that possible without you living on the phone." },
+          { heading: "Guardrails — What Never Goes In", content: "Three rules keep all of this safe:\n\n1. NEVER paste private customer information, passwords, bank details, or anything you wouldn't read aloud in your own shop.\n2. ALWAYS check prices, dates, numbers, and promises before anything sends. AI can state a wrong fact like it means it — you are still the boss and the signature.\n3. BE STRAIGHT with customers: AI helps you write it; a human — you — stands behind it.\n\nTen minutes of rules now prevents the one mistake that costs trust later.", isWarning: true },
+          { heading: "Your 30-Day Starter Plan", content: "Do not try to change everything. Pick THREE tasks: one message task, one marketing task, one paperwork task.\n\n• Week 1: write your Business Profile; run your messages through it\n• Week 2: one marketing sitting — a month of posts\n• Week 3: one paperwork task — quotes, price checks, or bill matching\n• Week 4: count the hours you got back. Keep what worked, drop what didn't\n\nYou don't need to 'learn AI.' You need three tasks off your plate — and by the end of this course you've already done the first one." },
+        ],
+        keyTakeaways: ["Growth = aim (the right customers) + speed (answers when they ask)", "Guardrails: no private data in, every number checked, a human stands behind it", "The 30-day plan is three tasks, one per week — then measure the hours"],
+      },
+    ],
+    assessment: {
+      passingScore: 80,
+      certTitle: "AI for Business Owners — VEDD Workforce Academy Certified",
+      questions: [
+        { q: "Why do most owners get generic, useless answers the first time they try AI?", options: ["The AI tools are all broken", "They treated it like a search engine instead of training it on their business first", "AI only works for big companies", "They used the free version"], correct: 1, explanation: "AI performs like a new hire: useless on day one, valuable once trained. The Business Profile — what you sell, who you serve, your prices, your voice — is that training." },
+        { q: "What are the three parts of a well-given AI order?", options: ["Please, thank you, and a deadline", "The job, the background, and what 'done' looks like", "Short, shorter, shortest", "The question, the answer, and the follow-up"], correct: 1, explanation: "Job (what to make), background (your profile plus the facts), and the definition of done (length, tone, audience). Thirty extra seconds ordering saves ten minutes fixing." },
+        { q: "What is the rule for anything the AI drafts for your customers?", options: ["It can post automatically to save time", "Only use it on weekdays", "AI drafts, the owner approves — nothing goes out unread with your name on it", "Always tell customers a robot wrote it"], correct: 2, explanation: "Your name is on everything that leaves the business. AI does the typing; the owner reads and approves every message, post, and quote before it sends." },
+        { q: "Which of these should NEVER be pasted into an AI tool?", options: ["Your business hours", "A customer's private information or your bank details", "Your menu or price list", "A photo of your storefront"], correct: 1, explanation: "Never paste private customer data, passwords, or financial details — anything you wouldn't read aloud in your own shop. Public business facts (hours, prices, services) are exactly what the tool should know." },
+        { q: "In the published sign-shop example, what did AI do to the weekly vendor price check?", options: ["It raised the shop's prices", "It replaced the production specialist", "It cut the check from hours to about 15–20 minutes, saving 2–5 hours a week", "It ordered supplies automatically"], correct: 2, explanation: "Same work, same person — the checking itself got faster. That's the pattern everywhere in this course: the task shrinks, the human keeps the judgment." },
+        { q: "What does the 30-Day Starter Plan ask you to change?", options: ["Everything, as fast as possible", "Three tasks — one message, one marketing, one paperwork — one per week, then measure the hours saved", "Hire an AI consultant", "Switch all your software in the first week"], correct: 1, explanation: "Three tasks, one rhythm. Week 4 is the review: count the hours you got back, keep what worked, drop what didn't. Small and finished beats big and abandoned." },
+      ],
+    },
+  },
 };
 
 // ─── Course Data ────────────────────────────────────────────────────────────
@@ -1288,6 +1347,7 @@ const COURSES = [
   { id: 11, title: "Data Privacy & Cybersecurity", category: "digital_skills", difficulty: "intermediate", minutes: 64, description: "Protect personal data, understand GDPR/CCPA, spot phishing, respond to breaches, and secure a small business.", grantTags: ["NSF", "CISA"], audience: "all", icon: "Lock", color: "#06b6d4", lessons: 7, enrolled: 211 },
   { id: 12, title: "Entrepreneurship & VEDD Business Launch", category: "financial_planning", difficulty: "intermediate", minutes: 111, description: "LLC formation, business credit, grants, bootstrap marketing, scaling your team, and the VEDD ambassador business model.", grantTags: ["SBA", "EDA"], audience: "ambassador", icon: "Rocket", color: "#f59e0b", lessons: 8, enrolled: 95 },
   { id: 13, title: "VEDD Platform Power Features", category: "trading_fundamentals", difficulty: "intermediate", minutes: 56, description: "Automatic trade logging, the Brain Data Marketplace, copy trading with real-broker safety gates, Deep Reasoning Mode, and the prop firm consistency toolkit.", grantTags: ["SBA"], audience: "all", icon: "Brain", color: "#a855f7", lessons: 5, enrolled: 12 },
+  { id: 14, title: "AI for Business Owners", category: "ai_literacy", difficulty: "beginner", minutes: 90, description: "For owners who run the place: train AI on your business, clear the message pile, do a month of marketing in one sitting, and cut the paperwork hours — with narrated video lessons and explainer cards.", grantTags: ["SBA"], audience: "community", icon: "Briefcase", color: "#CE1621", lessons: 4, enrolled: 0 },
 ];
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -1378,6 +1438,17 @@ function LessonPlayer({
               <h2 className="text-xl font-bold text-white">{lesson.title}</h2>
               <span className="text-xs text-gray-500 flex items-center gap-1"><Clock className="w-3 h-3" />{lesson.timeEstimate}</span>
             </div>
+            {lesson.media && (
+              <div className="mb-6">
+                <video controls preload="none" poster={lesson.media.cards[0]} src={lesson.media.videoUrl} className="w-full rounded-xl border border-white/10 bg-black" />
+                <div className="grid grid-cols-5 gap-2 mt-2">
+                  {lesson.media.cards.map((c, i) => (
+                    <img key={i} src={c} alt={`${lesson.title} — explainer card ${i + 1}`} className="w-full rounded-lg border border-white/10" loading="lazy" />
+                  ))}
+                </div>
+                <p className="text-xs text-gray-500 mt-2">Watch the narrated lesson, then read the cards — same lesson, two ways.</p>
+              </div>
+            )}
             <div className="space-y-6">
               {lesson.sections.map((section, i) => (
                 <div key={i} className={`rounded-xl p-4 border ${
