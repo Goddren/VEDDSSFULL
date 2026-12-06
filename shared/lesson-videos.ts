@@ -75,6 +75,34 @@ export const MARKETING_LESSONS: VaultLesson[] = [
   marketingLesson(9, 'warm-outreach-tactics', 'Warm Outreach Tactics', 'Guerrilla rule 4', 'Warm only — raised hands first, never cold blasts'),
 ];
 
+// ── Business track (Dec 6, 2026) ───────────────────────────────────────────
+// "AI for Business Owners" — the Workforce Academy course (course 14) Chris
+// teaches to local small-business owners, and the workshop backbone for the
+// OpenWorks / Grow with Google / Anthropic trainer programs. Four lessons,
+// one per course session; each lesson's video + cards are embedded in the
+// Academy lesson player. Media served from /lesson-media/ like the other
+// tracks — NOT committed to the repo.
+
+function businessLesson(n: number, slug: string, title: string, hook: string, detail: string): VaultLesson {
+  const nn = String(n).padStart(2, '0');
+  return {
+    id: `business-${n}`,
+    label: `Business ${n}`,
+    title,
+    word: hook,
+    detail,
+    videoUrl: `/lesson-media/business/vedd-business-${nn}-${slug}.mp4`,
+    cards: [1, 2, 3, 4, 5].map(i => `/lesson-media/business/cards-${nn}/card${i}.png`),
+  };
+}
+
+export const BUSINESS_LESSONS: VaultLesson[] = [
+  businessLesson(1, 'new-hire', 'AI Is a New Hire', 'The frame', 'Train it once on your business — then it works like staff'),
+  businessLesson(2, 'messages-marketing', 'The Message Pile & Marketing in One Sitting', 'The daily hours', 'A day of messages in minutes; a month of marketing in one sitting'),
+  businessLesson(3, 'money-paperwork', 'Money & Paperwork', 'The invisible hours', 'Invoices, billing errors, price checks — the paperwork that eats the week'),
+  businessLesson(4, 'growth-30-day', 'Customers, Growth & Your 30-Day Plan', 'The plan', 'Three tasks, one per week — then count the hours you got back'),
+];
+
 /** The lesson a Path Day is served from a track (1-based Path Days). */
 export function lessonForPathDay(track: VaultLesson[], pathDay: number): VaultLesson {
   const idx = ((Math.max(1, pathDay) - 1) % track.length + track.length) % track.length;
