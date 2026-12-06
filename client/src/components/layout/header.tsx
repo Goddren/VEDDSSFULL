@@ -40,8 +40,10 @@ import {
   BarChart3, Webhook, Wallet, Scan, Coins, KeyRound, Rocket, Brain, Shirt,
   Radio, Star, CheckCircle2, AlertTriangle, Loader2, ExternalLink, TrendingUp, Code2, Activity,
   DollarSign, Globe, Search, Shield, Flame, Calculator, Target, Link as LinkIcon, RefreshCcw,
-  PowerOff, LayoutDashboard, Copy, Layers, Bot, Server, Heart, Building2, Calendar, Cable,
+  PowerOff, LayoutDashboard, Copy, Layers, Bot, Server, Heart, Building2, Calendar, Cable, Trophy, Video,
+  Gauge,
 } from 'lucide-react';
+import { useAgentCenterAccess } from '@/components/agent-center-hooks';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 
 const AI_PROVIDERS = [
@@ -67,6 +69,9 @@ interface UserApiKey {
 const Header: React.FC = () => {
   const [location] = useLocation();
   const { user, logoutMutation } = useAuth();
+  /* Agent Center link renders ONLY for members the server clears for it
+     (admins + Gold/Platinum ambassadors) — everyone else never sees it. */
+  const { data: agentCenterAccess } = useAgentCenterAccess();
   const { toast } = useToast();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -809,6 +814,40 @@ const Header: React.FC = () => {
                       </div>
                     </Link>
                   </DropdownMenuItem>
+                  <DropdownMenuItem className="cursor-pointer" asChild>
+                    <Link href="/vault-home">
+                      <div className="flex items-center w-full text-red-400">
+                        <Trophy className="mr-2 h-4 w-4" />
+                        <span>Vault Home</span>
+                      </div>
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="cursor-pointer" asChild>
+                    <Link href="/trader-feed">
+                      <div className="flex items-center w-full text-red-400">
+                        <TrendingUp className="mr-2 h-4 w-4" />
+                        <span>Trader Feed</span>
+                      </div>
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="cursor-pointer" asChild>
+                    <Link href="/cams-center">
+                      <div className="flex items-center w-full text-red-400">
+                        <Video className="mr-2 h-4 w-4" />
+                        <span>Cams Center</span>
+                      </div>
+                    </Link>
+                  </DropdownMenuItem>
+                  {agentCenterAccess?.enabled && agentCenterAccess?.allowed && (
+                    <DropdownMenuItem className="cursor-pointer" asChild>
+                      <Link href="/agent-center">
+                        <div className="flex items-center w-full text-red-400">
+                          <Gauge className="mr-2 h-4 w-4" />
+                          <span>Agent Center</span>
+                        </div>
+                      </Link>
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem className="cursor-pointer" asChild>
                     <Link href="/ambassador/free-path">
                       <div className="flex items-center w-full text-emerald-400">

@@ -13,6 +13,11 @@
 // (not counted).
 
 import { sessionForHour, sameSession } from '../utils/session';
+import {
+  winSideBrainOn, newExcursionState, observeExcursionCandle, withCloseCheckpoint,
+  gradeSetup, favorMatchFor, type ExcursionState,
+} from './win-side-brain';
+import { computeLaneFavorBuckets, fxWinSideBucketsOf } from './win-side-lanes';
 
 export interface ShadowBar { timestamp: number; high: number; low: number }
 
@@ -42,6 +47,19 @@ async function ensureTable(): Promise<any> {
       source text, reason text, status text not null default 'open', r_multiple real,
       created_at timestamptz default now(), resolved_at timestamptz)`);
     await pool.query(`CREATE INDEX IF NOT EXISTS brain_shadow_open ON brain_shadow_trades (user_id, symbol, status)`);
+    // Win-Side Brain, all-lanes extension (2026-12-06, win-side-lanes.ts):
+    // the excursion record + setup-grade stamp. The resolver walks real
+    // M15 bars, so the peaks are exact; the bars carry high/low only
+    // (no close), so path_r honestly carries just the terminal
+    // checkpoint — recipes that need an intra-trade checkpoint (R4)
+    // grade null on this lane rather than inventing a price.
+    await pool.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_pct double precision`);
+    await pool.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`);
+    await pool.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`);
+    await pool.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`);
+    await pool.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`);
+    await pool.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS setup_grade text`);
+    await pool.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS grade_favor boolean`);
     _tableReady = true;
   }
   if (!_openKeysLoaded) {
@@ -76,11 +94,27 @@ export function recordShadow(userId: number, p: {
       const validTP = tp > 0 && (buy ? tp > p.entry : tp < p.entry);
       if (!validTP) tp = buy ? p.entry + 2 * risk : p.entry - 2 * risk;
       const session = sessionForHour(new Date().getUTCHours());
+      // Win-Side Brain setup grade: this lane's candidates carry no AI
+      // judge verdict and no watch plan, so the grade rests on the
+      // FAVOR leg alone (the other legs are inactive, never counted
+      // against the candidate). A record only — the shadow opens
+      // exactly as before.
+      let setupGrade: string | null = null;
+      let gradeFavor: boolean | null = null;
+      if (winSideBrainOn()) {
+        const fav = await computeLaneFavorBuckets('fx', userId).catch(() => []);
+        const legs = {
+          favor: favorMatchFor(fav, p.source, fxWinSideBucketsOf({ session, direction: p.direction })),
+          judge: false, plan: false,
+        };
+        setupGrade = gradeSetup(legs, { judge: false, plan: false });
+        gradeFavor = legs.favor;
+      }
       _openKeys.add(key);
       await pool.query(
-        `INSERT INTO brain_shadow_trades (user_id, symbol, session, direction, entry, stop_loss, take_profit, source, reason)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        [userId, sym, session, p.direction, p.entry, sl, tp, p.source, String(p.reason).slice(0, 300)],
+        `INSERT INTO brain_shadow_trades (user_id, symbol, session, direction, entry, stop_loss, take_profit, source, reason, setup_grade, grade_favor)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [userId, sym, session, p.direction, p.entry, sl, tp, p.source, String(p.reason).slice(0, 300), setupGrade, gradeFavor],
       ).catch((e: any) => { _openKeys.delete(key); throw e; }); onOpen?.(`${p.direction} @ ${p.entry} SL ${+sl.toFixed(5)} TP ${+tp.toFixed(5)} (${session})`);
     } catch (e: any) { onSkip?.(`error: ${String(e?.message || e).slice(0, 120)}`); /* never breaks trading */ }
   })();
@@ -109,9 +143,21 @@ export function resolveShadows(userId: number, symbol: string, bars: ShadowBar[]
         const opened = new Date(s.created_at).getTime();
         const buy = s.direction === 'BUY';
         let outcome: 'win' | 'loss' | null = null;
+        // Win-Side Brain excursion: fold each walked bar's extremes
+        // into the peak record (exact from high/low). The bars carry
+        // no close, so no intra-trade checkpoints are stamped — the
+        // path gets its terminal checkpoint at resolution only.
+        const wsOn = winSideBrainOn();
+        const exc: ExcursionState = newExcursionState();
         // Bar timestamp = bar open; only bars that opened after the shadow count.
         for (const b of _bars) {
           if (!(b.timestamp >= opened)) continue; // bar opened at/after the shadow
+          if (wsOn && s.entry > 0) {
+            const atMin = (b.timestamp - opened) / 60000;
+            const gainPct = buy ? (b.high - s.entry) / s.entry * 100 : (s.entry - b.low) / s.entry * 100;
+            const advPct = buy ? (s.entry - b.low) / s.entry * 100 : (b.high - s.entry) / s.entry * 100;
+            observeExcursionCandle(exc, { atMin, gainPct: Math.max(gainPct, 0), adversePct: Math.max(advPct, 0), closeR: null });
+          }
           const hitSL = buy ? b.low <= s.stop_loss : b.high >= s.stop_loss;
           const hitTP = buy ? b.high >= s.take_profit : b.low <= s.take_profit;
           if (hitSL) { outcome = 'loss'; break; }   // both in one bar → loss
@@ -121,9 +167,15 @@ export function resolveShadows(userId: number, symbol: string, bars: ShadowBar[]
         if (!status && Date.now() - opened > EXPIRE_MS) status = 'expired';
         if (!status) continue;
         const rr = Math.abs(s.take_profit - s.entry) / (Math.abs(s.entry - s.stop_loss) || 1);
+        const finalR = status === 'win' ? rr : status === 'loss' ? -1 : 0;
         await pool.query(
-          `UPDATE brain_shadow_trades SET status=$1, r_multiple=$2, resolved_at=now() WHERE id=$3 AND status='open'`,
-          [status, status === 'win' ? rr : status === 'loss' ? -1 : 0, s.id]);
+          `UPDATE brain_shadow_trades SET status=$1, r_multiple=$2, resolved_at=now(),
+                  peak_gain_pct=$4, peak_loss_pct=$5, peak_gain_at_min=$6, peak_loss_at_min=$7, path_r=$8::jsonb
+            WHERE id=$3 AND status='open'`,
+          [status, finalR, s.id,
+           wsOn ? exc.peakGainPct : null, wsOn ? exc.peakLossPct : null,
+           wsOn ? exc.peakGainAtMin : null, wsOn ? exc.peakLossAtMin : null,
+           wsOn ? JSON.stringify(withCloseCheckpoint(exc.pathR, finalR) ?? {}) : null]);
         _openKeys.delete(`${userId}|${sym}|${s.direction}`);
         _statsAt = 0; // refresh blended stats on next read
       }

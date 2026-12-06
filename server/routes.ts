@@ -428,6 +428,9 @@ function tlSignalGuard(params: {
   return { allow: true, reason: 'Passed all signal quality gates' };
 }
 import veddTokenRouter from "./routes/vedd-token";
+import traderFeedRouter from "./routes/trader-feed";
+import camsCenterRouter from "./routes/cams-center";
+import agentCenterRouter from "./routes/agent-center";
 import tradovateRouter from "./routes/tradovate";
 import moomooRouter from "./routes/moomoo";
 import bizBuilderRouter from "./routes/bizBuilder";
@@ -1261,6 +1264,9 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
 
   // Register VEDD token routes
   app.use('/api/vedd', veddTokenRouter);
+  app.use('/api/trader-feed', traderFeedRouter);
+  app.use('/api/cams-center', camsCenterRouter);
+  app.use('/api/agent-center', agentCenterRouter);
   app.use('/api', tradovateRouter);
   app.use('/api', moomooRouter);
   app.use('/api', bizBuilderRouter);
@@ -18449,6 +18455,56 @@ Rules:
       res.json(await getKalshiStockShadowReport((req.user as User).id, days));
     } catch (err: any) { res.status(500).json({ error: err.message }); }
   });
+  // Win-Side Brain (win-side-brain.ts): Chris's tap on a recipe
+  // proposal — set (or, with recipe "R0", clear) a strategy's default
+  // exit-management recipe. This is the ONLY write the win-side build
+  // exposes: nothing in the build promotes itself, and the tap is the
+  // session user's own. Body: { strategy: string, recipe: "R0".."R4" }.
+  app.post("/api/kalshi-win-side/recipe-default", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const { setRecipeDefault, RECIPE_IDS, winSideRecipesOn } = await import('./services/win-side-brain');
+      if (!winSideRecipesOn()) return res.status(409).json({ error: "Win-side recipes are switched off (WIN_SIDE_BRAIN / WIN_SIDE_RECIPES)" });
+      const strategy = typeof req.body?.strategy === 'string' ? req.body.strategy.trim() : '';
+      const recipe = typeof req.body?.recipe === 'string' ? req.body.recipe : '';
+      if (!strategy) return res.status(400).json({ error: "strategy is required" });
+      if (!RECIPE_IDS.includes(recipe as any)) return res.status(400).json({ error: `recipe must be one of ${RECIPE_IDS.join(', ')}` });
+      const defaults = await setRecipeDefault((req.user as User).id, strategy, recipe as any);
+      res.json({ ok: true, defaults });
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
+  // Win-Side Brain, all-lanes extension (win-side-lanes.ts): the
+  // panel report for the Sol / crypto / FX shadow lanes — recipe
+  // standings, FAVOR buckets, grade proof, and proposals per lane,
+  // in the same shape as the Kalshi perp section.
+  app.get("/api/win-side-lanes", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const { getAllLaneWinSideReports } = await import('./services/win-side-lanes');
+      res.json(await getAllLaneWinSideReports((req.user as User).id));
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
+  // Chris's tap for the new lanes: set (or, with recipe "R0", clear) a
+  // strategy's default exit-management recipe IN ONE LANE. Defaults
+  // are stored lane-scoped — a tap here never touches the Kalshi
+  // defaults or another lane's same-named strategy. Body:
+  // { lane: "sol"|"crypto"|"fx", strategy: string, recipe: "R0".."R4" }.
+  app.post("/api/win-side-lanes/recipe-default", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const { setLaneRecipeDefault, isWinSideLane } = await import('./services/win-side-lanes');
+      const { RECIPE_IDS, winSideRecipesOn } = await import('./services/win-side-brain');
+      if (!winSideRecipesOn()) return res.status(409).json({ error: "Win-side recipes are switched off (WIN_SIDE_BRAIN / WIN_SIDE_RECIPES)" });
+      const lane = req.body?.lane;
+      const strategy = typeof req.body?.strategy === 'string' ? req.body.strategy.trim() : '';
+      const recipe = typeof req.body?.recipe === 'string' ? req.body.recipe : '';
+      if (!isWinSideLane(lane)) return res.status(400).json({ error: "lane must be one of sol, crypto, fx" });
+      if (!strategy) return res.status(400).json({ error: "strategy is required" });
+      if (!RECIPE_IDS.includes(recipe as any)) return res.status(400).json({ error: `recipe must be one of ${RECIPE_IDS.join(', ')}` });
+      const defaults = await setLaneRecipeDefault(lane, (req.user as User).id, strategy, recipe as any);
+      res.json({ ok: true, lane, defaults });
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
   // Kalshi stock-perp LIVE lane: read-only panel report — lane state
   // (kill switch, pause/halt, margin-enabled), per-strategy arm + promotion
   // -bar status, live positions reconciled against Kalshi, unknown
@@ -18620,10 +18676,15 @@ Rules:
     const userId = (req.user as User).id;
     try {
       const { pool } = await import('./db');
-      const hw = (await pool.query(`SELECT address FROM defi_hot_wallets WHERE user_id=$1 AND is_active=true LIMIT 1`, [userId])).rows[0];
+      const hw = (await pool.query(`SELECT address, chain FROM defi_hot_wallets WHERE user_id=$1 AND is_active=true LIMIT 1`, [userId])).rows[0];
       if (!hw) return res.json({ connected: false });
       const cfg = (await pool.query(`SELECT defi_chain FROM cryptocom_engine_configs WHERE user_id=$1`, [userId])).rows[0];
-      const chain = cfg?.defi_chain || 'ethereum';
+      // Fall back to the chain the wallet itself was connected on, then the
+      // schema default ('base'). The old 'ethereum' fallback contradicted
+      // both (defi_chain DEFAULT 'base'; the connect form defaults to Base),
+      // so a Base hot wallet with no engine-config row yet filtered its
+      // holdings to Ethereum and the panel showed $0 USDC / 0 gas.
+      const chain = cfg?.defi_chain || hw.chain || 'base';
       const nativeSym: Record<string, string> = { ethereum: 'ETH', base: 'ETH', arbitrum: 'ETH', optimism: 'ETH', polygon: 'POL' };
       const { getOnchainBalances } = await import('./services/onchain-balances');
       const bal = await getOnchainBalances(hw.address).catch(() => null);
@@ -22958,7 +23019,9 @@ Respond with ONLY valid JSON:
         deleteKalshiCredentials(userId);
         const raw = test.error || "";
         let msg = `Kalshi rejected the key: ${raw}`;
-        if (/\b(401|403)\b/.test(raw) || /unauthorized|forbidden|signature|authentication/i.test(raw)) {
+        if (/unsupported crypto operation/i.test(raw)) {
+          msg = "That key can't sign Kalshi requests. Use a key created on Kalshi's API Keys page (kalshi.com/account/api) — both the standard Ed25519 key and an RSA key work here.";
+        } else if (/\b(401|403)\b/.test(raw) || /unauthorized|forbidden|signature|authentication/i.test(raw)) {
           msg = "Kalshi rejected the API key. Double-check the Key ID matches the private key, that the key is still active in your Kalshi dashboard (kalshi.com/account/api), and that you pasted the whole private key file.";
         } else if (/timeout|ENOTFOUND|fetch failed|network/i.test(raw)) {
           msg = "Couldn't reach Kalshi to verify the key. Please try again in a moment.";
@@ -23298,8 +23361,14 @@ Respond with ONLY valid JSON:
     const { privateKey, label, chain } = req.body || {};
     if (!privateKey) return res.status(400).json({ error: "privateKey required" });
     try {
-      const { addressFromPrivateKey } = await import('./services/defi-swap');
+      const { addressFromPrivateKey, DEFI_CHAINS } = await import('./services/defi-swap');
       const { encryptApiSecret } = await import('./cryptocom');
+      // Verify the chain BEFORE saving: any string used to be stored as-is,
+      // so a bad chain "connected" fine and only failed later at swap time.
+      const chainKey = chain ? String(chain).trim().toLowerCase() : 'base';
+      if (!DEFI_CHAINS[chainKey]) {
+        return res.status(400).json({ error: `That chain isn't supported yet — pick one of: ${Object.keys(DEFI_CHAINS).join(', ')}.` });
+      }
       const address = addressFromPrivateKey(String(privateKey));
       const enc = encryptApiSecret(String(privateKey).trim());
       const { pool } = await import('./db');
@@ -23307,7 +23376,7 @@ Respond with ONLY valid JSON:
         `INSERT INTO defi_hot_wallets (user_id, address, encrypted_private_key, label, chain)
          VALUES ($1,$2,$3,$4,$5)
          ON CONFLICT (user_id) DO UPDATE SET address=$2, encrypted_private_key=$3, label=$4, chain=$5, is_active=true`,
-        [userId, address, enc, label ? String(label) : null, chain ? String(chain) : 'base']
+        [userId, address, enc, label ? String(label) : null, chainKey]
       );
       res.json({ ok: true, address });
     } catch (err: any) {
@@ -23319,7 +23388,12 @@ Respond with ONLY valid JSON:
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
     const userId = (req.user as User).id;
     const { pool } = await import('./db');
-    const { rows } = await pool.query(`SELECT address, label, chain, is_active FROM defi_hot_wallets WHERE user_id=$1`, [userId]);
+    // Only an ACTIVE row counts as connected — every other reader of this
+    // table (executor, gas manager, scanner, snapshot) filters is_active,
+    // and the client renders "connected" off the address alone, so an
+    // inactive row returned here would show connected while nothing could
+    // actually trade through it.
+    const { rows } = await pool.query(`SELECT address, label, chain, is_active FROM defi_hot_wallets WHERE user_id=$1 AND is_active=true`, [userId]);
     res.json(rows[0] ? { address: rows[0].address, label: rows[0].label, chain: rows[0].chain, isActive: rows[0].is_active } : null);
   });
 

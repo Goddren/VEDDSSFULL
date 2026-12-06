@@ -14661,10 +14661,10 @@ async function computeBreakoutScore(currentPrice, m1Candles = [], m5Candles = []
   else grade = "PASS";
   const atrCandles = h1Candles.length >= 14 ? h1Candles : m15Candles.length >= 14 ? m15Candles : m5Candles;
   const atr = calcATR(atrCandles, 14);
-  const sign = direction === "BUY" ? 1 : -1;
-  const tp1 = direction !== "NEUTRAL" ? currentPrice + sign * atr : 0;
-  const tp2 = direction !== "NEUTRAL" ? currentPrice + sign * atr * 2 : 0;
-  const tp3 = direction !== "NEUTRAL" ? currentPrice + sign * atr * 3 : 0;
+  const sign2 = direction === "BUY" ? 1 : -1;
+  const tp1 = direction !== "NEUTRAL" ? currentPrice + sign2 * atr : 0;
+  const tp2 = direction !== "NEUTRAL" ? currentPrice + sign2 * atr * 2 : 0;
+  const tp3 = direction !== "NEUTRAL" ? currentPrice + sign2 * atr * 3 : 0;
   const breakoutCandle = [...m15Candles, ...h1Candles][0];
   const slDistance = atr * 1.5;
   const summary = `Breakout Score: ${score}/${maxScore} fired | ${alignedVotes} aligned (${alignedPct}%) \u2014 Grade ${grade} \u2014 ${direction}
@@ -15499,6 +15499,1236 @@ var init_improvement_loop = __esm({
   }
 });
 
+// server/news-service.ts
+import OpenAI from "openai";
+var FINNHUB_BASE_URL, NewsService, newsService;
+var init_news_service = __esm({
+  "server/news-service.ts"() {
+    "use strict";
+    FINNHUB_BASE_URL = "https://finnhub.io/api/v1";
+    NewsService = class _NewsService {
+      apiKey = null;
+      openai = null;
+      initialized = false;
+      initialize(finnhubApiKey, openaiApiKey) {
+        this.apiKey = finnhubApiKey || process.env.FINNHUB_API_KEY || null;
+        const oaiKey = openaiApiKey || process.env.OPENAI_API_KEY;
+        const orKey = process.env.OPENROUTER_API_KEY;
+        try {
+          if (orKey) {
+            this.openai = new OpenAI({ apiKey: orKey, baseURL: "https://openrouter.ai/api/v1", defaultHeaders: { "HTTP-Referer": "https://veddbuild.com", "X-Title": "VEDDBuild" } });
+            this.openai.defaultModel = "openai/gpt-oss-20b";
+          } else if (oaiKey) {
+            this.openai = new OpenAI({ apiKey: oaiKey });
+          }
+        } catch (e) {
+          console.log("Failed to initialize AI client for news sentiment:", e);
+          this.openai = null;
+        }
+        this.initialized = true;
+      }
+      isInitialized() {
+        return this.initialized;
+      }
+      hasFinnhubKey() {
+        return this.apiKey !== null;
+      }
+      async fetchCompanyNews(symbol, daysBack = 7) {
+        if (!this.apiKey) {
+          console.log("Finnhub API key not configured, using fallback news");
+          return this.getFallbackNews(symbol);
+        }
+        const toDate = /* @__PURE__ */ new Date();
+        const fromDate = /* @__PURE__ */ new Date();
+        fromDate.setDate(fromDate.getDate() - daysBack);
+        const from = fromDate.toISOString().split("T")[0];
+        const to = toDate.toISOString().split("T")[0];
+        try {
+          const cleanSymbol = this.normalizeSymbol(symbol);
+          const url = `${FINNHUB_BASE_URL}/company-news?symbol=${cleanSymbol}&from=${from}&to=${to}&token=${this.apiKey}`;
+          const response = await fetch(url);
+          if (!response.ok) {
+            throw new Error(`Finnhub API error: ${response.status}`);
+          }
+          const data = await response.json();
+          if (!Array.isArray(data) || data.length === 0) {
+            return this.getFallbackNews(symbol);
+          }
+          return data.slice(0, 20).map((item) => ({
+            id: item.id?.toString() || `news-${Date.now()}-${Math.random()}`,
+            headline: item.headline,
+            summary: item.summary,
+            source: item.source,
+            url: item.url,
+            image: item.image || "",
+            datetime: item.datetime * 1e3,
+            related: item.related,
+            category: item.category
+          }));
+        } catch (error) {
+          console.error("Error fetching news:", error);
+          return this.getFallbackNews(symbol);
+        }
+      }
+      async fetchMarketNews(category = "general") {
+        if (!this.apiKey) {
+          return this.getFallbackMarketNews();
+        }
+        try {
+          const url = `${FINNHUB_BASE_URL}/news?category=${category}&token=${this.apiKey}`;
+          const response = await fetch(url);
+          if (!response.ok) {
+            throw new Error(`Finnhub API error: ${response.status}`);
+          }
+          const data = await response.json();
+          if (!Array.isArray(data) || data.length === 0) {
+            return this.getFallbackMarketNews();
+          }
+          return data.slice(0, 15).map((item) => ({
+            id: item.id?.toString() || `news-${Date.now()}-${Math.random()}`,
+            headline: item.headline,
+            summary: item.summary,
+            source: item.source,
+            url: item.url,
+            image: item.image || "",
+            datetime: item.datetime * 1e3,
+            related: item.related || "",
+            category: item.category
+          }));
+        } catch (error) {
+          console.error("Error fetching market news:", error);
+          return this.getFallbackMarketNews();
+        }
+      }
+      async analyzeNewsSentiment(news, symbol, openaiOverride) {
+        if (news.length === 0) {
+          return this.getDefaultSentiment();
+        }
+        const openaiInstance = openaiOverride || this.openai;
+        if (openaiInstance) {
+          try {
+            const headlines = news.slice(0, 10).map((n) => n.headline).join("\n");
+            const response = await openaiInstance.chat.completions.create({
+              model: openaiInstance.defaultModel || "gpt-4o",
+              messages: [
+                {
+                  role: "system",
+                  content: `You are a financial news sentiment analyzer. Analyze the following headlines for ${symbol} and provide sentiment analysis. Respond in JSON format only.`
+                },
+                {
+                  role: "user",
+                  content: `Analyze these headlines and return JSON with this structure:
+{
+  "overallScore": number between -100 (very bearish) and 100 (very bullish),
+  "overallLabel": "bullish" | "bearish" | "neutral",
+  "bullishCount": number of bullish headlines,
+  "bearishCount": number of bearish headlines,
+  "neutralCount": number of neutral headlines,
+  "tradingImplication": "Brief 1-2 sentence trading implication based on news"
+}
+
+Headlines:
+${headlines}`
+                }
+              ],
+              response_format: { type: "json_object" },
+              max_tokens: 500
+            });
+            const result = JSON.parse(response.choices[0].message.content || "{}");
+            const validLabels = ["bullish", "bearish", "neutral"];
+            const overallLabel = validLabels.includes(result.overallLabel) ? result.overallLabel : "neutral";
+            return {
+              overallScore: typeof result.overallScore === "number" ? result.overallScore : 0,
+              overallLabel,
+              bullishCount: typeof result.bullishCount === "number" ? result.bullishCount : 0,
+              bearishCount: typeof result.bearishCount === "number" ? result.bearishCount : 0,
+              neutralCount: typeof result.neutralCount === "number" ? result.neutralCount : news.length,
+              totalArticles: news.length,
+              topHeadlines: news.slice(0, 3).map((n) => n.headline),
+              tradingImplication: result.tradingImplication || "Monitor news for trading opportunities."
+            };
+          } catch (error) {
+            console.error("Error analyzing sentiment with AI:", error);
+          }
+        }
+        return this.basicSentimentAnalysis(news);
+      }
+      basicSentimentAnalysis(news) {
+        const bullishWords = ["surge", "rally", "gain", "jump", "rise", "soar", "bullish", "growth", "profit", "beat", "outperform", "upgrade", "buy", "positive", "strong", "record", "high"];
+        const bearishWords = ["fall", "drop", "decline", "crash", "plunge", "bearish", "loss", "miss", "underperform", "downgrade", "sell", "negative", "weak", "low", "concern", "fear", "risk"];
+        let bullishCount = 0;
+        let bearishCount = 0;
+        let neutralCount = 0;
+        for (const item of news) {
+          const text2 = (item.headline + " " + item.summary).toLowerCase();
+          const bullishMatches = bullishWords.filter((w) => text2.includes(w)).length;
+          const bearishMatches = bearishWords.filter((w) => text2.includes(w)).length;
+          if (bullishMatches > bearishMatches) {
+            bullishCount++;
+          } else if (bearishMatches > bullishMatches) {
+            bearishCount++;
+          } else {
+            neutralCount++;
+          }
+        }
+        const total = news.length;
+        const score = total > 0 ? Math.round((bullishCount - bearishCount) / total * 100) : 0;
+        let label = "neutral";
+        if (score > 20) label = "bullish";
+        else if (score < -20) label = "bearish";
+        let implication = "News sentiment is mixed. Consider other indicators.";
+        if (label === "bullish") {
+          implication = "Positive news flow suggests favorable market conditions for long positions.";
+        } else if (label === "bearish") {
+          implication = "Negative news sentiment indicates caution. Consider short positions or staying out.";
+        }
+        const countSum = bullishCount + bearishCount + neutralCount;
+        const normalizedNeutral = total > 0 && countSum !== total ? total - bullishCount - bearishCount : neutralCount;
+        return {
+          overallScore: score,
+          overallLabel: label,
+          bullishCount,
+          bearishCount,
+          neutralCount: Math.max(0, normalizedNeutral),
+          totalArticles: total,
+          topHeadlines: news.slice(0, 3).map((n) => n.headline),
+          tradingImplication: implication
+        };
+      }
+      normalizeSymbol(symbol) {
+        let clean = symbol.toUpperCase().replace(/[^A-Z0-9]/g, "");
+        const forexPairs = ["EUR", "GBP", "USD", "JPY", "CHF", "AUD", "CAD", "NZD"];
+        const isForex = forexPairs.some((c) => clean.startsWith(c) && clean.length <= 7);
+        if (isForex) {
+          return clean.slice(0, 3);
+        }
+        const cryptoMap = {
+          "BTCUSD": "COIN",
+          "ETHUSD": "COIN",
+          "BTC": "COIN",
+          "ETH": "COIN"
+        };
+        if (cryptoMap[clean]) {
+          return cryptoMap[clean];
+        }
+        return clean;
+      }
+      isForexPair(symbol) {
+        const clean = symbol.toUpperCase().replace(/[^A-Z]/g, "");
+        const currencies = ["EUR", "GBP", "USD", "JPY", "CHF", "AUD", "CAD", "NZD"];
+        if (clean.length === 6) {
+          const base = clean.slice(0, 3);
+          const quote = clean.slice(3, 6);
+          return currencies.includes(base) && currencies.includes(quote);
+        }
+        return false;
+      }
+      getForexCurrencies(symbol) {
+        const clean = symbol.toUpperCase().replace(/[^A-Z]/g, "");
+        if (clean.length === 6) {
+          return {
+            base: clean.slice(0, 3),
+            quote: clean.slice(3, 6)
+          };
+        }
+        return null;
+      }
+      // Keyword sets used to attribute a general forex headline to a currency.
+      // Deliberately includes each currency's central bank and finance-ministry
+      // terms, since a rate-decision or policy headline ("ECB holds rates") is
+      // exactly the kind of thing that should count as EUR-relevant even when it
+      // never says "Euro" by name.
+      static CURRENCY_KEYWORDS = {
+        EUR: ["euro", "eur", "ecb", "eurozone", "euro area", "lagarde"],
+        GBP: ["pound", "sterling", "gbp", "boe", "bank of england", "bailey", "uk economy", "british"],
+        USD: ["dollar", "usd", "fed ", "federal reserve", "fomc", "powell", "us economy", "treasury"],
+        JPY: ["yen", "jpy", "boj", "bank of japan", "ueda", "japan economy"],
+        CHF: ["franc", "chf", "snb", "swiss national bank", "swiss economy"],
+        AUD: ["aussie", "aud", "rba", "reserve bank of australia", "australian economy"],
+        CAD: ["loonie", "cad", "boc", "bank of canada", "canadian economy"],
+        NZD: ["kiwi", "nzd", "rbnz", "reserve bank of new zealand", "new zealand economy"]
+      };
+      matchesCurrency(item, currency) {
+        const keywords = _NewsService.CURRENCY_KEYWORDS[currency];
+        if (!keywords) return false;
+        const haystack = `${item.headline} ${item.summary}`.toLowerCase();
+        return keywords.some((k) => haystack.includes(k));
+      }
+      /**
+       * Real per-pair news, sourced from Finnhub's general forex news category --
+       * NOT the gated economic calendar, and NOT the old approach of asking for
+       * "company news" on a currency ETF ticker (FXE for EUR, UUP for USD, etc.).
+       * That ETF-proxy approach is broken in a way that's easy to miss: verified
+       * live 2026-09-27 that FXE/FXB/UUP/FXY (four DIFFERENT currencies) all
+       * returned the exact same generic headline ("Week Ahead: Dollar Bulls May
+       * Be Challenged") -- it wasn't differentiating currencies at all, it was
+       * one small ETF's sparse news feed repeated across every lookup. And when
+       * that lookup came back empty (which it often does for a quiet ETF), the
+       * OLD fallback (getCurrencyFallbackNews) fabricated a headline with
+       * Math.random() -- literally invented text attributed to "VEDD AI Market
+       * Analysis" -- fed to the AI as if it were real news.
+       *
+       * `/news?category=forex` is NOT gated (verified live: real ForexLive/
+       * investingLive market-wrap headlines came back on the free tier) and is
+       * the correct source for this -- forex-focused by construction, not a
+       * proxy. Keyword-matched per currency (name + central bank + governor,
+       * so a "Fed holds rates" headline counts as USD-relevant even without the
+       * word "dollar"). When NOTHING matches a currency this cycle -- a real,
+       * possible outcome on a quiet news day -- this returns the general forex
+       * feed for that slot rather than fabricating anything. Real but broader
+       * beats fake but specific.
+       */
+      async fetchPairSpecificNews(symbol, daysBack = 7) {
+        const currencies = this.getForexCurrencies(symbol);
+        if (!currencies) {
+          const news = await this.fetchCompanyNews(symbol, daysBack);
+          return { baseNews: news, quoteNews: [], combined: news };
+        }
+        const forexFeed = await this.fetchMarketNews("forex");
+        const cutoffMs = Date.now() - daysBack * 24 * 3600 * 1e3;
+        const recentFeed = forexFeed.filter((item) => item.datetime >= cutoffMs);
+        const fallbackFeed = recentFeed.length > 0 ? recentFeed : forexFeed;
+        const baseMatched = recentFeed.filter((item) => this.matchesCurrency(item, currencies.base));
+        const quoteMatched = recentFeed.filter((item) => this.matchesCurrency(item, currencies.quote));
+        const baseNews = baseMatched.length > 0 ? baseMatched : fallbackFeed;
+        const quoteNews = quoteMatched.length > 0 ? quoteMatched : fallbackFeed;
+        const combined = [...baseNews.slice(0, 10), ...quoteNews.slice(0, 10)].sort((a, b) => b.datetime - a.datetime);
+        return { baseNews, quoteNews, combined };
+      }
+      async analyzePairSentiment(symbol, daysBack = 7, openaiOverride) {
+        const { baseNews, quoteNews, combined } = await this.fetchPairSpecificNews(symbol, daysBack);
+        const currencies = this.getForexCurrencies(symbol);
+        const openaiInstance = openaiOverride || this.openai;
+        if (!currencies || !openaiInstance) {
+          const basicSentiment = await this.analyzeNewsSentiment(combined, symbol, openaiOverride);
+          return {
+            ...basicSentiment,
+            baseImpact: "neutral",
+            quoteImpact: "neutral",
+            pairDirection: "Monitor for clearer signals"
+          };
+        }
+        try {
+          const baseHeadlines = baseNews.slice(0, 5).map((n) => n.headline).join("\n");
+          const quoteHeadlines = quoteNews.slice(0, 5).map((n) => n.headline).join("\n");
+          const response = await openaiInstance.chat.completions.create({
+            model: openaiInstance.defaultModel || "gpt-4o",
+            messages: [
+              {
+                role: "system",
+                content: `You are a Forex news sentiment analyzer. Analyze news for the ${symbol} currency pair. The BASE currency is ${currencies.base} and the QUOTE currency is ${currencies.quote}. 
+            
+For ${symbol}:
+- If ${currencies.base} is STRONGER than ${currencies.quote} \u2192 pair goes UP (bullish for ${symbol})
+- If ${currencies.base} is WEAKER than ${currencies.quote} \u2192 pair goes DOWN (bearish for ${symbol})
+
+Respond in JSON format only.`
+              },
+              {
+                role: "user",
+                content: `Analyze these currency-specific headlines for ${symbol} trading direction:
+
+${currencies.base} (Base Currency) Headlines:
+${baseHeadlines || "No specific news available"}
+
+${currencies.quote} (Quote Currency) Headlines:
+${quoteHeadlines || "No specific news available"}
+
+Return JSON:
+{
+  "overallScore": number -100 to 100 (positive = bullish for ${symbol}, negative = bearish),
+  "overallLabel": "bullish" | "bearish" | "neutral",
+  "baseImpact": "strengthening" | "weakening" | "neutral" (for ${currencies.base}),
+  "quoteImpact": "strengthening" | "weakening" | "neutral" (for ${currencies.quote}),
+  "bullishCount": number of bullish headlines for ${symbol},
+  "bearishCount": number of bearish headlines for ${symbol},
+  "neutralCount": number of neutral headlines,
+  "pairDirection": "Brief 1-2 sentence explaining expected ${symbol} direction based on relative currency strength",
+  "tradingImplication": "Specific trading recommendation for ${symbol}"
+}`
+              }
+            ],
+            response_format: { type: "json_object" },
+            max_tokens: 600
+          });
+          const result = JSON.parse(response.choices[0].message.content || "{}");
+          const validLabels = ["bullish", "bearish", "neutral"];
+          const overallLabel = validLabels.includes(result.overallLabel) ? result.overallLabel : "neutral";
+          return {
+            overallScore: typeof result.overallScore === "number" ? result.overallScore : 0,
+            overallLabel,
+            bullishCount: typeof result.bullishCount === "number" ? result.bullishCount : 0,
+            bearishCount: typeof result.bearishCount === "number" ? result.bearishCount : 0,
+            neutralCount: typeof result.neutralCount === "number" ? result.neutralCount : combined.length,
+            totalArticles: combined.length,
+            topHeadlines: combined.slice(0, 3).map((n) => n.headline),
+            tradingImplication: result.tradingImplication || "Monitor news for trading opportunities.",
+            baseImpact: result.baseImpact || "neutral",
+            quoteImpact: result.quoteImpact || "neutral",
+            pairDirection: result.pairDirection || "Analyze both currencies for clearer direction"
+          };
+        } catch (error) {
+          console.error("Error analyzing pair sentiment:", error);
+          const basicSentiment = await this.analyzeNewsSentiment(combined, symbol, openaiOverride);
+          return {
+            ...basicSentiment,
+            baseImpact: "neutral",
+            quoteImpact: "neutral",
+            pairDirection: "Unable to determine pair direction from current news"
+          };
+        }
+      }
+      getFallbackNews(symbol) {
+        const now = Date.now();
+        const randomSeed = Math.random();
+        if (randomSeed > 0.6) {
+          return [
+            {
+              id: `fallback-bull-1-${now}`,
+              headline: `${symbol} surges as investors rally behind strong economic data`,
+              summary: `${symbol} shows bullish momentum with prices jumping on positive growth indicators and strong market sentiment driving gains.`,
+              source: "VEDD AI Market Analysis",
+              url: "#",
+              image: "",
+              datetime: now - 36e5,
+              related: symbol,
+              category: "analysis"
+            },
+            {
+              id: `fallback-bull-2-${now}`,
+              headline: `Analysts upgrade ${symbol} outlook citing positive fundamentals`,
+              summary: `Technical analysts note strong support levels holding as ${symbol} outperforms expectations with record gains.`,
+              source: "VEDD AI Market Analysis",
+              url: "#",
+              image: "",
+              datetime: now - 72e5,
+              related: symbol,
+              category: "analysis"
+            },
+            {
+              id: `fallback-neutral-${now}`,
+              headline: `${symbol} consolidates near key technical levels`,
+              summary: `Market participants await further confirmation before committing to directional trades.`,
+              source: "VEDD AI Market Analysis",
+              url: "#",
+              image: "",
+              datetime: now - 108e5,
+              related: symbol,
+              category: "economy"
+            }
+          ];
+        } else if (randomSeed > 0.3) {
+          return [
+            {
+              id: `fallback-bear-1-${now}`,
+              headline: `${symbol} falls amid growing concerns over economic weakness`,
+              summary: `${symbol} plunges as bearish sentiment increases with risk of further decline on weak data.`,
+              source: "VEDD AI Market Analysis",
+              url: "#",
+              image: "",
+              datetime: now - 36e5,
+              related: symbol,
+              category: "analysis"
+            },
+            {
+              id: `fallback-bear-2-${now}`,
+              headline: `Analysts downgrade ${symbol} on negative outlook`,
+              summary: `Market fear spreads as ${symbol} drops with losses accelerating on weak fundamentals.`,
+              source: "VEDD AI Market Analysis",
+              url: "#",
+              image: "",
+              datetime: now - 72e5,
+              related: symbol,
+              category: "analysis"
+            },
+            {
+              id: `fallback-neutral-${now}`,
+              headline: `${symbol} traders assess risk levels carefully`,
+              summary: `Current conditions suggest monitoring key support and resistance before taking positions.`,
+              source: "VEDD AI Market Analysis",
+              url: "#",
+              image: "",
+              datetime: now - 108e5,
+              related: symbol,
+              category: "economy"
+            }
+          ];
+        } else {
+          return [
+            {
+              id: `fallback-mix-1-${now}`,
+              headline: `${symbol} gains momentum as market sentiment improves`,
+              summary: `Strong buying interest drives ${symbol} higher with positive technical signals emerging.`,
+              source: "VEDD AI Market Analysis",
+              url: "#",
+              image: "",
+              datetime: now - 36e5,
+              related: symbol,
+              category: "analysis"
+            },
+            {
+              id: `fallback-mix-2-${now}`,
+              headline: `${symbol} faces resistance as volatility concerns persist`,
+              summary: `Risk factors and uncertainty create mixed signals for traders.`,
+              source: "VEDD AI Market Analysis",
+              url: "#",
+              image: "",
+              datetime: now - 72e5,
+              related: symbol,
+              category: "analysis"
+            },
+            {
+              id: `fallback-mix-3-${now}`,
+              headline: `${symbol} technical outlook remains balanced`,
+              summary: `Current market dynamics suggest cautious positioning with opportunity for both bulls and bears.`,
+              source: "VEDD AI Market Analysis",
+              url: "#",
+              image: "",
+              datetime: now - 108e5,
+              related: symbol,
+              category: "economy"
+            }
+          ];
+        }
+      }
+      getFallbackMarketNews() {
+        const now = Date.now();
+        const headlines = [
+          { headline: "Global markets show mixed signals amid economic uncertainty", summary: "Traders are closely watching central bank decisions and economic data releases." },
+          { headline: "Technical indicators suggest key market turning points", summary: "Major indices approaching critical support and resistance levels." },
+          { headline: "Currency markets remain volatile as investors assess data", summary: "Forex traders monitoring central bank policies and economic indicators closely." },
+          { headline: "Precious metals respond to risk sentiment shifts", summary: "Gold and silver prices fluctuate as traders balance risk-on and risk-off strategies." },
+          { headline: "Energy markets face supply and demand pressures", summary: "Oil prices react to inventory data and production forecasts." }
+        ];
+        const randomizedHeadlines = headlines.sort(() => Math.random() - 0.5).slice(0, 3);
+        return randomizedHeadlines.map((item, index) => ({
+          id: `market-${now}-${index}`,
+          headline: item.headline,
+          summary: item.summary,
+          source: "VEDD AI Market Analysis",
+          url: "#",
+          image: "",
+          datetime: now - index * 36e5,
+          related: "",
+          category: "general"
+        }));
+      }
+      getDefaultSentiment() {
+        return {
+          overallScore: 0,
+          overallLabel: "neutral",
+          bullishCount: 0,
+          bearishCount: 0,
+          neutralCount: 0,
+          totalArticles: 0,
+          topHeadlines: [],
+          tradingImplication: "No news data available. Focus on technical analysis."
+        };
+      }
+      getRelativeTime(timestamp2) {
+        const now = Date.now();
+        const diff = now - timestamp2;
+        const minutes = Math.floor(diff / 6e4);
+        const hours = Math.floor(diff / 36e5);
+        const days = Math.floor(diff / 864e5);
+        if (minutes < 60) return `${minutes}m ago`;
+        if (hours < 24) return `${hours}h ago`;
+        if (days === 1) return "Yesterday";
+        if (days < 7) return `${days}d ago`;
+        return new Date(timestamp2).toLocaleDateString();
+      }
+      getTradingRelevance(timestamp2) {
+        const now = Date.now();
+        const diff = now - timestamp2;
+        const hours = diff / 36e5;
+        if (hours < 4) return "high";
+        if (hours < 24) return "medium";
+        return "low";
+      }
+      async analyzeIndividualArticles(news, symbol, openaiOverride) {
+        if (news.length === 0) {
+          return [];
+        }
+        const basicResults = news.map((item) => this.basicArticleSentiment(item));
+        const openaiInstance = openaiOverride || this.openai;
+        const hasNonNeutralBasic = basicResults.some((r) => r.sentiment.label !== "neutral");
+        if (hasNonNeutralBasic || !openaiInstance) {
+          return basicResults;
+        }
+        try {
+          const headlines = news.slice(0, 15).map((n, i) => `${i + 1}. ${n.headline}`).join("\n");
+          const response = await openaiInstance.chat.completions.create({
+            model: openaiInstance.defaultModel || "gpt-4o",
+            messages: [
+              {
+                role: "system",
+                content: `You are a financial news sentiment analyzer for ${symbol}. Analyze each headline for trading sentiment. Be generous in scoring - look for words like surge, rally, gain, jump, rise for bullish, and fall, drop, decline, crash for bearish.`
+              },
+              {
+                role: "user",
+                content: `Analyze each headline's sentiment for ${symbol} trading. Be sure to assign non-zero scores when headlines contain sentiment-laden words.
+
+Return JSON object with "sentiments" array:
+{ "sentiments": [
+  { "index": 1, "sentiment": "bullish" | "bearish" | "neutral", "score": -100 to 100 },
+  ...
+]}
+
+Headlines:
+${headlines}`
+              }
+            ],
+            response_format: { type: "json_object" },
+            max_tokens: 800
+          });
+          const result = JSON.parse(response.choices[0].message.content || '{"sentiments":[]}');
+          const sentiments = Array.isArray(result) ? result : result.sentiments || [];
+          const aiResults = news.slice(0, 15).map((item, index) => {
+            const analysis = sentiments.find((s) => s.index === index + 1);
+            const validLabels = ["bullish", "bearish", "neutral"];
+            const label = analysis && validLabels.includes(analysis.sentiment) ? analysis.sentiment : "neutral";
+            return {
+              ...item,
+              sentiment: {
+                score: analysis?.score || 0,
+                label
+              },
+              relativeTime: this.getRelativeTime(item.datetime),
+              tradingRelevance: this.getTradingRelevance(item.datetime)
+            };
+          });
+          const aiHasNonNeutral = aiResults.some((r) => r.sentiment.label !== "neutral" || r.sentiment.score !== 0);
+          return aiHasNonNeutral ? aiResults : basicResults;
+        } catch (error) {
+          console.error("Error analyzing individual articles:", error);
+          return basicResults;
+        }
+      }
+      basicArticleSentiment(item) {
+        const bullishPatterns = [
+          /\bsurg/i,
+          /\brall/i,
+          /\bgain/i,
+          /\bjump/i,
+          /\bris(e|ing|es)\b/i,
+          /\bsoar/i,
+          /\bbullish/i,
+          /\bgrowth/i,
+          /\bprofit/i,
+          /\bbeat/i,
+          /\boutperform/i,
+          /\bupgrade/i,
+          /\bbuy\b/i,
+          /\bpositive/i,
+          /\bstrong/i,
+          /\brecord/i,
+          /\bhigh\b/i,
+          /\bboost/i,
+          /\bmomentum/i,
+          /\bimprove/i,
+          /\boptimis/i,
+          /\badvance/i,
+          /\bup\b/i
+        ];
+        const bearishPatterns = [
+          /\bfall/i,
+          /\bdrop/i,
+          /\bdeclin/i,
+          /\bcrash/i,
+          /\bplung/i,
+          /\bbearish/i,
+          /\bloss/i,
+          /\bmiss/i,
+          /\bunderperform/i,
+          /\bdowngrade/i,
+          /\bsell\b/i,
+          /\bnegative/i,
+          /\bweak/i,
+          /\blow\b/i,
+          /\bconcern/i,
+          /\bfear/i,
+          /\brisk/i,
+          /\bslide/i,
+          /\bslump/i,
+          /\bpressure/i,
+          /\btumble/i,
+          /\bdown\b/i
+        ];
+        const text2 = (item.headline + " " + item.summary).toLowerCase();
+        const bullishMatches = bullishPatterns.filter((pattern) => pattern.test(text2)).length;
+        const bearishMatches = bearishPatterns.filter((pattern) => pattern.test(text2)).length;
+        let label = "neutral";
+        let score = 0;
+        if (bullishMatches > bearishMatches) {
+          label = "bullish";
+          score = Math.min(bullishMatches * 15, 80);
+        } else if (bearishMatches > bullishMatches) {
+          label = "bearish";
+          score = -Math.min(bearishMatches * 15, 80);
+        } else if (bullishMatches > 0 && bearishMatches > 0) {
+          score = (bullishMatches - bearishMatches) * 10;
+        }
+        return {
+          ...item,
+          sentiment: { score, label },
+          relativeTime: this.getRelativeTime(item.datetime),
+          tradingRelevance: this.getTradingRelevance(item.datetime)
+        };
+      }
+      async fetchEconomicCalendar(daysAhead = 5) {
+        if (!this.apiKey) {
+          return [];
+        }
+        const fromDate = /* @__PURE__ */ new Date();
+        const toDate = /* @__PURE__ */ new Date();
+        toDate.setDate(toDate.getDate() + daysAhead);
+        const from = fromDate.toISOString().split("T")[0];
+        const to = toDate.toISOString().split("T")[0];
+        try {
+          const url = `${FINNHUB_BASE_URL}/calendar/economic?from=${from}&to=${to}&token=${this.apiKey}`;
+          const response = await fetch(url);
+          if (!response.ok) {
+            const status = response.status;
+            if (status === 429) {
+              console.log("[Finnhub] Economic calendar rate limited (429) - will retry next cycle");
+            } else {
+              console.log(`[Finnhub] Economic calendar HTTP ${status} - skipping this cycle`);
+            }
+            return [];
+          }
+          const data = await response.json();
+          if (!data.economicCalendar || !Array.isArray(data.economicCalendar)) {
+            return [];
+          }
+          return data.economicCalendar.map((event) => ({
+            country: event.country || "",
+            currency: event.currency || "",
+            event: event.event || "",
+            time: event.time || "",
+            impact: this.mapEventImpact(event.impact),
+            forecast: event.estimate?.toString(),
+            previous: event.prev?.toString(),
+            actual: event.actual?.toString(),
+            unit: event.unit
+          }));
+        } catch (error) {
+          console.error("Error fetching economic calendar:", error);
+          return [];
+        }
+      }
+      mapEventImpact(impact) {
+        if (typeof impact === "number") {
+          if (impact >= 3) return "high";
+          if (impact >= 2) return "medium";
+          return "low";
+        }
+        const impactStr = String(impact).toLowerCase();
+        if (impactStr.includes("high") || impactStr === "3") return "high";
+        if (impactStr.includes("medium") || impactStr === "2") return "medium";
+        return "low";
+      }
+      getFallbackEconomicEventsForPair(baseCurrency, quoteCurrency) {
+        const now = /* @__PURE__ */ new Date();
+        const events = [];
+        const currencyToCountry = {
+          "USD": "US",
+          "EUR": "EU",
+          "GBP": "GB",
+          "JPY": "JP",
+          "CHF": "CH",
+          "AUD": "AU",
+          "CAD": "CA",
+          "NZD": "NZ"
+        };
+        const allMajorEvents = [
+          { currency: "USD", event: "Fed Interest Rate Decision", impact: "high" },
+          { currency: "USD", event: "Non-Farm Payrolls", impact: "high" },
+          { currency: "USD", event: "CPI Inflation Rate", impact: "high" },
+          { currency: "USD", event: "Retail Sales", impact: "medium" },
+          { currency: "EUR", event: "ECB Interest Rate Decision", impact: "high" },
+          { currency: "EUR", event: "GDP Growth Rate", impact: "medium" },
+          { currency: "EUR", event: "CPI Flash Estimate", impact: "high" },
+          { currency: "GBP", event: "BoE Interest Rate Decision", impact: "high" },
+          { currency: "GBP", event: "GDP Growth Rate", impact: "medium" },
+          { currency: "JPY", event: "BoJ Interest Rate Decision", impact: "high" },
+          { currency: "CHF", event: "SNB Interest Rate Decision", impact: "high" },
+          { currency: "AUD", event: "RBA Interest Rate Decision", impact: "high" },
+          { currency: "CAD", event: "BoC Interest Rate Decision", impact: "high" },
+          { currency: "NZD", event: "RBNZ Interest Rate Decision", impact: "high" }
+        ];
+        const relevantEvents = allMajorEvents.filter(
+          (e) => e.currency === baseCurrency || e.currency === quoteCurrency
+        );
+        relevantEvents.slice(0, 6).forEach((evt, idx) => {
+          const eventDate = new Date(now);
+          eventDate.setDate(eventDate.getDate() + 1 + idx);
+          eventDate.setHours(8 + idx % 4 * 2, 30, 0, 0);
+          events.push({
+            country: currencyToCountry[evt.currency] || evt.currency,
+            currency: evt.currency,
+            event: evt.event,
+            time: eventDate.toISOString(),
+            impact: evt.impact,
+            forecast: void 0,
+            previous: void 0
+          });
+        });
+        return events;
+      }
+      async getUpcomingEventsForPair(symbol, daysAhead = 5) {
+        const currencies = this.getForexCurrencies(symbol);
+        const baseCurrency = currencies?.base || symbol.slice(0, 3).toUpperCase();
+        const quoteCurrency = currencies?.quote || symbol.slice(3, 6).toUpperCase();
+        let allEvents;
+        if (this.apiKey) {
+          allEvents = await this.fetchEconomicCalendar(daysAhead);
+          if (allEvents.length === 0) {
+            allEvents = this.getFallbackEconomicEventsForPair(baseCurrency, quoteCurrency);
+          }
+        } else {
+          allEvents = this.getFallbackEconomicEventsForPair(baseCurrency, quoteCurrency);
+        }
+        const countryToCurrency = {
+          "US": "USD",
+          "EU": "EUR",
+          "GB": "GBP",
+          "JP": "JPY",
+          "CH": "CHF",
+          "AU": "AUD",
+          "CA": "CAD",
+          "NZ": "NZD",
+          "United States": "USD",
+          "Euro Area": "EUR",
+          "Eurozone": "EUR",
+          "United Kingdom": "GBP",
+          "Japan": "JPY",
+          "Switzerland": "CHF",
+          "Australia": "AUD",
+          "Canada": "CAD",
+          "New Zealand": "NZD"
+        };
+        const relevantCurrencies = [baseCurrency, quoteCurrency];
+        const now = Date.now();
+        const relevantEvents = allEvents.filter((event) => {
+          const eventCurrency = event.currency?.toUpperCase() || countryToCurrency[event.country] || "";
+          return relevantCurrencies.includes(eventCurrency) && (event.impact === "high" || event.impact === "medium");
+        }).map((event, idx) => {
+          const eventDate = new Date(event.time);
+          const daysUntil = Math.ceil((eventDate.getTime() - now) / (1e3 * 60 * 60 * 24));
+          const currency = event.currency?.toUpperCase() || countryToCurrency[event.country] || event.country;
+          return {
+            id: `event-${idx}-${eventDate.getTime()}`,
+            event: event.event,
+            country: event.country,
+            currency,
+            datetime: eventDate.getTime(),
+            dateFormatted: eventDate.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }),
+            timeFormatted: eventDate.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
+            daysUntil: Math.max(0, daysUntil),
+            impact: event.impact,
+            forecast: event.forecast,
+            previous: event.previous,
+            potentialImpact: this.getEventPotentialImpact(event.event, currency, relevantCurrencies)
+          };
+        }).filter((event) => event.daysUntil >= 0 && event.daysUntil <= daysAhead).sort((a, b) => a.datetime - b.datetime).slice(0, 8);
+        return relevantEvents;
+      }
+      getEventPotentialImpact(eventName, currency, pairCurrencies) {
+        const eventLower = eventName.toLowerCase();
+        const isBase = pairCurrencies[0] === currency;
+        const direction = isBase ? "pair" : "inverse";
+        if (eventLower.includes("interest rate") || eventLower.includes("rate decision")) {
+          return `Major market mover. ${isBase ? "Higher rates bullish" : "Higher rates bearish"} for ${direction}.`;
+        }
+        if (eventLower.includes("non-farm") || eventLower.includes("nfp") || eventLower.includes("payroll")) {
+          return `High volatility expected. Strong data ${isBase ? "bullish" : "bearish"} for the pair.`;
+        }
+        if (eventLower.includes("cpi") || eventLower.includes("inflation")) {
+          return `Inflation data impacts rate expectations. Watch for breakout moves.`;
+        }
+        if (eventLower.includes("gdp")) {
+          return `Growth data affects ${currency} strength. May cause trend continuation or reversal.`;
+        }
+        if (eventLower.includes("retail")) {
+          return `Consumer spending indicator. Can trigger intraday volatility.`;
+        }
+        return `Monitor for potential ${currency} volatility around release time.`;
+      }
+      async analyzeTradingTiming(symbol, chartDirection, chartConfidence) {
+        const [newsResult, upcomingEvents] = await Promise.all([
+          this.fetchPairSpecificNews(symbol, 3),
+          this.getUpcomingEventsForPair(symbol, 5)
+        ]);
+        const { combined } = newsResult;
+        const analyzedNews = await this.analyzeIndividualArticles(combined, symbol);
+        const recentBullishNews = analyzedNews.filter((n) => n.sentiment.label === "bullish");
+        const recentBearishNews = analyzedNews.filter((n) => n.sentiment.label === "bearish");
+        const recentNeutralNews = analyzedNews.filter((n) => n.sentiment.label === "neutral");
+        const highRelevanceBullish = recentBullishNews.filter((n) => n.tradingRelevance === "high").length;
+        const highRelevanceBearish = recentBearishNews.filter((n) => n.tradingRelevance === "high").length;
+        let newsDirection = "NEUTRAL";
+        if (highRelevanceBullish > highRelevanceBearish + 1) {
+          newsDirection = "BUY";
+        } else if (highRelevanceBearish > highRelevanceBullish + 1) {
+          newsDirection = "SELL";
+        }
+        let alignment = "neutral";
+        let confidenceLevel = 50;
+        let warningMessage;
+        let recommendation;
+        let optimalEntryWindow;
+        const imminentHighImpact = upcomingEvents.filter((e) => e.impact === "high" && e.daysUntil <= 1);
+        const hasImminentEvents = imminentHighImpact.length > 0;
+        if (chartDirection === "NEUTRAL" || newsDirection === "NEUTRAL") {
+          alignment = "neutral";
+          confidenceLevel = 40;
+          recommendation = "Market signals are mixed. Wait for clearer direction from both news and technical patterns.";
+          optimalEntryWindow = "Wait for confirmation";
+        } else if (chartDirection === newsDirection) {
+          alignment = "aligned";
+          confidenceLevel = Math.min(90, chartConfidence + 20);
+          if (hasImminentEvents) {
+            confidenceLevel = Math.max(50, confidenceLevel - 20);
+            optimalEntryWindow = `Consider waiting until after ${imminentHighImpact[0].event}`;
+            recommendation = `${chartDirection} signal aligned with news, but high-impact event coming soon. Consider waiting or using tighter stops.`;
+          } else if (highRelevanceBullish > 0 || highRelevanceBearish > 0) {
+            optimalEntryWindow = "Now - within next 4 hours (recent news supports pattern)";
+            recommendation = `Strong ${chartDirection} signal! News sentiment aligns with chart patterns. Consider entering soon while news momentum is fresh.`;
+          } else {
+            optimalEntryWindow = "Monitor for fresh news confirmation";
+            recommendation = `${chartDirection} signal with pattern alignment. Watch for new supporting news to time your entry.`;
+          }
+        } else {
+          alignment = "conflicting";
+          confidenceLevel = Math.max(20, chartConfidence - 30);
+          warningMessage = `\u26A0\uFE0F CAUTION: News sentiment (${newsDirection}) conflicts with chart pattern (${chartDirection}). This is NOT an ideal time to trade.`;
+          optimalEntryWindow = "Not recommended - wait for alignment";
+          recommendation = `Conflicting signals detected. Recent news suggests ${newsDirection} while charts show ${chartDirection}. Wait for news and patterns to align before entering.`;
+        }
+        if (hasImminentEvents && !warningMessage) {
+          const eventNames = imminentHighImpact.map((e) => e.event).join(", ");
+          warningMessage = `\u26A0\uFE0F High-impact event(s) coming soon: ${eventNames}. Expect increased volatility.`;
+        }
+        return {
+          optimalEntryWindow,
+          newsPatternAlignment: alignment,
+          confidenceLevel,
+          recommendation,
+          recentBullishNews: recentBullishNews.slice(0, 5),
+          recentBearishNews: recentBearishNews.slice(0, 5),
+          recentNeutralNews: recentNeutralNews.slice(0, 3),
+          warningMessage,
+          upcomingEvents
+        };
+      }
+    };
+    newsService = new NewsService();
+  }
+});
+
+// server/services/sentiment-brief.ts
+function sentimentBriefOn() {
+  return process.env.SENTIMENT_BRIEF !== "off";
+}
+function scoreHeadlineMood(headlines) {
+  let bullish = 0, bearish = 0;
+  for (const raw of (headlines || []).slice(0, 10)) {
+    const h = String(raw || "").toLowerCase();
+    if (MOOD_BULLISH_WORDS.some((w) => h.includes(w))) bullish++;
+    if (MOOD_BEARISH_WORDS.some((w) => h.includes(w))) bearish++;
+  }
+  return bullish > bearish + 1 ? "bullish" : bearish > bullish + 1 ? "bearish" : "neutral";
+}
+function computeCrashVerdict(i) {
+  const T = SENTIMENT_CRASH_THRESHOLDS;
+  const reasons = [];
+  if (i.btc24hPct != null && i.btc24hPct <= T.btc24hPct) {
+    reasons.push(`BTC down ${Math.abs(i.btc24hPct).toFixed(1)}% in 24h`);
+  }
+  if (i.eth24hPct != null && i.eth24hPct <= T.eth24hPct) {
+    reasons.push(`ETH down ${Math.abs(i.eth24hPct).toFixed(1)}% in 24h`);
+  }
+  if (i.liquidations24hUsd != null && i.liquidations24hUsd >= T.liquidations24hUsd) {
+    reasons.push(`liquidations $${(i.liquidations24hUsd / 1e9).toFixed(1)}B in 24h`);
+  }
+  if (i.fearGreed != null && i.fearGreed <= T.fearGreedValue && i.fearGreedChange24h != null && i.fearGreedChange24h <= T.fearGreedDrop24h) {
+    reasons.push(`Fear & Greed at ${i.fearGreed} after a ${Math.abs(i.fearGreedChange24h)}-point drop in 24h`);
+  }
+  return { crash: reasons.length > 0, reasons };
+}
+function utcDayOf(nowMs) {
+  return new Date(nowMs).toISOString().slice(0, 10);
+}
+function numOrNull(x) {
+  if (x == null) return null;
+  const v = Number(x);
+  return Number.isFinite(v) ? v : null;
+}
+function isTodayUtc(time, nowMs) {
+  const s = String(time ?? "").trim();
+  if (!s) return false;
+  const d = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (d) return d[1] === utcDayOf(nowMs);
+  if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(s)) return true;
+  return false;
+}
+function assembleSentimentBrief(parts, nowMs) {
+  let fearGreed = null;
+  if (parts.fearGreed) {
+    const value = numOrNull(parts.fearGreed.value);
+    if (value != null && value >= 0 && value <= 100) {
+      const prevValue = numOrNull(parts.fearGreed.prevValue);
+      fearGreed = {
+        value,
+        label: String(parts.fearGreed.label || ""),
+        prevValue,
+        change24h: prevValue != null ? value - prevValue : null
+      };
+    }
+  }
+  const tape = parts.tape ? { BTC: numOrNull(parts.tape.BTC), ETH: numOrNull(parts.tape.ETH), SOL: numOrNull(parts.tape.SOL) } : null;
+  const headlineMood = parts.headlines ? scoreHeadlineMood(parts.headlines) : null;
+  let highImpactEvents = null;
+  if (parts.calendarEvents) {
+    highImpactEvents = parts.calendarEvents.filter((e) => String(e.impact || "").toLowerCase() === "high" && isTodayUtc(e.time, nowMs)).slice(0, 8).map((e) => ({
+      currency: String(e.currency || "").toUpperCase(),
+      country: String(e.country || ""),
+      event: String(e.event || ""),
+      time: String(e.time || ""),
+      impact: "high",
+      forecast: e.forecast ?? null,
+      previous: e.previous ?? null
+    }));
+  }
+  const verdict = computeCrashVerdict({
+    btc24hPct: tape?.BTC ?? null,
+    eth24hPct: tape?.ETH ?? null,
+    fearGreed: fearGreed?.value ?? null,
+    fearGreedChange24h: fearGreed?.change24h ?? null,
+    liquidations24hUsd: numOrNull(parts.liquidations24hUsd)
+  });
+  return {
+    briefVersion: SENTIMENT_BRIEF_VERSION,
+    computedAt: new Date(nowMs).toISOString(),
+    utcDay: utcDayOf(nowMs),
+    fearGreed,
+    tape,
+    liquidations24hUsd: numOrNull(parts.liquidations24hUsd),
+    headlineMood,
+    highImpactEvents,
+    crashFlag: verdict.crash,
+    crashReasons: verdict.reasons
+  };
+}
+function isSentimentBriefFresh(brief, nowMs) {
+  if (!brief) return false;
+  if (brief.utcDay !== utcDayOf(nowMs)) return false;
+  const computedMs = Date.parse(brief.computedAt);
+  if (!Number.isFinite(computedMs)) return false;
+  return nowMs - computedMs < SENTIMENT_BRIEF_REFRESH_MS;
+}
+function fmtPct(n) {
+  return `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
+}
+function timeOnly(time) {
+  const m = String(time || "").match(/(\d{1,2}:\d{2})/);
+  return m ? `${m[1]} UTC` : String(time || "TBD");
+}
+function formatSentimentBriefLine(brief) {
+  if (!brief) return null;
+  const parts = [];
+  if (brief.fearGreed) {
+    const fg = brief.fearGreed;
+    parts.push(`Fear & Greed ${fg.value}${fg.label ? ` (${fg.label})` : ""}${fg.change24h != null ? `, ${fg.change24h >= 0 ? "+" : ""}${fg.change24h} in 24h` : ""}`);
+  }
+  if (brief.tape) {
+    const seg = [];
+    if (brief.tape.BTC != null) seg.push(`BTC ${fmtPct(brief.tape.BTC)}`);
+    if (brief.tape.ETH != null) seg.push(`ETH ${fmtPct(brief.tape.ETH)}`);
+    if (brief.tape.SOL != null) seg.push(`SOL ${fmtPct(brief.tape.SOL)}`);
+    if (seg.length) parts.push(`24h tape: ${seg.join(" \xB7 ")}`);
+  }
+  if (brief.headlineMood) parts.push(`Headline mood: ${brief.headlineMood}`);
+  if (brief.crashFlag) parts.push(`CRASH FLAG ON \u2014 ${brief.crashReasons.join("; ")}`);
+  if (brief.highImpactEvents && brief.highImpactEvents.length) {
+    parts.push(`High-impact events today: ${brief.highImpactEvents.map((e) => `[${e.currency || e.country || "?"}] ${e.event} (${timeOnly(e.time)})`).join("; ")}`);
+  }
+  return parts.length ? parts.join(" \xB7 ") : null;
+}
+function formatSentimentCrashWarning(brief) {
+  if (!brief || !brief.crashFlag) return null;
+  return `Crash conditions: ${brief.crashReasons.join("; ")} \u2014 the market is selling off hard today. Heads-up from the daily sentiment brief: it is context for the brain and never blocks a trade by itself.`;
+}
+function sentimentStampOf(brief) {
+  if (!brief) return { fearGreed: null, crashFlag: null, btc24h: null };
+  return {
+    fearGreed: brief.fearGreed?.value ?? null,
+    crashFlag: brief.crashFlag,
+    btc24h: brief.tape?.BTC ?? null
+  };
+}
+async function fetchFearGreedReal() {
+  const res2 = await fetch("https://api.alternative.me/fng/?limit=2&format=json", {
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(8e3)
+  });
+  if (!res2.ok) return null;
+  const data = await res2.json();
+  const rows = Array.isArray(data?.data) ? data.data : [];
+  if (!rows.length) return null;
+  const value = parseInt(String(rows[0]?.value ?? ""), 10);
+  if (!Number.isFinite(value)) return null;
+  const prev = rows.length > 1 ? parseInt(String(rows[1]?.value ?? ""), 10) : NaN;
+  return {
+    value,
+    label: String(rows[0]?.value_classification || ""),
+    prevValue: Number.isFinite(prev) ? prev : null
+  };
+}
+function cgHeaders2() {
+  const h = { accept: "application/json" };
+  const key = (process.env.COINGECKO_API_KEY ?? "").trim();
+  if (key) h["x-cg-demo-api-key"] = key;
+  return h;
+}
+async function fetchTapeReal() {
+  const res2 = await fetch(
+    "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=usd&include_24hr_change=true",
+    { headers: cgHeaders2(), signal: AbortSignal.timeout(8e3) }
+  );
+  if (!res2.ok) return null;
+  const data = await res2.json();
+  const tape = {
+    BTC: numOrNull(data?.bitcoin?.usd_24h_change),
+    ETH: numOrNull(data?.ethereum?.usd_24h_change),
+    SOL: numOrNull(data?.solana?.usd_24h_change)
+  };
+  return tape.BTC == null && tape.ETH == null && tape.SOL == null ? null : tape;
+}
+function ensureNewsService() {
+  if (!newsService.isInitialized()) newsService.initialize();
+  return newsService.hasFinnhubKey();
+}
+async function fetchHeadlinesReal() {
+  if (!ensureNewsService()) return null;
+  const items = await newsService.fetchMarketNews("forex");
+  return (items || []).map((n) => String(n?.headline || "")).filter(Boolean);
+}
+async function fetchCalendarReal() {
+  if (!ensureNewsService()) return null;
+  const events = await newsService.fetchEconomicCalendar(1);
+  return events || [];
+}
+function isBriefShape(v) {
+  return !!v && typeof v === "object" && typeof v.computedAt === "string" && typeof v.utcDay === "string" && typeof v.crashFlag === "boolean";
+}
+function createSentimentBriefService(deps = {}) {
+  const sources = deps.sources ?? defaultSources;
+  const store2 = deps.store ?? runtimeStateStore;
+  const now = deps.now ?? (() => Date.now());
+  let cache8 = null;
+  let inflight = null;
+  async function assembleFromSources(nowMs) {
+    const settle = async (fn) => {
+      try {
+        return await fn();
+      } catch {
+        return null;
+      }
+    };
+    const [fearGreed, tape, liquidations24hUsd, headlines, calendarEvents] = await Promise.all([
+      settle(() => sources.fetchFearGreed()),
+      settle(() => sources.fetchTape()),
+      settle(() => sources.fetchLiquidations()),
+      settle(() => sources.fetchHeadlines()),
+      settle(() => sources.fetchCalendarEvents())
+    ]);
+    return assembleSentimentBrief({ fearGreed, tape, liquidations24hUsd, headlines, calendarEvents }, nowMs);
+  }
+  async function getBrief() {
+    if (!sentimentBriefOn()) return null;
+    if (cache8 && isSentimentBriefFresh(cache8, now())) return cache8;
+    if (inflight) return inflight;
+    inflight = (async () => {
+      try {
+        const stored = await store2.read().catch(() => null);
+        if (stored && isSentimentBriefFresh(stored, now())) {
+          cache8 = stored;
+          return stored;
+        }
+        const brief = await assembleFromSources(now());
+        cache8 = brief;
+        try {
+          store2.write(brief);
+        } catch {
+        }
+        return brief;
+      } catch {
+        return cache8;
+      } finally {
+        inflight = null;
+      }
+    })();
+    return inflight;
+  }
+  return { getBrief };
+}
+async function getSentimentBrief() {
+  if (!sentimentBriefOn()) return null;
+  if (!_defaultService) _defaultService = createSentimentBriefService();
+  return _defaultService.getBrief().catch(() => null);
+}
+var SENTIMENT_BRIEF_VERSION, SENTIMENT_BRIEF_REFRESH_MS, BRIEF_SCOPE, BRIEF_KEY, SENTIMENT_CRASH_THRESHOLDS, MOOD_BULLISH_WORDS, MOOD_BEARISH_WORDS, defaultSources, runtimeStateStore, _defaultService;
+var init_sentiment_brief = __esm({
+  "server/services/sentiment-brief.ts"() {
+    "use strict";
+    init_news_service();
+    init_runtime_state();
+    SENTIMENT_BRIEF_VERSION = 1;
+    SENTIMENT_BRIEF_REFRESH_MS = 4 * 60 * 60 * 1e3;
+    BRIEF_SCOPE = "sentiment_brief";
+    BRIEF_KEY = "current";
+    SENTIMENT_CRASH_THRESHOLDS = {
+      btc24hPct: -10,
+      // BTC 24h move at or below this → crash
+      eth24hPct: -12,
+      // ETH 24h move at or below this → crash
+      liquidations24hUsd: 1e9,
+      // 24h liquidations at or above $1B → crash
+      fearGreedValue: 10,
+      // Fear & Greed at or below this …
+      fearGreedDrop24h: -5
+      // … AND down at least 5 points in 24h → crash
+    };
+    MOOD_BULLISH_WORDS = ["rally", "surge", "gain", "rise", "bullish", "boost"];
+    MOOD_BEARISH_WORDS = ["fall", "drop", "crash", "bear", "decline", "slump"];
+    defaultSources = {
+      fetchFearGreed: fetchFearGreedReal,
+      fetchTape: fetchTapeReal,
+      // No market-wide liquidation-totals source exists in this repo (verified
+      // Dec 5, 2026) — unavailable until one is connected. Never invented.
+      fetchLiquidations: async () => null,
+      fetchHeadlines: fetchHeadlinesReal,
+      fetchCalendarEvents: fetchCalendarReal
+    };
+    runtimeStateStore = {
+      read: async () => {
+        try {
+          const v = await getRuntimeStateStrict(BRIEF_SCOPE, BRIEF_KEY);
+          return isBriefShape(v) ? v : null;
+        } catch {
+          return null;
+        }
+      },
+      // saveRuntimeState is already fire-and-forget and never throws.
+      write: (brief) => {
+        saveRuntimeState(BRIEF_SCOPE, BRIEF_KEY, brief);
+      }
+    };
+    _defaultService = null;
+  }
+});
+
 // server/services/ai-watch-plans.ts
 function evaluateWatchPlan(plan, candles, now) {
   if (now >= plan.expiresAt) return "expired";
@@ -16062,6 +17292,216 @@ var init_crypto_watch_plans = __esm({
     store = defaultStore;
     cache4 = /* @__PURE__ */ new Map();
     loadStarted2 = /* @__PURE__ */ new Set();
+  }
+});
+
+// server/services/win-side-brain.ts
+function newExcursionState(seed) {
+  return {
+    peakGainPct: seed?.peakGainPct ?? 0,
+    peakLossPct: seed?.peakLossPct ?? 0,
+    peakGainAtMin: seed?.peakGainAtMin ?? null,
+    peakLossAtMin: seed?.peakLossAtMin ?? null,
+    pathR: seed?.pathR ? { ...seed.pathR } : {}
+  };
+}
+function observeExcursionCandle(st, obs) {
+  if (obs.gainPct > st.peakGainPct) {
+    st.peakGainPct = obs.gainPct;
+    st.peakGainAtMin = obs.atMin;
+  }
+  if (obs.adversePct > st.peakLossPct) {
+    st.peakLossPct = obs.adversePct;
+    st.peakLossAtMin = obs.atMin;
+  }
+  if (obs.closeR != null && Number.isFinite(obs.closeR)) {
+    for (const m of PATH_MARKS_MIN) {
+      if (obs.atMin >= m && st.pathR[String(m)] == null) st.pathR[String(m)] = obs.closeR;
+    }
+  }
+}
+function withCloseCheckpoint(pathR, finalR) {
+  if (pathR == null || finalR == null || !Number.isFinite(finalR)) return pathR;
+  return { ...pathR, close: finalR };
+}
+function parsePathR(v) {
+  if (v == null) return null;
+  let o = v;
+  if (typeof v === "string") {
+    try {
+      o = JSON.parse(v);
+    } catch {
+      return null;
+    }
+  }
+  if (typeof o !== "object" || Array.isArray(o)) return null;
+  const out = {};
+  for (const [k, val] of Object.entries(o)) {
+    const n = Number(val);
+    if (Number.isFinite(n)) out[k] = n;
+  }
+  return Object.keys(out).length ? out : null;
+}
+function favorMatchFor(favorBuckets, strategy, candidate) {
+  return favorBuckets.some((b) => b.favor && b.strategy === strategy && candidate[b.dim] === b.bucket);
+}
+function gradeSetup(legs, active) {
+  const enabled = [legs.favor];
+  if (active.judge) enabled.push(legs.judge);
+  if (active.plan) enabled.push(legs.plan);
+  const trueCount = enabled.filter(Boolean).length;
+  if (legs.favor && trueCount === enabled.length) return "A";
+  if (trueCount >= 1) return "B";
+  return "C";
+}
+function gradeSizeMultiplier(grade) {
+  if (grade === "A") return 1;
+  if (grade === "B") return 0.5;
+  if (grade === "C") return 0;
+  return 1;
+}
+var winSideBrainOn, winSideGradingOn, PATH_MARKS_MIN, FAVOR_MIN_N, FAVOR_MIN_AVG_R, FAVOR_MIN_WIN_RATE;
+var init_win_side_brain = __esm({
+  "server/services/win-side-brain.ts"() {
+    "use strict";
+    init_db();
+    init_runtime_state();
+    winSideBrainOn = () => process.env.WIN_SIDE_BRAIN !== "off";
+    winSideGradingOn = () => winSideBrainOn() && process.env.WIN_SIDE_GRADING !== "off";
+    PATH_MARKS_MIN = [15, 30, 60, 120, 240];
+    FAVOR_MIN_N = 30;
+    FAVOR_MIN_AVG_R = 0.25;
+    FAVOR_MIN_WIN_RATE = 0.45;
+  }
+});
+
+// server/services/win-side-lanes.ts
+function solWinSideBucketsOf(c) {
+  const b = {};
+  if (c.session) b.session = c.session;
+  if (c.hour_utc != null) {
+    const s = Math.floor(c.hour_utc / 4) * 4;
+    b.hourUtc = `${String(s).padStart(2, "0")}-${String(s + 4).padStart(2, "0")}UTC`;
+  }
+  if (c.liquidity_usd != null && c.liquidity_usd > 0) b.liquidity = c.liquidity_usd < 25e3 ? "<25k" : c.liquidity_usd < 1e5 ? "25-100k" : c.liquidity_usd < 1e6 ? "100k-1M" : "1M+";
+  if (c.price_change_1h != null) b.momentum1h = c.price_change_1h < -10 ? "down10%+" : c.price_change_1h < 0 ? "down0-10%" : c.price_change_1h < 40 ? "up0-40%" : "up40%+";
+  if (c.buy_ratio_1h != null) b.buyRatio = c.buy_ratio_1h < 0.45 ? "sellers<45%" : c.buy_ratio_1h < 0.55 ? "balanced" : c.buy_ratio_1h < 0.65 ? "buyers55-65%" : "buyers65%+";
+  if (c.token_age_hours != null) b.age = c.token_age_hours < 24 ? "<24h" : c.token_age_hours < 168 ? "1-7d" : "7d+";
+  if (c.dex) b.dex = c.dex;
+  return b;
+}
+function cryptoWinSideBucketsOf(c) {
+  const b = {};
+  if (c.direction) b.side = c.direction === "long" ? "long" : "short";
+  if (c.atr_pct != null) b.volatility = c.atr_pct < 0.5 ? "atr<0.5%" : c.atr_pct < 1 ? "atr0.5-1%" : c.atr_pct < 2 ? "atr1-2%" : "atr2%+";
+  if (c.htf_aligned != null) b.htf = c.htf_aligned ? "aligned" : "against";
+  if (c.hour_utc != null) {
+    const s = Math.floor(c.hour_utc / 4) * 4;
+    b.hourUtc = `${String(s).padStart(2, "0")}-${String(s + 4).padStart(2, "0")}UTC`;
+  }
+  if (c.liquidity_usd != null && c.liquidity_usd > 0) b.liquidity = c.liquidity_usd < 1e5 ? "<100k" : c.liquidity_usd < 1e6 ? "100k-1M" : c.liquidity_usd < 1e7 ? "1M-10M" : "10M+";
+  if (c.buy_share_h1 != null) b.buyShare = c.buy_share_h1 < 0.45 ? "sellers<45%" : c.buy_share_h1 < 0.55 ? "balanced" : c.buy_share_h1 < 0.65 ? "buyers55-65%" : "buyers65%+";
+  if (c.token_age_hours != null) b.age = c.token_age_hours < 72 ? "<3d" : c.token_age_hours < 720 ? "3-30d" : "30d+";
+  return b;
+}
+function fxWinSideBucketsOf(c) {
+  const b = {};
+  if (c.session) b.session = c.session;
+  if (c.direction) b.side = c.direction === "BUY" ? "long" : "short";
+  return b;
+}
+function aggregateLaneFavorBuckets(rows) {
+  const g = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    if (r.rMultiple == null || !Number.isFinite(r.rMultiple)) continue;
+    for (const [dim, bucket] of Object.entries(r.buckets)) {
+      const k = `${r.strategy}|${dim}|${bucket}`;
+      (g.get(k) ?? g.set(k, []).get(k)).push(r.rMultiple);
+    }
+  }
+  return Array.from(g.entries()).map(([k, v]) => {
+    const [strategy, dim, bucket] = k.split("|");
+    const avgR = v.reduce((a, b) => a + b, 0) / v.length;
+    const winRate = v.filter((x) => x > 0).length / v.length;
+    return {
+      strategy,
+      dim,
+      bucket,
+      n: v.length,
+      avgR,
+      winRate,
+      favor: v.length >= FAVOR_MIN_N && avgR >= FAVOR_MIN_AVG_R && winRate >= FAVOR_MIN_WIN_RATE
+    };
+  }).sort((a, b) => b.avgR - a.avgR || b.n - a.n);
+}
+async function loadLaneFavorRows(lane, userId, sinceMs, untilMs) {
+  const since = sinceMs ? new Date(sinceMs).toISOString() : null;
+  const until = untilMs ? new Date(untilMs).toISOString() : null;
+  if (lane === "crypto") {
+    const { rows: rows2 } = await pool.query(
+      `SELECT c.strategy, t.r_multiple, c.direction, c.atr_pct, c.htf_aligned, c.hour_utc,
+              c.liquidity_usd, c.buy_share_h1, c.token_age_hours
+         FROM crypto_shadow_context c JOIN crypto_shadow_trades t ON t.id = c.trade_id
+        WHERE c.user_id=$1 AND c.closed_at IS NOT NULL AND t.r_multiple IS NOT NULL
+          AND ($2::timestamptz IS NULL OR c.closed_at >= $2)
+          AND ($3::timestamptz IS NULL OR c.closed_at < $3)`,
+      [userId, since, until]
+    ).catch(() => ({ rows: [] }));
+    return rows2.map((r) => ({
+      strategy: String(r.strategy),
+      rMultiple: numOrNull2(r.r_multiple),
+      buckets: cryptoWinSideBucketsOf(r)
+    }));
+  }
+  if (lane === "sol") {
+    const { rows: rows2 } = await pool.query(
+      `SELECT strategy_id, net_pct, sl_pct, session, hour_utc, liquidity_usd,
+              price_change_1h, buy_ratio_1h, token_age_hours, dex
+         FROM sol_shadow_context
+        WHERE user_id=$1 AND closed_at IS NOT NULL AND net_pct IS NOT NULL AND sl_pct IS NOT NULL AND sl_pct > 0
+          AND ($2::timestamptz IS NULL OR closed_at >= $2)
+          AND ($3::timestamptz IS NULL OR closed_at < $3)`,
+      [userId, since, until]
+    ).catch(() => ({ rows: [] }));
+    return rows2.map((r) => ({
+      strategy: String(r.strategy_id),
+      rMultiple: Number(r.sl_pct) > 0 ? Number(r.net_pct) / Number(r.sl_pct) : null,
+      buckets: solWinSideBucketsOf(r)
+    }));
+  }
+  const { rows } = await pool.query(
+    `SELECT source, session, direction, r_multiple
+       FROM brain_shadow_trades
+      WHERE user_id=$1 AND status IN ('win','loss') AND r_multiple IS NOT NULL
+        AND ($2::timestamptz IS NULL OR resolved_at >= $2)
+        AND ($3::timestamptz IS NULL OR resolved_at < $3)`,
+    [userId, since, until]
+  ).catch(() => ({ rows: [] }));
+  return rows.map((r) => ({
+    strategy: String(r.source || "fx_shadow"),
+    rMultiple: numOrNull2(r.r_multiple),
+    buckets: fxWinSideBucketsOf(r)
+  }));
+}
+async function computeLaneFavorBuckets(lane, userId, days = 60) {
+  if (!winSideBrainOn()) return [];
+  const key = `${lane}|${userId}|${days}`;
+  const hit = _favorCache.get(key);
+  if (hit && Date.now() - hit.at < 15 * 6e4) return hit.buckets;
+  const rows = await loadLaneFavorRows(lane, userId, Date.now() - days * 864e5, null);
+  const buckets = aggregateLaneFavorBuckets(rows);
+  _favorCache.set(key, { at: Date.now(), buckets });
+  return buckets;
+}
+var numOrNull2, _favorCache;
+var init_win_side_lanes = __esm({
+  "server/services/win-side-lanes.ts"() {
+    "use strict";
+    init_db();
+    init_runtime_state();
+    init_win_side_brain();
+    numOrNull2 = (v) => v == null ? null : Number.isFinite(Number(v)) ? Number(v) : null;
+    _favorCache = /* @__PURE__ */ new Map();
   }
 });
 
@@ -16764,7 +18204,9 @@ function ensureCryptoShadowTables() {
         ADD COLUMN IF NOT EXISTS new_token boolean`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context
         ADD COLUMN IF NOT EXISTS judge_verdict text, ADD COLUMN IF NOT EXISTS judge_ai_direction text,
         ADD COLUMN IF NOT EXISTS judge_confidence real, ADD COLUMN IF NOT EXISTS judge_reason text,
-        ADD COLUMN IF NOT EXISTS judge_failure text`)).then(() => void 0).catch((e) => {
+        ADD COLUMN IF NOT EXISTS judge_failure text`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context
+        ADD COLUMN IF NOT EXISTS sentiment_fear_greed int, ADD COLUMN IF NOT EXISTS sentiment_crash_flag boolean,
+        ADD COLUMN IF NOT EXISTS sentiment_btc_24h double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_favor boolean`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_judge boolean`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_plan boolean`)).then(() => void 0).catch((e) => {
       _ensured2 = null;
       throw e;
     });
@@ -17124,9 +18566,31 @@ async function resolveCryptoShadowTrades(userId) {
     const ageH = (Date.now() - new Date(t.opened_at).getTime()) / 36e5;
     const short = t.direction !== "long";
     let exit = null, why = "";
+    const wsOn = winSideBrainOn();
+    let exc = null;
     if (px != null && px > 0) {
       const move = (short ? t.entry_price - px : px - t.entry_price) / t.entry_price * 100;
       if (t.peak_gain_pct == null || move > t.peak_gain_pct) await pool.query(`UPDATE crypto_shadow_trades SET peak_gain_pct=$2 WHERE id=$1`, [t.id, move]);
+      if (wsOn) {
+        exc = newExcursionState({
+          peakGainPct: Math.max(Number(t.peak_gain_pct) || 0, 0),
+          peakLossPct: Math.max(Number(t.peak_loss_pct) || 0, 0),
+          peakGainAtMin: t.peak_gain_at_min ?? null,
+          peakLossAtMin: t.peak_loss_at_min ?? null,
+          pathR: parsePathR(t.path_r) ?? {}
+        });
+        observeExcursionCandle(exc, {
+          atMin: ageH * 60,
+          gainPct: Math.max(move, 0),
+          adversePct: Math.max(-move, 0),
+          closeR: Number(t.sl_pct) > 0 ? move / Number(t.sl_pct) : null
+        });
+        await pool.query(
+          `UPDATE crypto_shadow_trades SET peak_loss_pct=$2, peak_gain_at_min=$3, peak_loss_at_min=$4, path_r=$5::jsonb WHERE id=$1`,
+          [t.id, exc.peakLossPct, exc.peakGainAtMin, exc.peakLossAtMin, JSON.stringify(exc.pathR)]
+        ).catch(() => {
+        });
+      }
       if (short ? px >= t.stop_loss : px <= t.stop_loss) {
         exit = short ? Math.max(px, t.stop_loss) : Math.min(px, t.stop_loss);
         why = "stop";
@@ -17163,9 +18627,18 @@ async function resolveCryptoShadowTrades(userId) {
     const net = gross != null ? gross - Number(t.cost_bps) / 100 : null;
     const r = net != null && t.sl_pct > 0 ? net / t.sl_pct : null;
     const upd = await pool.query(
-      `UPDATE crypto_shadow_trades SET status='closed', exit_price=$2, exit_reason=$3, gross_return_pct=$4, return_pct=$5, r_multiple=$6, closed_at=now()
+      `UPDATE crypto_shadow_trades SET status='closed', exit_price=$2, exit_reason=$3, gross_return_pct=$4, return_pct=$5, r_multiple=$6, closed_at=now(),
+              path_r=COALESCE($7::jsonb, path_r)
         WHERE id=$1 AND status='open'`,
-      [t.id, exit, why, gross, net, r]
+      [
+        t.id,
+        exit,
+        why,
+        gross,
+        net,
+        r,
+        exc ? JSON.stringify(r != null ? withCloseCheckpoint(exc.pathR, r) ?? exc.pathR : exc.pathR) : null
+      ]
     );
     if (!upd.rowCount) continue;
     closed++;
@@ -17193,6 +18666,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
   );
   const btc = deps.universe("CBBTC") ? await deps.h1("CBBTC").catch(() => null) : null;
   const btcChange = btc ? pctChange(oldestFirst(btc.bars), 24) : null;
+  const sStamp = sentimentStampOf(await getSentimentBrief().catch(() => null));
   const lo = num3("CRYPTO_PAPER_SL_MIN", 1.5), hi = num3("CRYPTO_PAPER_SL_MAX", 12), atrMult = num3("CRYPTO_SL_ATR_MULT", 1.5), rr = num3("CRYPTO_MIN_RR", 2);
   const floorMult = Number(process.env.CRYPTO_PAPER_COST_FLOOR_MULT ?? 3);
   let opened = 0;
@@ -17364,12 +18838,39 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
           evidence
         }).catch(() => null);
       }
+      let setupGrade = null;
+      let gradeFavor = null;
+      let gradeJudge = null;
+      let gradePlan = null;
+      if (winSideBrainOn()) {
+        const judgeOn = cryptoShadowAiJudgeOn();
+        const wsFavorBuckets = await computeLaneFavorBuckets("crypto", userId).catch(() => []);
+        const legs = {
+          favor: favorMatchFor(wsFavorBuckets, strat, cryptoWinSideBucketsOf({
+            direction: ctx.direction,
+            atr_pct: ctx.atr_pct,
+            htf_aligned: aligned,
+            hour_utc: hourUtc,
+            liquidity_usd: uni.liquidityUsd,
+            buy_share_h1: ctx.buy_share_h1,
+            token_age_hours: ctx.token_age_hours
+          })),
+          judge: judgeOn ? judge?.verdict === "confirmed" : false,
+          plan: plansOn ? viaPlan : false
+        };
+        setupGrade = gradeSetup(legs, { judge: judgeOn, plan: plansOn });
+        gradeFavor = legs.favor;
+        gradeJudge = judgeOn ? legs.judge : null;
+        gradePlan = plansOn ? legs.plan : null;
+      }
       await pool.query(
         `INSERT INTO crypto_shadow_context (trade_id, user_id, strategy, symbol, direction, liquidity_usd, change_1h, change_24h, volume_24h_usd, atr_pct,
            h1_trend, h4_trend, htf_aligned, live_gate_blocked, btc_change_24h, hour_utc, day_of_week, score, tags, advice_at_entry,
            buy_share_h1, buy_share_h24, txns_h1, txns_h24, buyers_h1, sellers_h1, market_cap_usd, token_age_hours, new_token,
-           judge_verdict, judge_ai_direction, judge_confidence, judge_reason, judge_failure)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34) ON CONFLICT (trade_id) DO NOTHING`,
+           judge_verdict, judge_ai_direction, judge_confidence, judge_reason, judge_failure,
+           sentiment_fear_greed, sentiment_crash_flag, sentiment_btc_24h,
+           setup_grade, grade_favor, grade_judge, grade_plan)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41) ON CONFLICT (trade_id) DO NOTHING`,
         [
           id,
           userId,
@@ -17404,7 +18905,14 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
           judge?.aiDirection ?? null,
           judge?.confidence ?? null,
           judge?.reason ?? null,
-          judge?.failure ?? null
+          judge?.failure ?? null,
+          sStamp.fearGreed,
+          sStamp.crashFlag,
+          sStamp.btc24h,
+          setupGrade,
+          gradeFavor,
+          gradeJudge,
+          gradePlan
         ]
       ).catch(() => {
       });
@@ -17423,7 +18931,10 @@ var init_crypto_shadow = __esm({
     init_shadow_lesson_gate();
     init_improvement_loop();
     init_trail_brain();
+    init_sentiment_brief();
     init_crypto_watch_plans();
+    init_win_side_brain();
+    init_win_side_lanes();
     num3 = (n, d) => {
       const v = Number(process.env[n]);
       return Number.isFinite(v) && v > 0 ? v : d;
@@ -17473,7 +18984,7 @@ function ensureKalshiPerpShadowTables() {
       funding_rate_at_entry double precision, session_et text, hour_utc int, hour_et int, day_of_week int,
       earnings_within_48h boolean, corporate_action_pending boolean, live_gate_blocked boolean,
       leverage_estimate double precision, tags text[], advice_at_entry text,
-      closed_at timestamptz, exit_reason text, hold_minutes double precision, net_pct double precision, funding_paid_usd double precision)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_poc double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_vah double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_val double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_position text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_verdict text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_confidence double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_model text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_failure text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_metered boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_model text NOT NULL DEFAULT 'legacy'`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_estimate_usd double precision NOT NULL DEFAULT 0`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS stats_invalid_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_virtual_equity_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_mode text`)).then(() => void 0).catch((e) => {
+      closed_at timestamptz, exit_reason text, hold_minutes double precision, net_pct double precision, funding_paid_usd double precision)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_poc double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_vah double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_val double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_position text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_verdict text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_confidence double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_model text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_failure text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_metered boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_model text NOT NULL DEFAULT 'legacy'`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_estimate_usd double precision NOT NULL DEFAULT 0`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS stats_invalid_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_virtual_equity_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_mode text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_favor boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_judge boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_plan boolean`)).then(() => void 0).catch((e) => {
       _ensured3 = null;
       throw e;
     });
@@ -19172,6 +20683,13 @@ async function ensureTable2() {
       source text, reason text, status text not null default 'open', r_multiple real,
       created_at timestamptz default now(), resolved_at timestamptz)`);
     await pool2.query(`CREATE INDEX IF NOT EXISTS brain_shadow_open ON brain_shadow_trades (user_id, symbol, status)`);
+    await pool2.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_pct double precision`);
+    await pool2.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`);
+    await pool2.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`);
+    await pool2.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`);
+    await pool2.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`);
+    await pool2.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS setup_grade text`);
+    await pool2.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS grade_favor boolean`);
     _tableReady = true;
   }
   if (!_openKeysLoaded) {
@@ -19207,11 +20725,23 @@ function recordShadow(userId, p, onSkip, onOpen) {
       const validTP = tp > 0 && (buy ? tp > p.entry : tp < p.entry);
       if (!validTP) tp = buy ? p.entry + 2 * risk : p.entry - 2 * risk;
       const session2 = sessionForHour((/* @__PURE__ */ new Date()).getUTCHours());
+      let setupGrade = null;
+      let gradeFavor = null;
+      if (winSideBrainOn()) {
+        const fav = await computeLaneFavorBuckets("fx", userId).catch(() => []);
+        const legs = {
+          favor: favorMatchFor(fav, p.source, fxWinSideBucketsOf({ session: session2, direction: p.direction })),
+          judge: false,
+          plan: false
+        };
+        setupGrade = gradeSetup(legs, { judge: false, plan: false });
+        gradeFavor = legs.favor;
+      }
       _openKeys.add(key);
       await pool2.query(
-        `INSERT INTO brain_shadow_trades (user_id, symbol, session, direction, entry, stop_loss, take_profit, source, reason)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        [userId, sym, session2, p.direction, p.entry, sl, tp, p.source, String(p.reason).slice(0, 300)]
+        `INSERT INTO brain_shadow_trades (user_id, symbol, session, direction, entry, stop_loss, take_profit, source, reason, setup_grade, grade_favor)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [userId, sym, session2, p.direction, p.entry, sl, tp, p.source, String(p.reason).slice(0, 300), setupGrade, gradeFavor]
       ).catch((e) => {
         _openKeys.delete(key);
         throw e;
@@ -19246,8 +20776,16 @@ function resolveShadows(userId, symbol, bars) {
         const opened = new Date(s.created_at).getTime();
         const buy = s.direction === "BUY";
         let outcome = null;
+        const wsOn = winSideBrainOn();
+        const exc = newExcursionState();
         for (const b of _bars) {
           if (!(b.timestamp >= opened)) continue;
+          if (wsOn && s.entry > 0) {
+            const atMin = (b.timestamp - opened) / 6e4;
+            const gainPct = buy ? (b.high - s.entry) / s.entry * 100 : (s.entry - b.low) / s.entry * 100;
+            const advPct = buy ? (s.entry - b.low) / s.entry * 100 : (b.high - s.entry) / s.entry * 100;
+            observeExcursionCandle(exc, { atMin, gainPct: Math.max(gainPct, 0), adversePct: Math.max(advPct, 0), closeR: null });
+          }
           const hitSL = buy ? b.low <= s.stop_loss : b.high >= s.stop_loss;
           const hitTP = buy ? b.high >= s.take_profit : b.low <= s.take_profit;
           if (hitSL) {
@@ -19263,9 +20801,21 @@ function resolveShadows(userId, symbol, bars) {
         if (!status && Date.now() - opened > EXPIRE_MS) status = "expired";
         if (!status) continue;
         const rr = Math.abs(s.take_profit - s.entry) / (Math.abs(s.entry - s.stop_loss) || 1);
+        const finalR = status === "win" ? rr : status === "loss" ? -1 : 0;
         await pool2.query(
-          `UPDATE brain_shadow_trades SET status=$1, r_multiple=$2, resolved_at=now() WHERE id=$3 AND status='open'`,
-          [status, status === "win" ? rr : status === "loss" ? -1 : 0, s.id]
+          `UPDATE brain_shadow_trades SET status=$1, r_multiple=$2, resolved_at=now(),
+                  peak_gain_pct=$4, peak_loss_pct=$5, peak_gain_at_min=$6, peak_loss_at_min=$7, path_r=$8::jsonb
+            WHERE id=$3 AND status='open'`,
+          [
+            status,
+            finalR,
+            s.id,
+            wsOn ? exc.peakGainPct : null,
+            wsOn ? exc.peakLossPct : null,
+            wsOn ? exc.peakGainAtMin : null,
+            wsOn ? exc.peakLossAtMin : null,
+            wsOn ? JSON.stringify(withCloseCheckpoint(exc.pathR, finalR) ?? {}) : null
+          ]
         );
         _openKeys.delete(`${userId}|${sym}|${s.direction}`);
         _statsAt = 0;
@@ -19312,6 +20862,8 @@ var init_brain_shadow = __esm({
   "server/services/brain-shadow.ts"() {
     "use strict";
     init_session();
+    init_win_side_brain();
+    init_win_side_lanes();
     _tableReady = false;
     _statsAt = 0;
     _statsLoading = false;
@@ -22549,933 +24101,6 @@ var init_tradelocker_sync = __esm({
   }
 });
 
-// server/news-service.ts
-import OpenAI from "openai";
-var FINNHUB_BASE_URL, NewsService, newsService;
-var init_news_service = __esm({
-  "server/news-service.ts"() {
-    "use strict";
-    FINNHUB_BASE_URL = "https://finnhub.io/api/v1";
-    NewsService = class _NewsService {
-      apiKey = null;
-      openai = null;
-      initialized = false;
-      initialize(finnhubApiKey, openaiApiKey) {
-        this.apiKey = finnhubApiKey || process.env.FINNHUB_API_KEY || null;
-        const oaiKey = openaiApiKey || process.env.OPENAI_API_KEY;
-        const orKey = process.env.OPENROUTER_API_KEY;
-        try {
-          if (orKey) {
-            this.openai = new OpenAI({ apiKey: orKey, baseURL: "https://openrouter.ai/api/v1", defaultHeaders: { "HTTP-Referer": "https://veddbuild.com", "X-Title": "VEDDBuild" } });
-            this.openai.defaultModel = "openai/gpt-oss-20b";
-          } else if (oaiKey) {
-            this.openai = new OpenAI({ apiKey: oaiKey });
-          }
-        } catch (e) {
-          console.log("Failed to initialize AI client for news sentiment:", e);
-          this.openai = null;
-        }
-        this.initialized = true;
-      }
-      isInitialized() {
-        return this.initialized;
-      }
-      hasFinnhubKey() {
-        return this.apiKey !== null;
-      }
-      async fetchCompanyNews(symbol, daysBack = 7) {
-        if (!this.apiKey) {
-          console.log("Finnhub API key not configured, using fallback news");
-          return this.getFallbackNews(symbol);
-        }
-        const toDate = /* @__PURE__ */ new Date();
-        const fromDate = /* @__PURE__ */ new Date();
-        fromDate.setDate(fromDate.getDate() - daysBack);
-        const from = fromDate.toISOString().split("T")[0];
-        const to = toDate.toISOString().split("T")[0];
-        try {
-          const cleanSymbol = this.normalizeSymbol(symbol);
-          const url = `${FINNHUB_BASE_URL}/company-news?symbol=${cleanSymbol}&from=${from}&to=${to}&token=${this.apiKey}`;
-          const response = await fetch(url);
-          if (!response.ok) {
-            throw new Error(`Finnhub API error: ${response.status}`);
-          }
-          const data = await response.json();
-          if (!Array.isArray(data) || data.length === 0) {
-            return this.getFallbackNews(symbol);
-          }
-          return data.slice(0, 20).map((item) => ({
-            id: item.id?.toString() || `news-${Date.now()}-${Math.random()}`,
-            headline: item.headline,
-            summary: item.summary,
-            source: item.source,
-            url: item.url,
-            image: item.image || "",
-            datetime: item.datetime * 1e3,
-            related: item.related,
-            category: item.category
-          }));
-        } catch (error) {
-          console.error("Error fetching news:", error);
-          return this.getFallbackNews(symbol);
-        }
-      }
-      async fetchMarketNews(category = "general") {
-        if (!this.apiKey) {
-          return this.getFallbackMarketNews();
-        }
-        try {
-          const url = `${FINNHUB_BASE_URL}/news?category=${category}&token=${this.apiKey}`;
-          const response = await fetch(url);
-          if (!response.ok) {
-            throw new Error(`Finnhub API error: ${response.status}`);
-          }
-          const data = await response.json();
-          if (!Array.isArray(data) || data.length === 0) {
-            return this.getFallbackMarketNews();
-          }
-          return data.slice(0, 15).map((item) => ({
-            id: item.id?.toString() || `news-${Date.now()}-${Math.random()}`,
-            headline: item.headline,
-            summary: item.summary,
-            source: item.source,
-            url: item.url,
-            image: item.image || "",
-            datetime: item.datetime * 1e3,
-            related: item.related || "",
-            category: item.category
-          }));
-        } catch (error) {
-          console.error("Error fetching market news:", error);
-          return this.getFallbackMarketNews();
-        }
-      }
-      async analyzeNewsSentiment(news, symbol, openaiOverride) {
-        if (news.length === 0) {
-          return this.getDefaultSentiment();
-        }
-        const openaiInstance = openaiOverride || this.openai;
-        if (openaiInstance) {
-          try {
-            const headlines = news.slice(0, 10).map((n) => n.headline).join("\n");
-            const response = await openaiInstance.chat.completions.create({
-              model: openaiInstance.defaultModel || "gpt-4o",
-              messages: [
-                {
-                  role: "system",
-                  content: `You are a financial news sentiment analyzer. Analyze the following headlines for ${symbol} and provide sentiment analysis. Respond in JSON format only.`
-                },
-                {
-                  role: "user",
-                  content: `Analyze these headlines and return JSON with this structure:
-{
-  "overallScore": number between -100 (very bearish) and 100 (very bullish),
-  "overallLabel": "bullish" | "bearish" | "neutral",
-  "bullishCount": number of bullish headlines,
-  "bearishCount": number of bearish headlines,
-  "neutralCount": number of neutral headlines,
-  "tradingImplication": "Brief 1-2 sentence trading implication based on news"
-}
-
-Headlines:
-${headlines}`
-                }
-              ],
-              response_format: { type: "json_object" },
-              max_tokens: 500
-            });
-            const result = JSON.parse(response.choices[0].message.content || "{}");
-            const validLabels = ["bullish", "bearish", "neutral"];
-            const overallLabel = validLabels.includes(result.overallLabel) ? result.overallLabel : "neutral";
-            return {
-              overallScore: typeof result.overallScore === "number" ? result.overallScore : 0,
-              overallLabel,
-              bullishCount: typeof result.bullishCount === "number" ? result.bullishCount : 0,
-              bearishCount: typeof result.bearishCount === "number" ? result.bearishCount : 0,
-              neutralCount: typeof result.neutralCount === "number" ? result.neutralCount : news.length,
-              totalArticles: news.length,
-              topHeadlines: news.slice(0, 3).map((n) => n.headline),
-              tradingImplication: result.tradingImplication || "Monitor news for trading opportunities."
-            };
-          } catch (error) {
-            console.error("Error analyzing sentiment with AI:", error);
-          }
-        }
-        return this.basicSentimentAnalysis(news);
-      }
-      basicSentimentAnalysis(news) {
-        const bullishWords = ["surge", "rally", "gain", "jump", "rise", "soar", "bullish", "growth", "profit", "beat", "outperform", "upgrade", "buy", "positive", "strong", "record", "high"];
-        const bearishWords = ["fall", "drop", "decline", "crash", "plunge", "bearish", "loss", "miss", "underperform", "downgrade", "sell", "negative", "weak", "low", "concern", "fear", "risk"];
-        let bullishCount = 0;
-        let bearishCount = 0;
-        let neutralCount = 0;
-        for (const item of news) {
-          const text2 = (item.headline + " " + item.summary).toLowerCase();
-          const bullishMatches = bullishWords.filter((w) => text2.includes(w)).length;
-          const bearishMatches = bearishWords.filter((w) => text2.includes(w)).length;
-          if (bullishMatches > bearishMatches) {
-            bullishCount++;
-          } else if (bearishMatches > bullishMatches) {
-            bearishCount++;
-          } else {
-            neutralCount++;
-          }
-        }
-        const total = news.length;
-        const score = total > 0 ? Math.round((bullishCount - bearishCount) / total * 100) : 0;
-        let label = "neutral";
-        if (score > 20) label = "bullish";
-        else if (score < -20) label = "bearish";
-        let implication = "News sentiment is mixed. Consider other indicators.";
-        if (label === "bullish") {
-          implication = "Positive news flow suggests favorable market conditions for long positions.";
-        } else if (label === "bearish") {
-          implication = "Negative news sentiment indicates caution. Consider short positions or staying out.";
-        }
-        const countSum = bullishCount + bearishCount + neutralCount;
-        const normalizedNeutral = total > 0 && countSum !== total ? total - bullishCount - bearishCount : neutralCount;
-        return {
-          overallScore: score,
-          overallLabel: label,
-          bullishCount,
-          bearishCount,
-          neutralCount: Math.max(0, normalizedNeutral),
-          totalArticles: total,
-          topHeadlines: news.slice(0, 3).map((n) => n.headline),
-          tradingImplication: implication
-        };
-      }
-      normalizeSymbol(symbol) {
-        let clean = symbol.toUpperCase().replace(/[^A-Z0-9]/g, "");
-        const forexPairs = ["EUR", "GBP", "USD", "JPY", "CHF", "AUD", "CAD", "NZD"];
-        const isForex = forexPairs.some((c) => clean.startsWith(c) && clean.length <= 7);
-        if (isForex) {
-          return clean.slice(0, 3);
-        }
-        const cryptoMap = {
-          "BTCUSD": "COIN",
-          "ETHUSD": "COIN",
-          "BTC": "COIN",
-          "ETH": "COIN"
-        };
-        if (cryptoMap[clean]) {
-          return cryptoMap[clean];
-        }
-        return clean;
-      }
-      isForexPair(symbol) {
-        const clean = symbol.toUpperCase().replace(/[^A-Z]/g, "");
-        const currencies = ["EUR", "GBP", "USD", "JPY", "CHF", "AUD", "CAD", "NZD"];
-        if (clean.length === 6) {
-          const base = clean.slice(0, 3);
-          const quote = clean.slice(3, 6);
-          return currencies.includes(base) && currencies.includes(quote);
-        }
-        return false;
-      }
-      getForexCurrencies(symbol) {
-        const clean = symbol.toUpperCase().replace(/[^A-Z]/g, "");
-        if (clean.length === 6) {
-          return {
-            base: clean.slice(0, 3),
-            quote: clean.slice(3, 6)
-          };
-        }
-        return null;
-      }
-      // Keyword sets used to attribute a general forex headline to a currency.
-      // Deliberately includes each currency's central bank and finance-ministry
-      // terms, since a rate-decision or policy headline ("ECB holds rates") is
-      // exactly the kind of thing that should count as EUR-relevant even when it
-      // never says "Euro" by name.
-      static CURRENCY_KEYWORDS = {
-        EUR: ["euro", "eur", "ecb", "eurozone", "euro area", "lagarde"],
-        GBP: ["pound", "sterling", "gbp", "boe", "bank of england", "bailey", "uk economy", "british"],
-        USD: ["dollar", "usd", "fed ", "federal reserve", "fomc", "powell", "us economy", "treasury"],
-        JPY: ["yen", "jpy", "boj", "bank of japan", "ueda", "japan economy"],
-        CHF: ["franc", "chf", "snb", "swiss national bank", "swiss economy"],
-        AUD: ["aussie", "aud", "rba", "reserve bank of australia", "australian economy"],
-        CAD: ["loonie", "cad", "boc", "bank of canada", "canadian economy"],
-        NZD: ["kiwi", "nzd", "rbnz", "reserve bank of new zealand", "new zealand economy"]
-      };
-      matchesCurrency(item, currency) {
-        const keywords = _NewsService.CURRENCY_KEYWORDS[currency];
-        if (!keywords) return false;
-        const haystack = `${item.headline} ${item.summary}`.toLowerCase();
-        return keywords.some((k) => haystack.includes(k));
-      }
-      /**
-       * Real per-pair news, sourced from Finnhub's general forex news category --
-       * NOT the gated economic calendar, and NOT the old approach of asking for
-       * "company news" on a currency ETF ticker (FXE for EUR, UUP for USD, etc.).
-       * That ETF-proxy approach is broken in a way that's easy to miss: verified
-       * live 2026-09-27 that FXE/FXB/UUP/FXY (four DIFFERENT currencies) all
-       * returned the exact same generic headline ("Week Ahead: Dollar Bulls May
-       * Be Challenged") -- it wasn't differentiating currencies at all, it was
-       * one small ETF's sparse news feed repeated across every lookup. And when
-       * that lookup came back empty (which it often does for a quiet ETF), the
-       * OLD fallback (getCurrencyFallbackNews) fabricated a headline with
-       * Math.random() -- literally invented text attributed to "VEDD AI Market
-       * Analysis" -- fed to the AI as if it were real news.
-       *
-       * `/news?category=forex` is NOT gated (verified live: real ForexLive/
-       * investingLive market-wrap headlines came back on the free tier) and is
-       * the correct source for this -- forex-focused by construction, not a
-       * proxy. Keyword-matched per currency (name + central bank + governor,
-       * so a "Fed holds rates" headline counts as USD-relevant even without the
-       * word "dollar"). When NOTHING matches a currency this cycle -- a real,
-       * possible outcome on a quiet news day -- this returns the general forex
-       * feed for that slot rather than fabricating anything. Real but broader
-       * beats fake but specific.
-       */
-      async fetchPairSpecificNews(symbol, daysBack = 7) {
-        const currencies = this.getForexCurrencies(symbol);
-        if (!currencies) {
-          const news = await this.fetchCompanyNews(symbol, daysBack);
-          return { baseNews: news, quoteNews: [], combined: news };
-        }
-        const forexFeed = await this.fetchMarketNews("forex");
-        const cutoffMs = Date.now() - daysBack * 24 * 3600 * 1e3;
-        const recentFeed = forexFeed.filter((item) => item.datetime >= cutoffMs);
-        const fallbackFeed = recentFeed.length > 0 ? recentFeed : forexFeed;
-        const baseMatched = recentFeed.filter((item) => this.matchesCurrency(item, currencies.base));
-        const quoteMatched = recentFeed.filter((item) => this.matchesCurrency(item, currencies.quote));
-        const baseNews = baseMatched.length > 0 ? baseMatched : fallbackFeed;
-        const quoteNews = quoteMatched.length > 0 ? quoteMatched : fallbackFeed;
-        const combined = [...baseNews.slice(0, 10), ...quoteNews.slice(0, 10)].sort((a, b) => b.datetime - a.datetime);
-        return { baseNews, quoteNews, combined };
-      }
-      async analyzePairSentiment(symbol, daysBack = 7, openaiOverride) {
-        const { baseNews, quoteNews, combined } = await this.fetchPairSpecificNews(symbol, daysBack);
-        const currencies = this.getForexCurrencies(symbol);
-        const openaiInstance = openaiOverride || this.openai;
-        if (!currencies || !openaiInstance) {
-          const basicSentiment = await this.analyzeNewsSentiment(combined, symbol, openaiOverride);
-          return {
-            ...basicSentiment,
-            baseImpact: "neutral",
-            quoteImpact: "neutral",
-            pairDirection: "Monitor for clearer signals"
-          };
-        }
-        try {
-          const baseHeadlines = baseNews.slice(0, 5).map((n) => n.headline).join("\n");
-          const quoteHeadlines = quoteNews.slice(0, 5).map((n) => n.headline).join("\n");
-          const response = await openaiInstance.chat.completions.create({
-            model: openaiInstance.defaultModel || "gpt-4o",
-            messages: [
-              {
-                role: "system",
-                content: `You are a Forex news sentiment analyzer. Analyze news for the ${symbol} currency pair. The BASE currency is ${currencies.base} and the QUOTE currency is ${currencies.quote}. 
-            
-For ${symbol}:
-- If ${currencies.base} is STRONGER than ${currencies.quote} \u2192 pair goes UP (bullish for ${symbol})
-- If ${currencies.base} is WEAKER than ${currencies.quote} \u2192 pair goes DOWN (bearish for ${symbol})
-
-Respond in JSON format only.`
-              },
-              {
-                role: "user",
-                content: `Analyze these currency-specific headlines for ${symbol} trading direction:
-
-${currencies.base} (Base Currency) Headlines:
-${baseHeadlines || "No specific news available"}
-
-${currencies.quote} (Quote Currency) Headlines:
-${quoteHeadlines || "No specific news available"}
-
-Return JSON:
-{
-  "overallScore": number -100 to 100 (positive = bullish for ${symbol}, negative = bearish),
-  "overallLabel": "bullish" | "bearish" | "neutral",
-  "baseImpact": "strengthening" | "weakening" | "neutral" (for ${currencies.base}),
-  "quoteImpact": "strengthening" | "weakening" | "neutral" (for ${currencies.quote}),
-  "bullishCount": number of bullish headlines for ${symbol},
-  "bearishCount": number of bearish headlines for ${symbol},
-  "neutralCount": number of neutral headlines,
-  "pairDirection": "Brief 1-2 sentence explaining expected ${symbol} direction based on relative currency strength",
-  "tradingImplication": "Specific trading recommendation for ${symbol}"
-}`
-              }
-            ],
-            response_format: { type: "json_object" },
-            max_tokens: 600
-          });
-          const result = JSON.parse(response.choices[0].message.content || "{}");
-          const validLabels = ["bullish", "bearish", "neutral"];
-          const overallLabel = validLabels.includes(result.overallLabel) ? result.overallLabel : "neutral";
-          return {
-            overallScore: typeof result.overallScore === "number" ? result.overallScore : 0,
-            overallLabel,
-            bullishCount: typeof result.bullishCount === "number" ? result.bullishCount : 0,
-            bearishCount: typeof result.bearishCount === "number" ? result.bearishCount : 0,
-            neutralCount: typeof result.neutralCount === "number" ? result.neutralCount : combined.length,
-            totalArticles: combined.length,
-            topHeadlines: combined.slice(0, 3).map((n) => n.headline),
-            tradingImplication: result.tradingImplication || "Monitor news for trading opportunities.",
-            baseImpact: result.baseImpact || "neutral",
-            quoteImpact: result.quoteImpact || "neutral",
-            pairDirection: result.pairDirection || "Analyze both currencies for clearer direction"
-          };
-        } catch (error) {
-          console.error("Error analyzing pair sentiment:", error);
-          const basicSentiment = await this.analyzeNewsSentiment(combined, symbol, openaiOverride);
-          return {
-            ...basicSentiment,
-            baseImpact: "neutral",
-            quoteImpact: "neutral",
-            pairDirection: "Unable to determine pair direction from current news"
-          };
-        }
-      }
-      getFallbackNews(symbol) {
-        const now = Date.now();
-        const randomSeed = Math.random();
-        if (randomSeed > 0.6) {
-          return [
-            {
-              id: `fallback-bull-1-${now}`,
-              headline: `${symbol} surges as investors rally behind strong economic data`,
-              summary: `${symbol} shows bullish momentum with prices jumping on positive growth indicators and strong market sentiment driving gains.`,
-              source: "VEDD AI Market Analysis",
-              url: "#",
-              image: "",
-              datetime: now - 36e5,
-              related: symbol,
-              category: "analysis"
-            },
-            {
-              id: `fallback-bull-2-${now}`,
-              headline: `Analysts upgrade ${symbol} outlook citing positive fundamentals`,
-              summary: `Technical analysts note strong support levels holding as ${symbol} outperforms expectations with record gains.`,
-              source: "VEDD AI Market Analysis",
-              url: "#",
-              image: "",
-              datetime: now - 72e5,
-              related: symbol,
-              category: "analysis"
-            },
-            {
-              id: `fallback-neutral-${now}`,
-              headline: `${symbol} consolidates near key technical levels`,
-              summary: `Market participants await further confirmation before committing to directional trades.`,
-              source: "VEDD AI Market Analysis",
-              url: "#",
-              image: "",
-              datetime: now - 108e5,
-              related: symbol,
-              category: "economy"
-            }
-          ];
-        } else if (randomSeed > 0.3) {
-          return [
-            {
-              id: `fallback-bear-1-${now}`,
-              headline: `${symbol} falls amid growing concerns over economic weakness`,
-              summary: `${symbol} plunges as bearish sentiment increases with risk of further decline on weak data.`,
-              source: "VEDD AI Market Analysis",
-              url: "#",
-              image: "",
-              datetime: now - 36e5,
-              related: symbol,
-              category: "analysis"
-            },
-            {
-              id: `fallback-bear-2-${now}`,
-              headline: `Analysts downgrade ${symbol} on negative outlook`,
-              summary: `Market fear spreads as ${symbol} drops with losses accelerating on weak fundamentals.`,
-              source: "VEDD AI Market Analysis",
-              url: "#",
-              image: "",
-              datetime: now - 72e5,
-              related: symbol,
-              category: "analysis"
-            },
-            {
-              id: `fallback-neutral-${now}`,
-              headline: `${symbol} traders assess risk levels carefully`,
-              summary: `Current conditions suggest monitoring key support and resistance before taking positions.`,
-              source: "VEDD AI Market Analysis",
-              url: "#",
-              image: "",
-              datetime: now - 108e5,
-              related: symbol,
-              category: "economy"
-            }
-          ];
-        } else {
-          return [
-            {
-              id: `fallback-mix-1-${now}`,
-              headline: `${symbol} gains momentum as market sentiment improves`,
-              summary: `Strong buying interest drives ${symbol} higher with positive technical signals emerging.`,
-              source: "VEDD AI Market Analysis",
-              url: "#",
-              image: "",
-              datetime: now - 36e5,
-              related: symbol,
-              category: "analysis"
-            },
-            {
-              id: `fallback-mix-2-${now}`,
-              headline: `${symbol} faces resistance as volatility concerns persist`,
-              summary: `Risk factors and uncertainty create mixed signals for traders.`,
-              source: "VEDD AI Market Analysis",
-              url: "#",
-              image: "",
-              datetime: now - 72e5,
-              related: symbol,
-              category: "analysis"
-            },
-            {
-              id: `fallback-mix-3-${now}`,
-              headline: `${symbol} technical outlook remains balanced`,
-              summary: `Current market dynamics suggest cautious positioning with opportunity for both bulls and bears.`,
-              source: "VEDD AI Market Analysis",
-              url: "#",
-              image: "",
-              datetime: now - 108e5,
-              related: symbol,
-              category: "economy"
-            }
-          ];
-        }
-      }
-      getFallbackMarketNews() {
-        const now = Date.now();
-        const headlines = [
-          { headline: "Global markets show mixed signals amid economic uncertainty", summary: "Traders are closely watching central bank decisions and economic data releases." },
-          { headline: "Technical indicators suggest key market turning points", summary: "Major indices approaching critical support and resistance levels." },
-          { headline: "Currency markets remain volatile as investors assess data", summary: "Forex traders monitoring central bank policies and economic indicators closely." },
-          { headline: "Precious metals respond to risk sentiment shifts", summary: "Gold and silver prices fluctuate as traders balance risk-on and risk-off strategies." },
-          { headline: "Energy markets face supply and demand pressures", summary: "Oil prices react to inventory data and production forecasts." }
-        ];
-        const randomizedHeadlines = headlines.sort(() => Math.random() - 0.5).slice(0, 3);
-        return randomizedHeadlines.map((item, index) => ({
-          id: `market-${now}-${index}`,
-          headline: item.headline,
-          summary: item.summary,
-          source: "VEDD AI Market Analysis",
-          url: "#",
-          image: "",
-          datetime: now - index * 36e5,
-          related: "",
-          category: "general"
-        }));
-      }
-      getDefaultSentiment() {
-        return {
-          overallScore: 0,
-          overallLabel: "neutral",
-          bullishCount: 0,
-          bearishCount: 0,
-          neutralCount: 0,
-          totalArticles: 0,
-          topHeadlines: [],
-          tradingImplication: "No news data available. Focus on technical analysis."
-        };
-      }
-      getRelativeTime(timestamp2) {
-        const now = Date.now();
-        const diff = now - timestamp2;
-        const minutes = Math.floor(diff / 6e4);
-        const hours = Math.floor(diff / 36e5);
-        const days = Math.floor(diff / 864e5);
-        if (minutes < 60) return `${minutes}m ago`;
-        if (hours < 24) return `${hours}h ago`;
-        if (days === 1) return "Yesterday";
-        if (days < 7) return `${days}d ago`;
-        return new Date(timestamp2).toLocaleDateString();
-      }
-      getTradingRelevance(timestamp2) {
-        const now = Date.now();
-        const diff = now - timestamp2;
-        const hours = diff / 36e5;
-        if (hours < 4) return "high";
-        if (hours < 24) return "medium";
-        return "low";
-      }
-      async analyzeIndividualArticles(news, symbol, openaiOverride) {
-        if (news.length === 0) {
-          return [];
-        }
-        const basicResults = news.map((item) => this.basicArticleSentiment(item));
-        const openaiInstance = openaiOverride || this.openai;
-        const hasNonNeutralBasic = basicResults.some((r) => r.sentiment.label !== "neutral");
-        if (hasNonNeutralBasic || !openaiInstance) {
-          return basicResults;
-        }
-        try {
-          const headlines = news.slice(0, 15).map((n, i) => `${i + 1}. ${n.headline}`).join("\n");
-          const response = await openaiInstance.chat.completions.create({
-            model: openaiInstance.defaultModel || "gpt-4o",
-            messages: [
-              {
-                role: "system",
-                content: `You are a financial news sentiment analyzer for ${symbol}. Analyze each headline for trading sentiment. Be generous in scoring - look for words like surge, rally, gain, jump, rise for bullish, and fall, drop, decline, crash for bearish.`
-              },
-              {
-                role: "user",
-                content: `Analyze each headline's sentiment for ${symbol} trading. Be sure to assign non-zero scores when headlines contain sentiment-laden words.
-
-Return JSON object with "sentiments" array:
-{ "sentiments": [
-  { "index": 1, "sentiment": "bullish" | "bearish" | "neutral", "score": -100 to 100 },
-  ...
-]}
-
-Headlines:
-${headlines}`
-              }
-            ],
-            response_format: { type: "json_object" },
-            max_tokens: 800
-          });
-          const result = JSON.parse(response.choices[0].message.content || '{"sentiments":[]}');
-          const sentiments = Array.isArray(result) ? result : result.sentiments || [];
-          const aiResults = news.slice(0, 15).map((item, index) => {
-            const analysis = sentiments.find((s) => s.index === index + 1);
-            const validLabels = ["bullish", "bearish", "neutral"];
-            const label = analysis && validLabels.includes(analysis.sentiment) ? analysis.sentiment : "neutral";
-            return {
-              ...item,
-              sentiment: {
-                score: analysis?.score || 0,
-                label
-              },
-              relativeTime: this.getRelativeTime(item.datetime),
-              tradingRelevance: this.getTradingRelevance(item.datetime)
-            };
-          });
-          const aiHasNonNeutral = aiResults.some((r) => r.sentiment.label !== "neutral" || r.sentiment.score !== 0);
-          return aiHasNonNeutral ? aiResults : basicResults;
-        } catch (error) {
-          console.error("Error analyzing individual articles:", error);
-          return basicResults;
-        }
-      }
-      basicArticleSentiment(item) {
-        const bullishPatterns = [
-          /\bsurg/i,
-          /\brall/i,
-          /\bgain/i,
-          /\bjump/i,
-          /\bris(e|ing|es)\b/i,
-          /\bsoar/i,
-          /\bbullish/i,
-          /\bgrowth/i,
-          /\bprofit/i,
-          /\bbeat/i,
-          /\boutperform/i,
-          /\bupgrade/i,
-          /\bbuy\b/i,
-          /\bpositive/i,
-          /\bstrong/i,
-          /\brecord/i,
-          /\bhigh\b/i,
-          /\bboost/i,
-          /\bmomentum/i,
-          /\bimprove/i,
-          /\boptimis/i,
-          /\badvance/i,
-          /\bup\b/i
-        ];
-        const bearishPatterns = [
-          /\bfall/i,
-          /\bdrop/i,
-          /\bdeclin/i,
-          /\bcrash/i,
-          /\bplung/i,
-          /\bbearish/i,
-          /\bloss/i,
-          /\bmiss/i,
-          /\bunderperform/i,
-          /\bdowngrade/i,
-          /\bsell\b/i,
-          /\bnegative/i,
-          /\bweak/i,
-          /\blow\b/i,
-          /\bconcern/i,
-          /\bfear/i,
-          /\brisk/i,
-          /\bslide/i,
-          /\bslump/i,
-          /\bpressure/i,
-          /\btumble/i,
-          /\bdown\b/i
-        ];
-        const text2 = (item.headline + " " + item.summary).toLowerCase();
-        const bullishMatches = bullishPatterns.filter((pattern) => pattern.test(text2)).length;
-        const bearishMatches = bearishPatterns.filter((pattern) => pattern.test(text2)).length;
-        let label = "neutral";
-        let score = 0;
-        if (bullishMatches > bearishMatches) {
-          label = "bullish";
-          score = Math.min(bullishMatches * 15, 80);
-        } else if (bearishMatches > bullishMatches) {
-          label = "bearish";
-          score = -Math.min(bearishMatches * 15, 80);
-        } else if (bullishMatches > 0 && bearishMatches > 0) {
-          score = (bullishMatches - bearishMatches) * 10;
-        }
-        return {
-          ...item,
-          sentiment: { score, label },
-          relativeTime: this.getRelativeTime(item.datetime),
-          tradingRelevance: this.getTradingRelevance(item.datetime)
-        };
-      }
-      async fetchEconomicCalendar(daysAhead = 5) {
-        if (!this.apiKey) {
-          return [];
-        }
-        const fromDate = /* @__PURE__ */ new Date();
-        const toDate = /* @__PURE__ */ new Date();
-        toDate.setDate(toDate.getDate() + daysAhead);
-        const from = fromDate.toISOString().split("T")[0];
-        const to = toDate.toISOString().split("T")[0];
-        try {
-          const url = `${FINNHUB_BASE_URL}/calendar/economic?from=${from}&to=${to}&token=${this.apiKey}`;
-          const response = await fetch(url);
-          if (!response.ok) {
-            const status = response.status;
-            if (status === 429) {
-              console.log("[Finnhub] Economic calendar rate limited (429) - will retry next cycle");
-            } else {
-              console.log(`[Finnhub] Economic calendar HTTP ${status} - skipping this cycle`);
-            }
-            return [];
-          }
-          const data = await response.json();
-          if (!data.economicCalendar || !Array.isArray(data.economicCalendar)) {
-            return [];
-          }
-          return data.economicCalendar.map((event) => ({
-            country: event.country || "",
-            currency: event.currency || "",
-            event: event.event || "",
-            time: event.time || "",
-            impact: this.mapEventImpact(event.impact),
-            forecast: event.estimate?.toString(),
-            previous: event.prev?.toString(),
-            actual: event.actual?.toString(),
-            unit: event.unit
-          }));
-        } catch (error) {
-          console.error("Error fetching economic calendar:", error);
-          return [];
-        }
-      }
-      mapEventImpact(impact) {
-        if (typeof impact === "number") {
-          if (impact >= 3) return "high";
-          if (impact >= 2) return "medium";
-          return "low";
-        }
-        const impactStr = String(impact).toLowerCase();
-        if (impactStr.includes("high") || impactStr === "3") return "high";
-        if (impactStr.includes("medium") || impactStr === "2") return "medium";
-        return "low";
-      }
-      getFallbackEconomicEventsForPair(baseCurrency, quoteCurrency) {
-        const now = /* @__PURE__ */ new Date();
-        const events = [];
-        const currencyToCountry = {
-          "USD": "US",
-          "EUR": "EU",
-          "GBP": "GB",
-          "JPY": "JP",
-          "CHF": "CH",
-          "AUD": "AU",
-          "CAD": "CA",
-          "NZD": "NZ"
-        };
-        const allMajorEvents = [
-          { currency: "USD", event: "Fed Interest Rate Decision", impact: "high" },
-          { currency: "USD", event: "Non-Farm Payrolls", impact: "high" },
-          { currency: "USD", event: "CPI Inflation Rate", impact: "high" },
-          { currency: "USD", event: "Retail Sales", impact: "medium" },
-          { currency: "EUR", event: "ECB Interest Rate Decision", impact: "high" },
-          { currency: "EUR", event: "GDP Growth Rate", impact: "medium" },
-          { currency: "EUR", event: "CPI Flash Estimate", impact: "high" },
-          { currency: "GBP", event: "BoE Interest Rate Decision", impact: "high" },
-          { currency: "GBP", event: "GDP Growth Rate", impact: "medium" },
-          { currency: "JPY", event: "BoJ Interest Rate Decision", impact: "high" },
-          { currency: "CHF", event: "SNB Interest Rate Decision", impact: "high" },
-          { currency: "AUD", event: "RBA Interest Rate Decision", impact: "high" },
-          { currency: "CAD", event: "BoC Interest Rate Decision", impact: "high" },
-          { currency: "NZD", event: "RBNZ Interest Rate Decision", impact: "high" }
-        ];
-        const relevantEvents = allMajorEvents.filter(
-          (e) => e.currency === baseCurrency || e.currency === quoteCurrency
-        );
-        relevantEvents.slice(0, 6).forEach((evt, idx) => {
-          const eventDate = new Date(now);
-          eventDate.setDate(eventDate.getDate() + 1 + idx);
-          eventDate.setHours(8 + idx % 4 * 2, 30, 0, 0);
-          events.push({
-            country: currencyToCountry[evt.currency] || evt.currency,
-            currency: evt.currency,
-            event: evt.event,
-            time: eventDate.toISOString(),
-            impact: evt.impact,
-            forecast: void 0,
-            previous: void 0
-          });
-        });
-        return events;
-      }
-      async getUpcomingEventsForPair(symbol, daysAhead = 5) {
-        const currencies = this.getForexCurrencies(symbol);
-        const baseCurrency = currencies?.base || symbol.slice(0, 3).toUpperCase();
-        const quoteCurrency = currencies?.quote || symbol.slice(3, 6).toUpperCase();
-        let allEvents;
-        if (this.apiKey) {
-          allEvents = await this.fetchEconomicCalendar(daysAhead);
-          if (allEvents.length === 0) {
-            allEvents = this.getFallbackEconomicEventsForPair(baseCurrency, quoteCurrency);
-          }
-        } else {
-          allEvents = this.getFallbackEconomicEventsForPair(baseCurrency, quoteCurrency);
-        }
-        const countryToCurrency = {
-          "US": "USD",
-          "EU": "EUR",
-          "GB": "GBP",
-          "JP": "JPY",
-          "CH": "CHF",
-          "AU": "AUD",
-          "CA": "CAD",
-          "NZ": "NZD",
-          "United States": "USD",
-          "Euro Area": "EUR",
-          "Eurozone": "EUR",
-          "United Kingdom": "GBP",
-          "Japan": "JPY",
-          "Switzerland": "CHF",
-          "Australia": "AUD",
-          "Canada": "CAD",
-          "New Zealand": "NZD"
-        };
-        const relevantCurrencies = [baseCurrency, quoteCurrency];
-        const now = Date.now();
-        const relevantEvents = allEvents.filter((event) => {
-          const eventCurrency = event.currency?.toUpperCase() || countryToCurrency[event.country] || "";
-          return relevantCurrencies.includes(eventCurrency) && (event.impact === "high" || event.impact === "medium");
-        }).map((event, idx) => {
-          const eventDate = new Date(event.time);
-          const daysUntil = Math.ceil((eventDate.getTime() - now) / (1e3 * 60 * 60 * 24));
-          const currency = event.currency?.toUpperCase() || countryToCurrency[event.country] || event.country;
-          return {
-            id: `event-${idx}-${eventDate.getTime()}`,
-            event: event.event,
-            country: event.country,
-            currency,
-            datetime: eventDate.getTime(),
-            dateFormatted: eventDate.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }),
-            timeFormatted: eventDate.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
-            daysUntil: Math.max(0, daysUntil),
-            impact: event.impact,
-            forecast: event.forecast,
-            previous: event.previous,
-            potentialImpact: this.getEventPotentialImpact(event.event, currency, relevantCurrencies)
-          };
-        }).filter((event) => event.daysUntil >= 0 && event.daysUntil <= daysAhead).sort((a, b) => a.datetime - b.datetime).slice(0, 8);
-        return relevantEvents;
-      }
-      getEventPotentialImpact(eventName, currency, pairCurrencies) {
-        const eventLower = eventName.toLowerCase();
-        const isBase = pairCurrencies[0] === currency;
-        const direction = isBase ? "pair" : "inverse";
-        if (eventLower.includes("interest rate") || eventLower.includes("rate decision")) {
-          return `Major market mover. ${isBase ? "Higher rates bullish" : "Higher rates bearish"} for ${direction}.`;
-        }
-        if (eventLower.includes("non-farm") || eventLower.includes("nfp") || eventLower.includes("payroll")) {
-          return `High volatility expected. Strong data ${isBase ? "bullish" : "bearish"} for the pair.`;
-        }
-        if (eventLower.includes("cpi") || eventLower.includes("inflation")) {
-          return `Inflation data impacts rate expectations. Watch for breakout moves.`;
-        }
-        if (eventLower.includes("gdp")) {
-          return `Growth data affects ${currency} strength. May cause trend continuation or reversal.`;
-        }
-        if (eventLower.includes("retail")) {
-          return `Consumer spending indicator. Can trigger intraday volatility.`;
-        }
-        return `Monitor for potential ${currency} volatility around release time.`;
-      }
-      async analyzeTradingTiming(symbol, chartDirection, chartConfidence) {
-        const [newsResult, upcomingEvents] = await Promise.all([
-          this.fetchPairSpecificNews(symbol, 3),
-          this.getUpcomingEventsForPair(symbol, 5)
-        ]);
-        const { combined } = newsResult;
-        const analyzedNews = await this.analyzeIndividualArticles(combined, symbol);
-        const recentBullishNews = analyzedNews.filter((n) => n.sentiment.label === "bullish");
-        const recentBearishNews = analyzedNews.filter((n) => n.sentiment.label === "bearish");
-        const recentNeutralNews = analyzedNews.filter((n) => n.sentiment.label === "neutral");
-        const highRelevanceBullish = recentBullishNews.filter((n) => n.tradingRelevance === "high").length;
-        const highRelevanceBearish = recentBearishNews.filter((n) => n.tradingRelevance === "high").length;
-        let newsDirection = "NEUTRAL";
-        if (highRelevanceBullish > highRelevanceBearish + 1) {
-          newsDirection = "BUY";
-        } else if (highRelevanceBearish > highRelevanceBullish + 1) {
-          newsDirection = "SELL";
-        }
-        let alignment = "neutral";
-        let confidenceLevel = 50;
-        let warningMessage;
-        let recommendation;
-        let optimalEntryWindow;
-        const imminentHighImpact = upcomingEvents.filter((e) => e.impact === "high" && e.daysUntil <= 1);
-        const hasImminentEvents = imminentHighImpact.length > 0;
-        if (chartDirection === "NEUTRAL" || newsDirection === "NEUTRAL") {
-          alignment = "neutral";
-          confidenceLevel = 40;
-          recommendation = "Market signals are mixed. Wait for clearer direction from both news and technical patterns.";
-          optimalEntryWindow = "Wait for confirmation";
-        } else if (chartDirection === newsDirection) {
-          alignment = "aligned";
-          confidenceLevel = Math.min(90, chartConfidence + 20);
-          if (hasImminentEvents) {
-            confidenceLevel = Math.max(50, confidenceLevel - 20);
-            optimalEntryWindow = `Consider waiting until after ${imminentHighImpact[0].event}`;
-            recommendation = `${chartDirection} signal aligned with news, but high-impact event coming soon. Consider waiting or using tighter stops.`;
-          } else if (highRelevanceBullish > 0 || highRelevanceBearish > 0) {
-            optimalEntryWindow = "Now - within next 4 hours (recent news supports pattern)";
-            recommendation = `Strong ${chartDirection} signal! News sentiment aligns with chart patterns. Consider entering soon while news momentum is fresh.`;
-          } else {
-            optimalEntryWindow = "Monitor for fresh news confirmation";
-            recommendation = `${chartDirection} signal with pattern alignment. Watch for new supporting news to time your entry.`;
-          }
-        } else {
-          alignment = "conflicting";
-          confidenceLevel = Math.max(20, chartConfidence - 30);
-          warningMessage = `\u26A0\uFE0F CAUTION: News sentiment (${newsDirection}) conflicts with chart pattern (${chartDirection}). This is NOT an ideal time to trade.`;
-          optimalEntryWindow = "Not recommended - wait for alignment";
-          recommendation = `Conflicting signals detected. Recent news suggests ${newsDirection} while charts show ${chartDirection}. Wait for news and patterns to align before entering.`;
-        }
-        if (hasImminentEvents && !warningMessage) {
-          const eventNames = imminentHighImpact.map((e) => e.event).join(", ");
-          warningMessage = `\u26A0\uFE0F High-impact event(s) coming soon: ${eventNames}. Expect increased volatility.`;
-        }
-        return {
-          optimalEntryWindow,
-          newsPatternAlignment: alignment,
-          confidenceLevel,
-          recommendation,
-          recentBullishNews: recentBullishNews.slice(0, 5),
-          recentBearishNews: recentBearishNews.slice(0, 5),
-          recentNeutralNews: recentNeutralNews.slice(0, 3),
-          warningMessage,
-          upcomingEvents
-        };
-      }
-    };
-    newsService = new NewsService();
-  }
-});
-
 // server/services/tl-risk-settings.ts
 import * as fs from "fs";
 import * as path from "path";
@@ -25938,13 +26563,7 @@ async function fetchNewsContext(pairs) {
     ]);
     if (marketNews && marketNews.length > 0) {
       context.headlines = marketNews.slice(0, 8).map((n) => n.headline);
-      let bullish = 0, bearish = 0;
-      for (const n of marketNews.slice(0, 10)) {
-        const h = (n.headline || "").toLowerCase();
-        if (h.includes("rally") || h.includes("surge") || h.includes("gain") || h.includes("rise") || h.includes("bullish") || h.includes("boost")) bullish++;
-        if (h.includes("fall") || h.includes("drop") || h.includes("crash") || h.includes("bear") || h.includes("decline") || h.includes("slump")) bearish++;
-      }
-      context.marketSentiment = bullish > bearish + 1 ? "bullish" : bearish > bullish + 1 ? "bearish" : "neutral";
+      context.marketSentiment = scoreHeadlineMood(marketNews.map((n) => n.headline || ""));
     }
     if (calendar && calendar.length > 0) {
       const now = Date.now();
@@ -27279,6 +27898,14 @@ async function scanMarkets(userId) {
     }
     if (newsContext.headlines.length > 0) {
       addActivity(userId, { type: "info", message: `News sentiment: ${newsContext.marketSentiment.toUpperCase()} | ${newsContext.headlines.length} headlines | ${newsContext.economicEvents.length} upcoming events` });
+    }
+    const sentimentBrief = await getSentimentBrief().catch(() => null);
+    if (sentimentBrief) {
+      newsContext.sentimentBriefLine = formatSentimentBriefLine(sentimentBrief);
+      const crashWarning = formatSentimentCrashWarning(sentimentBrief);
+      if (crashWarning) {
+        addActivity(userId, { type: "info", message: `\u26A0 ${crashWarning}` });
+      }
     }
     const volumeSummary = Object.entries(marketAnalysis).filter(([_, d]) => d.volumeMetrics?.isHighActivity).map(([sym]) => sym);
     if (volumeSummary.length > 0) {
@@ -29460,6 +30087,9 @@ ECONOMIC CALENDAR (upcoming events affecting your pairs):
 ${newsContext && newsContext.economicEvents.length > 0 ? newsContext.economicEvents.join("\n") : "No major events detected"}
 ${newsContext?.highImpactSoon ? `
 *** WARNING: ${newsContext.tradingWindowWarning} ***` : ""}
+${newsContext?.sentimentBriefLine ? `
+DAILY SENTIMENT BRIEF (one shared read for every VEDD engine \u2014 context for your read of the day, NOT a gate; no rule changes because of it):
+${newsContext.sentimentBriefLine}` : ""}
 
 NEWS-AWARE TRADING RULES:
 - BEFORE high-impact news (NFP, CPI, FOMC, rate decisions): AVOID opening new positions on affected currency pairs within 30 min of the event. For existing open positions \u2014 widen the SL if needed (MODIFY_POSITION + move_sl), but do NOT close them pre-emptively; news often accelerates the position's intended direction.
@@ -33528,6 +34158,7 @@ var init_live_trading_engine = __esm({
     init_fx_rules_score();
     init_ai_budget_degrade();
     init_mt5_risk_sizing();
+    init_sentiment_brief();
     init_tradelocker();
     init_tradelocker_sync();
     init_indicators();
@@ -41097,7 +41728,7 @@ function ensureKalshiPerpLiveTables() {
       status text NOT NULL DEFAULT 'sending',
       fill_count double precision, remaining_count double precision, avg_fill_price double precision,
       error text, reconcile_attempts int NOT NULL DEFAULT 0,
-      created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_perp_live_orders_trade ON kalshi_perp_live_orders (live_trade_id)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS fees_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS cost_model text`)).then(() => void 0).catch((e) => {
+      created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_perp_live_orders_trade ON kalshi_perp_live_orders (live_trade_id)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS fees_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS cost_model text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => void 0).catch((e) => {
       _ensured10 = null;
       throw e;
     });
@@ -41305,12 +41936,16 @@ async function getOrRefreshToken(userId, creds) {
 function signKalshiRequest(privateKeyPem, timestampMs, method, endpoint) {
   const pathOnly = endpoint.split("?")[0];
   const message = String(timestampMs) + method.toUpperCase() + KALSHI_PATH_PREFIX + pathOnly;
-  const sign = crypto7.createSign("sha256");
-  sign.update(message);
-  sign.end();
-  return sign.sign(
+  const keyObject = crypto7.createPrivateKey(privateKeyPem);
+  if (keyObject.asymmetricKeyType === "ed25519") {
+    return crypto7.sign(null, Buffer.from(message, "utf8"), keyObject).toString("base64");
+  }
+  const sign2 = crypto7.createSign("sha256");
+  sign2.update(message);
+  sign2.end();
+  return sign2.sign(
     {
-      key: privateKeyPem,
+      key: keyObject,
       padding: crypto7.constants.RSA_PKCS1_PSS_PADDING,
       saltLength: crypto7.constants.RSA_PSS_SALTLEN_DIGEST
     },
@@ -41847,6 +42482,7 @@ var init_kalshi_stock_shadow = __esm({
     init_kalshi_perps();
     init_kalshi_orb();
     init_kalshi_perp_brain();
+    init_win_side_brain();
     init_kalshi_earnings_calendar();
     init_kalshi_funding_fade();
     init_kalshi_perp_costs();
@@ -41854,6 +42490,7 @@ var init_kalshi_stock_shadow = __esm({
     init_kalshi_perp_watch_plans();
     init_kalshi_perp_small_account();
     init_kalshi_trading();
+    init_sentiment_brief();
     init_ai_budget_degrade();
     TICK_MS = 5 * 6e4;
     CRYPTO_PORTS = ["breakout", "trend_following", "structure", "divergence", "order_flow", "volume_profile"];
@@ -42587,7 +43224,26 @@ async function processLiveEntries(userId, state, markets, pendingCa) {
     const short = s.direction === "short";
     if (short ? touch.ask >= Number(s.stop_loss) : touch.bid <= Number(s.stop_loss)) continue;
     const entryBasis = short ? touch.bid : touch.ask;
-    const sizing = saOn ? sizeLiveEntrySA(equityUsd, entryBasis, Number(s.sl_pct), marginBalance?.availableUsd ?? marginBalance?.equityUsd ?? null) : sizeLiveEntry(equityUsd, entryBasis);
+    let sizing = saOn ? sizeLiveEntrySA(equityUsd, entryBasis, Number(s.sl_pct), marginBalance?.availableUsd ?? marginBalance?.equityUsd ?? null) : sizeLiveEntry(equityUsd, entryBasis);
+    let setupGrade = null;
+    if (winSideGradingOn()) {
+      const { rows: gRows } = await pool.query(
+        `SELECT setup_grade FROM kalshi_perp_shadow_context WHERE trade_id=$1`,
+        [s.id]
+      ).catch(() => ({ rows: [] }));
+      const g = gRows[0]?.setup_grade;
+      setupGrade = g === "A" || g === "B" || g === "C" ? g : null;
+      const mult = gradeSizeMultiplier(setupGrade);
+      if (mult === 0) {
+        block(`${strategy}/${s.ticker}: win-side grade C \u2014 a shadow-only setup (no FAVOR match, no judge approve, no plan trigger), no live entry`);
+        continue;
+      }
+      if (mult < 1 && sizing.contracts > 0) {
+        const minInc = saOn ? SA_MIN_INCREMENT() : 1;
+        const scaled = Math.floor(sizing.contracts * mult / minInc) * minInc;
+        sizing = { ...sizing, contracts: scaled, notionalUsd: scaled * entryBasis };
+      }
+    }
     if (sizing.contracts < (saOn ? SA_MIN_INCREMENT() : 1)) {
       block(`${strategy}/${s.ticker}: ${sizing.reason}`);
       continue;
@@ -42601,8 +43257,8 @@ async function processLiveEntries(userId, state, markets, pendingCa) {
     }
     const ins = await pool.query(
       `INSERT INTO kalshi_perp_live_trades (user_id, shadow_trade_id, strategy, ticker, underlying, direction,
-         contracts, stop_loss, take_profit, sl_pct, notional_usd, max_hours, entry_client_order_id, status, notes)
-       VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8,$9,0,$10,$11,'pending_entry',$12)
+         contracts, stop_loss, take_profit, sl_pct, notional_usd, max_hours, entry_client_order_id, status, notes, setup_grade)
+       VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8,$9,0,$10,$11,'pending_entry',$12,$13)
        ON CONFLICT (shadow_trade_id) DO NOTHING RETURNING id`,
       [
         userId,
@@ -42616,7 +43272,8 @@ async function processLiveEntries(userId, state, markets, pendingCa) {
         s.sl_pct,
         s.max_hours,
         `vedd-perp-e${s.id}`,
-        saOn ? `small-account mode=${saMode} equity=$${equityUsd.toFixed(2)} risk=${state.saRiskPct ?? "legacy"}%/trade; ` : null
+        saOn ? `small-account mode=${saMode} equity=$${equityUsd.toFixed(2)} risk=${state.saRiskPct ?? "legacy"}%/trade; ` : null,
+        setupGrade
       ]
     );
     const liveId = ins.rows[0]?.id;
@@ -42851,6 +43508,7 @@ var init_kalshi_perp_live = __esm({
     init_trail_brain();
     init_ensure_kalshi_perp_shadow_tables();
     init_runtime_state();
+    init_win_side_brain();
     init_kalshi_perps();
     init_kalshi_trading();
     init_kalshi_stock_shadow();

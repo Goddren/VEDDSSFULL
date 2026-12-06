@@ -50,11 +50,17 @@ import { pool } from '../db';
 import { cryptoShadowLessonsOn, logShadowLessonBlock, matchingAvoidBucket } from './shadow-lesson-gate';
 import { improvementThrottleBlocks, logImprovementBlock } from './improvement-loop';
 import { trailBrainConsult, trailBrainDecide, stampTrailBrainTrade } from './trail-brain';
+import { getSentimentBrief, sentimentStampOf } from './sentiment-brief';
 import {
   cryptoWatchPlansEnabled, resolveCryptoWatchPlan, newCryptoPlanCycle, noteCryptoPlanEntry,
   type CryptoWatchPlanAction, type CryptoPairHistory, type CryptoStrategyRecord, type CryptoBucketEvidence,
   type CryptoPlanClosesSummary,
 } from './crypto-watch-plans';
+import {
+  winSideBrainOn, newExcursionState, observeExcursionCandle, parsePathR, withCloseCheckpoint,
+  gradeSetup, favorMatchFor, type ExcursionState,
+} from './win-side-brain';
+import { computeLaneFavorBuckets, cryptoWinSideBucketsOf } from './win-side-lanes';
 
 type Bar = { t: number; o: number; h: number; l: number; c: number; v: number };
 export interface ShadowRunnerResult { decision: string; reasoning: string; score: number | null; price: number | null; dailyChangePercent: number | null; strategy: string; direction?: 'BUY' | 'SELL' }
@@ -105,6 +111,27 @@ export function ensureCryptoShadowTables(): Promise<void> {
         ADD COLUMN IF NOT EXISTS judge_verdict text, ADD COLUMN IF NOT EXISTS judge_ai_direction text,
         ADD COLUMN IF NOT EXISTS judge_confidence real, ADD COLUMN IF NOT EXISTS judge_reason text,
         ADD COLUMN IF NOT EXISTS judge_failure text`))
+      // Daily sentiment brief (2026-12-05): the shared brief snapshot at
+      // entry (Fear & Greed, crash flag, BTC 24h) so the learning loop
+      // can later grade whether trading WITH the brief paid. Stamps
+      // only — no entry reads them.
+      .then(() => pool.query(`ALTER TABLE crypto_shadow_context
+        ADD COLUMN IF NOT EXISTS sentiment_fear_greed int, ADD COLUMN IF NOT EXISTS sentiment_crash_flag boolean,
+        ADD COLUMN IF NOT EXISTS sentiment_btc_24h double precision`))
+      // Win-Side Brain, all-lanes extension (2026-12-06, win-side-lanes.ts):
+      // the excursion record on the TRADES row (peak_loss_pct mirrors the
+      // peak_gain_pct this lane already kept; path_r holds the R
+      // checkpoints the exit recipes grade against) and the setup-grade
+      // stamp on the CONTEXT row. Rows opened before this build carry
+      // NULLs and are excluded from recipe grading — no backfill.
+      .then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`))
+      .then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`))
+      .then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`))
+      .then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`))
+      .then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS setup_grade text`))
+      .then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_favor boolean`))
+      .then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_judge boolean`))
+      .then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_plan boolean`))
       .then(() => undefined)
       .catch((e) => { _ensured = null; throw e; });
   }
@@ -527,9 +554,33 @@ export async function resolveCryptoShadowTrades(userId: number): Promise<number>
     const ageH = (Date.now() - new Date(t.opened_at).getTime()) / 3_600_000;
     const short = t.direction !== 'long';
     let exit: number | null = null, why = '';
+    // Win-Side Brain excursion (win-side-lanes.ts): this lane resolves
+    // off spot price polls, not a candle walk, so each poll folds as a
+    // single observation — the favorable/adverse extreme of the prices
+    // the lane actually saw, plus an R checkpoint at the first poll at
+    // or past each fixed mark. Nothing is reconstructed between polls.
+    const wsOn = winSideBrainOn();
+    let exc: ExcursionState | null = null;
     if (px != null && px > 0) {
       const move = ((short ? t.entry_price - px : px - t.entry_price) / t.entry_price) * 100;
       if (t.peak_gain_pct == null || move > t.peak_gain_pct) await pool.query(`UPDATE crypto_shadow_trades SET peak_gain_pct=$2 WHERE id=$1`, [t.id, move]);
+      if (wsOn) {
+        exc = newExcursionState({
+          peakGainPct: Math.max(Number(t.peak_gain_pct) || 0, 0),
+          peakLossPct: Math.max(Number(t.peak_loss_pct) || 0, 0),
+          peakGainAtMin: t.peak_gain_at_min ?? null,
+          peakLossAtMin: t.peak_loss_at_min ?? null,
+          pathR: parsePathR(t.path_r) ?? {},
+        });
+        observeExcursionCandle(exc, {
+          atMin: ageH * 60,
+          gainPct: Math.max(move, 0), adversePct: Math.max(-move, 0),
+          closeR: Number(t.sl_pct) > 0 ? move / Number(t.sl_pct) : null,
+        });
+        await pool.query(
+          `UPDATE crypto_shadow_trades SET peak_loss_pct=$2, peak_gain_at_min=$3, peak_loss_at_min=$4, path_r=$5::jsonb WHERE id=$1`,
+          [t.id, exc.peakLossPct, exc.peakGainAtMin, exc.peakLossAtMin, JSON.stringify(exc.pathR)]).catch(() => {});
+      }
       // Gap-through fills at the worse of price and level (no optimistic stop fills).
       if (short ? px >= t.stop_loss : px <= t.stop_loss) { exit = short ? Math.max(px, t.stop_loss) : Math.min(px, t.stop_loss); why = 'stop'; }
       else if (short ? px <= t.take_profit : px >= t.take_profit) { exit = t.take_profit; why = 'target'; }
@@ -557,8 +608,11 @@ export async function resolveCryptoShadowTrades(userId: number): Promise<number>
     const net = gross != null ? gross - Number(t.cost_bps) / 100 : null;
     const r = net != null && t.sl_pct > 0 ? net / t.sl_pct : null;
     const upd = await pool.query(
-      `UPDATE crypto_shadow_trades SET status='closed', exit_price=$2, exit_reason=$3, gross_return_pct=$4, return_pct=$5, r_multiple=$6, closed_at=now()
-        WHERE id=$1 AND status='open'`, [t.id, exit, why, gross, net, r]);
+      `UPDATE crypto_shadow_trades SET status='closed', exit_price=$2, exit_reason=$3, gross_return_pct=$4, return_pct=$5, r_multiple=$6, closed_at=now(),
+              path_r=COALESCE($7::jsonb, path_r)
+        WHERE id=$1 AND status='open'`,
+      [t.id, exit, why, gross, net, r,
+       exc ? JSON.stringify(r != null ? (withCloseCheckpoint(exc.pathR, r) ?? exc.pathR) : exc.pathR) : null]);
     if (!upd.rowCount) continue;
     closed++;
     await pool.query(`UPDATE crypto_shadow_context SET closed_at=now(), exit_reason=$2, hold_minutes=$3, net_pct=$4 WHERE trade_id=$1`,
@@ -585,6 +639,12 @@ export async function runCryptoShadowAll(userId: number, cfg: any, symbols: stri
     [userId, String(COOLDOWN_MS())]);
   const btc = deps.universe('CBBTC') ? await deps.h1('CBBTC').catch(() => null) : null;
   const btcChange = btc ? pctChange(oldestFirst(btc.bars), 24) : null;
+  // Daily sentiment brief (sentiment-brief.ts): one read per cycle (the
+  // service caches for hours) — stamped onto every context row below so
+  // the learning loop can grade sentiment-aligned trades later. The
+  // brief is deterministic data, not AI, so it stamps in rules-only
+  // degraded mode too; off/unavailable → all-NULL stamps, lane unchanged.
+  const sStamp = sentimentStampOf(await getSentimentBrief().catch(() => null));
   const lo = num('CRYPTO_PAPER_SL_MIN', 1.5), hi = num('CRYPTO_PAPER_SL_MAX', 12), atrMult = num('CRYPTO_SL_ATR_MULT', 1.5), rr = num('CRYPTO_MIN_RR', 2);
   const floorMult = Number(process.env.CRYPTO_PAPER_COST_FLOOR_MULT ?? 3);
   let opened = 0;
@@ -754,17 +814,48 @@ export async function runCryptoShadowAll(userId: number, cfg: any, symbols: stri
           trend: h1Trend, candles: bars, evidence,
         }).catch(() => null);
       }
+      // ── Win-Side Brain setup grade (win-side-lanes.ts): stamp the
+      // candidate A / B / C from its three legs — a FAVOR-bucket match
+      // (the R-based win map), the AI judge's 'confirmed', and a
+      // triggered watch plan. A record only: it never blocks, sizes,
+      // or alters this shadow entry. Legs whose layer is off are
+      // stamped NULL, not false (the Kalshi lane's convention).
+      let setupGrade: string | null = null;
+      let gradeFavor: boolean | null = null;
+      let gradeJudge: boolean | null = null;
+      let gradePlan: boolean | null = null;
+      if (winSideBrainOn()) {
+        const judgeOn = cryptoShadowAiJudgeOn();
+        const wsFavorBuckets = await computeLaneFavorBuckets('crypto', userId).catch(() => []);
+        const legs = {
+          favor: favorMatchFor(wsFavorBuckets, strat, cryptoWinSideBucketsOf({
+            direction: ctx.direction, atr_pct: ctx.atr_pct, htf_aligned: aligned,
+            hour_utc: hourUtc, liquidity_usd: uni.liquidityUsd,
+            buy_share_h1: ctx.buy_share_h1, token_age_hours: ctx.token_age_hours,
+          })),
+          judge: judgeOn ? judge?.verdict === 'confirmed' : false,
+          plan: plansOn ? viaPlan : false,
+        };
+        setupGrade = gradeSetup(legs, { judge: judgeOn, plan: plansOn });
+        gradeFavor = legs.favor;
+        gradeJudge = judgeOn ? legs.judge : null;
+        gradePlan = plansOn ? legs.plan : null;
+      }
       await pool.query(
         `INSERT INTO crypto_shadow_context (trade_id, user_id, strategy, symbol, direction, liquidity_usd, change_1h, change_24h, volume_24h_usd, atr_pct,
            h1_trend, h4_trend, htf_aligned, live_gate_blocked, btc_change_24h, hour_utc, day_of_week, score, tags, advice_at_entry,
            buy_share_h1, buy_share_h24, txns_h1, txns_h24, buyers_h1, sellers_h1, market_cap_usd, token_age_hours, new_token,
-           judge_verdict, judge_ai_direction, judge_confidence, judge_reason, judge_failure)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34) ON CONFLICT (trade_id) DO NOTHING`,
+           judge_verdict, judge_ai_direction, judge_confidence, judge_reason, judge_failure,
+           sentiment_fear_greed, sentiment_crash_flag, sentiment_btc_24h,
+           setup_grade, grade_favor, grade_judge, grade_plan)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41) ON CONFLICT (trade_id) DO NOTHING`,
         [id, userId, strat, symbol, ctx.direction, uni.liquidityUsd, ch1, ch24, vol24 || null, ctx.atr_pct, h1Trend, h4Trend, aligned, gated, btcChange,
          hourUtc, new Date().getUTCDay(), sig.score ?? null, tags, advice,
          ctx.buy_share_h1, fl ? buyShare(fl.h24) : null, ctx.txns_h1, fl ? fl.h24.buys + fl.h24.sells : null,
          fl?.h1.buyers ?? null, fl?.h1.sellers ?? null, ctx.market_cap_usd, ctx.token_age_hours, !!uni.newToken,
-         judge?.verdict ?? null, judge?.aiDirection ?? null, judge?.confidence ?? null, judge?.reason ?? null, judge?.failure ?? null]).catch(() => {});
+         judge?.verdict ?? null, judge?.aiDirection ?? null, judge?.confidence ?? null, judge?.reason ?? null, judge?.failure ?? null,
+         sStamp.fearGreed, sStamp.crashFlag, sStamp.btc24h,
+         setupGrade, gradeFavor, gradeJudge, gradePlan]).catch(() => {});
       open.push({ strategy: strat, underlying: und });
       if (viaPlan) noteCryptoPlanEntry(userId);
       opened++;

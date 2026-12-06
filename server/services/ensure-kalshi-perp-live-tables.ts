@@ -57,6 +57,11 @@ export function ensureKalshiPerpLiveTables(): Promise<void> {
       // NULLs — history is never rewritten.
       .then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS fees_usd double precision`))
       .then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS cost_model text`))
+      // Win-Side Brain (2026-12-01, win-side-brain.ts): the setup grade
+      // the mirrored shadow entry carried, stamped on the live row when
+      // grade-based sizing (WIN_SIDE_GRADING) is on. NULL on every row
+      // opened with grading off or before this build.
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS setup_grade text`))
       .then(() => undefined)
       .catch((e) => { _ensured = null; throw e; });
   }
