@@ -14273,6 +14273,394 @@ var init_win_side_brain = __esm({
   }
 });
 
+// server/services/win-side-lanes.ts
+var win_side_lanes_exports = {};
+__export(win_side_lanes_exports, {
+  WIN_SIDE_LANES: () => WIN_SIDE_LANES,
+  aggregateLaneFavorBuckets: () => aggregateLaneFavorBuckets,
+  buildLaneWinSideLoopSection: () => buildLaneWinSideLoopSection,
+  computeLaneFavorBuckets: () => computeLaneFavorBuckets,
+  computeLaneGradeProof: () => computeLaneGradeProof,
+  computeLaneRecipeReports: () => computeLaneRecipeReports,
+  cryptoRecipeFacts: () => cryptoRecipeFacts,
+  cryptoWinSideBucketsOf: () => cryptoWinSideBucketsOf,
+  fxRecipeFacts: () => fxRecipeFacts,
+  fxWinSideBucketsOf: () => fxWinSideBucketsOf,
+  getAllLaneWinSideReports: () => getAllLaneWinSideReports,
+  getLaneRecipeDefaults: () => getLaneRecipeDefaults,
+  getLaneWinSidePanelReport: () => getLaneWinSidePanelReport,
+  isWinSideLane: () => isWinSideLane,
+  setLaneRecipeDefault: () => setLaneRecipeDefault,
+  solRecipeFacts: () => solRecipeFacts,
+  solWinSideBucketsOf: () => solWinSideBucketsOf
+});
+function solWinSideBucketsOf(c) {
+  const b = {};
+  if (c.session) b.session = c.session;
+  if (c.hour_utc != null) {
+    const s = Math.floor(c.hour_utc / 4) * 4;
+    b.hourUtc = `${String(s).padStart(2, "0")}-${String(s + 4).padStart(2, "0")}UTC`;
+  }
+  if (c.liquidity_usd != null && c.liquidity_usd > 0) b.liquidity = c.liquidity_usd < 25e3 ? "<25k" : c.liquidity_usd < 1e5 ? "25-100k" : c.liquidity_usd < 1e6 ? "100k-1M" : "1M+";
+  if (c.price_change_1h != null) b.momentum1h = c.price_change_1h < -10 ? "down10%+" : c.price_change_1h < 0 ? "down0-10%" : c.price_change_1h < 40 ? "up0-40%" : "up40%+";
+  if (c.buy_ratio_1h != null) b.buyRatio = c.buy_ratio_1h < 0.45 ? "sellers<45%" : c.buy_ratio_1h < 0.55 ? "balanced" : c.buy_ratio_1h < 0.65 ? "buyers55-65%" : "buyers65%+";
+  if (c.token_age_hours != null) b.age = c.token_age_hours < 24 ? "<24h" : c.token_age_hours < 168 ? "1-7d" : "7d+";
+  if (c.dex) b.dex = c.dex;
+  return b;
+}
+function cryptoWinSideBucketsOf(c) {
+  const b = {};
+  if (c.direction) b.side = c.direction === "long" ? "long" : "short";
+  if (c.atr_pct != null) b.volatility = c.atr_pct < 0.5 ? "atr<0.5%" : c.atr_pct < 1 ? "atr0.5-1%" : c.atr_pct < 2 ? "atr1-2%" : "atr2%+";
+  if (c.htf_aligned != null) b.htf = c.htf_aligned ? "aligned" : "against";
+  if (c.hour_utc != null) {
+    const s = Math.floor(c.hour_utc / 4) * 4;
+    b.hourUtc = `${String(s).padStart(2, "0")}-${String(s + 4).padStart(2, "0")}UTC`;
+  }
+  if (c.liquidity_usd != null && c.liquidity_usd > 0) b.liquidity = c.liquidity_usd < 1e5 ? "<100k" : c.liquidity_usd < 1e6 ? "100k-1M" : c.liquidity_usd < 1e7 ? "1M-10M" : "10M+";
+  if (c.buy_share_h1 != null) b.buyShare = c.buy_share_h1 < 0.45 ? "sellers<45%" : c.buy_share_h1 < 0.55 ? "balanced" : c.buy_share_h1 < 0.65 ? "buyers55-65%" : "buyers65%+";
+  if (c.token_age_hours != null) b.age = c.token_age_hours < 72 ? "<3d" : c.token_age_hours < 720 ? "3-30d" : "30d+";
+  return b;
+}
+function fxWinSideBucketsOf(c) {
+  const b = {};
+  if (c.session) b.session = c.session;
+  if (c.direction) b.side = c.direction === "BUY" ? "long" : "short";
+  return b;
+}
+function aggregateLaneFavorBuckets(rows) {
+  const g = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    if (r.rMultiple == null || !Number.isFinite(r.rMultiple)) continue;
+    for (const [dim, bucket] of Object.entries(r.buckets)) {
+      const k2 = `${r.strategy}|${dim}|${bucket}`;
+      (g.get(k2) ?? g.set(k2, []).get(k2)).push(r.rMultiple);
+    }
+  }
+  return Array.from(g.entries()).map(([k2, v]) => {
+    const [strategy, dim, bucket] = k2.split("|");
+    const avgR = v.reduce((a, b) => a + b, 0) / v.length;
+    const winRate2 = v.filter((x) => x > 0).length / v.length;
+    return {
+      strategy,
+      dim,
+      bucket,
+      n: v.length,
+      avgR,
+      winRate: winRate2,
+      favor: v.length >= FAVOR_MIN_N && avgR >= FAVOR_MIN_AVG_R && winRate2 >= FAVOR_MIN_WIN_RATE
+    };
+  }).sort((a, b) => b.avgR - a.avgR || b.n - a.n);
+}
+function cryptoRecipeFacts(r) {
+  return {
+    strategy: String(r.strategy),
+    direction: r.direction === "long" ? "long" : "short",
+    entryPrice: Number(r.entry_price),
+    takeProfit: Number(r.take_profit),
+    slPct: Number(r.sl_pct),
+    rMultiple: numOrNull(r.r_multiple),
+    exitReason: r.exit_reason == null ? null : String(r.exit_reason),
+    peakGainPct: numOrNull(r.peak_gain_pct),
+    peakGainAtMin: numOrNull(r.peak_gain_at_min),
+    peakLossPct: numOrNull(r.peak_loss_pct),
+    pathR: parsePathR(r.path_r)
+  };
+}
+function solRecipeFacts(r) {
+  const entry = Number(r.entry_price), slPct = Number(r.sl_pct), net = numOrNull(r.net_pct);
+  if (!(entry > 0) || !(slPct > 0) || net == null) return null;
+  const targetPct = Number(r.target_pct);
+  const reason = r.exit_reason == null ? null : String(r.exit_reason);
+  return {
+    strategy: String(r.strategy_id),
+    direction: "long",
+    entryPrice: entry,
+    takeProfit: Number.isFinite(targetPct) ? entry * (1 + targetPct / 100) : entry,
+    slPct,
+    rMultiple: net / slPct,
+    exitReason: reason === "tp" ? "target" : reason === "sl" ? "stop" : reason,
+    peakGainPct: numOrNull(r.peak_gain_pct),
+    peakGainAtMin: numOrNull(r.peak_gain_at_min),
+    peakLossPct: numOrNull(r.peak_loss_pct),
+    pathR: parsePathR(r.path_r)
+  };
+}
+function fxRecipeFacts(r) {
+  const entry = Number(r.entry), stop = Number(r.stop_loss);
+  if (!(entry > 0) || !(stop > 0) || stop === entry) return null;
+  const status = String(r.status);
+  return {
+    strategy: String(r.source || "fx_shadow"),
+    direction: r.direction === "BUY" ? "long" : "short",
+    entryPrice: entry,
+    takeProfit: Number(r.take_profit),
+    slPct: Math.abs(entry - stop) / entry * 100,
+    rMultiple: numOrNull(r.r_multiple),
+    exitReason: status === "win" ? "target" : status === "loss" ? "stop" : status,
+    peakGainPct: numOrNull(r.peak_gain_pct),
+    peakGainAtMin: numOrNull(r.peak_gain_at_min),
+    peakLossPct: numOrNull(r.peak_loss_pct),
+    pathR: parsePathR(r.path_r)
+  };
+}
+async function loadLaneRecipeTrades(lane, userId, days, cap = 2e3) {
+  const byStrategy = /* @__PURE__ */ new Map();
+  const push = (t) => {
+    if (!t) return;
+    (byStrategy.get(t.strategy) ?? byStrategy.set(t.strategy, []).get(t.strategy)).push(t);
+  };
+  if (lane === "crypto") {
+    const { rows } = await pool.query(
+      `SELECT strategy, direction, entry_price, take_profit, sl_pct, r_multiple, exit_reason,
+              peak_gain_pct, peak_gain_at_min, peak_loss_pct, path_r
+         FROM crypto_shadow_trades
+        WHERE user_id=$1 AND status='closed' AND r_multiple IS NOT NULL AND path_r IS NOT NULL
+          AND closed_at >= now() - ($2::int * interval '1 day')
+        ORDER BY closed_at ASC LIMIT $3`,
+      [userId, days, cap]
+    ).catch(() => ({ rows: [] }));
+    rows.forEach((r) => push(cryptoRecipeFacts(r)));
+  } else if (lane === "sol") {
+    const { rows } = await pool.query(
+      `SELECT strategy_id, entry_price, target_pct, sl_pct, net_pct, exit_reason,
+              peak_gain_pct, peak_gain_at_min, peak_loss_pct, path_r
+         FROM sol_shadow_context
+        WHERE user_id=$1 AND closed_at IS NOT NULL AND net_pct IS NOT NULL AND path_r IS NOT NULL
+          AND closed_at >= now() - ($2::int * interval '1 day')
+        ORDER BY closed_at ASC LIMIT $3`,
+      [userId, days, cap]
+    ).catch(() => ({ rows: [] }));
+    rows.forEach((r) => push(solRecipeFacts(r)));
+  } else {
+    const { rows } = await pool.query(
+      `SELECT source, direction, entry, stop_loss, take_profit, r_multiple, status,
+              peak_gain_pct, peak_gain_at_min, peak_loss_pct, path_r
+         FROM brain_shadow_trades
+        WHERE user_id=$1 AND status IN ('win','loss') AND r_multiple IS NOT NULL AND path_r IS NOT NULL
+          AND resolved_at >= now() - ($2::int * interval '1 day')
+        ORDER BY resolved_at ASC LIMIT $3`,
+      [userId, days, cap]
+    ).catch(() => ({ rows: [] }));
+    rows.forEach((r) => push(fxRecipeFacts(r)));
+  }
+  return byStrategy;
+}
+async function computeLaneRecipeReports(lane, userId, days = 60) {
+  if (!winSideBrainOn()) return [];
+  const byStrategy = await loadLaneRecipeTrades(lane, userId, days);
+  return Array.from(byStrategy.entries()).map(([strategy, trades]) => gradeStrategyRecipes(strategy, trades)).sort((a, b) => b.shared - a.shared || a.strategy.localeCompare(b.strategy));
+}
+async function loadLaneFavorRows(lane, userId, sinceMs, untilMs) {
+  const since = sinceMs ? new Date(sinceMs).toISOString() : null;
+  const until = untilMs ? new Date(untilMs).toISOString() : null;
+  if (lane === "crypto") {
+    const { rows: rows2 } = await pool.query(
+      `SELECT c.strategy, t.r_multiple, c.direction, c.atr_pct, c.htf_aligned, c.hour_utc,
+              c.liquidity_usd, c.buy_share_h1, c.token_age_hours
+         FROM crypto_shadow_context c JOIN crypto_shadow_trades t ON t.id = c.trade_id
+        WHERE c.user_id=$1 AND c.closed_at IS NOT NULL AND t.r_multiple IS NOT NULL
+          AND ($2::timestamptz IS NULL OR c.closed_at >= $2)
+          AND ($3::timestamptz IS NULL OR c.closed_at < $3)`,
+      [userId, since, until]
+    ).catch(() => ({ rows: [] }));
+    return rows2.map((r) => ({
+      strategy: String(r.strategy),
+      rMultiple: numOrNull(r.r_multiple),
+      buckets: cryptoWinSideBucketsOf(r)
+    }));
+  }
+  if (lane === "sol") {
+    const { rows: rows2 } = await pool.query(
+      `SELECT strategy_id, net_pct, sl_pct, session, hour_utc, liquidity_usd,
+              price_change_1h, buy_ratio_1h, token_age_hours, dex
+         FROM sol_shadow_context
+        WHERE user_id=$1 AND closed_at IS NOT NULL AND net_pct IS NOT NULL AND sl_pct IS NOT NULL AND sl_pct > 0
+          AND ($2::timestamptz IS NULL OR closed_at >= $2)
+          AND ($3::timestamptz IS NULL OR closed_at < $3)`,
+      [userId, since, until]
+    ).catch(() => ({ rows: [] }));
+    return rows2.map((r) => ({
+      strategy: String(r.strategy_id),
+      rMultiple: Number(r.sl_pct) > 0 ? Number(r.net_pct) / Number(r.sl_pct) : null,
+      buckets: solWinSideBucketsOf(r)
+    }));
+  }
+  const { rows } = await pool.query(
+    `SELECT source, session, direction, r_multiple
+       FROM brain_shadow_trades
+      WHERE user_id=$1 AND status IN ('win','loss') AND r_multiple IS NOT NULL
+        AND ($2::timestamptz IS NULL OR resolved_at >= $2)
+        AND ($3::timestamptz IS NULL OR resolved_at < $3)`,
+    [userId, since, until]
+  ).catch(() => ({ rows: [] }));
+  return rows.map((r) => ({
+    strategy: String(r.source || "fx_shadow"),
+    rMultiple: numOrNull(r.r_multiple),
+    buckets: fxWinSideBucketsOf(r)
+  }));
+}
+async function computeLaneFavorBuckets(lane, userId, days = 60) {
+  if (!winSideBrainOn()) return [];
+  const key = `${lane}|${userId}|${days}`;
+  const hit = _favorCache2.get(key);
+  if (hit && Date.now() - hit.at < 15 * 6e4) return hit.buckets;
+  const rows = await loadLaneFavorRows(lane, userId, Date.now() - days * 864e5, null);
+  const buckets = aggregateLaneFavorBuckets(rows);
+  _favorCache2.set(key, { at: Date.now(), buckets });
+  return buckets;
+}
+async function computeLaneGradeProof(lane, userId, days = 60) {
+  const empty = { a: { n: 0, avgR: null }, b: { n: 0, avgR: null }, c: { n: 0, avgR: null }, working: null };
+  if (!winSideBrainOn()) return empty;
+  let rows = [];
+  if (lane === "crypto") {
+    ({ rows } = await pool.query(
+      `SELECT c.setup_grade AS grade, t.r_multiple
+         FROM crypto_shadow_context c JOIN crypto_shadow_trades t ON t.id = c.trade_id
+        WHERE c.user_id=$1 AND c.closed_at IS NOT NULL AND c.setup_grade IS NOT NULL AND t.r_multiple IS NOT NULL
+          AND c.closed_at >= now() - ($2::int * interval '1 day') LIMIT 2000`,
+      [userId, days]
+    ).catch(() => ({ rows: [] })));
+    return summarizeGradeProof(rows.map((r) => ({ grade: r.grade, rMultiple: numOrNull(r.r_multiple) })));
+  }
+  if (lane === "sol") {
+    ({ rows } = await pool.query(
+      `SELECT setup_grade AS grade, net_pct, sl_pct FROM sol_shadow_context
+        WHERE user_id=$1 AND closed_at IS NOT NULL AND setup_grade IS NOT NULL
+          AND net_pct IS NOT NULL AND sl_pct IS NOT NULL AND sl_pct > 0
+          AND closed_at >= now() - ($2::int * interval '1 day') LIMIT 2000`,
+      [userId, days]
+    ).catch(() => ({ rows: [] })));
+    return summarizeGradeProof(rows.map((r) => ({
+      grade: r.grade,
+      rMultiple: Number(r.sl_pct) > 0 ? Number(r.net_pct) / Number(r.sl_pct) : null
+    })));
+  }
+  ({ rows } = await pool.query(
+    `SELECT setup_grade AS grade, r_multiple FROM brain_shadow_trades
+      WHERE user_id=$1 AND status IN ('win','loss') AND setup_grade IS NOT NULL AND r_multiple IS NOT NULL
+        AND resolved_at >= now() - ($2::int * interval '1 day') LIMIT 2000`,
+    [userId, days]
+  ).catch(() => ({ rows: [] })));
+  return summarizeGradeProof(rows.map((r) => ({ grade: r.grade, rMultiple: numOrNull(r.r_multiple) })));
+}
+async function getLaneRecipeDefaults(lane, userId) {
+  try {
+    const v = await getRuntimeStateStrict(DEFAULTS_SCOPE2, laneDefaultsKey(lane, userId));
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const out = {};
+      for (const [k2, val] of Object.entries(v)) {
+        if (["R0", "R1", "R2", "R3", "R4"].includes(val) && val !== "R0") out[k2] = val;
+      }
+      return out;
+    }
+  } catch {
+  }
+  return {};
+}
+async function setLaneRecipeDefault(lane, userId, strategy, recipe) {
+  const cur = await getLaneRecipeDefaults(lane, userId);
+  if (recipe === "R0") delete cur[strategy];
+  else cur[strategy] = recipe;
+  saveRuntimeState(DEFAULTS_SCOPE2, laneDefaultsKey(lane, userId), cur);
+  return cur;
+}
+async function getLaneWinSidePanelReport(lane, userId) {
+  const base = {
+    lane,
+    enabled: winSideBrainOn(),
+    recipesEnabled: winSideRecipesOn(),
+    gradingEnabled: false,
+    strategies: [],
+    favorBuckets: [],
+    favorCount: 0,
+    gradeProof: { a: { n: 0, avgR: null }, b: { n: 0, avgR: null }, c: { n: 0, avgR: null }, working: null },
+    proposals: [],
+    defaults: {}
+  };
+  base.gradingEnabled = winSideGradingOn();
+  if (!base.enabled) return base;
+  const [strategies, buckets, gradeProof, defaults] = await Promise.all([
+    computeLaneRecipeReports(lane, userId).catch(() => []),
+    computeLaneFavorBuckets(lane, userId).catch(() => []),
+    computeLaneGradeProof(lane, userId).catch(() => base.gradeProof),
+    getLaneRecipeDefaults(lane, userId).catch(() => ({}))
+  ]);
+  const favorBuckets = buckets.filter((b) => b.favor);
+  const proposals = [];
+  if (base.recipesEnabled) {
+    for (const rep of strategies) {
+      for (const s of rep.standings) {
+        if (s.clearsBar && defaults[rep.strategy] !== s.recipe) {
+          proposals.push({ strategy: rep.strategy, recipe: s.recipe, deltaR: s.deltaR, n: s.n });
+        }
+      }
+    }
+  }
+  return { ...base, strategies, favorBuckets, favorCount: favorBuckets.length, gradeProof, proposals, defaults };
+}
+async function getAllLaneWinSideReports(userId) {
+  const [sol, crypto18, fx] = await Promise.all([
+    getLaneWinSidePanelReport("sol", userId),
+    getLaneWinSidePanelReport("crypto", userId),
+    getLaneWinSidePanelReport("fx", userId)
+  ]);
+  return { sol, crypto: crypto18, fx };
+}
+async function buildLaneWinSideLoopSection(lane, userId, curStartMs, priorStartMs) {
+  const empty = {
+    recipeLeaders: [],
+    newFavor: [],
+    droppedFavor: [],
+    gradeProof: { a: { n: 0, avgR: null }, b: { n: 0, avgR: null }, c: { n: 0, avgR: null }, working: null },
+    proposals: 0
+  };
+  if (!winSideBrainOn()) return empty;
+  try {
+    const [reports, curRows, priorRows, gradeProof, defaults] = await Promise.all([
+      computeLaneRecipeReports(lane, userId).catch(() => []),
+      loadLaneFavorRows(lane, userId, curStartMs, null),
+      loadLaneFavorRows(lane, userId, priorStartMs, curStartMs),
+      computeLaneGradeProof(lane, userId).catch(() => empty.gradeProof),
+      getLaneRecipeDefaults(lane, userId).catch(() => ({}))
+    ]);
+    const curFavor = new Set(aggregateLaneFavorBuckets(curRows).filter((b) => b.favor).map(favorKey2));
+    const priorFavor = new Set(aggregateLaneFavorBuckets(priorRows).filter((b) => b.favor).map(favorKey2));
+    let proposals = 0;
+    if (winSideRecipesOn()) {
+      for (const rep of reports) {
+        for (const s of rep.standings) if (s.clearsBar && defaults[rep.strategy] !== s.recipe) proposals++;
+      }
+    }
+    return {
+      recipeLeaders: reports.filter((r) => r.leader != null).map((r) => ({ strategy: r.strategy, leader: r.leader, deltaR: r.leaderDeltaR, shared: r.shared })),
+      newFavor: Array.from(curFavor).filter((k2) => !priorFavor.has(k2)),
+      droppedFavor: Array.from(priorFavor).filter((k2) => !curFavor.has(k2)),
+      gradeProof,
+      proposals
+    };
+  } catch {
+    return empty;
+  }
+}
+var WIN_SIDE_LANES, isWinSideLane, numOrNull, _favorCache2, DEFAULTS_SCOPE2, laneDefaultsKey, favorKey2;
+var init_win_side_lanes = __esm({
+  "server/services/win-side-lanes.ts"() {
+    "use strict";
+    init_db();
+    init_runtime_state();
+    init_win_side_brain();
+    WIN_SIDE_LANES = ["sol", "crypto", "fx"];
+    isWinSideLane = (v) => v === "sol" || v === "crypto" || v === "fx";
+    numOrNull = (v) => v == null ? null : Number.isFinite(Number(v)) ? Number(v) : null;
+    _favorCache2 = /* @__PURE__ */ new Map();
+    DEFAULTS_SCOPE2 = "win_side_brain";
+    laneDefaultsKey = (lane, userId) => `recipe_defaults:${lane}:${userId}`;
+    favorKey2 = (b) => `${b.strategy}|${b.dim}|${b.bucket}`;
+  }
+});
+
 // server/services/improvement-loop.ts
 var improvement_loop_exports = {};
 __export(improvement_loop_exports, {
@@ -14411,7 +14799,7 @@ function appendSnapshot(history, snap, cap) {
   const next = [...history, snap];
   return next.length > cap ? next.slice(next.length - cap) : next;
 }
-function buildSnapshot2(atMs, bounds, trends, throttled, winSide) {
+function buildSnapshot2(atMs, bounds, trends, throttled, winSide, winSideLanes) {
   const iso2 = (ms) => new Date(ms).toISOString();
   return {
     at: iso2(atMs),
@@ -14421,7 +14809,8 @@ function buildSnapshot2(atMs, bounds, trends, throttled, winSide) {
     priorEnd: iso2(bounds.curStart),
     strategies: trends,
     throttled,
-    ...winSide ? { winSide } : {}
+    ...winSide ? { winSide } : {},
+    ...winSideLanes ? { winSideLanes } : {}
   };
 }
 async function loadSnapshots() {
@@ -14638,7 +15027,20 @@ async function runImprovementEvaluation(nowMs = Date.now()) {
         console.error("[improvement-loop] win-side section failed (non-fatal):", e?.message || e);
       }
     }
-    const snap = buildSnapshot2(nowMs, bounds, trends, entries, winSide);
+    let winSideLanes;
+    if (perpUser) {
+      try {
+        const { buildLaneWinSideLoopSection: buildLaneWinSideLoopSection2, WIN_SIDE_LANES: WIN_SIDE_LANES2 } = await Promise.resolve().then(() => (init_win_side_lanes(), win_side_lanes_exports));
+        const sections = {};
+        for (const lane of WIN_SIDE_LANES2) {
+          sections[lane] = await buildLaneWinSideLoopSection2(lane, perpUser.userId, bounds.curStart, bounds.priorStart);
+        }
+        winSideLanes = sections;
+      } catch (e) {
+        console.error("[improvement-loop] win-side lanes section failed (non-fatal):", e?.message || e);
+      }
+    }
+    const snap = buildSnapshot2(nowMs, bounds, trends, entries, winSide, winSideLanes);
     const history = await loadSnapshots();
     saveRuntimeState(SNAPSHOT_SCOPE, STORE_KEY, appendSnapshot(history, snap, improvementSnapshotCap()));
     _lastSnapshot = snap;
@@ -14679,7 +15081,8 @@ async function getImprovementLoopHealth() {
     engines,
     throttled: active.map((e) => ({ userId: e.userId, engine: e.engine, strategy: e.strategy, pausedUntil: e.pausedUntil })),
     throttleCount: active.length,
-    winSide: snap?.winSide ?? null
+    winSide: snap?.winSide ?? null,
+    winSideLanes: snap?.winSideLanes ?? null
   };
 }
 function startImprovementLoop() {
@@ -16115,7 +16518,7 @@ function computeCrashVerdict(i) {
 function utcDayOf(nowMs) {
   return new Date(nowMs).toISOString().slice(0, 10);
 }
-function numOrNull(x) {
+function numOrNull2(x) {
   if (x == null) return null;
   const v = Number(x);
   return Number.isFinite(v) ? v : null;
@@ -16131,9 +16534,9 @@ function isTodayUtc(time, nowMs) {
 function assembleSentimentBrief(parts, nowMs) {
   let fearGreed = null;
   if (parts.fearGreed) {
-    const value = numOrNull(parts.fearGreed.value);
+    const value = numOrNull2(parts.fearGreed.value);
     if (value != null && value >= 0 && value <= 100) {
-      const prevValue = numOrNull(parts.fearGreed.prevValue);
+      const prevValue = numOrNull2(parts.fearGreed.prevValue);
       fearGreed = {
         value,
         label: String(parts.fearGreed.label || ""),
@@ -16142,7 +16545,7 @@ function assembleSentimentBrief(parts, nowMs) {
       };
     }
   }
-  const tape = parts.tape ? { BTC: numOrNull(parts.tape.BTC), ETH: numOrNull(parts.tape.ETH), SOL: numOrNull(parts.tape.SOL) } : null;
+  const tape = parts.tape ? { BTC: numOrNull2(parts.tape.BTC), ETH: numOrNull2(parts.tape.ETH), SOL: numOrNull2(parts.tape.SOL) } : null;
   const headlineMood = parts.headlines ? scoreHeadlineMood(parts.headlines) : null;
   let highImpactEvents = null;
   if (parts.calendarEvents) {
@@ -16161,7 +16564,7 @@ function assembleSentimentBrief(parts, nowMs) {
     eth24hPct: tape?.ETH ?? null,
     fearGreed: fearGreed?.value ?? null,
     fearGreedChange24h: fearGreed?.change24h ?? null,
-    liquidations24hUsd: numOrNull(parts.liquidations24hUsd)
+    liquidations24hUsd: numOrNull2(parts.liquidations24hUsd)
   });
   return {
     briefVersion: SENTIMENT_BRIEF_VERSION,
@@ -16169,7 +16572,7 @@ function assembleSentimentBrief(parts, nowMs) {
     utcDay: utcDayOf(nowMs),
     fearGreed,
     tape,
-    liquidations24hUsd: numOrNull(parts.liquidations24hUsd),
+    liquidations24hUsd: numOrNull2(parts.liquidations24hUsd),
     headlineMood,
     highImpactEvents,
     crashFlag: verdict.crash,
@@ -16255,9 +16658,9 @@ async function fetchTapeReal() {
   if (!res2.ok) return null;
   const data = await res2.json();
   const tape = {
-    BTC: numOrNull(data?.bitcoin?.usd_24h_change),
-    ETH: numOrNull(data?.ethereum?.usd_24h_change),
-    SOL: numOrNull(data?.solana?.usd_24h_change)
+    BTC: numOrNull2(data?.bitcoin?.usd_24h_change),
+    ETH: numOrNull2(data?.ethereum?.usd_24h_change),
+    SOL: numOrNull2(data?.solana?.usd_24h_change)
   };
   return tape.BTC == null && tape.ETH == null && tape.SOL == null ? null : tape;
 }
@@ -18149,7 +18552,7 @@ function ensureCryptoShadowTables() {
         ADD COLUMN IF NOT EXISTS judge_confidence real, ADD COLUMN IF NOT EXISTS judge_reason text,
         ADD COLUMN IF NOT EXISTS judge_failure text`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context
         ADD COLUMN IF NOT EXISTS sentiment_fear_greed int, ADD COLUMN IF NOT EXISTS sentiment_crash_flag boolean,
-        ADD COLUMN IF NOT EXISTS sentiment_btc_24h double precision`)).then(() => void 0).catch((e) => {
+        ADD COLUMN IF NOT EXISTS sentiment_btc_24h double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_favor boolean`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_judge boolean`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_plan boolean`)).then(() => void 0).catch((e) => {
       _ensured2 = null;
       throw e;
     });
@@ -18509,9 +18912,31 @@ async function resolveCryptoShadowTrades(userId) {
     const ageH = (Date.now() - new Date(t.opened_at).getTime()) / 36e5;
     const short = t.direction !== "long";
     let exit = null, why = "";
+    const wsOn = winSideBrainOn();
+    let exc = null;
     if (px != null && px > 0) {
       const move = (short ? t.entry_price - px : px - t.entry_price) / t.entry_price * 100;
       if (t.peak_gain_pct == null || move > t.peak_gain_pct) await pool.query(`UPDATE crypto_shadow_trades SET peak_gain_pct=$2 WHERE id=$1`, [t.id, move]);
+      if (wsOn) {
+        exc = newExcursionState({
+          peakGainPct: Math.max(Number(t.peak_gain_pct) || 0, 0),
+          peakLossPct: Math.max(Number(t.peak_loss_pct) || 0, 0),
+          peakGainAtMin: t.peak_gain_at_min ?? null,
+          peakLossAtMin: t.peak_loss_at_min ?? null,
+          pathR: parsePathR(t.path_r) ?? {}
+        });
+        observeExcursionCandle(exc, {
+          atMin: ageH * 60,
+          gainPct: Math.max(move, 0),
+          adversePct: Math.max(-move, 0),
+          closeR: Number(t.sl_pct) > 0 ? move / Number(t.sl_pct) : null
+        });
+        await pool.query(
+          `UPDATE crypto_shadow_trades SET peak_loss_pct=$2, peak_gain_at_min=$3, peak_loss_at_min=$4, path_r=$5::jsonb WHERE id=$1`,
+          [t.id, exc.peakLossPct, exc.peakGainAtMin, exc.peakLossAtMin, JSON.stringify(exc.pathR)]
+        ).catch(() => {
+        });
+      }
       if (short ? px >= t.stop_loss : px <= t.stop_loss) {
         exit = short ? Math.max(px, t.stop_loss) : Math.min(px, t.stop_loss);
         why = "stop";
@@ -18548,9 +18973,18 @@ async function resolveCryptoShadowTrades(userId) {
     const net = gross != null ? gross - Number(t.cost_bps) / 100 : null;
     const r = net != null && t.sl_pct > 0 ? net / t.sl_pct : null;
     const upd = await pool.query(
-      `UPDATE crypto_shadow_trades SET status='closed', exit_price=$2, exit_reason=$3, gross_return_pct=$4, return_pct=$5, r_multiple=$6, closed_at=now()
+      `UPDATE crypto_shadow_trades SET status='closed', exit_price=$2, exit_reason=$3, gross_return_pct=$4, return_pct=$5, r_multiple=$6, closed_at=now(),
+              path_r=COALESCE($7::jsonb, path_r)
         WHERE id=$1 AND status='open'`,
-      [t.id, exit, why, gross, net, r]
+      [
+        t.id,
+        exit,
+        why,
+        gross,
+        net,
+        r,
+        exc ? JSON.stringify(r != null ? withCloseCheckpoint(exc.pathR, r) ?? exc.pathR : exc.pathR) : null
+      ]
     );
     if (!upd.rowCount) continue;
     closed++;
@@ -18750,13 +19184,39 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
           evidence
         }).catch(() => null);
       }
+      let setupGrade = null;
+      let gradeFavor = null;
+      let gradeJudge = null;
+      let gradePlan = null;
+      if (winSideBrainOn()) {
+        const judgeOn = cryptoShadowAiJudgeOn();
+        const wsFavorBuckets = await computeLaneFavorBuckets("crypto", userId).catch(() => []);
+        const legs = {
+          favor: favorMatchFor(wsFavorBuckets, strat, cryptoWinSideBucketsOf({
+            direction: ctx.direction,
+            atr_pct: ctx.atr_pct,
+            htf_aligned: aligned,
+            hour_utc: hourUtc,
+            liquidity_usd: uni.liquidityUsd,
+            buy_share_h1: ctx.buy_share_h1,
+            token_age_hours: ctx.token_age_hours
+          })),
+          judge: judgeOn ? judge?.verdict === "confirmed" : false,
+          plan: plansOn ? viaPlan : false
+        };
+        setupGrade = gradeSetup(legs, { judge: judgeOn, plan: plansOn });
+        gradeFavor = legs.favor;
+        gradeJudge = judgeOn ? legs.judge : null;
+        gradePlan = plansOn ? legs.plan : null;
+      }
       await pool.query(
         `INSERT INTO crypto_shadow_context (trade_id, user_id, strategy, symbol, direction, liquidity_usd, change_1h, change_24h, volume_24h_usd, atr_pct,
            h1_trend, h4_trend, htf_aligned, live_gate_blocked, btc_change_24h, hour_utc, day_of_week, score, tags, advice_at_entry,
            buy_share_h1, buy_share_h24, txns_h1, txns_h24, buyers_h1, sellers_h1, market_cap_usd, token_age_hours, new_token,
            judge_verdict, judge_ai_direction, judge_confidence, judge_reason, judge_failure,
-           sentiment_fear_greed, sentiment_crash_flag, sentiment_btc_24h)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37) ON CONFLICT (trade_id) DO NOTHING`,
+           sentiment_fear_greed, sentiment_crash_flag, sentiment_btc_24h,
+           setup_grade, grade_favor, grade_judge, grade_plan)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41) ON CONFLICT (trade_id) DO NOTHING`,
         [
           id,
           userId,
@@ -18794,7 +19254,11 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
           judge?.failure ?? null,
           sStamp.fearGreed,
           sStamp.crashFlag,
-          sStamp.btc24h
+          sStamp.btc24h,
+          setupGrade,
+          gradeFavor,
+          gradeJudge,
+          gradePlan
         ]
       ).catch(() => {
       });
@@ -18815,6 +19279,8 @@ var init_crypto_shadow = __esm({
     init_trail_brain();
     init_sentiment_brief();
     init_crypto_watch_plans();
+    init_win_side_brain();
+    init_win_side_lanes();
     num4 = (n, d) => {
       const v = Number(process.env[n]);
       return Number.isFinite(v) && v > 0 ? v : d;
@@ -20917,6 +21383,13 @@ async function ensureTable2() {
       source text, reason text, status text not null default 'open', r_multiple real,
       created_at timestamptz default now(), resolved_at timestamptz)`);
     await pool2.query(`CREATE INDEX IF NOT EXISTS brain_shadow_open ON brain_shadow_trades (user_id, symbol, status)`);
+    await pool2.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_pct double precision`);
+    await pool2.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`);
+    await pool2.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`);
+    await pool2.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`);
+    await pool2.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`);
+    await pool2.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS setup_grade text`);
+    await pool2.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS grade_favor boolean`);
     _tableReady = true;
   }
   if (!_openKeysLoaded) {
@@ -20952,11 +21425,23 @@ function recordShadow(userId, p2, onSkip, onOpen) {
       const validTP = tp > 0 && (buy ? tp > p2.entry : tp < p2.entry);
       if (!validTP) tp = buy ? p2.entry + 2 * risk : p2.entry - 2 * risk;
       const session3 = sessionForHour((/* @__PURE__ */ new Date()).getUTCHours());
+      let setupGrade = null;
+      let gradeFavor = null;
+      if (winSideBrainOn()) {
+        const fav = await computeLaneFavorBuckets("fx", userId).catch(() => []);
+        const legs = {
+          favor: favorMatchFor(fav, p2.source, fxWinSideBucketsOf({ session: session3, direction: p2.direction })),
+          judge: false,
+          plan: false
+        };
+        setupGrade = gradeSetup(legs, { judge: false, plan: false });
+        gradeFavor = legs.favor;
+      }
       _openKeys.add(key);
       await pool2.query(
-        `INSERT INTO brain_shadow_trades (user_id, symbol, session, direction, entry, stop_loss, take_profit, source, reason)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        [userId, sym2, session3, p2.direction, p2.entry, sl, tp, p2.source, String(p2.reason).slice(0, 300)]
+        `INSERT INTO brain_shadow_trades (user_id, symbol, session, direction, entry, stop_loss, take_profit, source, reason, setup_grade, grade_favor)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [userId, sym2, session3, p2.direction, p2.entry, sl, tp, p2.source, String(p2.reason).slice(0, 300), setupGrade, gradeFavor]
       ).catch((e) => {
         _openKeys.delete(key);
         throw e;
@@ -20991,8 +21476,16 @@ function resolveShadows(userId, symbol, bars) {
         const opened = new Date(s.created_at).getTime();
         const buy = s.direction === "BUY";
         let outcome = null;
+        const wsOn = winSideBrainOn();
+        const exc = newExcursionState();
         for (const b of _bars) {
           if (!(b.timestamp >= opened)) continue;
+          if (wsOn && s.entry > 0) {
+            const atMin = (b.timestamp - opened) / 6e4;
+            const gainPct = buy ? (b.high - s.entry) / s.entry * 100 : (s.entry - b.low) / s.entry * 100;
+            const advPct = buy ? (s.entry - b.low) / s.entry * 100 : (b.high - s.entry) / s.entry * 100;
+            observeExcursionCandle(exc, { atMin, gainPct: Math.max(gainPct, 0), adversePct: Math.max(advPct, 0), closeR: null });
+          }
           const hitSL = buy ? b.low <= s.stop_loss : b.high >= s.stop_loss;
           const hitTP = buy ? b.high >= s.take_profit : b.low <= s.take_profit;
           if (hitSL) {
@@ -21008,9 +21501,21 @@ function resolveShadows(userId, symbol, bars) {
         if (!status && Date.now() - opened > EXPIRE_MS) status = "expired";
         if (!status) continue;
         const rr = Math.abs(s.take_profit - s.entry) / (Math.abs(s.entry - s.stop_loss) || 1);
+        const finalR = status === "win" ? rr : status === "loss" ? -1 : 0;
         await pool2.query(
-          `UPDATE brain_shadow_trades SET status=$1, r_multiple=$2, resolved_at=now() WHERE id=$3 AND status='open'`,
-          [status, status === "win" ? rr : status === "loss" ? -1 : 0, s.id]
+          `UPDATE brain_shadow_trades SET status=$1, r_multiple=$2, resolved_at=now(),
+                  peak_gain_pct=$4, peak_loss_pct=$5, peak_gain_at_min=$6, peak_loss_at_min=$7, path_r=$8::jsonb
+            WHERE id=$3 AND status='open'`,
+          [
+            status,
+            finalR,
+            s.id,
+            wsOn ? exc.peakGainPct : null,
+            wsOn ? exc.peakLossPct : null,
+            wsOn ? exc.peakGainAtMin : null,
+            wsOn ? exc.peakLossAtMin : null,
+            wsOn ? JSON.stringify(withCloseCheckpoint(exc.pathR, finalR) ?? {}) : null
+          ]
         );
         _openKeys.delete(`${userId}|${sym2}|${s.direction}`);
         _statsAt = 0;
@@ -21057,6 +21562,8 @@ var init_brain_shadow = __esm({
   "server/services/brain-shadow.ts"() {
     "use strict";
     init_session();
+    init_win_side_brain();
+    init_win_side_lanes();
     _tableReady = false;
     _statsAt = 0;
     _statsLoading = false;
@@ -49874,6 +50381,15 @@ function ensureSolShadowContextTable() {
           ADD COLUMN IF NOT EXISTS trail_guard_id text,
           ADD COLUMN IF NOT EXISTS trail_guard_action text,
           ADD COLUMN IF NOT EXISTS trail_guard_profile jsonb`)).then(() => pool.query(`ALTER TABLE sol_shadow_context
+          ADD COLUMN IF NOT EXISTS peak_loss_pct double precision,
+          ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision,
+          ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision,
+          ADD COLUMN IF NOT EXISTS path_r jsonb,
+          ADD COLUMN IF NOT EXISTS sl_pct double precision,
+          ADD COLUMN IF NOT EXISTS target_pct double precision,
+          ADD COLUMN IF NOT EXISTS r_multiple double precision,
+          ADD COLUMN IF NOT EXISTS setup_grade text,
+          ADD COLUMN IF NOT EXISTS grade_favor boolean`)).then(() => pool.query(`ALTER TABLE sol_shadow_context
           ADD COLUMN IF NOT EXISTS sentiment_fear_greed int,
           ADD COLUMN IF NOT EXISTS sentiment_crash_flag boolean,
           ADD COLUMN IF NOT EXISTS sentiment_btc_24h double precision`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS sol_shadow_context_user_closed ON sol_shadow_context (user_id, closed_at)`)).then(() => void 0).catch((e) => {
@@ -49969,8 +50485,9 @@ async function recordSolShadowEntry(c, adviceAtEntry) {
       `INSERT INTO sol_shadow_context (user_id, position_id, strategy_id, symbol, mint, dex, liquidity_usd, price_change_1h, price_change_24h,
          buy_ratio_1h, buy_ratio_24h, volume_24h, market_cap_usd, token_age_hours, hour_utc, session, day_of_week, signal, confidence,
          risk_level, whale_score, sentiment_score, tokenomics_score, tags, advice_at_entry, entry_price, size_sol, cost_pct, opened_at,
-         sentiment_fear_greed, sentiment_crash_flag, sentiment_btc_24h)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32)
+         sentiment_fear_greed, sentiment_crash_flag, sentiment_btc_24h,
+         setup_grade, grade_favor)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34)
        ON CONFLICT (position_id) DO NOTHING`,
       [
         c.userId,
@@ -50004,7 +50521,9 @@ async function recordSolShadowEntry(c, adviceAtEntry) {
         at,
         sStamp.fearGreed,
         sStamp.crashFlag,
-        sStamp.btc24h
+        sStamp.btc24h,
+        c.setupGrade ?? null,
+        c.gradeFavor ?? null
       ]
     );
   } catch (e) {
@@ -50020,7 +50539,10 @@ async function recordSolShadowClose(o) {
       `UPDATE sol_shadow_context SET closed_at=now(), exit_reason=$2, hold_minutes=$3, gross_pct=$4, net_pct=$5, peak_gain_pct=$6,
               trail_guard_id=COALESCE($7, trail_guard_id), trail_guard_action=COALESCE($8, trail_guard_action),
               trail_guard_profile=COALESCE($9::jsonb, trail_guard_profile),
-              trail_brain_version=COALESCE($10, trail_brain_version), trail_brain_group=COALESCE($11, trail_brain_group)
+              trail_brain_version=COALESCE($10, trail_brain_version), trail_brain_group=COALESCE($11, trail_brain_group),
+              peak_loss_pct=COALESCE($12, peak_loss_pct), peak_gain_at_min=COALESCE($13, peak_gain_at_min),
+              peak_loss_at_min=COALESCE($14, peak_loss_at_min), path_r=COALESCE($15::jsonb, path_r),
+              sl_pct=COALESCE($16, sl_pct), target_pct=COALESCE($17, target_pct), r_multiple=COALESCE($18, r_multiple)
         WHERE position_id=$1 AND closed_at IS NULL`,
       [
         o.positionId,
@@ -50033,7 +50555,14 @@ async function recordSolShadowClose(o) {
         o.trailGuardAction ?? null,
         o.trailGuardProfile != null ? JSON.stringify(o.trailGuardProfile) : null,
         o.trailBrainVersion ?? null,
-        o.trailBrainGroup ?? null
+        o.trailBrainGroup ?? null,
+        o.peakLossPct ?? null,
+        o.peakGainAtMin ?? null,
+        o.peakLossAtMin ?? null,
+        o.pathR != null ? JSON.stringify(o.pathR) : null,
+        o.slPct ?? null,
+        o.targetPct ?? null,
+        o.rMultiple ?? null
       ]
     );
   } catch (e) {
@@ -51467,6 +51996,7 @@ async function evaluateShadowEntries(userId, state, scanResult) {
         openedAt: now.toISOString(),
         status: "open",
         peakPrice: tokenPrice,
+        troughPrice: tokenPrice,
         trailingActive: false,
         breakevenActive: false,
         entryVolume24h: tk.volume24h || 0,
@@ -51511,6 +52041,29 @@ async function evaluateShadowEntries(userId, state, scanResult) {
         buy_ratio_1h: ctx.buyRatio1h,
         buy_ratio_24h: ctx.buyRatio24h
       });
+      try {
+        const wsb = await Promise.resolve().then(() => (init_win_side_brain(), win_side_brain_exports));
+        if (wsb.winSideBrainOn()) {
+          const wsl = await Promise.resolve().then(() => (init_win_side_lanes(), win_side_lanes_exports));
+          const fav = await wsl.computeLaneFavorBuckets("sol", userId).catch(() => []);
+          const legs = {
+            favor: wsb.favorMatchFor(fav, strat.id, wsl.solWinSideBucketsOf({
+              session: statsMod.sessionOf(now.getUTCHours()),
+              hour_utc: now.getUTCHours(),
+              liquidity_usd: ctx.liquidityUsd,
+              price_change_1h: ctx.priceChange1h,
+              buy_ratio_1h: ctx.buyRatio1h,
+              token_age_hours: ctx.tokenAgeHours,
+              dex: dexKey
+            })),
+            judge: false,
+            plan: false
+          };
+          ctx.setupGrade = wsb.gradeSetup(legs, { judge: false, plan: false });
+          ctx.gradeFavor = legs.favor;
+        }
+      } catch {
+      }
       state.shadowPositions.push(pos);
       upsertPosition(userId, pos).catch(() => {
       });
@@ -51528,6 +52081,8 @@ async function evaluateShadowEntries(userId, state, scanResult) {
 async function monitorShadowPositions(userId, state) {
   const openPositions = state.shadowPositions.filter((p2) => p2.status === "open");
   if (openPositions.length === 0) return;
+  const wsb = await Promise.resolve().then(() => (init_win_side_brain(), win_side_brain_exports)).catch(() => null);
+  const wsOn = !!wsb && wsb.winSideBrainOn();
   const priceMap = await fetchPricesByMint(openPositions.map((p2) => p2.mint)).catch(() => ({}));
   for (const pos of openPositions) {
     const effHold = effectiveMaxHoldMs(pos);
@@ -51542,6 +52097,18 @@ async function monitorShadowPositions(userId, state) {
     pos.currentPrice = currentPrice;
     if (!pos.peakPrice || currentPrice > pos.peakPrice) pos.peakPrice = currentPrice;
     const rawGainPct = (currentPrice - pos.entryPrice) / pos.entryPrice * 100;
+    if (wsOn && wsb) {
+      if (!pos.troughPrice || currentPrice < pos.troughPrice) pos.troughPrice = currentPrice;
+      if (!pos.exc) pos.exc = wsb.newExcursionState();
+      const peakGain = pos.peakPrice && pos.entryPrice > 0 ? (pos.peakPrice - pos.entryPrice) / pos.entryPrice * 100 : 0;
+      const troughLoss = pos.troughPrice && pos.entryPrice > 0 ? Math.max((pos.entryPrice - pos.troughPrice) / pos.entryPrice * 100, 0) : 0;
+      wsb.observeExcursionCandle(pos.exc, {
+        atMin: (Date.now() - new Date(pos.openedAt).getTime()) / 6e4,
+        gainPct: Math.max(peakGain, 0),
+        adversePct: troughLoss,
+        closeR: pos.slPct > 0 ? rawGainPct / pos.slPct : null
+      });
+    }
     const isWin = rawGainPct >= pos.targetPct;
     const isLoss = rawGainPct <= -pos.slPct;
     let lrReason = null;
@@ -51591,7 +52158,14 @@ async function monitorShadowPositions(userId, state) {
         trailGuardAction: pos.trailGuardAction ?? null,
         trailGuardProfile: pos.trailGuardProfile ?? null,
         trailBrainVersion: pos.trailBrainVersion ?? null,
-        trailBrainGroup: pos.trailBrainGroup ?? null
+        trailBrainGroup: pos.trailBrainGroup ?? null,
+        peakLossPct: pos.exc?.peakLossPct ?? null,
+        peakGainAtMin: pos.exc?.peakGainAtMin ?? null,
+        peakLossAtMin: pos.exc?.peakLossAtMin ?? null,
+        pathR: pos.exc && wsb ? wsb.withCloseCheckpoint(pos.exc.pathR, pos.closePnlPct != null && pos.slPct > 0 ? pos.closePnlPct / pos.slPct : null) : null,
+        slPct: pos.slPct,
+        targetPct: pos.targetPct,
+        rMultiple: pos.closePnlPct != null && pos.slPct > 0 ? pos.closePnlPct / pos.slPct : null
       })).catch(() => {
       });
       state.closedShadowPositions.unshift(pos);
@@ -95472,9 +96046,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "a0a6d756-dirty";
-var BUILD_BRANCH = "feat/sentiment-brief";
-var BUILT_AT = "2026-12-06T02:22:25.599Z";
+var BUILD_COMMIT = "2059616c-dirty";
+var BUILD_BRANCH = "feat/win-side-all-engines";
+var BUILT_AT = "2026-12-06T06:30:30.249Z";
 
 // server/stripe.ts
 init_db();
@@ -115790,6 +116364,33 @@ Rules:
       if (!RECIPE_IDS2.includes(recipe)) return res2.status(400).json({ error: `recipe must be one of ${RECIPE_IDS2.join(", ")}` });
       const defaults = await setRecipeDefault2(req.user.id, strategy, recipe);
       res2.json({ ok: true, defaults });
+    } catch (err) {
+      res2.status(500).json({ error: err.message });
+    }
+  });
+  app2.get("/api/win-side-lanes", async (req, res2) => {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
+    try {
+      const { getAllLaneWinSideReports: getAllLaneWinSideReports2 } = await Promise.resolve().then(() => (init_win_side_lanes(), win_side_lanes_exports));
+      res2.json(await getAllLaneWinSideReports2(req.user.id));
+    } catch (err) {
+      res2.status(500).json({ error: err.message });
+    }
+  });
+  app2.post("/api/win-side-lanes/recipe-default", async (req, res2) => {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
+    try {
+      const { setLaneRecipeDefault: setLaneRecipeDefault2, isWinSideLane: isWinSideLane2 } = await Promise.resolve().then(() => (init_win_side_lanes(), win_side_lanes_exports));
+      const { RECIPE_IDS: RECIPE_IDS2, winSideRecipesOn: winSideRecipesOn2 } = await Promise.resolve().then(() => (init_win_side_brain(), win_side_brain_exports));
+      if (!winSideRecipesOn2()) return res2.status(409).json({ error: "Win-side recipes are switched off (WIN_SIDE_BRAIN / WIN_SIDE_RECIPES)" });
+      const lane = req.body?.lane;
+      const strategy = typeof req.body?.strategy === "string" ? req.body.strategy.trim() : "";
+      const recipe = typeof req.body?.recipe === "string" ? req.body.recipe : "";
+      if (!isWinSideLane2(lane)) return res2.status(400).json({ error: "lane must be one of sol, crypto, fx" });
+      if (!strategy) return res2.status(400).json({ error: "strategy is required" });
+      if (!RECIPE_IDS2.includes(recipe)) return res2.status(400).json({ error: `recipe must be one of ${RECIPE_IDS2.join(", ")}` });
+      const defaults = await setLaneRecipeDefault2(lane, req.user.id, strategy, recipe);
+      res2.json({ ok: true, lane, defaults });
     } catch (err) {
       res2.status(500).json({ error: err.message });
     }
