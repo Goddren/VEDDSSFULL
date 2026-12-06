@@ -96046,9 +96046,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "ed6a0641-dirty";
+var BUILD_COMMIT = "2108bd66-dirty";
 var BUILD_BRANCH = "feat/academy-visuals";
-var BUILT_AT = "2026-12-06T21:14:30.861Z";
+var BUILT_AT = "2026-12-06T22:41:31.989Z";
 
 // server/stripe.ts
 init_db();
