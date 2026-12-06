@@ -12,6 +12,7 @@ import { getAiLevelSync } from './ai-level';
 import { scoreFxPair, fxDecisionMode, fxRulesShadowOn, fxRulesMinScore, type RulesScore } from './fx-rules-score';
 import { aiBudgetDegradeEnabled, isBudgetRefusalError, AI_BUDGET_DEGRADED_MODE, AI_BUDGET_DEGRADED_REASON, FX_ENGINE_DEGRADED_ACTIVITY } from './ai-budget-degrade';
 import { mt5RiskPctSizingEnabled, resolveRiskPercentPerTrade, computeRiskPctLot, riskPctSizingLogLine, type RiskPctLotResult } from './mt5-risk-sizing';
+import { scoreHeadlineMood, getSentimentBrief, formatSentimentBriefLine, formatSentimentCrashWarning } from './sentiment-brief';
 import { executeMT5SignalOnTradeLocker, warmTradeLockerConnection, getTLAccountValue, getOrCreateService as getTradeLockerService, setUsdJpyRate } from '../tradelocker';
 import { refreshTlAfterTrade } from './tradelocker-sync';
 import { computeAllAdvancedIndicators, type CandleData } from '../indicators';
@@ -90,6 +91,12 @@ interface NewsContext {
   highImpactSoonOrb: boolean;
   marketSentiment: string;
   tradingWindowWarning: string | null;
+  // Daily sentiment brief (sentiment-brief.ts): the shared one-line brief
+  // for this scan's AI context — Fear & Greed, the BTC/ETH/SOL tape, the
+  // crash flag, today's high-impact events. Context only, never a gate;
+  // null/absent when the brief is off (SENTIMENT_BRIEF=off) or carries
+  // nothing usable, and the prompt then renders exactly as before.
+  sentimentBriefLine?: string | null;
   // ISO time of the most recent ALREADY-RELEASED high-impact event in the
   // calendar window, when one exists. news_fade measures "minutes since the
   // print" from this — stamping Date.now() on every scan while the blackout
@@ -249,13 +256,10 @@ async function fetchNewsContext(pairs: string[]): Promise<NewsContext> {
     if (marketNews && marketNews.length > 0) {
       context.headlines = marketNews.slice(0, 8).map((n: any) => n.headline);
 
-      let bullish = 0, bearish = 0;
-      for (const n of marketNews.slice(0, 10)) {
-        const h = (n.headline || '').toLowerCase();
-        if (h.includes('rally') || h.includes('surge') || h.includes('gain') || h.includes('rise') || h.includes('bullish') || h.includes('boost')) bullish++;
-        if (h.includes('fall') || h.includes('drop') || h.includes('crash') || h.includes('bear') || h.includes('decline') || h.includes('slump')) bearish++;
-      }
-      context.marketSentiment = bullish > bearish + 1 ? 'bullish' : bearish > bullish + 1 ? 'bearish' : 'neutral';
+      // The word-count itself lives in sentiment-brief.ts (shared with
+      // the daily brief so every engine reads the same mood); the
+      // counting is unchanged — first 10 headlines, 2-headline margin.
+      context.marketSentiment = scoreHeadlineMood(marketNews.map((n: any) => n.headline || ''));
     }
 
     if (calendar && calendar.length > 0) {
@@ -2332,6 +2336,19 @@ async function scanMarkets(userId: number): Promise<void> {
     }
     if (newsContext.headlines.length > 0) {
       addActivity(userId, { type: 'info', message: `News sentiment: ${newsContext.marketSentiment.toUpperCase()} | ${newsContext.headlines.length} headlines | ${newsContext.economicEvents.length} upcoming events` });
+    }
+    // Daily sentiment brief (sentiment-brief.ts): the shared brief rides
+    // into this scan's AI context next to the news context, and a crash
+    // day also posts a plain-words warning on the same activity surface
+    // as the trading-window warning. Context only — no gate, sizing or
+    // blackout reads it, and a missing brief changes nothing.
+    const sentimentBrief = await getSentimentBrief().catch(() => null);
+    if (sentimentBrief) {
+      newsContext.sentimentBriefLine = formatSentimentBriefLine(sentimentBrief);
+      const crashWarning = formatSentimentCrashWarning(sentimentBrief);
+      if (crashWarning) {
+        addActivity(userId, { type: 'info', message: `⚠ ${crashWarning}` });
+      }
     }
 
     const volumeSummary = Object.entries(marketAnalysis)
@@ -4985,6 +5002,7 @@ ${newsContext.headlines.map(h => `- ${h}`).join('\n')}` : 'No live news data ava
 ECONOMIC CALENDAR (upcoming events affecting your pairs):
 ${newsContext && newsContext.economicEvents.length > 0 ? newsContext.economicEvents.join('\n') : 'No major events detected'}
 ${newsContext?.highImpactSoon ? `\n*** WARNING: ${newsContext.tradingWindowWarning} ***` : ''}
+${newsContext?.sentimentBriefLine ? `\nDAILY SENTIMENT BRIEF (one shared read for every VEDD engine — context for your read of the day, NOT a gate; no rule changes because of it):\n${newsContext.sentimentBriefLine}` : ''}
 
 NEWS-AWARE TRADING RULES:
 - BEFORE high-impact news (NFP, CPI, FOMC, rate decisions): AVOID opening new positions on affected currency pairs within 30 min of the event. For existing open positions — widen the SL if needed (MODIFY_POSITION + move_sl), but do NOT close them pre-emptively; news often accelerates the position's intended direction.
