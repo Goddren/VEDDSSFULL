@@ -10,6 +10,7 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
+import { ListenButton } from '@/components/listen-button';
 import { useAuth } from '@/hooks/use-auth';
 import { apiRequest } from '@/lib/queryClient';
 import {
@@ -621,6 +622,11 @@ export default function DevotionalPage() {
               </div>
 
               <div className="p-5 space-y-6">
+
+                <div className="flex items-center gap-2">
+                  <ListenButton text={[devotional.title, devotional.scripture_text, devotional.scripture, devotional.reflection, ...(devotional.prayer_points || []), devotional.affirmation, devotional.trading_tie_in].filter(Boolean).join('. ')} />
+                  <span className="text-xs text-gray-500">Listen to today's devotional</span>
+                </div>
 
                 {/* Scripture */}
                 <div className="bg-gray-900/60 border border-gray-700/50 rounded-lg p-4">

@@ -21,6 +21,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { BUSINESS_LESSONS } from "@shared/lesson-videos";
 import { academyCardsFor } from "@shared/academy-visuals";
+import { ListenButton } from "@/components/listen-button";
 
 // ─── Real Lesson Content ─────────────────────────────────────────────────────
 
@@ -1392,6 +1393,11 @@ function LessonPlayer({
     const cards = academyCardsFor(courseId, lesson.number);
     return cards ? { cards } : undefined;
   })();
+  const lessonListenText = [
+    lesson.title,
+    ...lesson.sections.flatMap(s => [s.heading, s.content]),
+    ...(lesson.keyTakeaways.length ? ["Key takeaways.", ...lesson.keyTakeaways] : []),
+  ].join(". ");
   const totalLessons = lessons.length;
   const isLastLesson = currentLesson === totalLessons - 1;
 
@@ -1441,9 +1447,10 @@ function LessonPlayer({
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-6">
         {mode === "lesson" ? (
           <div className="max-w-2xl mx-auto">
-            <div className="flex items-center gap-3 mb-6">
+            <div className="flex items-center gap-3 mb-6 flex-wrap">
               <h2 className="text-xl font-bold text-white">{lesson.title}</h2>
               <span className="text-xs text-gray-500 flex items-center gap-1"><Clock className="w-3 h-3" />{lesson.timeEstimate}</span>
+              <ListenButton text={lessonListenText} />
             </div>
             {lessonVisuals && (
               <div className="mb-6">
