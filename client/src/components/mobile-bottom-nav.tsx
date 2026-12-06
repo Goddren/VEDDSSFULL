@@ -7,7 +7,9 @@ import {
   LineChart, Scan, Brain, Radio, Rocket, Heart, X,
   FlaskConical, Shield, BarChart2, Lock, Building2, Shirt, MapPin, TrendingDown,
   PowerOff, AlertTriangle, Video, Layers, Cable, Code2, Activity, Trophy,
+  Gauge,
 } from 'lucide-react';
+import { useAgentCenterAccess } from '@/components/agent-center-hooks';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/queryClient';
@@ -166,6 +168,19 @@ export function MobileBottomNav() {
   const [open, setOpen] = useState(false);
   const [killConfirm, setKillConfirm] = useState(false);
   const { user, logoutMutation } = useAuth();
+
+  /* Agent Center tile appears ONLY for members the server clears for it
+     (admins + Gold/Platinum ambassadors) — everyone else never sees it. */
+  const { data: agentCenterAccess } = useAgentCenterAccess();
+  const camsIdx = communityItems.findIndex(i => i.path === '/cams-center');
+  const insertAt = camsIdx >= 0 ? camsIdx + 1 : communityItems.length;
+  const communityNavItems = agentCenterAccess?.enabled && agentCenterAccess?.allowed
+    ? [
+        ...communityItems.slice(0, insertAt),
+        { name: 'Agent Center', path: '/agent-center', icon: Gauge, color: '#dc2626' },
+        ...communityItems.slice(insertAt),
+      ]
+    : communityItems;
 
   // ── Engine status ──────────────────────────────────
   const { data: engineStatus } = useQuery<any>({
@@ -782,7 +797,7 @@ export function MobileBottomNav() {
           </a>
 
           <div className="grid grid-cols-3 gap-2">
-            {communityItems.map(item => (
+            {communityNavItems.map(item => (
               <NavTile key={item.path} {...item} isActive={isActive(item.path)} onClose={close} />
             ))}
           </div>
