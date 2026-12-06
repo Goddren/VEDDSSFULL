@@ -1,29 +1,63 @@
 import sgMail from '@sendgrid/mail';
+import { sendGmail } from './messaging';
 
 const FROM = 'VEDD Trading AI <noreply@veddbuild.com>';
 let initialized = false;
+let warnedNoChannel = false;
 
 function getClient(): typeof sgMail | null {
   if (!initialized) {
     const key = process.env.SENDGRID_API_KEY;
-    if (!key) {
-      console.warn('[Email] SENDGRID_API_KEY not set — emails disabled');
-      return null;
-    }
+    if (!key) return null;
     sgMail.setApiKey(key);
     initialized = true;
   }
   return sgMail;
 }
 
+function htmlToText(html: string): string {
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Channel order: SendGrid when SENDGRID_API_KEY is set, otherwise Gmail SMTP
+// via the existing sendGmail() (GMAIL_USER + GMAIL_APP_PASSWORD). If neither
+// is configured, log loudly once — a silent no-op here is what left
+// password-reset emails dead without anyone noticing.
 async function send(msg: sgMail.MailDataRequired) {
+  const subject = String(msg.subject ?? '');
+  const to = String(msg.to ?? '');
+  const html = typeof msg.html === 'string' ? msg.html : '';
+
   const client = getClient();
-  if (!client) return;
-  try {
-    await client.send(msg);
-    console.log(`[Email] Sent "${msg.subject}" to ${msg.to}`);
-  } catch (err: any) {
-    console.error('[Email] Send error:', err?.response?.body ?? err?.message ?? err);
+  if (client) {
+    try {
+      await client.send(msg);
+      console.log(`[Email] Sent "${subject}" to ${to} via SendGrid`);
+      return;
+    } catch (err: any) {
+      console.error('[Email] SendGrid send error:', err?.response?.body ?? err?.message ?? err);
+      // fall through to the Gmail fallback
+    }
+  }
+
+  if (process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD) {
+    const result = await sendGmail(to, subject, htmlToText(html), html);
+    if (result.success) {
+      console.log(`[Email] Sent "${subject}" to ${to} via Gmail`);
+    } else {
+      console.error(`[Email] Gmail send failed for "${subject}" to ${to}: ${result.error}`);
+    }
+    return;
+  }
+
+  if (!warnedNoChannel) {
+    warnedNoChannel = true;
+    console.error('[Email] NO EMAIL CHANNEL CONFIGURED — set SENDGRID_API_KEY or GMAIL_USER + GMAIL_APP_PASSWORD. Password-reset, welcome, and subscription emails cannot be sent.');
   }
 }
 
