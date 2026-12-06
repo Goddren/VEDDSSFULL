@@ -5,6 +5,7 @@ import { apiRequest, queryClient } from '@/lib/queryClient';
 import { useToast } from '@/hooks/use-toast';
 import type { AmbassadorCertification, AmbassadorTrainingProgress } from '@shared/schema';
 import { ambassadorCardsFor } from '@shared/ambassador-visuals';
+import { ListenButton } from '@/components/listen-button';
 
 // Import module images
 import socialMediaImg from '@assets/stock_images/social_media_marketi_1d2f1efd.jpg';
@@ -4357,6 +4358,13 @@ export default function AmbassadorTrainingPage() {
                     const isLessonComplete = completedLessons.has(lesson.id);
                     const isExpanded = expandedLesson === lesson.id;
                     const lessonCards = ambassadorCardsFor(lesson.id);
+                    const lessonListenText = [
+                      lesson.title,
+                      ...lesson.content,
+                      ...(lesson.keyPoints || []).flatMap(k => [k.title || '', k.description || k.text || '']),
+                      ...(lesson.tips || []),
+                      ...(lesson.realWorldExamples || []).flatMap(e => [e.scenario, e.outcome, e.lesson]),
+                    ].filter(Boolean).join('. ');
                     const hasQuiz = !!lesson.quiz;
                     const quizPassed = hasQuiz && quizAnswers[lesson.id] === lesson.quiz?.correct;
 
@@ -4390,6 +4398,10 @@ export default function AmbassadorTrainingPage() {
                         {isExpanded && (
                           <CardContent className="pt-0">
                             <div className="space-y-4">
+                              <div className="flex items-center gap-2">
+                                <ListenButton text={lessonListenText} />
+                                <span className="text-xs text-gray-500">Listen to this lesson instead of reading</span>
+                              </div>
                               {lessonCards && (
                                 <div>
                                   <div className="grid grid-cols-3 gap-2">
