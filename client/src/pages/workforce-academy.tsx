@@ -20,6 +20,7 @@ import { useState, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { BUSINESS_LESSONS } from "@shared/lesson-videos";
+import { academyCardsFor } from "@shared/academy-visuals";
 
 // ─── Real Lesson Content ─────────────────────────────────────────────────────
 
@@ -36,7 +37,7 @@ interface Lesson {
   timeEstimate: string;
   sections: LessonSection[];
   keyTakeaways: string[];
-  media?: { videoUrl: string; cards: string[] };
+  media?: { videoUrl?: string; cards: string[] };
 }
 
 interface AssessmentQuestion {
@@ -1385,6 +1386,12 @@ function LessonPlayer({
 
   const lessons = content.lessons;
   const lesson = lessons[currentLesson];
+  // Explainer visuals: a lesson's own media (course 14's video + cards)
+  // wins; every other course's lessons get their 3-card explainer set.
+  const lessonVisuals = lesson.media ?? (() => {
+    const cards = academyCardsFor(courseId, lesson.number);
+    return cards ? { cards } : undefined;
+  })();
   const totalLessons = lessons.length;
   const isLastLesson = currentLesson === totalLessons - 1;
 
@@ -1438,15 +1445,19 @@ function LessonPlayer({
               <h2 className="text-xl font-bold text-white">{lesson.title}</h2>
               <span className="text-xs text-gray-500 flex items-center gap-1"><Clock className="w-3 h-3" />{lesson.timeEstimate}</span>
             </div>
-            {lesson.media && (
+            {lessonVisuals && (
               <div className="mb-6">
-                <video controls preload="none" poster={lesson.media.cards[0]} src={lesson.media.videoUrl} className="w-full rounded-xl border border-white/10 bg-black" />
-                <div className="grid grid-cols-5 gap-2 mt-2">
-                  {lesson.media.cards.map((c, i) => (
+                {lessonVisuals.videoUrl && (
+                  <video controls preload="none" poster={lessonVisuals.cards[0]} src={lessonVisuals.videoUrl} className="w-full rounded-xl border border-white/10 bg-black" />
+                )}
+                <div className={`grid gap-2 mt-2 ${lessonVisuals.cards.length > 3 ? "grid-cols-5" : "grid-cols-3"}`}>
+                  {lessonVisuals.cards.map((c, i) => (
                     <img key={i} src={c} alt={`${lesson.title} — explainer card ${i + 1}`} className="w-full rounded-lg border border-white/10" loading="lazy" />
                   ))}
                 </div>
-                <p className="text-xs text-gray-500 mt-2">Watch the narrated lesson, then read the cards — same lesson, two ways.</p>
+                <p className="text-xs text-gray-500 mt-2">{lessonVisuals.videoUrl
+                  ? "Watch the narrated lesson, then read the cards — same lesson, two ways."
+                  : "The lesson in pictures: the concept, a real example, and the rule to remember."}</p>
               </div>
             )}
             <div className="space-y-6">
