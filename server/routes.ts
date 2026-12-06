@@ -430,6 +430,7 @@ function tlSignalGuard(params: {
 import veddTokenRouter from "./routes/vedd-token";
 import traderFeedRouter from "./routes/trader-feed";
 import camsCenterRouter from "./routes/cams-center";
+import agentCenterRouter from "./routes/agent-center";
 import tradovateRouter from "./routes/tradovate";
 import moomooRouter from "./routes/moomoo";
 import bizBuilderRouter from "./routes/bizBuilder";
@@ -1265,6 +1266,7 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
   app.use('/api/vedd', veddTokenRouter);
   app.use('/api/trader-feed', traderFeedRouter);
   app.use('/api/cams-center', camsCenterRouter);
+  app.use('/api/agent-center', agentCenterRouter);
   app.use('/api', tradovateRouter);
   app.use('/api', moomooRouter);
   app.use('/api', bizBuilderRouter);
@@ -18472,6 +18474,38 @@ Rules:
       if (!RECIPE_IDS.includes(recipe as any)) return res.status(400).json({ error: `recipe must be one of ${RECIPE_IDS.join(', ')}` });
       const defaults = await setRecipeDefault((req.user as User).id, strategy, recipe as any);
       res.json({ ok: true, defaults });
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
+  // Win-Side Brain, all-lanes extension (win-side-lanes.ts): the
+  // panel report for the Sol / crypto / FX shadow lanes — recipe
+  // standings, FAVOR buckets, grade proof, and proposals per lane,
+  // in the same shape as the Kalshi perp section.
+  app.get("/api/win-side-lanes", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const { getAllLaneWinSideReports } = await import('./services/win-side-lanes');
+      res.json(await getAllLaneWinSideReports((req.user as User).id));
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
+  // Chris's tap for the new lanes: set (or, with recipe "R0", clear) a
+  // strategy's default exit-management recipe IN ONE LANE. Defaults
+  // are stored lane-scoped — a tap here never touches the Kalshi
+  // defaults or another lane's same-named strategy. Body:
+  // { lane: "sol"|"crypto"|"fx", strategy: string, recipe: "R0".."R4" }.
+  app.post("/api/win-side-lanes/recipe-default", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const { setLaneRecipeDefault, isWinSideLane } = await import('./services/win-side-lanes');
+      const { RECIPE_IDS, winSideRecipesOn } = await import('./services/win-side-brain');
+      if (!winSideRecipesOn()) return res.status(409).json({ error: "Win-side recipes are switched off (WIN_SIDE_BRAIN / WIN_SIDE_RECIPES)" });
+      const lane = req.body?.lane;
+      const strategy = typeof req.body?.strategy === 'string' ? req.body.strategy.trim() : '';
+      const recipe = typeof req.body?.recipe === 'string' ? req.body.recipe : '';
+      if (!isWinSideLane(lane)) return res.status(400).json({ error: "lane must be one of sol, crypto, fx" });
+      if (!strategy) return res.status(400).json({ error: "strategy is required" });
+      if (!RECIPE_IDS.includes(recipe as any)) return res.status(400).json({ error: `recipe must be one of ${RECIPE_IDS.join(', ')}` });
+      const defaults = await setLaneRecipeDefault(lane, (req.user as User).id, strategy, recipe as any);
+      res.json({ ok: true, lane, defaults });
     } catch (err: any) { res.status(500).json({ error: err.message }); }
   });
   // Kalshi stock-perp LIVE lane: read-only panel report — lane state

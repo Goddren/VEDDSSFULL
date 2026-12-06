@@ -48,6 +48,23 @@ export function ensureSolShadowContextTable(): Promise<void> {
           ADD COLUMN IF NOT EXISTS trail_guard_id text,
           ADD COLUMN IF NOT EXISTS trail_guard_action text,
           ADD COLUMN IF NOT EXISTS trail_guard_profile jsonb`))
+      // Win-Side Brain, all-lanes extension (2026-12-06, win-side-lanes.ts):
+      // the excursion record (peak_loss_pct mirrors the peak_gain_pct
+      // this table already kept), the trade's own stop/target % and its
+      // R multiple (net % ÷ stop %) so the exit recipes can grade the
+      // lane, and the setup-grade stamp. Written by the shadow monitor
+      // at close / the entry writer at open; rows from before this
+      // build carry NULLs and are excluded from recipe grading.
+      .then(() => pool.query(`ALTER TABLE sol_shadow_context
+          ADD COLUMN IF NOT EXISTS peak_loss_pct double precision,
+          ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision,
+          ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision,
+          ADD COLUMN IF NOT EXISTS path_r jsonb,
+          ADD COLUMN IF NOT EXISTS sl_pct double precision,
+          ADD COLUMN IF NOT EXISTS target_pct double precision,
+          ADD COLUMN IF NOT EXISTS r_multiple double precision,
+          ADD COLUMN IF NOT EXISTS setup_grade text,
+          ADD COLUMN IF NOT EXISTS grade_favor boolean`))
       // Daily sentiment brief (2026-12-05): the shared brief snapshot at
       // entry (Fear & Greed, crash flag, BTC 24h) so the learning loop
       // can later grade whether trading WITH the brief paid. Stamps
@@ -99,6 +116,8 @@ export interface SolShadowEntryContext {
   signal?: string | null; confidence?: number | null; riskLevel?: string | null;
   whaleScore?: number | null; sentimentScore?: number | null; tokenomicsScore?: number | null;
   entryPrice: number; sizeSol: number; costPct?: number | null; openedAt?: Date;
+  /** Win-Side Brain: the setup grade stamped at entry (win-side-lanes.ts). */
+  setupGrade?: string | null; gradeFavor?: boolean | null;
 }
 
 export function sessionOf(hourUtc: number): string {
@@ -185,18 +204,23 @@ export async function recordSolShadowEntry(c: SolShadowEntryContext, adviceAtEnt
       `INSERT INTO sol_shadow_context (user_id, position_id, strategy_id, symbol, mint, dex, liquidity_usd, price_change_1h, price_change_24h,
          buy_ratio_1h, buy_ratio_24h, volume_24h, market_cap_usd, token_age_hours, hour_utc, session, day_of_week, signal, confidence,
          risk_level, whale_score, sentiment_score, tokenomics_score, tags, advice_at_entry, entry_price, size_sol, cost_pct, opened_at,
-         sentiment_fear_greed, sentiment_crash_flag, sentiment_btc_24h)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32)
+         sentiment_fear_greed, sentiment_crash_flag, sentiment_btc_24h,
+         setup_grade, grade_favor)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34)
        ON CONFLICT (position_id) DO NOTHING`,
       [c.userId, c.positionId, c.strategyId, c.symbol, c.mint ?? null, c.dex ?? null, c.liquidityUsd ?? null, c.priceChange1h ?? null, c.priceChange24h ?? null,
        c.buyRatio1h ?? null, c.buyRatio24h ?? null, c.volume24h ?? null, c.marketCapUsd ?? null, c.tokenAgeHours ?? null, hour, sessionOf(hour), at.getUTCDay(),
        c.signal ?? null, c.confidence ?? null, c.riskLevel ?? null, c.whaleScore ?? null, c.sentimentScore ?? null, c.tokenomicsScore ?? null,
        deriveTags(c), adviceAtEntry, c.entryPrice, c.sizeSol, c.costPct ?? null, at,
-       sStamp.fearGreed, sStamp.crashFlag, sStamp.btc24h]);
+       sStamp.fearGreed, sStamp.crashFlag, sStamp.btc24h,
+       c.setupGrade ?? null, c.gradeFavor ?? null]);
   } catch (e: any) { console.error('[sol-shadow-stats] entry write failed (non-fatal):', e?.message ?? e); }
 }
 
-export async function recordSolShadowClose(o: { positionId: string; exitReason: string; holdMinutes: number; grossPct: number | null; netPct: number | null; peakGainPct: number | null; trailGuardId?: string | null; trailGuardAction?: string | null; trailGuardProfile?: unknown; trailBrainVersion?: number | null; trailBrainGroup?: string | null }): Promise<void> {
+export async function recordSolShadowClose(o: { positionId: string; exitReason: string; holdMinutes: number; grossPct: number | null; netPct: number | null; peakGainPct: number | null; trailGuardId?: string | null; trailGuardAction?: string | null; trailGuardProfile?: unknown; trailBrainVersion?: number | null; trailBrainGroup?: string | null;
+  /** Win-Side Brain (win-side-lanes.ts): excursion + R record folded by the shadow monitor. */
+  peakLossPct?: number | null; peakGainAtMin?: number | null; peakLossAtMin?: number | null; pathR?: Record<string, number> | null;
+  slPct?: number | null; targetPct?: number | null; rMultiple?: number | null }): Promise<void> {
   try {
     await ensureSolShadowContextTable();
     // Trail-guard attribution (2026-11-13): when a promoted trail guard's
@@ -213,11 +237,17 @@ export async function recordSolShadowClose(o: { positionId: string; exitReason: 
       `UPDATE sol_shadow_context SET closed_at=now(), exit_reason=$2, hold_minutes=$3, gross_pct=$4, net_pct=$5, peak_gain_pct=$6,
               trail_guard_id=COALESCE($7, trail_guard_id), trail_guard_action=COALESCE($8, trail_guard_action),
               trail_guard_profile=COALESCE($9::jsonb, trail_guard_profile),
-              trail_brain_version=COALESCE($10, trail_brain_version), trail_brain_group=COALESCE($11, trail_brain_group)
+              trail_brain_version=COALESCE($10, trail_brain_version), trail_brain_group=COALESCE($11, trail_brain_group),
+              peak_loss_pct=COALESCE($12, peak_loss_pct), peak_gain_at_min=COALESCE($13, peak_gain_at_min),
+              peak_loss_at_min=COALESCE($14, peak_loss_at_min), path_r=COALESCE($15::jsonb, path_r),
+              sl_pct=COALESCE($16, sl_pct), target_pct=COALESCE($17, target_pct), r_multiple=COALESCE($18, r_multiple)
         WHERE position_id=$1 AND closed_at IS NULL`,
       [o.positionId, o.exitReason, o.holdMinutes, o.grossPct, o.netPct, o.peakGainPct,
        o.trailGuardId ?? null, o.trailGuardAction ?? null, o.trailGuardProfile != null ? JSON.stringify(o.trailGuardProfile) : null,
-       o.trailBrainVersion ?? null, o.trailBrainGroup ?? null]);
+       o.trailBrainVersion ?? null, o.trailBrainGroup ?? null,
+       o.peakLossPct ?? null, o.peakGainAtMin ?? null, o.peakLossAtMin ?? null,
+       o.pathR != null ? JSON.stringify(o.pathR) : null,
+       o.slPct ?? null, o.targetPct ?? null, o.rMultiple ?? null]);
   } catch (e: any) { console.error('[sol-shadow-stats] close write failed (non-fatal):', e?.message ?? e); }
 }
 
