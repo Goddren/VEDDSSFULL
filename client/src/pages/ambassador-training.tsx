@@ -4,6 +4,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { apiRequest, queryClient } from '@/lib/queryClient';
 import { useToast } from '@/hooks/use-toast';
 import type { AmbassadorCertification, AmbassadorTrainingProgress } from '@shared/schema';
+import { ambassadorCardsFor } from '@shared/ambassador-visuals';
 
 // Import module images
 import socialMediaImg from '@assets/stock_images/social_media_marketi_1d2f1efd.jpg';
@@ -4355,6 +4356,7 @@ export default function AmbassadorTrainingPage() {
                   {currentModule.lessons.map((lesson, idx) => {
                     const isLessonComplete = completedLessons.has(lesson.id);
                     const isExpanded = expandedLesson === lesson.id;
+                    const lessonCards = ambassadorCardsFor(lesson.id);
                     const hasQuiz = !!lesson.quiz;
                     const quizPassed = hasQuiz && quizAnswers[lesson.id] === lesson.quiz?.correct;
 
@@ -4388,6 +4390,16 @@ export default function AmbassadorTrainingPage() {
                         {isExpanded && (
                           <CardContent className="pt-0">
                             <div className="space-y-4">
+                              {lessonCards && (
+                                <div>
+                                  <div className="grid grid-cols-3 gap-2">
+                                    {lessonCards.map((c, i) => (
+                                      <img key={i} src={c} alt={`${lesson.title} — explainer card ${i + 1}`} className="w-full rounded-lg border border-gray-700" loading="lazy" />
+                                    ))}
+                                  </div>
+                                  <p className="text-xs text-gray-500 mt-2">The lesson in pictures: the concept, a real example, and the rule to remember.</p>
+                                </div>
+                              )}
                               <div>
                                 <h4 className="font-medium mb-2 text-gray-300">Key Points:</h4>
                                 <ul className="space-y-2">
