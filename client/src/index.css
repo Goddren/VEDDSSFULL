@@ -87,6 +87,10 @@
 .vault-reveal-pop.is-in       { animation: vedd-burst-in 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
 /* Missions board: rows stagger in one by one */
 .vault-reveal-stagger > * { opacity: 0; }
+/* The stagger wrapper itself must come back too — without this rule the
+   wrapper keeps .vault-reveal's opacity: 0 forever and the whole section
+   renders as a blank gap (children animate inside an invisible parent). */
+.vault-reveal-stagger.is-in { opacity: 1; }
 .vault-reveal-stagger.is-in > * { animation: vault-fade-rise 0.5s ease both; }
 .vault-reveal-stagger.is-in > *:nth-child(2)  { animation-delay: 0.05s; }
 .vault-reveal-stagger.is-in > *:nth-child(3)  { animation-delay: 0.10s; }
