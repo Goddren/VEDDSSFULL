@@ -786,12 +786,28 @@ async function withRetry<T>(
       console.error('[startup] stop_orders table creation failed (non-fatal):', (err as Error).message);
     }
 
-    try {
-      console.log('[startup] Running full schema sync (db:push)...');
-      execSync('npm run db:push -- --force', { stdio: 'pipe', timeout: 120000, env: { ...process.env } });
-      console.log('[startup] Full schema sync complete.');
-    } catch (err) {
-      console.error('[startup] Full schema sync failed (non-fatal, critical columns already added above):', (err as Error).message?.slice(0, 200));
+    // Boot-time schema sync is OFF by default. `drizzle-kit push --force`
+    // DROPS every table that is not in the Drizzle schema — including the
+    // raw-SQL ensure tables the engines depend on (runtime_state,
+    // defi_wallets, defi_hot_wallets, fx_brain_outcomes, the connection
+    // tables, ...). On the Vultr server (Dec 4, 2026) this silently
+    // deleted 34 tables on every restart, ~54s after boot, which broke
+    // crypto-paper settings (500s), the DeFi wallet panel, DXtrade
+    // connections and every runtime-state save — the ensures recreated
+    // tables at boot and the push then ate them, and memoized ensures
+    // never re-created them. Schema changes ship through the repo's
+    // normal db:push workflow plus the per-feature ensures instead.
+    // Set BOOT_SCHEMA_PUSH=on only for a deliberate one-off reconciliation.
+    if (process.env.BOOT_SCHEMA_PUSH === 'on') {
+      try {
+        console.log('[startup] Running full schema sync (db:push)...');
+        execSync('npm run db:push -- --force', { stdio: 'pipe', timeout: 120000, env: { ...process.env } });
+        console.log('[startup] Full schema sync complete.');
+      } catch (err) {
+        console.error('[startup] Full schema sync failed (non-fatal, critical columns already added above):', (err as Error).message?.slice(0, 200));
+      }
+    } else {
+      console.log('[startup] Full schema sync skipped (BOOT_SCHEMA_PUSH is not "on" — push --force drops non-schema tables).');
     }
 
     try {
