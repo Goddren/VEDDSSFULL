@@ -276,6 +276,11 @@ export interface PerpDeepStudyInput {
    *  study writes plans for a SMALL account whose survival outranks
    *  trade count. Absent → prompt byte-identical to the pre-build one. */
   accountContext?: PerpAccountContext | null;
+  /** Daily sentiment brief line (sentiment-brief.ts): the shared market
+   *  mood — Fear & Greed, the crypto tape, the crash flag. CONTEXT ONLY:
+   *  the study's plan mechanics are unchanged. Absent → the prompt is
+   *  byte-identical to the pre-build prompt. */
+  sentimentBriefLine?: string | null;
 }
 
 const fmt = (n: number) => {
@@ -339,6 +344,7 @@ export function buildPerpWatchPlanPrompt(input: PerpDeepStudyInput): { system: s
     `BUCKET EVIDENCE (the lane's record on setups like this): ${evidenceLines.length ? '' : 'no bucket has enough history yet'}`,
     ...evidenceLines.map((l) => `  ${l}`),
     input.accountContext ? formatPerpAccountContext(input.accountContext) : null,
+    input.sentimentBriefLine ? `MARKET SENTIMENT BRIEF (context only): ${input.sentimentBriefLine}` : null,
     pattern,
     `Write the watch plan for ${input.strategy} on ${input.underlying} now — or answer noPlan if the evidence says wait for a different day.`,
   ].filter(Boolean).join('\n');

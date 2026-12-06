@@ -16,6 +16,7 @@
 // blocks or resizes paper or live entries.
 // ─────────────────────────────────────────────────────────────────────────────
 import { pool } from '../db';
+import { getSentimentBrief, sentimentStampOf } from './sentiment-brief';
 
 // The fake RAY/mSOL wins live in sol_engine_positions / sol_brain_outcomes and
 // are quarantined there (sol-brain.ts + shadow-ledger.ts, PR #20). This table
@@ -47,6 +48,14 @@ export function ensureSolShadowContextTable(): Promise<void> {
           ADD COLUMN IF NOT EXISTS trail_guard_id text,
           ADD COLUMN IF NOT EXISTS trail_guard_action text,
           ADD COLUMN IF NOT EXISTS trail_guard_profile jsonb`))
+      // Daily sentiment brief (2026-12-05): the shared brief snapshot at
+      // entry (Fear & Greed, crash flag, BTC 24h) so the learning loop
+      // can later grade whether trading WITH the brief paid. Stamps
+      // only — no entry reads them.
+      .then(() => pool.query(`ALTER TABLE sol_shadow_context
+          ADD COLUMN IF NOT EXISTS sentiment_fear_greed int,
+          ADD COLUMN IF NOT EXISTS sentiment_crash_flag boolean,
+          ADD COLUMN IF NOT EXISTS sentiment_btc_24h double precision`))
       .then(() => pool.query(`CREATE INDEX IF NOT EXISTS sol_shadow_context_user_closed ON sol_shadow_context (user_id, closed_at)`))
       .then(() => undefined)
       .catch((e) => { _ensured = null; throw e; });
@@ -169,16 +178,21 @@ export async function recordSolShadowEntry(c: SolShadowEntryContext, adviceAtEnt
     await ensureSolShadowContextTable();
     const at = c.openedAt ?? new Date();
     const hour = at.getUTCHours();
+    // Daily sentiment brief stamp (sentiment-brief.ts): the service
+    // caches for hours and never throws; off/unavailable → NULL stamps.
+    const sStamp = sentimentStampOf(await getSentimentBrief().catch(() => null));
     await pool.query(
       `INSERT INTO sol_shadow_context (user_id, position_id, strategy_id, symbol, mint, dex, liquidity_usd, price_change_1h, price_change_24h,
          buy_ratio_1h, buy_ratio_24h, volume_24h, market_cap_usd, token_age_hours, hour_utc, session, day_of_week, signal, confidence,
-         risk_level, whale_score, sentiment_score, tokenomics_score, tags, advice_at_entry, entry_price, size_sol, cost_pct, opened_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)
+         risk_level, whale_score, sentiment_score, tokenomics_score, tags, advice_at_entry, entry_price, size_sol, cost_pct, opened_at,
+         sentiment_fear_greed, sentiment_crash_flag, sentiment_btc_24h)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32)
        ON CONFLICT (position_id) DO NOTHING`,
       [c.userId, c.positionId, c.strategyId, c.symbol, c.mint ?? null, c.dex ?? null, c.liquidityUsd ?? null, c.priceChange1h ?? null, c.priceChange24h ?? null,
        c.buyRatio1h ?? null, c.buyRatio24h ?? null, c.volume24h ?? null, c.marketCapUsd ?? null, c.tokenAgeHours ?? null, hour, sessionOf(hour), at.getUTCDay(),
        c.signal ?? null, c.confidence ?? null, c.riskLevel ?? null, c.whaleScore ?? null, c.sentimentScore ?? null, c.tokenomicsScore ?? null,
-       deriveTags(c), adviceAtEntry, c.entryPrice, c.sizeSol, c.costPct ?? null, at]);
+       deriveTags(c), adviceAtEntry, c.entryPrice, c.sizeSol, c.costPct ?? null, at,
+       sStamp.fearGreed, sStamp.crashFlag, sStamp.btc24h]);
   } catch (e: any) { console.error('[sol-shadow-stats] entry write failed (non-fatal):', e?.message ?? e); }
 }
 

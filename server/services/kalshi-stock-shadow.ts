@@ -151,6 +151,7 @@ import {
   type PerpAccountContext, type PerpShadowWallet,
 } from './kalshi-perp-small-account';
 import { loadKalshiCredentials, getKalshiMarginBalance } from './kalshi-trading';
+import { getSentimentBrief, formatSentimentBriefLine } from './sentiment-brief';
 import { AI_BUDGET_DEGRADED_MODE, KALSHI_PERP_DEGRADED_CONTEXT_LINE } from './ai-budget-degrade';
 
 export const stockOrbEnabled = () => process.env.KALSHI_STOCK_ORB !== 'off';
@@ -1445,6 +1446,12 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
       saAccountContext = { realEquityUsd: saRealEquityUsd, virtualEquityUsd: saWallet.equityUsd, mode: perpSaMode(saWallet.equityUsd) };
     }
   }
+  // Daily sentiment brief (sentiment-brief.ts): ONE read per cycle (the
+  // service caches it for hours) — the line rides into BOTH AI prompts
+  // below (watch-plan study + judge) as context only. Off (kill switch)
+  // or empty → null, and both prompts stay byte-identical to before.
+  const sbBrief = await getSentimentBrief().catch(() => null);
+  const sbLine = sbBrief ? formatSentimentBriefLine(sbBrief) : null;
   const markets = await getLiquidStockPerps().catch(() => [] as PerpMarket[]);
   if (!markets.length) return { opened: 0, closed };
   // Earnings calendar for this cycle (build #3): one lookup per lane
@@ -1791,6 +1798,7 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
             recentCloses: h1Bars.slice(-12).map((b) => b.c),
             tickerHistory, strategyRecord, bucketEvidence,
             accountContext: saAccountContext,
+            sentimentBriefLine: sbLine,
             candlesNewestFirst: h1Bars.slice().reverse().map((b) => ({ o: b.o, h: b.h, l: b.l, c: b.c })),
             currentPrice: lastClose,
           }, planCycle, { strategyKeys: PERP_STRATEGY_KEYS });
@@ -1833,6 +1841,7 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
           strategyRecord,
           bucketEvidence: bucketEvidenceFor(stats, sig.strategy, kalshiBucketsOf(ctx)),
           accountContext: saAccountContext,
+          sentimentBriefLine: sbLine,
         }).catch(() => null);
       }
       const ins = await pool.query(
