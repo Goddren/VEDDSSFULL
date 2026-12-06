@@ -22286,13 +22286,13 @@ async function getTLAccountValue(userId, conn) {
     const svc = await getOrCreateService(conn);
     const info2 = await svc.getAccountInfo();
     const bal = info2.balance || 0;
-    const eq21 = info2.equity || bal;
+    const eq22 = info2.equity || bal;
     if (bal > 0) {
       g.tlAccountBalances[userId][acctId] = bal;
-      g.tlAccountEquity[userId][acctId] = eq21;
+      g.tlAccountEquity[userId][acctId] = eq22;
       g.tlAccountValueAt[userId][acctId] = Date.now();
-      console.log(`[TL value] ${acctId}: balance=$${bal} equity=$${eq21} (live-fetched for sizing)`);
-      return { balance: bal, equity: eq21 };
+      console.log(`[TL value] ${acctId}: balance=$${bal} equity=$${eq22} (live-fetched for sizing)`);
+      return { balance: bal, equity: eq22 };
     }
   } catch (e) {
     console.warn(`[TL value] live-fetch failed for ${acctId}:`, e?.message ?? e);
@@ -27218,10 +27218,10 @@ function btcTrailStop(p2) {
   return { stop: Math.round(want * 100) / 100, why };
 }
 function btcContextLine(crossAssets, fridayClose, price) {
-  const eq21 = crossAssets?.US30?.trend, usd = crossAssets?.USDI?.trend;
+  const eq22 = crossAssets?.US30?.trend, usd = crossAssets?.USDI?.trend;
   const dow = (/* @__PURE__ */ new Date()).getUTCDay();
   const gap = (dow === 0 || dow === 1) && fridayClose && price ? (price - fridayClose) / fridayClose * 100 : null;
-  return `BTCUSD CRYPTO CONTEXT: trades 24/7 but this engine only enters ${HOURS[0]}-${HOURS[1]} UTC. It is a TREND pair here (few large winners; longs far stronger than shorts; holds >4h won 10/12). US equities (US30) ${eq21 ?? "n/a"} \u2014 BTC usually moves WITH stocks; dollar (USDI) ${usd ?? "n/a"} \u2014 BTC usually moves AGAINST the dollar.` + (gap != null ? ` Weekend move vs Friday close: ${gap >= 0 ? "+" : ""}${gap.toFixed(2)}% (CME gap risk on Monday).` : "") + ` Prefer longs with H4 bullish; shorts only with H4 and daily bearish. Stops >= ${ATR_MULT}x H1 ATR, targets >= ${MIN_RR}R, let it run.`;
+  return `BTCUSD CRYPTO CONTEXT: trades 24/7 but this engine only enters ${HOURS[0]}-${HOURS[1]} UTC. It is a TREND pair here (few large winners; longs far stronger than shorts; holds >4h won 10/12). US equities (US30) ${eq22 ?? "n/a"} \u2014 BTC usually moves WITH stocks; dollar (USDI) ${usd ?? "n/a"} \u2014 BTC usually moves AGAINST the dollar.` + (gap != null ? ` Weekend move vs Friday close: ${gap >= 0 ? "+" : ""}${gap.toFixed(2)}% (CME gap risk on Monday).` : "") + ` Prefer longs with H4 bullish; shorts only with H4 and daily bearish. Stops >= ${ATR_MULT}x H1 ATR, targets >= ${MIN_RR}R, let it run.`;
 }
 var BTC_PROFILE_ON, HOURS, ATR_MULT, MIN_RR, WEEKEND_SIZE, h1Cache, d1Cache, lastEntryCandle;
 var init_btc_profile = __esm({
@@ -29008,8 +29008,8 @@ Generate signals for pairs with strong learned edge. Respect session win-rates. 
       try {
         const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
         const { userApiKeys: uak } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-        const { and: and12, eq: eq21 } = await import("drizzle-orm");
-        await db2.update(uak).set({ isValid: false, lastValidated: /* @__PURE__ */ new Date() }).where(and12(eq21(uak.userId, userId), eq21(uak.provider, openai2.provider)));
+        const { and: and12, eq: eq22 } = await import("drizzle-orm");
+        await db2.update(uak).set({ isValid: false, lastValidated: /* @__PURE__ */ new Date() }).where(and12(eq22(uak.userId, userId), eq22(uak.provider, openai2.provider)));
       } catch {
       }
       addActivity(userId, { type: "error", message: `${openai2.provider} API key invalid \u2014 auto-disabled. Brain engine will switch to your next active provider.` });
@@ -32702,8 +32702,8 @@ Keep it natural \u2014 not every sentence. Weave it in where it fits. ALL prices
       try {
         const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
         const { userApiKeys: uak } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-        const { and: and12, eq: eq21 } = await import("drizzle-orm");
-        await db2.update(uak).set({ isValid: false, lastValidated: /* @__PURE__ */ new Date() }).where(and12(eq21(uak.userId, userId), eq21(uak.provider, openai2.provider)));
+        const { and: and12, eq: eq22 } = await import("drizzle-orm");
+        await db2.update(uak).set({ isValid: false, lastValidated: /* @__PURE__ */ new Date() }).where(and12(eq22(uak.userId, userId), eq22(uak.provider, openai2.provider)));
       } catch {
       }
       addActivity(userId, { type: "error", message: `${openai2.provider} API key is invalid or expired \u2014 auto-disabled. Engine will switch to your next active provider on next scan.` });
@@ -35471,8 +35471,8 @@ async function _restoreFxEnginesNotRunningHere() {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { engineRunState: engineRunState2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq21, and: and12 } = await import("drizzle-orm");
-    const rows = await db2.select().from(engineRunState2).where(and12(eq21(engineRunState2.engine, "fx"), eq21(engineRunState2.isRunning, true)));
+    const { eq: eq22, and: and12 } = await import("drizzle-orm");
+    const rows = await db2.select().from(engineRunState2).where(and12(eq22(engineRunState2.engine, "fx"), eq22(engineRunState2.isRunning, true)));
     for (const row of rows) {
       if (engineStates[row.userId]?.status === "running") continue;
       try {
@@ -35490,8 +35490,8 @@ async function restoreFxEngineStateFromDb() {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { engineRunState: engineRunState2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq21, and: and12 } = await import("drizzle-orm");
-    const rows = await db2.select().from(engineRunState2).where(and12(eq21(engineRunState2.engine, "fx"), eq21(engineRunState2.isRunning, true)));
+    const { eq: eq22, and: and12 } = await import("drizzle-orm");
+    const rows = await db2.select().from(engineRunState2).where(and12(eq22(engineRunState2.engine, "fx"), eq22(engineRunState2.isRunning, true)));
     if (!rows.length) {
       console.log("[VEDD Live Engine] No FX engines were running before restart \u2014 nothing to restore.");
       return;
@@ -49021,7 +49021,7 @@ function buildSignals(id, b, params) {
       break;
     }
     case "three-drive-pattern": {
-      const eq21 = p(params, "drive-equality", 10) / 100;
+      const eq22 = p(params, "drive-equality", 10) / 100;
       let last2 = -1;
       pivotScan(b, 3, (i, P) => {
         for (const isHi of [true, false]) {
@@ -49029,7 +49029,7 @@ function buildSignals(id, b, params) {
           if (S.length < 3 || S[2].i === last2 || i - S[2].i > 3) continue;
           const d1 = S[1].p - S[0].p, d2 = S[2].p - S[1].p;
           const trending = isHi ? d1 > 0 && d2 > 0 : d1 < 0 && d2 < 0;
-          if (trending && Math.abs(d1 - d2) <= Math.abs(d1) * (eq21 * 3)) {
+          if (trending && Math.abs(d1 - d2) <= Math.abs(d1) * (eq22 * 3)) {
             sig[i] = isHi ? "SELL" : "BUY";
             last2 = S[2].i;
           }
@@ -49121,11 +49121,11 @@ function summarize(base) {
   const t = base.trades;
   const wins = t.filter((x) => x.r > 0), losses = t.filter((x) => x.r <= 0);
   const sum = (a) => a.reduce((s, x) => s + x.r, 0);
-  let eq21 = 0, peak = 0, dd = 0;
+  let eq22 = 0, peak = 0, dd = 0;
   for (const x of t) {
-    eq21 += x.r;
-    peak = Math.max(peak, eq21);
-    dd = Math.max(dd, peak - eq21);
+    eq22 += x.r;
+    peak = Math.max(peak, eq22);
+    dd = Math.max(dd, peak - eq22);
   }
   const mean = t.length ? sum(t) / t.length : 0;
   const sd = t.length > 1 ? Math.sqrt(t.reduce((s, x) => s + (x.r - mean) ** 2, 0) / (t.length - 1)) : 0;
@@ -58456,8 +58456,8 @@ async function restoreKalshiEngineStateFromDb(userId) {
     await _restoreKalshiRealizedPnl(userId);
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { engineRunState: engineRunState2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq21, and: and12 } = await import("drizzle-orm");
-    const rows = await db2.select().from(engineRunState2).where(and12(eq21(engineRunState2.userId, userId), eq21(engineRunState2.engine, "kalshi")));
+    const { eq: eq22, and: and12 } = await import("drizzle-orm");
+    const rows = await db2.select().from(engineRunState2).where(and12(eq22(engineRunState2.userId, userId), eq22(engineRunState2.engine, "kalshi")));
     const row = rows[0];
     if (row?.isRunning) {
       console.log(`[Kalshi] Restoring engine for user ${userId}`);
@@ -58472,8 +58472,8 @@ async function _restoreKalshiRealizedPnl(userId) {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { aiTradeResults: aiTradeResults2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq21, and: and12, sql: sql18 } = await import("drizzle-orm");
-    const [row] = await db2.select({ total: sql18`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq21(aiTradeResults2.userId, userId), eq21(aiTradeResults2.source, "kalshi")));
+    const { eq: eq22, and: and12, sql: sql18 } = await import("drizzle-orm");
+    const [row] = await db2.select({ total: sql18`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq22(aiTradeResults2.userId, userId), eq22(aiTradeResults2.source, "kalshi")));
     const total = parseFloat(row?.total ?? "0") || 0;
     const s = getKalshiEngineState(userId);
     s.totalRealizedPnl = total;
@@ -58623,10 +58623,10 @@ async function ruinGuardStatus(userId, s) {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { aiTradeResults: aiTradeResults2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { and: and12, eq: eq21, gte: gte7, sql: sql18 } = await import("drizzle-orm");
+    const { and: and12, eq: eq22, gte: gte7, sql: sql18 } = await import("drizzle-orm");
     const [row] = await db2.select({ total: sql18`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(
-      eq21(aiTradeResults2.userId, userId),
-      eq21(aiTradeResults2.source, "kalshi"),
+      eq22(aiTradeResults2.userId, userId),
+      eq22(aiTradeResults2.source, "kalshi"),
       gte7(aiTradeResults2.closedAt, startOfDayUtc)
     ));
     dailyRealized = parseFloat(row?.total ?? "0") || 0;
@@ -61348,8 +61348,8 @@ async function restoreEngineStateFromDb(userId) {
     await _restorePolymarketRealizedPnl(userId);
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { engineRunState: engineRunState2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq21, and: and12 } = await import("drizzle-orm");
-    const rows = await db2.select().from(engineRunState2).where(and12(eq21(engineRunState2.userId, userId), eq21(engineRunState2.engine, "polymarket")));
+    const { eq: eq22, and: and12 } = await import("drizzle-orm");
+    const rows = await db2.select().from(engineRunState2).where(and12(eq22(engineRunState2.userId, userId), eq22(engineRunState2.engine, "polymarket")));
     const row = rows[0];
     if (!row?.isRunning) return;
     console.log(`[Polymarket] Restoring engine for user ${userId}`);
@@ -61372,8 +61372,8 @@ async function _restorePolymarketRealizedPnl(userId) {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { aiTradeResults: aiTradeResults2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq21, and: and12, sql: sql18 } = await import("drizzle-orm");
-    const [row] = await db2.select({ total: sql18`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq21(aiTradeResults2.userId, userId), eq21(aiTradeResults2.source, "polymarket")));
+    const { eq: eq22, and: and12, sql: sql18 } = await import("drizzle-orm");
+    const [row] = await db2.select({ total: sql18`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq22(aiTradeResults2.userId, userId), eq22(aiTradeResults2.source, "polymarket")));
     const total = parseFloat(row?.total ?? "0") || 0;
     const s = getEngineState(userId);
     s.totalRealizedPnl = total;
@@ -61864,8 +61864,8 @@ async function restorePmUsEngineStateFromDb(userId) {
     await _restorePmUsRealizedPnl(userId);
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { engineRunState: engineRunState2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq21, and: and12 } = await import("drizzle-orm");
-    const rows = await db2.select().from(engineRunState2).where(and12(eq21(engineRunState2.userId, userId), eq21(engineRunState2.engine, "polymarket-us")));
+    const { eq: eq22, and: and12 } = await import("drizzle-orm");
+    const rows = await db2.select().from(engineRunState2).where(and12(eq22(engineRunState2.userId, userId), eq22(engineRunState2.engine, "polymarket-us")));
     const row = rows[0];
     if (row?.isRunning) {
       console.log(`[PolymarketUS] Restoring engine for user ${userId}`);
@@ -61879,8 +61879,8 @@ async function _restorePmUsRealizedPnl(userId) {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { aiTradeResults: aiTradeResults2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq21, and: and12, sql: sql18 } = await import("drizzle-orm");
-    const [row] = await db2.select({ total: sql18`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq21(aiTradeResults2.userId, userId), eq21(aiTradeResults2.source, "polymarket-us")));
+    const { eq: eq22, and: and12, sql: sql18 } = await import("drizzle-orm");
+    const [row] = await db2.select({ total: sql18`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq22(aiTradeResults2.userId, userId), eq22(aiTradeResults2.source, "polymarket-us")));
     const total = parseFloat(row?.total ?? "0") || 0;
     const s = getPmUsEngineState(userId);
     s.totalRealizedPnl = total;
@@ -65667,8 +65667,8 @@ async function readChallengeEquity() {
     const { getOrCreateService: getOrCreateService2 } = await Promise.resolve().then(() => (init_tradelocker(), tradelocker_exports));
     const svc = await getOrCreateService2(conn);
     const info2 = await svc.getAccountInfo();
-    const eq21 = Number(info2?.equity) > 0 ? Number(info2.equity) : Number(info2?.balance);
-    return eq21 > 0 ? eq21 : null;
+    const eq22 = Number(info2?.equity) > 0 ? Number(info2.equity) : Number(info2?.balance);
+    return eq22 > 0 ? eq22 : null;
   } catch {
     return null;
   }
@@ -65677,19 +65677,19 @@ async function snapshotChallengeEquity() {
   if (process.env.SOCIAL_CHALLENGE === "off") return;
   const day = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   if (await getState("challenge_equity", `${CH_CONN()}:${day}`)) return;
-  const eq21 = await readChallengeEquity();
-  if (!eq21) return;
+  const eq22 = await readChallengeEquity();
+  if (!eq22) return;
   const { rows } = await pool.query(
     `SELECT (value->>'equity')::float AS eq FROM runtime_state WHERE scope IN ('challenge_equity','tl_day_start') AND key LIKE $1 ORDER BY key DESC LIMIT 1`,
     [`${CH_CONN()}:%`]
   );
   const conn = await challengeConn();
   const ref = rows[0] ? Number(rows[0].eq) : Number(conn?.propFirmAccountSize) || 1e5;
-  if (Math.abs(eq21 - ref) / ref > 0.25) {
-    console.error(`[social] challenge snapshot ${eq21} vs ${ref} rejected as implausible`);
+  if (Math.abs(eq22 - ref) / ref > 0.25) {
+    console.error(`[social] challenge snapshot ${eq22} vs ${ref} rejected as implausible`);
     return;
   }
-  await setState("challenge_equity", `${CH_CONN()}:${day}`, { equity: eq21, at: Date.now() });
+  await setState("challenge_equity", `${CH_CONN()}:${day}`, { equity: eq22, at: Date.now() });
 }
 async function challengeSnap(day) {
   const v = await getState("challenge_equity", `${CH_CONN()}:${day}`);
@@ -67113,7 +67113,7 @@ __export(paper_trade_tracker_exports, {
   getPaperTradeStats: () => getPaperTradeStats,
   resolvePaperTrade: () => resolvePaperTrade
 });
-import { eq as eq14, desc as desc7, and as and9, sql as sql11 } from "drizzle-orm";
+import { eq as eq15, desc as desc7, and as and9, sql as sql11 } from "drizzle-orm";
 async function createPaperTrade(data) {
   try {
     const [trade] = await db.insert(paperTrades).values({
@@ -67129,7 +67129,7 @@ async function createPaperTrade(data) {
 }
 async function resolvePaperTrade(tradeId, currentPrice) {
   try {
-    const [trade] = await db.select().from(paperTrades).where(eq14(paperTrades.id, tradeId));
+    const [trade] = await db.select().from(paperTrades).where(eq15(paperTrades.id, tradeId));
     if (!trade || trade.outcome !== "pending") return;
     const now = /* @__PURE__ */ new Date();
     const ageHours = (now.getTime() - trade.createdAt.getTime()) / (1e3 * 60 * 60);
@@ -67159,7 +67159,7 @@ async function resolvePaperTrade(tradeId, currentPrice) {
       console.log(`[PaperTrade] Resolved #${tradeId} \u2014 ${trade.symbol} ${trade.direction}: ${outcome.toUpperCase()} (${pnlPips > 0 ? "+" : ""}${pnlPips} pips)`);
     }
     if (Object.keys(updates).length > 0) {
-      await db.update(paperTrades).set(updates).where(eq14(paperTrades.id, tradeId));
+      await db.update(paperTrades).set(updates).where(eq15(paperTrades.id, tradeId));
     }
   } catch (e) {
     console.error("[PaperTrade] Failed to resolve:", e);
@@ -67167,7 +67167,7 @@ async function resolvePaperTrade(tradeId, currentPrice) {
 }
 async function getAIAccuracyContext(userId, symbol) {
   try {
-    const conditions = [eq14(paperTrades.userId, userId)];
+    const conditions = [eq15(paperTrades.userId, userId)];
     if (symbol) {
       const cleanSymbol = symbol.replace(/[^A-Z0-9]/gi, "").toUpperCase();
       conditions.push(sql11`UPPER(REPLACE(${paperTrades.symbol}, '/', '')) = ${cleanSymbol}`);
@@ -67222,7 +67222,7 @@ Last ${last5.length} trades:
 }
 async function getPaperTradeStats(userId) {
   try {
-    const trades = await db.select().from(paperTrades).where(eq14(paperTrades.userId, userId)).orderBy(desc7(paperTrades.createdAt));
+    const trades = await db.select().from(paperTrades).where(eq15(paperTrades.userId, userId)).orderBy(desc7(paperTrades.createdAt));
     const resolved = trades.filter((t) => t.outcome !== "pending");
     const wins = resolved.filter((t) => t.outcome === "win");
     const losses = resolved.filter((t) => t.outcome === "loss");
@@ -68190,8 +68190,8 @@ async function computeOptionsBrain(userId) {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { optionsBrainOutcomes: optionsBrainOutcomes2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { and: and12, eq: eq21 } = await import("drizzle-orm");
-    const purchased = await db2.select().from(optionsBrainOutcomes2).where(and12(eq21(optionsBrainOutcomes2.userId, userId), eq21(optionsBrainOutcomes2.source, "purchased_brain")));
+    const { and: and12, eq: eq22 } = await import("drizzle-orm");
+    const purchased = await db2.select().from(optionsBrainOutcomes2).where(and12(eq22(optionsBrainOutcomes2.userId, userId), eq22(optionsBrainOutcomes2.source, "purchased_brain")));
     for (const r of purchased) {
       const pct3 = Number(r.returnPct ?? 0);
       closed.push({
@@ -82592,7 +82592,7 @@ __export(ruin_cone_exports, {
   FTUK_DEFAULTS: () => FTUK_DEFAULTS,
   runRuinConeSimulation: () => runRuinConeSimulation
 });
-import { and as and10, desc as desc8, eq as eq15, isNotNull } from "drizzle-orm";
+import { and as and10, desc as desc8, eq as eq16, isNotNull } from "drizzle-orm";
 function _cacheKey(userId, p2) {
   return `${userId}:${JSON.stringify(p2)}`;
 }
@@ -82633,8 +82633,8 @@ async function runRuinConeSimulation(userId, params = {}) {
     if (hit && hit.expires > Date.now()) return hit.result;
   }
   const rows = await db.select({ pnl: aiTradeResults.profitLoss, closedAt: aiTradeResults.closedAt }).from(aiTradeResults).where(and10(
-    eq15(aiTradeResults.userId, userId),
-    eq15(aiTradeResults.source, source),
+    eq16(aiTradeResults.userId, userId),
+    eq16(aiTradeResults.source, source),
     isNotNull(aiTradeResults.profitLoss),
     isNotNull(aiTradeResults.closedAt)
   )).orderBy(desc8(aiTradeResults.closedAt)).limit(sourceLimit);
@@ -89938,7 +89938,7 @@ __export(copy_trade_execution_exports, {
   executeCopyTradeClose: () => executeCopyTradeClose,
   executeCopyTradeOpen: () => executeCopyTradeOpen
 });
-import { eq as eq16 } from "drizzle-orm";
+import { eq as eq17 } from "drizzle-orm";
 function validateSourceForRealMirror(source) {
   const isBuy = String(source.direction).toUpperCase() === "BUY";
   if (!(source.entryPrice > 0)) return "Leader trade has no valid entry price";
@@ -89983,7 +89983,7 @@ async function checkRealModeSafety(rel, mirrorLot) {
   }
   const today = /* @__PURE__ */ new Date();
   today.setHours(0, 0, 0, 0);
-  const todaysLogs = await db.select().from(copyTradeLogs).where(eq16(copyTradeLogs.relationshipId, rel.id));
+  const todaysLogs = await db.select().from(copyTradeLogs).where(eq17(copyTradeLogs.relationshipId, rel.id));
   const realizedToday = todaysLogs.filter((l) => l.status === "closed" && l.closedAt && l.closedAt >= today).reduce((sum, l) => sum + (l.pnl || 0), 0);
   const lossPct = realizedToday / tlCache.balance * 100;
   if (lossPct <= -DAILY_LOSS_BACKSTOP_PCT) {
@@ -90002,7 +90002,7 @@ async function executeCopyTradeOpen(rel, source, copyLogId) {
         executionStatus: "skipped",
         executionError: safety.reason,
         closedAt: /* @__PURE__ */ new Date()
-      }).where(eq16(copyTradeLogs.id, copyLogId));
+      }).where(eq17(copyTradeLogs.id, copyLogId));
       return;
     }
     try {
@@ -90020,12 +90020,12 @@ async function executeCopyTradeOpen(rel, source, copyLogId) {
         executionStatus: result.success ? "placed" : "failed",
         brokerOrderId: result.orderId,
         executionError: result.error
-      }).where(eq16(copyTradeLogs.id, copyLogId));
+      }).where(eq17(copyTradeLogs.id, copyLogId));
     } catch (e) {
       await db.update(copyTradeLogs).set({
         executionStatus: "failed",
         executionError: e.message
-      }).where(eq16(copyTradeLogs.id, copyLogId));
+      }).where(eq17(copyTradeLogs.id, copyLogId));
     }
     return;
   }
@@ -90045,12 +90045,12 @@ async function executeCopyTradeOpen(rel, source, copyLogId) {
     await db.update(copyTradeLogs).set({
       copierFxTradeId,
       executionStatus: "placed"
-    }).where(eq16(copyTradeLogs.id, copyLogId));
+    }).where(eq17(copyTradeLogs.id, copyLogId));
   } catch (e) {
     await db.update(copyTradeLogs).set({
       executionStatus: "failed",
       executionError: e.message
-    }).where(eq16(copyTradeLogs.id, copyLogId));
+    }).where(eq17(copyTradeLogs.id, copyLogId));
   }
 }
 async function executeCopyTradeClose(rel, log2, sourceExitPrice, sourcePnl, sourceLotSize, source) {
@@ -90091,7 +90091,7 @@ async function executeCopyTradeClose(rel, log2, sourceExitPrice, sourcePnl, sour
           await db.update(copyTradeLogs).set({
             executionStatus: "close_failed",
             executionError: String(e?.message || e).slice(0, 500)
-          }).where(eq16(copyTradeLogs.id, log2.id));
+          }).where(eq17(copyTradeLogs.id, log2.id));
         } catch {
         }
         return 0;
@@ -90895,7 +90895,7 @@ __export(ambassador_prime_exports, {
   startAmbassadorPrimeScheduler: () => startAmbassadorPrimeScheduler
 });
 import crypto17 from "crypto";
-import { eq as eq17, sql as drizzleSql } from "drizzle-orm";
+import { eq as eq18, sql as drizzleSql } from "drizzle-orm";
 import { OpenAI as OpenAI8 } from "openai";
 async function logStep(runDate, stepName, status, error) {
   try {
@@ -91191,7 +91191,7 @@ Return JSON: { "insights": ["insight 1", "insight 2", "insight 3"], "context": "
   }
 }
 async function aggregateWeeklyPairs() {
-  const activePlans = await db.select().from(weeklyStrategies).where(eq17(weeklyStrategies.isActive, true));
+  const activePlans = await db.select().from(weeklyStrategies).where(eq18(weeklyStrategies.isActive, true));
   const tally = {};
   for (const row of activePlans) {
     const weeklyPlan = row.plan?.weeklyPlan;
@@ -91254,13 +91254,13 @@ confidenceBoost is an integer 0-5: how much extra conviction this week's researc
   }
 }
 async function getOrCreateTodayDevotional(today) {
-  const [existing] = await db.select().from(devotionals).where(eq17(devotionals.date, today)).limit(1);
+  const [existing] = await db.select().from(devotionals).where(eq18(devotionals.date, today)).limit(1);
   if (existing) return existing;
   try {
     const { generateDailyDevotional: generateDailyDevotional2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
     const generated = await generateDailyDevotional2(today);
     await db.insert(devotionals).values({ date: today, ...generated }).onConflictDoNothing();
-    const [inserted] = await db.select().from(devotionals).where(eq17(devotionals.date, today)).limit(1);
+    const [inserted] = await db.select().from(devotionals).where(eq18(devotionals.date, today)).limit(1);
     return inserted ?? null;
   } catch (e) {
     console.error("[ambassador-prime] Devotional generation failed:", e.message);
@@ -91676,9 +91676,9 @@ ${REFERRAL_LINK2}`;
   }
   if (imageUrl) {
     try {
-      await db.update(ambassadorDailyContent).set({ imageUrl }).where(eq17(ambassadorDailyContent.runDate, runDate));
-      await db.update(ambassadorBonusContent).set({ imageUrl }).where(eq17(ambassadorBonusContent.runDate, runDate));
-      await db.update(ambassadorCommunityContent).set({ imageUrl }).where(eq17(ambassadorCommunityContent.runDate, runDate));
+      await db.update(ambassadorDailyContent).set({ imageUrl }).where(eq18(ambassadorDailyContent.runDate, runDate));
+      await db.update(ambassadorBonusContent).set({ imageUrl }).where(eq18(ambassadorBonusContent.runDate, runDate));
+      await db.update(ambassadorCommunityContent).set({ imageUrl }).where(eq18(ambassadorCommunityContent.runDate, runDate));
     } catch (e) {
       console.error("[ambassador-prime] Backfilling imageUrl onto content rows failed (non-fatal):", e.message);
     }
@@ -91767,7 +91767,7 @@ ${REFERRAL_LINK2}`;
     });
   }
   if (emailResult.success) {
-    await db.update(ambassadorRunSummary).set({ emailSent: true }).where(eq17(ambassadorRunSummary.runDate, runDate));
+    await db.update(ambassadorRunSummary).set({ emailSent: true }).where(eq18(ambassadorRunSummary.runDate, runDate));
     completedSteps.push("Email Report");
     await logStep(runDate, "Email Report", "completed");
   } else {
@@ -94910,9 +94910,9 @@ var paper_trade_resolver_loop_exports = {};
 __export(paper_trade_resolver_loop_exports, {
   startPaperTradeResolverLoop: () => startPaperTradeResolverLoop
 });
-import { eq as eq20 } from "drizzle-orm";
+import { eq as eq21 } from "drizzle-orm";
 async function pollOnce() {
-  const pending = await db.select().from(paperTrades).where(eq20(paperTrades.outcome, "pending"));
+  const pending = await db.select().from(paperTrades).where(eq21(paperTrades.outcome, "pending"));
   if (pending.length === 0) return;
   const uniqueSymbols = Array.from(new Set(pending.map((t) => t.symbol)));
   const priceBySymbol = /* @__PURE__ */ new Map();
@@ -95514,7 +95514,7 @@ init_openai();
 init_twilio();
 init_achievement_tracker();
 init_ea_generators();
-import { eq as eq18, and as and11, sql as sql13, desc as desc11 } from "drizzle-orm";
+import { eq as eq19, and as and11, sql as sql13, desc as desc11 } from "drizzle-orm";
 import { scrypt, randomBytes } from "crypto";
 import { promisify } from "util";
 import { z as z2 } from "zod";
@@ -96046,9 +96046,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "2059616c-dirty";
+var BUILD_COMMIT = "319bf32e-dirty";
 var BUILD_BRANCH = "feat/win-side-all-engines";
-var BUILT_AT = "2026-12-06T06:30:30.249Z";
+var BUILT_AT = "2026-12-06T15:04:00.222Z";
 
 // server/stripe.ts
 init_db();
@@ -99253,11 +99253,392 @@ router3.get("/", async (req, res2) => {
 });
 var cams_center_default = router3;
 
+// server/routes/agent-center.ts
+init_db();
+init_schema();
+init_token_rewards();
+import { Router as Router4 } from "express";
+import { eq as eq12 } from "drizzle-orm";
+
+// server/services/agent-center-core.ts
+import { timingSafeEqual } from "crypto";
+var AGENT_CENTER_TIERS = ["Gold", "Platinum"];
+function decideAgentCenterAccess(input) {
+  if (input.isAdmin) return true;
+  if (!input.tierName) return false;
+  return AGENT_CENTER_TIERS.includes(input.tierName);
+}
+function agentCenterEnabled(env = process.env) {
+  return env.AGENT_CENTER_DASH !== "off";
+}
+function ingestTokenAccepted(provided, envToken) {
+  if (!envToken) return false;
+  if (!provided) return false;
+  const a = Buffer.from(String(provided));
+  const b = Buffer.from(String(envToken));
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+var WALLBOARD_KEYS = [
+  "prospects",
+  "touches",
+  "qualifiedConversations",
+  "freeSignups",
+  "paidSignups",
+  "ambassadorsRecruited"
+];
+function attainmentPct(m) {
+  if (m.value == null || m.goal == null || m.goal <= 0) return null;
+  return Math.round(m.value / m.goal * 100);
+}
+function toReportView(s) {
+  const metrics = {};
+  for (const k2 of WALLBOARD_KEYS) {
+    metrics[k2] = { ...s.metrics[k2], attainmentPct: attainmentPct(s.metrics[k2]) };
+  }
+  const progressPct = s.sprint.activePaying != null && s.sprint.targetSubs != null && s.sprint.targetSubs > 0 ? Math.round(s.sprint.activePaying / s.sprint.targetSubs * 100) : null;
+  return { ...s, metrics, sprint: { ...s.sprint, progressPct } };
+}
+var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function isReportDate(s) {
+  if (typeof s !== "string" || !DATE_RE.test(s)) return false;
+  const d = /* @__PURE__ */ new Date(`${s}T12:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+function numOrNull3(v, field) {
+  if (v === null || v === void 0) return null;
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 0) {
+    throw new Error(`${field} must be a non-negative number or null`);
+  }
+  return v;
+}
+function metricOrEmpty(v, field) {
+  if (v === null || v === void 0) return { value: null, goal: null };
+  if (typeof v !== "object") throw new Error(`${field} must be an object`);
+  const o = v;
+  return { value: numOrNull3(o.value, `${field}.value`), goal: numOrNull3(o.goal, `${field}.goal`) };
+}
+function strOr(v, fallback, max) {
+  if (typeof v !== "string") return fallback;
+  return v.slice(0, max);
+}
+function validateSnapshotInput(body, now = /* @__PURE__ */ new Date()) {
+  try {
+    if (!body || typeof body !== "object") return { ok: false, error: "Body must be a JSON object" };
+    if (!isReportDate(body.reportDate)) {
+      return { ok: false, error: "reportDate must be a real date as YYYY-MM-DD" };
+    }
+    let publishedAt = now.toISOString();
+    if (body.publishedAt !== void 0 && body.publishedAt !== null) {
+      const t = Date.parse(String(body.publishedAt));
+      if (!Number.isFinite(t)) return { ok: false, error: "publishedAt must be an ISO timestamp" };
+      publishedAt = new Date(t).toISOString();
+    }
+    const m = body.metrics ?? {};
+    const metrics = {};
+    for (const k2 of WALLBOARD_KEYS) metrics[k2] = metricOrEmpty(m[k2], `metrics.${k2}`);
+    const q = body.quality ?? {};
+    const quality = {
+      responseRatePct: numOrNull3(q.responseRatePct, "quality.responseRatePct"),
+      qaScore: numOrNull3(q.qaScore, "quality.qaScore"),
+      qaGoal: numOrNull3(q.qaGoal, "quality.qaGoal"),
+      followUpsDue: numOrNull3(q.followUpsDue, "quality.followUpsDue"),
+      followUpsSent: numOrNull3(q.followUpsSent, "quality.followUpsSent"),
+      optOuts: numOrNull3(q.optOuts, "quality.optOuts")
+    };
+    const f = body.funnel ?? {};
+    const funnel = {
+      found: numOrNull3(f.found, "funnel.found"),
+      engaged: numOrNull3(f.engaged, "funnel.engaged"),
+      warm: numOrNull3(f.warm, "funnel.warm"),
+      dm: numOrNull3(f.dm, "funnel.dm"),
+      reply: numOrNull3(f.reply, "funnel.reply"),
+      free: numOrNull3(f.free, "funnel.free"),
+      paidAmbassador: numOrNull3(f.paidAmbassador, "funnel.paidAmbassador")
+    };
+    const agentsRaw = Array.isArray(body.agents) ? body.agents : [];
+    const agents = agentsRaw.slice(0, 12).map((a, i) => {
+      if (!a || typeof a !== "object" || typeof a.name !== "string" || typeof a.line !== "string") {
+        throw new Error(`agents[${i}] must be { name, line } strings`);
+      }
+      return { name: a.name.slice(0, 60), line: a.line.slice(0, 500) };
+    });
+    const sp = body.sprint ?? {};
+    const sprint = {
+      activePaying: numOrNull3(sp.activePaying, "sprint.activePaying"),
+      targetSubs: numOrNull3(sp.targetSubs, "sprint.targetSubs"),
+      paidToday: numOrNull3(sp.paidToday, "sprint.paidToday"),
+      rampTargetToday: numOrNull3(sp.rampTargetToday, "sprint.rampTargetToday"),
+      churnPct: numOrNull3(sp.churnPct, "sprint.churnPct")
+    };
+    let lesson = null;
+    if (body.lesson !== null && body.lesson !== void 0) {
+      const l = body.lesson;
+      if (typeof l !== "object") return { ok: false, error: "lesson must be an object or null" };
+      lesson = {
+        word: strOr(l.word, "", 120),
+        number: numOrNull3(l.number, "lesson.number"),
+        principle: strOr(l.principle, "", 120),
+        verse: strOr(l.verse, "", 120),
+        quote: strOr(l.quote, "", 600)
+      };
+    }
+    const pulseRaw = Array.isArray(body.pulse) ? body.pulse : [];
+    const pulse = pulseRaw.slice(0, 20).map((p2, i) => {
+      if (typeof p2 === "string") return { headline: p2.slice(0, 300), note: null };
+      if (!p2 || typeof p2 !== "object" || typeof p2.headline !== "string") {
+        throw new Error(`pulse[${i}] must be a headline string or { headline, note }`);
+      }
+      return { headline: p2.headline.slice(0, 300), note: typeof p2.note === "string" ? p2.note.slice(0, 300) : null };
+    });
+    return {
+      ok: true,
+      snapshot: {
+        reportDate: body.reportDate,
+        publishedAt,
+        metrics,
+        quality,
+        funnel,
+        agents,
+        sprint,
+        lesson,
+        pulse,
+        notes: strOr(body.notes, "", 5e3)
+      }
+    };
+  } catch (e) {
+    return { ok: false, error: e?.message || "Invalid snapshot" };
+  }
+}
+function chicagoToday(now = /* @__PURE__ */ new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Chicago",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(now);
+  const get = (t) => parts.find((p2) => p2.type === t)?.value || "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+function pickDisplayReport(rowsDesc, today, requestedDate) {
+  if (requestedDate) {
+    const found = rowsDesc.find((r) => r.reportDate === requestedDate) || null;
+    return { report: found, isToday: !!found && found.reportDate === today, requestedFound: !!found };
+  }
+  const latest = rowsDesc[0] || null;
+  return { report: latest, isToday: !!latest && latest.reportDate === today, requestedFound: true };
+}
+function summarizeHistory(rows) {
+  return rows.map((r) => ({
+    date: r.reportDate,
+    paid: r.metrics.paidSignups.value,
+    ambassadors: r.metrics.ambassadorsRecruited.value
+  }));
+}
+
+// server/routes/agent-center.ts
+var router4 = Router4();
+var reportsEnsured = false;
+async function ensureReportsTable() {
+  if (reportsEnsured) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS agent_center_reports (
+      id serial PRIMARY KEY,
+      report_date date NOT NULL UNIQUE,
+      metrics jsonb NOT NULL DEFAULT '{}'::jsonb,
+      quality jsonb NOT NULL DEFAULT '{}'::jsonb,
+      funnel jsonb NOT NULL DEFAULT '{}'::jsonb,
+      agents jsonb NOT NULL DEFAULT '[]'::jsonb,
+      sprint jsonb NOT NULL DEFAULT '{}'::jsonb,
+      lesson jsonb,
+      pulse jsonb NOT NULL DEFAULT '[]'::jsonb,
+      notes text NOT NULL DEFAULT '',
+      published_at timestamptz NOT NULL DEFAULT now(),
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )`);
+  reportsEnsured = true;
+}
+async function resolveAccess(req) {
+  if (!req.isAuthenticated()) {
+    return { authed: false, isAdmin: false, tierName: null, allowed: false };
+  }
+  const userId = req.user.id;
+  const [user] = await db.select({ isAdmin: users.isAdmin }).from(users).where(eq12(users.id, userId)).limit(1);
+  const isAdmin = !!user?.isAdmin;
+  let tierName = null;
+  if (!isAdmin) {
+    const res2 = await pool.query(
+      `SELECT count(*)::int AS cnt FROM referrals
+        WHERE referrer_id = $1 AND status IN ('completed', 'credited')`,
+      [userId]
+    );
+    tierName = resolveAmbassadorTier(Number(res2.rows[0]?.cnt ?? 0))?.name ?? null;
+  }
+  return { authed: true, isAdmin, tierName, allowed: decideAgentCenterAccess({ isAdmin, tierName }) };
+}
+async function requireAgentCenterAccess(req, res2, next) {
+  if (!agentCenterEnabled()) {
+    return res2.json({ enabled: false });
+  }
+  if (!req.isAuthenticated()) {
+    return res2.status(401).json({ error: "Not authenticated" });
+  }
+  const access = await resolveAccess(req);
+  if (!access.allowed) {
+    return res2.status(403).json({ error: "Agent Center access requires an admin account or Gold / Platinum ambassador status" });
+  }
+  req.agentCenterAccess = access;
+  next();
+}
+function rowToSnapshot(r) {
+  const j = (v, fallback) => {
+    if (v == null) return fallback;
+    return typeof v === "string" ? JSON.parse(v) : v;
+  };
+  const raw = {
+    reportDate: typeof r.report_date === "string" ? r.report_date : new Date(r.report_date).toISOString().slice(0, 10),
+    publishedAt: r.published_at ? new Date(r.published_at).toISOString() : new Date(r.created_at).toISOString(),
+    metrics: j(r.metrics, {}),
+    quality: j(r.quality, {}),
+    funnel: j(r.funnel, {}),
+    agents: j(r.agents, []),
+    sprint: j(r.sprint, {}),
+    lesson: j(r.lesson, null),
+    pulse: j(r.pulse, []),
+    notes: r.notes ?? ""
+  };
+  const parsed = validateSnapshotInput(raw);
+  return parsed.ok ? parsed.snapshot : raw;
+}
+async function readLiveTile() {
+  try {
+    const leads2 = await pool.query(
+      `SELECT count(*)::int AS cnt FROM vedd_leads
+        WHERE (created_at AT TIME ZONE 'America/Chicago')::date
+            = (now() AT TIME ZONE 'America/Chicago')::date`
+    );
+    const signups = await pool.query(
+      `SELECT count(*)::int AS cnt FROM users
+        WHERE (created_at AT TIME ZONE 'America/Chicago')::date
+            = (now() AT TIME ZONE 'America/Chicago')::date`
+    );
+    return { leadsToday: Number(leads2.rows[0]?.cnt ?? 0), signupsToday: Number(signups.rows[0]?.cnt ?? 0) };
+  } catch {
+    return null;
+  }
+}
+router4.get("/access", async (req, res2) => {
+  try {
+    if (!agentCenterEnabled()) return res2.json({ enabled: false, allowed: false });
+    const access = await resolveAccess(req);
+    res2.json({ enabled: true, allowed: access.allowed });
+  } catch (err) {
+    console.error("[agent-center access]", err);
+    res2.json({ enabled: agentCenterEnabled(), allowed: false });
+  }
+});
+router4.get("/report", requireAgentCenterAccess, async (req, res2) => {
+  try {
+    if (!agentCenterEnabled()) return;
+    await ensureReportsTable();
+    const requested = typeof req.query.date === "string" ? req.query.date : null;
+    if (requested !== null && !isReportDate(requested)) {
+      return res2.status(400).json({ error: "date must be YYYY-MM-DD" });
+    }
+    const { rows } = await pool.query(
+      `SELECT report_date, metrics, quality, funnel, agents, sprint, lesson, pulse, notes, published_at, created_at
+         FROM agent_center_reports
+        ORDER BY report_date DESC
+        LIMIT 60`
+    );
+    const snapshots = rows.map(rowToSnapshot);
+    const today = chicagoToday();
+    const pick3 = pickDisplayReport(snapshots, today, requested);
+    const history = summarizeHistory(snapshots.filter((s) => !pick3.report || s.reportDate !== pick3.report.reportDate)).slice(0, 14);
+    const live = await readLiveTile();
+    res2.json({
+      enabled: true,
+      today,
+      requestedDate: requested,
+      requestedFound: pick3.requestedFound,
+      isToday: pick3.isToday,
+      report: pick3.report ? toReportView(pick3.report) : null,
+      history,
+      live
+    });
+  } catch (err) {
+    console.error("[agent-center report]", err);
+    res2.status(500).json({ error: "Failed to load the Agent Center report" });
+  }
+});
+router4.post("/report", async (req, res2) => {
+  try {
+    if (!agentCenterEnabled()) {
+      return res2.status(403).json({ error: "Agent Center is turned off right now." });
+    }
+    const tokenOk = ingestTokenAccepted(
+      req.headers["x-agent-center-token"] || null,
+      process.env.AGENT_CENTER_INGEST_TOKEN
+    );
+    let sessionAdmin = false;
+    if (!tokenOk) {
+      if (!req.isAuthenticated()) {
+        return res2.status(401).json({ error: "Not authenticated" });
+      }
+      const access = await resolveAccess(req);
+      sessionAdmin = access.isAdmin;
+      if (!sessionAdmin) {
+        return res2.status(403).json({ error: "Publishing a report requires an admin account or the ingest token" });
+      }
+    }
+    const parsed = validateSnapshotInput(req.body || {});
+    if (!parsed.ok) {
+      return res2.status(400).json({ error: parsed.error });
+    }
+    await ensureReportsTable();
+    const s = parsed.snapshot;
+    await pool.query(
+      `INSERT INTO agent_center_reports
+         (report_date, metrics, quality, funnel, agents, sprint, lesson, pulse, notes, published_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       ON CONFLICT (report_date) DO UPDATE SET
+         metrics = EXCLUDED.metrics,
+         quality = EXCLUDED.quality,
+         funnel = EXCLUDED.funnel,
+         agents = EXCLUDED.agents,
+         sprint = EXCLUDED.sprint,
+         lesson = EXCLUDED.lesson,
+         pulse = EXCLUDED.pulse,
+         notes = EXCLUDED.notes,
+         published_at = EXCLUDED.published_at,
+         updated_at = now()`,
+      [
+        s.reportDate,
+        JSON.stringify(s.metrics),
+        JSON.stringify(s.quality),
+        JSON.stringify(s.funnel),
+        JSON.stringify(s.agents),
+        JSON.stringify(s.sprint),
+        s.lesson ? JSON.stringify(s.lesson) : null,
+        JSON.stringify(s.pulse),
+        s.notes,
+        s.publishedAt
+      ]
+    );
+    res2.json({ ok: true, reportDate: s.reportDate });
+  } catch (err) {
+    console.error("[agent-center ingest]", err);
+    res2.status(500).json({ error: "Failed to publish the report" });
+  }
+});
+var agent_center_default = router4;
+
 // server/routes/tradovate.ts
 init_storage();
 init_tradovate();
 init_futures_instruments();
-import { Router as Router4 } from "express";
+import { Router as Router5 } from "express";
 
 // server/futures-prop-firms.ts
 var FUTURES_PROP_FIRM_PRESETS = {
@@ -99781,7 +100162,7 @@ namespace NinjaTrader.NinjaScript.Strategies
 
 // server/routes/tradovate.ts
 init_futures_scanner();
-var router4 = Router4();
+var router5 = Router5();
 function requireAuth(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
@@ -99792,13 +100173,13 @@ function requireAuth(req, res2) {
 function getUserId(req) {
   return req.user.id;
 }
-router4.get("/tradovate/api-status", (_req, res2) => {
+router5.get("/tradovate/api-status", (_req, res2) => {
   const cid = process.env.TRADOVATE_CID;
   const sec = process.env.TRADOVATE_SEC;
   const configured = !!(cid && parseInt(cid, 10) > 0 && sec && sec.length > 0);
   res2.json({ configured, message: configured ? "Tradovate API ready" : "Tradovate API credentials not yet configured by admin" });
 });
-router4.get("/tradovate/connection", async (req, res2) => {
+router5.get("/tradovate/connection", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   try {
     const connection2 = await storage.getUserTradovateConnection(getUserId(req));
@@ -99809,7 +100190,7 @@ router4.get("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router4.post("/tradovate/connection", async (req, res2) => {
+router5.post("/tradovate/connection", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -99849,7 +100230,7 @@ router4.post("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router4.patch("/tradovate/connection", async (req, res2) => {
+router5.patch("/tradovate/connection", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -99867,7 +100248,7 @@ router4.patch("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router4.delete("/tradovate/connection", async (req, res2) => {
+router5.delete("/tradovate/connection", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -99879,7 +100260,7 @@ router4.delete("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router4.post("/tradovate/test", async (req, res2) => {
+router5.post("/tradovate/test", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -99919,7 +100300,7 @@ router4.post("/tradovate/test", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router4.get("/tradovate/account", async (req, res2) => {
+router5.get("/tradovate/account", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -99958,7 +100339,7 @@ router4.get("/tradovate/account", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router4.get("/tradovate/positions", async (req, res2) => {
+router5.get("/tradovate/positions", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -99979,7 +100360,7 @@ router4.get("/tradovate/positions", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router4.get("/tradovate/trades", async (req, res2) => {
+router5.get("/tradovate/trades", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -99989,7 +100370,7 @@ router4.get("/tradovate/trades", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router4.post("/tradovate/execute", async (req, res2) => {
+router5.post("/tradovate/execute", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -100058,21 +100439,21 @@ router4.post("/tradovate/execute", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router4.get("/futures/instruments", (_req, res2) => {
+router5.get("/futures/instruments", (_req, res2) => {
   res2.json({ instruments: Object.values(FUTURES_INSTRUMENTS) });
 });
-router4.get("/futures/strategies/:symbol", (req, res2) => {
+router5.get("/futures/strategies/:symbol", (req, res2) => {
   const { symbol } = req.params;
   const strategies = getFuturesStrategiesForSymbol(symbol);
   res2.json({ symbol: symbol.toUpperCase(), strategies, total: FUTURES_PROVEN_STRATEGIES.length });
 });
-router4.get("/futures/strategies", (_req, res2) => {
+router5.get("/futures/strategies", (_req, res2) => {
   res2.json({ strategies: FUTURES_PROVEN_STRATEGIES });
 });
-router4.get("/futures/prop-firm-presets", (_req, res2) => {
+router5.get("/futures/prop-firm-presets", (_req, res2) => {
   res2.json({ presets: buildPresetsTableResponse() });
 });
-router4.post("/futures/contract-size", (req, res2) => {
+router5.post("/futures/contract-size", (req, res2) => {
   const { symbol, accountBalance, riskPercent, entryPrice, stopLossPrice } = req.body;
   if (!symbol || !accountBalance || !riskPercent) {
     return res2.status(400).json({ error: "symbol, accountBalance, riskPercent required" });
@@ -100089,7 +100470,7 @@ router4.post("/futures/contract-size", (req, res2) => {
   const maxContracts = Math.floor(accountBalance * riskPercent / 100 / dollarRiskPerContract);
   res2.json({ contracts: Math.max(1, maxContracts), dollarRisk: dollarRiskPerContract * Math.max(1, maxContracts), instrument: inst });
 });
-router4.post("/futures/generate-ninjatrader", async (req, res2) => {
+router5.post("/futures/generate-ninjatrader", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const { symbol, analyses, config } = req.body;
   if (!symbol) return res2.status(400).json({ error: "symbol required" });
@@ -100105,14 +100486,14 @@ router4.post("/futures/generate-ninjatrader", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router4.get("/futures-engine/config", async (req, res2) => {
+router5.get("/futures-engine/config", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   let config = await storage.getUserFuturesEngineConfig(userId);
   if (!config) config = await storage.upsertFuturesEngineConfig(userId, {});
   res2.json(config);
 });
-router4.patch("/futures-engine/config", async (req, res2) => {
+router5.patch("/futures-engine/config", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const allowed = [
@@ -100174,21 +100555,21 @@ router4.patch("/futures-engine/config", async (req, res2) => {
   const config = await storage.upsertFuturesEngineConfig(userId, updateData);
   res2.json(config);
 });
-router4.post("/futures-brain/learn", async (req, res2) => {
+router5.post("/futures-brain/learn", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const { runFuturesBrainLearning: runFuturesBrainLearning2 } = await Promise.resolve().then(() => (init_futures_brain(), futures_brain_exports));
   const brain = await runFuturesBrainLearning2(userId);
   res2.json({ learned: true, ...brain });
 });
-router4.get("/futures-brain/status", async (req, res2) => {
+router5.get("/futures-brain/status", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const { getOrRefreshFuturesBrain: getOrRefreshFuturesBrain2 } = await Promise.resolve().then(() => (init_futures_brain(), futures_brain_exports));
   const brain = await getOrRefreshFuturesBrain2(userId);
   res2.json({ learned: !!brain, ...brain || {} });
 });
-router4.get("/futures-brain/summary", async (req, res2) => {
+router5.get("/futures-brain/summary", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const trades = await storage.getUserFuturesEngineTrades(userId, 500);
@@ -100223,7 +100604,7 @@ router4.get("/futures-brain/summary", async (req, res2) => {
   })).sort((a, b) => b.winRate - a.winRate).slice(0, 15);
   res2.json({ sourceBreakdown, topSetups, totalClosedLast30d: closed.length });
 });
-router4.get("/futures-engine/consensus", (req, res2) => {
+router5.get("/futures-engine/consensus", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const consensus = global.futuresEngineConsensus?.[userId] || [];
@@ -100235,7 +100616,7 @@ router4.get("/futures-engine/consensus", (req, res2) => {
   };
   res2.json({ consensus, summary, updatedAt: consensus[0]?.timestamp || null });
 });
-router4.post("/tradovate/scanner/start", async (req, res2) => {
+router5.post("/tradovate/scanner/start", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -100292,7 +100673,7 @@ router4.post("/tradovate/scanner/start", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router4.post("/tradovate/scanner/stop", async (req, res2) => {
+router5.post("/tradovate/scanner/stop", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   stopFuturesScanner(userId);
@@ -100300,7 +100681,7 @@ router4.post("/tradovate/scanner/stop", async (req, res2) => {
   });
   res2.json({ success: true, status: "stopped" });
 });
-router4.get("/tradovate/scanner/status", (req, res2) => {
+router5.get("/tradovate/scanner/status", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const state = getFuturesScannerState(userId);
@@ -100318,19 +100699,19 @@ router4.get("/tradovate/scanner/status", (req, res2) => {
     symbolPerformance: state.symbolPerformance
   });
 });
-router4.get("/tradovate/scanner/activities", (req, res2) => {
+router5.get("/tradovate/scanner/activities", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const limit = parseInt(req.query.limit || "50", 10);
   res2.json({ activities: getFuturesScannerActivities(userId, limit) });
 });
-router4.get("/tradovate/scanner/signals", (req, res2) => {
+router5.get("/tradovate/scanner/signals", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const limit = parseInt(req.query.limit || "20", 10);
   res2.json({ signals: getFuturesScannerSignals(userId, limit) });
 });
-router4.post("/tradovate/scanner/outcome", (req, res2) => {
+router5.post("/tradovate/scanner/outcome", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const { symbol, won, rMultiple: rMultiple2 } = req.body;
@@ -100338,12 +100719,12 @@ router4.post("/tradovate/scanner/outcome", (req, res2) => {
   recordFuturesTradeOutcome(userId, symbol, won, rMultiple2 || 0);
   res2.json({ success: true });
 });
-var tradovate_default = router4;
+var tradovate_default = router5;
 
 // server/routes/moomoo.ts
 init_moomoo();
-import { Router as Router5 } from "express";
-var router5 = Router5();
+import { Router as Router6 } from "express";
+var router6 = Router6();
 function requireAuth2(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
@@ -100354,7 +100735,7 @@ function requireAuth2(req, res2) {
 function getUserId2(req) {
   return req.user.id;
 }
-router5.get("/moomoo/status", (req, res2) => {
+router6.get("/moomoo/status", (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc) return res2.json({ connected: false, isPaper: true, message: "Not connected" });
@@ -100365,7 +100746,7 @@ router5.get("/moomoo/status", (req, res2) => {
     message: svc.isConnected() ? svc.isPaperMode() ? "Paper trading active" : "Live OpenD connection active" : "Connecting..."
   });
 });
-router5.post("/moomoo/connect", async (req, res2) => {
+router6.post("/moomoo/connect", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId2(req);
   try {
@@ -100390,12 +100771,12 @@ router5.post("/moomoo/connect", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router5.delete("/moomoo/connection", (req, res2) => {
+router6.delete("/moomoo/connection", (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   removeMoomooService(getUserId2(req));
   res2.json({ success: true, message: "Moomoo disconnected" });
 });
-router5.get("/moomoo/account", async (req, res2) => {
+router6.get("/moomoo/account", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
@@ -100406,7 +100787,7 @@ router5.get("/moomoo/account", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router5.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
+router6.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
@@ -100417,7 +100798,7 @@ router5.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router5.post("/moomoo/options-order", async (req, res2) => {
+router6.post("/moomoo/options-order", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
@@ -100432,14 +100813,14 @@ router5.post("/moomoo/options-order", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-var moomoo_default = router5;
+var moomoo_default = router6;
 
 // server/routes/bizBuilder.ts
 init_db();
 init_schema();
-import { Router as Router6 } from "express";
-import { eq as eq12, desc as desc5 } from "drizzle-orm";
-var router6 = Router6();
+import { Router as Router7 } from "express";
+import { eq as eq13, desc as desc5 } from "drizzle-orm";
+var router7 = Router7();
 function requireAuth3(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
@@ -100491,7 +100872,7 @@ var BANK_URLS = {
   relay: process.env.RELAY_REF_URL || "https://relayfi.com",
   found: process.env.FOUND_REF_URL || "https://found.com"
 };
-router6.post("/biz-builder/create", async (req, res2) => {
+router7.post("/biz-builder/create", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   const userId = getUserId3(req);
   try {
@@ -100527,19 +100908,19 @@ Return JSON: {
     res2.status(500).json({ error: e.message });
   }
 });
-router6.get("/biz-builder/my-profile", async (req, res2) => {
+router7.get("/biz-builder/my-profile", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   const userId = getUserId3(req);
   try {
-    const profiles = await db.select().from(bizProfiles).where(eq12(bizProfiles.userId, userId)).orderBy(desc5(bizProfiles.createdAt)).limit(1);
+    const profiles = await db.select().from(bizProfiles).where(eq13(bizProfiles.userId, userId)).orderBy(desc5(bizProfiles.createdAt)).limit(1);
     if (!profiles.length) return res2.json({ profile: null });
     const profile = profiles[0];
     const [nameChecks, formationLinks, bankLinks, creditTasks, fundingMatches] = await Promise.all([
-      db.select().from(bizNameChecks).where(eq12(bizNameChecks.bizProfileId, profile.id)),
-      db.select().from(bizFormationLinks).where(eq12(bizFormationLinks.bizProfileId, profile.id)),
-      db.select().from(bizBankLinks).where(eq12(bizBankLinks.bizProfileId, profile.id)),
-      db.select().from(bizCreditTasks).where(eq12(bizCreditTasks.bizProfileId, profile.id)),
-      db.select().from(bizFundingMatches).where(eq12(bizFundingMatches.bizProfileId, profile.id))
+      db.select().from(bizNameChecks).where(eq13(bizNameChecks.bizProfileId, profile.id)),
+      db.select().from(bizFormationLinks).where(eq13(bizFormationLinks.bizProfileId, profile.id)),
+      db.select().from(bizBankLinks).where(eq13(bizBankLinks.bizProfileId, profile.id)),
+      db.select().from(bizCreditTasks).where(eq13(bizCreditTasks.bizProfileId, profile.id)),
+      db.select().from(bizFundingMatches).where(eq13(bizFundingMatches.bizProfileId, profile.id))
     ]);
     res2.json({ profile, nameChecks, formationLinks, bankLinks, creditTasks, fundingMatches });
   } catch (e) {
@@ -100547,19 +100928,19 @@ router6.get("/biz-builder/my-profile", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router6.get("/biz-builder/:profileId", async (req, res2) => {
+router7.get("/biz-builder/:profileId", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
-    const profiles = await db.select().from(bizProfiles).where(eq12(bizProfiles.id, profileId)).limit(1);
+    const profiles = await db.select().from(bizProfiles).where(eq13(bizProfiles.id, profileId)).limit(1);
     if (!profiles.length) return res2.status(404).json({ error: "Profile not found" });
     const profile = profiles[0];
     const [nameChecks, formationLinks, bankLinks, creditTasks, fundingMatches] = await Promise.all([
-      db.select().from(bizNameChecks).where(eq12(bizNameChecks.bizProfileId, profile.id)),
-      db.select().from(bizFormationLinks).where(eq12(bizFormationLinks.bizProfileId, profile.id)),
-      db.select().from(bizBankLinks).where(eq12(bizBankLinks.bizProfileId, profile.id)),
-      db.select().from(bizCreditTasks).where(eq12(bizCreditTasks.bizProfileId, profile.id)),
-      db.select().from(bizFundingMatches).where(eq12(bizFundingMatches.bizProfileId, profile.id))
+      db.select().from(bizNameChecks).where(eq13(bizNameChecks.bizProfileId, profile.id)),
+      db.select().from(bizFormationLinks).where(eq13(bizFormationLinks.bizProfileId, profile.id)),
+      db.select().from(bizBankLinks).where(eq13(bizBankLinks.bizProfileId, profile.id)),
+      db.select().from(bizCreditTasks).where(eq13(bizCreditTasks.bizProfileId, profile.id)),
+      db.select().from(bizFundingMatches).where(eq13(bizFundingMatches.bizProfileId, profile.id))
     ]);
     res2.json({ profile, nameChecks, formationLinks, bankLinks, creditTasks, fundingMatches });
   } catch (e) {
@@ -100567,7 +100948,7 @@ router6.get("/biz-builder/:profileId", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router6.post("/biz-builder/:profileId/name-check", async (req, res2) => {
+router7.post("/biz-builder/:profileId/name-check", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -100589,7 +100970,7 @@ router6.post("/biz-builder/:profileId/name-check", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router6.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
+router7.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -100599,14 +100980,14 @@ router6.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
     }
     const redirectUrl = FORMATION_URLS[provider];
     await db.insert(bizFormationLinks).values({ bizProfileId: profileId, provider, redirectUrl });
-    await db.update(bizProfiles).set({ status: "formation", updatedAt: /* @__PURE__ */ new Date() }).where(eq12(bizProfiles.id, profileId));
+    await db.update(bizProfiles).set({ status: "formation", updatedAt: /* @__PURE__ */ new Date() }).where(eq13(bizProfiles.id, profileId));
     res2.json({ provider, redirectUrl });
   } catch (e) {
     console.error("[BizBuilder] select-formation error:", e.message);
     res2.status(500).json({ error: e.message });
   }
 });
-router6.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
+router7.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -100616,18 +100997,18 @@ router6.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
     }
     const referralUrl = BANK_URLS[provider];
     await db.insert(bizBankLinks).values({ bizProfileId: profileId, provider, referralUrl });
-    await db.update(bizProfiles).set({ status: "banking", updatedAt: /* @__PURE__ */ new Date() }).where(eq12(bizProfiles.id, profileId));
+    await db.update(bizProfiles).set({ status: "banking", updatedAt: /* @__PURE__ */ new Date() }).where(eq13(bizProfiles.id, profileId));
     res2.json({ provider, referralUrl });
   } catch (e) {
     console.error("[BizBuilder] select-bank error:", e.message);
     res2.status(500).json({ error: e.message });
   }
 });
-router6.post("/biz-builder/:profileId/generate-credit-tasks", async (req, res2) => {
+router7.post("/biz-builder/:profileId/generate-credit-tasks", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
-    const profiles = await db.select().from(bizProfiles).where(eq12(bizProfiles.id, profileId)).limit(1);
+    const profiles = await db.select().from(bizProfiles).where(eq13(bizProfiles.id, profileId)).limit(1);
     if (!profiles.length) return res2.status(404).json({ error: "Profile not found" });
     const p2 = profiles[0];
     const today = /* @__PURE__ */ new Date();
@@ -100668,18 +101049,18 @@ Return a JSON array: [{ "task_name": "string", "task_type": "net30"|"credit_moni
         status: "pending"
       }))
     ).returning();
-    await db.update(bizProfiles).set({ status: "credit_building", updatedAt: /* @__PURE__ */ new Date() }).where(eq12(bizProfiles.id, profileId));
+    await db.update(bizProfiles).set({ status: "credit_building", updatedAt: /* @__PURE__ */ new Date() }).where(eq13(bizProfiles.id, profileId));
     res2.json({ tasks: inserted });
   } catch (e) {
     console.error("[BizBuilder] generate-credit-tasks error:", e.message);
     res2.status(500).json({ error: e.message });
   }
 });
-router6.post("/biz-builder/:profileId/generate-funding-matches", async (req, res2) => {
+router7.post("/biz-builder/:profileId/generate-funding-matches", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
-    const profiles = await db.select().from(bizProfiles).where(eq12(bizProfiles.id, profileId)).limit(1);
+    const profiles = await db.select().from(bizProfiles).where(eq13(bizProfiles.id, profileId)).limit(1);
     if (!profiles.length) return res2.status(404).json({ error: "Profile not found" });
     const p2 = profiles[0];
     const raw = await callClaude(
@@ -100701,32 +101082,32 @@ Return a JSON array: [{ "funder_name": "string", "funder_type": "grant"|"cdfi"|"
         notes: f.notes || null
       }))
     ).returning();
-    await db.update(bizProfiles).set({ status: "funded", updatedAt: /* @__PURE__ */ new Date() }).where(eq12(bizProfiles.id, profileId));
+    await db.update(bizProfiles).set({ status: "funded", updatedAt: /* @__PURE__ */ new Date() }).where(eq13(bizProfiles.id, profileId));
     res2.json({ matches: inserted });
   } catch (e) {
     console.error("[BizBuilder] generate-funding-matches error:", e.message);
     res2.status(500).json({ error: e.message });
   }
 });
-router6.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
+router7.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const taskId = parseInt(req.params.taskId);
-    const existing = await db.select().from(bizCreditTasks).where(eq12(bizCreditTasks.id, taskId)).limit(1);
+    const existing = await db.select().from(bizCreditTasks).where(eq13(bizCreditTasks.id, taskId)).limit(1);
     if (!existing.length) return res2.status(404).json({ error: "Task not found" });
     const isComplete = existing[0].status === "complete";
     const newStatus = isComplete ? "pending" : "complete";
     const [updated] = await db.update(bizCreditTasks).set({
       status: newStatus,
       completedAt: newStatus === "complete" ? /* @__PURE__ */ new Date() : null
-    }).where(eq12(bizCreditTasks.id, taskId)).returning();
+    }).where(eq13(bizCreditTasks.id, taskId)).returning();
     res2.json({ task: updated });
   } catch (e) {
     console.error("[BizBuilder] complete task error:", e.message);
     res2.status(500).json({ error: e.message });
   }
 });
-var bizBuilder_default = router6;
+var bizBuilder_default = router7;
 
 // server/routes.ts
 init_vedd_token_service();
@@ -102095,6 +102476,7 @@ async function registerRoutes(app2, existingServer) {
   app2.use("/api/vedd", vedd_token_default);
   app2.use("/api/trader-feed", trader_feed_default);
   app2.use("/api/cams-center", cams_center_default);
+  app2.use("/api/agent-center", agent_center_default);
   app2.use("/api", tradovate_default);
   app2.use("/api", moomoo_default);
   app2.use("/api", bizBuilder_default);
@@ -103938,7 +104320,7 @@ Respond ONLY in valid JSON format with these exact keys:
           await storage.markReferralSubscribed(userId);
           const refs = await storage.getReferrals(referrerId).catch(() => []);
           const completed = refs.filter((r) => r.status === "completed" || r.status === "credited").length;
-          const [plan] = await db.select({ price: subscriptionPlans.price }).from(subscriptionPlans).where(eq18(subscriptionPlans.id, planId)).limit(1);
+          const [plan] = await db.select({ price: subscriptionPlans.price }).from(subscriptionPlans).where(eq19(subscriptionPlans.id, planId)).limit(1);
           const planPriceCents = plan?.price ?? 0;
           const commission = tierCommissionCredits(completed, planPriceCents);
           const totalCredits = REFERRAL_SUBSCRIPTION_BASE_CREDITS + commission;
@@ -104088,11 +104470,11 @@ Respond ONLY in valid JSON format with these exact keys:
               subscriptionPlanId: planId,
               subscriptionStatus: "active",
               stripeSubscriptionId: session3.subscription
-            }).where(eq18(users.id, userId));
+            }).where(eq19(users.id, userId));
             console.log(`[Stripe] Activated plan ${planId} for user ${userId}`);
             try {
-              const [updatedUser] = await db.select().from(users).where(eq18(users.id, userId));
-              const [plan] = await db.select().from(subscriptionPlans).where(eq18(subscriptionPlans.id, planId));
+              const [updatedUser] = await db.select().from(users).where(eq19(users.id, userId));
+              const [plan] = await db.select().from(subscriptionPlans).where(eq19(subscriptionPlans.id, planId));
               if (updatedUser?.email && plan?.name) {
                 sendSubscriptionConfirmation(updatedUser.email, updatedUser.fullName || updatedUser.username, plan.name).catch(() => {
                 });
@@ -104113,7 +104495,7 @@ Respond ONLY in valid JSON format with these exact keys:
               stripeSubscriptionId: sub.id,
               subscriptionCurrentPeriodEnd: new Date(sub.current_period_end * 1e3),
               ...planId ? { subscriptionPlanId: planId } : {}
-            }).where(eq18(users.id, userId));
+            }).where(eq19(users.id, userId));
             console.log(`[Stripe] Subscription ${sub.status} for user ${userId}`);
           }
           break;
@@ -104122,7 +104504,7 @@ Respond ONLY in valid JSON format with these exact keys:
           const sub = event.data.object;
           const userId = sub.metadata?.userId ? parseInt(sub.metadata.userId) : null;
           if (userId) {
-            await db.update(users).set({ subscriptionStatus: "canceled" }).where(eq18(users.id, userId));
+            await db.update(users).set({ subscriptionStatus: "canceled" }).where(eq19(users.id, userId));
             console.log(`[Stripe] Subscription canceled for user ${userId}`);
           }
           break;
@@ -104130,7 +104512,7 @@ Respond ONLY in valid JSON format with these exact keys:
         case "invoice.payment_succeeded": {
           const invoice = event.data.object;
           if (invoice.subscription) {
-            await db.update(users).set({ subscriptionStatus: "active" }).where(eq18(users.stripeSubscriptionId, invoice.subscription));
+            await db.update(users).set({ subscriptionStatus: "active" }).where(eq19(users.stripeSubscriptionId, invoice.subscription));
             console.log(`[Stripe] Payment succeeded for subscription ${invoice.subscription}`);
           }
           break;
@@ -104138,7 +104520,7 @@ Respond ONLY in valid JSON format with these exact keys:
         case "invoice.payment_failed": {
           const invoice = event.data.object;
           if (invoice.subscription) {
-            await db.update(users).set({ subscriptionStatus: "past_due" }).where(eq18(users.stripeSubscriptionId, invoice.subscription));
+            await db.update(users).set({ subscriptionStatus: "past_due" }).where(eq19(users.stripeSubscriptionId, invoice.subscription));
             console.warn(`[Stripe] Payment failed for subscription ${invoice.subscription}`);
           }
           break;
@@ -121838,11 +122220,11 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       const mt5Acct = getFreshestMt5Account(userId);
       const isOnline = !!mt5Acct?.connected;
       const bal = mt5Acct?.balance ?? 0;
-      const eq21 = mt5Acct?.equity ?? bal;
+      const eq22 = mt5Acct?.equity ?? bal;
       const mt5Results = unified ? _allClosed.filter((t) => t.bucket === "mt5") : _allClosed.filter((t) => !_tlSources.has(t.source || "manual"));
       const dailyPnl = Math.round(mt5Results.filter((t) => new Date(t.closedAt) >= todayStart).reduce((s, t) => s + (t.profitLoss || 0), 0) * 100) / 100;
       const weeklyPnl = Math.round(mt5Results.filter((t) => new Date(t.closedAt) >= weekStart2).reduce((s, t) => s + (t.profitLoss || 0), 0) * 100) / 100;
-      mt5 = { balance: bal, equity: eq21, dailyPnl, weeklyPnl, isOnline };
+      mt5 = { balance: bal, equity: eq22, dailyPnl, weeklyPnl, isOnline };
     } catch {
       mt5 = { balance: 0, equity: 0, dailyPnl: 0, weeklyPnl: 0, isOnline: false };
     }
@@ -122095,7 +122477,7 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         } catch (e) {
           accountError = e.message;
         }
-        const closed = await db.select().from(optionsEngineTrades).where(and11(eq18(optionsEngineTrades.userId, userId), eq18(optionsEngineTrades.connectionId, connId), eq18(optionsEngineTrades.broker, type))).orderBy(desc11(optionsEngineTrades.closedAt)).then((rows) => rows.filter((t) => t.status === "closed" && t.closedAt)).catch(() => []);
+        const closed = await db.select().from(optionsEngineTrades).where(and11(eq19(optionsEngineTrades.userId, userId), eq19(optionsEngineTrades.connectionId, connId), eq19(optionsEngineTrades.broker, type))).orderBy(desc11(optionsEngineTrades.closedAt)).then((rows) => rows.filter((t) => t.status === "closed" && t.closedAt)).catch(() => []);
         const dailyPnl = Math.round(closed.filter((t) => new Date(t.closedAt) >= todayStart).reduce((s, t) => s + (t.realizedPnl || 0), 0) * 100) / 100;
         const weeklyPnl = Math.round(closed.filter((t) => new Date(t.closedAt) >= weekStart2).reduce((s, t) => s + (t.realizedPnl || 0), 0) * 100) / 100;
         const allTimePnl = Math.round(closed.reduce((s, t) => s + (t.realizedPnl || 0), 0) * 100) / 100;
@@ -122103,7 +122485,7 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         const winRate2 = closed.length > 0 ? Math.round(wins / closed.length * 100) : 0;
         const closedForCurve = closed.map((t) => ({ ...t, result: (t.realizedPnl || 0) > 0 ? "WIN" : "LOSS", profitLoss: t.realizedPnl }));
         const { dailyWins, dailyLosses, dailyWinAmount, dailyLossAmount, equityCurve } = computeDailyAndCurve(closedForCurve, todayStart);
-        const openCount = await db.select().from(optionsEngineTrades).where(and11(eq18(optionsEngineTrades.userId, userId), eq18(optionsEngineTrades.connectionId, connId), eq18(optionsEngineTrades.broker, type), eq18(optionsEngineTrades.status, "open"))).then((rows) => rows.length).catch(() => 0);
+        const openCount = await db.select().from(optionsEngineTrades).where(and11(eq19(optionsEngineTrades.userId, userId), eq19(optionsEngineTrades.connectionId, connId), eq19(optionsEngineTrades.broker, type), eq19(optionsEngineTrades.status, "open"))).then((rows) => rows.length).catch(() => 0);
         return res2.json({
           type,
           id: connId,
@@ -125648,7 +126030,7 @@ This request will not trigger a transaction or cost any fees.`;
           }
         }
         if (isValid !== null) {
-          await db.update(userApiKeys).set({ isValid, lastValidated: /* @__PURE__ */ new Date() }).where(and11(eq18(userApiKeys.userId, req.user.id), eq18(userApiKeys.provider, provider)));
+          await db.update(userApiKeys).set({ isValid, lastValidated: /* @__PURE__ */ new Date() }).where(and11(eq19(userApiKeys.userId, req.user.id), eq19(userApiKeys.provider, provider)));
         }
       } catch {
       }
@@ -125673,7 +126055,7 @@ This request will not trigger a transaction or cost any fees.`;
         noteProbeResult(req.user.id, provider, decryptedKey, outcome);
         const validNow = outcome.status !== "auth_failed" && outcome.status !== "unchecked";
         if (outcome.status !== "unchecked") {
-          await db.update(userApiKeys).set({ isValid: outcome.status === "auth_failed" ? false : true, lastValidated: /* @__PURE__ */ new Date() }).where(and11(eq18(userApiKeys.userId, req.user.id), eq18(userApiKeys.provider, provider)));
+          await db.update(userApiKeys).set({ isValid: outcome.status === "auth_failed" ? false : true, lastValidated: /* @__PURE__ */ new Date() }).where(and11(eq19(userApiKeys.userId, req.user.id), eq19(userApiKeys.provider, provider)));
         }
         return res2.json({ valid: validNow, provider, health: keyHealthView(req.user.id, provider, decryptedKey) });
       }
@@ -125723,7 +126105,7 @@ This request will not trigger a transaction or cost any fees.`;
       } catch (e) {
         isValid = false;
       }
-      await db.update(userApiKeys).set({ isValid, lastValidated: /* @__PURE__ */ new Date() }).where(and11(eq18(userApiKeys.userId, req.user.id), eq18(userApiKeys.provider, provider)));
+      await db.update(userApiKeys).set({ isValid, lastValidated: /* @__PURE__ */ new Date() }).where(and11(eq19(userApiKeys.userId, req.user.id), eq19(userApiKeys.provider, provider)));
       res2.json({ valid: isValid, provider });
     } catch (error) {
       res2.status(500).json({ message: error.message });
@@ -125735,7 +126117,7 @@ This request will not trigger a transaction or cost any fees.`;
       const { provider, isActive } = req.body;
       const key = await storage.getUserApiKey(req.user.id, provider);
       if (!key) return res2.status(404).json({ message: "Key not found" });
-      await db.update(userApiKeys).set({ isActive: !!isActive }).where(and11(eq18(userApiKeys.userId, req.user.id), eq18(userApiKeys.provider, provider)));
+      await db.update(userApiKeys).set({ isActive: !!isActive }).where(and11(eq19(userApiKeys.userId, req.user.id), eq19(userApiKeys.provider, provider)));
       res2.json({ success: true });
     } catch (error) {
       res2.status(500).json({ message: error.message });
@@ -126360,7 +126742,7 @@ This request will not trigger a transaction or cost any fees.`;
   });
   {
     const { wearToEarnClaims: wearToEarnClaims2, internalWallets: internalWallets2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq21, and: and12, sql: drizzleSql2 } = await import("drizzle-orm");
+    const { eq: eq22, and: and12, sql: drizzleSql2 } = await import("drizzle-orm");
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     app2.post("/api/wear-to-earn/claim", async (req, res2) => {
       if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
@@ -126373,7 +126755,7 @@ This request will not trigger a transaction or cost any fees.`;
         return res2.status(400).json({ error: "Product name required" });
       }
       const code = claimCode.trim().toUpperCase();
-      const existing = await db2.select().from(wearToEarnClaims2).where(and12(eq21(wearToEarnClaims2.userId, userId), eq21(wearToEarnClaims2.claimCode, code))).limit(1);
+      const existing = await db2.select().from(wearToEarnClaims2).where(and12(eq22(wearToEarnClaims2.userId, userId), eq22(wearToEarnClaims2.claimCode, code))).limit(1);
       if (existing.length > 0) {
         return res2.status(409).json({ error: "You have already claimed this code" });
       }
@@ -126400,7 +126782,7 @@ This request will not trigger a transaction or cost any fees.`;
         rewardAmount: wearToEarnClaims2.rewardAmount,
         submittedAt: wearToEarnClaims2.submittedAt,
         imageUrl: wearToEarnClaims2.imageUrl
-      }).from(wearToEarnClaims2).where(eq21(wearToEarnClaims2.userId, userId)).orderBy(drizzleSql2`${wearToEarnClaims2.submittedAt} DESC`);
+      }).from(wearToEarnClaims2).where(eq22(wearToEarnClaims2.userId, userId)).orderBy(drizzleSql2`${wearToEarnClaims2.submittedAt} DESC`);
       res2.json(claims);
     });
     app2.get("/api/wear-to-earn/stats", async (req, res2) => {
@@ -126409,7 +126791,7 @@ This request will not trigger a transaction or cost any fees.`;
       const claims = await db2.select({
         status: wearToEarnClaims2.status,
         rewardAmount: wearToEarnClaims2.rewardAmount
-      }).from(wearToEarnClaims2).where(eq21(wearToEarnClaims2.userId, userId));
+      }).from(wearToEarnClaims2).where(eq22(wearToEarnClaims2.userId, userId));
       const totalClaims = claims.length;
       const totalVeddEarned = claims.reduce((s, c) => s + (c.rewardAmount || 0), 0);
       const pendingClaims = claims.filter((c) => c.status === "pending").length;
@@ -126418,7 +126800,7 @@ This request will not trigger a transaction or cost any fees.`;
   }
   {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
-    const { sql: drizzleSql2, eq: eq21, and: and12, desc: desc12 } = await import("drizzle-orm");
+    const { sql: drizzleSql2, eq: eq22, and: and12, desc: desc12 } = await import("drizzle-orm");
     const CHECKIN_REWARD = 10;
     const CHECKIN_STREAK_7 = 5;
     const CHECKIN_STREAK_30 = 15;
@@ -126648,7 +127030,7 @@ This request will not trigger a transaction or cost any fees.`;
   }
   {
     const { nfcActivations: nfcActivations2, nfcDailyTaps: nfcDailyTaps2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq21, and: and12, sql: drizzleSql2 } = await import("drizzle-orm");
+    const { eq: eq22, and: and12, sql: drizzleSql2 } = await import("drizzle-orm");
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const ACTIVATION_BONUS = 50;
     const DAILY_REWARD = 15;
@@ -126663,16 +127045,16 @@ This request will not trigger a transaction or cost any fees.`;
         garmentName: nfcActivations2.garmentName,
         activatedAt: nfcActivations2.activatedAt,
         ownedByMe: drizzleSql2`false`
-      }).from(nfcActivations2).where(eq21(nfcActivations2.chipUid, uid2)).limit(1);
+      }).from(nfcActivations2).where(eq22(nfcActivations2.chipUid, uid2)).limit(1);
       if (!row) return res2.json({ status: "unclaimed", chipUid: uid2 });
       return res2.json({ status: "claimed", garmentName: row.garmentName, activatedAt: row.activatedAt });
     });
     app2.get("/api/nfc/my-garments", async (req, res2) => {
       if (!req.isAuthenticated()) return res2.status(401).json({ error: "Auth required" });
       const userId = req.user.id;
-      const garments = await db2.select().from(nfcActivations2).where(eq21(nfcActivations2.userId, userId)).orderBy(drizzleSql2`${nfcActivations2.activatedAt} DESC`);
+      const garments = await db2.select().from(nfcActivations2).where(eq22(nfcActivations2.userId, userId)).orderBy(drizzleSql2`${nfcActivations2.activatedAt} DESC`);
       const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-      const tappedToday = await db2.select({ chipUid: nfcDailyTaps2.chipUid }).from(nfcDailyTaps2).where(and12(eq21(nfcDailyTaps2.userId, userId), eq21(nfcDailyTaps2.dayString, today)));
+      const tappedToday = await db2.select({ chipUid: nfcDailyTaps2.chipUid }).from(nfcDailyTaps2).where(and12(eq22(nfcDailyTaps2.userId, userId), eq22(nfcDailyTaps2.dayString, today)));
       const tappedSet = new Set(tappedToday.map((t) => t.chipUid));
       res2.json(garments.map((g) => ({ ...g, tappedToday: tappedSet.has(g.chipUid) })));
     });
@@ -126683,7 +127065,7 @@ This request will not trigger a transaction or cost any fees.`;
       const garmentName = (req.body?.garmentName || "VEDD Garment").toString().trim().slice(0, 80);
       const uid2 = normaliseUid(rawUid);
       if (uid2.length < 4) return res2.status(400).json({ error: "Invalid chip UID" });
-      const [existing] = await db2.select().from(nfcActivations2).where(eq21(nfcActivations2.chipUid, uid2)).limit(1);
+      const [existing] = await db2.select().from(nfcActivations2).where(eq22(nfcActivations2.chipUid, uid2)).limit(1);
       if (existing) {
         if (existing.userId === userId) {
           return res2.status(409).json({ error: "You already own this garment", alreadyOwned: true, garment: existing });
@@ -126716,13 +127098,13 @@ This request will not trigger a transaction or cost any fees.`;
       const rawUid = req.body?.chipUid || req.body?.uid || "";
       const uid2 = normaliseUid(rawUid);
       if (uid2.length < 4) return res2.status(400).json({ error: "Invalid chip UID" });
-      const [activation] = await db2.select().from(nfcActivations2).where(and12(eq21(nfcActivations2.chipUid, uid2), eq21(nfcActivations2.userId, userId))).limit(1);
+      const [activation] = await db2.select().from(nfcActivations2).where(and12(eq22(nfcActivations2.chipUid, uid2), eq22(nfcActivations2.userId, userId))).limit(1);
       if (!activation) return res2.status(403).json({ error: "Chip not registered to your account. Activate it first." });
       const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
       const [alreadyTapped] = await db2.select().from(nfcDailyTaps2).where(and12(
-        eq21(nfcDailyTaps2.userId, userId),
-        eq21(nfcDailyTaps2.chipUid, uid2),
-        eq21(nfcDailyTaps2.dayString, today)
+        eq22(nfcDailyTaps2.userId, userId),
+        eq22(nfcDailyTaps2.chipUid, uid2),
+        eq22(nfcDailyTaps2.dayString, today)
       )).limit(1);
       if (alreadyTapped) {
         return res2.status(429).json({ error: "Already tapped today \u2014 come back tomorrow!", alreadyTapped: true });
@@ -126749,7 +127131,7 @@ This request will not trigger a transaction or cost any fees.`;
         lastTapAt: /* @__PURE__ */ new Date(),
         currentStreak: newStreak,
         bestStreak: newBest
-      }).where(eq21(nfcActivations2.id, activation.id));
+      }).where(eq22(nfcActivations2.id, activation.id));
       const cap = await creditWalletWithCap(userId, reward, "nfc_tap", false);
       res2.json({
         success: true,
@@ -130012,8 +130394,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     try {
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { paperTrades: paperTrades2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq21, desc: desc12 } = await import("drizzle-orm");
-      const trades = await db2.select().from(paperTrades2).where(eq21(paperTrades2.userId, req.user.id)).orderBy(desc12(paperTrades2.createdAt)).limit(100);
+      const { eq: eq22, desc: desc12 } = await import("drizzle-orm");
+      const trades = await db2.select().from(paperTrades2).where(eq22(paperTrades2.userId, req.user.id)).orderBy(desc12(paperTrades2.createdAt)).limit(100);
       res2.json(trades);
     } catch (err) {
       res2.status(500).json({ error: err.message });
@@ -130027,8 +130409,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       if (!["win", "loss", "breakeven"].includes(outcome)) return res2.status(400).json({ error: "Invalid outcome" });
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { paperTrades: paperTrades2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq21, and: and12 } = await import("drizzle-orm");
-      const [updated] = await db2.update(paperTrades2).set({ outcome, pnlPips, resolvedAt: /* @__PURE__ */ new Date() }).where(and12(eq21(paperTrades2.id, id), eq21(paperTrades2.userId, req.user.id))).returning();
+      const { eq: eq22, and: and12 } = await import("drizzle-orm");
+      const [updated] = await db2.update(paperTrades2).set({ outcome, pnlPips, resolvedAt: /* @__PURE__ */ new Date() }).where(and12(eq22(paperTrades2.id, id), eq22(paperTrades2.userId, req.user.id))).returning();
       if (!updated) return res2.status(404).json({ error: "Paper trade not found" });
       res2.json(updated);
     } catch (err) {
@@ -130569,8 +130951,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       } else if (category === "kalshi") {
         const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
         const { kalshiBrainOutcomes: kalshiBrainOutcomes2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-        const { and: and12, eq: eq21, ne, desc: desc12 } = await import("drizzle-orm");
-        rows = await db2.select().from(kalshiBrainOutcomes2).where(and12(eq21(kalshiBrainOutcomes2.userId, userId), ne(kalshiBrainOutcomes2.source, "purchased_brain"))).orderBy(desc12(kalshiBrainOutcomes2.closedAt)).limit(2e3);
+        const { and: and12, eq: eq22, ne, desc: desc12 } = await import("drizzle-orm");
+        rows = await db2.select().from(kalshiBrainOutcomes2).where(and12(eq22(kalshiBrainOutcomes2.userId, userId), ne(kalshiBrainOutcomes2.source, "purchased_brain"))).orderBy(desc12(kalshiBrainOutcomes2.closedAt)).limit(2e3);
         if (rows.length < MIN_TRADES_TO_LIST2) {
           return res2.status(400).json({ error: `Need at least ${MIN_TRADES_TO_LIST2} Kalshi trades to list (you have ${rows.length}).` });
         }
@@ -130694,8 +131076,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       if (category === "kalshi") {
         const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
         const { kalshiBrainOutcomes: kalshiBrainOutcomes2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-        const { and: and12, eq: eq21, ne, desc: desc12 } = await import("drizzle-orm");
-        const raw = await db2.select().from(kalshiBrainOutcomes2).where(and12(eq21(kalshiBrainOutcomes2.userId, userId), ne(kalshiBrainOutcomes2.source, "purchased_brain"))).orderBy(desc12(kalshiBrainOutcomes2.closedAt)).limit(2e3);
+        const { and: and12, eq: eq22, ne, desc: desc12 } = await import("drizzle-orm");
+        const raw = await db2.select().from(kalshiBrainOutcomes2).where(and12(eq22(kalshiBrainOutcomes2.userId, userId), ne(kalshiBrainOutcomes2.source, "purchased_brain"))).orderBy(desc12(kalshiBrainOutcomes2.closedAt)).limit(2e3);
         if (raw.length < MIN_TRADES_TO_LIST2) return res2.json({ eligible: false, tradeCount: raw.length, minTradesRequired: MIN_TRADES_TO_LIST2 });
         const stats2 = computeListingStats2(raw.map((r) => ({ symbol: r.coin, confirmedAt: r.closedAt, tradeOutcome: r.result })));
         return res2.json({ eligible: true, ...stats2 });
@@ -131382,8 +131764,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     try {
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { leads: leads2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq21 } = await import("drizzle-orm");
-      const [lead] = await db2.select().from(leads2).where(eq21(leads2.id, req.params.id)).limit(1);
+      const { eq: eq22 } = await import("drizzle-orm");
+      const [lead] = await db2.select().from(leads2).where(eq22(leads2.id, req.params.id)).limit(1);
       if (!lead) return res2.status(404).json({ error: "Lead not found" });
       const { outreachLead: outreachLead2 } = await Promise.resolve().then(() => (init_lead_hunter(), lead_hunter_exports));
       const result = await outreachLead2(lead);
@@ -131391,7 +131773,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
         status: "Contacted",
         autoEngaged: result.automated,
         engagementType: result.engagementType || (result.automated ? "auto" : "manual")
-      }).where(eq21(leads2.id, req.params.id));
+      }).where(eq22(leads2.id, req.params.id));
       res2.json(result);
     } catch (e) {
       res2.status(500).json({ error: e.message });
@@ -131402,15 +131784,15 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     try {
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { leads: leads2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq21, and: and12, gte: gte7, sql: dsql } = await import("drizzle-orm");
-      const rows = await db2.select().from(leads2).where(and12(eq21(leads2.status, "New"), gte7(leads2.intentScore, 7))).orderBy(dsql`intent_score DESC`).limit(25);
+      const { eq: eq22, and: and12, gte: gte7, sql: dsql } = await import("drizzle-orm");
+      const rows = await db2.select().from(leads2).where(and12(eq22(leads2.status, "New"), gte7(leads2.intentScore, 7))).orderBy(dsql`intent_score DESC`).limit(25);
       const { outreachLead: outreachLead2 } = await Promise.resolve().then(() => (init_lead_hunter(), lead_hunter_exports));
       let engaged = 0, manualNeeded = 0;
       for (const lead of rows) {
         const r = await outreachLead2(lead).catch(() => null);
         if (r?.automated) {
           engaged++;
-          await db2.update(leads2).set({ status: "Contacted", autoEngaged: true, engagementType: r.engagementType || "auto" }).where(eq21(leads2.id, lead.id));
+          await db2.update(leads2).set({ status: "Contacted", autoEngaged: true, engagementType: r.engagementType || "auto" }).where(eq22(leads2.id, lead.id));
           await new Promise((rs) => setTimeout(rs, 1500));
         } else {
           manualNeeded++;
@@ -131426,8 +131808,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     try {
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { leads: leads2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq21 } = await import("drizzle-orm");
-      await db2.update(leads2).set({ status: req.body.status }).where(eq21(leads2.id, req.params.id));
+      const { eq: eq22 } = await import("drizzle-orm");
+      await db2.update(leads2).set({ status: req.body.status }).where(eq22(leads2.id, req.params.id));
       res2.json({ ok: true });
     } catch (e) {
       res2.status(500).json({ error: e.message });
@@ -131471,9 +131853,9 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const { ambassadorRunSummary: ambassadorRunSummary2, ambassadorDailyContent: ambassadorDailyContent2, ambassadorDailyKpis: ambassadorDailyKpis2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
       const { desc: desc12 } = await import("drizzle-orm");
       const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-      const [summary] = await db.select().from(ambassadorRunSummary2).where(eq18(ambassadorRunSummary2.runDate, today)).limit(1);
-      const content = await db.select().from(ambassadorDailyContent2).where(eq18(ambassadorDailyContent2.runDate, today)).orderBy(desc12(ambassadorDailyContent2.createdAt));
-      const [kpis] = await db.select().from(ambassadorDailyKpis2).where(eq18(ambassadorDailyKpis2.runDate, today)).limit(1);
+      const [summary] = await db.select().from(ambassadorRunSummary2).where(eq19(ambassadorRunSummary2.runDate, today)).limit(1);
+      const content = await db.select().from(ambassadorDailyContent2).where(eq19(ambassadorDailyContent2.runDate, today)).orderBy(desc12(ambassadorDailyContent2.createdAt));
+      const [kpis] = await db.select().from(ambassadorDailyKpis2).where(eq19(ambassadorDailyKpis2.runDate, today)).limit(1);
       res2.json({ summary: summary ?? null, content, kpis: kpis ?? null, date: today });
     } catch (e) {
       res2.status(500).json({ error: e.message });
@@ -131495,12 +131877,12 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const { desc: desc12 } = await import("drizzle-orm");
       const { date: date2 } = req.params;
       const [content, hooks, bonus, community, insights, steps] = await Promise.all([
-        db.select().from(ambassadorDailyContent2).where(eq18(ambassadorDailyContent2.runDate, date2)),
-        db.select().from(ambassadorHookVariations2).where(eq18(ambassadorHookVariations2.runDate, date2)),
-        db.select().from(ambassadorBonusContent2).where(eq18(ambassadorBonusContent2.runDate, date2)),
-        db.select().from(ambassadorCommunityContent2).where(eq18(ambassadorCommunityContent2.runDate, date2)),
-        db.select().from(ambassadorRedditInsights2).where(eq18(ambassadorRedditInsights2.runDate, date2)),
-        db.select().from(ambassadorRunStepLog2).where(eq18(ambassadorRunStepLog2.runDate, date2)).orderBy(desc12(ambassadorRunStepLog2.createdAt))
+        db.select().from(ambassadorDailyContent2).where(eq19(ambassadorDailyContent2.runDate, date2)),
+        db.select().from(ambassadorHookVariations2).where(eq19(ambassadorHookVariations2.runDate, date2)),
+        db.select().from(ambassadorBonusContent2).where(eq19(ambassadorBonusContent2.runDate, date2)),
+        db.select().from(ambassadorCommunityContent2).where(eq19(ambassadorCommunityContent2.runDate, date2)),
+        db.select().from(ambassadorRedditInsights2).where(eq19(ambassadorRedditInsights2.runDate, date2)),
+        db.select().from(ambassadorRunStepLog2).where(eq19(ambassadorRunStepLog2.runDate, date2)).orderBy(desc12(ambassadorRunStepLog2.createdAt))
       ]);
       res2.json({ content, hooks, bonus, community, insights, steps });
     } catch (e) {
@@ -131798,11 +132180,11 @@ init_vedd_token_service();
 import passport from "passport";
 import { Strategy as LocalStrategy } from "passport-local";
 import session2 from "express-session";
-import { scrypt as scrypt2, randomBytes as randomBytes3, timingSafeEqual as timingSafeEqual2 } from "crypto";
+import { scrypt as scrypt2, randomBytes as randomBytes3, timingSafeEqual as timingSafeEqual3 } from "crypto";
 import { promisify as promisify2 } from "util";
 
 // server/services/sso-login.ts
-import { createHash as createHash3, randomBytes as randomBytes2, timingSafeEqual } from "crypto";
+import { createHash as createHash3, randomBytes as randomBytes2, timingSafeEqual as timingSafeEqual2 } from "crypto";
 var SSO_CLIENT_ID = "strategy-hub";
 var SSO_REDIRECT_URI = "https://vedd-strategy-hub.lovable.app/auth/callback";
 var SSO_HUB_ORIGIN = "https://vedd-strategy-hub.lovable.app";
@@ -131822,7 +132204,7 @@ function verifyPkceS256(verifier, challenge) {
   if (!verifier || !challenge) return false;
   const computed = base64UrlSha256(verifier);
   if (computed.length !== challenge.length) return false;
-  return timingSafeEqual(Buffer.from(computed), Buffer.from(challenge));
+  return timingSafeEqual2(Buffer.from(computed), Buffer.from(challenge));
 }
 function validateSsoParams(p2) {
   if (!p2.clientId || !p2.redirectUri || !p2.state || !p2.codeChallenge) {
@@ -131885,7 +132267,7 @@ async function comparePasswords(supplied, stored) {
   const [hashed, salt] = stored.split(".");
   const hashedBuf = Buffer.from(hashed, "hex");
   const suppliedBuf = await scryptAsync2(supplied, salt, 64);
-  return timingSafeEqual2(hashedBuf, suppliedBuf);
+  return timingSafeEqual3(hashedBuf, suppliedBuf);
 }
 function setupAuth(app2) {
   const sessionSettings = {
@@ -132412,7 +132794,7 @@ var initialAchievements = [
 // server/seed.ts
 init_db();
 init_schema();
-import { eq as eq19 } from "drizzle-orm";
+import { eq as eq20 } from "drizzle-orm";
 import { scrypt as scrypt3, randomBytes as randomBytes4 } from "crypto";
 import { promisify as promisify3 } from "util";
 var scryptAsync3 = promisify3(scrypt3);
@@ -132549,7 +132931,7 @@ async function seedAchievements() {
 }
 async function seedAdminUser() {
   const adminUsername = "donchismkos@gmail.com";
-  const [yearlyPlan] = await db.select({ id: subscriptionPlans.id }).from(subscriptionPlans).where(eq19(subscriptionPlans.name, "Yearly")).limit(1);
+  const [yearlyPlan] = await db.select({ id: subscriptionPlans.id }).from(subscriptionPlans).where(eq20(subscriptionPlans.name, "Yearly")).limit(1);
   if (!yearlyPlan) {
     console.error("[seed] No Yearly plan found \u2014 skipping admin user seed");
     return;
@@ -132972,8 +133354,8 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
     try {
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { engineRunState: engineRunState2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq21 } = await import("drizzle-orm");
-      const runningRows = await db2.select().from(engineRunState2).where(eq21(engineRunState2.isRunning, true));
+      const { eq: eq22 } = await import("drizzle-orm");
+      const runningRows = await db2.select().from(engineRunState2).where(eq22(engineRunState2.isRunning, true));
       if (runningRows.length > 0) {
         for (const row of runningRows) {
           if (process.env.ENABLE_POLYMARKET === "true" && row.engine === "polymarket") {
