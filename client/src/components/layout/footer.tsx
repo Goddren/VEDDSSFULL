@@ -12,6 +12,7 @@ const Footer: React.FC = () => {
       title: 'Legal',
       links: [
         { name: 'Privacy', href: '/privacy' },
+        { name: 'Cookies', href: '/privacy' },
         { name: 'Terms', href: '/terms' },
         { name: 'Risk Disclosure', href: '/terms' },
         { name: 'Security', href: '/security' }
@@ -41,6 +42,12 @@ const Footer: React.FC = () => {
           <div className="mb-6 md:mb-0">
             <p className="text-sm font-semibold tracking-tight">VEDD</p>
             <p className="text-muted-foreground mt-2">AI-powered Trading Chart Analysis</p>
+            <p className="text-muted-foreground mt-2 text-sm">
+              Questions or data requests:{' '}
+              <a href="mailto:info@veddbuild.xyz" className="hover:text-foreground transition-colors underline">
+                info@veddbuild.xyz
+              </a>
+            </p>
           </div>
 
           <div className="grid grid-cols-2 gap-8">

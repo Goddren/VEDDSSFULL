@@ -3,7 +3,7 @@ import ContentPage from '@/components/layout/content-page';
 import { Link } from 'wouter';
 
 const TermsPage: React.FC = () => {
-  const lastUpdated = 'April 1, 2025';
+  const lastUpdated = 'December 5, 2026';
 
   return (
     <ContentPage 
@@ -54,6 +54,28 @@ const TermsPage: React.FC = () => {
         </p>
         <p>
           We reserve the right to modify, terminate, or otherwise amend our offered subscription plans.
+        </p>
+      </section>
+
+      <section className="mb-8">
+        <h2 className="text-xl font-bold mb-4">2A. REFUNDS & CANCELLATIONS</h2>
+        <p className="mb-4">
+          You can cancel your subscription at any time through your account settings page. When you
+          cancel, your plan stays active until the end of the paid period you are already in, and it
+          does not renew after that. Cancelling stops future charges — it does not undo charges that
+          have already gone through.
+        </p>
+        <p className="mb-4">
+          Subscription charges are billed in advance through our payment processor, Stripe. Payments
+          that have already been processed are not refunded automatically, and partial periods are not
+          prorated. If a charge was made in error — for example, a duplicate charge or a charge after
+          a confirmed cancellation — contact us at info@veddbuild.xyz and we will make it right.
+        </p>
+        <p>
+          Plans can also be paid for with ambassador credits or VEDD tokens. Credits and tokens are
+          not cash, cannot be bought for cash through the Service, and cannot be paid back out as
+          cash — a plan paid for with credits or tokens ends the same way a cancelled plan does, at
+          the end of its period, with no cash refund.
         </p>
       </section>
 
@@ -191,8 +213,8 @@ const TermsPage: React.FC = () => {
         <div>
           <p className="font-medium">VEDD</p>
           <p className="mt-2">
-            <a href="mailto:legal@vedd.ai" className="text-primary hover:underline">
-              legal@vedd.ai
+            <a href="mailto:info@veddbuild.xyz" className="text-primary hover:underline">
+              info@veddbuild.xyz
             </a>
           </p>
         </div>

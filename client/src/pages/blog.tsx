@@ -447,6 +447,10 @@ function NewsletterForm({ referralCode, sourceSlug }: { referralCode?: string | 
         Subscribe Free
       </Button>
       {state === 'error' && <p className="text-[10px] text-red-400">{errorMsg}</p>}
+      <p className="text-[10px] text-gray-500">
+        By subscribing you agree we can email you VEDD insights and updates. Unsubscribe any
+        time — see our <Link href="/privacy" className="underline">Privacy Policy</Link>.
+      </p>
     </form>
   );
 }

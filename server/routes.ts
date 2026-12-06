@@ -1276,6 +1276,9 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
   app.get("/api/config", (_req: Request, res: Response) => {
     res.json({
       googleClientId: process.env.GOOGLE_CLIENT_ID || null,
+      // Cookie consent banner (20-point legal audit, Dec 5, 2026).
+      // Kill switch: COOKIE_CONSENT=off hides the banner site-wide.
+      cookieConsentEnabled: process.env.COOKIE_CONSENT !== 'off',
     });
   });
 

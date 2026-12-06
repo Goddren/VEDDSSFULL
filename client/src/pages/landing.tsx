@@ -359,7 +359,7 @@ export default function LandingPage() {
                   <span style={{ width: 38, height: 38, borderRadius: 10, background: 'rgba(245,196,81,.12)', border: '1px solid rgba(245,196,81,.3)', display: 'grid', placeItems: 'center', fontSize: 19 }}>🧠</span>
                   <div><div style={{ fontWeight: 800 }}>Momentum Brain</div><div style={{ font: '600 11px var(--mono)', color: 'var(--tx3)' }}>v3 · 1,240 trades learned</div></div>
                 </div>
-                <span style={{ font: '700 10px var(--mono)', textTransform: 'uppercase', letterSpacing: '.14em', color: 'var(--gold)', border: '1px solid rgba(245,196,81,.35)', padding: '4px 8px', borderRadius: 999 }}>For sale</span>
+                <span style={{ font: '700 10px var(--mono)', textTransform: 'uppercase', letterSpacing: '.14em', color: 'var(--gold)', border: '1px solid rgba(245,196,81,.35)', padding: '4px 8px', borderRadius: 999 }}>Example listing</span>
               </div>
               <div style={{ display: 'flex', gap: 20, margin: '16px 0 10px' }}>
                 <div><div style={{ font: '800 1.5rem inherit', color: 'var(--green)' }}>71%</div><div style={{ font: '500 11px inherit', color: 'var(--tx3)' }}>win rate</div></div>
@@ -456,6 +456,10 @@ export default function LandingPage() {
           <p>Create your account and the brain starts learning your first setup in minutes.</p>
           <button className="btn-primary" onClick={start}>Start free — no card</button>
         </div>
+
+        <p style={{ fontSize: '.78rem', color: 'var(--tx3)', textAlign: 'center', margin: '34px auto 0', maxWidth: 640, lineHeight: 1.6 }}>
+          Trading involves risk. VEDD is a tool for learning and trading — nothing here is a promise of profit, and nothing on this page is financial advice.
+        </p>
 
         <footer>
           <span>© 2026 VEDD AI Trading Vault · vous êtes des dieux</span>

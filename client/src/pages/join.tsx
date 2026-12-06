@@ -282,6 +282,14 @@ export default function JoinPage() {
                     </div>
                   )}
                   {error && <p className="text-sm text-red-300 mt-2">{error}</p>}
+                  {!saved && (
+                    <p className="text-[11px] text-gray-600 mt-3">
+                      By sending your email you agree that VEDD — and the member who invited you —
+                      can contact you about VEDD. No spam, no selling your info, and you can opt
+                      out any time. See our{" "}
+                      <Link href="/privacy" className="underline text-gray-400">Privacy Policy</Link>.
+                    </p>
+                  )}
                 </div>
               )}
             </div>

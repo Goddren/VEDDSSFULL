@@ -2,7 +2,7 @@ import React from 'react';
 import ContentPage from '@/components/layout/content-page';
 
 const PrivacyPage: React.FC = () => {
-  const lastUpdated = 'April 1, 2025';
+  const lastUpdated = 'December 5, 2026';
 
   return (
     <ContentPage 
@@ -118,6 +118,32 @@ const PrivacyPage: React.FC = () => {
       </section>
 
       <section className="mb-8">
+        <h2 className="text-xl font-bold mb-4">COOKIES & SIMILAR TECHNOLOGIES</h2>
+        <p className="mb-4">
+          We keep this short because there is not much to list. VEDD sets exactly one cookie of its
+          own, and it is strictly necessary — without it, signing in would not work:
+        </p>
+        <ul className="list-disc pl-6 space-y-2 mb-4">
+          <li>
+            <strong>Session cookie</strong> (named <code>connect.sid</code>): set when you sign in,
+            keeps you signed in for up to 24 hours, and is stored on our server in secured form. It
+            is never used for advertising or cross-site tracking.
+          </li>
+        </ul>
+        <p className="mb-4">
+          The app also saves preferences in your browser's local storage — things like your
+          notification preferences, voice settings, and interface choices. That data stays on your
+          device, is not a cookie, and is never sent to advertisers. Clearing your browser storage
+          removes it.
+        </p>
+        <p>
+          We do not set advertising cookies, and we do not run third-party analytics trackers on our
+          pages. When you connect a third-party service inside the app (for example a broker,
+          exchange, or wallet), that service may set its own cookies under its own privacy policy.
+        </p>
+      </section>
+
+      <section className="mb-8">
         <h2 className="text-xl font-bold mb-4">SECURITY OF YOUR INFORMATION</h2>
         <p className="mb-4">
           We use administrative, technical, and physical security measures to help protect your personal 
@@ -160,8 +186,8 @@ const PrivacyPage: React.FC = () => {
         <div className="mt-4">
           <p className="font-medium">VEDD</p>
           <p className="mt-2">
-            <a href="mailto:privacy@vedd.ai" className="text-primary hover:underline">
-              privacy@vedd.ai
+            <a href="mailto:info@veddbuild.xyz" className="text-primary hover:underline">
+              info@veddbuild.xyz
             </a>
           </p>
         </div>

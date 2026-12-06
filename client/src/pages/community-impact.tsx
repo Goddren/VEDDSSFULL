@@ -10,7 +10,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { useState, useEffect, useRef } from "react";
-import { Redirect } from "wouter";
+import { Redirect, Link } from "wouter";
 import {
   Heart,
   Users,
@@ -846,6 +846,11 @@ function ProgramDetailDialog({ program }: { program: Program }) {
               <Button type="submit" className="w-full bg-cyan-600 hover:bg-cyan-500 text-white gap-2">
                 <Send className="h-4 w-4" /> Submit Enrollment Request
               </Button>
+              <p className="text-[10px] text-slate-500 text-center">
+                By submitting you agree VEDD can contact you about this program. No spam, and
+                you can opt out any time. See our{" "}
+                <Link href="/privacy" className="underline">Privacy Policy</Link>.
+              </p>
               <p className="text-[10px] text-slate-500 text-center">
                 Questions? Contact {details.coordinator.email} or call {details.coordinator.phone}
               </p>

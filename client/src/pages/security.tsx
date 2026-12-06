@@ -169,7 +169,7 @@ const SecurityPage: React.FC = () => {
         <h2 className="text-2xl font-bold mb-6">Reporting Security Issues</h2>
         <p className="mb-4">
           If you discover a security vulnerability or have concerns about the security of your account, please 
-          contact us immediately at <a href="mailto:security@vedd.ai" className="text-primary hover:underline">security@vedd.ai</a>.
+          contact us immediately at <a href="mailto:info@veddbuild.xyz" className="text-primary hover:underline">info@veddbuild.xyz</a>.
         </p>
         <p>
           We appreciate the efforts of security researchers and the community in helping us maintain a secure 
