@@ -96046,9 +96046,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "cefaa65c-dirty";
+var BUILD_COMMIT = "85291cb7-dirty";
 var BUILD_BRANCH = "feat/legal-compliance-audit";
-var BUILT_AT = "2026-12-06T16:25:06.562Z";
+var BUILT_AT = "2026-12-06T16:50:28.693Z";
 
 // server/stripe.ts
 init_db();
@@ -96602,29 +96602,49 @@ import multer from "multer";
 import { v4 as uuidv42 } from "uuid";
 
 // server/email.ts
+init_messaging();
 import sgMail from "@sendgrid/mail";
 var FROM = "VEDD Trading AI <noreply@veddbuild.com>";
 var initialized = false;
+var warnedNoChannel = false;
 function getClient2() {
   if (!initialized) {
     const key = process.env.SENDGRID_API_KEY;
-    if (!key) {
-      console.warn("[Email] SENDGRID_API_KEY not set \u2014 emails disabled");
-      return null;
-    }
+    if (!key) return null;
     sgMail.setApiKey(key);
     initialized = true;
   }
   return sgMail;
 }
+function htmlToText(html) {
+  return html.replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+}
 async function send(msg) {
+  const subject = String(msg.subject ?? "");
+  const to = String(msg.to ?? "");
+  const html = typeof msg.html === "string" ? msg.html : "";
   const client2 = getClient2();
-  if (!client2) return;
-  try {
-    await client2.send(msg);
-    console.log(`[Email] Sent "${msg.subject}" to ${msg.to}`);
-  } catch (err) {
-    console.error("[Email] Send error:", err?.response?.body ?? err?.message ?? err);
+  if (client2) {
+    try {
+      await client2.send(msg);
+      console.log(`[Email] Sent "${subject}" to ${to} via SendGrid`);
+      return;
+    } catch (err) {
+      console.error("[Email] SendGrid send error:", err?.response?.body ?? err?.message ?? err);
+    }
+  }
+  if (process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD) {
+    const result = await sendGmail(to, subject, htmlToText(html), html);
+    if (result.success) {
+      console.log(`[Email] Sent "${subject}" to ${to} via Gmail`);
+    } else {
+      console.error(`[Email] Gmail send failed for "${subject}" to ${to}: ${result.error}`);
+    }
+    return;
+  }
+  if (!warnedNoChannel) {
+    warnedNoChannel = true;
+    console.error("[Email] NO EMAIL CHANNEL CONFIGURED \u2014 set SENDGRID_API_KEY or GMAIL_USER + GMAIL_APP_PASSWORD. Password-reset, welcome, and subscription emails cannot be sent.");
   }
 }
 var baseStyle = `
