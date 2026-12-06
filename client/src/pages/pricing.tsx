@@ -121,6 +121,8 @@ export default function PricingPage() {
 
         <p className="note">Pay with card, VEDD tokens, or ambassador credits at checkout · <Link href="/features">See every feature →</Link></p>
 
+        <p className="note">Trading involves risk. VEDD is a tool for learning and trading — nothing here is a promise of profit, and nothing on this page is financial advice.</p>
+
         <div className="cta">
           <Link href="/auth" className="btn solid" style={{ display: 'inline-block', width: 'auto', padding: '15px 32px' }}>Start free — no card</Link>
         </div>

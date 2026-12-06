@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useParams } from "wouter";
+import { useParams, Link } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -302,6 +302,11 @@ export default function AmbassadorLandingPage() {
                       <>{quiz.ctaText || "Get My Free Trading Assessment"} <ChevronRight className="w-4 h-4 ml-1" /></>
                     )}
                   </Button>
+                  <p className="text-[11px] text-gray-500">
+                    By submitting you agree VEDD can contact you about the ambassador program.
+                    No spam, and you can opt out any time. See our{" "}
+                    <Link href="/privacy" className="underline">Privacy Policy</Link>.
+                  </p>
                 </form>
               </CardContent>
             </Card>

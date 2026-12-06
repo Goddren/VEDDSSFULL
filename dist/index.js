@@ -96046,9 +96046,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "88f055e7-dirty";
-var BUILD_BRANCH = "fix/boot-schema-push";
-var BUILT_AT = "2026-12-06T16:48:31.507Z";
+var BUILD_COMMIT = "61ebd8a9-dirty";
+var BUILD_BRANCH = "feat/legal-compliance-audit";
+var BUILT_AT = "2026-12-06T17:00:57.476Z";
 
 // server/stripe.ts
 init_db();
@@ -102502,7 +102502,10 @@ async function registerRoutes(app2, existingServer) {
   app2.use("/api", bizBuilder_default);
   app2.get("/api/config", (_req, res2) => {
     res2.json({
-      googleClientId: process.env.GOOGLE_CLIENT_ID || null
+      googleClientId: process.env.GOOGLE_CLIENT_ID || null,
+      // Cookie consent banner (20-point legal audit, Dec 5, 2026).
+      // Kill switch: COOKIE_CONSENT=off hides the banner site-wide.
+      cookieConsentEnabled: process.env.COOKIE_CONSENT !== "off"
     });
   });
   app2.get("/api/build-version", (_req, res2) => {

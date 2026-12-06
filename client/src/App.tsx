@@ -141,6 +141,7 @@ import { NewsNotificationScheduler } from "@/components/news-notification-schedu
 import { SubscriptionUsageHeader } from "@/components/ui/subscription-usage-header";
 import { PageTransition } from "@/components/ui/page-transition";
 import { AbbaAssistant } from "@/components/travis/travis-assistant";
+import CookieConsent from "@/components/legal/cookie-consent";
 import { AmbassadorTodoPopup } from "@/components/ambassador-todo-popup";
 
 import { useLocation } from "wouter";
@@ -400,6 +401,7 @@ function AppLayout() {
       <MobileBottomNav />
       <MobileFAB />
       <AbbaAssistant />
+      <CookieConsent />
       <AmbassadorTodoPopup />
       <NetworkStatus />
       <Toaster />
