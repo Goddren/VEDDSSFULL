@@ -430,6 +430,7 @@ function tlSignalGuard(params: {
 import veddTokenRouter from "./routes/vedd-token";
 import traderFeedRouter from "./routes/trader-feed";
 import camsCenterRouter from "./routes/cams-center";
+import agentCenterRouter from "./routes/agent-center";
 import tradovateRouter from "./routes/tradovate";
 import moomooRouter from "./routes/moomoo";
 import bizBuilderRouter from "./routes/bizBuilder";
@@ -1265,6 +1266,7 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
   app.use('/api/vedd', veddTokenRouter);
   app.use('/api/trader-feed', traderFeedRouter);
   app.use('/api/cams-center', camsCenterRouter);
+  app.use('/api/agent-center', agentCenterRouter);
   app.use('/api', tradovateRouter);
   app.use('/api', moomooRouter);
   app.use('/api', bizBuilderRouter);
