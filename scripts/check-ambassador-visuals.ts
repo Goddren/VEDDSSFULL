@@ -7,7 +7,7 @@
  * page itself, so the two can never drift); the URL scheme is stable;
  * the lesson accordion renders the card strip when expanded; every
  * produced card file exists (non-empty) in the production folders;
- * sw is vedd-v327.
+ * sw is vedd-v328.
  *
  * Media dir: AMBASSADOR_MEDIA_DIR env, default ~/workspace/lesson-videos/ambassador-visuals.
  * Run: npx tsx scripts/check-ambassador-visuals.ts
@@ -51,7 +51,7 @@ check('ambassador page uses ZoomableCards', page.includes('<ZoomableCards cards=
 check('ambassador page captions the tap', page.includes('Tap any card to see it full screen.'));
 
 console.log('── sw ──');
-check('sw bumped to vedd-v327', read('client/public/sw.js').includes("const CACHE_VERSION = 'vedd-v327';"));
+check('sw bumped to vedd-v328', read('client/public/sw.js').includes("const CACHE_VERSION = 'vedd-v328';"));
 
 console.log('── produced media ──');
 const mediaRoot = process.env.AMBASSADOR_MEDIA_DIR || path.join(os.homedir(), 'workspace/lesson-videos/ambassador-visuals');
