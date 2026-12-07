@@ -5,7 +5,7 @@
  * it carries its own video media); the URL scheme is stable; the lesson
  * player falls back to the 3-card set when a lesson has no media of its
  * own and renders the video only when one exists; every produced card
- * file exists (non-empty) in the production folders; sw is vedd-v326.
+ * file exists (non-empty) in the production folders; sw is vedd-v327.
  *
  * Media dir: ACADEMY_MEDIA_DIR env, default ~/workspace/lesson-videos/academy-visuals.
  * Run: npx tsx scripts/check-academy-visuals.ts
@@ -37,8 +37,16 @@ check('player falls back to card set', page.includes('const lessonVisuals = less
 check('video renders only when present', page.includes('{lessonVisuals.videoUrl && ('));
 check('image-only caption present', page.includes('The lesson in pictures: the concept, a real example, and the rule to remember.'));
 
+console.log('── tap-to-full-screen lightbox ──');
+const lightboxComp = read('client/src/components/zoomable-cards.tsx');
+check('ZoomableCards component exists', lightboxComp.includes('export function ZoomableCards'));
+check('lightbox is a full-screen overlay', lightboxComp.includes('fixed inset-0') && lightboxComp.includes('object-contain'));
+check('lightbox closes and steps through the set', lightboxComp.includes('onClick={close}') && lightboxComp.includes('step(1)') && lightboxComp.includes('step(-1)'));
+check('academy page uses ZoomableCards', page.includes('<ZoomableCards cards='));
+check('academy page captions the tap', page.includes('Tap any card to see it full screen.'));
+
 console.log('── sw ──');
-check('sw bumped to vedd-v326', read('client/public/sw.js').includes("const CACHE_VERSION = 'vedd-v326';"));
+check('sw bumped to vedd-v327', read('client/public/sw.js').includes("const CACHE_VERSION = 'vedd-v327';"));
 
 console.log('── produced media ──');
 const LESSON_COUNTS: Record<number, number> = { 1: 8, 2: 7, 3: 7, 4: 6, 5: 8, 6: 7, 7: 7, 8: 8, 9: 9, 10: 8, 11: 7, 12: 8, 13: 5 };

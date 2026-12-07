@@ -6,6 +6,7 @@ import { useToast } from '@/hooks/use-toast';
 import type { AmbassadorCertification, AmbassadorTrainingProgress } from '@shared/schema';
 import { ambassadorCardsFor, ambassadorAudioFor } from '@shared/ambassador-visuals';
 import { ListenButton } from '@/components/listen-button';
+import { ZoomableCards } from '@/components/zoomable-cards';
 
 // Import module images
 import socialMediaImg from '@assets/stock_images/social_media_marketi_1d2f1efd.jpg';
@@ -4404,12 +4405,8 @@ export default function AmbassadorTrainingPage() {
                               </div>
                               {lessonCards && (
                                 <div>
-                                  <div className="grid grid-cols-3 gap-2">
-                                    {lessonCards.map((c, i) => (
-                                      <img key={i} src={c} alt={`${lesson.title} — explainer card ${i + 1}`} className="w-full rounded-lg border border-gray-700" loading="lazy" />
-                                    ))}
-                                  </div>
-                                  <p className="text-xs text-gray-500 mt-2">The lesson in pictures: the concept, a real example, and the rule to remember.</p>
+                                  <ZoomableCards cards={lessonCards} altPrefix={lesson.title} imgClassName="w-full rounded-lg border border-gray-700" />
+                                  <p className="text-xs text-gray-500 mt-2">The lesson in pictures: the concept, a real example, and the rule to remember. Tap any card to see it full screen.</p>
                                 </div>
                               )}
                               <div>
