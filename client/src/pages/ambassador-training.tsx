@@ -4,7 +4,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { apiRequest, queryClient } from '@/lib/queryClient';
 import { useToast } from '@/hooks/use-toast';
 import type { AmbassadorCertification, AmbassadorTrainingProgress } from '@shared/schema';
-import { ambassadorCardsFor } from '@shared/ambassador-visuals';
+import { ambassadorCardsFor, ambassadorAudioFor } from '@shared/ambassador-visuals';
 import { ListenButton } from '@/components/listen-button';
 
 // Import module images
@@ -4399,7 +4399,7 @@ export default function AmbassadorTrainingPage() {
                           <CardContent className="pt-0">
                             <div className="space-y-4">
                               <div className="flex items-center gap-2">
-                                <ListenButton text={lessonListenText} />
+                                <ListenButton text={lessonListenText} audioUrl={ambassadorAudioFor(lesson.id)} />
                                 <span className="text-xs text-gray-500">Listen to this lesson instead of reading</span>
                               </div>
                               {lessonCards && (

@@ -6,15 +6,26 @@ import { Volume2, Pause, Play, Square } from "lucide-react";
  * trainings, and devotionals (Dec 6, 2026, Chris's direction: an audio
  * option for ALL users).
  *
- * Uses the browser's built-in speech synthesis: no audio files to produce
- * or host, no AI cost, works on every text surface the day it ships, and
- * covers future content automatically. Renders nothing on browsers with
- * no speech synthesis. Only one Listen plays at a time across the app —
- * starting one stops any other.
+ * Two playback modes:
+ *  • G-VOICE AUDIO (preferred): when `audioUrl` is given, the lesson's
+ *    pre-recorded narration in G's own voice plays (an <audio> element).
+ *    Static lessons/trainings ship with recorded files; the daily
+ *    devotional's file is generated each morning. If the file is missing
+ *    or fails to load, playback falls back to device speech below.
+ *  • DEVICE SPEECH (fallback): the browser's built-in speech synthesis
+ *    reads the text. Renders nothing when neither mode is available.
+ *
+ * Only one Listen plays at a time across the app — starting one stops
+ * any other, in either mode.
  */
 
 let activeListenId: string | null = null;
 const LISTEN_START_EVENT = "vedd-listen-start";
+
+function claimActive(id: string) {
+  activeListenId = id;
+  window.dispatchEvent(new CustomEvent(LISTEN_START_EVENT, { detail: id }));
+}
 
 /** Strip emoji / symbols / markdown noise so the voice reads words, not icons. */
 export function speakableText(raw: string): string {
@@ -46,55 +57,56 @@ function chunkText(text: string): string[] {
   return chunks;
 }
 
-export function ListenButton({ text, className = "" }: { text: string; className?: string }) {
-  const supported = typeof window !== "undefined" && "speechSynthesis" in window;
+export function ListenButton({ text, audioUrl, className = "" }: { text: string; audioUrl?: string; className?: string }) {
+  const synthSupported = typeof window !== "undefined" && "speechSynthesis" in window;
   const [state, setState] = useState<"idle" | "playing" | "paused">("idle");
+  const [audioBroken, setAudioBroken] = useState(false);
   const idRef = useRef<string>(`listen-${Math.random().toString(36).slice(2, 9)}`);
-  const chunksRef = useRef<string[]>([]);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const useAudio = !!audioUrl && !audioBroken;
 
   useEffect(() => {
-    if (!supported) return;
     const onOtherStart = (e: Event) => {
       const starter = (e as CustomEvent<string>).detail;
-      if (starter !== idRef.current && activeListenId !== idRef.current) {
-        setState((s) => (s === "idle" ? s : "idle"));
+      if (starter !== idRef.current) {
+        if (audioRef.current && !audioRef.current.paused) {
+          audioRef.current.pause();
+          audioRef.current.currentTime = 0;
+        }
+        if (activeListenId !== idRef.current) setState((s) => (s === "idle" ? s : "idle"));
       }
     };
     window.addEventListener(LISTEN_START_EVENT, onOtherStart);
     return () => {
       window.removeEventListener(LISTEN_START_EVENT, onOtherStart);
       if (activeListenId === idRef.current) {
-        window.speechSynthesis.cancel();
+        if (synthSupported) window.speechSynthesis.cancel();
+        if (audioRef.current) { audioRef.current.pause(); audioRef.current.currentTime = 0; }
         activeListenId = null;
       }
     };
-  }, [supported]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  if (!supported) return null;
+  if (!useAudio && !synthSupported) return null;
 
-  const stop = () => {
-    window.speechSynthesis.cancel();
+  const stopSynth = () => {
+    if (synthSupported) window.speechSynthesis.cancel();
     if (activeListenId === idRef.current) activeListenId = null;
     setState("idle");
   };
 
-  const start = () => {
+  const startSynth = () => {
     const chunks = chunkText(text);
     if (chunks.length === 0) return;
     window.speechSynthesis.cancel();
-    activeListenId = idRef.current;
-    window.dispatchEvent(new CustomEvent(LISTEN_START_EVENT, { detail: idRef.current }));
-    chunksRef.current = chunks;
+    claimActive(idRef.current);
     chunks.forEach((chunk, i) => {
       const u = new SpeechSynthesisUtterance(chunk);
       u.rate = 1;
       if (i === chunks.length - 1) {
-        u.onend = () => {
-          if (activeListenId === idRef.current) {
-            activeListenId = null;
-            setState("idle");
-          }
-        };
+        u.onend = () => { if (activeListenId === idRef.current) { activeListenId = null; setState("idle"); } };
         u.onerror = u.onend;
       }
       window.speechSynthesis.speak(u);
@@ -102,14 +114,49 @@ export function ListenButton({ text, className = "" }: { text: string; className
     setState("playing");
   };
 
-  const togglePause = () => {
-    if (state === "playing") {
-      window.speechSynthesis.pause();
-      setState("paused");
-    } else if (state === "paused") {
-      window.speechSynthesis.resume();
-      setState("playing");
+  const startAudio = () => {
+    if (!audioRef.current) {
+      const el = new Audio(audioUrl);
+      el.preload = "auto";
+      el.onended = () => { if (activeListenId === idRef.current) { activeListenId = null; setState("idle"); } };
+      el.onerror = () => {
+        // Recorded file missing/unreadable — fall back to the device voice.
+        if (activeListenId === idRef.current) activeListenId = null;
+        setAudioBroken(true);
+        if (synthSupported) startSynth(); else setState("idle");
+      };
+      audioRef.current = el;
     }
+    if (synthSupported) window.speechSynthesis.cancel();
+    claimActive(idRef.current);
+    audioRef.current.currentTime = 0;
+    audioRef.current.play().then(() => setState("playing")).catch(() => {
+      setAudioBroken(true);
+      if (synthSupported) startSynth();
+    });
+  };
+
+  const start = () => { if (useAudio) startAudio(); else startSynth(); };
+
+  const stop = () => {
+    if (audioRef.current && useAudio) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      if (activeListenId === idRef.current) activeListenId = null;
+      setState("idle");
+    } else {
+      stopSynth();
+    }
+  };
+
+  const togglePause = () => {
+    if (useAudio && audioRef.current) {
+      if (state === "playing") { audioRef.current.pause(); setState("paused"); }
+      else if (state === "paused") { audioRef.current.play().then(() => setState("playing")).catch(() => setState("idle")); }
+      return;
+    }
+    if (state === "playing") { window.speechSynthesis.pause(); setState("paused"); }
+    else if (state === "paused") { window.speechSynthesis.resume(); setState("playing"); }
   };
 
   return (

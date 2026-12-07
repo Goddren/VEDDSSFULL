@@ -20,7 +20,7 @@ import { useState, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { BUSINESS_LESSONS } from "@shared/lesson-videos";
-import { academyCardsFor } from "@shared/academy-visuals";
+import { academyCardsFor, academyAudioFor } from "@shared/academy-visuals";
 import { ListenButton } from "@/components/listen-button";
 
 // ─── Real Lesson Content ─────────────────────────────────────────────────────
@@ -1450,7 +1450,7 @@ function LessonPlayer({
             <div className="flex items-center gap-3 mb-6 flex-wrap">
               <h2 className="text-xl font-bold text-white">{lesson.title}</h2>
               <span className="text-xs text-gray-500 flex items-center gap-1"><Clock className="w-3 h-3" />{lesson.timeEstimate}</span>
-              <ListenButton text={lessonListenText} />
+              <ListenButton text={lessonListenText} audioUrl={academyAudioFor(courseId, lesson.number)} />
             </div>
             {lessonVisuals && (
               <div className="mb-6">
