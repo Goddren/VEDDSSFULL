@@ -22,6 +22,8 @@ import { apiRequest } from "@/lib/queryClient";
 import { BUSINESS_LESSONS } from "@shared/lesson-videos";
 import { academyCardsFor, academyAudioFor } from "@shared/academy-visuals";
 import { ListenButton } from "@/components/listen-button";
+import { LessonPractice } from "@/components/lesson-practice";
+import { ACADEMY_PRACTICE } from "@shared/academy-practice";
 import { ZoomableCards } from "@/components/zoomable-cards";
 
 // ─── Real Lesson Content ─────────────────────────────────────────────────────
@@ -1492,6 +1494,14 @@ function LessonPlayer({
                   ))}
                 </ul>
               </div>
+            )}
+            {ACADEMY_PRACTICE[`${courseId}:${lesson.number}`] && (
+              <LessonPractice
+                surface="academy"
+                practiceKey={`${courseId}:${lesson.number}`}
+                practice={ACADEMY_PRACTICE[`${courseId}:${lesson.number}`]}
+                masteredLabel="Lesson mastered"
+              />
             )}
           </div>
         ) : (

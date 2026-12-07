@@ -11,6 +11,8 @@ import {
 } from "@shared/token-rewards";
 import { PageTransition, RevealSection, useCountUp, useInView } from "@/components/vault-motion";
 import CamsCenterCard from "@/components/cams-center-card";
+import { LessonPractice } from "@/components/lesson-practice";
+import { VAULT_PRACTICE } from "@shared/vault-practice";
 
 /* Vault Home — the YG → OG member rewards dashboard (Dec 4, 2026).
    Specs: VAULT-HOME-SPEC.md (v1), VEDDED-PATH-SPEC.md (v2),
@@ -201,6 +203,14 @@ function DailyLessonCard({ lesson, pillarLine, pending, onComplete }: {
         >
           <Coins className="h-4 w-4" /> I watched it — count my lesson (+{lesson.reward})
         </button>
+      )}
+      {VAULT_PRACTICE[lesson.id] && (
+        <LessonPractice
+          surface="vault"
+          practiceKey={lesson.id}
+          practice={VAULT_PRACTICE[lesson.id]}
+          masteredLabel="Lesson mastered"
+        />
       )}
     </div>
   );

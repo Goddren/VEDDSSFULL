@@ -6,6 +6,8 @@ import { useToast } from '@/hooks/use-toast';
 import type { AmbassadorCertification, AmbassadorTrainingProgress } from '@shared/schema';
 import { ambassadorCardsFor, ambassadorAudioFor } from '@shared/ambassador-visuals';
 import { ListenButton } from '@/components/listen-button';
+import { LessonPractice } from '@/components/lesson-practice';
+import { AMBASSADOR_PRACTICE } from '@shared/ambassador-practice';
 import { ZoomableCards } from '@/components/zoomable-cards';
 
 // Import module images
@@ -4518,6 +4520,15 @@ export default function AmbassadorTrainingPage() {
                                     })}
                                   </div>
                                 </div>
+                              )}
+
+                              {AMBASSADOR_PRACTICE[lesson.id] && (
+                                <LessonPractice
+                                  surface="ambassador"
+                                  practiceKey={lesson.id}
+                                  practice={AMBASSADOR_PRACTICE[lesson.id]}
+                                  masteredLabel="Teach-ready"
+                                />
                               )}
 
                               {!isLessonComplete && (!hasQuiz || quizPassed) && (
