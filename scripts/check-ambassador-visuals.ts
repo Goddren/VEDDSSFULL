@@ -7,7 +7,7 @@
  * page itself, so the two can never drift); the URL scheme is stable;
  * the lesson accordion renders the card strip when expanded; every
  * produced card file exists (non-empty) in the production folders;
- * sw is vedd-v326.
+ * sw is vedd-v327.
  *
  * Media dir: AMBASSADOR_MEDIA_DIR env, default ~/workspace/lesson-videos/ambassador-visuals.
  * Run: npx tsx scripts/check-ambassador-visuals.ts
@@ -42,8 +42,16 @@ check('accordion computes lesson cards', page.includes('const lessonCards = amba
 check('strip renders when expanded', page.includes('{lessonCards && ('));
 check('caption present', page.includes('The lesson in pictures: the concept, a real example, and the rule to remember.'));
 
+console.log('── tap-to-full-screen lightbox ──');
+const lightboxComp = read('client/src/components/zoomable-cards.tsx');
+check('ZoomableCards component exists', lightboxComp.includes('export function ZoomableCards'));
+check('lightbox is a full-screen overlay', lightboxComp.includes('fixed inset-0') && lightboxComp.includes('object-contain'));
+check('lightbox closes and steps through the set', lightboxComp.includes('onClick={close}') && lightboxComp.includes('step(1)') && lightboxComp.includes('step(-1)'));
+check('ambassador page uses ZoomableCards', page.includes('<ZoomableCards cards='));
+check('ambassador page captions the tap', page.includes('Tap any card to see it full screen.'));
+
 console.log('── sw ──');
-check('sw bumped to vedd-v326', read('client/public/sw.js').includes("const CACHE_VERSION = 'vedd-v326';"));
+check('sw bumped to vedd-v327', read('client/public/sw.js').includes("const CACHE_VERSION = 'vedd-v327';"));
 
 console.log('── produced media ──');
 const mediaRoot = process.env.AMBASSADOR_MEDIA_DIR || path.join(os.homedir(), 'workspace/lesson-videos/ambassador-visuals');

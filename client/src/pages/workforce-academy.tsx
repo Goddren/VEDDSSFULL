@@ -22,6 +22,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { BUSINESS_LESSONS } from "@shared/lesson-videos";
 import { academyCardsFor, academyAudioFor } from "@shared/academy-visuals";
 import { ListenButton } from "@/components/listen-button";
+import { ZoomableCards } from "@/components/zoomable-cards";
 
 // ─── Real Lesson Content ─────────────────────────────────────────────────────
 
@@ -1457,14 +1458,12 @@ function LessonPlayer({
                 {lessonVisuals.videoUrl && (
                   <video controls preload="none" poster={lessonVisuals.cards[0]} src={lessonVisuals.videoUrl} className="w-full rounded-xl border border-white/10 bg-black" />
                 )}
-                <div className={`grid gap-2 mt-2 ${lessonVisuals.cards.length > 3 ? "grid-cols-5" : "grid-cols-3"}`}>
-                  {lessonVisuals.cards.map((c, i) => (
-                    <img key={i} src={c} alt={`${lesson.title} — explainer card ${i + 1}`} className="w-full rounded-lg border border-white/10" loading="lazy" />
-                  ))}
+                <div className="mt-2">
+                  <ZoomableCards cards={lessonVisuals.cards} altPrefix={lesson.title} />
                 </div>
                 <p className="text-xs text-gray-500 mt-2">{lessonVisuals.videoUrl
-                  ? "Watch the narrated lesson, then read the cards — same lesson, two ways."
-                  : "The lesson in pictures: the concept, a real example, and the rule to remember."}</p>
+                  ? "Watch the narrated lesson, then read the cards — same lesson, two ways. Tap any card to see it full screen."
+                  : "The lesson in pictures: the concept, a real example, and the rule to remember. Tap any card to see it full screen."}</p>
               </div>
             )}
             <div className="space-y-6">
