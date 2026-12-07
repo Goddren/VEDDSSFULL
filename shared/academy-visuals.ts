@@ -22,3 +22,12 @@ export function academyCardsFor(courseId: number, lessonNumber: number): string[
     i => `/lesson-media/academy/course-${courseId}/lesson-${lessonNumber}/card${i}.png`,
   );
 }
+
+/**
+ * The lesson's pre-recorded narration in G's voice (same coverage as the
+ * cards). Course 14 is excluded — its lessons carry narrated videos.
+ */
+export function academyAudioFor(courseId: number, lessonNumber: number): string | undefined {
+  if (!ACADEMY_VISUAL_COURSES.includes(courseId)) return undefined;
+  return `/lesson-media/audio/academy/course-${courseId}/lesson-${lessonNumber}.mp3`;
+}

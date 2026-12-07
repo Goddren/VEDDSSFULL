@@ -115,3 +115,9 @@ export function ambassadorCardsFor(lessonId: string): string[] | undefined {
   if (!AMBASSADOR_VISUAL_SET.has(lessonId)) return undefined;
   return [1, 2, 3].map(i => `/lesson-media/ambassador/${lessonId}/card${i}.png`);
 }
+
+/** The lesson's pre-recorded narration in G's voice (same coverage as the cards). */
+export function ambassadorAudioFor(lessonId: string): string | undefined {
+  if (!AMBASSADOR_VISUAL_SET.has(lessonId)) return undefined;
+  return `/lesson-media/audio/ambassador/${lessonId}.mp3`;
+}
