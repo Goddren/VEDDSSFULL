@@ -87,7 +87,7 @@ const vaultKeys = ['core-1', 'core-2', 'core-3', 'core-4', 'core-5', 'core-6', '
 validateManifest('vault', VAULT_PRACTICE as any, vaultKeys);
 
 console.log('── sw ──');
-check('sw bumped to vedd-v328', read('client/public/sw.js').includes("const CACHE_VERSION = 'vedd-v328';"));
+check('sw bumped to vedd-v329', read('client/public/sw.js').includes("const CACHE_VERSION = 'vedd-v329';"));
 
 console.log(`\ncheck-lesson-practice: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

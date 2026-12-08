@@ -49,6 +49,10 @@ interface KalshiAccountSim {
 interface KalshiShadowOpenPosition {
   id: number;
   strategy: string;
+  /** Entry-variant stamp (null = the parent's own trade). The server
+   *  selects this column but does not yet pass it through on open
+   *  positions — until it does, this stays null and no tag renders. */
+  variant_id?: string | null;
   ticker: string;
   underlying: string;
   direction: string;
@@ -177,6 +181,58 @@ interface KalshiWinSide {
   defaults: Record<string, string>;
 }
 
+interface KalshiEntryVariantStanding {
+  variantId: string;
+  class: "F" | "T";
+  n: number;
+  avgR: number | null;
+  winRate: number | null;
+  totalR: number;
+  maxDrawdownR: number;
+  deltaR: number | null;
+  deltaWinRate: number | null;
+  clearsBar: boolean;
+  barReasons: string[];
+}
+
+interface KalshiEntryVariantKnobs {
+  trigger_style: "as_is" | "pullback" | "breakout_confirm" | "retest";
+  confirm_bars: 0 | 1 | 2;
+  min_strength: 1 | 1.25 | 1.5;
+  context_filter: "none" | "favor_only" | "htf_aligned" | "best_session";
+  entry_delay_min: 0 | 5 | 15;
+}
+
+interface KalshiEntryVariantReport {
+  variantId: string;
+  strategy: string;
+  class: "F" | "T";
+  source: "starter" | "ai";
+  hypothesis: string | null;
+  blurb: string;
+  knobs: KalshiEntryVariantKnobs;
+  status: "active" | "queued" | "retired" | "starved";
+  standing: KalshiEntryVariantStanding;
+}
+
+interface KalshiEntryVariantStrategy {
+  strategy: string;
+  parentTrades: number;
+  parentAvgR: number | null;
+  variants: KalshiEntryVariantReport[];
+  leader: string | null;
+  leaderDeltaR: number | null;
+  proposals: Array<{ variantId: string; deltaR: number | null; n: number; class: "F" | "T" }>;
+  defaultVariant: string | null;
+  allFlat: boolean;
+}
+
+interface KalshiEntryVariants {
+  enabled: boolean;
+  strategies: KalshiEntryVariantStrategy[];
+  defaults: Record<string, string>;
+}
+
 interface KalshiShadowReport {
   days: number;
   summary: KalshiShadowSummary;
@@ -188,6 +244,7 @@ interface KalshiShadowReport {
   aiJudge?: KalshiAiJudge;
   aiWatchPlans?: KalshiPerpWatchPlans;
   winSide?: KalshiWinSide;
+  entryVariants?: KalshiEntryVariants;
 }
 
 const RECIPE_PLAIN: Record<string, string> = {
@@ -767,6 +824,240 @@ function WinSideSection({ winSide, days }: { winSide: KalshiWinSide; days: numbe
   );
 }
 
+/** Plain words for a variant's knobs — mirrors the server's describeKnobs
+ *  in server/services/entry-variants.ts, so the panel never has to trust a
+ *  server string it cannot see. */
+function describeVariantKnobs(knobs: KalshiEntryVariantKnobs): string {
+  const parts: string[] = [];
+  if (knobs.trigger_style === "pullback") parts.push("enters after a 0.3×ATR pullback");
+  else if (knobs.trigger_style === "breakout_confirm") parts.push("enters only on a close beyond the signal level");
+  else if (knobs.trigger_style === "retest") parts.push("enters on the first retest of the signal level");
+  if (knobs.confirm_bars > 0) parts.push(`waits ${knobs.confirm_bars} confirming candle${knobs.confirm_bars > 1 ? "s" : ""}`);
+  if (knobs.min_strength > 1) parts.push(`only signals ≥ ${knobs.min_strength}× strength`);
+  if (knobs.context_filter === "favor_only") parts.push("only in FAVOR buckets");
+  else if (knobs.context_filter === "htf_aligned") parts.push("only when aligned with the higher-timeframe trend");
+  else if (knobs.context_filter === "best_session") parts.push("only in the parent's best session");
+  if (knobs.entry_delay_min > 0) parts.push(`waits ${knobs.entry_delay_min} min after the signal`);
+  return parts.length ? parts.join("; ") : "exactly as the parent trades";
+}
+
+/** The knob description, but only when it adds something the blurb does
+ *  not already say — starter blurbs already carry it, and AI blurbs are
+ *  built from it, so this is null most of the time and the panel never
+ *  repeats itself. */
+function variantKnobDetail(v: KalshiEntryVariantReport): string | null {
+  const desc = describeVariantKnobs(v.knobs);
+  return v.blurb.toLowerCase().includes(desc.toLowerCase()) ? null : desc;
+}
+
+/** Short name from a blurb like "Confirmed — waits 1 confirming candle";
+ *  AI variants have no short name, so they fall back to the variant id. */
+function variantShortName(v: KalshiEntryVariantReport): string {
+  const head = v.blurb.split(" — ")[0]?.trim();
+  return head && head !== v.blurb ? head : v.variantId;
+}
+
+/** The "how it enters" half of a blurb ("waits 1 confirming candle"),
+ *  or the full knob description when the blurb has no such half. */
+function variantEnterDetail(v: KalshiEntryVariantReport): string {
+  const after = v.blurb.split(" — ").slice(1).join(" — ").trim();
+  return after || describeVariantKnobs(v.knobs);
+}
+
+function variantStatusLabel(status: KalshiEntryVariantReport["status"]): string {
+  switch (status) {
+    case "active": return "racing";
+    case "queued": return "queued — waiting for a free slot";
+    case "retired": return "retired at 50 trades — graded";
+    case "starved": return "starved — retired after 30 days with too few trades";
+  }
+}
+
+/** The server's bar reasons are already short, but they read like
+ *  database notes ("needs ΔR ≥ +0.15") — translate each known one into
+ *  plain words, and pass anything unknown through untouched. */
+function plainBarReason(reason: string): string {
+  const trades = reason.match(/^needs (\d+) resolved trades \(has (\d+)\)$/);
+  if (trades) return `needs ${trades[1]} finished trades (has ${trades[2]} so far)`;
+  const delta = reason.match(/^needs ΔR ≥ \+([\d.]+) \(has (.+)\)$/);
+  if (delta) return `needs to beat the parent by at least +${delta[1]}R (sits at ${delta[2]}R)`;
+  if (reason === "win rate drops more than 3 points vs parent") return "win rate falls more than 3 points behind the parent";
+  if (reason === "drawdown worse than parent") return "its worst dip is deeper than the parent's";
+  return reason;
+}
+
+function EntryVariantsSection({ entryVariants, days }: { entryVariants?: KalshiEntryVariants; days: number }) {
+  const queryClient = useQueryClient();
+  const [pending, setPending] = useState<string | null>(null);
+  const [tapError, setTapError] = useState<string | null>(null);
+
+  const setDefault = async (strategy: string, variant: string) => {
+    const key = `${strategy}|${variant}`;
+    setPending(key);
+    setTapError(null);
+    try {
+      const res = await fetch("/api/kalshi-entry-variants/variant-default", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ strategy, variant }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body?.error || `Request failed (${res.status})`);
+      }
+      await queryClient.invalidateQueries({ queryKey: [`/api/kalshi-stock-shadow?days=${days}`] });
+    } catch (e: any) {
+      setTapError(e?.message || "That tap did not land — try again.");
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const raced = (entryVariants?.strategies ?? []).filter((s) => s.parentTrades > 0);
+  const byStrategy = new Map(raced.map((s) => [s.strategy, s]));
+  const proposals = raced.flatMap((s) => s.proposals.map((p) => ({ ...p, strategy: s.strategy })));
+
+  return (
+    <div className="mt-2 rounded-lg bg-black/20 px-3 py-2.5">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <h3 className="text-[11px] font-bold text-gray-100">Entry variants</h3>
+        <span className="text-[9px] font-bold uppercase tracking-wider text-gray-500">
+          {entryVariants?.enabled ? "different ways of taking the same trade, raced in shadow" : "switched off"}
+        </span>
+      </div>
+      {!entryVariants || !entryVariants.enabled ? (
+        <p className="mt-1 text-[10px] leading-snug text-gray-500">Entry variants are switched off.</p>
+      ) : (
+        <>
+          <p className="mt-1 text-[10px] leading-snug text-gray-400">
+            Each strategy now tries a few different ways of <i>entering</i> the same trade — waiting for a confirming candle, only taking the strongest signals, entering after a small pullback, only when the bigger trend lines up. The ways of entering race each other in shadow against the strategy's own original entry, on the same trades. Nothing about how a trade is run, sized, or stopped changes — only the entry. A variant only becomes the strategy's entry when you tap it.
+          </p>
+
+          {raced.length ? (
+            <div className="mt-1.5 space-y-2">
+              {raced.map((s) => {
+                const leaderStanding = s.leader ? s.variants.find((x) => x.variantId === s.leader)?.standing : undefined;
+                return (
+                  <div key={s.strategy} className="rounded-lg bg-black/20 px-2 py-1.5">
+                    <p className="text-[10px] leading-snug tabular-nums text-gray-400">
+                      <span className="font-semibold text-gray-200">{strategyLabel(s.strategy)}</span>
+                      {" — parent entry: "}{s.parentTrades} trades · avg {fmtR(s.parentAvgR)}
+                      {s.leader && leaderStanding
+                        ? <> · best so far: <b className="text-gray-200">{s.leader}</b> at <span className={leaderStanding.deltaR != null && leaderStanding.deltaR >= 0 ? "text-emerald-300" : "text-red-300"}>{leaderStanding.deltaR != null ? `${leaderStanding.deltaR >= 0 ? "+" : ""}${leaderStanding.deltaR.toFixed(2)}R vs parent` : "—"}</span> over {leaderStanding.n} trades</>
+                        : null}
+                    </p>
+
+                    {s.allFlat ? (
+                      <p className="mt-1 text-[10px] leading-snug text-gray-300">
+                        No entry style has beaten the parent yet — every style tried has now been graded and none came out ahead. That may mean this strategy itself has no edge in how it enters, not just that the entries are wrong.
+                      </p>
+                    ) : null}
+
+                    <div className="mt-1 space-y-1">
+                      {s.variants.map((v) => {
+                        const st = v.standing;
+                        const knobDetail = variantKnobDetail(v);
+                        return (
+                          <div key={v.variantId} className="rounded-lg bg-black/20 px-2 py-1.5">
+                            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[10px]">
+                              <span className="font-semibold text-gray-200">{v.variantId} {variantShortName(v) !== v.variantId ? variantShortName(v) : ""}</span>
+                              <span className={`shrink-0 rounded-full px-1.5 py-px text-[8.5px] font-bold tracking-wide ${v.class === "F" ? "bg-cyan-500/15 text-cyan-300" : "bg-violet-500/15 text-violet-300"}`}>
+                                {v.class === "F" ? "Class F" : "Class T"}
+                              </span>
+                              <span className="shrink-0 rounded-full bg-white/5 px-1.5 py-px text-[8.5px] font-bold tracking-wide text-gray-400">
+                                {variantStatusLabel(v.status).toUpperCase()}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[10px] leading-snug text-gray-400">
+                              {v.blurb}
+                              {knobDetail ? <> · {knobDetail}</> : null}
+                              {v.class === "F"
+                                ? " — graded on the parent's own trades"
+                                : " — runs its own shadow book"}
+                            </p>
+                            {v.source === "ai" && v.hypothesis ? (
+                              <p className="mt-0.5 text-[10px] leading-snug text-gray-500">Why it's being tried: {v.hypothesis}</p>
+                            ) : null}
+                            <p className="mt-0.5 text-[10px] leading-snug tabular-nums text-gray-400">
+                              {st.n} trades · avg {fmtR(st.avgR)} · <span className={st.deltaR != null && st.deltaR >= 0 ? "text-emerald-300" : "text-red-300"}>{st.deltaR != null ? `${st.deltaR >= 0 ? "+" : ""}${st.deltaR.toFixed(2)}R vs parent` : "— vs parent"}</span>
+                              {" · "}win rate {fmtWinRate(st.winRate)}
+                              {" · "}
+                              {st.clearsBar
+                                ? <span className="text-emerald-300">Clears the bar — ready for your tap below.</span>
+                                : <>Not there yet: {st.barReasons.length ? st.barReasons.map(plainBarReason).join("; ") : "no bar check yet"}</>}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="mt-1 text-[10px] leading-snug text-gray-500">No strategy has closed a parent trade yet, so there is nothing to race variants against. The race starts with the first close.</p>
+          )}
+
+          {proposals.length ? (
+            <div className="mt-1.5 space-y-1">
+              {proposals.map((p) => {
+                const v = byStrategy.get(p.strategy)?.variants.find((x) => x.variantId === p.variantId);
+                const name = v ? variantShortName(v) : p.variantId;
+                const label = name !== p.variantId ? `${p.variantId} ${name}` : p.variantId;
+                return (
+                  <div key={`${p.strategy}|${p.variantId}`} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <p className="text-[10px] leading-snug text-gray-300">
+                      <b>{label} beat the parent by {p.deltaR != null ? `+${p.deltaR.toFixed(2)}R` : "enough to clear the bar"} over {p.n} trades for {strategyLabel(p.strategy)}</b> — win rate and worst dip no worse. Nothing changes until you tap.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={pending != null}
+                      onClick={() => setDefault(p.strategy, p.variantId)}
+                      className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-200 disabled:opacity-50"
+                    >
+                      {pending === `${p.strategy}|${p.variantId}` ? "Setting…" : `Make ${p.variantId} the default entry`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {entryVariants.defaults && Object.entries(entryVariants.defaults).length ? (
+            <div className="mt-1.5 space-y-1">
+              {Object.entries(entryVariants.defaults).map(([strategy, variantId]) => {
+                const v = byStrategy.get(strategy)?.variants.find((x) => x.variantId === variantId);
+                const name = v ? variantShortName(v) : variantId;
+                const label = name !== variantId ? `${variantId} ${name}` : variantId;
+                const detail = v ? variantEnterDetail(v) : null;
+                return (
+                  <div key={strategy} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <p className="text-[10px] leading-snug text-gray-400">
+                      {strategyLabel(strategy)} is entering with <b className="text-gray-200">{label}</b>
+                      {detail ? <> — {detail}.</> : "."}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={pending != null}
+                      onClick={() => setDefault(strategy, "V0")}
+                      className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-bold text-gray-200 disabled:opacity-50"
+                    >
+                      {pending === `${strategy}|V0` ? "Setting…" : "Back to the parent entry"}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {tapError ? <p className="mt-1 text-[10px] leading-snug text-red-300">{tapError}</p> : null}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function KalshiShadowPanel({ className = "" }: { className?: string }) {
   const [days, setDays] = useState<(typeof DAY_OPTIONS)[number]>(30);
   const { data, isLoading, isError } = useQuery<KalshiShadowReport>({
@@ -937,6 +1228,8 @@ export function KalshiShadowPanel({ className = "" }: { className?: string }) {
 
           {data.winSide ? <WinSideSection winSide={data.winSide} days={days} /> : null}
 
+          <EntryVariantsSection entryVariants={data.entryVariants} days={days} />
+
           {data.aiJudge ? (
             <div className="mt-2 rounded-lg bg-black/20 px-3 py-2.5">
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -1058,6 +1351,9 @@ export function KalshiShadowPanel({ className = "" }: { className?: string }) {
                         <span className="min-w-0 break-all text-gray-500">{p.ticker}</span>
                         <DirectionBadge direction={p.direction} />
                         <span className="min-w-0 break-words text-gray-400">{strategyLabel(p.strategy)}</span>
+                        {p.variant_id ? (
+                          <span className="shrink-0 rounded-full bg-violet-500/15 px-1.5 py-px text-[8.5px] font-bold tracking-wide text-violet-300">{p.variant_id}</span>
+                        ) : null}
                         {p.score != null ? <span className="ml-auto shrink-0 tabular-nums text-gray-500">signal score {Math.round(p.score)}</span> : null}
                       </div>
                       <div className="mt-0.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px] tabular-nums text-gray-400">

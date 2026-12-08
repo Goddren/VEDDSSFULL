@@ -128,6 +128,13 @@ import {
   recipeDefaultsCached, getWinSidePanelReport, type ExcursionState,
 } from './win-side-brain';
 import {
+  entryVariantsOn, getActiveVariants, variantDefaultsCached, knownVariants, findVariant,
+  variantClass, filterAccepts, parseVariantKnobs, parentBestSession, rotateVariantSlots,
+  variantResolvedCount, evaluateVariantTrigger, ensureEntryVariantTables,
+  getEntryVariantPanelReport, VARIANT_PENDING_MAX_AGE_MS,
+  type EntryVariantKnobs, type Bar15,
+} from './entry-variants';
+import {
   perpEarningsEnabled, earningsWindowH, getEarningsInfo, earningsBlockApplies, earningsStampValue,
   type EarningsLookup,
 } from './kalshi-earnings-calendar';
@@ -467,6 +474,8 @@ export interface KalshiStockShadowStrategyStat {
 export interface KalshiStockShadowOpenPosition {
   id: number;
   strategy: string;
+  /** Entry-variant stamp (null = the parent's own trade). */
+  variant_id: string | null;
   ticker: string;
   underlying: string;
   direction: string;
@@ -591,6 +600,9 @@ export interface KalshiStockShadowReport {
   // buckets, the grade proof, and proposals awaiting Chris's tap.
   // Optional — absent only when the report itself fails to load it.
   winSide?: import('./win-side-brain').WinSidePanelReport;
+  // Entry Variants (entry-variants.ts): per-strategy variant
+  // standings, proposals, and defaults. Optional — same fail-soft rule.
+  entryVariants?: import('./entry-variants').EntryVariantPanelReport;
 }
 
 export interface KalshiPerpTrailBrainReport {
@@ -747,7 +759,7 @@ export async function getKalshiStockShadowReport(userId: number, days = 30): Pro
        ORDER BY trades DESC, strategy ASC`,
       [userId, windowDays, returnBound, notionalCap, entryCeiling]),
     pool.query(
-      `SELECT id, strategy, ticker, underlying, direction, entry_price, stop_loss, take_profit,
+      `SELECT id, strategy, variant_id, ticker, underlying, direction, entry_price, stop_loss, take_profit,
          contracts, notional_usd, funding_accrued_usd, funding_estimate_usd, cost_model, score, max_hours, opened_at, cost_bps
        FROM kalshi_perp_shadow_trades
        WHERE user_id=$1 AND status='open'
@@ -861,6 +873,7 @@ export async function getKalshiStockShadowReport(userId: number, days = 30): Pro
     return {
       id: Number(p.id),
       strategy: String(p.strategy),
+      variant_id: p.variant_id ?? null,
       ticker: String(p.ticker),
       underlying: String(p.underlying),
       direction: String(p.direction),
@@ -954,6 +967,10 @@ export async function getKalshiStockShadowReport(userId: number, days = 30): Pro
   // panel renders without it rather than not at all.
   const winSide = await getWinSidePanelReport(userId).catch(() => undefined);
 
+  // Entry Variants panel section: per-strategy variant standings,
+  // proposals, and defaults. Same fail-soft rule as winSide above.
+  const entryVariants = await getEntryVariantPanelReport(userId).catch(() => undefined);
+
   return {
     days: windowDays,
     ...(accountSim ? { accountSim } : {}),
@@ -962,6 +979,7 @@ export async function getKalshiStockShadowReport(userId: number, days = 30): Pro
     aiWatchPlans,
     trailBrain,
     ...(winSide ? { winSide } : {}),
+    ...(entryVariants ? { entryVariants } : {}),
     summary: {
       openCount: Number(s.open_count) || 0,
       closedCount: Number(s.closed_count) || 0,
@@ -1240,7 +1258,12 @@ export async function resolveKalshiStockShadowTrades(userId: number): Promise<nu
       peakLossAtMin: t.peak_loss_at_min == null ? null : Number(t.peak_loss_at_min),
       pathR: parsePathR(t.path_r) ?? {},
     }) : null;
-    const recipeDefault = wsRecipesOn ? (await recipeDefaultsCached(userId).catch(() => ({} as Partial<Record<string, string>>)))[String(t.strategy)] : undefined;
+    // Entry Variants (entry-variants.ts): variant books run pure R0
+    // management — no recipe default, no trail-brain tightening — so
+    // the entry comparison stays clean (the variant's graded number is
+    // its entry edge, never an exit-management effect).
+    const recipeDefault = t.variant_id ? undefined
+      : wsRecipesOn ? (await recipeDefaultsCached(userId).catch(() => ({} as Partial<Record<string, string>>)))[String(t.strategy)] : undefined;
     // Corporate action that became effective while the position was open:
     // force-close at the last mark and exclude the row from stats — the
     // price series itself adjusts across the action, so any "return"
@@ -1267,7 +1290,7 @@ export async function resolveKalshiStockShadowTrades(userId: number): Promise<nu
     // on a lane whose peak caps at +8% (2R target on a ≤4% stop) —
     // R mode arms at +1R of this trade's stop instead.
     // KALSHI_PERP_TRAIL_R=off restores percent activation.
-    const tb = await trailBrainConsult(userId, 'kalshi', String(t.strategy || 'all'), String(t.underlying || 'all'));
+    const tb = t.variant_id ? null : await trailBrainConsult(userId, 'kalshi', String(t.strategy || 'all'), String(t.underlying || 'all'));
     if (candles.length) {
       // Walk the candles since entry for the first stop/target touch, priced
       // at the touch (long exits on the bid series, short on the ask).
@@ -1368,6 +1391,165 @@ export async function resolveKalshiStockShadowTrades(userId: number): Promise<nu
   return closed;
 }
 
+// ── entry variants: pending trigger entries (Class T books) ──────────────
+// A Class T variant cannot enter at the parent's touch — its entry lives
+// in the future (a confirming close, a pullback touch, a retest). So the
+// approved parent signal opens a PENDING row (entry_variant_pending)
+// carrying everything the trade will need, and the processor below
+// evaluates it against fresh 15m bars each cycle: activate on the
+// trigger rule (evaluateVariantTrigger — pure, over recorded bars),
+// expire after 4h without triggering. A default-delayed PARENT entry
+// uses the same machinery with variant_id='PARENT' — the trade row it
+// opens is still the parent's (variant_id NULL, counted in parent
+// stats). Variant books cap at 4 concurrent (pending + open) per
+// (strategy, variant) so a hot strategy can't flood books; Class F
+// variants need no rows at all (they grade counterfactually).
+const VARIANT_BOOK_MAX_CONCURRENT = 4;
+
+interface VariantPendingInput {
+  variantId: string; strategy: string; ticker: string; underlying: string;
+  direction: 'long' | 'short'; signalPrice: number; atrPct: number; slPct: number;
+  targetR: number; score: number | null; contracts: number; notional: number;
+  costBps: number; costModel: string; fundingModel: string; maxHours: number;
+  knobs: EntryVariantKnobs; contextJson: Record<string, any>;
+}
+
+async function createEntryVariantPending(userId: number, p: VariantPendingInput): Promise<boolean> {
+  const dup = await pool.query(
+    `SELECT 1 FROM entry_variant_pending WHERE user_id=$1 AND strategy=$2 AND variant_id=$3 AND underlying=$4 AND status='pending' LIMIT 1`,
+    [userId, p.strategy, p.variantId, p.underlying]).catch(() => ({ rows: [] as any[] }));
+  if (dup.rows.length) return false;
+  // PARENT rows open as the parent's own trade (variant_id NULL), so
+  // their open-side checks read variant_id IS NULL, not 'PARENT'.
+  const openVariantClause = p.variantId === 'PARENT' ? 'variant_id IS NULL' : 'variant_id=$3';
+  const openV = await pool.query(
+    `SELECT 1 FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND strategy=$2 AND ${openVariantClause} AND underlying=$4 AND status='open' LIMIT 1`,
+    [userId, p.strategy, p.variantId, p.underlying]).catch(() => ({ rows: [] as any[] }));
+  if (openV.rows.length) return false;
+  const cnt = await pool.query(
+    `SELECT (SELECT count(*)::int FROM entry_variant_pending WHERE user_id=$1 AND strategy=$2 AND variant_id=$3 AND status='pending')
+       + (SELECT count(*)::int FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND strategy=$2 AND ${openVariantClause} AND status='open') AS n`,
+    [userId, p.strategy, p.variantId]).catch(() => ({ rows: [{ n: 99 }] }));
+  if (Number(cnt.rows[0]?.n) >= VARIANT_BOOK_MAX_CONCURRENT) return false;
+  await pool.query(
+    `INSERT INTO entry_variant_pending (user_id, strategy, variant_id, ticker, underlying, direction,
+       signal_price, atr_pct, sl_pct, target_r, score, contracts, notional_usd, cost_bps, cost_model,
+       funding_model, max_hours, context_json, knobs_json, expires_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20::jsonb,
+       now() + ($21::int * interval '1 millisecond'))`,
+    [userId, p.strategy, p.variantId, p.ticker, p.underlying, p.direction, p.signalPrice, p.atrPct, p.slPct,
+     p.targetR, p.score, p.contracts, p.notional, p.costBps, p.costModel, p.fundingModel, p.maxHours,
+     JSON.stringify(p.contextJson), JSON.stringify(p.knobs), VARIANT_PENDING_MAX_AGE_MS]).catch(() => {});
+  return true;
+}
+
+/** Open the trade + context rows for a triggered pending entry. The
+ *  stop/target are rebuilt from the TRIGGER price with the same slPct
+ *  and target-R the parent signal carried — the construction rule is
+ *  unchanged, only the entry price differs (that IS the variant).
+ *  Variant rows are stamped variant_id + exclude_from_stats; a PARENT
+ *  row opens as the parent's own trade. */
+async function openEntryVariantTrade(userId: number, p: any, entryPrice: number, bid: number | null, ask: number | null): Promise<boolean> {
+  const short = p.direction === 'short';
+  const slPct = Number(p.sl_pct);
+  const targetR = Number(p.target_r) || 2;
+  const entry = entryPrice;
+  const stop = short ? entry * (1 + slPct / 100) : entry * (1 - slPct / 100);
+  const target = short ? entry * (1 - slPct * targetR / 100) : entry * (1 + slPct * targetR / 100);
+  const contracts = Number(p.contracts);
+  const notional = contracts * entry;
+  const isParent = String(p.variant_id) === 'PARENT';
+  const ins = await pool.query(
+    `INSERT INTO kalshi_perp_shadow_trades (user_id, strategy, ticker, underlying, direction, entry_price, entry_bid, entry_ask,
+       stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, funding_model, score, max_hours,
+       variant_id, exclude_from_stats)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
+    [userId, p.strategy, p.ticker, p.underlying, p.direction, entry, bid, ask, stop, target, slPct, contracts,
+     notional, Number(p.cost_bps), p.cost_model, p.funding_model, p.score, Number(p.max_hours),
+     isParent ? null : String(p.variant_id), isParent ? false : true]).catch(() => null);
+  const id = ins?.rows?.[0]?.id;
+  if (!id) return false;
+  const c = (p.context_json ?? {}) as Record<string, any>;
+  await pool.query(
+    `INSERT INTO kalshi_perp_shadow_context (trade_id, user_id, strategy, ticker, direction, spread_bps, volume_24h_usd, open_interest,
+       atr_pct, h1_trend, h4_trend, htf_aligned, funding_rate_at_entry, session_et, hour_utc, hour_et, day_of_week,
+       earnings_within_48h, corporate_action_pending, live_gate_blocked, leverage_estimate, tags, advice_at_entry,
+       vp_poc, vp_vah, vp_val, vp_position,
+       ai_judge_verdict, ai_judge_confidence, ai_judge_reason, ai_judge_model, ai_judge_failure, ai_judge_metered,
+       sa_virtual_equity_usd, sa_mode,
+       setup_grade, grade_favor, grade_judge, grade_plan)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39) ON CONFLICT (trade_id) DO NOTHING`,
+    [id, userId, p.strategy, p.ticker, p.direction, c.spread_bps ?? null, c.volume_24h_usd ?? null, c.open_interest ?? null,
+     c.atr_pct ?? null, c.h1_trend ?? null, c.h4_trend ?? null, c.htf_aligned ?? null, c.funding_rate_at_entry ?? null,
+     c.session_et ?? null, c.hour_utc ?? null, c.hour_et ?? null, c.day_of_week ?? null,
+     c.earnings_within_48h ?? null, c.corporate_action_pending ?? null, c.live_gate_blocked ?? null,
+     c.leverage_estimate ?? null, c.tags ?? [], c.advice_at_entry ?? null,
+     c.vp_poc ?? null, c.vp_vah ?? null, c.vp_val ?? null, c.vp_position ?? null,
+     c.ai_judge_verdict ?? null, c.ai_judge_confidence ?? null, c.ai_judge_reason ?? null,
+     c.ai_judge_model ?? null, c.ai_judge_failure ?? null, c.ai_judge_metered ?? null,
+     c.sa_virtual_equity_usd ?? null, c.sa_mode ?? null,
+     c.setup_grade ?? null, c.grade_favor ?? null, c.grade_judge ?? null, c.grade_plan ?? null]).catch(() => {});
+  return true;
+}
+
+/** Evaluate every pending trigger entry once per cycle. Activations
+ *  open their trade rows; stale ones expire (kept, status='expired',
+ *  for the panel's honest count of signals that never triggered). */
+async function processEntryVariantPending(userId: number): Promise<{ entered: number; expired: number }> {
+  const { rows } = await pool.query(
+    `SELECT * FROM entry_variant_pending WHERE user_id=$1 AND status='pending' ORDER BY signal_at ASC LIMIT 40`,
+    [userId]).catch(() => ({ rows: [] as any[] }));
+  let entered = 0, expired = 0;
+  for (const p of rows) {
+    const knobs = parseVariantKnobs(p.knobs_json);
+    if (!knobs) {
+      await pool.query(`UPDATE entry_variant_pending SET status='expired', status_reason='bad knobs', updated_at=now() WHERE id=$1`, [p.id]).catch(() => {});
+      expired++;
+      continue;
+    }
+    const nowMs = Date.now();
+    const bars = await getPerpBars(p.ticker, '15m', 40).catch(() => [] as Array<{ t: number; o: number; h: number; l: number; c: number; v: number }>);
+    const touch = await getPerpTouch(p.ticker).catch(() => null);
+    const atrPrice = Number(p.signal_price) * (Number(p.atr_pct) || 0) / 100;
+    const touchPrice = p.direction === 'long' ? (touch?.ask ?? null) : (touch?.bid ?? null);
+    const res = evaluateVariantTrigger({
+      knobs, direction: p.direction === 'short' ? 'short' : 'long',
+      signalPrice: Number(p.signal_price), atrPrice,
+      signalAtMs: new Date(p.signal_at).getTime(), expiresAtMs: new Date(p.expires_at).getTime(),
+      touchPrice,
+    }, bars.map((b): Bar15 => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c })), nowMs);
+    if (res.action === 'wait') continue;
+    if (res.action === 'expire') {
+      await pool.query(`UPDATE entry_variant_pending SET status='expired', status_reason=$2, updated_at=now() WHERE id=$1`, [p.id, res.note]).catch(() => {});
+      expired++;
+      continue;
+    }
+    const opened = await openEntryVariantTrade(userId, p, res.entryPrice, touch?.bid ?? null, touch?.ask ?? null);
+    await pool.query(
+      `UPDATE entry_variant_pending SET status=$2, status_reason=$3, updated_at=now() WHERE id=$1`,
+      [p.id, opened ? 'entered' : 'expired', opened ? res.note : 'activation failed']).catch(() => {});
+    if (opened) entered++; else expired++;
+  }
+  return { entered, expired };
+}
+
+/** Rotate variant slots once per cycle: retire/starve finished variants
+ *  (from their live resolved counts) and activate the next queued one
+ *  per freed slot. Fail-open — a rotation failure never blocks entries. */
+async function rotateEntryVariantSlots(userId: number): Promise<void> {
+  const { rows } = await pool.query(
+    `SELECT DISTINCT strategy FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND variant_id IS NULL`,
+    [userId]).catch(() => ({ rows: [] as any[] }));
+  const strategies = rows.map((r: any) => String(r.strategy));
+  if (!strategies.length) return;
+  await rotateVariantSlots(userId, async (strategy, variantId) => {
+    const variants = await knownVariants(userId, strategy).catch(() => []);
+    const v = findVariant(variants, variantId);
+    if (!v) return { resolved: 0, createdAtMs: Date.now() };
+    return variantResolvedCount(userId, strategy, v);
+  }, strategies).catch(() => {});
+}
+
 // ── entry lane ──────────────────────────────────────────────────────────────
 interface Signal { strategy: string; direction: 'long' | 'short'; score: number | null }
 const _lastEntryRun = new Map<number, number>();
@@ -1393,6 +1575,23 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
   const wsOn = winSideBrainOn();
   const wsFavorBuckets = wsOn ? await computeWinSideFavorBuckets(userId).catch(() => []) : [];
   const wsDefaults = winSideRecipesOn() ? await recipeDefaultsCached(userId).catch(() => ({} as Partial<Record<string, string>>)) : {};
+  // Entry Variants (entry-variants.ts): the active variant sets and
+  // Chris's default entry variants for this cycle. Inert when the
+  // master switch is off — the lane below is then byte-identical to
+  // before this build. Pending trigger entries (Class T books and
+  // default-delayed parent entries) are processed once per cycle,
+  // right after the resolver above, so an activation can open before
+  // this cycle's new parent signals are evaluated.
+  const evOn = entryVariantsOn();
+  const evDefaults = evOn ? await variantDefaultsCached(userId).catch(() => ({} as Partial<Record<string, string>>)) : {};
+  if (evOn) {
+    await ensureEntryVariantTables().catch(() => {});
+    await processEntryVariantPending(userId).catch((e: any) => console.error('[entry-variants] pending processing failed (non-fatal):', e?.message ?? e));
+    await rotateEntryVariantSlots(userId).catch(() => {});
+  }
+  // Per-cycle cache for a default variant's best_session lookup (one
+  // bounded read per strategy, only when a default actually uses it).
+  const evBestSessionCache = new Map<string, string | null>();
   // AI judge evidence base (2026-11-22 scope refinement): the lane's own
   // recent closes, gathered ONCE per entry cycle and only when the judge
   // is on — grouped by underlying (ticker history + last-10 closes) and
@@ -1476,16 +1675,21 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
   const actions = await getPerpCorporateActions().catch(() => []);
   const pendingCa = new Set(actions.filter((a) => a.status === 'scheduled' && a.effectiveMs != null && a.effectiveMs <= Date.now() + 24 * 3_600_000).map((a) => a.ticker));
 
-  const { rows: open } = await pool.query(`SELECT strategy, underlying FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND status='open'`, [userId]);
+  // Entry Variants: the open/cooldown lists are the PARENT's books only
+  // (variant_id IS NULL) — variant books never consume the parent's
+  // open cap, per-strategy cap, or cooldown, and never suppress a
+  // parent entry. Variant books have their own concurrency cap inside
+  // createEntryVariantPending below.
+  const { rows: open } = await pool.query(`SELECT strategy, underlying FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND status='open' AND variant_id IS NULL`, [userId]);
   const { rows: recent } = await pool.query(
-    `SELECT strategy, underlying FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND status='closed' AND closed_at >= now() - ($2::text || ' milliseconds')::interval`,
+    `SELECT strategy, underlying FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND status='closed' AND variant_id IS NULL AND closed_at >= now() - ($2::text || ' milliseconds')::interval`,
     [userId, String(COOLDOWN_MS())]);
   // ORB once-per-ticker-per-ET-day state (any status — an ORB entry that
   // already stopped out still counts as today's one shot, mirroring the FX
   // lane's orbDailyFired). Day boundaries are compared in ET in JS via
   // kalshi-orb.ts so the rule is unit-testable (scripts/check-kalshi-orb.ts).
   const { rows: orbPrior } = await pool.query(
-    `SELECT ticker, opened_at FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND strategy='orb' AND opened_at >= now() - interval '30 hours'`,
+    `SELECT ticker, opened_at FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND strategy='orb' AND variant_id IS NULL AND opened_at >= now() - interval '30 hours'`,
     [userId]).catch(() => ({ rows: [] as any[] }));
   const orbPriorList = orbPrior.map((r: any) => ({ ticker: String(r.ticker), openedAtMs: new Date(r.opened_at).getTime() }));
   const cryptoCfg: any = { defiChain: 'kalshi', directionFilter: 'both', minConfidence: MIN_CONF(), compositeMinEdgeScore: 72 };
@@ -1844,16 +2048,11 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
           sentimentBriefLine: sbLine,
         }).catch(() => null);
       }
-      const ins = await pool.query(
-        `INSERT INTO kalshi_perp_shadow_trades (user_id, strategy, ticker, underlying, direction, entry_price, entry_bid, entry_ask,
-           stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, funding_model, score, max_hours)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
-        [userId, sig.strategy, mkt.ticker, mkt.underlying, sig.direction, entry, bid, ask, stop, target, effSlPct, contracts, notional, costBps, costModel, exactEra ? COST_MODEL_EXACT : 'legacy', sig.score, paperMaxHoursFor(sig.strategy)]);
-      const id = ins.rows[0]?.id;
-      if (!id) continue;
       // Degraded entries also carry the plain-voice context line on the
       // context row's text record, next to the rules_only_budget tag —
       // so the record says in plain words why no plan was involved.
+      // (Hoisted before the insert so the variant default below can
+      // carry the same line.)
       const adviceAtEntry = budgetDegradedEntry
         ? `${adviceFor(stats, sig.strategy, ctx)} | ${KALSHI_PERP_DEGRADED_CONTEXT_LINE}`
         : adviceFor(stats, sig.strategy, ctx);
@@ -1865,6 +2064,8 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
       // shadow entry. On the LIVE lane it scales size (WIN_SIDE_
       // GRADING); the grade-proof readout grades the grader itself.
       // Legs whose layer is off are stamped NULL, not false.
+      // (Computed here, before the insert, so the entry-variant
+      // default below and the variant books can carry the same legs.)
       let setupGrade: string | null = null;
       let gradeFavor: boolean | null = null;
       let gradeJudge: boolean | null = null;
@@ -1884,6 +2085,77 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
         gradeJudge = judgeOn ? legs.judge : null;
         gradePlan = plansOn ? legs.plan : null;
       }
+      // ── Entry variants: Chris's default entry variant for this
+      // strategy, if one is tapped. This candidate has passed EVERY
+      // gate above — the default only changes HOW the parent takes it,
+      // never whether it may open. A Class F default filters the
+      // signal (fewer parent trades); a Class T default delays the
+      // parent entry through the pending machinery (the trade row, when
+      // it opens, is still the parent's). No default → inert.
+      const evDefaultId = evOn ? (evDefaults as any)[sig.strategy] : undefined;
+      let evDefaultKnobs: EntryVariantKnobs | null = null;
+      if (evDefaultId) {
+        const evKnown = await knownVariants(userId, sig.strategy).catch(() => []);
+        const evDef = findVariant(evKnown, String(evDefaultId));
+        if (evDef) {
+          evDefaultKnobs = evDef.knobs;
+          if (variantClass(evDef.knobs) === 'F') {
+            let evBest: string | null = null;
+            if (evDef.knobs.context_filter === 'best_session') {
+              if (!evBestSessionCache.has(sig.strategy)) {
+                evBestSessionCache.set(sig.strategy, await parentBestSession(userId, sig.strategy).catch(() => null));
+              }
+              evBest = evBestSessionCache.get(sig.strategy) ?? null;
+            }
+            const takes = filterAccepts(evDef.knobs, {
+              score: sig.score, htfAligned: aligned, session: ctx.session_et,
+              buckets: winSideBucketsOf({
+                session_et: ctx.session_et, direction: sig.direction, atr_pct: atrPct,
+                funding_rate_at_entry: fundEst?.rate ?? null, htf_aligned: aligned,
+                hour_et: et.hour, vp_position: vpPos, ai_judge_verdict: judge?.verdict ?? null,
+              }),
+            }, { parentThreshold: MIN_CONF(), favorBuckets: wsFavorBuckets, bestSession: evBest }, sig.strategy);
+            if (!takes) continue;
+          } else {
+            // Class T default: the parent entry itself waits for its
+            // trigger — same pending row as the variant books, with
+            // variant_id='PARENT'. The judge verdict, grade legs and
+            // context below are stamped when it activates, not now.
+            await createEntryVariantPending(userId, {
+              variantId: 'PARENT', strategy: sig.strategy, ticker: mkt.ticker, underlying: mkt.underlying,
+              direction: sig.direction, signalPrice: entry, atrPct, slPct: effSlPct, targetR: RR(),
+              score: sig.score, contracts, notional, costBps, costModel,
+              fundingModel: exactEra ? COST_MODEL_EXACT : 'legacy', maxHours: paperMaxHoursFor(sig.strategy),
+              knobs: evDef.knobs,
+              contextJson: {
+                spread_bps: spreadBps, volume_24h_usd: mkt.volume24hNotionalUsd, open_interest: mkt.openInterest,
+                atr_pct: atrPct, h1_trend: h1Trend, h4_trend: h4Trend, htf_aligned: aligned,
+                funding_rate_at_entry: fundEst?.rate ?? null, session_et: ctx.session_et,
+                hour_utc: new Date(now).getUTCHours(), hour_et: et.hour, day_of_week: et.dow,
+                earnings_within_48h: earnings48, corporate_action_pending: pendingCa.has(mkt.ticker),
+                live_gate_blocked: agreeing < 2, leverage_estimate: mkt.leverageEstimate,
+                tags, advice_at_entry: adviceAtEntry,
+                vp_poc: vpProfile?.poc ?? null, vp_vah: vpProfile?.vah ?? null, vp_val: vpProfile?.val ?? null,
+                vp_position: vpPos,
+                ai_judge_verdict: judge?.verdict ?? null, ai_judge_confidence: judge?.confidence ?? null,
+                ai_judge_reason: judge?.reason ?? null, ai_judge_model: judge?.model ?? null,
+                ai_judge_failure: judge?.failure ?? null, ai_judge_metered: judge ? judge.metered : null,
+                sa_virtual_equity_usd: saOn && saWallet ? saWallet.equityUsd : null,
+                sa_mode: saOn && saWallet ? perpSaMode(saWallet.equityUsd) : null,
+                setup_grade: setupGrade, grade_favor: gradeFavor, grade_judge: gradeJudge, grade_plan: gradePlan,
+              },
+            });
+            continue;
+          }
+        }
+      }
+      const ins = await pool.query(
+        `INSERT INTO kalshi_perp_shadow_trades (user_id, strategy, ticker, underlying, direction, entry_price, entry_bid, entry_ask,
+           stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, funding_model, score, max_hours)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
+        [userId, sig.strategy, mkt.ticker, mkt.underlying, sig.direction, entry, bid, ask, stop, target, effSlPct, contracts, notional, costBps, costModel, exactEra ? COST_MODEL_EXACT : 'legacy', sig.score, paperMaxHoursFor(sig.strategy)]);
+      const id = ins.rows[0]?.id;
+      if (!id) continue;
       await pool.query(
         `INSERT INTO kalshi_perp_shadow_context (trade_id, user_id, strategy, ticker, direction, spread_bps, volume_24h_usd, open_interest,
            atr_pct, h1_trend, h4_trend, htf_aligned, funding_rate_at_entry, session_et, hour_utc, hour_et, day_of_week,
@@ -1904,6 +2176,46 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
       open.push({ strategy: sig.strategy, underlying: mkt.underlying });
       if (viaPlan) notePerpPlanEntry(userId);
       opened++;
+      // ── Entry variants: open the parallel Class T books off this
+      // APPROVED parent signal. The parent trade above is the V0
+      // control; each active Class T variant gets one pending-entry
+      // row (its trigger rule fires on later candles — see
+      // processEntryVariantPending). Class F variants need no rows:
+      // they grade counterfactually from the parent's closed trades.
+      // A variant book never opens when the parent signal didn't —
+      // this block only runs after the parent's own insert succeeded.
+      if (evOn) {
+        const evActive = await getActiveVariants(userId, sig.strategy).catch(() => ({ active: [] as string[], queued: [] as string[] }));
+        const evKnown = await knownVariants(userId, sig.strategy).catch(() => []);
+        for (const vid of evActive.active) {
+          const v = findVariant(evKnown, vid);
+          if (!v || variantClass(v.knobs) !== 'T') continue;
+          await createEntryVariantPending(userId, {
+            variantId: vid, strategy: sig.strategy, ticker: mkt.ticker, underlying: mkt.underlying,
+            direction: sig.direction, signalPrice: entry, atrPct, slPct: effSlPct, targetR: RR(),
+            score: sig.score, contracts, notional, costBps, costModel,
+            fundingModel: exactEra ? COST_MODEL_EXACT : 'legacy', maxHours: paperMaxHoursFor(sig.strategy),
+            knobs: v.knobs,
+            contextJson: {
+              spread_bps: spreadBps, volume_24h_usd: mkt.volume24hNotionalUsd, open_interest: mkt.openInterest,
+              atr_pct: atrPct, h1_trend: h1Trend, h4_trend: h4Trend, htf_aligned: aligned,
+              funding_rate_at_entry: fundEst?.rate ?? null, session_et: ctx.session_et,
+              hour_utc: new Date(now).getUTCHours(), hour_et: et.hour, day_of_week: et.dow,
+              earnings_within_48h: earnings48, corporate_action_pending: pendingCa.has(mkt.ticker),
+              live_gate_blocked: agreeing < 2, leverage_estimate: mkt.leverageEstimate,
+              tags, advice_at_entry: adviceAtEntry,
+              vp_poc: vpProfile?.poc ?? null, vp_vah: vpProfile?.vah ?? null, vp_val: vpProfile?.val ?? null,
+              vp_position: vpPos,
+              ai_judge_verdict: judge?.verdict ?? null, ai_judge_confidence: judge?.confidence ?? null,
+              ai_judge_reason: judge?.reason ?? null, ai_judge_model: judge?.model ?? null,
+              ai_judge_failure: judge?.failure ?? null, ai_judge_metered: judge ? judge.metered : null,
+              sa_virtual_equity_usd: saOn && saWallet ? saWallet.equityUsd : null,
+              sa_mode: saOn && saWallet ? perpSaMode(saWallet.equityUsd) : null,
+              setup_grade: setupGrade, grade_favor: gradeFavor, grade_judge: gradeJudge, grade_plan: gradePlan,
+            },
+          });
+        }
+      }
     }
   }
   return { opened, closed };

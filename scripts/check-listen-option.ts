@@ -7,7 +7,7 @@
  * utterances, emoji/symbols are stripped before speaking, starting one
  * Listen stops any other, unmount stops playback); all three surfaces
  * wire it with a real text builder (Workforce Academy lesson player,
- * Ambassador Training accordion, Devotional page); sw is vedd-v328.
+ * Ambassador Training accordion, Devotional page); sw is vedd-v329.
  *
  * Run: npx tsx scripts/check-listen-option.ts
  */
@@ -82,7 +82,7 @@ for (const id of ambIds) {
 }
 
 console.log('── sw ──');
-check('sw bumped to vedd-v328', read('client/public/sw.js').includes("const CACHE_VERSION = 'vedd-v328';"));
+check('sw bumped to vedd-v329', read('client/public/sw.js').includes("const CACHE_VERSION = 'vedd-v329';"));
 
 console.log(`\ncheck-listen-option: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

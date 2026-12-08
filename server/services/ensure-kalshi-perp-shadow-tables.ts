@@ -104,6 +104,13 @@ export function ensureKalshiPerpShadowTables(): Promise<void> {
       .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`))
       .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`))
       .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`))
+      // Entry Variants (2026-12-08, entry-variants.ts): the variant
+      // that opened this trade ('V1'..'V4', 'A1'.., or 'PARENT' for a
+      // default-delayed parent entry — parent rows carry NULL). Variant
+      // rows also carry exclude_from_stats=true, so the parent's own
+      // stats and promotion counts include V0 entries only. NULL on
+      // every row opened before this build.
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS variant_id text`))
       // Win-Side Brain setup grading: the grade stamped on the CONTEXT
       // row at entry (the established place for entry stamps) plus the
       // three legs that produced it, so any grade can be audited back
