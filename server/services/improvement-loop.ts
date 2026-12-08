@@ -141,6 +141,10 @@ export interface ImprovementSnapshot {
    *  section computed for the Sol / crypto / FX shadow lanes. Present
    *  alongside `winSide` when the build is on. */
   winSideLanes?: Partial<Record<import('./win-side-lanes').WinSideLane, import('./win-side-brain').WinSideLoopSection>>;
+  /** Entry Variants (entry-variants.ts): variant leaders, proposals
+   *  awaiting Chris's tap, and flat-field strategies for this window.
+   *  Present alongside `winSide` when the build is on. */
+  entryVariants?: import('./entry-variants').EntryVariantLoopSection;
 }
 
 export interface ThrottleTransition {
@@ -306,7 +310,7 @@ export function appendSnapshot(history: ImprovementSnapshot[], snap: Improvement
 }
 
 /** Shape a snapshot object from evaluated trends + the live throttle set. Pure. */
-export function buildSnapshot(atMs: number, bounds: { priorStart: number; curStart: number; curEnd: number }, trends: StrategyTrend[], throttled: ThrottleEntry[], winSide?: ImprovementSnapshot['winSide'], winSideLanes?: ImprovementSnapshot['winSideLanes']): ImprovementSnapshot {
+export function buildSnapshot(atMs: number, bounds: { priorStart: number; curStart: number; curEnd: number }, trends: StrategyTrend[], throttled: ThrottleEntry[], winSide?: ImprovementSnapshot['winSide'], winSideLanes?: ImprovementSnapshot['winSideLanes'], entryVariants?: ImprovementSnapshot['entryVariants']): ImprovementSnapshot {
   const iso = (ms: number) => new Date(ms).toISOString();
   return {
     at: iso(atMs),
@@ -315,6 +319,7 @@ export function buildSnapshot(atMs: number, bounds: { priorStart: number; curSta
     strategies: trends, throttled,
     ...(winSide ? { winSide } : {}),
     ...(winSideLanes ? { winSideLanes } : {}),
+    ...(entryVariants ? { entryVariants } : {}),
   };
 }
 
@@ -582,10 +587,43 @@ export async function runImprovementEvaluation(nowMs: number = Date.now()): Prom
       }
     }
 
-    const snap = buildSnapshot(nowMs, bounds, trends, entries, winSide, winSideLanes);
+    // Entry Variants section: variant leaders, proposals awaiting
+    // Chris's tap, and flat-field strategies. Same user, same
+    // fail-soft rule as the win-side sections above.
+    let entryVariants: ImprovementSnapshot['entryVariants'];
+    if (perpUser) {
+      try {
+        const { buildEntryVariantLoopSection } = await import('./entry-variants');
+        entryVariants = await buildEntryVariantLoopSection(perpUser.userId);
+      } catch (e: any) {
+        console.error('[improvement-loop] entry-variants section failed (non-fatal):', e?.message || e);
+      }
+    }
+
+    const snap = buildSnapshot(nowMs, bounds, trends, entries, winSide, winSideLanes, entryVariants);
     const history = await loadSnapshots();
     saveRuntimeState(SNAPSHOT_SCOPE, STORE_KEY, appendSnapshot(history, snap, improvementSnapshotCap()));
     _lastSnapshot = snap;
+
+    // Entry Variants AI proposals (entry-variant-proposals.ts): one
+    // batched call per strategy per 14 days, only when a slot is free
+    // and a key is configured — all of that is enforced inside
+    // maybeProposeEntryVariants, so calling it every evaluation is
+    // cheap (too-soon / no-slot return before any heavy read). Runs
+    // AFTER the snapshot is saved; a proposer failure never sinks the
+    // evaluation.
+    if (perpUser) {
+      try {
+        const { maybeProposeEntryVariants } = await import('./entry-variant-proposals');
+        const perpStrategies = Array.from(new Set(trends.filter((t) => t.engine === 'kalshi_perp').map((t) => t.strategy)));
+        for (const s of perpStrategies) {
+          const r = await maybeProposeEntryVariants(perpUser.userId, s).catch(() => ({ proposed: [], skipped: 'error' }));
+          if (r.proposed.length) console.log(`[improvement-loop] entry-variant proposals for ${s}: ${r.proposed.join(', ')}`);
+        }
+      } catch (e: any) {
+        console.error('[improvement-loop] entry-variant proposals failed (non-fatal):', e?.message || e);
+      }
+    }
     loopTick('improvement-loop', `evaluated ${trends.length} strategies, ${transitions.length} throttle transitions`);
     return snap;
   } catch (e: any) {

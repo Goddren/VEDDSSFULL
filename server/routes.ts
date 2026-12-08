@@ -18476,6 +18476,30 @@ Rules:
       res.json({ ok: true, defaults });
     } catch (err: any) { res.status(500).json({ error: err.message }); }
   });
+  // Entry Variants (entry-variants.ts): Chris's tap on a variant
+  // proposal — set (or, with variant "V0", clear) a strategy's default
+  // entry variant. Nothing promotes itself; the tap is the session
+  // user's own. Body: { strategy: string, variant: "V0"|"V1"|...|"A1"|... }.
+  // The variant must be a known variant for that strategy (starter menu
+  // or a stored AI proposal). A default changes how the parent's own
+  // entries are taken (filter or delay) — never the parent's stats.
+  app.post("/api/kalshi-entry-variants/variant-default", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const { setVariantDefault, knownVariants, entryVariantsOn } = await import('./services/entry-variants');
+      if (!entryVariantsOn()) return res.status(409).json({ error: "Entry variants are switched off (ENTRY_VARIANTS / WIN_SIDE_BRAIN)" });
+      const strategy = typeof req.body?.strategy === 'string' ? req.body.strategy.trim() : '';
+      const variant = typeof req.body?.variant === 'string' ? req.body.variant.trim() : '';
+      if (!strategy) return res.status(400).json({ error: "strategy is required" });
+      if (!variant) return res.status(400).json({ error: "variant is required" });
+      if (variant !== 'V0') {
+        const known = await knownVariants((req.user as User).id, strategy);
+        if (!known.some((v) => v.id === variant)) return res.status(400).json({ error: `unknown variant ${variant} for strategy ${strategy}` });
+      }
+      const defaults = await setVariantDefault((req.user as User).id, strategy, variant);
+      res.json({ ok: true, defaults });
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
   // Win-Side Brain, all-lanes extension (win-side-lanes.ts): the
   // panel report for the Sol / crypto / FX shadow lanes — recipe
   // standings, FAVOR buckets, grade proof, and proposals per lane,

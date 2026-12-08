@@ -14661,6 +14661,845 @@ var init_win_side_lanes = __esm({
   }
 });
 
+// server/services/entry-variants.ts
+var entry_variants_exports = {};
+__export(entry_variants_exports, {
+  CONTROL_KNOBS: () => CONTROL_KNOBS,
+  INITIAL_ACTIVE_VARIANTS: () => INITIAL_ACTIVE_VARIANTS,
+  INITIAL_QUEUED_VARIANTS: () => INITIAL_QUEUED_VARIANTS,
+  MAX_ACTIVE_VARIANTS_PER_STRATEGY: () => MAX_ACTIVE_VARIANTS_PER_STRATEGY,
+  PULLBACK_ATR_MULT: () => PULLBACK_ATR_MULT,
+  STARTER_MENU: () => STARTER_MENU,
+  STARTER_VARIANT_IDS: () => STARTER_VARIANT_IDS,
+  VARIANT_PENDING_MAX_AGE_MS: () => VARIANT_PENDING_MAX_AGE_MS,
+  VARIANT_RETIRE_RESOLVED: () => VARIANT_RETIRE_RESOLVED,
+  VARIANT_STARVE_DAYS: () => VARIANT_STARVE_DAYS,
+  VARIANT_STARVE_MIN_RESOLVED: () => VARIANT_STARVE_MIN_RESOLVED,
+  bestSessionOf: () => bestSessionOf,
+  buildEntryVariantLoopSection: () => buildEntryVariantLoopSection,
+  computeVariantReports: () => computeVariantReports,
+  describeKnobs: () => describeKnobs,
+  ensureEntryVariantTables: () => ensureEntryVariantTables,
+  entryVariantsOn: () => entryVariantsOn,
+  evaluateVariantTrigger: () => evaluateVariantTrigger,
+  filterAccepts: () => filterAccepts,
+  findVariant: () => findVariant,
+  getActiveVariants: () => getActiveVariants,
+  getEntryVariantPanelReport: () => getEntryVariantPanelReport,
+  getVariantDefaults: () => getVariantDefaults,
+  gradeVariantStanding: () => gradeVariantStanding,
+  knobsEqual: () => knobsEqual,
+  knownVariants: () => knownVariants,
+  listProposedVariants: () => listProposedVariants,
+  parentBestSession: () => parentBestSession,
+  parseVariantKnobs: () => parseVariantKnobs,
+  proposalClockKey: () => proposalClockKey,
+  rotateVariantSlots: () => rotateVariantSlots,
+  setVariantDefault: () => setVariantDefault,
+  storeProposedVariants: () => storeProposedVariants,
+  validateVariantKnobs: () => validateVariantKnobs,
+  variantClass: () => variantClass,
+  variantDefaultsCached: () => variantDefaultsCached,
+  variantLifecycle: () => variantLifecycle,
+  variantResolvedCount: () => variantResolvedCount
+});
+function validateVariantKnobs(v) {
+  if (v == null || typeof v !== "object" || Array.isArray(v)) return false;
+  if (Object.keys(v).length !== KNOB_KEYS.length) return false;
+  for (const k2 of KNOB_KEYS) if (!(k2 in v)) return false;
+  return TRIGGER_STYLES.includes(v.trigger_style) && CONFIRM_BARS.includes(v.confirm_bars) && MIN_STRENGTHS.includes(v.min_strength) && CONTEXT_FILTERS.includes(v.context_filter) && ENTRY_DELAYS.includes(v.entry_delay_min);
+}
+function parseVariantKnobs(raw) {
+  return validateVariantKnobs(raw) ? { ...raw } : null;
+}
+function variantClass(knobs) {
+  return knobs.trigger_style === "as_is" && knobs.confirm_bars === 0 && knobs.entry_delay_min === 0 ? "F" : "T";
+}
+function knobsEqual(a, b) {
+  return KNOB_KEYS.every((k2) => a[k2] === b[k2]);
+}
+function describeKnobs(knobs) {
+  const parts = [];
+  if (knobs.trigger_style === "pullback") parts.push("enters after a 0.3\xD7ATR pullback");
+  else if (knobs.trigger_style === "breakout_confirm") parts.push("enters only on a close beyond the signal level");
+  else if (knobs.trigger_style === "retest") parts.push("enters on the first retest of the signal level");
+  if (knobs.confirm_bars > 0) parts.push(`waits ${knobs.confirm_bars} confirming candle${knobs.confirm_bars > 1 ? "s" : ""}`);
+  if (knobs.min_strength > 1) parts.push(`only signals \u2265 ${knobs.min_strength}\xD7 strength`);
+  if (knobs.context_filter === "favor_only") parts.push("only in FAVOR buckets");
+  else if (knobs.context_filter === "htf_aligned") parts.push("only when aligned with the higher-timeframe trend");
+  else if (knobs.context_filter === "best_session") parts.push("only in the parent\u2019s best session");
+  if (knobs.entry_delay_min > 0) parts.push(`waits ${knobs.entry_delay_min} min after the signal`);
+  return parts.length ? parts.join("; ") : "exactly as the parent trades";
+}
+function variantLifecycle(resolved, createdAtMs, nowMs = Date.now()) {
+  if (resolved >= VARIANT_RETIRE_RESOLVED) return "retired";
+  if (nowMs - createdAtMs > VARIANT_STARVE_DAYS * 864e5 && resolved < VARIANT_STARVE_MIN_RESOLVED) return "starved";
+  return "racing";
+}
+async function loadActiveSets(userId) {
+  try {
+    const v = await getRuntimeStateStrict(SCOPE3, activeKey(userId));
+    if (v && typeof v === "object" && !Array.isArray(v)) return v;
+  } catch {
+  }
+  return {};
+}
+async function getActiveVariants(userId, strategy) {
+  const sets = await loadActiveSets(userId);
+  const cur = sets[strategy];
+  if (cur && Array.isArray(cur.active)) {
+    return { active: cur.active.slice(0, MAX_ACTIVE_VARIANTS_PER_STRATEGY), queued: Array.isArray(cur.queued) ? cur.queued : [] };
+  }
+  return { active: [...INITIAL_ACTIVE_VARIANTS], queued: [...INITIAL_QUEUED_VARIANTS] };
+}
+async function saveActiveSets(userId, sets) {
+  try {
+    await saveRuntimeState(SCOPE3, activeKey(userId), sets);
+  } catch {
+  }
+}
+async function rotateVariantSlots(userId, resolvedByVariant, strategies) {
+  const sets = await loadActiveSets(userId);
+  let changed = false;
+  for (const strategy of strategies) {
+    const cur = sets[strategy] ?? { active: [...INITIAL_ACTIVE_VARIANTS], queued: [...INITIAL_QUEUED_VARIANTS] };
+    const nextActive = [];
+    for (const id of cur.active) {
+      let life = "racing";
+      try {
+        const r = await resolvedByVariant(strategy, id);
+        life = variantLifecycle(r.resolved, r.createdAtMs);
+      } catch {
+        life = "racing";
+      }
+      if (life === "racing") nextActive.push(id);
+      else changed = true;
+    }
+    while (nextActive.length < MAX_ACTIVE_VARIANTS_PER_STRATEGY && cur.queued.length) {
+      nextActive.push(cur.queued.shift());
+      changed = true;
+    }
+    sets[strategy] = { active: nextActive, queued: cur.queued };
+  }
+  if (changed) await saveActiveSets(userId, sets);
+  return changed;
+}
+async function getVariantDefaults(userId) {
+  try {
+    const v = await getRuntimeStateStrict(SCOPE3, defaultsKey2(userId));
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const out = {};
+      for (const [k2, val] of Object.entries(v)) {
+        if (typeof val === "string" && val !== "V0") out[k2] = val;
+      }
+      return out;
+    }
+  } catch {
+  }
+  return {};
+}
+async function setVariantDefault(userId, strategy, variantId) {
+  const cur = await getVariantDefaults(userId);
+  if (variantId === "V0") delete cur[strategy];
+  else cur[strategy] = variantId;
+  try {
+    await saveRuntimeState(SCOPE3, defaultsKey2(userId), cur);
+  } catch {
+  }
+  _defaultsCache2.delete(userId);
+  return cur;
+}
+async function variantDefaultsCached(userId) {
+  const hit = _defaultsCache2.get(userId);
+  if (hit && Date.now() - hit.at < 6e4) return hit.defaults;
+  const defaults = await getVariantDefaults(userId).catch(() => ({}));
+  _defaultsCache2.set(userId, { at: Date.now(), defaults });
+  return defaults;
+}
+function ensureEntryVariantTables() {
+  if (!_ensured2) {
+    _ensured2 = pool.query(`CREATE TABLE IF NOT EXISTS entry_variant_proposals (
+      id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL, variant_id text NOT NULL,
+      knobs jsonb NOT NULL, hypothesis text, status text NOT NULL DEFAULT 'queued',
+      created_at timestamptz NOT NULL DEFAULT now(), activated_at timestamptz, retired_at timestamptz,
+      UNIQUE(user_id, strategy, variant_id))`).then(() => pool.query(`CREATE TABLE IF NOT EXISTS entry_variant_pending (
+      id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL, variant_id text NOT NULL,
+      ticker text NOT NULL, underlying text NOT NULL, direction text NOT NULL,
+      signal_price double precision NOT NULL, atr_pct double precision NOT NULL, sl_pct double precision NOT NULL,
+      target_r double precision NOT NULL, score real, contracts double precision NOT NULL,
+      notional_usd double precision NOT NULL, cost_bps double precision NOT NULL, cost_model text NOT NULL DEFAULT 'legacy',
+      funding_model text NOT NULL DEFAULT 'legacy', max_hours double precision NOT NULL,
+      context_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+      knobs_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+      status text NOT NULL DEFAULT 'pending', status_reason text,
+      signal_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL,
+      updated_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS entry_variant_pending_user_status ON entry_variant_pending (user_id, status)`)).then(() => void 0).catch((e) => {
+      _ensured2 = null;
+      throw e;
+    });
+  }
+  return _ensured2;
+}
+async function listProposedVariants(userId, strategy) {
+  await ensureEntryVariantTables().catch(() => {
+  });
+  const { rows } = await pool.query(
+    `SELECT variant_id, knobs, hypothesis, status, created_at FROM entry_variant_proposals
+      WHERE user_id=$1 AND strategy=$2 ORDER BY created_at ASC`,
+    [userId, strategy]
+  ).catch(() => ({ rows: [] }));
+  return rows.map((r) => {
+    const knobs = parseVariantKnobs(r.knobs) ?? { ...CONTROL_KNOBS };
+    return {
+      id: String(r.variant_id),
+      strategy,
+      knobs,
+      class: variantClass(knobs),
+      source: "ai",
+      hypothesis: r.hypothesis ?? null,
+      createdAtMs: new Date(r.created_at).getTime()
+    };
+  });
+}
+async function storeProposedVariants(userId, strategy, proposals) {
+  await ensureEntryVariantTables();
+  const ids = [];
+  const existing = await listProposedVariants(userId, strategy);
+  let n = existing.length;
+  for (const p2 of proposals) {
+    const id = `A${++n}`;
+    await pool.query(
+      `INSERT INTO entry_variant_proposals (user_id, strategy, variant_id, knobs, hypothesis, status)
+       VALUES ($1,$2,$3,$4::jsonb,$5,'queued') ON CONFLICT (user_id, strategy, variant_id) DO NOTHING`,
+      [userId, strategy, id, JSON.stringify(p2.knobs), p2.hypothesis]
+    ).catch(() => {
+    });
+    ids.push(id);
+  }
+  return ids;
+}
+async function knownVariants(userId, strategy) {
+  const starter = STARTER_MENU.map((v) => ({
+    id: v.id,
+    strategy,
+    knobs: v.knobs,
+    class: variantClass(v.knobs),
+    source: "starter",
+    hypothesis: null,
+    createdAtMs: 0
+  }));
+  const proposed = await listProposedVariants(userId, strategy).catch(() => []);
+  return [...starter, ...proposed];
+}
+function findVariant(variants, variantId) {
+  return variants.find((v) => v.id === variantId);
+}
+function filterAccepts(knobs, c, ctx, strategy) {
+  if (knobs.min_strength > 1) {
+    if (c.score == null || !(c.score >= ctx.parentThreshold * knobs.min_strength)) return false;
+  }
+  switch (knobs.context_filter) {
+    case "none":
+      break;
+    case "htf_aligned":
+      if (c.htfAligned !== true) return false;
+      break;
+    case "favor_only":
+      if (!favorMatchFor(ctx.favorBuckets, strategy, c.buckets)) return false;
+      break;
+    case "best_session":
+      if (ctx.bestSession == null || c.session !== ctx.bestSession) return false;
+      break;
+  }
+  return true;
+}
+function bestSessionOf(trades) {
+  const g = /* @__PURE__ */ new Map();
+  for (const t of trades) {
+    if (t.session == null || t.rMultiple == null || !Number.isFinite(t.rMultiple)) continue;
+    (g.get(t.session) ?? g.set(t.session, []).get(t.session)).push(t.rMultiple);
+  }
+  let best = null, bestAvg = -Infinity;
+  for (const [s, v] of Array.from(g.entries())) {
+    if (v.length < 10) continue;
+    const avg = v.reduce((a, b) => a + b, 0) / v.length;
+    if (avg > bestAvg) {
+      bestAvg = avg;
+      best = s;
+    }
+  }
+  return best;
+}
+function maxDrawdownR2(series) {
+  let cum = 0, peak = 0, dd = 0;
+  for (const r of series) {
+    cum += r;
+    if (cum > peak) peak = cum;
+    if (peak - cum > dd) dd = peak - cum;
+  }
+  return dd;
+}
+function gradeVariantStanding(variantId, cls, variantRs, parentRs) {
+  const avg = (xs) => xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+  const wr = (xs) => xs.length ? xs.filter((x) => x > 0).length / xs.length : null;
+  const avgR = avg(variantRs);
+  const avgP = avg(parentRs);
+  const winRate2 = wr(variantRs);
+  const wrP = wr(parentRs);
+  const dd = maxDrawdownR2(variantRs);
+  const ddP = maxDrawdownR2(parentRs);
+  const deltaR = avgR != null && avgP != null ? avgR - avgP : null;
+  const deltaWinRate = winRate2 != null && wrP != null ? winRate2 - wrP : null;
+  const barReasons = [];
+  if (variantRs.length < RECIPE_BAR_MIN_SHARED) barReasons.push(`needs ${RECIPE_BAR_MIN_SHARED} resolved trades (has ${variantRs.length})`);
+  if (deltaR == null || deltaR < RECIPE_BAR_MIN_DELTA_R - 1e-9) barReasons.push(`needs \u0394R \u2265 +${RECIPE_BAR_MIN_DELTA_R} (has ${deltaR == null ? "\u2014" : deltaR.toFixed(2)})`);
+  if (deltaWinRate == null || deltaWinRate < -RECIPE_BAR_MAX_WR_DROP - 1e-9) barReasons.push("win rate drops more than 3 points vs parent");
+  if (dd > ddP + 1e-9) barReasons.push("drawdown worse than parent");
+  return {
+    variantId,
+    class: cls,
+    n: variantRs.length,
+    avgR,
+    winRate: winRate2,
+    totalR: variantRs.reduce((a, b) => a + b, 0),
+    maxDrawdownR: dd,
+    deltaR,
+    deltaWinRate,
+    clearsBar: barReasons.length === 0,
+    barReasons
+  };
+}
+function evaluateVariantTrigger(input, bars, nowMs) {
+  const { knobs, direction, signalPrice } = input;
+  const long = direction === "long";
+  if (nowMs >= input.expiresAtMs) return { action: "expire", note: "signal went stale (4h without triggering)" };
+  if (nowMs < input.signalAtMs + knobs.entry_delay_min * 6e4) return { action: "wait", note: `waiting out the ${knobs.entry_delay_min}-minute delay` };
+  const closed = bars.filter((b) => b.t + BAR_MS <= nowMs && b.t >= input.signalAtMs).sort((a, b) => a.t - b.t);
+  const beyond = (price, level) => long ? price > level : price < level;
+  let triggerPrice = null;
+  let triggerIdx = -1;
+  if (knobs.trigger_style === "as_is") {
+    triggerPrice = input.touchPrice;
+    triggerIdx = -1;
+    if (triggerPrice == null) return { action: "wait", note: "no touch price yet" };
+  } else if (knobs.trigger_style === "pullback") {
+    const level = long ? signalPrice - PULLBACK_ATR_MULT * input.atrPrice : signalPrice + PULLBACK_ATR_MULT * input.atrPrice;
+    for (let i = 0; i < closed.length; i++) {
+      const b = closed[i];
+      if (long ? b.l <= level : b.h >= level) {
+        triggerPrice = level;
+        triggerIdx = i;
+        break;
+      }
+    }
+    if (triggerPrice == null) return { action: "wait", note: "price has not pulled back 0.3\xD7ATR yet" };
+  } else if (knobs.trigger_style === "breakout_confirm") {
+    for (let i = 0; i < closed.length; i++) {
+      if (beyond(closed[i].c, signalPrice)) {
+        triggerPrice = closed[i].c;
+        triggerIdx = i;
+        break;
+      }
+    }
+    if (triggerPrice == null) return { action: "wait", note: "no close beyond the signal level yet" };
+  } else {
+    let brokeIdx = -1;
+    for (let i = 0; i < closed.length; i++) {
+      if (beyond(closed[i].c, signalPrice)) {
+        brokeIdx = i;
+        break;
+      }
+    }
+    if (brokeIdx < 0) return { action: "wait", note: "level has not broken yet \u2014 no retest to take" };
+    for (let i = brokeIdx + 1; i < closed.length; i++) {
+      const b = closed[i];
+      if (b.l <= signalPrice && b.h >= signalPrice) {
+        triggerPrice = signalPrice;
+        triggerIdx = i;
+        break;
+      }
+    }
+    if (triggerPrice == null) return { action: "wait", note: "broke the level; waiting for the retest" };
+  }
+  if (knobs.confirm_bars > 0) {
+    if (triggerPrice == null) return { action: "wait", note: "no trigger yet" };
+    const after = closed.slice(triggerIdx + 1);
+    const confirmed = after.filter((b) => beyond(b.c, triggerPrice)).length;
+    if (confirmed < knobs.confirm_bars) {
+      return { action: "wait", note: `triggered at ${triggerPrice}; ${confirmed}/${knobs.confirm_bars} confirming closes` };
+    }
+    if (input.touchPrice == null) return { action: "wait", note: "confirmed; no touch price yet" };
+    return { action: "enter", entryPrice: input.touchPrice, note: `triggered at ${triggerPrice}, ${knobs.confirm_bars} confirming close${knobs.confirm_bars > 1 ? "s" : ""}` };
+  }
+  return { action: "enter", entryPrice: triggerPrice, note: `triggered at ${triggerPrice}` };
+}
+async function parentBestSession(userId, strategy) {
+  const parent = await loadParentTrades(userId, strategy, 60).catch(() => []);
+  return bestSessionOf(parent);
+}
+async function variantResolvedCount(userId, strategy, variant, parentThreshold = 70) {
+  const createdAtMs = variant.createdAtMs || Date.now();
+  if (variant.class === "T") {
+    return { resolved: await resolvedCount(userId, strategy, variant.id), createdAtMs };
+  }
+  const parent = await loadParentTrades(userId, strategy, 60);
+  const favorBuckets = await computeWinSideFavorBuckets(userId).catch(() => []);
+  const ctx = { parentThreshold, favorBuckets, bestSession: bestSessionOf(parent) };
+  const n = parent.filter((t) => filterAccepts(variant.knobs, {
+    score: t.score,
+    htfAligned: t.htfAligned,
+    session: t.session,
+    buckets: t.buckets
+  }, ctx, strategy)).length;
+  return { resolved: n, createdAtMs };
+}
+async function loadParentTrades(userId, strategy, days) {
+  const { rows } = await pool.query(
+    `SELECT t.r_multiple, t.score, t.closed_at,
+            c.htf_aligned, c.session_et
+       FROM kalshi_perp_shadow_trades t
+       LEFT JOIN kalshi_perp_shadow_context c ON c.trade_id = t.id
+      WHERE t.user_id=$1 AND t.strategy=$2 AND t.status='closed'
+        AND t.variant_id IS NULL AND t.exclude_from_stats IS NOT TRUE
+        AND t.r_multiple IS NOT NULL AND abs(t.return_pct) <= 100
+        AND t.closed_at >= now() - ($3::int * interval '1 day')
+      ORDER BY t.closed_at ASC LIMIT 2000`,
+    [userId, strategy, days]
+  ).catch(() => ({ rows: [] }));
+  return rows.map((r) => ({
+    rMultiple: r.r_multiple == null ? null : Number(r.r_multiple),
+    score: r.score == null ? null : Number(r.score),
+    htfAligned: r.htf_aligned ?? null,
+    session: r.session_et ?? null,
+    buckets: winSideBucketsOf({
+      session_et: r.session_et,
+      direction: null,
+      atr_pct: null,
+      funding_rate_at_entry: null,
+      htf_aligned: r.htf_aligned,
+      hour_et: null,
+      vp_position: null,
+      ai_judge_verdict: null
+    }),
+    closedAtMs: new Date(r.closed_at).getTime()
+  }));
+}
+async function loadVariantTrades(userId, strategy, variantId, days) {
+  const { rows } = await pool.query(
+    `SELECT r_multiple FROM kalshi_perp_shadow_trades
+      WHERE user_id=$1 AND strategy=$2 AND variant_id=$3 AND status='closed'
+        AND r_multiple IS NOT NULL AND abs(return_pct) <= 100
+        AND closed_at >= now() - ($4::int * interval '1 day')
+      ORDER BY closed_at ASC LIMIT 2000`,
+    [userId, strategy, variantId, days]
+  ).catch(() => ({ rows: [] }));
+  return rows.map((r) => Number(r.r_multiple)).filter((n) => Number.isFinite(n));
+}
+async function resolvedCount(userId, strategy, variantId) {
+  const { rows } = await pool.query(
+    `SELECT count(*)::int AS n FROM kalshi_perp_shadow_trades
+      WHERE user_id=$1 AND strategy=$2 AND variant_id=$3 AND status='closed' AND r_multiple IS NOT NULL`,
+    [userId, strategy, variantId]
+  ).catch(() => ({ rows: [{ n: 0 }] }));
+  return Number(rows[0]?.n) || 0;
+}
+async function computeVariantReports(userId, days = 60, parentThreshold = 70) {
+  const base = [];
+  if (!entryVariantsOn()) return base;
+  const favorBuckets = await computeWinSideFavorBuckets(userId).catch(() => []);
+  const defaults = await getVariantDefaults(userId).catch(() => ({}));
+  const { rows: strategies } = await pool.query(
+    `SELECT DISTINCT strategy FROM kalshi_perp_shadow_trades
+      WHERE user_id=$1 AND variant_id IS NULL AND status='closed'
+        AND closed_at >= now() - ($2::int * interval '1 day')`,
+    [userId, days]
+  ).catch(() => ({ rows: [] }));
+  const out = [];
+  for (const s of strategies) {
+    const strategy = String(s.strategy);
+    const parent = await loadParentTrades(userId, strategy, days);
+    const parentRs = parent.map((t) => t.rMultiple).filter((r) => r != null && Number.isFinite(r));
+    if (!parentRs.length) continue;
+    const parentAvgR = parentRs.reduce((a, b) => a + b, 0) / parentRs.length;
+    const bestSession = bestSessionOf(parent);
+    const variants = await knownVariants(userId, strategy).catch(() => []);
+    const active = await getActiveVariants(userId, strategy).catch(() => ({ active: [...INITIAL_ACTIVE_VARIANTS], queued: [...INITIAL_QUEUED_VARIANTS] }));
+    const reports = [];
+    for (const v of variants) {
+      if (v.id === "V0") continue;
+      const cls = v.class;
+      let variantRs;
+      if (cls === "F") {
+        const ctx = { parentThreshold, favorBuckets, bestSession };
+        variantRs = parent.filter((t) => filterAccepts(v.knobs, { score: t.score, htfAligned: t.htfAligned, session: t.session, buckets: t.buckets }, ctx, strategy)).map((t) => t.rMultiple).filter((r) => r != null && Number.isFinite(r));
+      } else {
+        variantRs = await loadVariantTrades(userId, strategy, v.id, days);
+      }
+      const standing = gradeVariantStanding(v.id, cls, variantRs, parentRs);
+      const resolved = cls === "F" ? variantRs.length : await resolvedCount(userId, strategy, v.id);
+      const life = variantLifecycle(resolved, v.createdAtMs || Date.now());
+      const status = life === "retired" ? "retired" : life === "starved" ? "starved" : active.active.includes(v.id) ? "active" : "queued";
+      reports.push({
+        variantId: v.id,
+        strategy,
+        class: cls,
+        source: v.source,
+        hypothesis: v.hypothesis,
+        blurb: STARTER_MENU.find((m) => m.id === v.id)?.blurb ?? describeKnobs(v.knobs),
+        knobs: v.knobs,
+        status,
+        standing
+      });
+    }
+    const challengers = reports.filter((r) => r.standing.n > 0 && r.standing.deltaR != null).sort((a, b) => b.standing.deltaR - a.standing.deltaR);
+    const proposals = reports.filter((r) => r.standing.clearsBar && defaults[strategy] !== r.variantId).map((r) => ({ variantId: r.variantId, deltaR: r.standing.deltaR, n: r.standing.n, class: r.class }));
+    const graded = reports.filter((r) => r.status === "retired" || r.standing.n >= VARIANT_RETIRE_RESOLVED);
+    out.push({
+      strategy,
+      parentTrades: parentRs.length,
+      parentAvgR,
+      variants: reports,
+      leader: challengers.length ? challengers[0].variantId : null,
+      leaderDeltaR: challengers.length ? challengers[0].standing.deltaR : null,
+      proposals,
+      defaultVariant: defaults[strategy] ?? null,
+      // Flat-field (spec §8): every raced variant has a verdict and
+      // none is ahead of the parent — the strategy itself may have no
+      // edge in any entry style.
+      allFlat: graded.length > 0 && graded.every((r) => (r.standing.deltaR ?? 0) <= 0)
+    });
+  }
+  return out.sort((a, b) => b.parentTrades - a.parentTrades || a.strategy.localeCompare(b.strategy));
+}
+async function getEntryVariantPanelReport(userId) {
+  const base = { enabled: entryVariantsOn(), strategies: [], defaults: {} };
+  if (!base.enabled) return base;
+  const [strategies, defaults] = await Promise.all([
+    computeVariantReports(userId).catch(() => []),
+    getVariantDefaults(userId).catch(() => ({}))
+  ]);
+  return { enabled: true, strategies, defaults };
+}
+async function buildEntryVariantLoopSection(userId) {
+  const empty = { leaders: [], proposals: 0, flatStrategies: [] };
+  if (!entryVariantsOn()) return empty;
+  try {
+    const reports = await computeVariantReports(userId);
+    return {
+      leaders: reports.filter((r) => r.leader != null).map((r) => ({ strategy: r.strategy, variantId: r.leader, deltaR: r.leaderDeltaR, n: r.variants.find((v) => v.variantId === r.leader)?.standing.n ?? 0 })),
+      proposals: reports.reduce((a, r) => a + r.proposals.length, 0),
+      flatStrategies: reports.filter((r) => r.allFlat).map((r) => r.strategy)
+    };
+  } catch {
+    return empty;
+  }
+}
+var entryVariantsOn, CONTROL_KNOBS, TRIGGER_STYLES, CONFIRM_BARS, MIN_STRENGTHS, CONTEXT_FILTERS, ENTRY_DELAYS, KNOB_KEYS, STARTER_MENU, STARTER_VARIANT_IDS, MAX_ACTIVE_VARIANTS_PER_STRATEGY, INITIAL_ACTIVE_VARIANTS, INITIAL_QUEUED_VARIANTS, VARIANT_RETIRE_RESOLVED, VARIANT_STARVE_DAYS, VARIANT_STARVE_MIN_RESOLVED, VARIANT_PENDING_MAX_AGE_MS, PULLBACK_ATR_MULT, SCOPE3, activeKey, defaultsKey2, proposalClockKey, _defaultsCache2, _ensured2, BAR_MS;
+var init_entry_variants = __esm({
+  "server/services/entry-variants.ts"() {
+    "use strict";
+    init_db();
+    init_runtime_state();
+    init_win_side_brain();
+    entryVariantsOn = () => winSideBrainOn() && process.env.ENTRY_VARIANTS !== "off";
+    CONTROL_KNOBS = {
+      trigger_style: "as_is",
+      confirm_bars: 0,
+      min_strength: 1,
+      context_filter: "none",
+      entry_delay_min: 0
+    };
+    TRIGGER_STYLES = ["as_is", "pullback", "breakout_confirm", "retest"];
+    CONFIRM_BARS = [0, 1, 2];
+    MIN_STRENGTHS = [1, 1.25, 1.5];
+    CONTEXT_FILTERS = ["none", "favor_only", "htf_aligned", "best_session"];
+    ENTRY_DELAYS = [0, 5, 15];
+    KNOB_KEYS = ["trigger_style", "confirm_bars", "min_strength", "context_filter", "entry_delay_min"];
+    STARTER_MENU = [
+      { id: "V0", knobs: { ...CONTROL_KNOBS }, blurb: "Control \u2014 the parent exactly as-is" },
+      { id: "V1", knobs: { ...CONTROL_KNOBS, confirm_bars: 1 }, blurb: "Confirmed \u2014 waits 1 confirming candle" },
+      { id: "V2", knobs: { ...CONTROL_KNOBS, min_strength: 1.25 }, blurb: "Strong-only \u2014 only signals \u2265 1.25\xD7 strength" },
+      { id: "V3", knobs: { ...CONTROL_KNOBS, trigger_style: "pullback" }, blurb: "Pullback \u2014 enters after a 0.3\xD7ATR retrace" },
+      { id: "V4", knobs: { ...CONTROL_KNOBS, context_filter: "htf_aligned" }, blurb: "Aligned \u2014 only with the higher-timeframe trend" }
+    ];
+    STARTER_VARIANT_IDS = STARTER_MENU.map((v) => v.id);
+    MAX_ACTIVE_VARIANTS_PER_STRATEGY = 3;
+    INITIAL_ACTIVE_VARIANTS = ["V1", "V2", "V4"];
+    INITIAL_QUEUED_VARIANTS = ["V3"];
+    VARIANT_RETIRE_RESOLVED = 50;
+    VARIANT_STARVE_DAYS = 30;
+    VARIANT_STARVE_MIN_RESOLVED = 20;
+    VARIANT_PENDING_MAX_AGE_MS = 4 * 36e5;
+    PULLBACK_ATR_MULT = 0.3;
+    SCOPE3 = "entry_variants";
+    activeKey = (userId) => `active:${userId}`;
+    defaultsKey2 = (userId) => `defaults:${userId}`;
+    proposalClockKey = (userId, strategy) => `proposed_at:${userId}:${strategy}`;
+    _defaultsCache2 = /* @__PURE__ */ new Map();
+    _ensured2 = null;
+    BAR_MS = 15 * 6e4;
+  }
+});
+
+// server/services/entry-variant-proposals.ts
+var entry_variant_proposals_exports = {};
+__export(entry_variant_proposals_exports, {
+  PROPOSAL_AI_TIMEOUT_MS: () => PROPOSAL_AI_TIMEOUT_MS,
+  PROPOSAL_INTERVAL_MS: () => PROPOSAL_INTERVAL_MS,
+  PROPOSAL_MAX_ROWS: () => PROPOSAL_MAX_ROWS,
+  PROPOSAL_MAX_VARIANTS: () => PROPOSAL_MAX_VARIANTS,
+  PROPOSAL_WINDOW_DAYS: () => PROPOSAL_WINDOW_DAYS,
+  buildProposalPrompt: () => buildProposalPrompt,
+  maybeProposeEntryVariants: () => maybeProposeEntryVariants,
+  parseProposalResponse: () => parseProposalResponse,
+  summarizeStrategyRows: () => summarizeStrategyRows
+});
+function summarizeStrategyRows(rows) {
+  const rs = rows.map((r) => r.rMultiple).filter((r) => r != null && Number.isFinite(r));
+  const wins = rs.filter((r) => r > 0).length;
+  const hourGroups = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    if (r.hourEt == null || r.rMultiple == null || !Number.isFinite(r.rMultiple)) continue;
+    const s = Math.floor(r.hourEt / 4) * 4;
+    const label = `${String(s).padStart(2, "0")}-${String(s + 4).padStart(2, "0")}ET`;
+    (hourGroups.get(label) ?? hourGroups.set(label, []).get(label)).push(r.rMultiple);
+  }
+  const hourStats = Array.from(hourGroups.entries()).filter(([, v]) => v.length >= 3).map(([label, v]) => ({
+    label,
+    n: v.length,
+    losses: v.filter((r) => r < 0).length,
+    avgR: v.reduce((a, b) => a + b, 0) / v.length
+  })).sort((a, b) => a.avgR - b.avgR);
+  const worstHourWindow = hourStats.length ? hourStats[0] : null;
+  const bestHourWindow = hourStats.length ? hourStats[hourStats.length - 1] : null;
+  const maeRatios = rows.filter((r) => r.peakLossPct != null && r.slPct != null && r.slPct > 0).map((r) => r.peakLossPct / r.slPct);
+  const sessionGroups = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    if (r.sessionEt == null || r.rMultiple == null || !Number.isFinite(r.rMultiple)) continue;
+    (sessionGroups.get(r.sessionEt) ?? sessionGroups.set(r.sessionEt, []).get(r.sessionEt)).push(r.rMultiple);
+  }
+  const sessionStats = Array.from(sessionGroups.entries()).filter(([, v]) => v.length >= 5).map(([session3, v]) => ({ session: session3, n: v.length, avgR: v.reduce((a, b) => a + b, 0) / v.length })).sort((a, b) => a.avgR - b.avgR);
+  const worstSession = sessionStats.length ? sessionStats[0] : null;
+  const bestSession = sessionStats.length ? sessionStats[sessionStats.length - 1] : null;
+  const split = (aligned) => {
+    const v = rows.filter((r) => r.htfAligned === aligned && r.rMultiple != null && Number.isFinite(r.rMultiple)).map((r) => r.rMultiple);
+    if (v.length < 5) return null;
+    return { n: v.length, avgR: avgOf(v), winRate: v.filter((r) => r > 0).length / v.length };
+  };
+  return {
+    n: rs.length,
+    winRate: rs.length ? wins / rs.length : null,
+    avgR: avgOf(rs),
+    worstHourWindow,
+    bestHourWindow,
+    medianMaeRatio: medianOf(maeRatios),
+    worstSession,
+    bestSession,
+    htfAligned: split(true),
+    htfAgainst: split(false),
+    medianScoreWinners: medianOf(rows.filter((r) => r.rMultiple != null && r.rMultiple > 0 && r.score != null).map((r) => r.score)),
+    medianScoreLosers: medianOf(rows.filter((r) => r.rMultiple != null && r.rMultiple < 0 && r.score != null).map((r) => r.score))
+  };
+}
+async function loadStrategyAggregateRows(userId, strategy) {
+  const { rows } = await pool.query(
+    `SELECT t.r_multiple, t.return_pct, t.peak_loss_pct, t.sl_pct, t.score,
+            c.hour_et, c.session_et, c.htf_aligned
+       FROM kalshi_perp_shadow_trades t
+       LEFT JOIN kalshi_perp_shadow_context c ON c.trade_id = t.id
+      WHERE t.user_id=$1 AND t.strategy=$2 AND t.status='closed'
+        AND t.variant_id IS NULL AND t.exclude_from_stats IS NOT TRUE
+        AND t.r_multiple IS NOT NULL AND abs(t.return_pct) <= 100
+        AND t.closed_at >= now() - ($3::int * interval '1 day')
+      ORDER BY t.closed_at DESC LIMIT $4`,
+    [userId, strategy, PROPOSAL_WINDOW_DAYS, PROPOSAL_MAX_ROWS]
+  );
+  return rows.map((r) => ({
+    rMultiple: r.r_multiple == null ? null : Number(r.r_multiple),
+    returnPct: r.return_pct == null ? null : Number(r.return_pct),
+    peakLossPct: r.peak_loss_pct == null ? null : Number(r.peak_loss_pct),
+    slPct: r.sl_pct == null ? null : Number(r.sl_pct),
+    score: r.score == null ? null : Number(r.score),
+    hourEt: r.hour_et == null ? null : Number(r.hour_et),
+    sessionEt: r.session_et ?? null,
+    htfAligned: r.htf_aligned ?? null
+  }));
+}
+async function readProposalClock(userId, strategy) {
+  const v = await getRuntimeStateStrict(SCOPE4, proposalClockKey(userId, strategy));
+  if (v == null) return null;
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string") {
+    const asNum = Number(v);
+    if (Number.isFinite(asNum) && v.trim() !== "") return asNum;
+    const asDate = Date.parse(v);
+    if (Number.isFinite(asDate)) return asDate;
+  }
+  return null;
+}
+function stampProposalClock(userId, strategy) {
+  saveRuntimeState(SCOPE4, proposalClockKey(userId, strategy), Date.now());
+}
+async function aiKeyConfigured(userId) {
+  try {
+    const { storage: storage2 } = await Promise.resolve().then(() => (init_storage(), storage_exports));
+    const keys = await storage2.getUserApiKeys(userId);
+    if (keys.some((k2) => k2?.isActive && k2?.isValid !== false && k2?.apiKey)) return true;
+  } catch {
+    return false;
+  }
+  try {
+    const { isUnderPlatformKeyCostCap: isUnderPlatformKeyCostCap2 } = await Promise.resolve().then(() => (init_ai_usage(), ai_usage_exports));
+    if (!await isUnderPlatformKeyCostCap2(userId)) return false;
+  } catch {
+  }
+  return !!(process.env.OPENAI_API_KEY || process.env.OPENROUTER_API_KEY || process.env.GROQ_API_KEY);
+}
+function buildProposalPrompt(input) {
+  const { strategy, aggregates: a, favorBuckets, racingLines } = input;
+  const system = 'You are a disciplined trading researcher proposing entry variants for one stock perpetual-futures strategy. A variant changes ONLY how the strategy enters \u2014 never stops, targets, sizing, or risk gates. Propose at most 3 variants as JSON: {"variants": [{"knobs": {"trigger_style": "as_is"|"pullback"|"breakout_confirm"|"retest", "confirm_bars": 0|1|2, "min_strength": 1.0|1.25|1.5, "context_filter": "none"|"favor_only"|"htf_aligned"|"best_session", "entry_delay_min": 0|5|15}, "hypothesis": "one plain sentence"}]}. Each hypothesis must be ONE plain sentence grounded in a named aggregate from the data below (for example "losses cluster 20-24ET"). Use ONLY the knob values listed. Never propose the control (all knobs at as_is / 0 / 1.0 / none / 0) and never repeat a variant already racing. Respond ONLY with that JSON.';
+  const favor = favorBuckets.filter((b) => b.strategy === strategy && b.favor && b.n >= 10).sort((x, y) => y.n - x.n).slice(0, 3).map((b) => `${b.dim}=${b.bucket} (n=${b.n}, avg ${fmtR(b.avgR)}, ${fmtPct(b.winRate)} WR)`);
+  const cold = favorBuckets.filter((b) => b.strategy === strategy && !b.favor && b.n >= 10).sort((x, y) => x.avgR - y.avgR).slice(0, 3).map((b) => `${b.dim}=${b.bucket} (n=${b.n}, avg ${fmtR(b.avgR)}, ${fmtPct(b.winRate)} WR)`);
+  const lines = [
+    `STRATEGY: ${strategy} \u2014 parent (V0) record, last ${PROPOSAL_WINDOW_DAYS} days: ${a.n} closed shadow trades, ${fmtPct(a.winRate)} WR, avg ${fmtR(a.avgR)}.`,
+    a.worstHourWindow ? `Losses cluster ${a.worstHourWindow.label} (${a.worstHourWindow.losses} losses of ${a.worstHourWindow.n} trades, avg ${fmtR(a.worstHourWindow.avgR)}).` : "No hour window has enough losses to name a cluster.",
+    a.bestHourWindow && a.bestHourWindow.label !== a.worstHourWindow?.label ? `Best window ${a.bestHourWindow.label} (n=${a.bestHourWindow.n}, avg ${fmtR(a.bestHourWindow.avgR)}).` : null,
+    a.medianMaeRatio != null ? `Adverse excursion: median peak loss ${a.medianMaeRatio.toFixed(2)}x the stop${a.medianMaeRatio >= 0.8 ? " \u2014 entries run deep into the stop before recovering or losing" : ""}.` : null,
+    a.worstSession ? `Worst session ${a.worstSession.session} (n=${a.worstSession.n}, avg ${fmtR(a.worstSession.avgR)}).` : null,
+    a.bestSession && a.bestSession.session !== a.worstSession?.session ? `Best session ${a.bestSession.session} (n=${a.bestSession.n}, avg ${fmtR(a.bestSession.avgR)}).` : null,
+    a.htfAgainst && a.htfAligned ? `Against the higher-timeframe trend: ${a.htfAgainst.n} trades, avg ${fmtR(a.htfAgainst.avgR)}; with the trend: ${a.htfAligned.n} trades, avg ${fmtR(a.htfAligned.avgR)}.` : null,
+    a.medianScoreWinners != null && a.medianScoreLosers != null ? `Median signal score: winners ${a.medianScoreWinners.toFixed(1)}, losers ${a.medianScoreLosers.toFixed(1)}.` : null,
+    favor.length ? `FAVOR buckets for this strategy: ${favor.join("; ")}.` : "No FAVOR bucket has enough history yet for this strategy.",
+    cold.length ? `Coldest buckets (lowest avg R, n>=10): ${cold.join("; ")}.` : null,
+    racingLines.length ? `Already racing \u2014 do NOT repeat these: ${racingLines.join("; ")}.` : "Nothing racing yet beyond the starter menu.",
+    `Propose up to 3 NEW entry variants from the knob space, each hypothesis one plain sentence naming the aggregate it answers.`
+  ].filter(Boolean).join("\n");
+  return { system, user: lines };
+}
+function extractJsonValue(content) {
+  if (!content) return null;
+  const stripped = content.replace(/```(?:json)?\s*/gi, "").replace(/```/g, "");
+  try {
+    return JSON.parse(stripped.trim());
+  } catch {
+  }
+  const obj = stripped.match(/\{[\s\S]*\}/);
+  if (obj) {
+    try {
+      return JSON.parse(obj[0]);
+    } catch {
+    }
+  }
+  const arr2 = stripped.match(/\[[\s\S]*\]/);
+  if (arr2) {
+    try {
+      return JSON.parse(arr2[0]);
+    } catch {
+    }
+  }
+  return null;
+}
+function parseProposalResponse(content) {
+  const parsed = extractJsonValue(content);
+  if (parsed == null) return [];
+  const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.variants) ? parsed.variants : [];
+  const out = [];
+  for (const item of list) {
+    const knobs = parseVariantKnobs(item?.knobs);
+    if (!knobs) continue;
+    const hypothesis = String(item?.hypothesis ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+    if (!hypothesis) continue;
+    out.push({ knobs, hypothesis });
+  }
+  return out;
+}
+async function callProposalAi(userId, prompt) {
+  const client2 = await getUniversalAIClientForUser(userId, { engine: true, engineLane: "protected" });
+  const modelId = client2.defaultModel || "gpt-4o-mini";
+  const call = client2.chat.completions.create({
+    model: modelId,
+    messages: [
+      { role: "system", content: prompt.system },
+      { role: "user", content: prompt.user }
+    ],
+    response_format: { type: "json_object" },
+    temperature: 0,
+    max_tokens: 600
+  });
+  const timeout = new Promise((_, reject) => {
+    const t = setTimeout(() => reject(new Error(`proposal call timed out after ${PROPOSAL_AI_TIMEOUT_MS}ms`)), PROPOSAL_AI_TIMEOUT_MS);
+    t.unref?.();
+  });
+  const r = await Promise.race([call, timeout]);
+  return r?.choices?.[0]?.message?.content || "";
+}
+async function maybeProposeEntryVariants(userId, strategy) {
+  try {
+    if (!entryVariantsOn()) return { proposed: [], skipped: "off" };
+    const active = await getActiveVariants(userId, strategy);
+    if (active.active.length >= MAX_ACTIVE_VARIANTS_PER_STRATEGY) {
+      return { proposed: [], skipped: "no-slot" };
+    }
+    const lastProposedAt = await readProposalClock(userId, strategy);
+    if (lastProposedAt != null && Date.now() - lastProposedAt < PROPOSAL_INTERVAL_MS) {
+      return { proposed: [], skipped: "too-soon" };
+    }
+    const rows = await loadStrategyAggregateRows(userId, strategy);
+    if (!rows.length) return { proposed: [], skipped: "no-data" };
+    const aggregates = summarizeStrategyRows(rows);
+    const favorBuckets = await computeWinSideFavorBuckets(userId).catch(() => []);
+    const reports = await computeVariantReports(userId).catch(() => []);
+    const report = reports.find((r) => r.strategy === strategy);
+    const racingLines = (report?.variants ?? []).filter((v) => v.status === "active" || v.status === "queued").map((v) => `${v.variantId} (${describeKnobs(v.knobs)}; n=${v.standing.n}, \u0394R ${fmtR(v.standing.deltaR)})`);
+    if (!await aiKeyConfigured(userId)) return { proposed: [], skipped: "no-key" };
+    stampProposalClock(userId, strategy);
+    const prompt = buildProposalPrompt({ strategy, aggregates, favorBuckets, racingLines });
+    const content = await callProposalAi(userId, prompt);
+    const candidates = parseProposalResponse(content);
+    const known = await knownVariants(userId, strategy);
+    const accepted = [];
+    for (const c of candidates) {
+      if (accepted.length >= PROPOSAL_MAX_VARIANTS) break;
+      if (knobsEqual(c.knobs, CONTROL_KNOBS)) continue;
+      if (known.some((v) => knobsEqual(v.knobs, c.knobs))) continue;
+      if (accepted.some((a) => knobsEqual(a.knobs, c.knobs))) continue;
+      accepted.push(c);
+    }
+    if (!accepted.length) return { proposed: [], skipped: "none-valid" };
+    const ids = await storeProposedVariants(userId, strategy, accepted);
+    return { proposed: ids, skipped: "" };
+  } catch (e) {
+    console.warn(`[entry-variant-proposals] ${strategy}: ${String(e?.message || e).slice(0, 160)}`);
+    return { proposed: [], skipped: "error" };
+  }
+}
+var PROPOSAL_INTERVAL_MS, PROPOSAL_WINDOW_DAYS, PROPOSAL_MAX_ROWS, PROPOSAL_MAX_VARIANTS, PROPOSAL_AI_TIMEOUT_MS, SCOPE4, medianOf, avgOf, fmtR, fmtPct;
+var init_entry_variant_proposals = __esm({
+  "server/services/entry-variant-proposals.ts"() {
+    "use strict";
+    init_db();
+    init_runtime_state();
+    init_openai();
+    init_entry_variants();
+    init_win_side_brain();
+    PROPOSAL_INTERVAL_MS = 14 * 864e5;
+    PROPOSAL_WINDOW_DAYS = 60;
+    PROPOSAL_MAX_ROWS = 500;
+    PROPOSAL_MAX_VARIANTS = 3;
+    PROPOSAL_AI_TIMEOUT_MS = 3e4;
+    SCOPE4 = "entry_variants";
+    medianOf = (vals) => {
+      if (!vals.length) return null;
+      const s = vals.slice().sort((a, b) => a - b);
+      const mid = Math.floor(s.length / 2);
+      return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+    };
+    avgOf = (vals) => vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+    fmtR = (r) => r == null ? "n/a" : `${r >= 0 ? "+" : ""}${r.toFixed(2)}R`;
+    fmtPct = (p2) => p2 == null ? "n/a" : `${Math.round(p2 * 100)}%`;
+  }
+});
+
 // server/services/improvement-loop.ts
 var improvement_loop_exports = {};
 __export(improvement_loop_exports, {
@@ -14799,7 +15638,7 @@ function appendSnapshot(history, snap, cap) {
   const next = [...history, snap];
   return next.length > cap ? next.slice(next.length - cap) : next;
 }
-function buildSnapshot2(atMs, bounds, trends, throttled, winSide, winSideLanes) {
+function buildSnapshot2(atMs, bounds, trends, throttled, winSide, winSideLanes, entryVariants) {
   const iso2 = (ms) => new Date(ms).toISOString();
   return {
     at: iso2(atMs),
@@ -14810,7 +15649,8 @@ function buildSnapshot2(atMs, bounds, trends, throttled, winSide, winSideLanes) 
     strategies: trends,
     throttled,
     ...winSide ? { winSide } : {},
-    ...winSideLanes ? { winSideLanes } : {}
+    ...winSideLanes ? { winSideLanes } : {},
+    ...entryVariants ? { entryVariants } : {}
   };
 }
 async function loadSnapshots() {
@@ -15040,10 +15880,31 @@ async function runImprovementEvaluation(nowMs = Date.now()) {
         console.error("[improvement-loop] win-side lanes section failed (non-fatal):", e?.message || e);
       }
     }
-    const snap = buildSnapshot2(nowMs, bounds, trends, entries, winSide, winSideLanes);
+    let entryVariants;
+    if (perpUser) {
+      try {
+        const { buildEntryVariantLoopSection: buildEntryVariantLoopSection2 } = await Promise.resolve().then(() => (init_entry_variants(), entry_variants_exports));
+        entryVariants = await buildEntryVariantLoopSection2(perpUser.userId);
+      } catch (e) {
+        console.error("[improvement-loop] entry-variants section failed (non-fatal):", e?.message || e);
+      }
+    }
+    const snap = buildSnapshot2(nowMs, bounds, trends, entries, winSide, winSideLanes, entryVariants);
     const history = await loadSnapshots();
     saveRuntimeState(SNAPSHOT_SCOPE, STORE_KEY, appendSnapshot(history, snap, improvementSnapshotCap()));
     _lastSnapshot = snap;
+    if (perpUser) {
+      try {
+        const { maybeProposeEntryVariants: maybeProposeEntryVariants2 } = await Promise.resolve().then(() => (init_entry_variant_proposals(), entry_variant_proposals_exports));
+        const perpStrategies = Array.from(new Set(trends.filter((t) => t.engine === "kalshi_perp").map((t) => t.strategy)));
+        for (const s of perpStrategies) {
+          const r = await maybeProposeEntryVariants2(perpUser.userId, s).catch(() => ({ proposed: [], skipped: "error" }));
+          if (r.proposed.length) console.log(`[improvement-loop] entry-variant proposals for ${s}: ${r.proposed.join(", ")}`);
+        }
+      } catch (e) {
+        console.error("[improvement-loop] entry-variant proposals failed (non-fatal):", e?.message || e);
+      }
+    }
     loopTick("improvement-loop", `evaluated ${trends.length} strategies, ${transitions.length} throttle transitions`);
     return snap;
   } catch (e) {
@@ -16586,7 +17447,7 @@ function isSentimentBriefFresh(brief, nowMs) {
   if (!Number.isFinite(computedMs)) return false;
   return nowMs - computedMs < SENTIMENT_BRIEF_REFRESH_MS;
 }
-function fmtPct(n) {
+function fmtPct2(n) {
   return `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
 }
 function timeOnly(time) {
@@ -16602,9 +17463,9 @@ function formatSentimentBriefLine(brief) {
   }
   if (brief.tape) {
     const seg = [];
-    if (brief.tape.BTC != null) seg.push(`BTC ${fmtPct(brief.tape.BTC)}`);
-    if (brief.tape.ETH != null) seg.push(`ETH ${fmtPct(brief.tape.ETH)}`);
-    if (brief.tape.SOL != null) seg.push(`SOL ${fmtPct(brief.tape.SOL)}`);
+    if (brief.tape.BTC != null) seg.push(`BTC ${fmtPct2(brief.tape.BTC)}`);
+    if (brief.tape.ETH != null) seg.push(`ETH ${fmtPct2(brief.tape.ETH)}`);
+    if (brief.tape.SOL != null) seg.push(`SOL ${fmtPct2(brief.tape.SOL)}`);
     if (seg.length) parts.push(`24h tape: ${seg.join(" \xB7 ")}`);
   }
   if (brief.headlineMood) parts.push(`Headline mood: ${brief.headlineMood}`);
@@ -18528,8 +19389,8 @@ __export(crypto_shadow_exports, {
   trendOf: () => trendOf
 });
 function ensureCryptoShadowTables() {
-  if (!_ensured2) {
-    _ensured2 = pool.query(`CREATE TABLE IF NOT EXISTS crypto_shadow_trades (
+  if (!_ensured3) {
+    _ensured3 = pool.query(`CREATE TABLE IF NOT EXISTS crypto_shadow_trades (
       id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL, symbol text NOT NULL, underlying text NOT NULL,
       chain text, token_address text, pool_address text, direction text NOT NULL,
       entry_price double precision NOT NULL, stop_loss double precision NOT NULL, take_profit double precision NOT NULL,
@@ -18553,11 +19414,11 @@ function ensureCryptoShadowTables() {
         ADD COLUMN IF NOT EXISTS judge_failure text`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context
         ADD COLUMN IF NOT EXISTS sentiment_fear_greed int, ADD COLUMN IF NOT EXISTS sentiment_crash_flag boolean,
         ADD COLUMN IF NOT EXISTS sentiment_btc_24h double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_favor boolean`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_judge boolean`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_plan boolean`)).then(() => void 0).catch((e) => {
-      _ensured2 = null;
+      _ensured3 = null;
       throw e;
     });
   }
-  return _ensured2;
+  return _ensured3;
 }
 function ema(vals, n) {
   if (vals.length < n) return null;
@@ -19269,7 +20130,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
   }
   return { opened, closed };
 }
-var num4, shadowAllEnabled, MAX_OPEN, MAX_PER_STRAT, COOLDOWN_MS, EVERY_MS, NOTIONAL, _ensured2, _statsCache, cryptoShadowAiJudgeOn, JUDGE_TIMEOUT_MS, NO_VERDICT, _judgeStatsCache, _pct, _r, _usd, toPlanSummary, _lastRun;
+var num4, shadowAllEnabled, MAX_OPEN, MAX_PER_STRAT, COOLDOWN_MS, EVERY_MS, NOTIONAL, _ensured3, _statsCache, cryptoShadowAiJudgeOn, JUDGE_TIMEOUT_MS, NO_VERDICT, _judgeStatsCache, _pct, _r, _usd, toPlanSummary, _lastRun;
 var init_crypto_shadow = __esm({
   "server/services/crypto-shadow.ts"() {
     "use strict";
@@ -19291,7 +20152,7 @@ var init_crypto_shadow = __esm({
     COOLDOWN_MS = () => num4("CRYPTO_SHADOW_COOLDOWN_MIN", 60) * 6e4;
     EVERY_MS = () => num4("CRYPTO_SHADOW_EVERY_MIN", 10) * 6e4;
     NOTIONAL = () => num4("CRYPTO_SHADOW_NOTIONAL_USD", 20);
-    _ensured2 = null;
+    _ensured3 = null;
     _statsCache = /* @__PURE__ */ new Map();
     cryptoShadowAiJudgeOn = () => process.env.CRYPTO_SHADOW_AI_JUDGE !== "off";
     JUDGE_TIMEOUT_MS = () => num4("CRYPTO_SHADOW_AI_JUDGE_TIMEOUT_MS", 3e4);
@@ -19311,8 +20172,8 @@ __export(ensure_kalshi_perp_shadow_tables_exports, {
   ensureKalshiPerpShadowTables: () => ensureKalshiPerpShadowTables
 });
 function ensureKalshiPerpShadowTables() {
-  if (!_ensured3) {
-    _ensured3 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_shadow_trades (
+  if (!_ensured4) {
+    _ensured4 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_shadow_trades (
       id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL, ticker text NOT NULL, underlying text NOT NULL,
       direction text NOT NULL,
       entry_price double precision NOT NULL, entry_bid double precision, entry_ask double precision,
@@ -19330,19 +20191,19 @@ function ensureKalshiPerpShadowTables() {
       funding_rate_at_entry double precision, session_et text, hour_utc int, hour_et int, day_of_week int,
       earnings_within_48h boolean, corporate_action_pending boolean, live_gate_blocked boolean,
       leverage_estimate double precision, tags text[], advice_at_entry text,
-      closed_at timestamptz, exit_reason text, hold_minutes double precision, net_pct double precision, funding_paid_usd double precision)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_poc double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_vah double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_val double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_position text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_verdict text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_confidence double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_model text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_failure text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_metered boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_model text NOT NULL DEFAULT 'legacy'`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_estimate_usd double precision NOT NULL DEFAULT 0`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS stats_invalid_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_virtual_equity_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_mode text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_favor boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_judge boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_plan boolean`)).then(() => void 0).catch((e) => {
-      _ensured3 = null;
+      closed_at timestamptz, exit_reason text, hold_minutes double precision, net_pct double precision, funding_paid_usd double precision)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_poc double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_vah double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_val double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_position text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_verdict text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_confidence double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_model text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_failure text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_metered boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_model text NOT NULL DEFAULT 'legacy'`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_estimate_usd double precision NOT NULL DEFAULT 0`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS stats_invalid_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_virtual_equity_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_mode text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS variant_id text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_favor boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_judge boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_plan boolean`)).then(() => void 0).catch((e) => {
+      _ensured4 = null;
       throw e;
     });
   }
-  return _ensured3;
+  return _ensured4;
 }
-var _ensured3;
+var _ensured4;
 var init_ensure_kalshi_perp_shadow_tables = __esm({
   "server/services/ensure-kalshi-perp-shadow-tables.ts"() {
     "use strict";
     init_db();
-    _ensured3 = null;
+    _ensured4 = null;
   }
 });
 
@@ -19352,8 +20213,8 @@ __export(ensure_kalshi_weather_shadow_tables_exports, {
   ensureKalshiWeatherShadowTables: () => ensureKalshiWeatherShadowTables
 });
 function ensureKalshiWeatherShadowTables() {
-  if (!_ensured4) {
-    _ensured4 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_weather_shadow_trades (
+  if (!_ensured5) {
+    _ensured5 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_weather_shadow_trades (
       id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL DEFAULT 'weather_ensemble',
       city_code text NOT NULL, city_name text NOT NULL, series_ticker text NOT NULL,
       event_ticker text NOT NULL, ticker text NOT NULL, subtitle text,
@@ -19376,18 +20237,18 @@ function ensureKalshiWeatherShadowTables() {
       model_prob_pct double precision, market_ask_cents int, edge_cents double precision,
       spread_cents int, hour_utc int,
       closed_at timestamptz, exit_reason text, hold_minutes double precision, net_pct double precision)`)).then(() => void 0).catch((e) => {
-      _ensured4 = null;
+      _ensured5 = null;
       throw e;
     });
   }
-  return _ensured4;
+  return _ensured5;
 }
-var _ensured4;
+var _ensured5;
 var init_ensure_kalshi_weather_shadow_tables = __esm({
   "server/services/ensure-kalshi-weather-shadow-tables.ts"() {
     "use strict";
     init_db();
-    _ensured4 = null;
+    _ensured5 = null;
   }
 });
 
@@ -19397,8 +20258,8 @@ __export(ensure_kalshi_sports_shadow_tables_exports, {
   ensureKalshiSportsShadowTables: () => ensureKalshiSportsShadowTables
 });
 function ensureKalshiSportsShadowTables() {
-  if (!_ensured5) {
-    _ensured5 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_sports_shadow_trades (
+  if (!_ensured6) {
+    _ensured6 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_sports_shadow_trades (
       id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL DEFAULT 'sports_odds_benchmark',
       league text NOT NULL, series_ticker text NOT NULL,
       event_ticker text NOT NULL, ticker text NOT NULL, team text NOT NULL, opponent text,
@@ -19425,18 +20286,18 @@ function ensureKalshiSportsShadowTables() {
       book_prob_pct double precision, kalshi_ask_cents int, divergence_cents double precision,
       bookmaker text, odds_source text, commence_time timestamptz,
       captured_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_sports_shadow_obs_time ON kalshi_sports_shadow_observations (captured_at)`)).then(() => void 0).catch((e) => {
-      _ensured5 = null;
+      _ensured6 = null;
       throw e;
     });
   }
-  return _ensured5;
+  return _ensured6;
 }
-var _ensured5;
+var _ensured6;
 var init_ensure_kalshi_sports_shadow_tables = __esm({
   "server/services/ensure-kalshi-sports-shadow-tables.ts"() {
     "use strict";
     init_db();
-    _ensured5 = null;
+    _ensured6 = null;
   }
 });
 
@@ -19446,8 +20307,8 @@ __export(ensure_kalshi_late_favorite_shadow_tables_exports, {
   ensureKalshiLateFavoriteShadowTables: () => ensureKalshiLateFavoriteShadowTables
 });
 function ensureKalshiLateFavoriteShadowTables() {
-  if (!_ensured6) {
-    _ensured6 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_late_favorite_shadow_trades (
+  if (!_ensured7) {
+    _ensured7 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_late_favorite_shadow_trades (
       id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL DEFAULT 'late_window_favorite',
       category text NOT NULL, subject text NOT NULL, opponent text,
       league text, city_code text, city_name text,
@@ -19476,18 +20337,18 @@ function ensureKalshiLateFavoriteShadowTables() {
       maker_entry_cents int, maker_return_pct double precision,
       max_favorable_pct double precision, max_adverse_pct double precision,
       closed_at timestamptz, exit_reason text, hold_minutes double precision, net_pct double precision)`)).then(() => void 0).catch((e) => {
-      _ensured6 = null;
+      _ensured7 = null;
       throw e;
     });
   }
-  return _ensured6;
+  return _ensured7;
 }
-var _ensured6;
+var _ensured7;
 var init_ensure_kalshi_late_favorite_shadow_tables = __esm({
   "server/services/ensure-kalshi-late-favorite-shadow-tables.ts"() {
     "use strict";
     init_db();
-    _ensured6 = null;
+    _ensured7 = null;
   }
 });
 
@@ -19652,8 +20513,8 @@ function walletVerdict(s) {
   return { verdict: "proving", line: `Proving \u2014 ${s.trades}/${FOLLOWER_LIVE_BAR.trades} mirrors toward the bar, ${Math.round(wr * 100)}% wins, avg ${s.avgNetPct >= 0 ? "+" : ""}${s.avgNetPct.toFixed(1)}% net.` };
 }
 function ensureSolFollowerTables() {
-  if (!_ensured7) {
-    _ensured7 = (async () => {
+  if (!_ensured8) {
+    _ensured8 = (async () => {
       await pool.query(`CREATE TABLE IF NOT EXISTS sol_follower_wallets (
         id serial PRIMARY KEY, user_id int NOT NULL, wallet text NOT NULL, label text,
         last_signature text, last_polled_at timestamptz,
@@ -19677,11 +20538,11 @@ function ensureSolFollowerTables() {
         entry_lag_sec double precision, action text NOT NULL, detail text,
         UNIQUE (user_id, signature, mint, side))`);
     })().catch((e) => {
-      _ensured7 = null;
+      _ensured8 = null;
       throw e;
     });
   }
-  return _ensured7;
+  return _ensured8;
 }
 async function listFollowedWallets(userId) {
   await ensureSolFollowerTables();
@@ -20084,7 +20945,7 @@ async function getSolFollowerReport(userId) {
     recentClosed: recent
   };
 }
-var _envInt, _envNum, solFollowerShadowOn, FOLLOWER_POLL_MS, FOLLOWER_MAX_EVENT_AGE_SEC, FOLLOWER_SIZE_SOL, FOLLOWER_MAX_OPEN, FOLLOWER_MAX_PER_WALLET, FOLLOWER_TP_PCT, FOLLOWER_SL_PCT, FOLLOWER_MAX_HOLD_MIN, PUMP_FUN_PROGRAM_ID, WSOL_MINT, B58_ALPHABET, B58_MAP, keyStr, FOLLOWER_LIVE_BAR, _ensured7, _solUsdCache, _backoff, _started2, _tickRunning;
+var _envInt, _envNum, solFollowerShadowOn, FOLLOWER_POLL_MS, FOLLOWER_MAX_EVENT_AGE_SEC, FOLLOWER_SIZE_SOL, FOLLOWER_MAX_OPEN, FOLLOWER_MAX_PER_WALLET, FOLLOWER_TP_PCT, FOLLOWER_SL_PCT, FOLLOWER_MAX_HOLD_MIN, PUMP_FUN_PROGRAM_ID, WSOL_MINT, B58_ALPHABET, B58_MAP, keyStr, FOLLOWER_LIVE_BAR, _ensured8, _solUsdCache, _backoff, _started2, _tickRunning;
 var init_sol_follower = __esm({
   "server/services/sol-follower.ts"() {
     "use strict";
@@ -20115,7 +20976,7 @@ var init_sol_follower = __esm({
     B58_MAP = new Map(Array.from(B58_ALPHABET).map((c, i) => [c, i]));
     keyStr = (k2) => typeof k2 === "string" ? k2 : k2?.pubkey ?? "";
     FOLLOWER_LIVE_BAR = { trades: 50, winRate: 0.4 };
-    _ensured7 = null;
+    _ensured8 = null;
     _solUsdCache = null;
     _backoff = /* @__PURE__ */ new Map();
     _started2 = false;
@@ -20512,8 +21373,8 @@ __export(shadow_ledger_exports, {
   shadowLedgerSummary: () => shadowLedgerSummary
 });
 function ensureShadowLedger() {
-  if (!_ensured8) {
-    _ensured8 = (async () => {
+  if (!_ensured9) {
+    _ensured9 = (async () => {
       try {
         const { ensurePaperTable: ensurePaperTable2 } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
         await ensurePaperTable2();
@@ -20561,11 +21422,11 @@ function ensureShadowLedger() {
       }
       await pool.query(VIEW_SQL);
     })().catch((e) => {
-      _ensured8 = null;
+      _ensured9 = null;
       throw e;
     });
   }
-  return _ensured8;
+  return _ensured9;
 }
 async function shadowLedgerSummary(userId, days = 30) {
   await ensureShadowLedger();
@@ -20584,7 +21445,7 @@ async function shadowLedgerSummary(userId, days = 30) {
   ]);
   return { days, bySource, bySession, byDirection, best: slices.slice(0, 10), worst: slices.slice(-10).reverse(), h4Alignment: alignment };
 }
-var SESSION_SQL, VIEW_SQL, _ensured8;
+var SESSION_SQL, VIEW_SQL, _ensured9;
 var init_shadow_ledger = __esm({
   "server/services/shadow-ledger.ts"() {
     "use strict";
@@ -20775,7 +21636,7 @@ CREATE OR REPLACE VIEW shadow_ledger AS
    WHERE f.status = 'closed' AND f.net_pct IS NOT NULL
      AND NOT (abs(f.net_pct) >= 40 AND extract(epoch from (f.closed_at - f.opened_at)) < 120)
 `;
-    _ensured8 = null;
+    _ensured9 = null;
   }
 });
 
@@ -20795,8 +21656,8 @@ __export(shadow_lesson_gate_exports, {
   studioShadowLessonsOn: () => studioShadowLessonsOn
 });
 function ensureShadowLessonBlocksTable() {
-  if (!_ensured9) {
-    _ensured9 = pool.query(`CREATE TABLE IF NOT EXISTS shadow_lesson_blocks (
+  if (!_ensured10) {
+    _ensured10 = pool.query(`CREATE TABLE IF NOT EXISTS shadow_lesson_blocks (
       id serial PRIMARY KEY,
       lane text NOT NULL,
       user_id int NOT NULL,
@@ -20808,11 +21669,11 @@ function ensureShadowLessonBlocksTable() {
       median_pct double precision,
       reason text NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS shadow_lesson_blocks_lane_user_at ON shadow_lesson_blocks (lane, user_id, created_at DESC)`)).then(() => void 0).catch((e) => {
-      _ensured9 = null;
+      _ensured10 = null;
       throw e;
     });
   }
-  return _ensured9;
+  return _ensured10;
 }
 async function logShadowLessonBlock(b) {
   try {
@@ -20927,7 +21788,7 @@ async function getSolFollowerLessonVerdict(userId, force = false) {
   _followerCache.set(userId, { at: Date.now(), verdict });
   return verdict;
 }
-var solShadowLessonsOn, cryptoShadowLessonsOn, studioShadowLessonsOn, fxModelsLessonGateOn, _ensured9, _solCache, _followerCache;
+var solShadowLessonsOn, cryptoShadowLessonsOn, studioShadowLessonsOn, fxModelsLessonGateOn, _ensured10, _solCache, _followerCache;
 var init_shadow_lesson_gate = __esm({
   "server/services/shadow-lesson-gate.ts"() {
     "use strict";
@@ -20936,7 +21797,7 @@ var init_shadow_lesson_gate = __esm({
     cryptoShadowLessonsOn = () => process.env.CRYPTO_SHADOW_LESSONS !== "off";
     studioShadowLessonsOn = () => process.env.STUDIO_SHADOW_LESSONS !== "off";
     fxModelsLessonGateOn = () => process.env.FX_MODELS_LESSON_GATE !== "off";
-    _ensured9 = null;
+    _ensured10 = null;
     _solCache = /* @__PURE__ */ new Map();
     _followerCache = /* @__PURE__ */ new Map();
   }
@@ -27903,7 +28764,7 @@ async function getPromotedRules(userId) {
   if (hit && Date.now() - hit.at < CACHE_MS3) return hit.rules;
   let rules = [];
   try {
-    const v = await getRuntimeStateStrict(SCOPE3, String(userId));
+    const v = await getRuntimeStateStrict(SCOPE5, String(userId));
     if (Array.isArray(v)) rules = v;
   } catch {
   }
@@ -27912,7 +28773,7 @@ async function getPromotedRules(userId) {
 }
 async function storeRules(userId, rules) {
   _cache4.set(userId, { at: Date.now(), rules });
-  saveRuntimeState(SCOPE3, String(userId), rules);
+  saveRuntimeState(SCOPE5, String(userId), rules);
 }
 async function hasWinningWeek(userId, lesson) {
   const dim = DIM_EXPR[lesson.dimension];
@@ -28013,7 +28874,7 @@ async function checkPromotedRules(userId, ctx) {
   }
   return null;
 }
-var SCOPE3, PROMOTABLE_DIMS, MIN_TRADES5, MAX_AVG_R, MAX_WIN_RATE, DIM_EXPR, _cache4, CACHE_MS3, normSym;
+var SCOPE5, PROMOTABLE_DIMS, MIN_TRADES5, MAX_AVG_R, MAX_WIN_RATE, DIM_EXPR, _cache4, CACHE_MS3, normSym;
 var init_promoted_rules = __esm({
   "server/services/promoted-rules.ts"() {
     "use strict";
@@ -28021,7 +28882,7 @@ var init_promoted_rules = __esm({
     init_runtime_state();
     init_shadow_lessons();
     init_shadow_ledger();
-    SCOPE3 = "promoted_rules";
+    SCOPE5 = "promoted_rules";
     PROMOTABLE_DIMS = ["session", "direction", "strategy", "strategy+symbol", "strategy+direction", "day_type"];
     MIN_TRADES5 = () => Number(process.env.PROMOTED_RULE_MIN_TRADES ?? 50);
     MAX_AVG_R = () => Number(process.env.PROMOTED_RULE_MAX_AVG_R ?? -0.2);
@@ -50123,7 +50984,7 @@ function isFakeWinSignature(holdingMinutes, returnPct) {
   return holdingMinutes != null && holdingMinutes <= QUARANTINE_MAX_HOLD_MIN && returnPct != null && Math.abs(returnPct) >= QUARANTINE_MIN_ABS_RETURN_PCT;
 }
 async function ensureTable4() {
-  if (_ensured10) return;
+  if (_ensured11) return;
   try {
     await pool.query(`
       CREATE TABLE IF NOT EXISTS "sol_brain_outcomes" (
@@ -50145,7 +51006,7 @@ async function ensureTable4() {
       );
       CREATE INDEX IF NOT EXISTS "idx_sol_brain_outcomes_user_symbol" ON "sol_brain_outcomes" ("user_id", "symbol");
     `);
-    _ensured10 = true;
+    _ensured11 = true;
   } catch (err) {
     console.error("[sol-brain] ensureTable failed (non-fatal):", err?.message ?? err);
   }
@@ -50305,7 +51166,7 @@ async function recordSolBrainOutcome(o) {
     console.error("[sol-brain] recordSolBrainOutcome failed (non-fatal):", err?.message ?? err);
   }
 }
-var MIN_TRADES6, REFRESH_TTL_MS2, BAD_PRICE_ERA_END, QUARANTINE_MAX_HOLD_MIN, QUARANTINE_MIN_ABS_RETURN_PCT, BAD_PRICE_SYMBOLS, _ensured10, _cache5;
+var MIN_TRADES6, REFRESH_TTL_MS2, BAD_PRICE_ERA_END, QUARANTINE_MAX_HOLD_MIN, QUARANTINE_MIN_ABS_RETURN_PCT, BAD_PRICE_SYMBOLS, _ensured11, _cache5;
 var init_sol_brain = __esm({
   "server/services/sol-brain.ts"() {
     "use strict";
@@ -50316,7 +51177,7 @@ var init_sol_brain = __esm({
     QUARANTINE_MAX_HOLD_MIN = 1;
     QUARANTINE_MIN_ABS_RETURN_PCT = 40;
     BAD_PRICE_SYMBOLS = ["RAY", "mSOL"];
-    _ensured10 = false;
+    _ensured11 = false;
     _cache5 = /* @__PURE__ */ new Map();
   }
 });
@@ -50363,8 +51224,8 @@ __export(sol_shadow_stats_exports, {
   sessionOf: () => sessionOf
 });
 function ensureSolShadowContextTable() {
-  if (!_ensured11) {
-    _ensured11 = pool.query(`CREATE TABLE IF NOT EXISTS sol_shadow_context (
+  if (!_ensured12) {
+    _ensured12 = pool.query(`CREATE TABLE IF NOT EXISTS sol_shadow_context (
       id serial PRIMARY KEY, user_id int NOT NULL, position_id text NOT NULL UNIQUE,
       strategy_id text NOT NULL, symbol text NOT NULL, mint text, dex text,
       liquidity_usd double precision, price_change_1h double precision, price_change_24h double precision,
@@ -50393,11 +51254,11 @@ function ensureSolShadowContextTable() {
           ADD COLUMN IF NOT EXISTS sentiment_fear_greed int,
           ADD COLUMN IF NOT EXISTS sentiment_crash_flag boolean,
           ADD COLUMN IF NOT EXISTS sentiment_btc_24h double precision`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS sol_shadow_context_user_closed ON sol_shadow_context (user_id, closed_at)`)).then(() => void 0).catch((e) => {
-      _ensured11 = null;
+      _ensured12 = null;
       throw e;
     });
   }
-  return _ensured11;
+  return _ensured12;
 }
 function ensureSolTrailGuardColumns() {
   if (!_trailColsEnsured) {
@@ -50602,7 +51463,7 @@ async function getSolShadowStatsText(userId, max = 12) {
     return "";
   }
 }
-var num6, MIN_N, FAVOR_PCT, AVOID_PCT, _ensured11, _trailColsEnsured, _cache6;
+var num6, MIN_N, FAVOR_PCT, AVOID_PCT, _ensured12, _trailColsEnsured, _cache6;
 var init_sol_shadow_stats = __esm({
   "server/services/sol-shadow-stats.ts"() {
     "use strict";
@@ -50615,7 +51476,7 @@ var init_sol_shadow_stats = __esm({
     MIN_N = () => num6("SOL_SHADOW_STATS_MIN_N", 15);
     FAVOR_PCT = () => num6("SOL_SHADOW_FAVOR_MEDIAN_PCT", 1);
     AVOID_PCT = () => num6("SOL_SHADOW_AVOID_MEDIAN_PCT", 2);
-    _ensured11 = null;
+    _ensured12 = null;
     _trailColsEnsured = null;
     _cache6 = /* @__PURE__ */ new Map();
   }
@@ -68933,7 +69794,7 @@ async function getCryptoPromotions(userId) {
   if (hit && Date.now() - hit.at < CACHE_MS5) return hit.promotions;
   let promotions = [];
   try {
-    const v = await getRuntimeStateStrict(SCOPE4, String(userId));
+    const v = await getRuntimeStateStrict(SCOPE6, String(userId));
     if (Array.isArray(v)) promotions = v;
   } catch {
   }
@@ -68942,7 +69803,7 @@ async function getCryptoPromotions(userId) {
 }
 async function storePromotions(userId, promotions) {
   _cache9.set(userId, { at: Date.now(), promotions });
-  saveRuntimeState(SCOPE4, String(userId), promotions);
+  saveRuntimeState(SCOPE6, String(userId), promotions);
 }
 async function getCryptoPromotionPanel(userId) {
   const [stats, promotions, aiJudge] = await Promise.all([
@@ -69029,14 +69890,14 @@ async function checkCryptoPromotion(userId, strategy, buckets) {
     return null;
   }
 }
-var SCOPE4, _cache9, CACHE_MS5;
+var SCOPE6, _cache9, CACHE_MS5;
 var init_crypto_shadow_promotions = __esm({
   "server/services/crypto-shadow-promotions.ts"() {
     "use strict";
     init_runtime_state();
     init_crypto_shadow();
     init_crypto_watch_plans();
-    SCOPE4 = "crypto_shadow_promotions";
+    SCOPE6 = "crypto_shadow_promotions";
     _cache9 = /* @__PURE__ */ new Map();
     CACHE_MS5 = 3e4;
   }
@@ -69044,8 +69905,8 @@ var init_crypto_shadow_promotions = __esm({
 
 // server/services/ensure-kalshi-perp-live-tables.ts
 function ensureKalshiPerpLiveTables() {
-  if (!_ensured12) {
-    _ensured12 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_live_trades (
+  if (!_ensured13) {
+    _ensured13 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_live_trades (
       id serial PRIMARY KEY, user_id int NOT NULL,
       shadow_trade_id int NOT NULL UNIQUE,
       strategy text NOT NULL, ticker text NOT NULL, underlying text NOT NULL,
@@ -69070,18 +69931,18 @@ function ensureKalshiPerpLiveTables() {
       fill_count double precision, remaining_count double precision, avg_fill_price double precision,
       error text, reconcile_attempts int NOT NULL DEFAULT 0,
       created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_perp_live_orders_trade ON kalshi_perp_live_orders (live_trade_id)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS fees_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS cost_model text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => void 0).catch((e) => {
-      _ensured12 = null;
+      _ensured13 = null;
       throw e;
     });
   }
-  return _ensured12;
+  return _ensured13;
 }
-var _ensured12;
+var _ensured13;
 var init_ensure_kalshi_perp_live_tables = __esm({
   "server/services/ensure-kalshi-perp-live-tables.ts"() {
     "use strict";
     init_db();
-    _ensured12 = null;
+    _ensured13 = null;
   }
 });
 
@@ -69174,17 +70035,17 @@ function vpValueEdgeBlock(direction, entry, profile, atr3) {
   return direction === "short" ? entry - profile.val <= tol : profile.vah - entry <= tol;
 }
 function ensurePerpBrainTables() {
-  if (!_ensured13) {
-    _ensured13 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_brain_blocks (
+  if (!_ensured14) {
+    _ensured14 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_brain_blocks (
       id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL, ticker text NOT NULL, underlying text,
       direction text, reason text NOT NULL, bucket_dim text, bucket_value text,
       median_net_pct double precision, bucket_n int,
       created_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_perp_brain_blocks_user_created ON kalshi_perp_brain_blocks (user_id, created_at)`)).then(() => void 0).catch((e) => {
-      _ensured13 = null;
+      _ensured14 = null;
       throw e;
     });
   }
-  return _ensured13;
+  return _ensured14;
 }
 async function logPerpBrainBlocks(userId, rows) {
   if (!rows.length) return;
@@ -69257,7 +70118,7 @@ async function getPerpBrainBlockSummary(userId, days) {
     }))
   };
 }
-var perpBrainEnabled, perpVpEnabled, VP_EDGE_TOL_ATR_MULT, _ensured13;
+var perpBrainEnabled, perpVpEnabled, VP_EDGE_TOL_ATR_MULT, _ensured14;
 var init_kalshi_perp_brain = __esm({
   "server/services/kalshi-perp-brain.ts"() {
     "use strict";
@@ -69265,7 +70126,7 @@ var init_kalshi_perp_brain = __esm({
     perpBrainEnabled = () => process.env.KALSHI_PERP_BRAIN !== "off";
     perpVpEnabled = () => process.env.KALSHI_PERP_VP !== "off";
     VP_EDGE_TOL_ATR_MULT = 0.25;
-    _ensured13 = null;
+    _ensured14 = null;
   }
 });
 
@@ -69529,7 +70390,7 @@ function summarizeJudgeRows(rows) {
     n: nets.length,
     winRate: nets.length ? wins / nets.length : null,
     avgR: rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : null,
-    medianNetPct: medianOf(nets)
+    medianNetPct: medianOf2(nets)
   };
 }
 function strategyRecordFromRows(rows, nowMs) {
@@ -69710,7 +70571,7 @@ function aggregateAiJudgeScoreboard(rows) {
     judgedCloses
   };
 }
-var kalshiPerpAiJudgeEnabled, judgeTimeoutMs, medianOf, noVerdict, fmtRec2, _judged, DEDUPE_TTL_MS, emptyBucket;
+var kalshiPerpAiJudgeEnabled, judgeTimeoutMs, medianOf2, noVerdict, fmtRec2, _judged, DEDUPE_TTL_MS, emptyBucket;
 var init_kalshi_perp_ai_judge = __esm({
   "server/services/kalshi-perp-ai-judge.ts"() {
     "use strict";
@@ -69721,7 +70582,7 @@ var init_kalshi_perp_ai_judge = __esm({
       const n = Number(process.env.KALSHI_PERP_AI_JUDGE_TIMEOUT_MS ?? 3e4);
       return Number.isFinite(n) && n >= 1e3 ? n : 3e4;
     };
-    medianOf = (vals) => {
+    medianOf2 = (vals) => {
       if (!vals.length) return null;
       const s = vals.slice().sort((a, b) => a - b);
       const mid = Math.floor(s.length / 2);
@@ -76682,7 +77543,7 @@ async function getKalshiStockShadowReport(userId, days = 30) {
       [userId, windowDays, returnBound, notionalCap, entryCeiling]
     ),
     pool.query(
-      `SELECT id, strategy, ticker, underlying, direction, entry_price, stop_loss, take_profit,
+      `SELECT id, strategy, variant_id, ticker, underlying, direction, entry_price, stop_loss, take_profit,
          contracts, notional_usd, funding_accrued_usd, funding_estimate_usd, cost_model, score, max_hours, opened_at, cost_bps
        FROM kalshi_perp_shadow_trades
        WHERE user_id=$1 AND status='open'
@@ -76783,6 +77644,7 @@ async function getKalshiStockShadowReport(userId, days = 30) {
     return {
       id: Number(p2.id),
       strategy: String(p2.strategy),
+      variant_id: p2.variant_id ?? null,
       ticker: String(p2.ticker),
       underlying: String(p2.underlying),
       direction: String(p2.direction),
@@ -76857,6 +77719,7 @@ async function getKalshiStockShadowReport(userId, days = 30) {
     avgNetPctGuided: tbRow.avg_net_pct_guided == null ? null : Number(tbRow.avg_net_pct_guided)
   };
   const winSide = await getWinSidePanelReport(userId).catch(() => void 0);
+  const entryVariants = await getEntryVariantPanelReport(userId).catch(() => void 0);
   return {
     days: windowDays,
     ...accountSim ? { accountSim } : {},
@@ -76865,6 +77728,7 @@ async function getKalshiStockShadowReport(userId, days = 30) {
     aiWatchPlans,
     trailBrain,
     ...winSide ? { winSide } : {},
+    ...entryVariants ? { entryVariants } : {},
     summary: {
       openCount: Number(s.open_count) || 0,
       closedCount: Number(s.closed_count) || 0,
@@ -77066,7 +77930,7 @@ async function resolveKalshiStockShadowTrades(userId) {
       peakLossAtMin: t.peak_loss_at_min == null ? null : Number(t.peak_loss_at_min),
       pathR: parsePathR(t.path_r) ?? {}
     }) : null;
-    const recipeDefault = wsRecipesOn ? (await recipeDefaultsCached(userId).catch(() => ({})))[String(t.strategy)] : void 0;
+    const recipeDefault = t.variant_id ? void 0 : wsRecipesOn ? (await recipeDefaultsCached(userId).catch(() => ({})))[String(t.strategy)] : void 0;
     const ca = actions.find((a) => a.ticker === t.ticker && a.status !== "cancelled" && a.status !== "lapsed" && a.effectiveMs != null && a.effectiveMs > openedMs && a.effectiveMs <= Date.now());
     const minsSinceOpen = Math.max(1, Math.min(5e3, Math.ceil((Date.now() - openedMs) / 6e4) + 5));
     const candles = await getPerpCandles(t.ticker, 1, minsSinceOpen).catch(() => []);
@@ -77078,7 +77942,7 @@ async function resolveKalshiStockShadowTrades(userId) {
     const short = t.direction === "short";
     const ageH = (Date.now() - openedMs) / 36e5;
     let exit = null, why = "";
-    const tb = await trailBrainConsult(userId, "kalshi", String(t.strategy || "all"), String(t.underlying || "all"));
+    const tb = t.variant_id ? null : await trailBrainConsult(userId, "kalshi", String(t.strategy || "all"), String(t.underlying || "all"));
     if (candles.length) {
       for (const cd of candles) {
         if (cd.t + 6e4 <= openedMs) continue;
@@ -77170,6 +78034,212 @@ async function resolveKalshiStockShadowTrades(userId) {
   }
   return closed;
 }
+async function createEntryVariantPending(userId, p2) {
+  const dup = await pool.query(
+    `SELECT 1 FROM entry_variant_pending WHERE user_id=$1 AND strategy=$2 AND variant_id=$3 AND underlying=$4 AND status='pending' LIMIT 1`,
+    [userId, p2.strategy, p2.variantId, p2.underlying]
+  ).catch(() => ({ rows: [] }));
+  if (dup.rows.length) return false;
+  const openVariantClause = p2.variantId === "PARENT" ? "variant_id IS NULL" : "variant_id=$3";
+  const openV = await pool.query(
+    `SELECT 1 FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND strategy=$2 AND ${openVariantClause} AND underlying=$4 AND status='open' LIMIT 1`,
+    [userId, p2.strategy, p2.variantId, p2.underlying]
+  ).catch(() => ({ rows: [] }));
+  if (openV.rows.length) return false;
+  const cnt = await pool.query(
+    `SELECT (SELECT count(*)::int FROM entry_variant_pending WHERE user_id=$1 AND strategy=$2 AND variant_id=$3 AND status='pending')
+       + (SELECT count(*)::int FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND strategy=$2 AND ${openVariantClause} AND status='open') AS n`,
+    [userId, p2.strategy, p2.variantId]
+  ).catch(() => ({ rows: [{ n: 99 }] }));
+  if (Number(cnt.rows[0]?.n) >= VARIANT_BOOK_MAX_CONCURRENT) return false;
+  await pool.query(
+    `INSERT INTO entry_variant_pending (user_id, strategy, variant_id, ticker, underlying, direction,
+       signal_price, atr_pct, sl_pct, target_r, score, contracts, notional_usd, cost_bps, cost_model,
+       funding_model, max_hours, context_json, knobs_json, expires_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20::jsonb,
+       now() + ($21::int * interval '1 millisecond'))`,
+    [
+      userId,
+      p2.strategy,
+      p2.variantId,
+      p2.ticker,
+      p2.underlying,
+      p2.direction,
+      p2.signalPrice,
+      p2.atrPct,
+      p2.slPct,
+      p2.targetR,
+      p2.score,
+      p2.contracts,
+      p2.notional,
+      p2.costBps,
+      p2.costModel,
+      p2.fundingModel,
+      p2.maxHours,
+      JSON.stringify(p2.contextJson),
+      JSON.stringify(p2.knobs),
+      VARIANT_PENDING_MAX_AGE_MS
+    ]
+  ).catch(() => {
+  });
+  return true;
+}
+async function openEntryVariantTrade(userId, p2, entryPrice, bid, ask) {
+  const short = p2.direction === "short";
+  const slPct = Number(p2.sl_pct);
+  const targetR = Number(p2.target_r) || 2;
+  const entry = entryPrice;
+  const stop = short ? entry * (1 + slPct / 100) : entry * (1 - slPct / 100);
+  const target = short ? entry * (1 - slPct * targetR / 100) : entry * (1 + slPct * targetR / 100);
+  const contracts = Number(p2.contracts);
+  const notional = contracts * entry;
+  const isParent = String(p2.variant_id) === "PARENT";
+  const ins = await pool.query(
+    `INSERT INTO kalshi_perp_shadow_trades (user_id, strategy, ticker, underlying, direction, entry_price, entry_bid, entry_ask,
+       stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, funding_model, score, max_hours,
+       variant_id, exclude_from_stats)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
+    [
+      userId,
+      p2.strategy,
+      p2.ticker,
+      p2.underlying,
+      p2.direction,
+      entry,
+      bid,
+      ask,
+      stop,
+      target,
+      slPct,
+      contracts,
+      notional,
+      Number(p2.cost_bps),
+      p2.cost_model,
+      p2.funding_model,
+      p2.score,
+      Number(p2.max_hours),
+      isParent ? null : String(p2.variant_id),
+      isParent ? false : true
+    ]
+  ).catch(() => null);
+  const id = ins?.rows?.[0]?.id;
+  if (!id) return false;
+  const c = p2.context_json ?? {};
+  await pool.query(
+    `INSERT INTO kalshi_perp_shadow_context (trade_id, user_id, strategy, ticker, direction, spread_bps, volume_24h_usd, open_interest,
+       atr_pct, h1_trend, h4_trend, htf_aligned, funding_rate_at_entry, session_et, hour_utc, hour_et, day_of_week,
+       earnings_within_48h, corporate_action_pending, live_gate_blocked, leverage_estimate, tags, advice_at_entry,
+       vp_poc, vp_vah, vp_val, vp_position,
+       ai_judge_verdict, ai_judge_confidence, ai_judge_reason, ai_judge_model, ai_judge_failure, ai_judge_metered,
+       sa_virtual_equity_usd, sa_mode,
+       setup_grade, grade_favor, grade_judge, grade_plan)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39) ON CONFLICT (trade_id) DO NOTHING`,
+    [
+      id,
+      userId,
+      p2.strategy,
+      p2.ticker,
+      p2.direction,
+      c.spread_bps ?? null,
+      c.volume_24h_usd ?? null,
+      c.open_interest ?? null,
+      c.atr_pct ?? null,
+      c.h1_trend ?? null,
+      c.h4_trend ?? null,
+      c.htf_aligned ?? null,
+      c.funding_rate_at_entry ?? null,
+      c.session_et ?? null,
+      c.hour_utc ?? null,
+      c.hour_et ?? null,
+      c.day_of_week ?? null,
+      c.earnings_within_48h ?? null,
+      c.corporate_action_pending ?? null,
+      c.live_gate_blocked ?? null,
+      c.leverage_estimate ?? null,
+      c.tags ?? [],
+      c.advice_at_entry ?? null,
+      c.vp_poc ?? null,
+      c.vp_vah ?? null,
+      c.vp_val ?? null,
+      c.vp_position ?? null,
+      c.ai_judge_verdict ?? null,
+      c.ai_judge_confidence ?? null,
+      c.ai_judge_reason ?? null,
+      c.ai_judge_model ?? null,
+      c.ai_judge_failure ?? null,
+      c.ai_judge_metered ?? null,
+      c.sa_virtual_equity_usd ?? null,
+      c.sa_mode ?? null,
+      c.setup_grade ?? null,
+      c.grade_favor ?? null,
+      c.grade_judge ?? null,
+      c.grade_plan ?? null
+    ]
+  ).catch(() => {
+  });
+  return true;
+}
+async function processEntryVariantPending(userId) {
+  const { rows } = await pool.query(
+    `SELECT * FROM entry_variant_pending WHERE user_id=$1 AND status='pending' ORDER BY signal_at ASC LIMIT 40`,
+    [userId]
+  ).catch(() => ({ rows: [] }));
+  let entered = 0, expired = 0;
+  for (const p2 of rows) {
+    const knobs = parseVariantKnobs(p2.knobs_json);
+    if (!knobs) {
+      await pool.query(`UPDATE entry_variant_pending SET status='expired', status_reason='bad knobs', updated_at=now() WHERE id=$1`, [p2.id]).catch(() => {
+      });
+      expired++;
+      continue;
+    }
+    const nowMs = Date.now();
+    const bars = await getPerpBars(p2.ticker, "15m", 40).catch(() => []);
+    const touch = await getPerpTouch(p2.ticker).catch(() => null);
+    const atrPrice = Number(p2.signal_price) * (Number(p2.atr_pct) || 0) / 100;
+    const touchPrice = p2.direction === "long" ? touch?.ask ?? null : touch?.bid ?? null;
+    const res2 = evaluateVariantTrigger({
+      knobs,
+      direction: p2.direction === "short" ? "short" : "long",
+      signalPrice: Number(p2.signal_price),
+      atrPrice,
+      signalAtMs: new Date(p2.signal_at).getTime(),
+      expiresAtMs: new Date(p2.expires_at).getTime(),
+      touchPrice
+    }, bars.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c })), nowMs);
+    if (res2.action === "wait") continue;
+    if (res2.action === "expire") {
+      await pool.query(`UPDATE entry_variant_pending SET status='expired', status_reason=$2, updated_at=now() WHERE id=$1`, [p2.id, res2.note]).catch(() => {
+      });
+      expired++;
+      continue;
+    }
+    const opened = await openEntryVariantTrade(userId, p2, res2.entryPrice, touch?.bid ?? null, touch?.ask ?? null);
+    await pool.query(
+      `UPDATE entry_variant_pending SET status=$2, status_reason=$3, updated_at=now() WHERE id=$1`,
+      [p2.id, opened ? "entered" : "expired", opened ? res2.note : "activation failed"]
+    ).catch(() => {
+    });
+    if (opened) entered++;
+    else expired++;
+  }
+  return { entered, expired };
+}
+async function rotateEntryVariantSlots(userId) {
+  const { rows } = await pool.query(
+    `SELECT DISTINCT strategy FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND variant_id IS NULL`,
+    [userId]
+  ).catch(() => ({ rows: [] }));
+  const strategies = rows.map((r) => String(r.strategy));
+  if (!strategies.length) return;
+  await rotateVariantSlots(userId, async (strategy, variantId) => {
+    const variants = await knownVariants(userId, strategy).catch(() => []);
+    const v = findVariant(variants, variantId);
+    if (!v) return { resolved: 0, createdAtMs: Date.now() };
+    return variantResolvedCount(userId, strategy, v);
+  }, strategies).catch(() => {
+  });
+}
 async function runKalshiStockShadowCycle(userId) {
   if (!stockShadowEnabled()) return { opened: 0, closed: 0 };
   await ensureKalshiPerpShadowTables();
@@ -77190,6 +78260,16 @@ async function runKalshiStockShadowCycle(userId) {
   const wsOn = winSideBrainOn();
   const wsFavorBuckets = wsOn ? await computeWinSideFavorBuckets(userId).catch(() => []) : [];
   const wsDefaults = winSideRecipesOn() ? await recipeDefaultsCached(userId).catch(() => ({})) : {};
+  const evOn = entryVariantsOn();
+  const evDefaults = evOn ? await variantDefaultsCached(userId).catch(() => ({})) : {};
+  if (evOn) {
+    await ensureEntryVariantTables().catch(() => {
+    });
+    await processEntryVariantPending(userId).catch((e) => console.error("[entry-variants] pending processing failed (non-fatal):", e?.message ?? e));
+    await rotateEntryVariantSlots(userId).catch(() => {
+    });
+  }
+  const evBestSessionCache = /* @__PURE__ */ new Map();
   const judgeOn = kalshiPerpAiJudgeEnabled();
   const plansOn = kalshiPerpWatchPlansEnabled();
   const planCycle = newPerpPlanCycle();
@@ -77242,13 +78322,13 @@ async function runKalshiStockShadowCycle(userId) {
   const fundingBook = fundingFadeEnabled() ? await buildFundingFadeBook(markets.map((m) => m.ticker)).catch(() => null) : null;
   const actions = await getPerpCorporateActions().catch(() => []);
   const pendingCa = new Set(actions.filter((a) => a.status === "scheduled" && a.effectiveMs != null && a.effectiveMs <= Date.now() + 24 * 36e5).map((a) => a.ticker));
-  const { rows: open2 } = await pool.query(`SELECT strategy, underlying FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND status='open'`, [userId]);
+  const { rows: open2 } = await pool.query(`SELECT strategy, underlying FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND status='open' AND variant_id IS NULL`, [userId]);
   const { rows: recent } = await pool.query(
-    `SELECT strategy, underlying FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND status='closed' AND closed_at >= now() - ($2::text || ' milliseconds')::interval`,
+    `SELECT strategy, underlying FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND status='closed' AND variant_id IS NULL AND closed_at >= now() - ($2::text || ' milliseconds')::interval`,
     [userId, String(COOLDOWN_MS2())]
   );
   const { rows: orbPrior } = await pool.query(
-    `SELECT ticker, opened_at FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND strategy='orb' AND opened_at >= now() - interval '30 hours'`,
+    `SELECT ticker, opened_at FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND strategy='orb' AND variant_id IS NULL AND opened_at >= now() - interval '30 hours'`,
     [userId]
   ).catch(() => ({ rows: [] }));
   const orbPriorList = orbPrior.map((r) => ({ ticker: String(r.ticker), openedAtMs: new Date(r.opened_at).getTime() }));
@@ -77541,14 +78621,6 @@ async function runKalshiStockShadowCycle(userId) {
           sentimentBriefLine: sbLine
         }).catch(() => null);
       }
-      const ins = await pool.query(
-        `INSERT INTO kalshi_perp_shadow_trades (user_id, strategy, ticker, underlying, direction, entry_price, entry_bid, entry_ask,
-           stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, funding_model, score, max_hours)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
-        [userId, sig.strategy, mkt.ticker, mkt.underlying, sig.direction, entry, bid, ask, stop, target, effSlPct, contracts, notional, costBps, costModel, exactEra ? COST_MODEL_EXACT : "legacy", sig.score, paperMaxHoursFor2(sig.strategy)]
-      );
-      const id = ins.rows[0]?.id;
-      if (!id) continue;
       const adviceAtEntry = budgetDegradedEntry ? `${adviceFor3(stats, sig.strategy, ctx)} | ${KALSHI_PERP_DEGRADED_CONTEXT_LINE}` : adviceFor3(stats, sig.strategy, ctx);
       let setupGrade = null;
       let gradeFavor = null;
@@ -77574,6 +78646,105 @@ async function runKalshiStockShadowCycle(userId) {
         gradeJudge = judgeOn ? legs.judge : null;
         gradePlan = plansOn ? legs.plan : null;
       }
+      const evDefaultId = evOn ? evDefaults[sig.strategy] : void 0;
+      let evDefaultKnobs = null;
+      if (evDefaultId) {
+        const evKnown = await knownVariants(userId, sig.strategy).catch(() => []);
+        const evDef = findVariant(evKnown, String(evDefaultId));
+        if (evDef) {
+          evDefaultKnobs = evDef.knobs;
+          if (variantClass(evDef.knobs) === "F") {
+            let evBest = null;
+            if (evDef.knobs.context_filter === "best_session") {
+              if (!evBestSessionCache.has(sig.strategy)) {
+                evBestSessionCache.set(sig.strategy, await parentBestSession(userId, sig.strategy).catch(() => null));
+              }
+              evBest = evBestSessionCache.get(sig.strategy) ?? null;
+            }
+            const takes = filterAccepts(evDef.knobs, {
+              score: sig.score,
+              htfAligned: aligned,
+              session: ctx.session_et,
+              buckets: winSideBucketsOf({
+                session_et: ctx.session_et,
+                direction: sig.direction,
+                atr_pct: atrPct,
+                funding_rate_at_entry: fundEst?.rate ?? null,
+                htf_aligned: aligned,
+                hour_et: et.hour,
+                vp_position: vpPos,
+                ai_judge_verdict: judge?.verdict ?? null
+              })
+            }, { parentThreshold: MIN_CONF(), favorBuckets: wsFavorBuckets, bestSession: evBest }, sig.strategy);
+            if (!takes) continue;
+          } else {
+            await createEntryVariantPending(userId, {
+              variantId: "PARENT",
+              strategy: sig.strategy,
+              ticker: mkt.ticker,
+              underlying: mkt.underlying,
+              direction: sig.direction,
+              signalPrice: entry,
+              atrPct,
+              slPct: effSlPct,
+              targetR: RR(),
+              score: sig.score,
+              contracts,
+              notional,
+              costBps,
+              costModel,
+              fundingModel: exactEra ? COST_MODEL_EXACT : "legacy",
+              maxHours: paperMaxHoursFor2(sig.strategy),
+              knobs: evDef.knobs,
+              contextJson: {
+                spread_bps: spreadBps,
+                volume_24h_usd: mkt.volume24hNotionalUsd,
+                open_interest: mkt.openInterest,
+                atr_pct: atrPct,
+                h1_trend: h1Trend,
+                h4_trend: h4Trend,
+                htf_aligned: aligned,
+                funding_rate_at_entry: fundEst?.rate ?? null,
+                session_et: ctx.session_et,
+                hour_utc: new Date(now).getUTCHours(),
+                hour_et: et.hour,
+                day_of_week: et.dow,
+                earnings_within_48h: earnings48,
+                corporate_action_pending: pendingCa.has(mkt.ticker),
+                live_gate_blocked: agreeing < 2,
+                leverage_estimate: mkt.leverageEstimate,
+                tags,
+                advice_at_entry: adviceAtEntry,
+                vp_poc: vpProfile?.poc ?? null,
+                vp_vah: vpProfile?.vah ?? null,
+                vp_val: vpProfile?.val ?? null,
+                vp_position: vpPos,
+                ai_judge_verdict: judge?.verdict ?? null,
+                ai_judge_confidence: judge?.confidence ?? null,
+                ai_judge_reason: judge?.reason ?? null,
+                ai_judge_model: judge?.model ?? null,
+                ai_judge_failure: judge?.failure ?? null,
+                ai_judge_metered: judge ? judge.metered : null,
+                sa_virtual_equity_usd: saOn && saWallet ? saWallet.equityUsd : null,
+                sa_mode: saOn && saWallet ? perpSaMode(saWallet.equityUsd) : null,
+                setup_grade: setupGrade,
+                grade_favor: gradeFavor,
+                grade_judge: gradeJudge,
+                grade_plan: gradePlan
+              }
+            });
+            continue;
+          }
+        }
+      }
+      const ins = await pool.query(
+        `INSERT INTO kalshi_perp_shadow_trades (user_id, strategy, ticker, underlying, direction, entry_price, entry_bid, entry_ask,
+           stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, funding_model, score, max_hours)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
+        [userId, sig.strategy, mkt.ticker, mkt.underlying, sig.direction, entry, bid, ask, stop, target, effSlPct, contracts, notional, costBps, costModel, exactEra ? COST_MODEL_EXACT : "legacy", sig.score, paperMaxHoursFor2(sig.strategy)]
+      );
+      const id = ins.rows[0]?.id;
+      if (!id) continue;
       await pool.query(
         `INSERT INTO kalshi_perp_shadow_context (trade_id, user_id, strategy, ticker, direction, spread_bps, volume_24h_usd, open_interest,
            atr_pct, h1_trend, h4_trend, htf_aligned, funding_rate_at_entry, session_et, hour_utc, hour_et, day_of_week,
@@ -77629,6 +78800,69 @@ async function runKalshiStockShadowCycle(userId) {
       open2.push({ strategy: sig.strategy, underlying: mkt.underlying });
       if (viaPlan) notePerpPlanEntry(userId);
       opened++;
+      if (evOn) {
+        const evActive = await getActiveVariants(userId, sig.strategy).catch(() => ({ active: [], queued: [] }));
+        const evKnown = await knownVariants(userId, sig.strategy).catch(() => []);
+        for (const vid of evActive.active) {
+          const v = findVariant(evKnown, vid);
+          if (!v || variantClass(v.knobs) !== "T") continue;
+          await createEntryVariantPending(userId, {
+            variantId: vid,
+            strategy: sig.strategy,
+            ticker: mkt.ticker,
+            underlying: mkt.underlying,
+            direction: sig.direction,
+            signalPrice: entry,
+            atrPct,
+            slPct: effSlPct,
+            targetR: RR(),
+            score: sig.score,
+            contracts,
+            notional,
+            costBps,
+            costModel,
+            fundingModel: exactEra ? COST_MODEL_EXACT : "legacy",
+            maxHours: paperMaxHoursFor2(sig.strategy),
+            knobs: v.knobs,
+            contextJson: {
+              spread_bps: spreadBps,
+              volume_24h_usd: mkt.volume24hNotionalUsd,
+              open_interest: mkt.openInterest,
+              atr_pct: atrPct,
+              h1_trend: h1Trend,
+              h4_trend: h4Trend,
+              htf_aligned: aligned,
+              funding_rate_at_entry: fundEst?.rate ?? null,
+              session_et: ctx.session_et,
+              hour_utc: new Date(now).getUTCHours(),
+              hour_et: et.hour,
+              day_of_week: et.dow,
+              earnings_within_48h: earnings48,
+              corporate_action_pending: pendingCa.has(mkt.ticker),
+              live_gate_blocked: agreeing < 2,
+              leverage_estimate: mkt.leverageEstimate,
+              tags,
+              advice_at_entry: adviceAtEntry,
+              vp_poc: vpProfile?.poc ?? null,
+              vp_vah: vpProfile?.vah ?? null,
+              vp_val: vpProfile?.val ?? null,
+              vp_position: vpPos,
+              ai_judge_verdict: judge?.verdict ?? null,
+              ai_judge_confidence: judge?.confidence ?? null,
+              ai_judge_reason: judge?.reason ?? null,
+              ai_judge_model: judge?.model ?? null,
+              ai_judge_failure: judge?.failure ?? null,
+              ai_judge_metered: judge ? judge.metered : null,
+              sa_virtual_equity_usd: saOn && saWallet ? saWallet.equityUsd : null,
+              sa_mode: saOn && saWallet ? perpSaMode(saWallet.equityUsd) : null,
+              setup_grade: setupGrade,
+              grade_favor: gradeFavor,
+              grade_judge: gradeJudge,
+              grade_plan: gradePlan
+            }
+          });
+        }
+      }
     }
   }
   return { opened, closed };
@@ -77675,7 +78909,7 @@ function startKalshiStockShadow() {
   setInterval(tick3, TICK_MS3).unref?.();
   console.log("[kalshi-stock-shadow] started \u2014 SHADOW lane on public Kalshi perp data (no credentials, no orders).");
 }
-var stockOrbEnabled, num14, stockShadowEnabled, accountSimEnabled, MAX_OPEN2, MAX_PER_STRAT2, COOLDOWN_MS2, EVERY_MS2, TICK_MS3, NOTIONAL2, MIN_CONF, FEE_BPS, SL_LO, SL_HI, ATR_MULT2, RR, maxValidReturnPct, maxValidEntryUsd, statsRepairEnabled, STATS_REPAIR_REASON, _statsRepair, CRYPTO_PORTS, OPTIONS_PORTS, etFmt, _statsCache2, toIso, emaTrend, crossUp, crossDown, rsiAbove, rsiBelow, rsiCrossUp, rsiCrossDown, emaAbove, emaBelow, FX_PORTS, PERP_STRATEGY_KEYS, OPTIONS_CFG, _lastEntryRun, _ownerId, _started6, _tickInFlight;
+var stockOrbEnabled, num14, stockShadowEnabled, accountSimEnabled, MAX_OPEN2, MAX_PER_STRAT2, COOLDOWN_MS2, EVERY_MS2, TICK_MS3, NOTIONAL2, MIN_CONF, FEE_BPS, SL_LO, SL_HI, ATR_MULT2, RR, maxValidReturnPct, maxValidEntryUsd, statsRepairEnabled, STATS_REPAIR_REASON, _statsRepair, CRYPTO_PORTS, OPTIONS_PORTS, etFmt, _statsCache2, toIso, emaTrend, crossUp, crossDown, rsiAbove, rsiBelow, rsiCrossUp, rsiCrossDown, emaAbove, emaBelow, FX_PORTS, PERP_STRATEGY_KEYS, OPTIONS_CFG, VARIANT_BOOK_MAX_CONCURRENT, _lastEntryRun, _ownerId, _started6, _tickInFlight;
 var init_kalshi_stock_shadow = __esm({
   "server/services/kalshi-stock-shadow.ts"() {
     "use strict";
@@ -77688,6 +78922,7 @@ var init_kalshi_stock_shadow = __esm({
     init_kalshi_orb();
     init_kalshi_perp_brain();
     init_win_side_brain();
+    init_entry_variants();
     init_kalshi_earnings_calendar();
     init_kalshi_funding_fade();
     init_kalshi_perp_costs();
@@ -77766,6 +79001,7 @@ var init_kalshi_stock_shadow = __esm({
       targetDelta: 0.3,
       expiryPreference: "weekly"
     };
+    VARIANT_BOOK_MAX_CONCURRENT = 4;
     _lastEntryRun = /* @__PURE__ */ new Map();
     _ownerId = null;
     _started6 = false;
@@ -79166,18 +80402,18 @@ var init_shadow_live_toggles = __esm({
 
 // server/services/kalshi-price-snapshots.ts
 function ensureKalshiPriceSnapshotTable() {
-  if (!_ensured14) {
-    _ensured14 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_price_snapshots (
+  if (!_ensured15) {
+    _ensured15 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_price_snapshots (
       id serial PRIMARY KEY, lane text NOT NULL, user_id int NOT NULL,
       market_ticker text NOT NULL, event_ticker text, series_ticker text,
       yes_bid_cents int, yes_ask_cents int, last_price_cents int,
       volume double precision, kind text NOT NULL DEFAULT 'interval',
       captured_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_price_snapshots_market_time ON kalshi_price_snapshots (market_ticker, captured_at)`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_price_snapshots_time ON kalshi_price_snapshots (captured_at)`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_price_snapshots_lane_user ON kalshi_price_snapshots (lane, user_id)`)).then(() => void 0).catch((e) => {
-      _ensured14 = null;
+      _ensured15 = null;
       throw e;
     });
   }
-  return _ensured14;
+  return _ensured15;
 }
 async function recordKalshiPriceSnapshots(rows) {
   if (!rows.length) return 0;
@@ -79241,12 +80477,12 @@ async function pruneKalshiPriceSnapshots(nowMs = Date.now()) {
     return -1;
   }
 }
-var _ensured14, centsOrNull, INTERVAL_RETENTION_DAYS, DECISION_RETENTION_DAYS, _lastPruneMs;
+var _ensured15, centsOrNull, INTERVAL_RETENTION_DAYS, DECISION_RETENTION_DAYS, _lastPruneMs;
 var init_kalshi_price_snapshots = __esm({
   "server/services/kalshi-price-snapshots.ts"() {
     "use strict";
     init_db();
-    _ensured14 = null;
+    _ensured15 = null;
     centsOrNull = (v) => v == null || !Number.isFinite(v) ? null : Math.round(v);
     INTERVAL_RETENTION_DAYS = 45;
     DECISION_RETENTION_DAYS = 180;
@@ -79358,7 +80594,7 @@ async function fetchNwsForecastHigh(city, targetLocalDate, fetcher = defaultFetc
 function localDateInTz2(ms, tz) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
 }
-function medianOf2(vals) {
+function medianOf3(vals) {
   const s = [...vals].sort((a, b) => a - b);
   return s.length ? s[Math.floor(s.length / 2)] : 0;
 }
@@ -79421,7 +80657,7 @@ async function runKalshiWeatherShadowCycle(userId) {
         result.snapshots += await recordKalshiPriceSnapshots(snapRows);
         continue;
       }
-      const median = medianOf2(members);
+      const median = medianOf3(members);
       const mean = members.reduce((a, b) => a + b, 0) / members.length;
       const guard = biasGuardBlocks(median, event.brackets, MAX_BIAS_DEGREES());
       const candidates = [];
@@ -80730,7 +81966,7 @@ async function fetchOddsPapiGames2(league, fetcher, oddsCallBudget) {
 function localDateInTz3(ms, tz) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
 }
-function medianOf3(vals) {
+function medianOf4(vals) {
   const s = [...vals].sort((a, b) => a - b);
   return s.length ? s[Math.floor(s.length / 2)] : 0;
 }
@@ -80746,7 +81982,7 @@ async function fetchWeatherMembers(city, targetLocalDate) {
   } catch {
   }
   const members = [...gfs, ...ecmwf];
-  return { members, gfsCount: gfs.length, ecmwfCount: ecmwf.length, medianF: medianOf3(members) };
+  return { members, gfsCount: gfs.length, ecmwfCount: ecmwf.length, medianF: medianOf4(members) };
 }
 function lastLateFavoriteShadowCycle() {
   return _lastCycle3;
@@ -96046,9 +97282,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "5b1ba6d0-dirty";
-var BUILD_BRANCH = "feat/lesson-practice";
-var BUILT_AT = "2026-12-07T01:50:33.027Z";
+var BUILD_COMMIT = "7569d0a0-dirty";
+var BUILD_BRANCH = "feat/entry-variants";
+var BUILT_AT = "2026-12-08T16:08:24.326Z";
 
 // server/stripe.ts
 init_db();
@@ -116791,6 +118027,25 @@ Rules:
       res2.status(500).json({ error: err.message });
     }
   });
+  app2.post("/api/kalshi-entry-variants/variant-default", async (req, res2) => {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
+    try {
+      const { setVariantDefault: setVariantDefault2, knownVariants: knownVariants2, entryVariantsOn: entryVariantsOn2 } = await Promise.resolve().then(() => (init_entry_variants(), entry_variants_exports));
+      if (!entryVariantsOn2()) return res2.status(409).json({ error: "Entry variants are switched off (ENTRY_VARIANTS / WIN_SIDE_BRAIN)" });
+      const strategy = typeof req.body?.strategy === "string" ? req.body.strategy.trim() : "";
+      const variant = typeof req.body?.variant === "string" ? req.body.variant.trim() : "";
+      if (!strategy) return res2.status(400).json({ error: "strategy is required" });
+      if (!variant) return res2.status(400).json({ error: "variant is required" });
+      if (variant !== "V0") {
+        const known = await knownVariants2(req.user.id, strategy);
+        if (!known.some((v) => v.id === variant)) return res2.status(400).json({ error: `unknown variant ${variant} for strategy ${strategy}` });
+      }
+      const defaults = await setVariantDefault2(req.user.id, strategy, variant);
+      res2.json({ ok: true, defaults });
+    } catch (err) {
+      res2.status(500).json({ error: err.message });
+    }
+  });
   app2.get("/api/win-side-lanes", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     try {
@@ -125958,9 +127213,9 @@ This request will not trigger a transaction or cost any fees.`;
     try {
       const keys = await storage.getUserApiKeys(req.user.id);
       if (!aiKeyHealthEnabled()) {
-        const activeKey = keys.find((k2) => k2.isActive && k2.apiKey && k2.isValid === true);
-        if (activeKey) {
-          res2.json({ source: "own", provider: activeKey.provider });
+        const activeKey2 = keys.find((k2) => k2.isActive && k2.apiKey && k2.isValid === true);
+        if (activeKey2) {
+          res2.json({ source: "own", provider: activeKey2.provider });
         } else {
           res2.json({ source: "platform", provider: null });
         }
