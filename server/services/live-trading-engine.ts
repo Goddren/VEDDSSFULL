@@ -8880,6 +8880,59 @@ export async function getOrbState(userId: number, symbol: string): Promise<OrbSt
   return state;
 }
 
+export interface OrbChartData {
+  symbol: string;
+  candles: OrbCandle[]; // oldest-first, for charting
+  state: OrbState;
+  fetchedAt: string;
+}
+
+// 20s cache: the chart modal polls while open; don't hammer the data feed.
+const _orbChartCache = new Map<string, { at: number; data: OrbChartData }>();
+
+/**
+ * ORB formation chart data for one symbol: M5 candles + the same ORB state
+ * math the autonomous lane runs, but WITHOUT the 9:30 AM–3:00 PM ET window
+ * gate — a user tapping a signal card after hours still sees today's
+ * formation. Read-only; never affects trading decisions.
+ */
+export async function getOrbChartData(userId: number, symbol: string): Promise<OrbChartData | null> {
+  const key = `${userId}:${symbol}`;
+  const hit = _orbChartCache.get(key);
+  if (hit && Date.now() - hit.at < 20000) return hit.data;
+
+  const assetType = marketDataService.detectAssetType(symbol);
+  let m5BC: OrbCandle[]; // newest-first, as computeOrbStateFromCandles expects
+  let currentPrice: number;
+
+  if (assetType === 'index') {
+    const brokerM5 = await getBrokerIndexCandles(userId, symbol, 'M5');
+    if (!brokerM5 || brokerM5.length < 6) return null;
+    m5BC = brokerM5;
+    currentPrice = m5BC[0].c;
+  } else {
+    const m5Result = await marketDataService.fetchMarketData({
+      symbol, assetType, timeframe: '5m', limit: 120,
+    });
+    if (!m5Result.bars || m5Result.bars.length < 6) return null;
+    const m5Bars = m5Result.bars;
+    currentPrice = m5Bars[m5Bars.length - 1].close;
+    const toBC = (b: any) => ({ o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume ?? 0, t: Math.floor((b.timestamp ?? Date.now()) / 1000) });
+    m5BC = [...m5Bars].reverse().map(toBC);
+  }
+
+  const todayKey = getNYTime(Date.now()).dateStr;
+  const state = computeOrbStateFromCandles(m5BC, currentPrice, todayKey);
+  const data: OrbChartData = {
+    symbol,
+    candles: [...m5BC].reverse(),
+    state,
+    fetchedAt: new Date().toISOString(),
+  };
+  _orbChartCache.set(key, { at: Date.now(), data });
+  return data;
+}
+
 // Sniper-ORB master gate: env kill switch + per-engine config toggle.
 function sniperOrbEnabled(config: LiveEngineConfig): boolean {
   return process.env.SNIPER_ORB !== 'off' && config.enableSniperORB !== false;
@@ -8964,6 +9017,13 @@ async function runORBAutonomousScan(userId: number): Promise<void> {
         type: 'signal', symbol, direction,
         message: `🚀 ORB AUTO SIGNAL [${symbol}]: ${direction} — retest at ${entry.toFixed(4)} | ORB ${orbLow.toFixed(4)}–${orbHigh.toFixed(4)} | SS AI ${aiScore}/100 | SL ${sl.toFixed(4)} TP1 ${tp1.toFixed(4)}`,
         confidence: aiScore,
+        // Structured levels so the feed card can open the formation chart
+        // without parsing the message string.
+        details: {
+          strategy: 'orb_breakout',
+          phase: 'retest',
+          orbHigh, orbLow, entry, sl, tp1, tp2, aiScore,
+        },
       });
 
       state.orbDailyFired[symbol] = todayKey;
