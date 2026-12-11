@@ -15414,9 +15414,9 @@ function parseProposalResponse(content) {
   return out;
 }
 async function callProposalAi(userId, prompt) {
-  const client2 = await getUniversalAIClientForUser(userId, { engine: true, engineLane: "protected" });
-  const modelId = client2.defaultModel || "gpt-4o-mini";
-  const call = client2.chat.completions.create({
+  const client3 = await getUniversalAIClientForUser(userId, { engine: true, engineLane: "protected" });
+  const modelId = client3.defaultModel || "gpt-4o-mini";
+  const call = client3.chat.completions.create({
     model: modelId,
     messages: [
       { role: "system", content: prompt.system },
@@ -17900,13 +17900,13 @@ async function persist(userId, blob) {
   } catch {
   }
 }
-async function runDeepAnalysis(input, client2) {
+async function runDeepAnalysis(input, client3) {
   if (!await engineAiBudgetAllows(input.userId, "protected")) {
     throw engineAiBudgetError();
   }
   const { system, user } = buildWatchPlanPrompt(input);
-  const modelId = client2.defaultModel || getUserModelPreference(input.userId) || "gpt-4o-mini";
-  const call = client2.chat.completions.create({
+  const modelId = client3.defaultModel || getUserModelPreference(input.userId) || "gpt-4o-mini";
+  const call = client3.chat.completions.create({
     model: modelId,
     messages: [
       { role: "system", content: system },
@@ -17924,8 +17924,8 @@ async function runDeepAnalysis(input, client2) {
   return { content, model: resp?.model || modelId };
 }
 async function realDeepCall(input) {
-  const client2 = await getUniversalAIClientForUser(input.userId);
-  return runDeepAnalysis(input, client2);
+  const client3 = await getUniversalAIClientForUser(input.userId);
+  return runDeepAnalysis(input, client3);
 }
 async function logPlanEvent(plan, event, detail) {
   try {
@@ -18384,13 +18384,13 @@ function countActiveCryptoPlans(userId, now = Date.now()) {
 function newCryptoPlanCycle() {
   return { deepUsed: 0, deepCap: cryptoPlanMaxDeepPerCycle() };
 }
-async function runCryptoDeepStudy(input, client2) {
+async function runCryptoDeepStudy(input, client3) {
   if (!await engineAiBudgetAllows(input.userId, "protected")) {
     throw engineAiBudgetError();
   }
   const { system, user } = buildCryptoWatchPlanPrompt(input);
-  const modelId = client2.defaultModel || getUserModelPreference(input.userId) || "gpt-4o-mini";
-  const call = client2.chat.completions.create({
+  const modelId = client3.defaultModel || getUserModelPreference(input.userId) || "gpt-4o-mini";
+  const call = client3.chat.completions.create({
     model: modelId,
     messages: [
       { role: "system", content: system },
@@ -18409,8 +18409,8 @@ async function runCryptoDeepStudy(input, client2) {
   return { content, model: resp?.model || modelId };
 }
 async function realDeepCall2(input) {
-  const client2 = await getUniversalAIClientForUser(input.userId);
-  return runCryptoDeepStudy(input, client2);
+  const client3 = await getUniversalAIClientForUser(input.userId);
+  return runCryptoDeepStudy(input, client3);
 }
 async function resolveCryptoWatchPlanInner(input, cycle, deps = {}) {
   const now = (deps.now ?? Date.now)();
@@ -19232,7 +19232,7 @@ async function getCryptoAiConfirmation(opts) {
       console.log(`[crypto-ai-confirmation] ${opts.symbol} ${opts.direction}: verdict reused \u2014 ${cached2.reason}`);
       return cached2.verdict;
     }
-    const client2 = await getUniversalAIClientForUser(opts.userId, { engine: true, engineLane: opts.cacheScope ? "protected" : "general" });
+    const client3 = await getUniversalAIClientForUser(opts.userId, { engine: true, engineLane: opts.cacheScope ? "protected" : "general" });
     const recent = opts.candles.slice(-20);
     const candleSummary = recent.map((c) => {
       const tNum = Number(c.t);
@@ -19269,7 +19269,7 @@ RECENT CANDLES (oldest to most recent):
 ${candleSummary}
 
 Would you independently confirm this ${opts.direction} setup on its own merits as a crypto perpetual trade?`;
-    const modelId = client2.defaultModel || "gpt-4o-mini";
+    const modelId = client3.defaultModel || "gpt-4o-mini";
     const baseRequest = {
       model: modelId,
       messages: [
@@ -19279,11 +19279,11 @@ Would you independently confirm this ${opts.direction} setup on its own merits a
       response_format: { type: "json_object" },
       temperature: 0.3
     };
-    let r = await client2.chat.completions.create({ ...baseRequest, max_tokens: 700 });
+    let r = await client3.chat.completions.create({ ...baseRequest, max_tokens: 700 });
     let content = r.choices?.[0]?.message?.content || "";
     if (!content && r.choices?.[0]?.finish_reason === "length") {
       console.warn(`[crypto-ai-confirmation] ${opts.symbol}: 700-token budget produced zero content (finish_reason=length) on ${modelId} -- retrying once at 2500.`);
-      r = await client2.chat.completions.create({ ...baseRequest, max_tokens: 2500 });
+      r = await client3.chat.completions.create({ ...baseRequest, max_tokens: 2500 });
       content = r.choices?.[0]?.message?.content || "";
     }
     let parsed;
@@ -19296,7 +19296,7 @@ Would you independently confirm this ${opts.direction} setup on its own merits a
         parsed = JSON.parse(m[0]);
       } catch {
         console.warn(
-          `[crypto-ai-confirmation] ${opts.symbol}: primary JSON parse failed. finish_reason=${r.choices?.[0]?.finish_reason ?? "unknown"} model=${client2.defaultModel ?? "unknown"} contentLength=${content.length} content=${JSON.stringify(content)}`
+          `[crypto-ai-confirmation] ${opts.symbol}: primary JSON parse failed. finish_reason=${r.choices?.[0]?.finish_reason ?? "unknown"} model=${client3.defaultModel ?? "unknown"} contentLength=${content.length} content=${JSON.stringify(content)}`
         );
         const confirmedM = content.match(/"confirmed"\s*:\s*(true|false)/i);
         const directionM = content.match(/"direction"\s*:\s*"(BUY|SELL|NEUTRAL)"/i);
@@ -19321,7 +19321,7 @@ Would you independently confirm this ${opts.direction} setup on its own merits a
       aiDirection: direction,
       aiConfidence: confidence,
       reasoning: String(parsed.reasoning || "no reasoning returned"),
-      modelUsed: client2.defaultModel
+      modelUsed: client3.defaultModel
     };
     cryptoConfirmationCache.put(
       opts.userId,
@@ -21431,7 +21431,7 @@ function ensureShadowLedger() {
 async function shadowLedgerSummary(userId, days = 30) {
   await ensureShadowLedger();
   const since = `now() - ($2 || ' days')::interval`;
-  const q = (sql18) => pool.query(sql18, [userId, String(Math.max(1, Math.min(365, days)))]).then((r) => r.rows);
+  const q = (sql19) => pool.query(sql19, [userId, String(Math.max(1, Math.min(365, days)))]).then((r) => r.rows);
   const agg = `count(*)::int AS trades, count(*) FILTER (WHERE result='WIN')::int AS wins,
                round(avg(r_multiple)::numeric, 2)::float AS avg_r, round(sum(r_multiple)::numeric, 1)::float AS total_r`;
   const [bySource, bySession, byDirection, slices, alignment] = await Promise.all([
@@ -25103,15 +25103,15 @@ async function rebuildDailyLedgerFromClosedTrades(userId, connectionId, connecti
       `Refusing to rebuild ledger for connection ${connectionId}: would shrink ${existingDays} day(s) to ${byDay.size}. This looks like a truncated broker read. Re-run when the broker history is complete, or pass force to override.`
     );
   }
-  const client2 = await pool.connect();
+  const client3 = await pool.connect();
   try {
-    await client2.query("BEGIN");
-    await client2.query(
+    await client3.query("BEGIN");
+    await client3.query(
       `DELETE FROM prop_firm_daily_pnl WHERE connection_id = $1 AND connection_type = $2`,
       [connectionId, connectionType]
     );
     for (const [day, pnl] of Array.from(byDay)) {
-      await client2.query(
+      await client3.query(
         `INSERT INTO prop_firm_daily_pnl (user_id, connection_id, connection_type, trade_date, realized_pnl)
          VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (connection_id, connection_type, trade_date)
@@ -25119,13 +25119,13 @@ async function rebuildDailyLedgerFromClosedTrades(userId, connectionId, connecti
         [userId, connectionId, connectionType, day, round2(pnl)]
       );
     }
-    await client2.query("COMMIT");
+    await client3.query("COMMIT");
   } catch (err) {
-    await client2.query("ROLLBACK").catch(() => {
+    await client3.query("ROLLBACK").catch(() => {
     });
     throw err;
   } finally {
-    client2.release();
+    client3.release();
   }
   let totalPositive = 0, maxDay = 0, maxDayDate = null;
   for (const [day, pnl] of Array.from(byDay)) {
@@ -27116,7 +27116,7 @@ async function resolveDecisionShadow() {
 async function decisionShadowReport(userId, days = 14) {
   await ensureDecisionShadowTable();
   const d = Math.max(1, Math.min(90, Math.floor(Number(days) || 14)));
-  const q = (sql18) => pool.query(sql18, [userId, d]).then((r) => r.rows);
+  const q = (sql19) => pool.query(sql19, [userId, d]).then((r) => r.rows);
   const W = `user_id = $1 AND created_at > now() - ($2 || ' days')::interval`;
   const [coverage, lanes, agreement, disagreement, deciles, bySession, byPair] = await Promise.all([
     q(`SELECT count(DISTINCT scan_id) scans,
@@ -28363,9 +28363,9 @@ import OpenAI2 from "openai";
 async function callProvider(provider, model, systemPrompt, userPrompt, apiKey, openaiInstance) {
   switch (provider) {
     case "openai": {
-      const client2 = openaiInstance || new OpenAI2({ apiKey: apiKey || void 0 });
+      const client3 = openaiInstance || new OpenAI2({ apiKey: apiKey || void 0 });
       const supportsJson = model.startsWith("gpt");
-      const response = await client2.chat.completions.create({
+      const response = await client3.chat.completions.create({
         model,
         messages: [
           { role: "system", content: systemPrompt },
@@ -28380,8 +28380,8 @@ async function callProvider(provider, model, systemPrompt, userPrompt, apiKey, o
     case "anthropic": {
       if (!apiKey) throw new Error("Anthropic API key required");
       const Anthropic = (await import("@anthropic-ai/sdk")).default;
-      const client2 = new Anthropic({ apiKey });
-      const response = await client2.messages.create({
+      const client3 = new Anthropic({ apiKey });
+      const response = await client3.messages.create({
         model,
         max_tokens: 4e3,
         system: systemPrompt + " Always return valid JSON with no markdown formatting.",
@@ -28405,8 +28405,8 @@ async function callProvider(provider, model, systemPrompt, userPrompt, apiKey, o
     case "groq": {
       if (!apiKey) throw new Error("Groq API key required");
       const Groq = (await import("groq-sdk")).default;
-      const client2 = new Groq({ apiKey });
-      const response = await client2.chat.completions.create({
+      const client3 = new Groq({ apiKey });
+      const response = await client3.chat.completions.create({
         model,
         messages: [
           { role: "system", content: systemPrompt },
@@ -28421,8 +28421,8 @@ async function callProvider(provider, model, systemPrompt, userPrompt, apiKey, o
     case "mistral": {
       if (!apiKey) throw new Error("Mistral API key required");
       const { Mistral } = await import("@mistralai/mistralai");
-      const client2 = new Mistral({ apiKey });
-      const response = await client2.chat.complete({
+      const client3 = new Mistral({ apiKey });
+      const response = await client3.chat.complete({
         model,
         messages: [
           { role: "system", content: systemPrompt },
@@ -28437,8 +28437,8 @@ async function callProvider(provider, model, systemPrompt, userPrompt, apiKey, o
     }
     case "deepseek": {
       if (!apiKey) throw new Error("DeepSeek API key required");
-      const client2 = new OpenAI2({ apiKey, baseURL: "https://api.deepseek.com" });
-      const response = await client2.chat.completions.create({
+      const client3 = new OpenAI2({ apiKey, baseURL: "https://api.deepseek.com" });
+      const response = await client3.chat.completions.create({
         model,
         messages: [
           { role: "system", content: systemPrompt },
@@ -36358,23 +36358,23 @@ async function _fxLeaderTick() {
     }
     return;
   }
-  let client2 = null;
+  let client3 = null;
   try {
-    client2 = await pool2.connect();
-    const r = await client2.query("SELECT pg_try_advisory_lock($1) AS locked", [FX_LEADER_LOCK_KEY]);
+    client3 = await pool2.connect();
+    const r = await client3.query("SELECT pg_try_advisory_lock($1) AS locked", [FX_LEADER_LOCK_KEY]);
     if (r.rows?.[0]?.locked === true) {
-      client2.on?.("error", (e) => _dropFxLeadership(`session error (${e?.message})`));
-      _fxLeaderClient = client2;
+      client3.on?.("error", (e) => _dropFxLeadership(`session error (${e?.message})`));
+      _fxLeaderClient = client3;
       _fxIsLeader = true;
       console.log(`[FX leader] this instance is now the FX engine leader (pid ${process.pid}).`);
       await _restoreFxEnginesNotRunningHere();
       return;
     }
-    client2.release();
+    client3.release();
     await _breakStaleFxLeader(pool2);
   } catch (e) {
     try {
-      client2?.release(true);
+      client3?.release(true);
     } catch {
     }
     console.error("[FX leader] lock check failed \u2014 not trading from this instance (fail-closed):", e?.message);
@@ -39585,26 +39585,26 @@ async function maybeGoLive(userId, idea) {
     [userId, idea.model]
   ).catch(() => ({ rows: [{ n: 0 }] }));
   if (!fxModelDailyCapAllows(Number(usedRows[0]?.n) || 0, idea.model, settings)) return;
-  const client2 = await pool.connect();
+  const client3 = await pool.connect();
   let claimed = false;
   try {
-    await client2.query("BEGIN");
-    await client2.query("SELECT pg_advisory_xact_lock(918273700, $1)", [userId]);
-    const { rows } = await client2.query(
+    await client3.query("BEGIN");
+    await client3.query("SELECT pg_advisory_xact_lock(918273700, $1)", [userId]);
+    const { rows } = await client3.query(
       `SELECT COUNT(*)::int AS n FROM fx_model_decisions WHERE user_id=$1 AND model=$2 AND mode IN ('live','live_pending') AND created_at >= date_trunc('day', now())`,
       [userId, idea.model]
     );
     if (Number(rows[0]?.n) < cap) {
-      await client2.query(`UPDATE fx_model_decisions SET mode='live_pending' WHERE id=$1`, [idea.id]);
+      await client3.query(`UPDATE fx_model_decisions SET mode='live_pending' WHERE id=$1`, [idea.id]);
       claimed = true;
     }
-    await client2.query("COMMIT");
+    await client3.query("COMMIT");
   } catch (e) {
-    await client2.query("ROLLBACK").catch(() => {
+    await client3.query("ROLLBACK").catch(() => {
     });
     throw e;
   } finally {
-    client2.release();
+    client3.release();
   }
   if (!claimed) return;
   const stats = promotionStats(slice);
@@ -41777,8 +41777,8 @@ function hasHiddenReasoningOverhead(modelId) {
 }
 async function callAnthropicConfirmation(prompt, model, apiKey) {
   const Anthropic = (await import("@anthropic-ai/sdk")).default;
-  const client2 = new Anthropic({ apiKey, maxRetries: confirmationMaxRetries(2) });
-  const response = await client2.messages.create({
+  const client3 = new Anthropic({ apiKey, maxRetries: confirmationMaxRetries(2) });
+  const response = await client3.messages.create({
     model,
     max_tokens: 1e3,
     system: prompt.system + " Always return valid JSON with no markdown formatting.",
@@ -41800,8 +41800,8 @@ async function callGoogleConfirmation(prompt, model, apiKey) {
 }
 async function callGroqConfirmation(prompt, model, apiKey) {
   const Groq = (await import("groq-sdk")).default;
-  const client2 = new Groq({ apiKey, maxRetries: confirmationMaxRetries(2) });
-  const response = await client2.chat.completions.create({
+  const client3 = new Groq({ apiKey, maxRetries: confirmationMaxRetries(2) });
+  const response = await client3.chat.completions.create({
     model,
     messages: [
       { role: "system", content: prompt.system },
@@ -41816,8 +41816,8 @@ async function callGroqConfirmation(prompt, model, apiKey) {
 }
 async function callMistralConfirmation(prompt, model, apiKey) {
   const { Mistral } = await import("@mistralai/mistralai");
-  const client2 = new Mistral({ apiKey });
-  const response = await client2.chat.complete({
+  const client3 = new Mistral({ apiKey });
+  const response = await client3.chat.complete({
     model,
     messages: [
       { role: "system", content: prompt.system },
@@ -41841,9 +41841,9 @@ function extractThinkingTrace(content) {
   return { thinking: match[1].trim(), rest: content.slice(match.index + match[0].length) };
 }
 async function callOpenRouterConfirmation(prompt, model, apiKey) {
-  const client2 = buildOpenAICompatClient("openrouter", apiKey, { maxRetries: confirmationMaxRetries(4) });
+  const client3 = buildOpenAICompatClient("openrouter", apiKey, { maxRetries: confirmationMaxRetries(4) });
   const reasoning = isReasoningModel(model);
-  const response = await client2.chat.completions.create({
+  const response = await client3.chat.completions.create({
     model,
     messages: [
       { role: "system", content: prompt.system },
@@ -42455,8 +42455,8 @@ function buildOpenAICompatClient(provider, apiKey, opts) {
     openrouter: "https://openrouter.ai/api/v1"
   };
   const defaultHeaders = provider === "openrouter" ? { "HTTP-Referer": "https://veddbuild.com", "X-Title": "VEDDBuild" } : void 0;
-  const client2 = new OpenAI3({ apiKey, baseURL: baseURLs[provider], maxRetries: opts?.maxRetries ?? 4, timeout: 9e4, defaultHeaders });
-  const wrapper = client2;
+  const client3 = new OpenAI3({ apiKey, baseURL: baseURLs[provider], maxRetries: opts?.maxRetries ?? 4, timeout: 9e4, defaultHeaders });
+  const wrapper = client3;
   wrapper.defaultModel = PROVIDER_MODELS[provider];
   wrapper.provider = provider;
   return wrapper;
@@ -42635,17 +42635,17 @@ function makeFailoverClient(clients, userId, opts) {
     }
   };
 }
-function wrapEngineAiClient(client2, userId, lane = "general") {
-  return makeFailoverClient([client2], userId, { engine: true, engineLane: lane });
+function wrapEngineAiClient(client3, userId, lane = "general") {
+  return makeFailoverClient([client3], userId, { engine: true, engineLane: lane });
 }
 async function buildGroqEconomyClient(userGroqKey) {
   const apiKey = userGroqKey || process.env.GROQ_API_KEY;
   if (!apiKey) return null;
   try {
-    const client2 = buildOpenAICompatClient("groq", apiKey);
-    client2.defaultModel = "openai/gpt-oss-120b";
-    client2.provider = "groq";
-    return client2;
+    const client3 = buildOpenAICompatClient("groq", apiKey);
+    client3.defaultModel = "openai/gpt-oss-120b";
+    client3.provider = "groq";
+    return client3;
   } catch (e) {
     console.error("[AI] Failed to build Groq economy client:", e);
     return null;
@@ -43520,9 +43520,9 @@ Return JSON: { "grants": [ { "title", "funder", "description", "fundingAmount", 
   try {
     const aiClient = userId ? await getUniversalAIClientForUser(userId) : null;
     let content = null;
-    const client2 = aiClient || openai;
+    const client3 = aiClient || openai;
     const model = aiClient ? aiClient.defaultModel : "gpt-4o";
-    const response = await client2.chat.completions.create({
+    const response = await client3.chat.completions.create({
       model,
       messages: [
         { role: "system", content: systemPrompt },
@@ -43570,10 +43570,10 @@ DIFFERENTIATORS (use these to stand out):
 - Measurable community outcomes: each ambassador directly impacts 50-200 community members in financial literacy
 `;
   const aiClient = options?.userId ? await getUniversalAIClientForUser(options.userId) : null;
-  const client2 = aiClient || openai;
+  const client3 = aiClient || openai;
   const model = aiClient ? aiClient.defaultModel : "gpt-4o";
   const callAI3 = async (systemMsg, userMsg, maxTokens = 4500) => {
-    const response = await client2.chat.completions.create({
+    const response = await client3.chat.completions.create({
       model,
       messages: [{ role: "system", content: systemMsg }, { role: "user", content: userMsg }],
       max_tokens: maxTokens,
@@ -44172,19 +44172,19 @@ Write exactly ${slideCount} slides, in logical order (slide 1 is a hook that sto
   };
 }
 async function generateDailyDevotional(date2) {
-  let client2;
+  let client3;
   try {
-    client2 = await getUniversalAIClientForUser(0);
+    client3 = await getUniversalAIClientForUser(0);
   } catch {
   }
-  if (!client2) {
+  if (!client3) {
     const apiKey = process.env.OPENAI_API_KEY || process.env.GROQ_API_KEY;
     if (apiKey) {
       const isGroq = !process.env.OPENAI_API_KEY;
-      client2 = new OpenAI3({ apiKey, ...isGroq ? { baseURL: "https://api.groq.com/openai/v1" } : {}, maxRetries: 4, timeout: 9e4 });
+      client3 = new OpenAI3({ apiKey, ...isGroq ? { baseURL: "https://api.groq.com/openai/v1" } : {}, maxRetries: 4, timeout: 9e4 });
     }
   }
-  const devotionalModel = client2?.defaultModel || "gpt-4o-mini";
+  const devotionalModel = client3?.defaultModel || "gpt-4o-mini";
   const systemPrompt = `You are the VEDD Trading AI spiritual coach. VEDD is a faith-based, community-driven fintech and trading AI platform built around mindset, discipline, and excellence. Our ambassador network spans cities worldwide. Our values: faith, resilience, discipline, community, generosity, and excellence in trading.
 
 Generate a daily devotional for ambassadors and users that:
@@ -44207,8 +44207,8 @@ Return ONLY valid JSON, no markdown, no extra text.`;
   "tradingTieIn": "2-3 sentences specifically connecting today's scripture theme to trading discipline, risk management, patience in the markets, or the mindset needed to succeed as a VEDD trader/ambassador."
 }`;
   try {
-    if (!client2) throw new Error("No AI provider configured (add an AI key in AI Settings)");
-    const response = await client2.chat.completions.create({
+    if (!client3) throw new Error("No AI provider configured (add an AI key in AI Settings)");
+    const response = await client3.chat.completions.create({
       model: devotionalModel,
       messages: [
         { role: "system", content: systemPrompt },
@@ -44256,7 +44256,7 @@ Return ONLY valid JSON, no markdown, no extra text.`;
   }
 }
 async function generateWorkforceCurriculum(params) {
-  const client2 = await getUniversalAIClientForUser(params.userId || 0).catch(() => null);
+  const client3 = await getUniversalAIClientForUser(params.userId || 0).catch(() => null);
   const systemPrompt = `You are an expert workforce development curriculum designer for VEDD Technologies, LLC \u2014 an AI trading education and community finance platform. VEDD serves underrepresented communities, offering AI literacy, digital skills, financial planning, and trading education aligned with DOL WIOA, NSF AI Workforce, SBA, CDFI Fund, and EDA grant programs. All curricula must be inclusive, practical, and measurable for grant reporting.`;
   const userPrompt = `Design a complete workforce training curriculum with these parameters:
 
@@ -44285,7 +44285,7 @@ Return a JSON object with exactly this structure:
 
 Create 4-6 modules and 5 assessment questions. Make objectives measurable (Bloom's taxonomy verbs). Ensure content is practical and immediately applicable.`;
   try {
-    const aiClient = client2 || getPlatformOpenAIClient();
+    const aiClient = client3 || getPlatformOpenAIClient();
     const response = await aiClient.chat.completions.create({
       model: "gpt-4o-mini",
       messages: [
@@ -44401,8 +44401,8 @@ Respond with this exact JSON structure:
   "note": "<2-3 sentence SS AI Bot summary \u2014 specific to this exact setup, mention the symbol, key level, and what to watch for on the retest>"
 }`;
   try {
-    const client2 = getPlatformOpenAIClient();
-    const completion = await client2.chat.completions.create({
+    const client3 = getPlatformOpenAIClient();
+    const completion = await client3.chat.completions.create({
       model: "gpt-4o-mini",
       messages: [
         { role: "system", content: systemPrompt },
@@ -50455,7 +50455,7 @@ async function getPeriodReview(userId, period = "week", offset = 1) {
     to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset + 1, 1));
   }
   if (to > now) to = now;
-  const q = (sql18, params) => pool.query(sql18, params).then((r) => r.rows).catch(() => []);
+  const q = (sql19, params) => pool.query(sql19, params).then((r) => r.rows).catch(() => []);
   const [trades, blocks, shadows, goalRows, ideas] = await Promise.all([
     q(`SELECT symbol, direction, result, profit_loss, created_at, COALESCE(closed_at, created_at) AS closed
        FROM ai_trade_results WHERE user_id = $1 AND result IN ('WIN','LOSS','BREAKEVEN')
@@ -59393,8 +59393,8 @@ async function _restoreKalshiRealizedPnl(userId) {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { aiTradeResults: aiTradeResults2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12, sql: sql18 } = await import("drizzle-orm");
-    const [row] = await db2.select({ total: sql18`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq22(aiTradeResults2.userId, userId), eq22(aiTradeResults2.source, "kalshi")));
+    const { eq: eq22, and: and12, sql: sql19 } = await import("drizzle-orm");
+    const [row] = await db2.select({ total: sql19`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq22(aiTradeResults2.userId, userId), eq22(aiTradeResults2.source, "kalshi")));
     const total = parseFloat(row?.total ?? "0") || 0;
     const s = getKalshiEngineState(userId);
     s.totalRealizedPnl = total;
@@ -59544,8 +59544,8 @@ async function ruinGuardStatus(userId, s) {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { aiTradeResults: aiTradeResults2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { and: and12, eq: eq22, gte: gte7, sql: sql18 } = await import("drizzle-orm");
-    const [row] = await db2.select({ total: sql18`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(
+    const { and: and12, eq: eq22, gte: gte7, sql: sql19 } = await import("drizzle-orm");
+    const [row] = await db2.select({ total: sql19`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(
       eq22(aiTradeResults2.userId, userId),
       eq22(aiTradeResults2.source, "kalshi"),
       gte7(aiTradeResults2.closedAt, startOfDayUtc)
@@ -61112,7 +61112,7 @@ function pushFuturesConsensus(userId, entry) {
 async function getFuturesAiConfirmation(userId, symbol, strategy, direction, data) {
   try {
     const { getUniversalAIClientForUser: getUniversalAIClientForUser2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    const client2 = await getUniversalAIClientForUser2(userId, { critical: true, engine: true });
+    const client3 = await getUniversalAIClientForUser2(userId, { critical: true, engine: true });
     const system = 'You are a disciplined futures-trading second opinion. Given a technical signal from a rules-based scanner, decide whether you would independently confirm or skip it. Respond ONLY with JSON: {"confirmed": boolean, "confidence": number (0-100), "reasoning": string (1-2 sentences)}.';
     const user = `Symbol: ${symbol}
 Strategy: ${strategy}
@@ -61123,8 +61123,8 @@ MACD histogram: ${data.macd?.histogram ?? "n/a"}
 Trend: ${data.trend ?? "n/a"}
 
 Would you confirm this trade?`;
-    const r = await client2.chat.completions.create({
-      model: client2.defaultModel || "gpt-4o-mini",
+    const r = await client3.chat.completions.create({
+      model: client3.defaultModel || "gpt-4o-mini",
       messages: [{ role: "system", content: system }, { role: "user", content: user }],
       response_format: { type: "json_object" },
       max_tokens: 300,
@@ -62293,8 +62293,8 @@ async function _restorePolymarketRealizedPnl(userId) {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { aiTradeResults: aiTradeResults2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12, sql: sql18 } = await import("drizzle-orm");
-    const [row] = await db2.select({ total: sql18`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq22(aiTradeResults2.userId, userId), eq22(aiTradeResults2.source, "polymarket")));
+    const { eq: eq22, and: and12, sql: sql19 } = await import("drizzle-orm");
+    const [row] = await db2.select({ total: sql19`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq22(aiTradeResults2.userId, userId), eq22(aiTradeResults2.source, "polymarket")));
     const total = parseFloat(row?.total ?? "0") || 0;
     const s = getEngineState(userId);
     s.totalRealizedPnl = total;
@@ -62800,8 +62800,8 @@ async function _restorePmUsRealizedPnl(userId) {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { aiTradeResults: aiTradeResults2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12, sql: sql18 } = await import("drizzle-orm");
-    const [row] = await db2.select({ total: sql18`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq22(aiTradeResults2.userId, userId), eq22(aiTradeResults2.source, "polymarket-us")));
+    const { eq: eq22, and: and12, sql: sql19 } = await import("drizzle-orm");
+    const [row] = await db2.select({ total: sql19`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq22(aiTradeResults2.userId, userId), eq22(aiTradeResults2.source, "polymarket-us")));
     const total = parseFloat(row?.total ?? "0") || 0;
     const s = getPmUsEngineState(userId);
     s.totalRealizedPnl = total;
@@ -64207,8 +64207,8 @@ async function abbaContextText(userId) {
 async function getClient(userId) {
   try {
     const { getUniversalAIClientForUser: getUniversalAIClientForUser2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    const client2 = await getUniversalAIClientForUser2(userId);
-    return { client: client2, model: client2.defaultModel || "gpt-4o" };
+    const client3 = await getUniversalAIClientForUser2(userId);
+    return { client: client3, model: client3.defaultModel || "gpt-4o" };
   } catch {
     return null;
   }
@@ -65772,8 +65772,8 @@ async function callAI(systemPrompt, userPrompt, maxTokens = 3e3) {
     }
   }
   const apiKey = process.env.OPENAI_API_KEY;
-  const client2 = new OpenAI5({ apiKey: apiKey || "", maxRetries: 2, timeout: 12e4 });
-  const res2 = await client2.chat.completions.create({
+  const client3 = new OpenAI5({ apiKey: apiKey || "", maxRetries: 2, timeout: 12e4 });
+  const res2 = await client3.chat.completions.create({
     model: "gpt-4o",
     messages,
     temperature: 0.8,
@@ -70541,10 +70541,10 @@ function judgeCandidateKey(c) {
   return `${c.userId}|${c.strategy}|${c.ticker}|${c.direction}|${c.entryPrice}`;
 }
 async function realJudgeCall(c) {
-  const client2 = await getUniversalAIClientForUser(c.userId, { engine: true, engineLane: "protected" });
+  const client3 = await getUniversalAIClientForUser(c.userId, { engine: true, engineLane: "protected" });
   const { system, user } = buildJudgePrompt(c);
-  const modelId = client2.defaultModel || "gpt-4o-mini";
-  const call = client2.chat.completions.create({
+  const modelId = client3.defaultModel || "gpt-4o-mini";
+  const call = client3.chat.completions.create({
     model: modelId,
     messages: [
       { role: "system", content: system },
@@ -70891,13 +70891,13 @@ function countActivePerpPlans(userId, now = Date.now()) {
 function newPerpPlanCycle() {
   return { deepUsed: 0, deepCap: perpPlanMaxDeepPerCycle() };
 }
-async function runPerpDeepStudy(input, client2) {
+async function runPerpDeepStudy(input, client3) {
   if (!await engineAiBudgetAllows(input.userId, "protected")) {
     throw engineAiBudgetError();
   }
   const { system, user } = buildPerpWatchPlanPrompt(input);
-  const modelId = client2.defaultModel || getUserModelPreference(input.userId) || "gpt-4o-mini";
-  const call = client2.chat.completions.create({
+  const modelId = client3.defaultModel || getUserModelPreference(input.userId) || "gpt-4o-mini";
+  const call = client3.chat.completions.create({
     model: modelId,
     messages: [
       { role: "system", content: system },
@@ -70916,8 +70916,8 @@ async function runPerpDeepStudy(input, client2) {
   return { content, model: resp?.model || modelId };
 }
 async function realDeepCall3(input) {
-  const client2 = await getUniversalAIClientForUser(input.userId);
-  return runPerpDeepStudy(input, client2);
+  const client3 = await getUniversalAIClientForUser(input.userId);
+  return runPerpDeepStudy(input, client3);
 }
 async function resolvePerpWatchPlan(input, cycle, deps = {}) {
   const now = (deps.now ?? Date.now)();
@@ -73754,7 +73754,7 @@ function quantVerdictFromScore(score) {
 async function getCryptocomAiConfirmationLite(userId, symbol, result) {
   try {
     const { getUniversalAIClientForUser: getUniversalAIClientForUser2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    const client2 = await getUniversalAIClientForUser2(userId, { engine: true });
+    const client3 = await getUniversalAIClientForUser2(userId, { engine: true });
     const system = 'You are a disciplined crypto perpetual futures second opinion. Given a rules-based signal, decide whether you would independently confirm or skip it. Respond ONLY with JSON: {"confirmed": boolean, "confidence": number (0-100), "reasoning": string}.';
     const user = `Symbol: ${symbol}
 Strategy: ${result.strategy}
@@ -73763,8 +73763,8 @@ Quant score: ${result.score}/100
 Price: ${result.price}
 Daily change %: ${result.dailyChangePercent}
 Reasoning: ${result.reasoning}`;
-    const r = await client2.chat.completions.create({
-      model: client2.defaultModel || "gpt-4o-mini",
+    const r = await client3.chat.completions.create({
+      model: client3.defaultModel || "gpt-4o-mini",
       messages: [{ role: "system", content: system }, { role: "user", content: user }],
       response_format: { type: "json_object" },
       max_tokens: 300,
@@ -74699,14 +74699,14 @@ async function hbFinishScan(durationMs) {
 async function acquireCryptoRunLock() {
   try {
     const { pool: pool2 } = await Promise.resolve().then(() => (init_db(), db_exports));
-    const client2 = await pool2.connect();
-    const r = await client2.query("SELECT pg_try_advisory_lock($1) AS locked", [CRYPTO_RUN_LOCK_KEY]);
+    const client3 = await pool2.connect();
+    const r = await client3.query("SELECT pg_try_advisory_lock($1) AS locked", [CRYPTO_RUN_LOCK_KEY]);
     if (r.rows?.[0]?.locked === true) {
-      global.__cryptoRunLockClient = client2;
+      global.__cryptoRunLockClient = client3;
       _holdsRunLock = true;
       return "acquired";
     }
-    client2.release();
+    client3.release();
     return "held_elsewhere";
   } catch (e) {
     console.error("[cryptocom-scanner] advisory-lock check FAILED \u2014 refusing to scan this cycle (fail-closed to prevent double-trading):", e?.message);
@@ -74805,17 +74805,17 @@ async function reconcileOpenQuantities() {
   }
 }
 async function releaseCryptoRunLock() {
-  const client2 = global.__cryptoRunLockClient;
+  const client3 = global.__cryptoRunLockClient;
   global.__cryptoRunLockClient = null;
   _holdsRunLock = false;
-  if (!client2) return;
+  if (!client3) return;
   try {
-    await client2.query("SELECT pg_advisory_unlock($1)", [CRYPTO_RUN_LOCK_KEY]);
+    await client3.query("SELECT pg_advisory_unlock($1)", [CRYPTO_RUN_LOCK_KEY]);
   } catch (e) {
     console.error("[cryptocom-scanner] advisory-unlock failed (session close will release it):", e?.message);
   }
   try {
-    client2.release();
+    client3.release();
   } catch {
   }
 }
@@ -75299,7 +75299,7 @@ function quantVerdictFromScore2(score) {
 async function getOptionsAiConfirmation(userId, symbol, result, cfg) {
   try {
     const { getUniversalAIClientForUser: getUniversalAIClientForUser2, hasHiddenReasoningOverhead: hasHiddenReasoningOverhead2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    const client2 = await getUniversalAIClientForUser2(userId, { critical: true, engine: true });
+    const client3 = await getUniversalAIClientForUser2(userId, { critical: true, engine: true });
     const system = 'You are a disciplined options-trading second opinion. Given a technical signal from a rules-based scanner, decide whether you would independently confirm or skip it. Respond ONLY with JSON: {"confirmed": boolean, "confidence": number (0-100), "reasoning": string (1-2 sentences)}.';
     const user = `Underlying: ${symbol}
 Strategy: ${result.strategy}
@@ -75310,8 +75310,8 @@ Daily change %: ${result.dailyChangePercent}
 Scanner reasoning: ${result.reasoning}
 
 Would you confirm this trade?`;
-    const model = client2.defaultModel || "gpt-4o-mini";
-    const r = await client2.chat.completions.create({
+    const model = client3.defaultModel || "gpt-4o-mini";
+    const r = await client3.chat.completions.create({
       model,
       messages: [{ role: "system", content: system }, { role: "user", content: user }],
       response_format: { type: "json_object" },
@@ -88809,8 +88809,8 @@ async function renderSceneViaReplicate(scene, script, aspect, presenterImage, pr
   }
   if (!res2.ok) throw new Error(`Replicate ${res2.status}: ${(await res2.text().catch(() => "")).slice(0, 200)}`);
   let data = await res2.json();
-  const started9 = Date.now();
-  while ((data.status === "starting" || data.status === "processing") && Date.now() - started9 < MAX_WAIT_MS) {
+  const started10 = Date.now();
+  while ((data.status === "starting" || data.status === "processing") && Date.now() - started10 < MAX_WAIT_MS) {
     await new Promise((r) => setTimeout(r, POLL_MS));
     const poll = await fetch(data.urls.get, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(2e4) });
     if (poll.ok) data = await poll.json();
@@ -90637,9 +90637,9 @@ function parseTranscriptResponse(resp, offset, chunkDur) {
 async function transcribeChunkWhisper(file, offset, chunkDur) {
   const { toFile } = await import("openai/uploads");
   const buffer = await fs17.promises.readFile(file);
-  const client2 = getPlatformOpenAIClient();
+  const client3 = getPlatformOpenAIClient();
   const upload2 = await toFile(buffer, "chunk.mp3", { type: "audio/mpeg" });
-  const resp = await client2.audio.transcriptions.create(
+  const resp = await client3.audio.transcriptions.create(
     {
       file: upload2,
       model: process.env.CLIPPER_TRANSCRIBE_MODEL || "whisper-1",
@@ -90717,9 +90717,9 @@ function momentPrompt(t, settings) {
   ].filter(Boolean).join("\n");
 }
 async function detectMomentsAI(userId, t, settings) {
-  const client2 = await getUniversalAIClientForUser(userId);
-  const completion = await client2.chat.completions.create({
-    model: client2.defaultModel || "gpt-4o-mini",
+  const client3 = await getUniversalAIClientForUser(userId);
+  const completion = await client3.chat.completions.create({
+    model: client3.defaultModel || "gpt-4o-mini",
     temperature: 0.4,
     max_tokens: 4e3,
     messages: [{ role: "user", content: momentPrompt(t, settings) }]
@@ -91326,13 +91326,13 @@ async function executeCopyTradeOpen(rel, source, copyLogId) {
     return;
   }
   try {
-    const { sql: sql18 } = await import("drizzle-orm");
-    const acctRows = await db.execute(sql18`SELECT id FROM fx_paper_accounts WHERE user_id=${rel.copier_id} LIMIT 1`);
+    const { sql: sql19 } = await import("drizzle-orm");
+    const acctRows = await db.execute(sql19`SELECT id FROM fx_paper_accounts WHERE user_id=${rel.copier_id} LIMIT 1`);
     const acct = Array.isArray(acctRows) ? acctRows[0] : acctRows.rows?.[0];
     if (!acct) {
-      await db.execute(sql18`INSERT INTO fx_paper_accounts (user_id, balance, initial_balance, is_enabled, updated_at) VALUES (${rel.copier_id}, 10000, 10000, false, now())`);
+      await db.execute(sql19`INSERT INTO fx_paper_accounts (user_id, balance, initial_balance, is_enabled, updated_at) VALUES (${rel.copier_id}, 10000, 10000, false, now())`);
     }
-    const tradeRows = await db.execute(sql18`
+    const tradeRows = await db.execute(sql19`
       INSERT INTO fx_paper_trades (user_id, pair, direction, entry_price, stop_loss, take_profit, lot_size, source, status, opened_at)
       VALUES (${rel.copier_id}, ${source.pair}, ${source.direction}, ${source.entryPrice}, ${source.stopLoss}, ${source.takeProfit}, ${mirrorLot}, 'copy_trade', 'open', now())
       RETURNING id
@@ -91397,12 +91397,12 @@ async function executeCopyTradeClose(rel, log2, sourceExitPrice, sourcePnl, sour
   }
   if (log2.copierFxTradeId) {
     try {
-      const { sql: sql18 } = await import("drizzle-orm");
-      await db.execute(sql18`
+      const { sql: sql19 } = await import("drizzle-orm");
+      await db.execute(sql19`
         UPDATE fx_paper_trades SET status='closed', exit_price=${sourceExitPrice}, pnl=${copierPnl}, closed_at=now()
         WHERE id=${log2.copierFxTradeId}
       `);
-      await db.execute(sql18`
+      await db.execute(sql19`
         UPDATE fx_paper_accounts SET balance=balance+${copierPnl}, updated_at=now() WHERE user_id=${rel.copier_id}
       `);
     } catch (e) {
@@ -92360,8 +92360,8 @@ async function callAI2(systemPrompt, userPrompt) {
   for (const a of attempts) {
     if (!a.apiKey) continue;
     try {
-      const client2 = new OpenAI8({ apiKey: a.apiKey, ...a.baseURL ? { baseURL: a.baseURL } : {}, maxRetries: 2, timeout: 9e4, ...a.headers ? { defaultHeaders: a.headers } : {} });
-      const res2 = await client2.chat.completions.create({ model: a.model, messages, temperature: 0.7, max_tokens: 2e3 });
+      const client3 = new OpenAI8({ apiKey: a.apiKey, ...a.baseURL ? { baseURL: a.baseURL } : {}, maxRetries: 2, timeout: 9e4, ...a.headers ? { defaultHeaders: a.headers } : {} });
+      const res2 = await client3.chat.completions.create({ model: a.model, messages, temperature: 0.7, max_tokens: 2e3 });
       const out = res2.choices[0]?.message?.content?.trim() ?? "";
       if (out) return out;
       errors.push(`${a.name}: empty response`);
@@ -96502,6 +96502,193 @@ var init_fx_paper_monitor = __esm({
   }
 });
 
+// server/services/telegram-snatcher.ts
+var telegram_snatcher_exports = {};
+__export(telegram_snatcher_exports, {
+  parseGoldSignal: () => parseGoldSignal,
+  signalIsCoherent: () => signalIsCoherent,
+  startTelegramSnatcher: () => startTelegramSnatcher
+});
+import { TelegramClient as TelegramClient2 } from "telegram";
+import { StringSession as StringSession2 } from "telegram/sessions/index.js";
+import { sql as sql17 } from "drizzle-orm";
+function parseGoldSignal(raw) {
+  if (!raw) return null;
+  const text3 = raw.replace(/,/g, " ").replace(/\s+/g, " ");
+  const upper = text3.toUpperCase();
+  const dirMatch = upper.match(/\b(BUY|SELL|LONG|SHORT)\b/);
+  if (!dirMatch) return null;
+  const direction = dirMatch[1] === "BUY" || dirMatch[1] === "LONG" ? "BUY" : "SELL";
+  const num21 = (re) => {
+    const m = upper.match(re);
+    return m ? parseFloat(m[1]) : null;
+  };
+  const stopLoss = num21(new RegExp(String.raw`\b(?:SL|STOP\s*LOSS|STOPLOSS)\b[:\s@]*${PRICE}`)) ?? num21(new RegExp(String.raw`\bSTOP\b[:\s@]*${PRICE}`));
+  const targets = [];
+  for (const m of upper.matchAll(new RegExp(String.raw`\bTP\s*\d?\b[:\s@]*${PRICE}`, "g"))) {
+    targets.push(parseFloat(m[1]));
+  }
+  if (targets.length === 0) {
+    const tp = num21(new RegExp(String.raw`\b(?:TAKE\s*PROFIT|TARGET)\b[:\s@]*${PRICE}`));
+    if (tp) targets.push(tp);
+  }
+  let entry = num21(new RegExp(String.raw`@\s*${PRICE}`)) ?? num21(new RegExp(String.raw`\bENTRY\b[:\s@]*${PRICE}`)) ?? num21(new RegExp(String.raw`\b(?:BUY|SELL|LONG|SHORT)\b[^0-9]{0,20}${PRICE}`));
+  if (entry !== null && (entry === stopLoss || targets.includes(entry))) entry = null;
+  if (entry === null) {
+    for (const m of upper.matchAll(new RegExp(PRICE, "g"))) {
+      const v = parseFloat(m[1]);
+      if (v > 1e3 && v < 8e3 && v !== stopLoss && !targets.includes(v)) {
+        entry = v;
+        break;
+      }
+    }
+  }
+  if (entry === null || entry < 1e3 || entry > 8e3) return null;
+  const sane = (v) => v !== null && Math.abs(v - entry) <= 300 ? v : null;
+  return {
+    pair: "XAUUSD",
+    direction,
+    entry,
+    stopLoss: sane(stopLoss),
+    takeProfit: sane(targets[0] ?? null),
+    targets: targets.filter((t) => Math.abs(t - entry) <= 300)
+  };
+}
+function signalIsCoherent(s) {
+  if (s.direction === "BUY") {
+    if (s.stopLoss !== null && s.stopLoss >= s.entry) return false;
+    if (s.takeProfit !== null && s.takeProfit <= s.entry) return false;
+  } else {
+    if (s.stopLoss !== null && s.stopLoss <= s.entry) return false;
+    if (s.takeProfit !== null && s.takeProfit >= s.entry) return false;
+  }
+  return true;
+}
+async function ensureTable7() {
+  await db.execute(sql17`
+    CREATE TABLE IF NOT EXISTS telegram_signals (
+      id serial PRIMARY KEY,
+      chat text NOT NULL,
+      message_id bigint NOT NULL,
+      raw_text text NOT NULL,
+      pair text,
+      direction text,
+      entry_price real,
+      stop_loss real,
+      take_profit real,
+      paper_trade_id integer,
+      status text NOT NULL DEFAULT 'seen',
+      created_at timestamp NOT NULL DEFAULT now(),
+      UNIQUE (chat, message_id)
+    )`);
+}
+async function handleMessage(chat, messageId, text3) {
+  const parsed = parseGoldSignal(text3);
+  const rows = await db.execute(sql17`
+    INSERT INTO telegram_signals (chat, message_id, raw_text, pair, direction, entry_price, stop_loss, take_profit, status)
+    VALUES (${chat}, ${messageId}, ${text3.slice(0, 2e3)},
+      ${parsed?.pair ?? null}, ${parsed?.direction ?? null},
+      ${parsed?.entry ?? null}, ${parsed?.stopLoss ?? null}, ${parsed?.takeProfit ?? null},
+      ${parsed ? "parsed" : "unparsed"})
+    ON CONFLICT (chat, message_id) DO NOTHING
+    RETURNING id`);
+  const row = Array.isArray(rows) ? rows[0] : rows?.rows?.[0];
+  if (!row) return;
+  if (!parsed) return;
+  if (!signalIsCoherent(parsed)) {
+    await db.execute(sql17`UPDATE telegram_signals SET status='incoherent' WHERE id=${row.id}`);
+    console.log(`[tg-snatcher] incoherent signal skipped (${chat} #${messageId})`);
+    return;
+  }
+  const userId = parseInt(process.env.TELEGRAM_PAPER_USER_ID || "1", 10);
+  const lot = parseFloat(process.env.TELEGRAM_PAPER_LOT || "0.01");
+  const acctRows = await db.execute(
+    sql17`SELECT is_enabled FROM fx_paper_accounts WHERE user_id=${userId} LIMIT 1`
+  );
+  const acct = Array.isArray(acctRows) ? acctRows[0] : acctRows?.rows?.[0];
+  if (!acct?.is_enabled) {
+    await db.execute(sql17`UPDATE telegram_signals SET status='paper_off' WHERE id=${row.id}`);
+    console.log("[tg-snatcher] signal parsed but FX paper mode is off \u2014 no trade");
+    return;
+  }
+  const openRows = await db.execute(sql17`
+    SELECT COUNT(*)::int AS c FROM fx_paper_trades
+    WHERE user_id=${userId} AND pair=${parsed.pair} AND status='open'`);
+  const openCount = Number((Array.isArray(openRows) ? openRows[0] : openRows?.rows?.[0])?.c ?? 0);
+  if (openCount >= 3) {
+    await db.execute(sql17`UPDATE telegram_signals SET status='concentration_cap' WHERE id=${row.id}`);
+    console.log(`[tg-snatcher] ${parsed.pair} concentration cap (${openCount} open) \u2014 skipped`);
+    return;
+  }
+  const tradeRows = await db.execute(sql17`
+    INSERT INTO fx_paper_trades (user_id, pair, direction, entry_price, stop_loss, take_profit, lot_size, confidence, source, status, opened_at)
+    VALUES (${userId}, ${parsed.pair}, ${parsed.direction}, ${parsed.entry},
+      ${parsed.stopLoss}, ${parsed.takeProfit}, ${lot}, ${null}, 'telegram', 'open', now())
+    RETURNING id`);
+  const tradeId = (Array.isArray(tradeRows) ? tradeRows[0] : tradeRows?.rows?.[0])?.id;
+  await db.execute(sql17`
+    UPDATE telegram_signals SET status='paper_opened', paper_trade_id=${tradeId ?? null} WHERE id=${row.id}`);
+  console.log(
+    `[tg-snatcher] PAPER ${parsed.direction} ${parsed.pair} @ ${parsed.entry} SL ${parsed.stopLoss ?? "\u2014"} TP ${parsed.takeProfit ?? "\u2014"} (from ${chat} #${messageId}, trade ${tradeId})`
+  );
+}
+async function startTelegramSnatcher() {
+  if (started9) return;
+  started9 = true;
+  if (process.env.TELEGRAM_SNATCHER === "off") {
+    console.log("[tg-snatcher] disabled via TELEGRAM_SNATCHER=off");
+    return;
+  }
+  const apiId = parseInt(process.env.TELEGRAM_API_ID || "0", 10);
+  const apiHash = process.env.TELEGRAM_API_HASH || "";
+  const session3 = process.env.TELEGRAM_SESSION || "";
+  if (!apiId || !apiHash || !session3) {
+    console.log("[tg-snatcher] Telegram credentials/session not configured \u2014 snatcher off");
+    return;
+  }
+  const chats = (process.env.TELEGRAM_CHATS || "goldtradermo").split(",").map((c) => c.trim().replace(/^@/, "")).filter(Boolean);
+  try {
+    await ensureTable7();
+    client2 = new TelegramClient2(new StringSession2(session3), apiId, apiHash, {
+      connectionRetries: 5
+    });
+    await client2.connect();
+    console.log(`[tg-snatcher] connected \u2014 watching ${chats.join(", ")} (paper only)`);
+    const lastSeen = /* @__PURE__ */ new Map();
+    for (const chat of chats) {
+      const msgs = await client2.getMessages(chat, { limit: 1 });
+      lastSeen.set(chat, msgs[0]?.id ?? 0);
+    }
+    const poll = async () => {
+      for (const chat of chats) {
+        try {
+          const msgs = await client2.getMessages(chat, { limit: 20 });
+          const fresh = msgs.filter((m) => m.id > (lastSeen.get(chat) ?? 0) && m.message?.trim()).sort((a, b) => a.id - b.id);
+          for (const m of fresh) {
+            await handleMessage(chat, m.id, m.message);
+            lastSeen.set(chat, Math.max(lastSeen.get(chat) ?? 0, m.id));
+          }
+        } catch (err) {
+          console.error(`[tg-snatcher] poll error (${chat}):`, err?.message ?? err);
+        }
+      }
+    };
+    setInterval(poll, 3e4);
+  } catch (err) {
+    console.error("[tg-snatcher] startup failed (non-fatal):", err?.message ?? err);
+  }
+}
+var PRICE, started9, client2;
+var init_telegram_snatcher = __esm({
+  "server/services/telegram-snatcher.ts"() {
+    "use strict";
+    init_db();
+    PRICE = String.raw`(\d{3,5}(?:\.\d{1,2})?)`;
+    started9 = false;
+    client2 = null;
+  }
+});
+
 // server/index.ts
 init_process_guards();
 init_crash_heartbeat();
@@ -97342,9 +97529,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "72c0a914-dirty";
-var BUILD_BRANCH = "feat/zoomable-cards-mobile-fix";
-var BUILT_AT = "2026-12-11T10:15:40.751Z";
+var BUILD_COMMIT = "33562ef0-dirty";
+var BUILD_BRANCH = "feat/telegram-signal-snatcher";
+var BUILT_AT = "2026-12-11T11:07:52.583Z";
 
 // server/stripe.ts
 init_db();
@@ -97919,10 +98106,10 @@ async function send(msg) {
   const subject = String(msg.subject ?? "");
   const to = String(msg.to ?? "");
   const html = typeof msg.html === "string" ? msg.html : "";
-  const client2 = getClient2();
-  if (client2) {
+  const client3 = getClient2();
+  if (client3) {
     try {
-      await client2.send(msg);
+      await client3.send(msg);
       console.log(`[Email] Sent "${subject}" to ${to} via SendGrid`);
       return;
     } catch (err) {
@@ -98211,11 +98398,11 @@ async function getClient3() {
 }
 async function fetchChannelMessages(limit = 20) {
   try {
-    const client2 = await getClient3();
-    if (!client2) {
+    const client3 = await getClient3();
+    if (!client3) {
       return [];
     }
-    const messages = await client2.getMessages(GOLD_CHANNEL, { limit });
+    const messages = await client3.getMessages(GOLD_CHANNEL, { limit });
     return messages.filter((msg) => msg.message && msg.message.trim().length > 0).map((msg) => ({
       id: msg.id,
       date: new Date(msg.date * 1e3),
@@ -102182,8 +102369,8 @@ async function resolveAnthropicKey(userId) {
 async function callClaude(system, user, userId) {
   const apiKey = await resolveAnthropicKey(userId);
   const Anthropic = (await import("@anthropic-ai/sdk")).default;
-  const client2 = new Anthropic({ apiKey });
-  const response = await client2.messages.create({
+  const client3 = new Anthropic({ apiKey });
+  const response = await client3.messages.create({
     model: "claude-sonnet-4-6",
     max_tokens: 2048,
     system: system + " Return ONLY valid JSON, no markdown, no code fences.",
@@ -104387,9 +104574,9 @@ Return ONLY a JSON object with:
   "reasoning": "brief explanation of how you detected it"
 }`;
             const { getUniversalVisionClientForUser: _getOAI1 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-            const client2 = await _getOAI1(req.user.id);
-            const response = await client2.chat.completions.create({
-              model: client2.defaultModel || "gpt-4o",
+            const client3 = await _getOAI1(req.user.id);
+            const response = await client3.chat.completions.create({
+              model: client3.defaultModel || "gpt-4o",
               max_tokens: 256,
               messages: [
                 {
@@ -104508,9 +104695,9 @@ Respond ONLY in valid JSON format with these exact keys:
   "breakoutReasoning": "string explaining the breakout levels and why they're good entry points"
 }`;
       const { getUniversalAIClientForUser: _getOAI2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-      const client2 = await _getOAI2(req.user.id);
-      const response = await client2.chat.completions.create({
-        model: client2.defaultModel || "gpt-4o",
+      const client3 = await _getOAI2(req.user.id);
+      const response = await client3.chat.completions.create({
+        model: client3.defaultModel || "gpt-4o",
         max_tokens: 1500,
         response_format: { type: "json_object" },
         messages: [
@@ -117299,8 +117486,8 @@ Rules:
       if (!fxModelsReplayOn2()) return res2.status(404).json({ error: "Replay is off" });
       if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
       const days = Math.max(1, Math.min(14, Math.floor(Number(req.body?.days) || 14)));
-      const { run, started: started9 } = await startFxModelReplay2(req.user.id, days);
-      res2.json({ success: true, started: started9, run, simulation: true });
+      const { run, started: started10 } = await startFxModelReplay2(req.user.id, days);
+      res2.json({ success: true, started: started10, run, simulation: true });
     } catch (e) {
       res2.status(500).json({ error: e?.message || "failed" });
     }
@@ -120838,9 +121025,9 @@ Respond with ONLY valid JSON:
         return res2.status(503).json({ error: `ABBA is resting while the AI budget recovers (${aiBudgetDeferReason2()}). The health findings above still apply \u2014 try the Ask again shortly.` });
       }
       const { getUniversalAIClientForUser: getUniversalAIClientForUser2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-      const client2 = await getUniversalAIClientForUser2(userId).catch(() => null);
-      if (!client2) return res2.status(400).json({ error: "No AI key configured. Add one in AI API Keys to enable the co-pilot." });
-      const ai = { client: client2, model: client2.defaultModel || "gpt-4o" };
+      const client3 = await getUniversalAIClientForUser2(userId).catch(() => null);
+      if (!client3) return res2.status(400).json({ error: "No AI key configured. Add one in AI API Keys to enable the co-pilot." });
+      const ai = { client: client3, model: client3.defaultModel || "gpt-4o" };
       const suggestions = await reviewStrategyDraft2(ai, v.spec, findings);
       return res2.json({ suggestions });
     } catch (err) {
@@ -129097,27 +129284,27 @@ This request will not trigger a transaction or cost any fees.`;
     try {
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { veddRewardConfig: veddRewardConfig2, veddTransferJobs: veddTransferJobs2, internalWalletEarnings: internalWalletEarnings2, users: usersTbl } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { sql: sql18 } = await import("drizzle-orm");
+      const { sql: sql19 } = await import("drizzle-orm");
       const { AMBASSADOR_TIERS: AMBASSADOR_TIERS2, DAILY_VEDD_CAP: DAILY_VEDD_CAP3, WEEKLY_VEDD_CAP: WEEKLY_VEDD_CAP3 } = await Promise.resolve().then(() => (init_token_rewards(), token_rewards_exports));
       let pool2 = null;
       try {
         pool2 = await veddTokenService.getPoolOverview();
       } catch {
       }
-      const transferRows = await db2.select({ status: veddTransferJobs2.status, c: sql18`count(*)`, total: sql18`coalesce(sum(${veddTransferJobs2.amount}),0)` }).from(veddTransferJobs2).groupBy(veddTransferJobs2.status);
+      const transferRows = await db2.select({ status: veddTransferJobs2.status, c: sql19`count(*)`, total: sql19`coalesce(sum(${veddTransferJobs2.amount}),0)` }).from(veddTransferJobs2).groupBy(veddTransferJobs2.status);
       const transfers = {};
       for (const r of transferRows) transfers[r.status] = { count: Number(r.c), total: parseFloat(r.total) || 0 };
       const rewardConfig = await db2.select().from(veddRewardConfig2).orderBy(veddRewardConfig2.actionType);
       const now = /* @__PURE__ */ new Date();
       const startDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
       const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1e3);
-      const [dayEarn] = await db2.select({ t: sql18`coalesce(sum(${internalWalletEarnings2.amount}),0)` }).from(internalWalletEarnings2).where(sql18`${internalWalletEarnings2.createdAt} >= ${startDay}`);
-      const [weekEarn] = await db2.select({ t: sql18`coalesce(sum(${internalWalletEarnings2.amount}),0)` }).from(internalWalletEarnings2).where(sql18`${internalWalletEarnings2.createdAt} >= ${weekAgo}`);
+      const [dayEarn] = await db2.select({ t: sql19`coalesce(sum(${internalWalletEarnings2.amount}),0)` }).from(internalWalletEarnings2).where(sql19`${internalWalletEarnings2.createdAt} >= ${startDay}`);
+      const [weekEarn] = await db2.select({ t: sql19`coalesce(sum(${internalWalletEarnings2.amount}),0)` }).from(internalWalletEarnings2).where(sql19`${internalWalletEarnings2.createdAt} >= ${weekAgo}`);
       const [uc] = await db2.select({
-        total: sql18`count(*)`,
-        ambassadors: sql18`count(*) filter (where ${usersTbl.isAmbassador} = true)`,
-        admins: sql18`count(*) filter (where ${usersTbl.isAdmin} = true)`,
-        subscribers: sql18`count(*) filter (where ${usersTbl.subscriptionStatus} in ('active','trialing'))`
+        total: sql19`count(*)`,
+        ambassadors: sql19`count(*) filter (where ${usersTbl.isAmbassador} = true)`,
+        admins: sql19`count(*) filter (where ${usersTbl.isAdmin} = true)`,
+        subscribers: sql19`count(*) filter (where ${usersTbl.subscriptionStatus} in ('active','trialing'))`
       }).from(usersTbl);
       const referralTop = await storage.getReferralLeaderboard(5).catch(() => []);
       res2.json({
@@ -134566,7 +134753,7 @@ async function seedBlogPosts() {
 init_market_data();
 init_db();
 import { execSync } from "child_process";
-import { sql as sql17 } from "drizzle-orm";
+import { sql as sql18 } from "drizzle-orm";
 (() => {
   const ALIASES = [
     "OPENROUTER_API_KEY",
@@ -135106,14 +135293,14 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         )`
       ];
       for (const m of migrations) {
-        await db.execute(sql17.raw(m));
+        await db.execute(sql18.raw(m));
       }
       console.log("[startup] Schema check complete.");
     } catch (err) {
       console.error("[startup] Schema migration check failed (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17.raw(`
+      await db.execute(sql18.raw(`
         CREATE TABLE IF NOT EXISTS ai_model_configs (
           id serial PRIMARY KEY,
           user_id integer NOT NULL REFERENCES users(id),
@@ -135133,7 +135320,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       console.error("[startup] ai_model_configs table creation failed (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17.raw(`
+      await db.execute(sql18.raw(`
         CREATE TABLE IF NOT EXISTS stop_orders (
           id              SERIAL PRIMARY KEY,
           user_id         INTEGER NOT NULL REFERENCES users(id),
@@ -135152,7 +135339,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
           updated_at      TIMESTAMP NOT NULL DEFAULT NOW()
         )
       `));
-      await db.execute(sql17.raw(`CREATE INDEX IF NOT EXISTS stop_orders_user_symbol_status ON stop_orders(user_id, symbol, status)`));
+      await db.execute(sql18.raw(`CREATE INDEX IF NOT EXISTS stop_orders_user_symbol_status ON stop_orders(user_id, symbol, status)`));
       console.log("[startup] stop_orders table ready.");
     } catch (err) {
       console.error("[startup] stop_orders table creation failed (non-fatal):", err.message);
@@ -135169,24 +135356,24 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       console.log('[startup] Full schema sync skipped (BOOT_SCHEMA_PUSH is not "on" \u2014 push --force drops non-schema tables).');
     }
     try {
-      await db.execute(sql17`UPDATE subscription_plans SET name = 'Yearly', interval = 'yearly', description = 'Annual subscription — all Premium features with yearly renewal. Best value for serious traders.', price = 100000 WHERE id = 4 AND (name = 'Lifetime' OR interval = 'lifetime')`);
-      await db.execute(sql17`UPDATE subscription_plans SET price = 100000 WHERE id = 4 AND price = 14900`);
-      await db.execute(sql17`UPDATE subscription_plans SET price = 5000 WHERE id = 2 AND price != 5000`);
-      await db.execute(sql17`UPDATE subscription_plans SET price = 15000 WHERE id = 3 AND price != 15000`);
+      await db.execute(sql18`UPDATE subscription_plans SET name = 'Yearly', interval = 'yearly', description = 'Annual subscription — all Premium features with yearly renewal. Best value for serious traders.', price = 100000 WHERE id = 4 AND (name = 'Lifetime' OR interval = 'lifetime')`);
+      await db.execute(sql18`UPDATE subscription_plans SET price = 100000 WHERE id = 4 AND price = 14900`);
+      await db.execute(sql18`UPDATE subscription_plans SET price = 5000 WHERE id = 2 AND price != 5000`);
+      await db.execute(sql18`UPDATE subscription_plans SET price = 15000 WHERE id = 3 AND price != 15000`);
     } catch (err) {
       console.error("[startup] Lifetime\u2192Yearly migration (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`ALTER TABLE users ADD COLUMN IF NOT EXISTS breakout_mode_enabled boolean DEFAULT false`);
-      await db.execute(sql17`ALTER TABLE users ADD COLUMN IF NOT EXISTS trailing_stop_enabled boolean DEFAULT true`);
-      await db.execute(sql17`ALTER TABLE users ADD COLUMN IF NOT EXISTS adaptive_regime_enabled boolean DEFAULT false`);
+      await db.execute(sql18`ALTER TABLE users ADD COLUMN IF NOT EXISTS breakout_mode_enabled boolean DEFAULT false`);
+      await db.execute(sql18`ALTER TABLE users ADD COLUMN IF NOT EXISTS trailing_stop_enabled boolean DEFAULT true`);
+      await db.execute(sql18`ALTER TABLE users ADD COLUMN IF NOT EXISTS adaptive_regime_enabled boolean DEFAULT false`);
     } catch (err) {
       console.error("[startup] AI settings columns migration (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code text UNIQUE`);
-      await db.execute(sql17`ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by integer`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS referral_visits (
+      await db.execute(sql18`ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code text UNIQUE`);
+      await db.execute(sql18`ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by integer`);
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS referral_visits (
         id serial PRIMARY KEY,
         referral_code text NOT NULL,
         referrer_id integer REFERENCES users(id),
@@ -135201,7 +135388,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         reminder_sent boolean DEFAULT false,
         reminder_sent_at timestamp
       )`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS dm_keywords (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS dm_keywords (
         id serial PRIMARY KEY,
         user_id integer REFERENCES users(id) NOT NULL,
         keyword text NOT NULL,
@@ -135218,7 +135405,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       console.error("[startup] Referral/DM tables migration (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS investment_pools (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS investment_pools (
         id serial PRIMARY KEY,
         name text NOT NULL,
         slug text NOT NULL UNIQUE,
@@ -135238,7 +135425,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         created_at timestamp DEFAULT now() NOT NULL,
         updated_at timestamp DEFAULT now() NOT NULL
       )`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS token_investments (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS token_investments (
         id serial PRIMARY KEY,
         user_id integer REFERENCES users(id) NOT NULL,
         pool_id integer REFERENCES investment_pools(id) NOT NULL,
@@ -135258,7 +135445,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       console.error("[startup] Investment pool tables migration (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS grants (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS grants (
         id serial PRIMARY KEY,
         title text NOT NULL,
         description text NOT NULL,
@@ -135280,7 +135467,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         created_at timestamp DEFAULT now() NOT NULL,
         updated_at timestamp DEFAULT now() NOT NULL
       )`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS grant_applications (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS grant_applications (
         id serial PRIMARY KEY,
         user_id integer REFERENCES users(id),
         grant_id integer REFERENCES grants(id),
@@ -135297,7 +135484,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         created_at timestamp DEFAULT now() NOT NULL,
         updated_at timestamp DEFAULT now() NOT NULL
       )`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS grant_scan_sessions (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS grant_scan_sessions (
         id serial PRIMARY KEY,
         triggered_by integer REFERENCES users(id),
         scan_type text NOT NULL,
@@ -135314,7 +135501,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       console.error("[startup] Grants tables migration (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS landing_page_quizzes (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS landing_page_quizzes (
         id SERIAL PRIMARY KEY,
         user_id INTEGER REFERENCES users(id) NOT NULL,
         title TEXT NOT NULL DEFAULT 'My VEDD Landing Page',
@@ -135330,7 +135517,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         created_at TIMESTAMP DEFAULT NOW() NOT NULL,
         updated_at TIMESTAMP DEFAULT NOW() NOT NULL
       )`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS quiz_leads (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS quiz_leads (
         id SERIAL PRIMARY KEY,
         quiz_id INTEGER REFERENCES landing_page_quizzes(id),
         ambassador_id INTEGER REFERENCES users(id) NOT NULL,
@@ -135352,7 +135539,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         created_at TIMESTAMP DEFAULT NOW() NOT NULL,
         updated_at TIMESTAMP DEFAULT NOW() NOT NULL
       )`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS social_lead_scans (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS social_lead_scans (
         id SERIAL PRIMARY KEY,
         user_id INTEGER REFERENCES users(id) NOT NULL,
         platform TEXT NOT NULL,
@@ -135367,7 +135554,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       console.error("[startup] Ambassador lead generation tables migration (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS leads (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS leads (
         id VARCHAR(500) PRIMARY KEY,
         date VARCHAR(20) NOT NULL,
         platform VARCHAR(50) NOT NULL,
@@ -135388,7 +135575,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         engagement_type VARCHAR(100),
         created_at TIMESTAMP DEFAULT NOW()
       )`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS lead_hunter_runs (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS lead_hunter_runs (
         id SERIAL PRIMARY KEY,
         date VARCHAR(20) NOT NULL,
         status VARCHAR(50) DEFAULT 'running',
@@ -135406,27 +135593,27 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       console.error("[startup] Lead Hunter tables migration (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`ALTER TABLE copy_relationships ADD COLUMN IF NOT EXISTS profit_share_pct real NOT NULL DEFAULT 20`);
-      await db.execute(sql17`ALTER TABLE copy_relationships ADD COLUMN IF NOT EXISTS vedd_fee_paid real NOT NULL DEFAULT 0`);
-      await db.execute(sql17`ALTER TABLE copy_trade_logs ADD COLUMN IF NOT EXISTS profit_share_vedd real`);
+      await db.execute(sql18`ALTER TABLE copy_relationships ADD COLUMN IF NOT EXISTS profit_share_pct real NOT NULL DEFAULT 20`);
+      await db.execute(sql18`ALTER TABLE copy_relationships ADD COLUMN IF NOT EXISTS vedd_fee_paid real NOT NULL DEFAULT 0`);
+      await db.execute(sql18`ALTER TABLE copy_trade_logs ADD COLUMN IF NOT EXISTS profit_share_vedd real`);
       console.log("[startup] Copy trading VEDD columns verified.");
     } catch (err) {
     }
     try {
-      await db.execute(sql17`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS is_prop_firm_account boolean NOT NULL DEFAULT false`);
-      await db.execute(sql17`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS prop_firm_name text`);
-      await db.execute(sql17`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS prop_firm_account_size double precision`);
-      await db.execute(sql17`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS weekly_profit_target double precision`);
-      await db.execute(sql17`ALTER TABLE ai_trade_results ADD COLUMN IF NOT EXISTS connection_id integer`);
-      await db.execute(sql17`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS last_balance double precision`);
-      await db.execute(sql17`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS last_equity double precision`);
-      await db.execute(sql17`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS last_balance_at timestamp`);
+      await db.execute(sql18`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS is_prop_firm_account boolean NOT NULL DEFAULT false`);
+      await db.execute(sql18`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS prop_firm_name text`);
+      await db.execute(sql18`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS prop_firm_account_size double precision`);
+      await db.execute(sql18`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS weekly_profit_target double precision`);
+      await db.execute(sql18`ALTER TABLE ai_trade_results ADD COLUMN IF NOT EXISTS connection_id integer`);
+      await db.execute(sql18`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS last_balance double precision`);
+      await db.execute(sql18`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS last_equity double precision`);
+      await db.execute(sql18`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS last_balance_at timestamp`);
       console.log("[startup] Prop-firm linkage + balance-snapshot columns verified.");
     } catch (err) {
       console.error("[startup] Prop-firm linkage migration (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS blog_posts (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS blog_posts (
         id SERIAL PRIMARY KEY,
         title TEXT NOT NULL,
         slug TEXT UNIQUE NOT NULL,
@@ -135461,7 +135648,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         `published_at TIMESTAMP`,
         `updated_at TIMESTAMP DEFAULT NOW()`
       ]) {
-        await db.execute(sql17.raw(`ALTER TABLE blog_posts ADD COLUMN IF NOT EXISTS ${col}`)).catch(() => {
+        await db.execute(sql18.raw(`ALTER TABLE blog_posts ADD COLUMN IF NOT EXISTS ${col}`)).catch(() => {
         });
       }
       console.log("[startup] blog_posts table created/verified.");
@@ -135469,7 +135656,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       console.error("[startup] blog_posts table migration (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS ambassador_journey (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS ambassador_journey (
         id SERIAL PRIMARY KEY,
         user_id INTEGER REFERENCES users(id) NOT NULL UNIQUE,
         current_day INTEGER DEFAULT 1 NOT NULL,
@@ -135490,7 +135677,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         created_at TIMESTAMP DEFAULT NOW() NOT NULL,
         updated_at TIMESTAMP DEFAULT NOW() NOT NULL
       )`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS ambassador_daily_actions (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS ambassador_daily_actions (
         id SERIAL PRIMARY KEY,
         user_id INTEGER REFERENCES users(id) NOT NULL,
         day INTEGER NOT NULL,
@@ -135507,7 +135694,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       console.error("[startup] Ambassador journey tables migration (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS vedd_pool_wallets (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS vedd_pool_wallets (
         id SERIAL PRIMARY KEY,
         label TEXT NOT NULL,
         public_key TEXT NOT NULL UNIQUE,
@@ -135518,7 +135705,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         last_sync_at TIMESTAMP,
         created_at TIMESTAMP DEFAULT NOW() NOT NULL
       )`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS vedd_reward_config (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS vedd_reward_config (
         id SERIAL PRIMARY KEY,
         action_type TEXT NOT NULL UNIQUE,
         base_amount REAL NOT NULL DEFAULT 0,
@@ -135530,7 +135717,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         created_at TIMESTAMP DEFAULT NOW() NOT NULL,
         updated_at TIMESTAMP DEFAULT NOW() NOT NULL
       )`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS ambassador_action_rewards (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS ambassador_action_rewards (
         id SERIAL PRIMARY KEY,
         user_id INTEGER REFERENCES users(id) NOT NULL,
         action_type TEXT NOT NULL,
@@ -135546,7 +135733,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         security_flag TEXT,
         created_at TIMESTAMP DEFAULT NOW() NOT NULL
       )`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS vedd_transfer_jobs (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS vedd_transfer_jobs (
         id SERIAL PRIMARY KEY,
         user_id INTEGER REFERENCES users(id) NOT NULL,
         source_wallet_id INTEGER REFERENCES vedd_pool_wallets(id) NOT NULL,
@@ -135563,7 +135750,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         created_at TIMESTAMP DEFAULT NOW() NOT NULL,
         processed_at TIMESTAMP
       )`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS vedd_wallet_blacklist (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS vedd_wallet_blacklist (
         id SERIAL PRIMARY KEY,
         wallet_address TEXT NOT NULL UNIQUE,
         reason TEXT NOT NULL,
@@ -135577,7 +135764,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       console.error("[startup] VEDD token tables migration (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS devotionals (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS devotionals (
         id SERIAL PRIMARY KEY,
         date TEXT NOT NULL UNIQUE,
         title TEXT NOT NULL,
@@ -135593,7 +135780,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         is_published BOOLEAN DEFAULT true,
         created_at TIMESTAMP DEFAULT NOW() NOT NULL
       )`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS devotional_groups (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS devotional_groups (
         id SERIAL PRIMARY KEY,
         devotional_id INTEGER REFERENCES devotionals(id),
         created_by INTEGER REFERENCES users(id),
@@ -135604,7 +135791,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         completed_count INTEGER DEFAULT 0,
         created_at TIMESTAMP DEFAULT NOW() NOT NULL
       )`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS devotional_sessions (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS devotional_sessions (
         id SERIAL PRIMARY KEY,
         user_id INTEGER REFERENCES users(id) NOT NULL,
         devotional_id INTEGER REFERENCES devotionals(id) NOT NULL,
@@ -135618,7 +135805,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         reward_amount INTEGER DEFAULT 0,
         created_at TIMESTAMP DEFAULT NOW() NOT NULL
       )`);
-      await db.execute(sql17`INSERT INTO vedd_reward_config (action_type, base_amount, streak_multiplier, max_daily_rewards, requires_verification, is_active, description)
+      await db.execute(sql18`INSERT INTO vedd_reward_config (action_type, base_amount, streak_multiplier, max_daily_rewards, requires_verification, is_active, description)
         VALUES
           ('devotional_solo',        73,  1.1, 1, false, true, 'Completed daily devotional solo (5+ minutes)'),
           ('devotional_group',       148, 1.2, 1, false, true, 'Completed daily devotional in a group session (2× reward)'),
@@ -135638,7 +135825,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       console.error("[startup] Devotional tables migration (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS sol_engine_settings (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS sol_engine_settings (
         id serial PRIMARY KEY,
         user_id integer REFERENCES users(id) NOT NULL UNIQUE,
         active_strategy text DEFAULT 'momentum_surfer',
@@ -135657,8 +135844,8 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         created_at timestamp DEFAULT now() NOT NULL,
         updated_at timestamp DEFAULT now() NOT NULL
       )`);
-      await db.execute(sql17`ALTER TABLE sol_engine_settings ADD COLUMN IF NOT EXISTS paper_base_capital double precision DEFAULT 0`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS sol_engine_positions (
+      await db.execute(sql18`ALTER TABLE sol_engine_settings ADD COLUMN IF NOT EXISTS paper_base_capital double precision DEFAULT 0`);
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS sol_engine_positions (
         id serial PRIMARY KEY,
         user_id integer REFERENCES users(id) NOT NULL,
         token_address text NOT NULL,
@@ -135674,9 +135861,9 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         opened_at timestamp DEFAULT now() NOT NULL,
         closed_at timestamp
       )`);
-      await db.execute(sql17`ALTER TABLE sol_engine_positions ADD COLUMN IF NOT EXISTS cost_pct real`);
-      await db.execute(sql17`ALTER TABLE sol_engine_positions ADD COLUMN IF NOT EXISTS gross_pnl_pct real`);
-      await db.execute(sql17`ALTER TABLE sol_engine_positions ADD COLUMN IF NOT EXISTS exit_reason text`);
+      await db.execute(sql18`ALTER TABLE sol_engine_positions ADD COLUMN IF NOT EXISTS cost_pct real`);
+      await db.execute(sql18`ALTER TABLE sol_engine_positions ADD COLUMN IF NOT EXISTS gross_pnl_pct real`);
+      await db.execute(sql18`ALTER TABLE sol_engine_positions ADD COLUMN IF NOT EXISTS exit_reason text`);
       await Promise.resolve().then(() => (init_sol_shadow_stats(), sol_shadow_stats_exports)).then((m) => m.ensureSolShadowContextTable());
       await Promise.resolve().then(() => (init_crypto_shadow(), crypto_shadow_exports)).then((m) => m.ensureCryptoShadowTables()).catch((e) => console.error("[startup] crypto shadow tables (non-fatal):", e?.message ?? e));
       await Promise.resolve().then(() => (init_ensure_kalshi_perp_shadow_tables(), ensure_kalshi_perp_shadow_tables_exports)).then((m) => m.ensureKalshiPerpShadowTables()).catch((e) => console.error("[startup] kalshi perp shadow tables (non-fatal):", e?.message ?? e));
@@ -135686,7 +135873,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       console.error("[startup] SOL Engine tables migration (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS account_growth_plans (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS account_growth_plans (
         id serial PRIMARY KEY,
         user_id integer REFERENCES users(id) NOT NULL UNIQUE,
         starting_balance real NOT NULL DEFAULT 0,
@@ -135701,7 +135888,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         created_at timestamp DEFAULT now() NOT NULL,
         updated_at timestamp DEFAULT now() NOT NULL
       )`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS growth_plan_trades (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS growth_plan_trades (
         id serial PRIMARY KEY,
         user_id integer REFERENCES users(id) NOT NULL,
         plan_id integer REFERENCES account_growth_plans(id),
@@ -135725,7 +135912,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       console.error("[startup] Account Growth Plan tables migration (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS nfc_activations (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS nfc_activations (
         id serial PRIMARY KEY,
         chip_uid text NOT NULL UNIQUE,
         user_id integer REFERENCES users(id) NOT NULL,
@@ -135737,7 +135924,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         current_streak integer NOT NULL DEFAULT 0,
         best_streak integer NOT NULL DEFAULT 0
       )`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS nfc_daily_taps (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS nfc_daily_taps (
         id serial PRIMARY KEY,
         user_id integer REFERENCES users(id) NOT NULL,
         chip_uid text NOT NULL,
@@ -135745,18 +135932,18 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         tapped_at timestamp DEFAULT now() NOT NULL,
         day_string text NOT NULL
       )`);
-      await db.execute(sql17`CREATE UNIQUE INDEX IF NOT EXISTS nfc_daily_taps_dedup ON nfc_daily_taps(user_id, chip_uid, day_string)`);
-      await db.execute(sql17`ALTER TABLE nfc_activations ADD COLUMN IF NOT EXISTS icon text DEFAULT '👕'`);
-      await db.execute(sql17`ALTER TABLE nfc_activations ADD COLUMN IF NOT EXISTS drop_name text DEFAULT 'Genesis Drop'`);
-      await db.execute(sql17`ALTER TABLE nfc_activations ADD COLUMN IF NOT EXISTS size_info text DEFAULT 'One Size'`);
-      await db.execute(sql17`ALTER TABLE nfc_activations ADD COLUMN IF NOT EXISTS garment_code text`);
-      await db.execute(sql17`ALTER TABLE nfc_activations ADD COLUMN IF NOT EXISTS referral_earn integer DEFAULT 0`);
+      await db.execute(sql18`CREATE UNIQUE INDEX IF NOT EXISTS nfc_daily_taps_dedup ON nfc_daily_taps(user_id, chip_uid, day_string)`);
+      await db.execute(sql18`ALTER TABLE nfc_activations ADD COLUMN IF NOT EXISTS icon text DEFAULT '👕'`);
+      await db.execute(sql18`ALTER TABLE nfc_activations ADD COLUMN IF NOT EXISTS drop_name text DEFAULT 'Genesis Drop'`);
+      await db.execute(sql18`ALTER TABLE nfc_activations ADD COLUMN IF NOT EXISTS size_info text DEFAULT 'One Size'`);
+      await db.execute(sql18`ALTER TABLE nfc_activations ADD COLUMN IF NOT EXISTS garment_code text`);
+      await db.execute(sql18`ALTER TABLE nfc_activations ADD COLUMN IF NOT EXISTS referral_earn integer DEFAULT 0`);
       console.log("[startup] NFC Garment tables created/verified.");
     } catch (err) {
       console.error("[startup] NFC Garment tables migration (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS vedd_earn_events (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS vedd_earn_events (
         id serial PRIMARY KEY,
         user_id integer REFERENCES users(id) NOT NULL,
         type text NOT NULL,
@@ -135769,26 +135956,26 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         distance_miles real,
         created_at timestamp DEFAULT now() NOT NULL
       )`);
-      await db.execute(sql17`ALTER TABLE vedd_earn_events ADD COLUMN IF NOT EXISTS lat real`);
-      await db.execute(sql17`ALTER TABLE vedd_earn_events ADD COLUMN IF NOT EXISTS lon real`);
-      await db.execute(sql17`ALTER TABLE vedd_earn_events ADD COLUMN IF NOT EXISTS distance_miles real`);
-      await db.execute(sql17`CREATE INDEX IF NOT EXISTS vedd_earn_events_user ON vedd_earn_events(user_id, created_at DESC)`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS vedd_popup_sequence (
+      await db.execute(sql18`ALTER TABLE vedd_earn_events ADD COLUMN IF NOT EXISTS lat real`);
+      await db.execute(sql18`ALTER TABLE vedd_earn_events ADD COLUMN IF NOT EXISTS lon real`);
+      await db.execute(sql18`ALTER TABLE vedd_earn_events ADD COLUMN IF NOT EXISTS distance_miles real`);
+      await db.execute(sql18`CREATE INDEX IF NOT EXISTS vedd_earn_events_user ON vedd_earn_events(user_id, created_at DESC)`);
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS vedd_popup_sequence (
         id serial PRIMARY KEY,
         user_id integer REFERENCES users(id) NOT NULL,
         sequence_index integer NOT NULL,
         shown_at timestamp DEFAULT now() NOT NULL,
         CONSTRAINT vedd_popup_unique UNIQUE(user_id, sequence_index)
       )`);
-      await db.execute(sql17`ALTER TABLE users ADD COLUMN IF NOT EXISTS home_lat real`);
-      await db.execute(sql17`ALTER TABLE users ADD COLUMN IF NOT EXISTS home_lon real`);
-      await db.execute(sql17`ALTER TABLE users ADD COLUMN IF NOT EXISTS home_set_at timestamp`);
+      await db.execute(sql18`ALTER TABLE users ADD COLUMN IF NOT EXISTS home_lat real`);
+      await db.execute(sql18`ALTER TABLE users ADD COLUMN IF NOT EXISTS home_lon real`);
+      await db.execute(sql18`ALTER TABLE users ADD COLUMN IF NOT EXISTS home_set_at timestamp`);
       console.log("[startup] VEDD Clothing Ecosystem v2 tables ready.");
     } catch (err) {
       console.error("[startup] VEDD Clothing Ecosystem v2 tables (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS daily_checkins (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS daily_checkins (
         id serial PRIMARY KEY,
         user_id integer REFERENCES users(id) NOT NULL,
         day_string text NOT NULL,
@@ -135802,7 +135989,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       console.error("[startup] Daily check-in table migration (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS daily_task_completions (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS daily_task_completions (
         id serial PRIMARY KEY,
         user_id integer REFERENCES users(id) NOT NULL,
         day_string text NOT NULL,
@@ -135815,7 +136002,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       console.error("[startup] Daily task completions table migration (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS workforce_modules (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS workforce_modules (
         id serial PRIMARY KEY,
         title text NOT NULL,
         description text NOT NULL,
@@ -135832,7 +136019,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
         created_at timestamp DEFAULT now() NOT NULL,
         updated_at timestamp DEFAULT now() NOT NULL
       )`);
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS workforce_certificates (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS workforce_certificates (
         id serial PRIMARY KEY,
         user_id integer NOT NULL REFERENCES users(id),
         module_id integer REFERENCES workforce_modules(id),
@@ -135848,32 +136035,32 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       console.error("[startup] workforce_modules/workforce_certificates table creation (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`ALTER TABLE workforce_certificates ADD COLUMN IF NOT EXISTS course_id integer`);
-      await db.execute(sql17`ALTER TABLE workforce_certificates ADD COLUMN IF NOT EXISTS ceu_hours double precision`);
-      await db.execute(sql17`ALTER TABLE workforce_certificates ADD COLUMN IF NOT EXISTS grant_frameworks jsonb`);
-      await db.execute(sql17`ALTER TABLE workforce_certificates ADD COLUMN IF NOT EXISTS onet_code text`);
-      await db.execute(sql17`ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS city text`);
-      await db.execute(sql17`ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS prop_firm_referral_link text`);
-      await db.execute(sql17`ALTER TABLE brain_data_listings ADD COLUMN IF NOT EXISTS symbol_filter jsonb`);
-      await db.execute(sql17`ALTER TABLE brain_data_listings ADD COLUMN IF NOT EXISTS includes_manual_trades boolean DEFAULT false NOT NULL`);
+      await db.execute(sql18`ALTER TABLE workforce_certificates ADD COLUMN IF NOT EXISTS course_id integer`);
+      await db.execute(sql18`ALTER TABLE workforce_certificates ADD COLUMN IF NOT EXISTS ceu_hours double precision`);
+      await db.execute(sql18`ALTER TABLE workforce_certificates ADD COLUMN IF NOT EXISTS grant_frameworks jsonb`);
+      await db.execute(sql18`ALTER TABLE workforce_certificates ADD COLUMN IF NOT EXISTS onet_code text`);
+      await db.execute(sql18`ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS city text`);
+      await db.execute(sql18`ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS prop_firm_referral_link text`);
+      await db.execute(sql18`ALTER TABLE brain_data_listings ADD COLUMN IF NOT EXISTS symbol_filter jsonb`);
+      await db.execute(sql18`ALTER TABLE brain_data_listings ADD COLUMN IF NOT EXISTS includes_manual_trades boolean DEFAULT false NOT NULL`);
       console.log("[startup] Workforce certificate durability columns + profile city/prop-firm-link + brain listing symbol_filter/includes_manual_trades columns verified.");
     } catch (err) {
       console.error("[startup] Workforce certificate/city columns migration (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS ai_confirmation_logs (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS ai_confirmation_logs (
         id serial PRIMARY KEY,
         user_id integer NOT NULL REFERENCES users(id),
         entry jsonb NOT NULL,
         created_at timestamp DEFAULT now() NOT NULL
       )`);
-      await db.execute(sql17`CREATE INDEX IF NOT EXISTS idx_ai_confirmation_logs_user ON ai_confirmation_logs(user_id, id DESC)`);
+      await db.execute(sql18`CREATE INDEX IF NOT EXISTS idx_ai_confirmation_logs_user ON ai_confirmation_logs(user_id, id DESC)`);
       console.log("[startup] ai_confirmation_logs table verified.");
     } catch (err) {
       console.error("[startup] ai_confirmation_logs table migration (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`CREATE TABLE IF NOT EXISTS engine_run_state (
+      await db.execute(sql18`CREATE TABLE IF NOT EXISTS engine_run_state (
         id serial PRIMARY KEY,
         user_id integer NOT NULL REFERENCES users(id),
         engine text NOT NULL,
@@ -135887,16 +136074,16 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       console.error("[startup] engine_run_state table (non-fatal):", err.message);
     }
     try {
-      await db.execute(sql17`ALTER TABLE users ADD COLUMN IF NOT EXISTS allow_copiers boolean NOT NULL DEFAULT false`);
+      await db.execute(sql18`ALTER TABLE users ADD COLUMN IF NOT EXISTS allow_copiers boolean NOT NULL DEFAULT false`);
     } catch (err) {
       console.error("[startup] users.allow_copiers column (non-fatal):", err.message);
     }
     await withRetry(() => seedSubscriptionPlans(), "seedSubscriptionPlans");
     await withRetry(() => seedAchievements(), "seedAchievements");
     try {
-      const existing = await db.execute(sql17`SELECT id FROM achievements WHERE name = 'Grant Champion' LIMIT 1`);
+      const existing = await db.execute(sql18`SELECT id FROM achievements WHERE name = 'Grant Champion' LIMIT 1`);
       if ((existing.rows ?? existing).length === 0) {
-        await db.execute(sql17`
+        await db.execute(sql18`
           INSERT INTO achievements (name, description, category, icon, points, threshold, is_secret)
           VALUES ('Grant Champion', 'Successfully secure your first grant award for VEDD', 'special', 'trophy', 100, 1, false)
         `);
@@ -135942,6 +136129,12 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
     startFuturesEngineScanner2();
     const { startFxPaperMonitor: startFxPaperMonitor2 } = await Promise.resolve().then(() => (init_fx_paper_monitor(), fx_paper_monitor_exports));
     startFxPaperMonitor2();
+    try {
+      const { startTelegramSnatcher: startTelegramSnatcher2 } = await Promise.resolve().then(() => (init_telegram_snatcher(), telegram_snatcher_exports));
+      await startTelegramSnatcher2();
+    } catch (err) {
+      console.error("[startup] Telegram snatcher error (non-fatal):", err?.message ?? err);
+    }
     const { startEngineWatchdog: startEngineWatchdog2 } = await Promise.resolve().then(() => (init_engine_watchdog(), engine_watchdog_exports));
     startEngineWatchdog2();
     const { startTrailGuardLearning: startTrailGuardLearning2 } = await Promise.resolve().then(() => (init_trail_guard_learning(), trail_guard_learning_exports));

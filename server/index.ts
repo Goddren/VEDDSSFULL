@@ -1685,6 +1685,17 @@ async function withRetry<T>(
     const { startFxPaperMonitor } = await import('./services/fx-paper-monitor');
     startFxPaperMonitor();
 
+    // Telegram signal snatcher — watches signal chats (default goldtradermo)
+    // and paper-trades parsed gold signals on the FX lane (source=telegram).
+    // Paper only; no-op without Telegram credentials. Kill switch
+    // TELEGRAM_SNATCHER=off.
+    try {
+      const { startTelegramSnatcher } = await import('./services/telegram-snatcher');
+      await startTelegramSnatcher();
+    } catch (err: any) {
+      console.error('[startup] Telegram snatcher error (non-fatal):', err?.message ?? err);
+    }
+
     // Start the engine watchdog — checks every 30 min whether FX / Sol have
     // gone silent (no closes + no AI activity) and emails the owner, so a
     // stall like Oct 30 – Nov 2, 2026 is a same-day alert, not a user report.
