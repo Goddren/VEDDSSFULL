@@ -34134,8 +34134,17 @@ async function processDecision(userId, decision, newsCtx) {
     }
     let _mt5EntryBlocked = false;
     {
-      let _tlSnap = getAccountSafetySnapshot(userId, state, "tradelocker");
-      if (!_tlSnap) {
+      let _paperBypass = false;
+      if (process.env.FX_PAPER_GATE_BYPASS !== "off") {
+        try {
+          const _pRow = await db.execute(sql5`SELECT is_enabled FROM fx_paper_accounts WHERE user_id=${userId} LIMIT 1`);
+          _paperBypass = !!(Array.isArray(_pRow) ? _pRow[0] : _pRow.rows?.[0])?.is_enabled;
+        } catch {
+          _paperBypass = false;
+        }
+      }
+      let _tlSnap = _paperBypass ? null : getAccountSafetySnapshot(userId, state, "tradelocker");
+      if (!_paperBypass && !_tlSnap) {
         try {
           const { markTlUserActive: markTlUserActive2, syncUserTradeLocker: syncUserTradeLocker2 } = await Promise.resolve().then(() => (init_tradelocker_sync(), tradelocker_sync_exports));
           markTlUserActive2(userId);
@@ -34148,9 +34157,9 @@ async function processDecision(userId, decision, newsCtx) {
         } catch {
         }
       }
-      const _mt5Snap = getAccountSafetySnapshot(userId, state, "mt5");
+      const _mt5Snap = _paperBypass ? null : getAccountSafetySnapshot(userId, state, "mt5");
       const _snap2 = _tlSnap ?? _mt5Snap;
-      if (!_snap2) {
+      if (!_paperBypass && !_snap2) {
         addActivity(userId, { type: "info", symbol: decision.symbol, message: `\u{1F6E1}\uFE0F RISK BLOCK: no live account data from any broker \u2014 cannot verify margin/daily-loss, trade skipped` });
         return;
       }
@@ -34167,8 +34176,8 @@ async function processDecision(userId, decision, newsCtx) {
         return null;
       };
       {
-        const _bal = _snap2.balance > 0 ? _snap2.balance : config.accountBalance || 0;
-        const _block = _safetyBlock(_snap2);
+        const _bal = _snap2 && _snap2.balance > 0 ? _snap2.balance : config.accountBalance || 0;
+        const _block = _snap2 ? _safetyBlock(_snap2) : null;
         if (_block) {
           addActivity(userId, { type: "info", symbol: decision.symbol, message: `\u{1F6E1}\uFE0F RISK BLOCK: ${_block} \u2014 trade skipped` });
           return;
@@ -34198,7 +34207,7 @@ async function processDecision(userId, decision, newsCtx) {
           }
           decision.__markStrategyFired = lockKey;
         }
-        if ((config.dailyProfitTarget ?? 0) > 0 && _bal > 0) {
+        if (_snap2 && (config.dailyProfitTarget ?? 0) > 0 && _bal > 0) {
           const _gainPct = (_snap2.realizedToday + _snap2.floating) / _bal * 100;
           if (_gainPct >= config.dailyProfitTarget) {
             addActivity(userId, { type: "info", symbol: decision.symbol, message: `\u{1F3C6} PROFIT GUARD: daily gain +${_gainPct.toFixed(1)}% \u2265 ${config.dailyProfitTarget}% target \u2014 new trade blocked to protect gains` });
@@ -97333,9 +97342,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "29d77945-dirty";
+var BUILD_COMMIT = "5ab51580-dirty";
 var BUILD_BRANCH = "feat/orb-signal-chart";
-var BUILT_AT = "2026-12-10T16:14:12.162Z";
+var BUILT_AT = "2026-12-11T10:11:47.560Z";
 
 // server/stripe.ts
 init_db();
