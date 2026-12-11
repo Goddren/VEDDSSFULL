@@ -6236,8 +6236,26 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
       // Each broker is judged on its OWN account. TradeLocker data (when present)
       // governs the engine-wide gate; a breach seen only on MT5 suppresses the
       // MT5 entry broadcast below instead of halting every account.
-      let _tlSnap  = getAccountSafetySnapshot(userId, state, 'tradelocker');
-      if (!_tlSnap) {
+      //
+      // PAPER MODE BYPASS (2026-12-10): this gate sits BEFORE the paper branch
+      // (~680 lines below), so with no broker connected it failed closed and
+      // starved paper trading too — fx_paper_trades stayed at zero after the
+      // server move even with paper mode ON. Simulated trades verify against
+      // the paper account, not a broker's margin, so when paper mode is on
+      // the broker-snapshot requirement (and the broker margin/daily-loss
+      // checks below) are skipped. Every quality gate still applies, and
+      // live mode (paper OFF) is byte-for-byte today's fail-closed behavior.
+      // A failed paper check falls back to the gate — never fails open.
+      // Kill switch: FX_PAPER_GATE_BYPASS=off.
+      let _paperBypass = false;
+      if (process.env.FX_PAPER_GATE_BYPASS !== 'off') {
+        try {
+          const _pRow = await db.execute(sql`SELECT is_enabled FROM fx_paper_accounts WHERE user_id=${userId} LIMIT 1`);
+          _paperBypass = !!(Array.isArray(_pRow) ? _pRow[0] : (_pRow as any).rows?.[0])?.is_enabled;
+        } catch { _paperBypass = false; }
+      }
+      let _tlSnap  = _paperBypass ? null : getAccountSafetySnapshot(userId, state, 'tradelocker');
+      if (!_paperBypass && !_tlSnap) {
         // The TL cache is only refreshed for "active" users (a UI fetch or a
         // trade in the last 15 min). After a deploy, or with the app closed, it
         // is empty or >30 min stale, and the gate fell back to the MT5 terminal's
@@ -6254,9 +6272,9 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
           _tlSnap = getAccountSafetySnapshot(userId, state, 'tradelocker');
         } catch { /* keep _tlSnap null */ }
       }
-      const _mt5Snap = getAccountSafetySnapshot(userId, state, 'mt5');
+      const _mt5Snap = _paperBypass ? null : getAccountSafetySnapshot(userId, state, 'mt5');
       const _snap = _tlSnap ?? _mt5Snap;
-      if (!_snap) {
+      if (!_paperBypass && !_snap) {
         // FAIL CLOSED: no broker could tell us the account state, so we cannot
         // prove this trade is safe. Skipping is always recoverable; trading
         // blind past a daily-loss wall is not.
@@ -6281,8 +6299,10 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
         return null;
       };
       {
-        const _bal = _snap.balance > 0 ? _snap.balance : (config.accountBalance || 0);
-        const _block = _safetyBlock(_snap);
+        // _snap is null only on the paper bypass — broker margin/daily-loss
+        // checks are skipped; strategy locks below still apply to paper.
+        const _bal = _snap && _snap.balance > 0 ? _snap.balance : (config.accountBalance || 0);
+        const _block = _snap ? _safetyBlock(_snap) : null;
         if (_block) {
           addActivity(userId, { type: 'info', symbol: decision.symbol, message: `🛡️ RISK BLOCK: ${_block} — trade skipped` });
           return;
@@ -6318,7 +6338,8 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
         }
 
         // Daily profit target guard — stop new trades once gain % target is reached
-        if ((config.dailyProfitTarget ?? 0) > 0 && _bal > 0) {
+        // (broker-snapshot based; skipped on the paper bypass where _snap is null)
+        if (_snap && (config.dailyProfitTarget ?? 0) > 0 && _bal > 0) {
           const _gainPct = ((_snap.realizedToday + _snap.floating) / _bal) * 100;
           if (_gainPct >= config.dailyProfitTarget) {
             addActivity(userId, { type: 'info', symbol: decision.symbol, message: `🏆 PROFIT GUARD: daily gain +${_gainPct.toFixed(1)}% ≥ ${config.dailyProfitTarget}% target — new trade blocked to protect gains` });
