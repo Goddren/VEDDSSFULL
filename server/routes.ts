@@ -1256,6 +1256,11 @@ function runForexQuantAgent(
 import { SERVER_START_VERSION } from "./version";
 
 export async function registerRoutes(app: Express, existingServer?: Server): Promise<Server> {
+  // Self-deploy endpoint (token-gated; disabled without DEPLOY_TOKEN).
+  // Lets the server pull main + restart over HTTPS when SSH is unreachable.
+  const { registerSelfDeploy } = await import('./services/self-deploy');
+  registerSelfDeploy(app);
+
   // Initialize Twilio if credentials are available
   setupTwilio();
 
