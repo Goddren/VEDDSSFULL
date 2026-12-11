@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { X, ChevronLeft, ChevronRight, Maximize2 } from "lucide-react";
 
 /**
@@ -10,6 +11,13 @@ import { X, ChevronLeft, ChevronRight, Maximize2 } from "lucide-react";
  * card fills the screen (contain-fit), with close on backdrop tap or
  * the X, and prev/next arrows to move through the set without closing.
  * Body scroll locks while the lightbox is open.
+ *
+ * Mobile fix (Dec 11, 2026, Chris's report: tapping a card zoomed to a
+ * black screen and the larger image never showed): the lightbox now
+ * portals to document.body so no transformed/scrolling ancestor can
+ * misplace the fixed overlay on iOS, sizes against dvh/vw instead of
+ * percentage-of-parent, and sets touch-action manipulation so the
+ * browser's double-tap zoom can't hijack the tap.
  */
 export function ZoomableCards({
   cards,
@@ -53,7 +61,7 @@ export function ZoomableCards({
             type="button"
             onClick={() => setOpen(i)}
             aria-label={`${altPrefix} card ${i + 1} — tap to view full screen`}
-            className="relative block cursor-pointer overflow-hidden rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500/70"
+            className="relative block cursor-pointer overflow-hidden rounded-lg [touch-action:manipulation] focus:outline-none focus:ring-2 focus:ring-red-500/70"
           >
             <img src={src} alt={`${altPrefix} card ${i + 1}`} loading="lazy" className={imgClassName} />
             <span className="absolute bottom-1 right-1 flex items-center justify-center w-5 h-5 rounded-full bg-black/60 text-white">
@@ -62,12 +70,12 @@ export function ZoomableCards({
           </button>
         ))}
       </div>
-      {open !== null && (
+      {open !== null && createPortal(
         <div
           role="dialog"
           aria-modal="true"
           aria-label={`${altPrefix} full screen viewer`}
-          className="fixed inset-0 z-[90] bg-black/95 flex items-center justify-center"
+          className="fixed inset-0 z-[90] h-[100dvh] w-screen bg-black/95 flex items-center justify-center [touch-action:manipulation]"
           onClick={close}
         >
           <button
@@ -101,13 +109,14 @@ export function ZoomableCards({
           <img
             src={cards[open]}
             alt={`${altPrefix} card ${open + 1} full screen`}
-            className="max-w-full max-h-full object-contain p-2"
+            className="block h-auto w-auto min-w-0 max-h-[100dvh] max-w-[100vw] object-contain p-2"
             onClick={(e) => e.stopPropagation()}
           />
           <span className="absolute bottom-4 left-1/2 -translate-x-1/2 text-xs text-gray-400">
             {open + 1} of {cards.length} — tap outside the card to close
           </span>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );
