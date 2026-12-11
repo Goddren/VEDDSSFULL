@@ -65737,6 +65737,69 @@ var init_futures_brain = __esm({
   }
 });
 
+// server/services/self-deploy.ts
+var self_deploy_exports = {};
+__export(self_deploy_exports, {
+  registerSelfDeploy: () => registerSelfDeploy
+});
+import { execFile } from "node:child_process";
+import { timingSafeEqual as timingSafeEqual2 } from "node:crypto";
+function tokenMatches(provided, expected) {
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual2(a, b);
+}
+function registerSelfDeploy(app2) {
+  app2.post("/api/admin/self-deploy", (req, res2) => {
+    if (process.env.SELF_DEPLOY === "off") {
+      return res2.status(403).json({ error: "Self-deploy disabled" });
+    }
+    const expected = process.env.DEPLOY_TOKEN || "";
+    if (!expected) {
+      return res2.status(503).json({ error: "Self-deploy not configured" });
+    }
+    const provided = String(req.headers["x-deploy-token"] || "");
+    if (!provided || !tokenMatches(provided, expected)) {
+      return res2.status(401).json({ error: "Invalid deploy token" });
+    }
+    const now = Date.now();
+    if (now - lastDeployAt < 12e4) {
+      return res2.status(429).json({ error: "Deploy already in progress or just ran \u2014 wait 2 minutes" });
+    }
+    lastDeployAt = now;
+    const dir = process.env.DEPLOY_DIR || "/opt/vedd";
+    const service = process.env.DEPLOY_SERVICE || "vedd-web";
+    if (!/^\/[A-Za-z0-9/_.-]+$/.test(dir) || !/^[A-Za-z0-9_.-]+$/.test(service)) {
+      return res2.status(500).json({ error: "Deploy misconfigured" });
+    }
+    const script = [
+      `cd ${dir}`,
+      `echo "$(date -u +%FT%TZ) self-deploy start $(git rev-parse --short HEAD)" >> deploy.log`,
+      "git checkout -- . 2>/dev/null || true",
+      "git pull --ff-only >> deploy.log 2>&1",
+      `echo "$(date -u +%FT%TZ) now at $(git rev-parse --short HEAD) \u2014 restarting ${service}" >> deploy.log`,
+      `systemctl restart ${service}`
+    ].join(" && ");
+    execFile(
+      "systemd-run",
+      ["--no-block", "--collect", "/bin/bash", "-c", script],
+      (err) => {
+        if (err) console.error("[self-deploy] systemd-run failed:", err.message);
+      }
+    );
+    console.log("[self-deploy] deploy triggered via endpoint");
+    return res2.status(202).json({ ok: true, message: "Deploy started \u2014 server will pull main and restart" });
+  });
+}
+var lastDeployAt;
+var init_self_deploy = __esm({
+  "server/services/self-deploy.ts"() {
+    "use strict";
+    lastDeployAt = 0;
+  }
+});
+
 // server/services/persona-content-engine.ts
 var persona_content_engine_exports = {};
 __export(persona_content_engine_exports, {
@@ -97529,9 +97592,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "33562ef0-dirty";
-var BUILD_BRANCH = "feat/telegram-signal-snatcher";
-var BUILT_AT = "2026-12-11T11:07:52.583Z";
+var BUILD_COMMIT = "c4bd9b67-dirty";
+var BUILD_BRANCH = "feat/self-deploy-endpoint";
+var BUILT_AT = "2026-12-11T11:38:21.691Z";
 
 // server/stripe.ts
 init_db();
@@ -103992,6 +104055,8 @@ function runForexQuantAgent(signal, indicators, smcContext) {
   return { verdict, score, reasons };
 }
 async function registerRoutes(app2, existingServer) {
+  const { registerSelfDeploy: registerSelfDeploy2 } = await Promise.resolve().then(() => (init_self_deploy(), self_deploy_exports));
+  registerSelfDeploy2(app2);
   setupTwilio();
   newsService.initialize(process.env.FINNHUB_API_KEY, process.env.OPENAI_API_KEY);
   app2.use("/api/vedd", vedd_token_default);
@@ -133737,11 +133802,11 @@ init_vedd_token_service();
 import passport from "passport";
 import { Strategy as LocalStrategy } from "passport-local";
 import session2 from "express-session";
-import { scrypt as scrypt2, randomBytes as randomBytes3, timingSafeEqual as timingSafeEqual3 } from "crypto";
+import { scrypt as scrypt2, randomBytes as randomBytes3, timingSafeEqual as timingSafeEqual4 } from "crypto";
 import { promisify as promisify2 } from "util";
 
 // server/services/sso-login.ts
-import { createHash as createHash3, randomBytes as randomBytes2, timingSafeEqual as timingSafeEqual2 } from "crypto";
+import { createHash as createHash3, randomBytes as randomBytes2, timingSafeEqual as timingSafeEqual3 } from "crypto";
 var SSO_CLIENT_ID = "strategy-hub";
 var SSO_REDIRECT_URI = "https://vedd-strategy-hub.lovable.app/auth/callback";
 var SSO_HUB_ORIGIN = "https://vedd-strategy-hub.lovable.app";
@@ -133761,7 +133826,7 @@ function verifyPkceS256(verifier, challenge) {
   if (!verifier || !challenge) return false;
   const computed = base64UrlSha256(verifier);
   if (computed.length !== challenge.length) return false;
-  return timingSafeEqual2(Buffer.from(computed), Buffer.from(challenge));
+  return timingSafeEqual3(Buffer.from(computed), Buffer.from(challenge));
 }
 function validateSsoParams(p2) {
   if (!p2.clientId || !p2.redirectUri || !p2.state || !p2.codeChallenge) {
@@ -133824,7 +133889,7 @@ async function comparePasswords(supplied, stored) {
   const [hashed, salt] = stored.split(".");
   const hashedBuf = Buffer.from(hashed, "hex");
   const suppliedBuf = await scryptAsync2(supplied, salt, 64);
-  return timingSafeEqual3(hashedBuf, suppliedBuf);
+  return timingSafeEqual4(hashedBuf, suppliedBuf);
 }
 function setupAuth(app2) {
   const sessionSettings = {
