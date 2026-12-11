@@ -21,6 +21,7 @@ const ask = (q) => new Promise((res) => rl.question(q, res));
 
 const client = new TelegramClient(new StringSession(''), apiId, apiHash, {
   connectionRetries: 5,
+  useWSS: true,
 });
 await client.start({
   phoneNumber: async () => ask('Phone number (with country code): '),
