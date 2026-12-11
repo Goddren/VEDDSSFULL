@@ -37,6 +37,7 @@ import ConnectedAccountPicker, {
 import { TradePerformanceCard, TodayReviewPanel } from "@/components/trade-performance-card";
 import { FxModelsPanel, PropSimCard } from "@/components/fx-models-panel";
 import { PracticeCostPanel } from "@/components/engine-safeguards-panel";
+import { OrbSignalChartDialog, parseOrbSignalMessage, type OrbSignalLevels } from "@/components/orb-signal-chart";
 
 const POPULAR_PAIRS = [
   "EURUSD", "GBPUSD", "USDJPY", "USDCHF", "AUDUSD", "NZDUSD", "USDCAD",
@@ -941,6 +942,7 @@ export default function WeeklyStrategyPage() {
   const [showEaSetup, toggleEaSetup] = useSectionToggle("weekly", "ea_setup", false);
   const [showBrainSection, toggleBrainSection] = useSectionToggle("weekly", "brain", true);
   const [liveEngineTab, setLiveEngineTab] = useState<'activity' | 'market' | 'pairs' | 'combos'>('activity');
+  const [orbChartLevels, setOrbChartLevels] = useState<OrbSignalLevels | null>(null);
   const [activeTab, setActiveTab] = useState<'plan'|'config'|'brain'|'engine'|'monitor'|'pacing'|'paper'>('plan');
   const [paperBalanceInput, setPaperBalanceInput] = useState("");
   const [paperEditingBalance, setPaperEditingBalance] = useState(false);
@@ -3472,9 +3474,18 @@ export default function WeeklyStrategyPage() {
                             <p className="text-sm">Waiting for first scan...</p>
                           </div>
                         ) : (
-                          (liveEngineActivityData?.activity || []).map((act: any) => (
+                          (liveEngineActivityData?.activity || []).map((act: any) => {
+                            // ORB signal cards open the formation chart on tap.
+                            const orbLevels: OrbSignalLevels | null =
+                              act.type === 'signal' && act.details?.strategy === 'orb_breakout' && act.symbol
+                                ? { symbol: act.symbol, direction: act.direction, entry: act.details.entry, orbHigh: act.details.orbHigh, orbLow: act.details.orbLow, sl: act.details.sl, tp1: act.details.tp1, aiScore: act.details.aiScore }
+                                : act.type === 'signal'
+                                  ? parseOrbSignalMessage(act.message || '')
+                                  : null;
+                            return (
                             <motion.div key={act.id} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }}
-                              className={`px-3 py-2.5 rounded-xl text-xs flex items-start gap-2.5 border ${
+                              onClick={orbLevels ? () => setOrbChartLevels(orbLevels) : undefined}
+                              className={`px-3 py-2.5 rounded-xl text-xs flex items-start gap-2.5 border ${orbLevels ? 'cursor-pointer hover:border-purple-400/60 active:scale-[0.99] transition' : ''} ${
                                 act.type === 'trade_open' ? 'bg-emerald-500/8 border-emerald-500/25' :
                                 act.type === 'trade_close' ? 'bg-blue-500/8 border-blue-500/25' :
                                 act.type === 'signal' ? 'bg-purple-500/8 border-purple-500/25' :
@@ -3523,15 +3534,25 @@ export default function WeeklyStrategyPage() {
                                 {act.details?.marketOverview && (
                                   <p className="mt-1 text-[10px] text-cyan-300/80 italic border-l border-cyan-500/30 pl-2">{act.details.marketOverview}</p>
                                 )}
+                                {orbLevels && (
+                                  <p className="mt-1.5 text-[10px] font-semibold text-purple-300">📈 Tap to see the setup on the chart</p>
+                                )}
                               </div>
                               <span className="text-[9px] text-gray-600 flex-shrink-0 whitespace-nowrap font-mono">
                                 {new Date(act.timestamp).toLocaleTimeString()}
                               </span>
                             </motion.div>
-                          ))
+                            );
+                          })
                         )}
                       </div>
                     )}
+
+                    <OrbSignalChartDialog
+                      levels={orbChartLevels}
+                      open={!!orbChartLevels}
+                      onClose={() => setOrbChartLevels(null)}
+                    />
 
                     {/* MARKET DATA TAB */}
                     {liveEngineTab === 'market' && (

@@ -26284,6 +26284,7 @@ __export(live_trading_engine_exports, {
   getMT5Accounts: () => getMT5Accounts,
   getModelLockStatus: () => getModelLockStatus,
   getNYTime: () => getNYTime,
+  getOrbChartData: () => getOrbChartData,
   getOrbState: () => getOrbState,
   getPendingMT5Signals: () => getPendingMT5Signals,
   getPersistedEngineConfigOverride: () => getPersistedEngineConfigOverride,
@@ -32962,6 +32963,42 @@ async function getOrbState(userId, symbol) {
   const { m5BC: _m5, h1BC: _h1, ...state } = full;
   return state;
 }
+async function getOrbChartData(userId, symbol) {
+  const key = `${userId}:${symbol}`;
+  const hit = _orbChartCache.get(key);
+  if (hit && Date.now() - hit.at < 2e4) return hit.data;
+  const assetType = marketDataService.detectAssetType(symbol);
+  let m5BC;
+  let currentPrice;
+  if (assetType === "index") {
+    const brokerM5 = await getBrokerIndexCandles(userId, symbol, "M5");
+    if (!brokerM5 || brokerM5.length < 6) return null;
+    m5BC = brokerM5;
+    currentPrice = m5BC[0].c;
+  } else {
+    const m5Result = await marketDataService.fetchMarketData({
+      symbol,
+      assetType,
+      timeframe: "5m",
+      limit: 120
+    });
+    if (!m5Result.bars || m5Result.bars.length < 6) return null;
+    const m5Bars = m5Result.bars;
+    currentPrice = m5Bars[m5Bars.length - 1].close;
+    const toBC = (b) => ({ o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume ?? 0, t: Math.floor((b.timestamp ?? Date.now()) / 1e3) });
+    m5BC = [...m5Bars].reverse().map(toBC);
+  }
+  const todayKey = getNYTime(Date.now()).dateStr;
+  const state = computeOrbStateFromCandles(m5BC, currentPrice, todayKey);
+  const data = {
+    symbol,
+    candles: [...m5BC].reverse(),
+    state,
+    fetchedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  _orbChartCache.set(key, { at: Date.now(), data });
+  return data;
+}
 function sniperOrbEnabled(config) {
   return process.env.SNIPER_ORB !== "off" && config.enableSniperORB !== false;
 }
@@ -33022,7 +33059,20 @@ async function runORBAutonomousScan(userId) {
         symbol,
         direction,
         message: `\u{1F680} ORB AUTO SIGNAL [${symbol}]: ${direction} \u2014 retest at ${entry.toFixed(4)} | ORB ${orbLow.toFixed(4)}\u2013${orbHigh.toFixed(4)} | SS AI ${aiScore}/100 | SL ${sl.toFixed(4)} TP1 ${tp1.toFixed(4)}`,
-        confidence: aiScore
+        confidence: aiScore,
+        // Structured levels so the feed card can open the formation chart
+        // without parsing the message string.
+        details: {
+          strategy: "orb_breakout",
+          phase: "retest",
+          orbHigh,
+          orbLow,
+          entry,
+          sl,
+          tp1,
+          tp2,
+          aiScore
+        }
       });
       state.orbDailyFired[symbol] = todayKey;
       void persistDailyFired(userId, state);
@@ -34000,7 +34050,7 @@ function getModelLockStatus(userId) {
   if (!state) return { locked: false, openPositions: 0 };
   return { locked: state.modelLocked, openPositions: state.openPositionCount };
 }
-var MAJOR_RELEASE_KEYWORDS, FX_MAX_OPEN_PER_SYMBOL, FX_SYMBOL_COOLDOWN_MS, mt5AccountQueues, mt5AccountRegistry, engineStates, engineIntervals, engineTimers, brainLearningIntervals, positionMonitorIntervals, _monitorBusy, persistedConfigOverrides, goalTrackerCache, ALL_STRATEGY_KEYS, _activityTableReady, _activityLastPrune, _activitySeen, _dxSkipTableReady, countedTradeKeys, h4BiasCache, H4_REFRESH_MS, TRAIL_METHOD_LABELS, xauPeakPts, xauLockedPts, btcInitialStop, btcLastStop, tlStopLatest, tlStopInitial, dxLockInitial, _fxTrailAppliedSl, _modelIdeaCache, NY_TIME_FMT, INDEX_BROKER_ALIASES, _sniperOrbCache, FX_LEADER_LOCK_KEY, FX_LEADER_STALE_MS, _fxLeaderClient, _fxIsLeader, _fxLeaderLoop, hardHalted;
+var MAJOR_RELEASE_KEYWORDS, FX_MAX_OPEN_PER_SYMBOL, FX_SYMBOL_COOLDOWN_MS, mt5AccountQueues, mt5AccountRegistry, engineStates, engineIntervals, engineTimers, brainLearningIntervals, positionMonitorIntervals, _monitorBusy, persistedConfigOverrides, goalTrackerCache, ALL_STRATEGY_KEYS, _activityTableReady, _activityLastPrune, _activitySeen, _dxSkipTableReady, countedTradeKeys, h4BiasCache, H4_REFRESH_MS, TRAIL_METHOD_LABELS, xauPeakPts, xauLockedPts, btcInitialStop, btcLastStop, tlStopLatest, tlStopInitial, dxLockInitial, _fxTrailAppliedSl, _modelIdeaCache, NY_TIME_FMT, INDEX_BROKER_ALIASES, _orbChartCache, _sniperOrbCache, FX_LEADER_LOCK_KEY, FX_LEADER_STALE_MS, _fxLeaderClient, _fxIsLeader, _fxLeaderLoop, hardHalted;
 var init_live_trading_engine = __esm({
   "server/services/live-trading-engine.ts"() {
     "use strict";
@@ -34124,6 +34174,7 @@ var init_live_trading_engine = __esm({
       NAS100: INDEX_SYMBOL_ALIASES.NAS100.filter((n) => n !== "NAS100"),
       US500: INDEX_SYMBOL_ALIASES.US500.filter((n) => n !== "US500")
     };
+    _orbChartCache = /* @__PURE__ */ new Map();
     _sniperOrbCache = /* @__PURE__ */ new Map();
     FX_LEADER_LOCK_KEY = 918273646;
     FX_LEADER_STALE_MS = 3 * 60 * 1e3;
