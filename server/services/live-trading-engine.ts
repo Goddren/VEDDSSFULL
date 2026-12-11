@@ -6236,8 +6236,26 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
       // Each broker is judged on its OWN account. TradeLocker data (when present)
       // governs the engine-wide gate; a breach seen only on MT5 suppresses the
       // MT5 entry broadcast below instead of halting every account.
-      let _tlSnap  = getAccountSafetySnapshot(userId, state, 'tradelocker');
-      if (!_tlSnap) {
+      //
+      // PAPER MODE BYPASS (2026-12-10): this gate sits BEFORE the paper branch
+      // (~680 lines below), so with no broker connected it failed closed and
+      // starved paper trading too — fx_paper_trades stayed at zero after the
+      // server move even with paper mode ON. Simulated trades verify against
+      // the paper account, not a broker's margin, so when paper mode is on
+      // the broker-snapshot requirement (and the broker margin/daily-loss
+      // checks below) are skipped. Every quality gate still applies, and
+      // live mode (paper OFF) is byte-for-byte today's fail-closed behavior.
+      // A failed paper check falls back to the gate — never fails open.
+      // Kill switch: FX_PAPER_GATE_BYPASS=off.
+      let _paperBypass = false;
+      if (process.env.FX_PAPER_GATE_BYPASS !== 'off') {
+        try {
+          const _pRow = await db.execute(sql`SELECT is_enabled FROM fx_paper_accounts WHERE user_id=${userId} LIMIT 1`);
+          _paperBypass = !!(Array.isArray(_pRow) ? _pRow[0] : (_pRow as any).rows?.[0])?.is_enabled;
+        } catch { _paperBypass = false; }
+      }
+      let _tlSnap  = _paperBypass ? null : getAccountSafetySnapshot(userId, state, 'tradelocker');
+      if (!_paperBypass && !_tlSnap) {
         // The TL cache is only refreshed for "active" users (a UI fetch or a
         // trade in the last 15 min). After a deploy, or with the app closed, it
         // is empty or >30 min stale, and the gate fell back to the MT5 terminal's
@@ -6254,9 +6272,9 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
           _tlSnap = getAccountSafetySnapshot(userId, state, 'tradelocker');
         } catch { /* keep _tlSnap null */ }
       }
-      const _mt5Snap = getAccountSafetySnapshot(userId, state, 'mt5');
+      const _mt5Snap = _paperBypass ? null : getAccountSafetySnapshot(userId, state, 'mt5');
       const _snap = _tlSnap ?? _mt5Snap;
-      if (!_snap) {
+      if (!_paperBypass && !_snap) {
         // FAIL CLOSED: no broker could tell us the account state, so we cannot
         // prove this trade is safe. Skipping is always recoverable; trading
         // blind past a daily-loss wall is not.
@@ -6281,8 +6299,10 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
         return null;
       };
       {
-        const _bal = _snap.balance > 0 ? _snap.balance : (config.accountBalance || 0);
-        const _block = _safetyBlock(_snap);
+        // _snap is null only on the paper bypass — broker margin/daily-loss
+        // checks are skipped; strategy locks below still apply to paper.
+        const _bal = _snap && _snap.balance > 0 ? _snap.balance : (config.accountBalance || 0);
+        const _block = _snap ? _safetyBlock(_snap) : null;
         if (_block) {
           addActivity(userId, { type: 'info', symbol: decision.symbol, message: `🛡️ RISK BLOCK: ${_block} — trade skipped` });
           return;
@@ -6318,7 +6338,8 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
         }
 
         // Daily profit target guard — stop new trades once gain % target is reached
-        if ((config.dailyProfitTarget ?? 0) > 0 && _bal > 0) {
+        // (broker-snapshot based; skipped on the paper bypass where _snap is null)
+        if (_snap && (config.dailyProfitTarget ?? 0) > 0 && _bal > 0) {
           const _gainPct = ((_snap.realizedToday + _snap.floating) / _bal) * 100;
           if (_gainPct >= config.dailyProfitTarget) {
             addActivity(userId, { type: 'info', symbol: decision.symbol, message: `🏆 PROFIT GUARD: daily gain +${_gainPct.toFixed(1)}% ≥ ${config.dailyProfitTarget}% target — new trade blocked to protect gains` });
@@ -8880,6 +8901,59 @@ export async function getOrbState(userId: number, symbol: string): Promise<OrbSt
   return state;
 }
 
+export interface OrbChartData {
+  symbol: string;
+  candles: OrbCandle[]; // oldest-first, for charting
+  state: OrbState;
+  fetchedAt: string;
+}
+
+// 20s cache: the chart modal polls while open; don't hammer the data feed.
+const _orbChartCache = new Map<string, { at: number; data: OrbChartData }>();
+
+/**
+ * ORB formation chart data for one symbol: M5 candles + the same ORB state
+ * math the autonomous lane runs, but WITHOUT the 9:30 AM–3:00 PM ET window
+ * gate — a user tapping a signal card after hours still sees today's
+ * formation. Read-only; never affects trading decisions.
+ */
+export async function getOrbChartData(userId: number, symbol: string): Promise<OrbChartData | null> {
+  const key = `${userId}:${symbol}`;
+  const hit = _orbChartCache.get(key);
+  if (hit && Date.now() - hit.at < 20000) return hit.data;
+
+  const assetType = marketDataService.detectAssetType(symbol);
+  let m5BC: OrbCandle[]; // newest-first, as computeOrbStateFromCandles expects
+  let currentPrice: number;
+
+  if (assetType === 'index') {
+    const brokerM5 = await getBrokerIndexCandles(userId, symbol, 'M5');
+    if (!brokerM5 || brokerM5.length < 6) return null;
+    m5BC = brokerM5;
+    currentPrice = m5BC[0].c;
+  } else {
+    const m5Result = await marketDataService.fetchMarketData({
+      symbol, assetType, timeframe: '5m', limit: 120,
+    });
+    if (!m5Result.bars || m5Result.bars.length < 6) return null;
+    const m5Bars = m5Result.bars;
+    currentPrice = m5Bars[m5Bars.length - 1].close;
+    const toBC = (b: any) => ({ o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume ?? 0, t: Math.floor((b.timestamp ?? Date.now()) / 1000) });
+    m5BC = [...m5Bars].reverse().map(toBC);
+  }
+
+  const todayKey = getNYTime(Date.now()).dateStr;
+  const state = computeOrbStateFromCandles(m5BC, currentPrice, todayKey);
+  const data: OrbChartData = {
+    symbol,
+    candles: [...m5BC].reverse(),
+    state,
+    fetchedAt: new Date().toISOString(),
+  };
+  _orbChartCache.set(key, { at: Date.now(), data });
+  return data;
+}
+
 // Sniper-ORB master gate: env kill switch + per-engine config toggle.
 function sniperOrbEnabled(config: LiveEngineConfig): boolean {
   return process.env.SNIPER_ORB !== 'off' && config.enableSniperORB !== false;
@@ -8964,6 +9038,13 @@ async function runORBAutonomousScan(userId: number): Promise<void> {
         type: 'signal', symbol, direction,
         message: `🚀 ORB AUTO SIGNAL [${symbol}]: ${direction} — retest at ${entry.toFixed(4)} | ORB ${orbLow.toFixed(4)}–${orbHigh.toFixed(4)} | SS AI ${aiScore}/100 | SL ${sl.toFixed(4)} TP1 ${tp1.toFixed(4)}`,
         confidence: aiScore,
+        // Structured levels so the feed card can open the formation chart
+        // without parsing the message string.
+        details: {
+          strategy: 'orb_breakout',
+          phase: 'retest',
+          orbHigh, orbLow, entry, sl, tp1, tp2, aiScore,
+        },
       });
 
       state.orbDailyFired[symbol] = todayKey;

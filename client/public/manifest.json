@@ -1,11 +1,11 @@
 {
-  "name": "VEDD AI - Trading Chart Analysis",
-  "short_name": "VEDD AI",
-  "description": "AI-powered trading chart analysis and alerts on the go",
+  "name": "VEDD AI Trading Vault",
+  "short_name": "VEDD",
+  "description": "VEDD AI Trading Vault — AI chart analysis, automated Expert Advisors, and live trading engines for Forex, Kalshi, crypto and Solana. The brain that trades while you sleep.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0a0a0a",
-  "theme_color": "#6366f1",
+  "background_color": "#faf6ef",
+  "theme_color": "#dc2626",
   "orientation": "portrait-primary",
   "scope": "/",
   "icons": [

@@ -22507,6 +22507,24 @@ Respond with ONLY valid JSON:
     res.json({ activity });
   });
 
+  // ORB formation chart: M5 candles + today's opening-range state for one
+  // symbol, so a tapped ORB signal card can draw the setup. Read-only.
+  // Kill switch: ORB_SIGNAL_CHART=off.
+  app.get("/api/orb/chart", async (req: Request, res: Response) => {
+    if (process.env.ORB_SIGNAL_CHART === 'off') return res.status(404).json({ error: "disabled" });
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    const symbol = String(req.query.symbol || '').toUpperCase();
+    if (!/^[A-Z0-9]{3,12}$/.test(symbol)) return res.status(400).json({ error: "Invalid symbol" });
+    try {
+      const { getOrbChartData } = await import('./services/live-trading-engine');
+      const data = await getOrbChartData((req.user as User).id, symbol);
+      if (!data) return res.status(404).json({ error: "No candle data for this symbol right now" });
+      res.json(data);
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || "Failed to load ORB chart data" });
+    }
+  });
+
   app.patch("/api/vedd-live-engine/config", async (req: Request, res: Response) => {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
     const userId = (req.user as User).id;
