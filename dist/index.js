@@ -97342,9 +97342,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "5ab51580-dirty";
-var BUILD_BRANCH = "feat/orb-signal-chart";
-var BUILT_AT = "2026-12-11T10:11:47.560Z";
+var BUILD_COMMIT = "72c0a914-dirty";
+var BUILD_BRANCH = "feat/zoomable-cards-mobile-fix";
+var BUILT_AT = "2026-12-11T10:15:40.751Z";
 
 // server/stripe.ts
 init_db();
