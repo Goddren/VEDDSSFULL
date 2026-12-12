@@ -233,6 +233,17 @@ interface KalshiEntryVariants {
   defaults: Record<string, string>;
 }
 
+interface KalshiWinMind {
+  on: boolean;
+  gradedEntries: number;
+  confluenceTiers: Array<{ tier: number; n: number; winRate: number | null; avgR: number | null }>;
+  regimeProof: Array<{ label: string; n: number; winRate: number | null; avgR: number | null }>;
+  spreadProof: Array<{ label: string; n: number; winRate: number | null; avgR: number | null }>;
+  expectancy: Array<{ strategy: string; bucket: string; n: number; winRate: number | null; avgR: number | null; flagged: boolean }>;
+  solExpectancy: Array<{ strategy: string; bucket: string; n: number; winRate: number | null; avgR: number | null; flagged: boolean }>;
+  solSizeVariant: { n: number; avgMultiplier: number | null };
+}
+
 interface KalshiShadowReport {
   days: number;
   summary: KalshiShadowSummary;
@@ -245,6 +256,7 @@ interface KalshiShadowReport {
   aiWatchPlans?: KalshiPerpWatchPlans;
   winSide?: KalshiWinSide;
   entryVariants?: KalshiEntryVariants;
+  winMind?: KalshiWinMind;
 }
 
 const RECIPE_PLAIN: Record<string, string> = {
@@ -678,6 +690,148 @@ function SectionTitle({ children, detail }: { children: ReactNode; detail?: stri
     <div className="mb-1 mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
       <h3 className="text-[10px] font-bold uppercase tracking-wider text-gray-300">{children}</h3>
       {detail ? <span className="min-w-0 break-words text-[9px] text-gray-500">{detail}</span> : null}
+    </div>
+  );
+}
+
+const wmFmtR = (v: number | null) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}R`);
+const wmFmtPct = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`);
+
+/** "What the brain is learning" — street-lingo lessons from live numbers.
+ *  Exit lesson from the recipe race, entry lesson from the shadow book +
+ *  Win-Mind grading. Records and proof only; nothing here gates a trade. */
+function BrainLearningSection({ data }: { data: KalshiShadowReport }) {
+  const ws = data.winSide;
+  const wm = data.winMind;
+  const s = data.summary;
+  const leaders = (ws?.strategies ?? [])
+    .filter((x) => x.leader && x.shared > 0)
+    .sort((a, b) => b.shared - a.shared)
+    .slice(0, 3);
+  const flagged = (wm?.expectancy ?? []).filter((b) => b.flagged);
+  return (
+    <div className="mt-2 rounded-lg bg-black/20 px-3 py-2.5">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <h3 className="text-[11px] font-bold text-gray-100">What the brain is learning</h3>
+        <span className="text-[9px] font-bold uppercase tracking-wider text-gray-500">
+          enter like a steward · exit like a winner
+        </span>
+      </div>
+      <p className="mt-1 text-[10px] leading-snug text-gray-500">
+        Every trade is a rep — this data is the film room. We watch the tape, we fix the game.
+      </p>
+
+      <p className="mt-1.5 text-[10px] leading-snug text-gray-400">
+        <b className="text-gray-200">The exit lesson — stop snatching profit too early.</b>{" "}
+        Every practice trade races five different ways of getting out, same entry, so we can
+        see which exit actually pays. The tape says the brain was grabbing quick money and
+        leaving the real bag on the table — letting winners run pays more.
+        {leaders.length ? (
+          <> Who's winning the race: {leaders.map((l) => (
+            <span key={l.strategy}>
+              <b className="text-gray-200">{l.strategy}</b> rides best with {l.leader} ({RECIPE_PLAIN[l.leader!] ?? l.leader})
+              {" "}— {wmFmtR(l.leaderDeltaR)} better per trade across {l.shared} shared signals
+              (same setups, head-to-head).{" "}
+            </span>
+          ))}</>
+        ) : " The race is still stacking up shared signals."}
+        {" "}Hit 50 shared signals and a recipe can get promoted to the real playbook — that
+        tap is always yours, never automatic.
+      </p>
+
+      <p className="mt-1.5 text-[10px] leading-snug text-gray-400">
+        <b className="text-gray-200">The entry lesson — getting in is the weak spot.</b>{" "}
+        Real talk: {s.closedCount} practice trades closed, only {wmFmtPct(s.winRate)} won,{" "}
+        {wmFmtR(s.avgR)} average. R just means what you made versus what you risked — risk
+        $10 to make $20, that's +2R; lose the $10, that's −1R. So now every entry gets
+        graded before the result is known, like a scout grading film: Was the weather right?
+        (Regime = the market's weather — trending, ranging sideways, or dead quiet.) Did the
+        signals agree? (Confluence = everybody pointing the same way: the strategy, the
+        plan, the big-picture trend, and funding — funding is the fee one side pays the
+        other, and we want it paying us.) Was the spread clean? (Spread = the gap between
+        buy and sell price — a wide one taxes you before the trade even starts.) Nothing
+        gets blocked yet. The grades just collect proof.
+        {wm && wm.gradedEntries > 0 ? <> {wm.gradedEntries} entries graded so far.</> : " Grading starts with the next entries."}
+      </p>
+
+      {wm?.confluenceTiers?.length ? (
+        <div className="mt-1.5">
+          <p className="text-[10px] font-bold text-gray-300">When everybody agrees, does it pay?</p>
+          {wm.confluenceTiers.map((t) => (
+            <p key={t.tier} className="text-[10px] leading-snug text-gray-400">
+              {t.tier} out of 4 signals agreeing: {t.n} closed · {wmFmtPct(t.winRate)} wins · {wmFmtR(t.avgR)} avg
+            </p>
+          ))}
+          <p className="text-[10px] leading-snug text-gray-500">
+            If the top tier keeps out-paying the bottom, that's the brain learning to wait
+            for the whole squad to show up before it moves.
+          </p>
+        </div>
+      ) : null}
+
+      {wm?.regimeProof?.length ? (
+        <div className="mt-1.5">
+          <p className="text-[10px] font-bold text-gray-300">Don't fight the weather</p>
+          {wm.regimeProof.map((r) => (
+            <p key={r.label} className="text-[10px] leading-snug text-gray-400">
+              {r.label}: {r.n} closed · {wmFmtPct(r.winRate)} wins · {wmFmtR(r.avgR)} avg
+            </p>
+          ))}
+          <p className="text-[10px] leading-snug text-gray-500">
+            Momentum eats in a trend, fade eats in a range. Wrong weather, wrong play — the
+            numbers here prove whether that rule deserves to become a real gate.
+          </p>
+        </div>
+      ) : null}
+
+      {wm?.spreadProof?.length ? (
+        <div className="mt-1.5">
+          <p className="text-[10px] font-bold text-gray-300">The spread tax</p>
+          {wm.spreadProof.map((r) => (
+            <p key={r.label} className="text-[10px] leading-snug text-gray-400">
+              {r.label}: {r.n} closed · {wmFmtPct(r.winRate)} wins · {wmFmtR(r.avgR)} avg
+            </p>
+          ))}
+          <p className="text-[10px] leading-snug text-gray-500">
+            A wide spread is paying cover charge to enter a losing club. If those trades keep
+            bleeding, the brain learns to walk past.
+          </p>
+        </div>
+      ) : null}
+
+      {flagged.length ? (
+        <p className="mt-1.5 text-[10px] leading-snug text-gray-400">
+          <b className="text-gray-200">Proven-losing pockets</b> — 30+ trades deep and still
+          underwater, so it's a pattern, not bad luck. Flagged, not blocked, until you say
+          so: {flagged.map((b) => `${b.strategy} in ${b.bucket} weather (${b.n} trades, ${wmFmtR(b.avgR)})`).join("; ")}.
+        </p>
+      ) : null}
+
+      {wm?.solExpectancy?.length ? (
+        <div className="mt-1.5">
+          <p className="text-[10px] font-bold text-gray-300">Sol side — same winning mind</p>
+          {wm.solExpectancy.slice(0, 4).map((b) => (
+            <p key={`${b.strategy}|${b.bucket}`} className="text-[10px] leading-snug text-gray-400">
+              {b.strategy} · {b.bucket}: {b.n} closed · {wmFmtPct(b.winRate)} wins · {wmFmtR(b.avgR)} avg
+              {b.flagged ? " · flagged" : ""}
+            </p>
+          ))}
+          <p className="text-[10px] leading-snug text-gray-500">
+            Size up when the setup's proven, stay small when it's not — that's the rule being
+            graded on paper ({wm.solSizeVariant.n} entries
+            {wm.solSizeVariant.avgMultiplier != null
+              ? `, average ${wm.solSizeVariant.avgMultiplier.toFixed(2)}× size`
+              : ""}). Real sizing doesn't move until the proof says so.
+          </p>
+        </div>
+      ) : null}
+
+      <p className="mt-1.5 text-[10px] leading-snug text-gray-500">
+        What happens next: grades pile up, recipes race to 50, and anything that wants to
+        become a real gate or a real size change comes to you first. Practice money only —
+        the film room makes the brain smarter, it doesn't promise anybody profit. Trading
+        can still lose money; the whole point is losing smarter and winning bigger.
+      </p>
     </div>
   );
 }
@@ -1225,6 +1379,8 @@ export function KalshiShadowPanel({ className = "" }: { className?: string }) {
               )}
             </div>
           ) : null}
+
+          <BrainLearningSection data={data} />
 
           {data.winSide ? <WinSideSection winSide={data.winSide} days={days} /> : null}
 
