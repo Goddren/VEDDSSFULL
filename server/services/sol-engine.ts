@@ -2177,6 +2177,27 @@ async function evaluateShadowEntries(userId: number, state: SolEngineState, scan
           (ctx as any).gradeFavor = legs.favor;
         }
       } catch { /* the grade is a record; it never blocks an entry */ }
+      // Win-Mind v1 (win-mind.ts): stamp expectancy bucket + size-by-edge
+      // multiplier as a graded variant. Record only — shadow and live
+      // sizing are untouched. Bucket = strategy conditions, never token.
+      try {
+        const wm = await import('./win-mind');
+        if (wm.winMindOn()) {
+          const liqTier = (ctx.liquidityUsd ?? 0) >= 100_000 ? 'deep-liquidity'
+            : (ctx.liquidityUsd ?? 0) >= 25_000 ? 'mid-liquidity' : 'thin-liquidity';
+          const buyTier = ctx.buyRatio1h == null ? 'buyers-unknown'
+            : ctx.buyRatio1h >= 0.6 ? 'buyers-strong' : ctx.buyRatio1h >= 0.45 ? 'buyers-even' : 'buyers-weak';
+          const bucket = `${liqTier}|${buyTier}`;
+          const own = stats.filter(s => s.strategy === strat.id && s.dim === 'all');
+          const rec = own[0];
+          const mult = wm.sizeByEdgeMultiplier(rec
+            ? { n: rec.n, winRate: rec.winRate, avgR: rec.medianNet / 10 } : null);
+          wm.stampWinMind({
+            lane: 'sol', userId, tradeRef: pos.id, strategy: strat.id,
+            expectancyBucket: bucket, sizeMultiplier: mult,
+          });
+        }
+      } catch { /* record only; never blocks an entry */ }
       state.shadowPositions.push(pos);
       upsertPosition(userId, pos).catch(() => {});
       statsMod.recordSolShadowEntry(ctx, advice.verdict === 'learning' ? 'learning' : `${advice.verdict}: ${advice.reasons.join('; ')}`.slice(0, 500)).catch(() => {});

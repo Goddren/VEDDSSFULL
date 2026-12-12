@@ -42280,6 +42280,14 @@ var init_kalshi_perp_brain = __esm({
   }
 });
 
+// server/services/win-mind.ts
+var init_win_mind = __esm({
+  "server/services/win-mind.ts"() {
+    "use strict";
+    init_db();
+  }
+});
+
 // server/services/entry-variants.ts
 var CONTROL_KNOBS, STARTER_MENU, STARTER_VARIANT_IDS, VARIANT_PENDING_MAX_AGE_MS, BAR_MS;
 var init_entry_variants = __esm({
@@ -42422,6 +42430,7 @@ var init_kalshi_stock_shadow = __esm({
     init_kalshi_orb();
     init_kalshi_perp_brain();
     init_win_side_brain();
+    init_win_mind();
     init_entry_variants();
     init_kalshi_earnings_calendar();
     init_kalshi_funding_fade();

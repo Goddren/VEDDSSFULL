@@ -128,6 +128,10 @@ import {
   recipeDefaultsCached, getWinSidePanelReport, type ExcursionState,
 } from './win-side-brain';
 import {
+  winMindOn, classifyRegime, strategyFamily, regimeWouldBlock, confluenceScore,
+  spreadFlag, stampWinMind, getWinMindPanelReport,
+} from './win-mind';
+import {
   entryVariantsOn, getActiveVariants, variantDefaultsCached, knownVariants, findVariant,
   variantClass, filterAccepts, parseVariantKnobs, parentBestSession, rotateVariantSlots,
   variantResolvedCount, evaluateVariantTrigger, ensureEntryVariantTables,
@@ -603,6 +607,8 @@ export interface KalshiStockShadowReport {
   // Entry Variants (entry-variants.ts): per-strategy variant
   // standings, proposals, and defaults. Optional — same fail-soft rule.
   entryVariants?: import('./entry-variants').EntryVariantPanelReport;
+  // Win-Mind v1 (win-mind.ts): regime/confluence/spread/expectancy proof.
+  winMind?: import('./win-mind').WinMindPanelReport;
 }
 
 export interface KalshiPerpTrailBrainReport {
@@ -971,6 +977,9 @@ export async function getKalshiStockShadowReport(userId: number, days = 30): Pro
   // proposals, and defaults. Same fail-soft rule as winSide above.
   const entryVariants = await getEntryVariantPanelReport(userId).catch(() => undefined);
 
+  // Win-Mind v1 panel section: entry-quality grading proof.
+  const winMind = await getWinMindPanelReport(userId).catch(() => undefined);
+
   return {
     days: windowDays,
     ...(accountSim ? { accountSim } : {}),
@@ -980,6 +989,7 @@ export async function getKalshiStockShadowReport(userId: number, days = 30): Pro
     trailBrain,
     ...(winSide ? { winSide } : {}),
     ...(entryVariants ? { entryVariants } : {}),
+    ...(winMind ? { winMind } : {}),
     summary: {
       openCount: Number(s.open_count) || 0,
       closedCount: Number(s.closed_count) || 0,
@@ -1489,6 +1499,7 @@ async function openEntryVariantTrade(userId: number, p: any, entryPrice: number,
      c.ai_judge_model ?? null, c.ai_judge_failure ?? null, c.ai_judge_metered ?? null,
      c.sa_virtual_equity_usd ?? null, c.sa_mode ?? null,
      c.setup_grade ?? null, c.grade_favor ?? null, c.grade_judge ?? null, c.grade_plan ?? null]).catch(() => {});
+  if (c.win_mind) stampWinMind({ lane: 'kalshi_perp', userId, tradeRef: id, strategy: p.strategy, ...c.win_mind });
   return true;
 }
 
@@ -2085,6 +2096,25 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
         gradeJudge = judgeOn ? legs.judge : null;
         gradePlan = plansOn ? legs.plan : null;
       }
+      // ── Win-Mind v1 (win-mind.ts): grade entry quality, block nothing.
+      // Regime + confluence + spread flag stamped on the trade (and
+      // carried into variant pending rows) so outcomes prove whether
+      // right-weather, stacked-confirmation entries actually pay.
+      const wm = winMindOn() ? (() => {
+        const regime = classifyRegime({ h1Trend, h4Trend, atrPct });
+        const family = strategyFamily(sig.strategy);
+        const conf = confluenceScore({
+          viaPlan: plansOn ? viaPlan : null, htfAligned: aligned,
+          direction: sig.direction, fundingRate: fundEst?.rate ?? null,
+        });
+        return {
+          regime, family,
+          regimeWouldBlock: regimeWouldBlock(family, regime),
+          confluence: conf.score, confluenceLegs: conf.legs,
+          spreadFlag: spreadFlag({ spreadBps, slPct: effSlPct, targetR: RR() }),
+          expectancyBucket: regime,
+        };
+      })() : null;
       // ── Entry variants: Chris's default entry variant for this
       // strategy, if one is tapped. This candidate has passed EVERY
       // gate above — the default only changes HOW the parent takes it,
@@ -2143,6 +2173,7 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
                 sa_virtual_equity_usd: saOn && saWallet ? saWallet.equityUsd : null,
                 sa_mode: saOn && saWallet ? perpSaMode(saWallet.equityUsd) : null,
                 setup_grade: setupGrade, grade_favor: gradeFavor, grade_judge: gradeJudge, grade_plan: gradePlan,
+                win_mind: wm,
               },
             });
             continue;
@@ -2173,6 +2204,7 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
          judge?.model ?? null, judge?.failure ?? null, judge ? judge.metered : null,
          saOn && saWallet ? saWallet.equityUsd : null, saOn && saWallet ? perpSaMode(saWallet.equityUsd) : null,
          setupGrade, gradeFavor, gradeJudge, gradePlan]).catch(() => {});
+      if (wm) stampWinMind({ lane: 'kalshi_perp', userId, tradeRef: id, strategy: sig.strategy, ...wm });
       open.push({ strategy: sig.strategy, underlying: mkt.underlying });
       if (viaPlan) notePerpPlanEntry(userId);
       opened++;
@@ -2212,6 +2244,7 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
               sa_virtual_equity_usd: saOn && saWallet ? saWallet.equityUsd : null,
               sa_mode: saOn && saWallet ? perpSaMode(saWallet.equityUsd) : null,
               setup_grade: setupGrade, grade_favor: gradeFavor, grade_judge: gradeJudge, grade_plan: gradePlan,
+              win_mind: wm,
             },
           });
         }
