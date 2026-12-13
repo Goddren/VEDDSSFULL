@@ -231,6 +231,27 @@ export function carouselToday(now = new Date()): string {
   }).format(now);
 }
 
+/** Token pay for completing today's deck (Chris, Dec 12, 2026: 20).
+ *  The price itself lives in shared/token-rewards.ts (TOKEN_REWARDS.
+ *  daily_carousel) — this is the action name the ledger records. */
+export const CAROUSEL_REWARD_ACTION = 'daily_carousel';
+
+/** Start of the current America/Chicago day as a UTC instant — the
+ *  idempotency window for the once-a-day carousel reward, on Chris's
+ *  clock like the deck dates (not server-local midnight). */
+export function chicagoDayStart(now = new Date()): Date {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago', hourCycle: 'h23',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(now);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value || 0);
+  const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+  const offsetMs = asUtc - Math.floor(now.getTime() / 1000) * 1000;
+  const chicagoMidnightAsUtc = Date.UTC(get('year'), get('month') - 1, get('day'));
+  return new Date(chicagoMidnightAsUtc - offsetMs);
+}
+
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 

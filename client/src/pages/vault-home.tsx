@@ -98,6 +98,7 @@ const MISSION_LINKS: Record<string, string> = {
   training_module: "/ambassador-training",
   lesson_video_core: "/vault-home",
   lesson_video_marketing: "/vault-home",
+  daily_carousel: "/vault-home",
   daily_post: "/social-hub",
   event_hosting: "/community",
   event_attendance: "/community",
@@ -128,6 +129,7 @@ const EARN_LABELS: Record<string, string> = {
   devotional_streak_bonus: "5-day devotional streak bonus",
   lesson_video_core: "Watch today's core lesson video",
   lesson_video_marketing: "Watch today's marketing lesson video",
+  daily_carousel: "Complete today's carousel",
 };
 
 const PERK_LINKS: Record<string, string> = {

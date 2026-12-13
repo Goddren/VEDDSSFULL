@@ -26,7 +26,12 @@
  *    native slide renderers for every type, locked style (cream,
  *    heavy black type, red underline/script, real logo, kickers,
  *    disclaimer footer), card hides when the API is off.
- * F. Scope + SW: no engine/brain/token file touched; SW bumped.
+ * F. Scope + SW: no engine/brain file touched; SW bumped.
+ * G. Token pay (Chris Dec 12: 20): daily_carousel in TOKEN_REWARDS +
+ *    seed + startup config (max 1/day), complete endpoint pays once
+ *    per Chicago day under advisory lock via enqueueReward (500/day
+ *    + 2,000/week caps), kill switch stops pay, earn-menu line,
+ *    client earned/already states, footer copy unchanged.
  *
  * Run: npx tsx scripts/check-todays-carousel.ts
  */
@@ -157,7 +162,7 @@ function main() {
   check('D9 router mounted at /api/carousels',
     routesTs.includes("app.use('/api/carousels', carouselsRouter)"));
   check('D10 no order path / no engine writes',
-    !/executeSignal|placeOrder|auto_trade|enqueueReward/.test(route));
+    !/executeSignal|placeOrder|auto_trade/.test(route));
 
   console.log('E. Client pins');
   const client = readFileSync('client/src/components/todays-carousel.tsx', 'utf8');
@@ -190,7 +195,11 @@ function main() {
     client.includes('Underlined') && client.includes('VeddLogo'));
   check('E12 disclaimer footer + numbered slides on every slide',
     client.includes('disclaimer') && client.includes('padStart(2, "0")'));
-  check('E13 no token/reward call from the card', !/lesson-complete|enqueueReward|redeem/.test(client));
+  check('E13 completion posts to complete endpoint on last slide',
+    client.includes('"/api/carousels/today/complete"') && client.includes('index < total - 1'));
+  check('E14 earned / already-earned states + card check chip',
+    client.includes('VEDD earned') && client.includes('Already earned today') &&
+    client.includes('VEDD earned today') && client.includes('Finish the deck'));
 
   console.log('F. Scope + service worker');
   {
@@ -200,14 +209,42 @@ function main() {
     const changed = status.split('\n').filter(Boolean).map((l) => l.slice(3).trim());
     const engineTouched = changed.filter((f) =>
       /live-trading-engine|cryptocom-scanner|defi-executor|kalshi-perp-live|sol-engine|vedd-token-service|ai-budget/.test(f));
-    check('F1 no engine/brain/token-economy file touched', engineTouched.length === 0,
+    check('F1 no engine/brain/token-service file touched', engineTouched.length === 0,
       engineTouched.join(','));
-    const sharedChanged = changed.filter((f) => f.startsWith('shared/'));
-    check('F2 no shared/ change (no new token price invented)', sharedChanged.length === 0,
-      sharedChanged.join(','));
   }
   const sw = readFileSync('client/public/sw.js', 'utf8');
-  check('F3 sw bumped to vedd-v335', sw.includes('vedd-v335'));
+  check('F3 sw bumped to vedd-v336', sw.includes('vedd-v336'));
+
+  console.log('G. Token pay — 20 VEDD once per Chicago day');
+  {
+    const rewards = readFileSync('shared/token-rewards.ts', 'utf8');
+    const seed = readFileSync('server/seed.ts', 'utf8');
+    const indexTs = readFileSync('server/index.ts', 'utf8');
+    const tokenRoute = readFileSync('server/routes/vedd-token.ts', 'utf8');
+    const core = readFileSync('server/services/daily-carousel-core.ts', 'utf8');
+    check('G1 price is 20 in single source of truth', /daily_carousel: 20/.test(rewards));
+    check('G2 seed config max 1/day flat (no streak multiplier)',
+      seed.includes("actionType: 'daily_carousel', baseAmount: 20, streakMultiplier: 1.0, maxDailyRewards: 1"));
+    check('G3 startup config upsert for existing DBs',
+      indexTs.includes("('daily_carousel',          20, 1.0, 1, false, true"));
+    check('G4 complete endpoint auth + kill switch stops pay',
+      route.includes("router.post('/today/complete'") &&
+      route.indexOf('disabled()', route.indexOf('/today/complete')) > 0 &&
+      route.includes("if (!req.isAuthenticated()) return res.status(401)"));
+    check('G5 idempotent per Chicago day under advisory lock',
+      route.includes('pg_advisory_lock') && route.includes('chicagoDayStart()') &&
+      route.includes('alreadyEarned: true') && core.includes('America/Chicago'));
+    check('G6 pays via enqueueReward (caps 500/day + 2,000/week inside)',
+      route.includes('veddTokenService.enqueueReward(userId, CAROUSEL_REWARD_ACTION, deckId)'));
+    check('G7 only current deck pays (newest published on/before today)',
+      route.includes("status = 'published' AND carousel_date <= $1::date"));
+    check('G8 today payload carries reward state',
+      route.includes('earnedToday') && route.includes('TOKEN_REWARDS.daily_carousel'));
+    check('G9 earn-menu line present', tokenRoute.includes("actionType: 'daily_carousel'") &&
+      tokenRoute.includes("Complete Today\\'s Carousel"));
+    check('G10 approved footer copy unchanged',
+      vault.includes('Tokens are earned, never bought, and have no cash value.'));
+  }
 
   console.log(`\ncheck-todays-carousel: ${pass} passed, ${fail} failed`);
   if (fail) process.exit(1);

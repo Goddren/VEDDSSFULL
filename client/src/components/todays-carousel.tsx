@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Layers, X } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import VeddLogo from "@/components/ui/vedd-logo";
@@ -37,7 +37,8 @@ type CarouselDeck = {
   status: string;
   disclaimer: string;
 };
-type TodayData = { enabled: boolean; today: string; isToday: boolean; deck: CarouselDeck };
+type CarouselReward = { action: string; amount: number; earnedToday: number; completed: boolean };
+type TodayData = { enabled: boolean; today: string; isToday: boolean; deck: CarouselDeck; reward?: CarouselReward };
 type ArchiveData = { enabled: boolean; decks: CarouselDeck[] };
 
 const RED = "#E63B32";
@@ -462,16 +463,40 @@ function CarouselSlideView({ slide, index, total, disclaimer }: {
 
 /** Full-screen swipeable deck viewer: swipe, tap the sides, arrows,
  *  progress dots, slide numbers, and the archive by lesson/date. */
-function CarouselViewer({ initialDeck, startInArchive, onClose }: {
+function CarouselViewer({ initialDeck, startInArchive, reward, onEarned, onClose }: {
   initialDeck: CarouselDeck;
   startInArchive: boolean;
+  reward?: CarouselReward;
+  onEarned: () => void;
   onClose: () => void;
 }) {
   const [deck, setDeck] = useState(initialDeck);
   const [index, setIndex] = useState(0);
   const [archiveOpen, setArchiveOpen] = useState(startInArchive);
+  const [payState, setPayState] = useState<"idle" | "paying" | "earned" | "already" | "capped">(
+    reward?.completed ? "already" : "idle");
+  const payFired = useRef(false);
   const touchX = useRef<number | null>(null);
   const total = deck.slides.length;
+  const isCurrentDeck = deck.id === initialDeck.id;
+
+  /* Reaching the last slide of the current deck completes it:
+     +20 VEDD once per Chicago day (server enforces idempotency +
+     caps; archive decks never pay). */
+  useEffect(() => {
+    if (!isCurrentDeck || archiveOpen || index < total - 1 || payFired.current) return;
+    if (reward?.completed) { setPayState("already"); return; }
+    payFired.current = true;
+    setPayState("paying");
+    apiRequest("POST", "/api/carousels/today/complete")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.rewarded) { setPayState("earned"); onEarned(); }
+        else if (d?.alreadyEarned) { setPayState("already"); onEarned(); }
+        else setPayState("capped");
+      })
+      .catch(() => setPayState("idle"));
+  }, [index, total, isCurrentDeck, archiveOpen, reward?.completed, onEarned]);
 
   const { data: archive } = useQuery<ArchiveData>({
     queryKey: ["/api/carousels"],
@@ -580,6 +605,20 @@ function CarouselViewer({ initialDeck, startInArchive, onClose }: {
                 className="absolute inset-y-0 right-0 w-[18%] cursor-e-resize focus-visible:outline-none" />
             </div>
           </div>
+          {isCurrentDeck && index >= total - 1 && payState !== "idle" && (
+            <div className="mx-4 mb-3 rounded-2xl bg-[#FFFDF7] text-[#111] px-4 py-3 text-center shadow-lg" role="status">
+              {payState === "paying" && <p className="font-extrabold">Deck complete — locking in your tokens…</p>}
+              {payState === "earned" && (
+                <p className="font-extrabold">✓ Deck complete — <span style={{ color: RED }}>+{reward?.amount ?? 20} VEDD earned</span></p>
+              )}
+              {payState === "already" && (
+                <p className="font-extrabold">✓ Already earned today — come back tomorrow for the next deck.</p>
+              )}
+              {payState === "capped" && (
+                <p className="font-extrabold">Deck complete — token cap reached for now, tokens resume when it resets.</p>
+              )}
+            </div>
+          )}
           <div className="flex items-center justify-center gap-4 px-4 pb-5">
             <button type="button" onClick={() => go(-1)} disabled={index === 0} aria-label="Previous slide"
               className="rounded-full bg-white/10 p-2.5 text-white hover:bg-white/20 disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400">
@@ -607,6 +646,7 @@ function CarouselViewer({ initialDeck, startInArchive, onClose }: {
  *  (the API 404s) or no deck is published yet. */
 export default function TodaysCarouselCard() {
   const [viewer, setViewer] = useState<null | { archive: boolean }>(null);
+  const queryClient = useQueryClient();
   const { data, isError } = useQuery<TodayData>({
     queryKey: ["/api/carousels/today"],
     queryFn: () => apiRequest("GET", "/api/carousels/today").then((r) => r.json()),
@@ -645,6 +685,14 @@ export default function TodaysCarouselCard() {
             {graded} setups graded · {Number.isFinite(open) ? open : 0} open (shadow/paper)
           </span>
         )}
+        {data.reward && (
+          <span className="rounded-full px-3 py-1 text-xs font-bold text-white"
+            style={{ background: data.reward.completed ? GREEN : RED }}>
+            {data.reward.completed
+              ? `✓ ${data.reward.earnedToday} VEDD earned today`
+              : `Finish the deck: +${data.reward.amount} VEDD`}
+          </span>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-2 mt-4">
         <button type="button" onClick={() => setViewer({ archive: false })}
@@ -659,6 +707,8 @@ export default function TodaysCarouselCard() {
       <p className="text-[11px] font-medium text-[#8b8e93] mt-3">{deck.disclaimer}</p>
       {viewer && (
         <CarouselViewer initialDeck={deck} startInArchive={viewer.archive}
+          reward={data.reward}
+          onEarned={() => queryClient.invalidateQueries({ queryKey: ["/api/carousels/today"] })}
           onClose={() => setViewer(null)} />
       )}
     </div>

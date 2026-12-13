@@ -8865,7 +8865,12 @@ var init_token_rewards = __esm({
       // rate — a watched lesson IS a completed module. Once per day each,
       // enforced by the vedd_reward_config rows (max_daily_rewards = 1).
       lesson_video_core: 50,
-      lesson_video_marketing: 50
+      lesson_video_marketing: 50,
+      // Today's Carousel (Dec 12, 2026): Chris picked 20 — same as blog_share,
+      // a daily learning habit. Once per Chicago day, enforced by the
+      // vedd_reward_config row (max_daily_rewards = 1) + the complete
+      // endpoint's Chicago-day idempotency check.
+      daily_carousel: 20
     };
     JOURNEY_FREE_MONTH_TOKENS = 2e3;
     EARNED_VEDD_PER_MONTH = 2e3;
@@ -65832,6 +65837,23 @@ function carouselToday(now = /* @__PURE__ */ new Date()) {
     day: "2-digit"
   }).format(now);
 }
+function chicagoDayStart(now = /* @__PURE__ */ new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Chicago",
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit"
+  }).formatToParts(now);
+  const get = (t) => Number(parts.find((p2) => p2.type === t)?.value || 0);
+  const asUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
+  const offsetMs = asUtc - Math.floor(now.getTime() / 1e3) * 1e3;
+  const chicagoMidnightAsUtc = Date.UTC(get("year"), get("month") - 1, get("day"));
+  return new Date(chicagoMidnightAsUtc - offsetMs);
+}
 function validateCarouselInput(body) {
   if (!isPlainObject(body)) return { ok: false, error: "A carousel object is required." };
   const date2 = typeof body.date === "string" ? body.date.trim() : "";
@@ -65889,7 +65911,7 @@ function validateCarouselInput(body) {
     }
   };
 }
-var CAROUSEL_SLIDE_TYPES, CAROUSEL_CONCEPT_VARIANTS, CAROUSEL_DISCLAIMER, K, SEED_CAROUSEL_DEC12, isPlainObject, str;
+var CAROUSEL_SLIDE_TYPES, CAROUSEL_CONCEPT_VARIANTS, CAROUSEL_DISCLAIMER, K, SEED_CAROUSEL_DEC12, CAROUSEL_REWARD_ACTION, isPlainObject, str;
 var init_daily_carousel_core = __esm({
   "server/services/daily-carousel-core.ts"() {
     "use strict";
@@ -66089,6 +66111,7 @@ var init_daily_carousel_core = __esm({
         }
       ]
     };
+    CAROUSEL_REWARD_ACTION = "daily_carousel";
     isPlainObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
     str = (v, max) => typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
   }
@@ -98253,9 +98276,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "5e4d810d-dirty";
+var BUILD_COMMIT = "0664eeeb-dirty";
 var BUILD_BRANCH = "feat/todays-carousel";
-var BUILT_AT = "2026-12-13T05:12:37.101Z";
+var BUILT_AT = "2026-12-13T05:18:49.048Z";
 
 // server/stripe.ts
 init_db();
@@ -99593,6 +99616,7 @@ router.get("/daily-missions", async (req, res2) => {
       { actionType: "analysis_view", label: "View AI Chart Analysis", veddReward: 10, maxCount: 1, category: "daily", icon: "chart", description: "Open an AI analysis on the analysis page" },
       { actionType: "live_monitor_check", label: "Check Live Trading Monitor", veddReward: 5, maxCount: 1, category: "daily", icon: "radio", description: "Visit the live monitor to check signals" },
       { actionType: "blog_share", label: "Share a Blog Article", veddReward: 20, maxCount: 1, category: "daily", icon: "share", description: "Share any blog article with your affiliate link" },
+      { actionType: "daily_carousel", label: "Complete Today's Carousel", veddReward: 20, maxCount: 1, category: "daily", icon: "layers", description: "Swipe through today's Word + lesson deck on Vault Home" },
       { actionType: "daily_comment", label: "Community Engagement", veddReward: 5, maxCount: 3, category: "daily", icon: "chat", description: "Comment or engage in the community (up to 3\xD7)" },
       // ── Weekly ──
       { actionType: "grant_apply", label: "Apply for a Grant", veddReward: 25, maxCount: 1, category: "weekly", icon: "dollar", description: "Start or submit a grant application" },
@@ -101502,6 +101526,8 @@ var cams_center_default = router3;
 init_db();
 init_ensure_daily_carousels_table();
 init_daily_carousel_core();
+init_vedd_token_service();
+init_token_rewards();
 import { Router as Router4 } from "express";
 var router4 = Router4();
 var disabled = () => process.env.TODAYS_CAROUSEL === "off";
@@ -101551,10 +101577,66 @@ router4.get("/today", async (req, res2) => {
     );
     if (!r.rows[0]) return res2.status(404).json({ enabled: true, error: "No carousel published yet." });
     const deck = deckOf(r.rows[0]);
-    res2.json({ enabled: true, today, isToday: deck.date === today, deck });
+    const userId = req.user.id;
+    const earned = await pool.query(
+      `SELECT COALESCE(SUM(total_reward),0) AS total FROM ambassador_action_rewards
+        WHERE user_id = $1 AND action_type = $2 AND created_at >= $3`,
+      [userId, CAROUSEL_REWARD_ACTION, chicagoDayStart().toISOString()]
+    ).catch(() => ({ rows: [{ total: 0 }] }));
+    const earnedToday = Number(earned.rows[0]?.total || 0);
+    res2.json({
+      enabled: true,
+      today,
+      isToday: deck.date === today,
+      deck,
+      reward: { action: CAROUSEL_REWARD_ACTION, amount: TOKEN_REWARDS.daily_carousel, earnedToday, completed: earnedToday > 0 }
+    });
   } catch (err) {
     console.error("[carousels today]", err);
     res2.status(500).json({ error: "Failed to load today's carousel" });
+  }
+});
+router4.post("/today/complete", async (req, res2) => {
+  const client3 = await pool.connect().catch(() => null);
+  try {
+    if (disabled()) return res2.status(404).json({ enabled: false, error: "Today's Carousel is turned off right now." });
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    const userId = req.user.id;
+    await ensureDailyCarouselsTable();
+    const today = carouselToday();
+    const r = await pool.query(
+      `SELECT id, carousel_date FROM daily_carousels
+        WHERE status = 'published' AND carousel_date <= $1::date
+        ORDER BY carousel_date DESC LIMIT 1`,
+      [today]
+    );
+    if (!r.rows[0]) return res2.status(404).json({ enabled: true, error: "No carousel published yet." });
+    const deckId = Number(r.rows[0].id);
+    if (client3) await client3.query(`SELECT pg_advisory_lock(hashtext($1))`, [`carousel-complete-${userId}`]);
+    try {
+      const already = await pool.query(
+        `SELECT COALESCE(SUM(total_reward),0) AS total FROM ambassador_action_rewards
+          WHERE user_id = $1 AND action_type = $2 AND created_at >= $3`,
+        [userId, CAROUSEL_REWARD_ACTION, chicagoDayStart().toISOString()]
+      );
+      const earnedToday = Number(already.rows[0]?.total || 0);
+      if (earnedToday > 0) {
+        return res2.json({ rewarded: false, alreadyEarned: true, amount: 0, earnedToday, message: "Already earned today \u2014 come back tomorrow for the next deck." });
+      }
+      const result = await veddTokenService.enqueueReward(userId, CAROUSEL_REWARD_ACTION, deckId);
+      if (!result) {
+        return res2.json({ rewarded: false, alreadyEarned: false, amount: 0, earnedToday: 0, message: "Token cap reached for now \u2014 deck still counts, tokens resume when the cap resets." });
+      }
+      return res2.json({ rewarded: true, alreadyEarned: false, amount: TOKEN_REWARDS.daily_carousel, earnedToday: TOKEN_REWARDS.daily_carousel, rewardId: result.rewardId });
+    } finally {
+      if (client3) await client3.query(`SELECT pg_advisory_unlock(hashtext($1))`, [`carousel-complete-${userId}`]).catch(() => {
+      });
+    }
+  } catch (err) {
+    console.error("[carousels complete]", err);
+    res2.status(500).json({ error: "Failed to record carousel completion" });
+  } finally {
+    client3?.release();
   }
 });
 router4.get("/", async (req, res2) => {
@@ -135471,7 +135553,8 @@ async function seedVeddRewardConfig() {
     { actionType: "training_module", baseAmount: 50, streakMultiplier: 1, maxDailyRewards: 3, requiresVerification: false, isActive: true, description: "Completed an ambassador training module" },
     { actionType: "lesson_video_core", baseAmount: 50, streakMultiplier: 1, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: "Watched today's Vault core lesson video" },
     { actionType: "lesson_video_marketing", baseAmount: 50, streakMultiplier: 1, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: "Watched today's Vault marketing lesson video" },
-    { actionType: "devotional_streak_bonus", baseAmount: 200, streakMultiplier: 1, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: "5-day devotional streak bonus" }
+    { actionType: "devotional_streak_bonus", baseAmount: 200, streakMultiplier: 1, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: "5-day devotional streak bonus" },
+    { actionType: "daily_carousel", baseAmount: 20, streakMultiplier: 1, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: "Completed today's carousel deck" }
   ];
   for (const config of configs) {
     await db.insert(veddRewardConfig).values(config);
@@ -136673,7 +136756,8 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
           ('training_module',        50,  1.0, 3, false, true, 'Completed an ambassador training module'),
           ('lesson_video_core',      50,  1.0, 1, false, true, 'Watched today''s Vault core lesson video'),
           ('lesson_video_marketing', 50,  1.0, 1, false, true, 'Watched today''s Vault marketing lesson video'),
-          ('devotional_streak_bonus',200, 1.0, 1, false, true, '5-day devotional streak bonus (weekly)')
+          ('devotional_streak_bonus',200, 1.0, 1, false, true, '5-day devotional streak bonus (weekly)'),
+          ('daily_carousel',          20, 1.0, 1, false, true, 'Completed today''s carousel deck')
         ON CONFLICT (action_type) DO UPDATE SET base_amount = EXCLUDED.base_amount
           WHERE vedd_reward_config.action_type IN ('devotional_solo','devotional_group')`);
       console.log("[startup] Devotional & daily-mission reward configs created/verified.");
