@@ -37,6 +37,8 @@ type VaultHomeData = {
   redeemedTokens: number;
   spendable: number;
   veddTokenBalance: number;
+  deliveredVedd?: number;
+  pendingDelivery?: number;
   referralCode: string | null;
   rank: (typeof VAULT_RANKS)[number];
   nextRank: (typeof VAULT_RANKS)[number] | null;
@@ -398,7 +400,8 @@ export default function VaultHomePage() {
                     {fmt(home.spendable)} spendable · {fmt(home.pending)} still being verified
                   </p>
                   <p className="text-sm text-gray-400 mt-1">
-                    {fmt(home.veddTokenBalance)} VEDD in your wallet
+                    {fmt(home.deliveredVedd ?? home.veddTokenBalance)} VEDD delivered to your wallet
+                    {(home.pendingDelivery ?? 0) > 0 && <> · {fmt(home.pendingDelivery ?? 0)} earned, delivery pending</>}
                   </p>
                   <p className="text-xs text-gray-500 mt-2">
                     Rewards are paid in VEDD, the token that powers the Vault — verified VEDD is

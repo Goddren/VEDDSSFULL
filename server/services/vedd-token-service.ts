@@ -2,7 +2,7 @@ import { Connection, PublicKey, Keypair, Transaction, sendAndConfirmTransaction 
 import { getAssociatedTokenAddress, createTransferInstruction, TOKEN_PROGRAM_ID, getOrCreateAssociatedTokenAccount } from '@solana/spl-token';
 import { db } from '../db';
 import { veddPoolWallets, veddTransferJobs, users, veddRewardConfig, ambassadorActionRewards, veddWalletBlacklist } from '@shared/schema';
-import { eq, and, sql, desc, isNull, gte } from 'drizzle-orm';
+import { eq, and, sql, desc, isNull, gte, inArray } from 'drizzle-orm';
 
 const VEDD_TOKEN_MINT = process.env.VEDD_TOKEN_MINT || '';
 const SOLANA_RPC_URL = process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com';
@@ -23,13 +23,100 @@ function getConnection(): Connection {
   return connection;
 }
 
+// ── Pool key loading ──────────────────────────────────────────────────────
+// Root cause (Dec 13, 2026): the stored POOL_WALLET_PRIVATE_KEY is
+// bracket-wrapped DOUBLE-base58 — "[" + base58(base58-secret-text) + "]"
+// (121 chars; layer-1 decodes to 87 printable chars, layer-2 to the 64-byte
+// secret whose pubkey matches the rewards pool record). The old loader only
+// JSON.parse'd, so it threw on every payout and no tokens ever left the pool.
+// This loader detects + normalizes in memory only. It NEVER logs key
+// material — only the detected format label.
+const B58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+export function decodeBase58(text: string): Uint8Array | null {
+  if (!text || /[^1-9A-HJ-NP-Za-km-z]/.test(text)) return null;
+  let n = BigInt(0);
+  for (const c of text) n = n * BigInt(58) + BigInt(B58_ALPHABET.indexOf(c));
+  const body: number[] = [];
+  while (n > BigInt(0)) { body.unshift(Number(n & BigInt(0xff))); n >>= BigInt(8); }
+  let pad = 0;
+  while (pad < text.length && text[pad] === '1') pad++;
+  return Uint8Array.from([...Array(pad).fill(0), ...body]);
+}
+function bytesToKeypair(bytes: Uint8Array): Keypair | null {
+  try {
+    if (bytes.length === 64) return Keypair.fromSecretKey(bytes);
+    if (bytes.length === 32) return Keypair.fromSeed(bytes);
+  } catch { /* fall through */ }
+  return null;
+}
+/** Normalize any known pool-key encoding to a Keypair. Pure; synthetic-key tested. */
+export function normalizePoolKeypair(raw: string | undefined | null, depth = 0): { keypair: Keypair; format: string } | null {
+  if (!raw || depth > 3) return null;
+  let text = raw.trim();
+  // Strip one layer of surrounding quotes.
+  if ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'"))) {
+    text = text.slice(1, -1).trim();
+  }
+  // JSON byte array: [12,34,...] 64-byte secret or 32-byte seed.
+  if (text.startsWith('[') && text.includes(',')) {
+    try {
+      const arr = JSON.parse(text);
+      if (Array.isArray(arr) && arr.every((x: any) => Number.isInteger(x) && x >= 0 && x <= 255)) {
+        const kp = bytesToKeypair(Uint8Array.from(arr));
+        if (kp) return { keypair: kp, format: `json-array-${arr.length}` };
+      }
+    } catch { /* not JSON — keep unwrapping */ }
+  }
+  // Bracket-wrapped non-JSON payload: [<base58...>] (the live stored format).
+  if (text.startsWith('[') && text.endsWith(']') && !text.includes(',')) {
+    const inner = normalizePoolKeypair(text.slice(1, -1), depth + 1);
+    if (inner) return { keypair: inner.keypair, format: `bracket+${inner.format}` };
+  }
+  // Hex: 128 chars (64B) or 64 chars (32B seed), optional 0x.
+  const hex = text.startsWith('0x') ? text.slice(2) : text;
+  if (/^[0-9a-fA-F]+$/.test(hex) && (hex.length === 128 || hex.length === 64)) {
+    const kp = bytesToKeypair(Uint8Array.from(Buffer.from(hex, 'hex')));
+    if (kp) return { keypair: kp, format: `hex-${hex.length / 2}` };
+  }
+  // Base58: direct 64/32-byte secret, or double-encoded (decodes to printable
+  // base58/hex/JSON text that itself decodes to the secret).
+  const b58 = decodeBase58(text);
+  if (b58) {
+    const kp = bytesToKeypair(b58);
+    if (kp) return { keypair: kp, format: `base58-${b58.length}` };
+    const asText = Buffer.from(b58).toString('utf8');
+    if (/^[\x20-\x7e]+$/.test(asText)) {
+      const inner = normalizePoolKeypair(asText, depth + 1);
+      if (inner) return { keypair: inner.keypair, format: `base58-text+${inner.format}` };
+    }
+  }
+  // Base64: 64/32 raw bytes, or base64 of a text encoding.
+  if (/^[A-Za-z0-9+/]+={0,2}$/.test(text) && text.length % 4 === 0) {
+    try {
+      const buf = Buffer.from(text, 'base64');
+      const kp = bytesToKeypair(Uint8Array.from(buf));
+      if (kp) return { keypair: kp, format: `base64-${buf.length}` };
+      const asText = buf.toString('utf8');
+      if (/^[\x20-\x7e]+$/.test(asText)) {
+        const inner = normalizePoolKeypair(asText, depth + 1);
+        if (inner) return { keypair: inner.keypair, format: `base64-text+${inner.format}` };
+      }
+    } catch { /* not base64 */ }
+  }
+  return null;
+}
+let poolKeyFormat: string | null = null;
+export function getPoolKeyFormat(): string | null { return poolKeyFormat; }
 function getPoolKeypair(): Keypair | null {
   if (!poolKeypair && POOL_WALLET_PRIVATE_KEY) {
-    try {
-      const secretKey = JSON.parse(POOL_WALLET_PRIVATE_KEY);
-      poolKeypair = Keypair.fromSecretKey(Uint8Array.from(secretKey));
-    } catch (error) {
-      console.error('Failed to parse pool wallet private key:', error);
+    const normalized = normalizePoolKeypair(POOL_WALLET_PRIVATE_KEY);
+    if (normalized) {
+      poolKeypair = normalized.keypair;
+      poolKeyFormat = normalized.format;
+      console.log(`[VEDD] Pool wallet key loaded (format: ${normalized.format})`);
+    } else {
+      // Format label only — never the value.
+      console.error(`[VEDD] Pool wallet key format not recognized (length ${POOL_WALLET_PRIVATE_KEY.length}) — payouts held pending.`);
     }
   }
   return poolKeypair;
@@ -325,9 +412,31 @@ export class VeddTokenService {
       return { success: true, transactionSig: job.solanaTransactionSig || undefined };
     }
 
-    // Don't re-send a job that's already mid-flight (e.g. a retry firing while
-    // the first attempt is still confirming on-chain) — that risks a double
-    // transfer. Only 'pending'/'failed' jobs may (re)enter the transfer path.
+    // A signature was already recorded (e.g. process died after send, before
+    // the completion write). NEVER re-send — reconcile from chain instead.
+    if (job.solanaTransactionSig) {
+      try {
+        const st = await getConnection().getSignatureStatus(job.solanaTransactionSig, { searchTransactionHistory: true });
+        if (st.value && !st.value.err) {
+          await db.update(veddTransferJobs)
+            .set({ status: 'completed', processedAt: job.processedAt || new Date(), errorMessage: null })
+            .where(eq(veddTransferJobs.id, jobId));
+          return { success: true, transactionSig: job.solanaTransactionSig };
+        }
+        if (st.value?.err) {
+          await db.update(veddTransferJobs)
+            .set({ status: 'pending', solanaTransactionSig: null, errorMessage: 'Prior transaction failed on-chain — safe to retry.' })
+            .where(eq(veddTransferJobs.id, jobId));
+        } else {
+          return { success: false, error: 'Prior transaction not yet visible on-chain — held, will reconcile.' };
+        }
+      } catch {
+        return { success: false, error: 'Could not verify prior transaction — held pending, no re-send.' };
+      }
+    }
+
+    // Don't re-send a job that's already mid-flight. Only 'pending'/'failed'
+    // jobs may (re)enter the transfer path, claimed atomically below.
     if (job.status === 'processing') {
       return { success: false, error: 'Transfer already in progress' };
     }
@@ -367,15 +476,25 @@ export class VeddTokenService {
       .where(and(eq(veddPoolWallets.walletType, 'rewards'), eq(veddPoolWallets.status, 'active')))
       .limit(1);
     if (poolWallet && (poolWallet.tokenBalance || 0) < job.amount) {
-      await db.update(veddTransferJobs)
-        .set({ status: 'pending', errorMessage: `Pool balance ${poolWallet.tokenBalance ?? 0} below reward ${job.amount} — held until the pool is refilled.` })
-        .where(eq(veddTransferJobs.id, jobId));
-      return { success: false, error: 'Insufficient pool balance — reward held pending.' };
+      // Cached balance can be stale/zero (restored pool record) — sync from
+      // chain before holding a payout the pool can actually cover.
+      const synced = await this.syncPoolBalance(poolWallet.id).catch(() => 0);
+      if (synced < job.amount) {
+        await db.update(veddTransferJobs)
+          .set({ status: 'pending', errorMessage: `Pool balance ${synced} below reward ${job.amount} — held until the pool is refilled.` })
+          .where(eq(veddTransferJobs.id, jobId));
+        return { success: false, error: 'Insufficient pool balance — reward held pending.' };
+      }
     }
 
-    await db.update(veddTransferJobs)
+    // Atomic claim: exactly one caller moves pending/failed → processing.
+    const claimed = await db.update(veddTransferJobs)
       .set({ status: 'processing' })
-      .where(eq(veddTransferJobs.id, jobId));
+      .where(and(eq(veddTransferJobs.id, jobId), inArray(veddTransferJobs.status, ['pending', 'failed'])))
+      .returning({ id: veddTransferJobs.id });
+    if (claimed.length === 0) {
+      return { success: false, error: 'Transfer already claimed by another worker' };
+    }
 
     try {
       const keypair = getPoolKeypair();
@@ -383,9 +502,27 @@ export class VeddTokenService {
         throw new Error('Pool wallet keypair not available');
       }
 
+      // The loaded key must BE the rewards pool wallet on record — refuse to
+      // pay from any other wallet if env/record ever drift apart.
+      if (poolWallet && keypair.publicKey.toBase58() !== poolWallet.publicKey) {
+        throw new Error('Pool key does not match the rewards pool wallet on record — payout held.');
+      }
+
       const conn = getConnection();
       const mintPubkey = new PublicKey(VEDD_TOKEN_MINT);
-      const destPubkey = new PublicKey(job.destinationWallet);
+      let destPubkey: PublicKey;
+      try { destPubkey = new PublicKey(job.destinationWallet); }
+      catch { throw new Error('Destination wallet address is not a valid Solana address.'); }
+
+      // SOL-for-fees honesty: ATA rent (~0.00204 SOL) + tx fee. If the pool
+      // can't cover fees, hold pending (retryable) instead of burning retries.
+      const lamports = await conn.getBalance(keypair.publicKey).catch(() => -1);
+      if (lamports >= 0 && lamports < 2_100_000) {
+        await db.update(veddTransferJobs)
+          .set({ status: 'pending', errorMessage: `Pool wallet needs SOL for network fees (has ${(lamports / 1e9).toFixed(6)} SOL) — held pending, will retry.` })
+          .where(eq(veddTransferJobs.id, jobId));
+        return { success: false, error: 'Pool wallet low on SOL for fees — reward held pending.' };
+      }
 
       const sourceAta = await getAssociatedTokenAddress(mintPubkey, keypair.publicKey);
       const destAta = await getOrCreateAssociatedTokenAccount(
@@ -395,7 +532,9 @@ export class VeddTokenService {
         destPubkey
       );
 
-      const decimals = 9;
+      // Decimals from the mint itself, never assumed.
+      const mintInfo = await conn.getParsedAccountInfo(mintPubkey).catch(() => null);
+      const decimals = (mintInfo?.value?.data as any)?.parsed?.info?.decimals ?? 9;
       const amount = Math.floor(job.amount * Math.pow(10, decimals));
 
       const transaction = new Transaction().add(
@@ -435,18 +574,22 @@ export class VeddTokenService {
       return { success: true, transactionSig: signature };
 
     } catch (error: any) {
-      const retryCount = (job.retryCount || 0) + 1;
+      const msg = String(error?.message || error);
+      // Fee/RPC/config holds stay pending + retryable without burning the
+      // retry budget; only genuine transfer failures count toward failed.
+      const holdPending = /insufficient (lamports|funds)|needs SOL|does not match the rewards pool|keypair not available|429|timed out|timeout|fetch failed|ECONNRESET|blockhash/i.test(msg);
+      const retryCount = holdPending ? (job.retryCount || 0) : (job.retryCount || 0) + 1;
       const maxRetries = 3;
 
       await db.update(veddTransferJobs)
-        .set({ 
-          status: retryCount >= maxRetries ? 'failed' : 'pending',
-          errorMessage: error.message,
+        .set({
+          status: !holdPending && retryCount >= maxRetries ? 'failed' : 'pending',
+          errorMessage: msg,
           retryCount
         })
         .where(eq(veddTransferJobs.id, jobId));
 
-      return { success: false, error: error.message };
+      return { success: false, error: msg };
     }
   }
 
@@ -511,7 +654,7 @@ export class VeddTokenService {
       const amount = row.total || 0;
       total += amount;
       if (row.status === 'pending') pending += amount;
-      if (row.status === 'verified') completed += amount;
+      if (row.status === 'verified' || row.status === 'auto_approved') completed += amount;
     }
 
     return { total, pending, completed };
@@ -749,6 +892,27 @@ export class VeddTokenService {
   }
 
   /**
+   * Payout worker sweep: process pending transfer jobs oldest-first.
+   * Idempotent per job (atomic claim + recorded-signature reconcile), so
+   * overlapping sweeps/restarts can never double-pay. Kill switch:
+   * TOKEN_PAYOUT_WORKER=off.
+   */
+  async processPendingTransfers(limit: number = 20): Promise<{ attempted: number; completed: number; held: number }> {
+    if (process.env.TOKEN_PAYOUT_WORKER === 'off') return { attempted: 0, completed: 0, held: 0 };
+    const jobs = await db.select({ id: veddTransferJobs.id })
+      .from(veddTransferJobs)
+      .where(eq(veddTransferJobs.status, 'pending'))
+      .orderBy(veddTransferJobs.createdAt)
+      .limit(limit);
+    let completed = 0;
+    for (const j of jobs) {
+      const r = await this.processTransfer(j.id).catch(() => ({ success: false } as TransferResult));
+      if (r.success) completed++;
+    }
+    return { attempted: jobs.length, completed, held: jobs.length - completed };
+  }
+
+  /**
    * Dual-track referral reward: logs the reward and, if the referrer has a
    * connected Solana wallet + a live pool wallet, immediately fires an on-chain
    * SPL token transfer in the background. In-app credit is always awarded by
@@ -844,3 +1008,14 @@ export class VeddTokenService {
 }
 
 export const veddTokenService = new VeddTokenService();
+
+// Payout sweep: pending jobs pay out without waiting for a verify/wallet
+// event. First sweep shortly after boot (restart recovery), then every
+// 5 minutes. Idempotent per job; TOKEN_PAYOUT_WORKER=off disables.
+if (process.env.TOKEN_PAYOUT_WORKER !== 'off' && process.env.NODE_ENV !== 'test') {
+  const sweep = () => veddTokenService.processPendingTransfers()
+    .then(r => { if (r.attempted) console.log(`[VEDD] Payout sweep: ${r.completed}/${r.attempted} delivered, ${r.held} held`); })
+    .catch(err => console.error('[VEDD] Payout sweep error:', err?.message || err));
+  setTimeout(sweep, 30_000).unref?.();
+  setInterval(sweep, 5 * 60_000).unref?.();
+}
