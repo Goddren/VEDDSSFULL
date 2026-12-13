@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Brain } from "lucide-react";
+import { Link } from "wouter";
+import { Brain, ChevronRight } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -314,15 +315,87 @@ function StrategyCard({ lane, laneLabel, m, liveSwitchOn }: {
   );
 }
 
+/**
+ * Vault Home card — "Your brain's road to real profits" (Dec 13, 2026,
+ * Chris: the timeframe to ready must be front and center, not buried
+ * on the Kalshi page). Compact per-engine read: % to live, stage,
+ * pace timeframe in plain words, top thing still needed. Tap opens
+ * the full monitor on the Brain page. Estimate, never a promise.
+ */
+export function BrainRoadCard({ className = "" }: { className?: string }) {
+  const { data } = useQuery<Monitor>({ queryKey: ["/api/brain-monitor"] });
+  if (!data?.on || data.lanes.length === 0) return null;
+  const closest = [...data.lanes].sort((a, b) => b.game.livePct - a.game.livePct)[0];
+  return (
+    <Link
+      href="/kalshi-brain#brain-monitor"
+      className={`block rounded-2xl border border-gray-800 bg-gray-900/60 p-4 hover:border-red-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 ${className}`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-lg font-bold flex items-center gap-2">
+          <Brain className="h-5 w-5 text-red-500" /> Your brain's road to real profits
+        </h2>
+        <ChevronRight className="h-5 w-5 shrink-0 text-gray-500" />
+      </div>
+      <p className="text-sm text-gray-300 mt-1">
+        Closest engine: <span className="font-bold text-emerald-300">{closest.label} — {closest.game.livePct}% to live</span>.
+        {" "}⏱ {closest.game.etaLabel}
+      </p>
+      <p className="text-xs text-gray-500 mt-0.5">
+        Timeframe is an estimate from the brain's real pace — not a promise. Real money only
+        starts after a strategy masters the bar and you tap it live yourself.
+      </p>
+      <div className="mt-3 space-y-3">
+        {data.lanes.map((l) => {
+          const best =
+            l.mastery.find((m) => m.strategy === l.game.bestStrategy) ?? l.mastery[0] ?? null;
+          const stage = best ? LADDER.find((s) => s.key === best.game.stage) : null;
+          const topNeeded = best?.game.needed[0] ?? null;
+          return (
+            <div key={l.lane}>
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
+                <span className="font-bold">{l.label}</span>
+                {stage && (
+                  <span className="rounded-full bg-amber-400/90 px-2 py-0.5 text-[11px] font-medium text-black">
+                    {stage.label}
+                  </span>
+                )}
+                <span className="font-semibold text-emerald-300">{l.game.livePct}% to live</span>
+                {l.stalled && <span className="text-xs font-medium text-red-400">⚠️ stalled</span>}
+              </div>
+              <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-gray-800">
+                <div
+                  className="h-full rounded-full bg-emerald-400 transition-all"
+                  style={{ width: `${Math.max(0, Math.min(100, l.game.livePct))}%` }}
+                />
+              </div>
+              <p className="mt-1 text-xs text-gray-400">
+                ⏱ {l.game.etaLabel}
+                {topNeeded ? <> · Next up: <span className="text-gray-200">{topNeeded}</span></> : null}
+              </p>
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-3 text-sm font-semibold text-red-400">See the full monitor — every strategy, every checklist →</p>
+    </Link>
+  );
+}
+
 export function BrainMonitorPanel({ className = "" }: { className?: string }) {
   const { data } = useQuery<Monitor>({ queryKey: ["/api/brain-monitor"] });
   if (!data?.on) return null;
   const liveSwitchOn = data.switches.liveSwitch !== false;
   return (
-    <section className={`rounded-xl border border-border bg-card p-4 ${className}`}>
+    <section id="brain-monitor" className={`rounded-xl border border-border bg-card p-4 ${className}`}>
       <h2 className="flex items-center gap-2 text-base font-semibold">
-        <Brain className="h-5 w-5" /> Brain Monitor — road to live, road to sold
+        <Brain className="h-5 w-5" /> Brain Monitor — your brain's road to real profits
       </h2>
+      <p className="mt-1 text-sm">
+        How long till it's ready for real money? Each engine below shows its % to live and its
+        timeframe at the brain's current pace — an honest estimate, never a promise. Nothing
+        trades real money until a strategy masters the bar and you tap it live.
+      </p>
       <p className="mt-1 text-xs text-muted-foreground">
         Self-teaching {data.switches.explore ? "on (explore tests running)" : "explore off"} ·
         lessons fade without fresh proof {data.switches.lessonDecay ? "on" : "off"} ·

@@ -5,6 +5,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { Brain, Loader2, RefreshCw, TrendingUp, Sparkles, Store } from "lucide-react";
 import { Link } from "wouter";
+import { BrainMonitorPanel } from "@/components/brain-monitor-panel";
 
 interface Bucket { trades: number; wins: number; winRate: number; }
 interface CoinKnowledge {
@@ -138,6 +139,9 @@ export default function KalshiBrainPage() {
             </button>
           </div>
         </div>
+
+        {/* Brain Monitor: every engine's road to real profits + timeframe */}
+        <BrainMonitorPanel className="mb-5" />
 
         {/* One-click sell */}
         {sellOpen && (
