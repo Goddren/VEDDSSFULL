@@ -18,6 +18,7 @@ import {
   gradeSetup, favorMatchFor, type ExcursionState,
 } from './win-side-brain';
 import { computeLaneFavorBuckets, fxWinSideBucketsOf } from './win-side-lanes';
+import { stampWinMind, strategyFamily } from './win-mind';
 
 export interface ShadowBar { timestamp: number; high: number; low: number }
 
@@ -111,11 +112,25 @@ export function recordShadow(userId: number, p: {
         gradeFavor = legs.favor;
       }
       _openKeys.add(key);
-      await pool.query(
+      const inserted = await pool.query(
         `INSERT INTO brain_shadow_trades (user_id, symbol, session, direction, entry, stop_loss, take_profit, source, reason, setup_grade, grade_favor)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
         [userId, sym, session, p.direction, p.entry, sl, tp, p.source, String(p.reason).slice(0, 300), setupGrade, gradeFavor],
-      ).catch((e: any) => { _openKeys.delete(key); throw e; }); onOpen?.(`${p.direction} @ ${p.entry} SL ${+sl.toFixed(5)} TP ${+tp.toFixed(5)} (${session})`);
+      ).catch((e: any) => { _openKeys.delete(key); throw e; });
+      // Win-Mind grading for FX (brain-self-teaching build): same grade
+      // book as Sol/Kalshi. This hook knows session + favor leg only —
+      // regime/spread stay null rather than invented. Record-only.
+      const fxTradeId = inserted?.rows?.[0]?.id;
+      if (fxTradeId != null) {
+        stampWinMind({
+          lane: 'fx', userId, tradeRef: fxTradeId, strategy: p.source,
+          family: strategyFamily(p.source),
+          confluence: 1 + (gradeFavor ? 1 : 0),
+          confluenceLegs: { signal: true, favor: gradeFavor, session: true },
+          expectancyBucket: session,
+        });
+      }
+      onOpen?.(`${p.direction} @ ${p.entry} SL ${+sl.toFixed(5)} TP ${+tp.toFixed(5)} (${session})`);
     } catch (e: any) { onSkip?.(`error: ${String(e?.message || e).slice(0, 120)}`); /* never breaks trading */ }
   })();
 }

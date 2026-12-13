@@ -1735,6 +1735,12 @@ async function withRetry<T>(
     const { startImprovementLoop } = await import('./services/improvement-loop');
     startImprovementLoop();
 
+    // Brain Monitor loop (brain-self-teaching.ts): 6h auto-promotion
+    // cadence for proven Win-Side recipes in shadow. Kill switches
+    // BRAIN_MONITOR=off / BRAIN_AUTO_PROMOTE=off.
+    const { startBrainMonitorLoop } = await import('./services/brain-self-teaching');
+    startBrainMonitorLoop();
+
     // Kalshi stock-perp SHADOW lane — virtual positions on public Kalshi
     // margin market data for the owner account. No credentials, no orders;
     // kill switch KALSHI_STOCK_SHADOW=off.

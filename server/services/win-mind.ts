@@ -163,7 +163,7 @@ function ensureWinMindTable(): Promise<any> {
 }
 
 export interface WinMindStamp {
-  lane: 'kalshi_perp' | 'sol';
+  lane: 'kalshi_perp' | 'sol' | 'fx' | 'crypto';
   userId: number; tradeRef: string | number; strategy: string;
   regime?: Regime | null; family?: StrategyFamily | null;
   regimeWouldBlock?: boolean | null; confluence?: number | null;

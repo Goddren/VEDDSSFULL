@@ -20524,6 +20524,72 @@ var init_gate_calibration = __esm({
   }
 });
 
+// server/services/win-mind.ts
+function strategyFamily(strategy) {
+  const s = String(strategy || "").toLowerCase();
+  if (/(fade|reversion|mean|range|structure|volume_profile|vp)/.test(s)) return "fade";
+  if (/(momentum|breakout|orb|trend|order_flow|composite|aggressive|scalping)/.test(s)) return "momentum";
+  return "other";
+}
+function ensureWinMindTable() {
+  if (!_ensured10) {
+    _ensured10 = pool.query(`CREATE TABLE IF NOT EXISTS win_mind_grades (
+      id SERIAL PRIMARY KEY,
+      lane TEXT NOT NULL,
+      user_id INTEGER NOT NULL,
+      trade_ref TEXT NOT NULL,
+      strategy TEXT NOT NULL,
+      regime TEXT,
+      family TEXT,
+      regime_would_block BOOLEAN,
+      confluence INTEGER,
+      confluence_legs JSONB,
+      spread_flag BOOLEAN,
+      expectancy_bucket TEXT,
+      size_multiplier DOUBLE PRECISION,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      UNIQUE (lane, trade_ref)
+    )`).catch((e) => {
+      _ensured10 = null;
+      throw e;
+    });
+  }
+  return _ensured10;
+}
+function stampWinMind(s) {
+  if (!winMindOn()) return;
+  ensureWinMindTable().then(() => pool.query(
+    `INSERT INTO win_mind_grades (lane, user_id, trade_ref, strategy, regime, family,
+         regime_would_block, confluence, confluence_legs, spread_flag, expectancy_bucket, size_multiplier)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12)
+       ON CONFLICT (lane, trade_ref) DO NOTHING`,
+    [
+      s.lane,
+      s.userId,
+      String(s.tradeRef),
+      s.strategy,
+      s.regime ?? null,
+      s.family ?? null,
+      s.regimeWouldBlock ?? null,
+      s.confluence ?? null,
+      s.confluenceLegs ? JSON.stringify(s.confluenceLegs) : null,
+      s.spreadFlag ?? null,
+      s.expectancyBucket ?? null,
+      s.sizeMultiplier ?? null
+    ]
+  )).catch(() => {
+  });
+}
+var winMindOn, _ensured10;
+var init_win_mind = __esm({
+  "server/services/win-mind.ts"() {
+    "use strict";
+    init_db();
+    winMindOn = () => process.env.WIN_MIND !== "off";
+    _ensured10 = null;
+  }
+});
+
 // server/services/brain-shadow.ts
 async function ensureTable2() {
   const { pool: pool2 } = await Promise.resolve().then(() => (init_db(), db_exports));
@@ -20589,14 +20655,27 @@ function recordShadow(userId, p, onSkip, onOpen) {
         gradeFavor = legs.favor;
       }
       _openKeys.add(key);
-      await pool2.query(
+      const inserted = await pool2.query(
         `INSERT INTO brain_shadow_trades (user_id, symbol, session, direction, entry, stop_loss, take_profit, source, reason, setup_grade, grade_favor)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
         [userId, sym, session2, p.direction, p.entry, sl, tp, p.source, String(p.reason).slice(0, 300), setupGrade, gradeFavor]
       ).catch((e) => {
         _openKeys.delete(key);
         throw e;
       });
+      const fxTradeId = inserted?.rows?.[0]?.id;
+      if (fxTradeId != null) {
+        stampWinMind({
+          lane: "fx",
+          userId,
+          tradeRef: fxTradeId,
+          strategy: p.source,
+          family: strategyFamily(p.source),
+          confluence: 1 + (gradeFavor ? 1 : 0),
+          confluenceLegs: { signal: true, favor: gradeFavor, session: true },
+          expectancyBucket: session2
+        });
+      }
       onOpen?.(`${p.direction} @ ${p.entry} SL ${+sl.toFixed(5)} TP ${+tp.toFixed(5)} (${session2})`);
     } catch (e) {
       onSkip?.(`error: ${String(e?.message || e).slice(0, 120)}`);
@@ -20715,6 +20794,7 @@ var init_brain_shadow = __esm({
     init_session();
     init_win_side_brain();
     init_win_side_lanes();
+    init_win_mind();
     _tableReady = false;
     _statsAt = 0;
     _statsLoading = false;
@@ -41614,8 +41694,8 @@ var init_engine_consensus = __esm({
 
 // server/services/ensure-kalshi-perp-live-tables.ts
 function ensureKalshiPerpLiveTables() {
-  if (!_ensured10) {
-    _ensured10 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_live_trades (
+  if (!_ensured11) {
+    _ensured11 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_live_trades (
       id serial PRIMARY KEY, user_id int NOT NULL,
       shadow_trade_id int NOT NULL UNIQUE,
       strategy text NOT NULL, ticker text NOT NULL, underlying text NOT NULL,
@@ -41640,18 +41720,18 @@ function ensureKalshiPerpLiveTables() {
       fill_count double precision, remaining_count double precision, avg_fill_price double precision,
       error text, reconcile_attempts int NOT NULL DEFAULT 0,
       created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_perp_live_orders_trade ON kalshi_perp_live_orders (live_trade_id)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS fees_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS cost_model text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => void 0).catch((e) => {
-      _ensured10 = null;
+      _ensured11 = null;
       throw e;
     });
   }
-  return _ensured10;
+  return _ensured11;
 }
-var _ensured10;
+var _ensured11;
 var init_ensure_kalshi_perp_live_tables = __esm({
   "server/services/ensure-kalshi-perp-live-tables.ts"() {
     "use strict";
     init_db();
-    _ensured10 = null;
+    _ensured11 = null;
   }
 });
 
@@ -42280,9 +42360,9 @@ var init_kalshi_perp_brain = __esm({
   }
 });
 
-// server/services/win-mind.ts
-var init_win_mind = __esm({
-  "server/services/win-mind.ts"() {
+// server/services/brain-self-teaching.ts
+var init_brain_self_teaching = __esm({
+  "server/services/brain-self-teaching.ts"() {
     "use strict";
     init_db();
   }
@@ -42431,6 +42511,7 @@ var init_kalshi_stock_shadow = __esm({
     init_kalshi_perp_brain();
     init_win_side_brain();
     init_win_mind();
+    init_brain_self_teaching();
     init_entry_variants();
     init_kalshi_earnings_calendar();
     init_kalshi_funding_fade();

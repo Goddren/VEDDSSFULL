@@ -1,0 +1,558 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// BRAIN SELF-TEACHING + MASTERY + MONITOR (Dec 12, 2026, Chris's direction:
+// every brain runs the full 4-stage pipeline — self-teaching → mastery →
+// switch live (his tap) → sell in the Brain Marketplace — with a monitor
+// over all engines). THIS module is stages 1-2 + the monitor read model.
+// Live-switch and Marketplace listing are the NEXT build; nothing here
+// places orders, lists anything, or touches live money / the $2/day cap.
+//
+// Stage 1 — self-teaching:
+//  • EXPLORE QUOTA: a deterministic 1-in-10 slice of brain_avoid
+//    hard-blocked Kalshi perp candidates still trades on shadow, tagged
+//    'explore', capped per day — so a ban keeps getting tested against
+//    real prices instead of freezing the lane (the Dec 8-12 starvation).
+//    Earnings blackout and the VP value-edge veto are safety blocks and
+//    are NEVER explored past; only specific-dim brain_avoid blocks are.
+//    Kill switch BRAIN_EXPLORE=off.
+//  • LESSON DECAY (staleness rule, implemented in aggregateKalshiStats):
+//    an avoid/favor verdict expires back to 'learning' when no trade
+//    confirming it has closed in BRAIN_LESSON_DECAY_DAYS (default 21).
+//    Old lessons fade unless fresh trades re-prove them. Chosen over
+//    recency weighting: it composes with the existing median/n bar and
+//    cannot quietly rewrite a verdict's math. BRAIN_LESSON_DECAY=off.
+//  • AUTO-PROMOTION IN SHADOW: Win-Side exit recipes that clear the
+//    existing promotion bar (≥50 shared signals, ΔavgR ≥ +0.15, win
+//    rate not worse) apply themselves as the strategy's shadow recipe
+//    default — logged in brain_auto_promotions, reversible (Chris's
+//    R0 tap, the kill switch, or auto-revert when the proof collapses
+//    below Δ 0). Shadow only; live defaults are never written here.
+//    Kill switch BRAIN_AUTO_PROMOTE=off.
+//
+// Stage 2 — mastery score: per strategy per lane, from the real shadow
+// record only: ≥50 trades, avgR ≥ +0.2, win rate ≥ 40%, no losing week
+// in the last 4, max drawdown ≤ 10% (of cumulative R, in R units
+// against a 100R reference bankroll — documented in computeMastery).
+// Stage: learning → proving (≥25 trades and at least half the bar) →
+// mastered. A flag + read model only; the live switch stays Chris's tap.
+//
+// Brain Monitor: one aggregate over Kalshi perp / Sol / crypto / FX —
+// grades, blocks vs warns vs explores, promotions, mastery stages,
+// stall detection (no opens in 48h while candidates are being blocked).
+// Gamified layer (computeGameProgress): per engine + per strategy,
+// % to LIVE vs the mastery bar, % to SELL (mastered + record complete
+// + listing ready), stage badges Learning→Proving→Mastered→Live→Listed,
+// pace ETA from observed closes/day (labeled estimate), and a street-
+// language "last things needed" checklist. Display only — no live
+// switch, no listing execution. Kill switch BRAIN_MONITOR=off. Zero AI calls.
+// ─────────────────────────────────────────────────────────────────────────────
+import { pool } from '../db';
+
+const num = (key: string, dflt: number, lo: number, hi: number) => {
+  const v = Number(process.env[key]);
+  return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : dflt;
+};
+
+export const brainExploreOn = () => process.env.BRAIN_EXPLORE !== 'off';
+export const brainLessonDecayOn = () => process.env.BRAIN_LESSON_DECAY !== 'off';
+export const brainAutoPromoteOn = () => process.env.BRAIN_AUTO_PROMOTE !== 'off';
+export const brainMonitorOn = () => process.env.BRAIN_MONITOR !== 'off';
+export const exploreDailyCap = () => Math.floor(num('BRAIN_EXPLORE_DAILY_CAP', 3, 0, 50));
+export const exploreOneIn = () => Math.floor(num('BRAIN_EXPLORE_ONE_IN', 10, 2, 100));
+export const lessonDecayDays = () => num('BRAIN_LESSON_DECAY_DAYS', 21, 1, 365);
+
+// ── explore quota (pure decision + DB cap) ──────────────────────────────────
+/** Stable FNV-1a hash — same candidate, same answer, all day. */
+export function exploreHash(key: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h;
+}
+
+/**
+ * Deterministic explore pick: hash(user|lane|strategy|ticker|direction|
+ * UTC day) lands in the 1-in-N slice. Rotates daily so a banned setup
+ * gets re-tested on fresh days, never hammered within one day.
+ */
+export function exploreSelected(input: {
+  userId: number; lane: string; strategy: string; ticker: string;
+  direction: string; nowMs?: number; oneIn?: number;
+}): boolean {
+  if (!brainExploreOn()) return false;
+  const day = new Date(input.nowMs ?? Date.now()).toISOString().slice(0, 10);
+  const key = `${input.userId}|${input.lane}|${input.strategy}|${input.ticker}|${input.direction}|${day}`;
+  return exploreHash(key) % Math.max(2, input.oneIn ?? exploreOneIn()) === 0;
+}
+
+/** Explores already taken today (UTC) — the daily cap's evidence. */
+export async function exploresToday(userId: number): Promise<number> {
+  try {
+    const { rows } = await pool.query(
+      `SELECT count(*)::int AS n FROM kalshi_perp_brain_blocks
+        WHERE user_id=$1 AND reason='brain_explore'
+          AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`,
+      [userId]);
+    return Number(rows[0]?.n ?? 0);
+  } catch { return exploreDailyCap(); /* fail closed: cap treated as hit */ }
+}
+
+export async function exploreAllowed(input: Parameters<typeof exploreSelected>[0]): Promise<boolean> {
+  if (!exploreSelected(input)) return false;
+  return (await exploresToday(input.userId)) < exploreDailyCap();
+}
+
+// ── lesson decay (pure) ─────────────────────────────────────────────────────
+/**
+ * A verdict stands only while fresh trades confirm it. `lastConfirmMs`
+ * is the newest closed trade in the bucket that individually agrees
+ * with the verdict (avoid: net < 0; favor: net > 0). No confirmation
+ * inside the decay window → the lesson has gone stale → 'learning',
+ * and the lane re-tests it with real entries.
+ */
+export function decayedVerdict(
+  verdict: 'favor' | 'avoid' | 'learning',
+  lastConfirmMs: number | null,
+  nowMs: number,
+  decayDays: number = lessonDecayDays(),
+): 'favor' | 'avoid' | 'learning' {
+  if (verdict === 'learning' || !brainLessonDecayOn()) return verdict;
+  if (lastConfirmMs == null || !Number.isFinite(lastConfirmMs)) return 'learning';
+  return nowMs - lastConfirmMs > decayDays * 86_400_000 ? 'learning' : verdict;
+}
+
+// ── auto-promotion (pure bar + logged application) ──────────────────────────
+export const PROMOTE_MIN_SHARED = 50;
+export const PROMOTE_MIN_DELTA_R = 0.15;
+
+export function promotionClears(input: { shared: number; deltaR: number | null }): boolean {
+  return input.shared >= PROMOTE_MIN_SHARED
+    && input.deltaR != null && Number.isFinite(input.deltaR)
+    && input.deltaR >= PROMOTE_MIN_DELTA_R;
+}
+
+let _promoEnsured: Promise<void> | null = null;
+function ensurePromotionTable(): Promise<void> {
+  if (!_promoEnsured) {
+    _promoEnsured = pool.query(`CREATE TABLE IF NOT EXISTS brain_auto_promotions (
+      id serial PRIMARY KEY, user_id int NOT NULL, lane text NOT NULL,
+      strategy text NOT NULL, kind text NOT NULL, detail text NOT NULL,
+      shared_n int, delta_r double precision,
+      applied_at timestamptz NOT NULL DEFAULT now(), reverted_at timestamptz,
+      revert_reason text)`)
+      .then(() => undefined)
+      .catch((e) => { _promoEnsured = null; throw e; });
+  }
+  return _promoEnsured;
+}
+
+export interface AutoPromotionRow {
+  lane: string; strategy: string; kind: string; detail: string;
+  sharedN: number | null; deltaR: number | null;
+  appliedAt: string; revertedAt: string | null;
+}
+
+export async function listAutoPromotions(userId: number, limit = 20): Promise<AutoPromotionRow[]> {
+  try {
+    await ensurePromotionTable();
+    const { rows } = await pool.query(
+      `SELECT lane, strategy, kind, detail, shared_n, delta_r, applied_at, reverted_at
+         FROM brain_auto_promotions WHERE user_id=$1 ORDER BY applied_at DESC LIMIT $2`,
+      [userId, limit]);
+    return rows.map((r: any) => ({
+      lane: String(r.lane), strategy: String(r.strategy), kind: String(r.kind),
+      detail: String(r.detail), sharedN: r.shared_n == null ? null : Number(r.shared_n),
+      deltaR: r.delta_r == null ? null : Number(r.delta_r),
+      appliedAt: new Date(r.applied_at).toISOString(),
+      revertedAt: r.reverted_at ? new Date(r.reverted_at).toISOString() : null,
+    }));
+  } catch { return []; }
+}
+
+/**
+ * Apply proven Win-Side recipe promotions in shadow (Kalshi perp lane —
+ * the lane whose defaults this module can write; other lanes report
+ * proposals on the monitor until their defaults join the same registry).
+ * Idempotent: a strategy already on the proven recipe is left alone and
+ * not re-logged. Auto-reverts a prior auto-promotion whose proof has
+ * collapsed (standing present, ΔR < 0). Never throws into a caller.
+ */
+export async function runAutoPromotions(userId: number): Promise<{ applied: number; reverted: number }> {
+  const out = { applied: 0, reverted: 0 };
+  if (!brainAutoPromoteOn()) return out;
+  try {
+    await ensurePromotionTable();
+    const { getWinSidePanelReport, setRecipeDefault } = await import('./win-side-brain');
+    const report = await getWinSidePanelReport(userId);
+    if (!report.enabled || !report.recipesEnabled) return out;
+    for (const p of report.proposals) {
+      const shared = report.strategies.find((s) => s.strategy === p.strategy)?.shared ?? 0;
+      if (!promotionClears({ shared, deltaR: p.deltaR })) continue;
+      await setRecipeDefault(userId, p.strategy, p.recipe);
+      await pool.query(
+        `INSERT INTO brain_auto_promotions (user_id, lane, strategy, kind, detail, shared_n, delta_r)
+         VALUES ($1,'kalshi_perp',$2,'recipe_default',$3,$4,$5)`,
+        [userId, p.strategy, p.recipe, shared, p.deltaR]);
+      out.applied++;
+    }
+    // Auto-revert: our own prior promotion whose recipe now grades worse
+    // than as-traded (ΔR < 0) loses its default and is logged reverted.
+    const { rows: active } = await pool.query(
+      `SELECT id, strategy, detail FROM brain_auto_promotions
+        WHERE user_id=$1 AND lane='kalshi_perp' AND kind='recipe_default' AND reverted_at IS NULL`,
+      [userId]);
+    for (const a of active) {
+      const standing = report.strategies.find((s) => s.strategy === a.strategy)
+        ?.standings.find((s) => s.recipe === a.detail);
+      if (standing && standing.deltaR != null && standing.deltaR < 0
+          && report.defaults[a.strategy] === a.detail) {
+        await setRecipeDefault(userId, a.strategy, 'R0');
+        await pool.query(
+          `UPDATE brain_auto_promotions SET reverted_at=now(), revert_reason='proof collapsed (deltaR<0)' WHERE id=$1`,
+          [a.id]);
+        out.reverted++;
+      }
+    }
+  } catch (e: any) {
+    console.error('[brain-self-teaching] auto-promotion failed (non-fatal):', e?.message ?? e);
+  }
+  return out;
+}
+
+// ── mastery (stage 2, pure) ─────────────────────────────────────────────────
+export type MasteryStage = 'learning' | 'proving' | 'mastered';
+/** Full game ladder shown on the monitor. Live/Listed are Chris's taps —
+ *  this module never sets them; they exist so the board shows the road. */
+export type GameStage = MasteryStage | 'live' | 'listed';
+export interface GameProgress {
+  stage: GameStage;
+  /** 0-100 toward the mastery bar (= ready for Chris's live tap). */
+  livePct: number;
+  /** 0-100 toward sellable: mastered 60 + record complete 20 + listing ready 20. */
+  sellPct: number;
+  recordComplete: boolean;
+  listingReady: boolean;
+  tradesPerDay: number | null;
+  /** Honest pace estimate; null = not enough data yet. Never a promise. */
+  etaDays: number | null;
+  etaLabel: string;
+  /** Street-language "last things needed" to go live. */
+  needed: string[];
+  /** Street-language "last things needed" to sell. */
+  sellNeeded: string[];
+}
+export interface MasteryScore {
+  strategy: string; trades: number; avgR: number | null; winRate: number | null;
+  losingWeeks: number; maxDrawdownPct: number | null; stage: MasteryStage;
+  /** Plain-language distance to the bar, e.g. "needs 12 more trades". */
+  gaps: string[];
+  firstClosedAtMs: number | null; lastClosedAtMs: number | null;
+  game: GameProgress;
+}
+
+export const MASTERY_BAR = { trades: 50, avgR: 0.2, winRate: 0.4, maxDrawdownPct: 10 };
+
+/**
+ * Mastery from the real shadow record. Drawdown: peak-to-trough of
+ * cumulative R, expressed against a 100R reference bankroll (1R = 1%
+ * risk, the lane's survival sizing ballpark) so "≤10%" means ≤10R of
+ * peak-to-trough bleed. Losing weeks counted over the last 4 ISO weeks
+ * that have at least one close.
+ */
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
+/**
+ * Gamified progress + ETA + checklist (pure, deterministic — pinned in
+ * scripts/check-brain-self-teaching.ts). Progress to LIVE is a weighted
+ * fill of the five mastery bars (trades 30 / avgR 30 / win rate 20 /
+ * clean weeks 10 / drawdown 10); 100 only when actually mastered.
+ * Progress to SELL = mastered 60 + record complete 20 (50+ trades over
+ * a full 4-week window, so the snapshot shows a real month) + listing
+ * ready 20 (mastered + record complete = snapshot can be frozen and
+ * priced; the actual listing stays Chris's tap). ETA is pace math only:
+ * observed closes/day over the strategy's own record vs the trade gap
+ * (and losing weeks rolling off), labeled an estimate; quality gaps
+ * (avgR / win rate / drawdown) are named, never ETA'd away.
+ */
+export function computeGameProgress(input: {
+  lane?: string; stage: MasteryStage; trades: number;
+  avgR: number | null; winRate: number | null; losingWeeks: number;
+  maxDrawdownPct: number | null;
+  firstClosedAtMs: number | null; lastClosedAtMs: number | null;
+  nowMs?: number; live?: boolean; listed?: boolean;
+}): GameProgress {
+  const { trades, avgR, winRate, losingWeeks, maxDrawdownPct } = input;
+  const mastered = input.stage === 'mastered';
+  const parts = {
+    trades: clamp01(trades / MASTERY_BAR.trades),
+    // -1R avg = 0, +0.2R bar = full; no record = 0.
+    avgR: avgR == null ? 0 : clamp01((avgR + 1) / (MASTERY_BAR.avgR + 1)),
+    winRate: winRate == null ? 0 : clamp01(winRate / MASTERY_BAR.winRate),
+    weeks: trades === 0 ? 0 : clamp01(1 - losingWeeks / 4),
+    drawdown: maxDrawdownPct == null ? 0
+      : maxDrawdownPct <= MASTERY_BAR.maxDrawdownPct ? 1
+      : clamp01(1 - (maxDrawdownPct - MASTERY_BAR.maxDrawdownPct) / 20),
+  };
+  const raw = 30 * parts.trades + 30 * parts.avgR + 20 * parts.winRate
+    + 10 * parts.weeks + 10 * parts.drawdown;
+  const livePct = mastered ? 100 : Math.min(99, Math.round(raw));
+
+  const spanDays = input.firstClosedAtMs != null && input.lastClosedAtMs != null
+    ? (input.lastClosedAtMs - input.firstClosedAtMs) / 86_400_000 : 0;
+  const recordComplete = trades >= MASTERY_BAR.trades && spanDays >= 28;
+  const listingReady = mastered && recordComplete;
+  const sellPct = Math.round((livePct / 100) * 60
+    + (recordComplete ? 20 : 0) + (listingReady ? 20 : 0));
+
+  // Pace: closes/day across the strategy's own observed window.
+  const tradesPerDay = trades >= 10 && spanDays >= 3
+    ? Math.round((trades / spanDays) * 100) / 100 : null;
+  const tradeGap = Math.max(0, MASTERY_BAR.trades - trades);
+  const qualityGap = (avgR == null || avgR < MASTERY_BAR.avgR)
+    || (winRate == null || winRate < MASTERY_BAR.winRate)
+    || (maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct);
+  let etaDays: number | null = null;
+  let etaLabel: string;
+  if (mastered) {
+    etaDays = 0;
+    etaLabel = 'ready now — waiting on your tap';
+  } else if (tradesPerDay == null) {
+    etaLabel = 'not enough data yet — need 10+ closes over 3+ days to call a pace';
+  } else {
+    etaDays = Math.ceil(Math.max(
+      tradeGap / tradesPerDay,
+      losingWeeks * 7, // a losing week needs its week to roll off the 4
+    ));
+    etaLabel = `~${etaDays} day${etaDays === 1 ? '' : 's'} at the current pace (${tradesPerDay} closes/day) — estimate, not a promise`
+      + (qualityGap ? '; the numbers still have to flip, pace alone don\'t clear the bar' : '');
+  }
+
+  const needed: string[] = [];
+  if (!mastered) {
+    if (tradeGap > 0) needed.push(`${tradeGap} more trade${tradeGap === 1 ? '' : 's'}`);
+    if (avgR == null || avgR < MASTERY_BAR.avgR)
+      needed.push(`avg R needs +${(MASTERY_BAR.avgR - (avgR ?? 0)).toFixed(2)} to hit the bar`);
+    if (winRate == null || winRate < MASTERY_BAR.winRate)
+      needed.push(`win rate needs ${Math.ceil((MASTERY_BAR.winRate - (winRate ?? 0)) * 100)} more points (40% bar)`);
+    if (losingWeeks === 1) needed.push('one clean week to roll the losing one off');
+    else if (losingWeeks > 1) needed.push(`${losingWeeks} clean weeks to roll the losing ones off`);
+    if (maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct)
+      needed.push(`drawdown gotta cool under 10% (sitting at ${maxDrawdownPct}%)`);
+  } else {
+    if (input.lane === 'kalshi_perp') needed.push('margin check on Kalshi');
+    needed.push('your live tap — nothing flips without it');
+  }
+  const sellNeeded: string[] = [];
+  if (!mastered) sellNeeded.push('master the bar first');
+  if (!recordComplete)
+    sellNeeded.push(trades < MASTERY_BAR.trades
+      ? `full record: ${MASTERY_BAR.trades - trades} more trades across a 4-week window`
+      : `full record: ${Math.ceil(28 - spanDays)} more day${Math.ceil(28 - spanDays) === 1 ? '' : 's'} of history (4-week window)`);
+  if (listingReady) sellNeeded.push('your listing tap — snapshot + price ready to freeze');
+  else if (mastered) sellNeeded.push('listing unlocks when the record is complete');
+
+  return {
+    stage: input.listed ? 'listed' : input.live ? 'live' : input.stage,
+    livePct, sellPct, recordComplete, listingReady,
+    tradesPerDay, etaDays, etaLabel, needed, sellNeeded,
+  };
+}
+
+export function computeMastery(
+  strategy: string,
+  rows: Array<{ r: number | null; closedAtMs: number | null }>,
+  nowMs: number = Date.now(),
+  lane?: string,
+): MasteryScore {
+  const clean = rows
+    .filter((x) => x.r != null && Number.isFinite(Number(x.r)))
+    .map((x) => ({ r: Number(x.r), at: x.closedAtMs ?? 0 }))
+    .sort((a, b) => a.at - b.at);
+  const trades = clean.length;
+  const avgR = trades ? clean.reduce((a, x) => a + x.r, 0) / trades : null;
+  const winRate = trades ? clean.filter((x) => x.r > 0).length / trades : null;
+  let cum = 0, peak = 0, maxDdR = 0;
+  for (const x of clean) { cum += x.r; peak = Math.max(peak, cum); maxDdR = Math.max(maxDdR, peak - cum); }
+  const maxDrawdownPct = trades ? Math.round(maxDdR * 10) / 10 : null;
+  const weekMs = 7 * 86_400_000;
+  let losingWeeks = 0;
+  for (let w = 0; w < 4; w++) {
+    const inWeek = clean.filter((x) => x.at > nowMs - (w + 1) * weekMs && x.at <= nowMs - w * weekMs);
+    if (inWeek.length && inWeek.reduce((a, x) => a + x.r, 0) < 0) losingWeeks++;
+  }
+  const gaps: string[] = [];
+  if (trades < MASTERY_BAR.trades) gaps.push(`needs ${MASTERY_BAR.trades - trades} more trades`);
+  if (avgR == null || avgR < MASTERY_BAR.avgR) gaps.push(`avg R ${avgR == null ? '—' : avgR.toFixed(2)} vs +${MASTERY_BAR.avgR} bar`);
+  if (winRate == null || winRate < MASTERY_BAR.winRate) gaps.push(`win rate ${winRate == null ? '—' : Math.round(winRate * 100) + '%'} vs 40% bar`);
+  if (losingWeeks > 0) gaps.push(`${losingWeeks} losing week${losingWeeks > 1 ? 's' : ''} in last 4`);
+  if (maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct) gaps.push(`drawdown ${maxDrawdownPct}% over 10% bar`);
+  const mastered = gaps.length === 0;
+  const proving = !mastered && trades >= 25
+    && (avgR ?? -Infinity) >= 0 && (winRate ?? 0) >= 0.3;
+  const stage: MasteryStage = mastered ? 'mastered' : proving ? 'proving' : 'learning';
+  const stamps = clean.map((x) => x.at).filter((t) => t > 0);
+  const firstClosedAtMs = stamps.length ? Math.min(...stamps) : null;
+  const lastClosedAtMs = stamps.length ? Math.max(...stamps) : null;
+  return {
+    strategy, trades, avgR, winRate, losingWeeks, maxDrawdownPct,
+    stage, gaps, firstClosedAtMs, lastClosedAtMs,
+    game: computeGameProgress({
+      lane, stage, trades, avgR, winRate, losingWeeks, maxDrawdownPct,
+      firstClosedAtMs, lastClosedAtMs, nowMs,
+    }),
+  };
+}
+
+// ── per-lane mastery loaders (real shadow records, fail-soft) ───────────────
+export type BrainLane = 'kalshi_perp' | 'sol' | 'crypto' | 'fx';
+export const BRAIN_LANES: BrainLane[] = ['kalshi_perp', 'sol', 'crypto', 'fx'];
+
+async function laneTradeRows(lane: BrainLane, userId: number): Promise<Array<{ strategy: string; r: number | null; closedAtMs: number | null }>> {
+  const q = async (sql: string) => {
+    try { return (await pool.query(sql, [userId])).rows; } catch { return []; }
+  };
+  const ms = (v: any) => (v ? new Date(v).getTime() : null);
+  if (lane === 'kalshi_perp') {
+    const rows = await q(`SELECT strategy, r_multiple AS r, closed_at FROM kalshi_perp_shadow_trades
+      WHERE user_id=$1 AND status='closed' AND exclude_from_stats IS NOT TRUE AND r_multiple IS NOT NULL LIMIT 5000`);
+    return rows.map((r: any) => ({ strategy: String(r.strategy), r: Number(r.r), closedAtMs: ms(r.closed_at) }));
+  }
+  if (lane === 'sol') {
+    const rows = await q(`SELECT strategy_id AS strategy, net_pct, sl_pct, closed_at FROM sol_shadow_context
+      WHERE user_id=$1 AND closed_at IS NOT NULL AND net_pct IS NOT NULL AND sl_pct > 0 LIMIT 5000`);
+    return rows.map((r: any) => ({ strategy: String(r.strategy), r: Number(r.net_pct) / Number(r.sl_pct), closedAtMs: ms(r.closed_at) }));
+  }
+  if (lane === 'crypto') {
+    const rows = await q(`SELECT strategy, r_multiple AS r, closed_at FROM crypto_shadow_trades
+      WHERE user_id=$1 AND status='closed' AND r_multiple IS NOT NULL LIMIT 5000`);
+    return rows.map((r: any) => ({ strategy: String(r.strategy), r: Number(r.r), closedAtMs: ms(r.closed_at) }));
+  }
+  const rows = await q(`SELECT source AS strategy, r_multiple AS r, resolved_at AS closed_at FROM brain_shadow_trades
+    WHERE user_id=$1 AND status IN ('win','loss') AND r_multiple IS NOT NULL LIMIT 5000`);
+  return rows.map((r: any) => ({ strategy: String(r.strategy || 'fx_shadow'), r: Number(r.r), closedAtMs: ms(r.closed_at) }));
+}
+
+export async function laneMastery(lane: BrainLane, userId: number): Promise<MasteryScore[]> {
+  const rows = await laneTradeRows(lane, userId);
+  const by = new Map<string, Array<{ r: number | null; closedAtMs: number | null }>>();
+  for (const r of rows) (by.get(r.strategy) ?? by.set(r.strategy, []).get(r.strategy)!).push(r);
+  return Array.from(by.entries())
+    .map(([strategy, rs]) => computeMastery(strategy, rs, Date.now(), lane))
+    .sort((a, b) => b.game.livePct - a.game.livePct || b.trades - a.trades);
+}
+
+// ── Brain Monitor (read model + daily summary payload) ──────────────────────
+export interface BrainMonitorLane {
+  lane: BrainLane; label: string;
+  grades24h: number; blocks24h: number; warns24h: number; explores24h: number;
+  lastOpenAt: string | null; stalled: boolean;
+  mastery: MasteryScore[];
+  /** Engine-level game rollup: an engine goes live through its best
+   *  strategy, so lane progress = the closest strategy's progress. */
+  game: {
+    livePct: number; sellPct: number;
+    bestStrategy: string | null; etaLabel: string;
+    counts: Record<GameStage, number>;
+  };
+}
+export interface BrainMonitorReport {
+  on: boolean; generatedAt: string;
+  switches: { explore: boolean; lessonDecay: boolean; autoPromote: boolean };
+  lanes: BrainMonitorLane[];
+  promotions: AutoPromotionRow[];
+  /** Plain-language daily rundown lines (chat/email-ready payload). */
+  summary: string[];
+}
+
+const LANE_LABELS: Record<BrainLane, string> = {
+  kalshi_perp: 'Kalshi perps', sol: 'Sol', crypto: 'Crypto', fx: 'FX',
+};
+
+/** Stall = no shadow opens in 48h while the brain is blocking candidates. */
+export function isStalled(lastOpenMs: number | null, blocks48h: number, nowMs: number): boolean {
+  return blocks48h > 0 && (lastOpenMs == null || nowMs - lastOpenMs > 48 * 3_600_000);
+}
+
+export async function getBrainMonitorReport(userId: number): Promise<BrainMonitorReport> {
+  const base: BrainMonitorReport = {
+    on: brainMonitorOn(), generatedAt: new Date().toISOString(),
+    switches: { explore: brainExploreOn(), lessonDecay: brainLessonDecayOn(), autoPromote: brainAutoPromoteOn() },
+    lanes: [], promotions: [], summary: [],
+  };
+  if (!base.on) return base;
+  const now = Date.now();
+  const one = async (sql: string, params: any[] = [userId]) => {
+    try { return (await pool.query(sql, params)).rows; } catch { return []; }
+  };
+  const [gradeRows, blockRows, lastOpenRows, promotions] = await Promise.all([
+    one(`SELECT lane, count(*)::int AS n FROM win_mind_grades
+          WHERE user_id=$1 AND created_at >= now() - interval '24 hours' GROUP BY lane`),
+    one(`SELECT reason, count(*) FILTER (WHERE created_at >= now() - interval '24 hours')::int AS n24,
+                count(*) FILTER (WHERE created_at >= now() - interval '48 hours')::int AS n48
+           FROM kalshi_perp_brain_blocks WHERE user_id=$1 GROUP BY reason`),
+    one(`SELECT max(opened_at) AS last_open FROM kalshi_perp_shadow_trades WHERE user_id=$1`),
+    listAutoPromotions(userId),
+  ]);
+  const grades = new Map(gradeRows.map((r: any) => [String(r.lane), Number(r.n) || 0]));
+  const blocks = new Map(blockRows.map((r: any) => [String(r.reason), { n24: Number(r.n24) || 0, n48: Number(r.n48) || 0 }]));
+  const lastOpenMs = lastOpenRows[0]?.last_open ? new Date(lastOpenRows[0].last_open).getTime() : null;
+
+  for (const lane of BRAIN_LANES) {
+    const mastery = await laneMastery(lane, userId).catch(() => [] as MasteryScore[]);
+    const isKalshi = lane === 'kalshi_perp';
+    base.lanes.push({
+      lane, label: LANE_LABELS[lane],
+      grades24h: grades.get(lane) ?? 0,
+      blocks24h: isKalshi ? blocks.get('brain_avoid')?.n24 ?? 0 : 0,
+      warns24h: isKalshi ? blocks.get('brain_warn')?.n24 ?? 0 : 0,
+      explores24h: isKalshi ? blocks.get('brain_explore')?.n24 ?? 0 : 0,
+      lastOpenAt: isKalshi && lastOpenMs ? new Date(lastOpenMs).toISOString() : null,
+      stalled: isKalshi ? isStalled(lastOpenMs, blocks.get('brain_avoid')?.n48 ?? 0, now) : false,
+      mastery,
+      game: (() => {
+        const counts: Record<GameStage, number> = { learning: 0, proving: 0, mastered: 0, live: 0, listed: 0 };
+        for (const m of mastery) counts[m.game.stage]++;
+        const best = mastery[0] ?? null;
+        return {
+          livePct: best?.game.livePct ?? 0,
+          sellPct: best?.game.sellPct ?? 0,
+          bestStrategy: best?.strategy ?? null,
+          etaLabel: best?.game.etaLabel ?? 'not enough data yet — no closed shadow record',
+          counts,
+        };
+      })(),
+    });
+  }
+  base.promotions = promotions;
+  base.summary = base.lanes.map((l) => {
+    const mastered = l.mastery.filter((m) => m.stage === 'mastered').length;
+    const proving = l.mastery.filter((m) => m.stage === 'proving').length;
+    const top = l.mastery[0];
+    return `${l.label}: ${l.game.livePct}% to live, ${l.game.sellPct}% to sell; ${l.grades24h} grades/24h`
+      + (l.lane === 'kalshi_perp' ? `, ${l.blocks24h} blocked, ${l.warns24h} warned-through, ${l.explores24h} explore tests` : '')
+      + ` — ${mastered} mastered, ${proving} proving`
+      + (top ? `; closest: ${top.strategy} (${top.trades} trades, ${top.game.etaLabel}${top.game.needed.length ? '; still needs: ' + top.game.needed.join(', ') : ''})` : '; no closed shadow record yet')
+      + (l.stalled ? ' ⚠️ STALLED: no opens in 48h while blocking' : '');
+  });
+  return base;
+}
+
+// ── monitor loop: auto-promotion cadence (6h, mirrors improvement loop) ─────
+let _loopStarted = false;
+export function startBrainMonitorLoop(): void {
+  if (_loopStarted || !brainMonitorOn()) return;
+  _loopStarted = true;
+  const tick = async () => {
+    try {
+      // Owner-scoped lanes: users with Kalshi shadow activity.
+      const { rows } = await pool.query(
+        `SELECT DISTINCT user_id FROM kalshi_perp_shadow_trades LIMIT 50`).catch(() => ({ rows: [] as any[] }));
+      for (const r of rows) await runAutoPromotions(Number(r.user_id));
+    } catch (e: any) {
+      console.error('[brain-monitor] cycle failed (non-fatal):', e?.message ?? e);
+    }
+  };
+  setTimeout(() => { void tick(); }, 5 * 60_000).unref?.();
+  setInterval(() => { void tick(); }, 6 * 3_600_000).unref?.();
+}
