@@ -192,6 +192,9 @@ export function stampWinMind(s: WinMindStamp): void {
 export interface WinMindPanelReport {
   on: boolean;
   gradedEntries: number;
+  /** Hard-blocked candidates graded anyway (trade_ref 'blocked:...') so
+   *  the brain's blocks themselves accumulate proof. */
+  blockedGrades: number;
   confluenceTiers: Array<{ tier: number; n: number; winRate: number | null; avgR: number | null }>;
   regimeProof: Array<{ label: string; n: number; winRate: number | null; avgR: number | null }>;
   spreadProof: Array<{ label: string; n: number; winRate: number | null; avgR: number | null }>;
@@ -211,7 +214,7 @@ const agg = (rows: any[]) => {
 
 export async function getWinMindPanelReport(userId: number): Promise<WinMindPanelReport> {
   const empty: WinMindPanelReport = {
-    on: winMindOn(), gradedEntries: 0, confluenceTiers: [], regimeProof: [],
+    on: winMindOn(), gradedEntries: 0, blockedGrades: 0, confluenceTiers: [], regimeProof: [],
     spreadProof: [], expectancy: [], solExpectancy: [], solSizeVariant: { n: 0, avgMultiplier: null },
   };
   if (!winMindOn()) return empty;
@@ -222,10 +225,14 @@ export async function getWinMindPanelReport(userId: number): Promise<WinMindPane
       `SELECT g.strategy, g.regime, g.regime_would_block, g.confluence, g.spread_flag,
               t.r_multiple AS r
          FROM win_mind_grades g
-         JOIN kalshi_perp_shadow_trades t ON t.id = g.trade_ref::int AND t.user_id = g.user_id
+         JOIN kalshi_perp_shadow_trades t
+           ON t.id = CASE WHEN g.trade_ref ~ '^[0-9]+$' THEN g.trade_ref::int END
+          AND t.user_id = g.user_id
         WHERE g.lane='kalshi_perp' AND g.user_id=$1 AND t.status='closed'`, [userId]);
     const { rows: cnt } = await pool.query(
-      `SELECT count(*)::int AS n FROM win_mind_grades WHERE user_id=$1`, [userId]);
+      `SELECT count(*) FILTER (WHERE trade_ref ~ '^[0-9]+$')::int AS n,
+              count(*) FILTER (WHERE trade_ref LIKE 'blocked:%')::int AS blocked
+         FROM win_mind_grades WHERE user_id=$1`, [userId]);
     const tiers = [1, 2, 3, 4].map(tier => ({
       tier, ...agg(kRows.filter((r: any) => Number(r.confluence) === tier)),
     })).filter(t => t.n > 0);
@@ -259,6 +266,7 @@ export async function getWinMindPanelReport(userId: number): Promise<WinMindPane
     return {
       on: true,
       gradedEntries: Number(cnt[0]?.n ?? 0),
+      blockedGrades: Number(cnt[0]?.blocked ?? 0),
       confluenceTiers: tiers, regimeProof, spreadProof, expectancy, solExpectancy,
       solSizeVariant: {
         n: mults.length,

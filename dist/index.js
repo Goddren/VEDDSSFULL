@@ -51680,6 +51680,7 @@ async function getWinMindPanelReport(userId) {
   const empty = {
     on: winMindOn(),
     gradedEntries: 0,
+    blockedGrades: 0,
     confluenceTiers: [],
     regimeProof: [],
     spreadProof: [],
@@ -51694,12 +51695,16 @@ async function getWinMindPanelReport(userId) {
       `SELECT g.strategy, g.regime, g.regime_would_block, g.confluence, g.spread_flag,
               t.r_multiple AS r
          FROM win_mind_grades g
-         JOIN kalshi_perp_shadow_trades t ON t.id = g.trade_ref::int AND t.user_id = g.user_id
+         JOIN kalshi_perp_shadow_trades t
+           ON t.id = CASE WHEN g.trade_ref ~ '^[0-9]+$' THEN g.trade_ref::int END
+          AND t.user_id = g.user_id
         WHERE g.lane='kalshi_perp' AND g.user_id=$1 AND t.status='closed'`,
       [userId]
     );
     const { rows: cnt } = await pool.query(
-      `SELECT count(*)::int AS n FROM win_mind_grades WHERE user_id=$1`,
+      `SELECT count(*) FILTER (WHERE trade_ref ~ '^[0-9]+$')::int AS n,
+              count(*) FILTER (WHERE trade_ref LIKE 'blocked:%')::int AS blocked
+         FROM win_mind_grades WHERE user_id=$1`,
       [userId]
     );
     const tiers = [1, 2, 3, 4].map((tier) => ({
@@ -51737,6 +51742,7 @@ async function getWinMindPanelReport(userId) {
     return {
       on: true,
       gradedEntries: Number(cnt[0]?.n ?? 0),
+      blockedGrades: Number(cnt[0]?.blocked ?? 0),
       confluenceTiers: tiers,
       regimeProof,
       spreadProof,
@@ -70389,9 +70395,12 @@ function evaluatePerpBrainGate(stats, strategy, buckets) {
   const hits = (stats || []).filter(
     (s) => s.strategy === strategy && s.verdict !== "learning" && buckets[s.dim] === s.bucket
   );
-  const avoid = hits.filter((s) => s.verdict === "avoid");
+  const avoidAll = hits.filter((s) => s.verdict === "avoid");
+  const warnOn = genericWarnEnabled();
+  const warn = warnOn ? avoidAll.filter((s) => GENERIC_AVOID_DIMS.has(s.dim)) : [];
+  const avoid = warnOn ? avoidAll.filter((s) => !GENERIC_AVOID_DIMS.has(s.dim)) : avoidAll;
   const favor = hits.filter((s) => s.verdict === "favor");
-  return { blocked: avoid.length > 0, avoid, favor };
+  return { blocked: avoid.length > 0, avoid, warn, favor };
 }
 function classifyVpPosition(price, vah, val) {
   if (price > vah) return "above_value";
@@ -70473,6 +70482,7 @@ async function getPerpBrainBlockSummary(userId, days) {
   const counts = new Map((countsRes.rows || []).map((r) => [String(r.reason), Number(r.n) || 0]));
   return {
     brainBlocks: counts.get("brain_avoid") || 0,
+    brainWarns: counts.get("brain_warn") || 0,
     vpSkips: counts.get("vp_edge") || 0,
     earningsSkips: counts.get("earnings") || 0,
     topBlocks: (topRes.rows || []).map((r) => ({
@@ -70488,12 +70498,14 @@ async function getPerpBrainBlockSummary(userId, days) {
     }))
   };
 }
-var perpBrainEnabled, perpVpEnabled, VP_EDGE_TOL_ATR_MULT, _ensured15;
+var perpBrainEnabled, genericWarnEnabled, GENERIC_AVOID_DIMS, perpVpEnabled, VP_EDGE_TOL_ATR_MULT, _ensured15;
 var init_kalshi_perp_brain = __esm({
   "server/services/kalshi-perp-brain.ts"() {
     "use strict";
     init_db();
     perpBrainEnabled = () => process.env.KALSHI_PERP_BRAIN !== "off";
+    genericWarnEnabled = () => process.env.KALSHI_AVOID_GENERIC_WARN !== "off";
+    GENERIC_AVOID_DIMS = /* @__PURE__ */ new Set(["spread", "side"]);
     perpVpEnabled = () => process.env.KALSHI_PERP_VP !== "off";
     VP_EDGE_TOL_ATR_MULT = 0.25;
     _ensured15 = null;
@@ -78060,6 +78072,7 @@ async function getKalshiStockShadowReport(userId, days = 30) {
     enabled: perpBrainEnabled(),
     vpEnabled: perpVpEnabled(),
     blocksInWindow: brainBlockSummary?.brainBlocks ?? 0,
+    warnsInWindow: brainBlockSummary?.brainWarns ?? 0,
     vpSkipsInWindow: brainBlockSummary?.vpSkips ?? 0,
     earningsEnabled: perpEarningsEnabled(),
     earningsSkipsInWindow: brainBlockSummary?.earningsSkips ?? 0,
@@ -78870,8 +78883,24 @@ async function runKalshiStockShadowCycle(userId) {
         }]);
         continue;
       }
+      let brainWarnDims = [];
       if (perpBrainEnabled()) {
         const gate = evaluatePerpBrainGate(stats, sig.strategy, kalshiBucketsOf(ctx));
+        if (gate.warn.length) {
+          brainWarnDims = gate.warn.map((s) => s.dim);
+          await logPerpBrainBlocks(userId, gate.warn.map((s) => ({
+            strategy: sig.strategy,
+            ticker: mkt.ticker,
+            underlying: mkt.underlying,
+            direction: sig.direction,
+            reason: "brain_warn",
+            bucketDim: s.dim,
+            bucketValue: s.bucket,
+            medianNetPct: s.medianNet,
+            bucketN: s.n
+          })));
+          tags.push("brain_warn");
+        }
         if (gate.blocked) {
           await logPerpBrainBlocks(userId, gate.avoid.map((s) => ({
             strategy: sig.strategy,
@@ -78884,6 +78913,29 @@ async function runKalshiStockShadowCycle(userId) {
             medianNetPct: s.medianNet,
             bucketN: s.n
           })));
+          if (winMindOn()) {
+            const regime = classifyRegime({ h1Trend, h4Trend, atrPct });
+            const family = strategyFamily(sig.strategy);
+            const conf = confluenceScore({
+              viaPlan: null,
+              htfAligned: aligned,
+              direction: sig.direction,
+              fundingRate: fundEst?.rate ?? null
+            });
+            stampWinMind({
+              lane: "kalshi_perp",
+              userId,
+              tradeRef: `blocked:${mkt.ticker}:${sig.strategy}:${now}`,
+              strategy: sig.strategy,
+              regime,
+              family,
+              regimeWouldBlock: regimeWouldBlock(family, regime),
+              confluence: conf.score,
+              confluenceLegs: { ...conf.legs, brain_blocked: true, brain_warn: brainWarnDims.length > 0 },
+              spreadFlag: spreadFlag({ spreadBps, slPct: effSlPct, targetR: RR() }),
+              expectancyBucket: regime
+            });
+          }
           continue;
         }
         if (gate.favor.length) tags.push("brain_favor");
@@ -79033,7 +79085,7 @@ async function runKalshiStockShadowCycle(userId) {
           family,
           regimeWouldBlock: regimeWouldBlock(family, regime),
           confluence: conf.score,
-          confluenceLegs: conf.legs,
+          confluenceLegs: { ...conf.legs, brain_warn: brainWarnDims.length > 0 },
           spreadFlag: spreadFlag({ spreadBps, slPct: effSlPct, targetR: RR() }),
           expectancyBucket: regime
         };
@@ -97865,9 +97917,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "46d54a63-dirty";
-var BUILD_BRANCH = "feat/win-mind-v1";
-var BUILT_AT = "2026-12-12T06:22:33.359Z";
+var BUILD_COMMIT = "e248e209-dirty";
+var BUILD_BRANCH = "fix/kalshi-avoid-generic-dims";
+var BUILT_AT = "2026-12-13T01:14:55.648Z";
 
 // server/stripe.ts
 init_db();
