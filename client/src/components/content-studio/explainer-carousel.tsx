@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, Share2 } from 'lucide-react';
 import logoUrl from '@assets/IMG_3645.png';
+import { ensureSlideVisual } from '@shared/carousel-slide-visual';
+import type { LessonVisual } from '@shared/academy-lesson-visuals';
 
 // Explainer carousel slides drawn on <canvas> in the veddbuild.com landing
 // style (pages/landing.tsx palette: near-black bg, red eyebrow pill, big white
@@ -14,6 +16,9 @@ export interface ExplainerSlide {
    *  exporter draws the concept visual, not a plain text card. */
   type?: string; kicker?: string;
   payload?: Record<string, any>; disclaimer?: string;
+  /** Make-a-carousel slides: subject diagram drawn on the slide —
+   *  image OF the subject, never words alone (Dec 13, 2026). */
+  visual?: LessonVisual;
 }
 export type CarouselSize = '4:5' | '1:1';
 
@@ -274,6 +279,33 @@ function drawLessonVisual(ctx: CanvasRenderingContext2D, x: number, y: number, w
   const items: any[] = Array.isArray(visual?.items) ? visual.items : [];
   const cols = [D.green, D.red, D.ink, '#F08A4B'];
   const type = visual?.type ?? 'flow';
+  if (type === 'guardrail') {
+    drawGuardrail(ctx, x, y, w, h, {
+      calm: items[0]?.label, calmNote: items[0]?.note,
+      rail: items[1]?.label, railNote: items[1]?.note,
+      scared: 'SCARED YOU', scaredNote: 'honors it',
+      drop: items[2]?.label, dropNotes: [items[2]?.note ?? ''].filter(Boolean),
+      ground: 'solid ground: your plan',
+    });
+    return;
+  }
+  if (type === 'dials') {
+    drawDials(ctx, x, y, w, {
+      dials: items.slice(0, 3).map((it, i) => ({
+        step: it.label, value: it.value ?? '', note: it.note, needleDeg: [50, 90, 130][i] ?? 90,
+      })),
+    });
+    return;
+  }
+  if (type === 'gauge') {
+    const raw = Number(String(items[0]?.value ?? '').replace(/[^0-9.]/g, ''));
+    drawGauge(ctx, x, y, w, {
+      needlePct: Number.isFinite(raw) && raw > 0 ? raw : 18,
+      signals: items.map((it) => ({ value: it.value ?? it.label, label: it.note })),
+      caption: visual.caption,
+    });
+    return;
+  }
   const box = (bx: number, by: number, bw: number, bh: number, item: any, i: number, fill = '#fff') => {
     dCard(ctx, bx, by, bw, bh, fill);
     ctx.strokeStyle = D.line; ctx.lineWidth = 3; roundRect(ctx, bx, by, bw, bh, 22); ctx.stroke();
@@ -634,9 +666,20 @@ export function ExplainerCarousel({ title, slides, eyebrow = 'Explainer', referr
   const [size, setSize] = useState<CarouselSize>('4:5');
   const [busy, setBusy] = useState(false);
   const isDeck = !!slides[0]?.type;
+  // Make-a-carousel: locked educational style, subject diagram on
+  // EVERY slide (ensureSlideVisual backfills any slide that arrived
+  // without one — no text-only card can render or export).
   const all: ExplainerSlide[] = isDeck
     ? slides
-    : [{ heading: title, body: slides[0]?.heading ? `${slides.length} quick steps. Swipe through.` : '' }, ...slides];
+    : slides.map((s, i) => {
+        const visual = ensureSlideVisual(s, title, i).visual;
+        return {
+          heading: s.heading, body: s.body, visual,
+          type: 'concept-diagram', kicker: eyebrow,
+          payload: { variant: 'lesson-visual', visual, caption: visual.caption },
+          disclaimer: 'Not financial advice. Trading involves risk.',
+        };
+      });
   const refs = useRef<(HTMLCanvasElement | null)[]>([]);
 
   useEffect(() => {

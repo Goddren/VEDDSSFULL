@@ -8946,6 +8946,141 @@ var init_token_rewards = __esm({
   }
 });
 
+// shared/carousel-slide-visual.ts
+function clauses(text3) {
+  return text3.split(/[.;:—–\n]+|,\s+(?=(?:and|then|so|but|while|before|after)\b)/i).map((c) => c.trim()).filter((c) => c.length >= 8);
+}
+function shortLabel(text3, max = 34) {
+  const words = clean(text3, 80).split(" ").filter(Boolean);
+  let out = "";
+  for (const w of words) {
+    if ((out ? `${out} ${w}` : w).length > max) break;
+    out = out ? `${out} ${w}` : w;
+  }
+  return (out || words[0] || "The subject").replace(/[,.;:]$/, "");
+}
+function itemsFromCopy(topic, heading, body, count) {
+  const parts = [...clauses(body), ...clauses(heading)];
+  const seeds = parts.length ? parts : [heading || topic, body || topic];
+  const items = [];
+  for (let i = 0; i < count; i++) {
+    const seed = seeds[i % seeds.length];
+    items.push({
+      label: shortLabel(seed),
+      note: clean(seed, 90) || clean(topic, 90)
+    });
+  }
+  const seen = /* @__PURE__ */ new Set();
+  items.forEach((item, i) => {
+    if (seen.has(item.label.toLowerCase())) item.label = `${shortLabel(topic, 22)} \xB7 ${i + 1}`;
+    seen.add(item.label.toLowerCase());
+  });
+  return items;
+}
+function shapeItems(type, items, topic, heading, body) {
+  if (type === "chart") {
+    const labels = ["RESISTANCE", "PRICE", "SUPPORT", "RISK LINE"];
+    const notes = ["Ceiling sellers defend", shortLabel(heading || topic, 40), "Floor buyers defend", "Your stop under the floor"];
+    return labels.map((label, i) => ({ label, note: items[i]?.note || notes[i] }));
+  }
+  if (type === "split") {
+    const nums = items.map((it) => Number(String(it.value ?? "").replace(/[^0-9.]/g, "")));
+    const valid = nums.every((n) => Number.isFinite(n) && n > 0);
+    const values = valid ? nums : items.length === 2 ? [70, 30] : [50, 30, 20].slice(0, items.length);
+    const total = values.reduce((a, b) => a + b, 0) || 100;
+    return items.map((it, i) => ({ ...it, value: String(Math.max(1, Math.round(values[i] / total * 100))) }));
+  }
+  if (type === "guardrail" && items.length >= 3) {
+    return [
+      { label: items[0].label || "CALM YOU", note: items[0].note },
+      { label: items[1].label || "YOUR LINE", note: items[1].note },
+      { label: items[2].label || "THE DROP", note: items[2].note }
+    ];
+  }
+  return items;
+}
+function fallbackSlideVisual(topic, heading, body, index = 0) {
+  const hay = `${topic} ${heading} ${body}`;
+  const rule = RULES.find((r) => r.re.test(hay)) ?? ROTATION[index % ROTATION.length];
+  const items = shapeItems(rule.type, itemsFromCopy(topic, heading, body, rule.count), topic, heading, body);
+  return {
+    type: rule.type,
+    heading: `See it: ${shortLabel(heading || topic, 48)}`,
+    caption: clean(body, 180) || `The picture is the subject: ${clean(topic, 120)}.`,
+    items,
+    center: rule.type === "cycle" || rule.type === "network" ? shortLabel(topic, 18).toUpperCase() : void 0
+  };
+}
+function normalizeSlideVisual(raw, topic, heading, body, index = 0) {
+  const v = raw ?? {};
+  const type = CAROUSEL_VISUAL_TYPES.includes(v.type) ? v.type : null;
+  const rawItems = Array.isArray(v.items) ? v.items : [];
+  const items = rawItems.map((it) => ({
+    label: clean(it?.label, 40),
+    note: clean(it?.note, 100),
+    value: it?.value != null ? clean(it.value, 16) : void 0
+  })).filter((it) => it.label && it.note).slice(0, 5);
+  if (!type || items.length < 2) return fallbackSlideVisual(topic, heading, body, index);
+  return {
+    type,
+    heading: clean(v.heading, 80) || `See it: ${shortLabel(heading || topic, 48)}`,
+    caption: clean(v.caption, 200) || clean(body, 180),
+    items: shapeItems(type, items, topic, heading, body),
+    center: v.center ? clean(v.center, 24) : void 0
+  };
+}
+function ensureSlideVisual(slide, topic, index = 0) {
+  return {
+    ...slide,
+    visual: normalizeSlideVisual(slide.visual, topic, slide.heading ?? "", slide.body ?? "", index)
+  };
+}
+var CAROUSEL_VISUAL_TYPES, clean, RULES, ROTATION;
+var init_carousel_slide_visual = __esm({
+  "shared/carousel-slide-visual.ts"() {
+    "use strict";
+    CAROUSEL_VISUAL_TYPES = [
+      "flow",
+      "cycle",
+      "contrast",
+      "scale",
+      "funnel",
+      "timeline",
+      "anatomy",
+      "gauge",
+      "dials",
+      "guardrail",
+      "chart",
+      "split",
+      "layers",
+      "network"
+    ];
+    clean = (s, max) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+    RULES = [
+      { type: "chart", count: 4, re: /\b(candlestick|candle|chart|support|resistance|breakout|trendline|price action|levels?)\b/i },
+      { type: "gauge", count: 3, re: /\b(sentiment|fear|greed|credit score|score|gauge|mood)\b/i },
+      { type: "dials", count: 3, re: /\b(position size|sizing|lot size|risk percent|stop distance)\b/i },
+      { type: "split", count: 3, re: /\b(budget|allocation|50\/30\/20|split|percentages?|portfolio mix)\b/i },
+      { type: "guardrail", count: 3, re: /\b(risk|stop loss|discipline|emotion|revenge|protect|guard|insurance|blown|drawdown)\b/i },
+      { type: "contrast", count: 2, re: /\b(vs\.?|versus|compare|before|after|myth|instead|mistake|wrong way|right way)\b/i },
+      { type: "cycle", count: 4, re: /\b(journal|review|loop|cycle|habit|pattern|repeat|feedback)\b/i },
+      { type: "timeline", count: 3, re: /\b(timeline|history|compound|growth over|years|routine|schedule|stages?)\b/i },
+      { type: "funnel", count: 4, re: /\b(funnel|leads?|qualify|filter|sales pipeline|conversion)\b/i },
+      { type: "layers", count: 3, re: /\b(security|password|wallet|seed phrase|layers?|2fa|protection stack)\b/i },
+      { type: "network", count: 4, re: /\b(network|community|team|ambassador|blockchain|nodes?|decentrali[sz]ed)\b/i },
+      { type: "scale", count: 2, re: /\b(supply|demand|balance|bias|trade-?off|leverage)\b/i },
+      { type: "anatomy", count: 4, re: /\b(anatomy|parts of|inside|breakdown|components?|what makes)\b/i },
+      { type: "flow", count: 4, re: /\b(step|how to|setup|set up|connect|process|start|begin|plan|strategy|system)\b/i }
+    ];
+    ROTATION = [
+      { type: "anatomy", count: 4 },
+      { type: "flow", count: 4 },
+      { type: "contrast", count: 2 },
+      { type: "cycle", count: 4 }
+    ];
+  }
+});
+
 // server/services/github-strategy-context.ts
 import https from "https";
 function getCached(key) {
@@ -10254,19 +10389,19 @@ function cleanSym(symbol) {
   return String(symbol ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 function canonicalIndexSymbol(symbol) {
-  const clean = cleanSym(symbol);
-  if (ALIAS_TO_CANONICAL[clean]) return ALIAS_TO_CANONICAL[clean];
-  const stripped = clean.replace(TRAILING_SUFFIX, "");
-  if (stripped !== clean && ALIAS_TO_CANONICAL[stripped]) return ALIAS_TO_CANONICAL[stripped];
-  return clean;
+  const clean2 = cleanSym(symbol);
+  if (ALIAS_TO_CANONICAL[clean2]) return ALIAS_TO_CANONICAL[clean2];
+  const stripped = clean2.replace(TRAILING_SUFFIX, "");
+  if (stripped !== clean2 && ALIAS_TO_CANONICAL[stripped]) return ALIAS_TO_CANONICAL[stripped];
+  return clean2;
 }
 function indexSymbolVariants(symbol) {
-  const clean = cleanSym(symbol);
+  const clean2 = cleanSym(symbol);
   const canonical = canonicalIndexSymbol(symbol);
   const family = INDEX_SYMBOL_ALIASES[canonical];
-  if (!family) return [clean];
+  if (!family) return [clean2];
   const out = [];
-  for (const name of [canonical, ...family, clean]) {
+  for (const name of [canonical, ...family, clean2]) {
     if (name && !out.includes(name)) out.push(name);
   }
   return out;
@@ -16621,11 +16756,11 @@ ${headlines}`
         };
       }
       normalizeSymbol(symbol) {
-        let clean = symbol.toUpperCase().replace(/[^A-Z0-9]/g, "");
+        let clean2 = symbol.toUpperCase().replace(/[^A-Z0-9]/g, "");
         const forexPairs = ["EUR", "GBP", "USD", "JPY", "CHF", "AUD", "CAD", "NZD"];
-        const isForex = forexPairs.some((c) => clean.startsWith(c) && clean.length <= 7);
+        const isForex = forexPairs.some((c) => clean2.startsWith(c) && clean2.length <= 7);
         if (isForex) {
-          return clean.slice(0, 3);
+          return clean2.slice(0, 3);
         }
         const cryptoMap = {
           "BTCUSD": "COIN",
@@ -16633,27 +16768,27 @@ ${headlines}`
           "BTC": "COIN",
           "ETH": "COIN"
         };
-        if (cryptoMap[clean]) {
-          return cryptoMap[clean];
+        if (cryptoMap[clean2]) {
+          return cryptoMap[clean2];
         }
-        return clean;
+        return clean2;
       }
       isForexPair(symbol) {
-        const clean = symbol.toUpperCase().replace(/[^A-Z]/g, "");
+        const clean2 = symbol.toUpperCase().replace(/[^A-Z]/g, "");
         const currencies = ["EUR", "GBP", "USD", "JPY", "CHF", "AUD", "CAD", "NZD"];
-        if (clean.length === 6) {
-          const base = clean.slice(0, 3);
-          const quote = clean.slice(3, 6);
+        if (clean2.length === 6) {
+          const base = clean2.slice(0, 3);
+          const quote = clean2.slice(3, 6);
           return currencies.includes(base) && currencies.includes(quote);
         }
         return false;
       }
       getForexCurrencies(symbol) {
-        const clean = symbol.toUpperCase().replace(/[^A-Z]/g, "");
-        if (clean.length === 6) {
+        const clean2 = symbol.toUpperCase().replace(/[^A-Z]/g, "");
+        if (clean2.length === 6) {
           return {
-            base: clean.slice(0, 3),
-            quote: clean.slice(3, 6)
+            base: clean2.slice(0, 3),
+            quote: clean2.slice(3, 6)
           };
         }
         return null;
@@ -31283,9 +31418,9 @@ function assembleFundingFadeBook(histories, nowMs, windowDays = fundingFadeWindo
   const byTicker = /* @__PURE__ */ new Map();
   const pool2 = [];
   for (const [ticker, hist] of Array.from(histories.entries())) {
-    const clean = (hist || []).filter((r) => Number.isFinite(r?.rate) && Number.isFinite(r?.fundingTimeMs)).slice().sort((a, b) => a.fundingTimeMs - b.fundingTimeMs);
-    const series = clean.filter((r) => r.fundingTimeMs >= cutoff).map((r) => r.rate);
-    byTicker.set(ticker, { latestRate: clean.length ? clean[clean.length - 1].rate : null, series });
+    const clean2 = (hist || []).filter((r) => Number.isFinite(r?.rate) && Number.isFinite(r?.fundingTimeMs)).slice().sort((a, b) => a.fundingTimeMs - b.fundingTimeMs);
+    const series = clean2.filter((r) => r.fundingTimeMs >= cutoff).map((r) => r.rate);
+    byTicker.set(ticker, { latestRate: clean2.length ? clean2[clean2.length - 1].rate : null, series });
     pool2.push(...series);
   }
   return { byTicker, pool: pool2 };
@@ -43394,12 +43529,12 @@ function computeGameProgress(input) {
   };
 }
 function computeMastery(strategy, rows, nowMs = Date.now(), lane) {
-  const clean = rows.filter((x) => x.r != null && Number.isFinite(Number(x.r))).map((x) => ({ r: Number(x.r), at: x.closedAtMs ?? 0 })).sort((a, b) => a.at - b.at);
-  const trades = clean.length;
-  const avgR = trades ? clean.reduce((a, x) => a + x.r, 0) / trades : null;
-  const winRate2 = trades ? clean.filter((x) => x.r > 0).length / trades : null;
+  const clean2 = rows.filter((x) => x.r != null && Number.isFinite(Number(x.r))).map((x) => ({ r: Number(x.r), at: x.closedAtMs ?? 0 })).sort((a, b) => a.at - b.at);
+  const trades = clean2.length;
+  const avgR = trades ? clean2.reduce((a, x) => a + x.r, 0) / trades : null;
+  const winRate2 = trades ? clean2.filter((x) => x.r > 0).length / trades : null;
   let cum = 0, peak = 0, maxDdR = 0;
-  for (const x of clean) {
+  for (const x of clean2) {
     cum += x.r;
     peak = Math.max(peak, cum);
     maxDdR = Math.max(maxDdR, peak - cum);
@@ -43408,7 +43543,7 @@ function computeMastery(strategy, rows, nowMs = Date.now(), lane) {
   const weekMs = 7 * 864e5;
   let losingWeeks = 0;
   for (let w = 0; w < 4; w++) {
-    const inWeek = clean.filter((x) => x.at > nowMs - (w + 1) * weekMs && x.at <= nowMs - w * weekMs);
+    const inWeek = clean2.filter((x) => x.at > nowMs - (w + 1) * weekMs && x.at <= nowMs - w * weekMs);
     if (inWeek.length && inWeek.reduce((a, x) => a + x.r, 0) < 0) losingWeeks++;
   }
   const gaps = [];
@@ -43420,7 +43555,7 @@ function computeMastery(strategy, rows, nowMs = Date.now(), lane) {
   const mastered = gaps.length === 0;
   const proving = !mastered && trades >= 25 && (avgR ?? -Infinity) >= 0 && (winRate2 ?? 0) >= 0.3;
   const stage = mastered ? "mastered" : proving ? "proving" : "learning";
-  const stamps = clean.map((x) => x.at).filter((t) => t > 0);
+  const stamps = clean2.map((x) => x.at).filter((t) => t > 0);
   const firstClosedAtMs = stamps.length ? Math.min(...stamps) : null;
   const lastClosedAtMs = stamps.length ? Math.max(...stamps) : null;
   return {
@@ -58236,7 +58371,7 @@ ${styleNote.trim().slice(0, 900)}` : withFormat;
     videoPrompt: data.videoPrompt || `Inner-city scene evoking "${topic}": a young person in contemporary streetwear in a moody urban interior, lit by one warm gold light source, holding a phone that glows with a rising green chart, quiet and contemplative`
   };
 }
-async function generateSlideCarouselScript(topic, slideCount, userId) {
+async function generateSlideCarouselScript(topic, slideCount, userId, context) {
   let openai2;
   let model = "gpt-4o";
   try {
@@ -58256,25 +58391,38 @@ async function generateSlideCarouselScript(topic, slideCount, userId) {
 Return a JSON object with these exact fields:
 {
   "title": "short title for the whole carousel (max 60 chars)",
-  "caption": "a social caption for the post introducing the carousel (2-4 sentences), includes a CTA to veddbuild.com, no hashtags",
+  "caption": "a social caption for the post introducing the carousel (2-4 sentences), includes a CTA to veddbuild.xyz, no hashtags",
   "slides": [
     {
       "heading": "the slide's BIG bold statement (max 60 chars) \u2014 one punchy declarative line, e.g. 'Most traders lose to their own emotions.' or 'Step 1: Connect your broker.'",
       "body": "one short supporting line (max 100 chars) \u2014 sharpens or proves the heading, never repeats it",
-      "imagePrompt": "a vivid, concrete visual scene description (1 sentence) for an AI image generator to render as this slide's dark, moody background. Dark/cinematic tones only. No text overlays, no logos, no UI screenshots. If the scene includes people, they should be Black, Brown, or Indigenous people of color in contemporary urban/hip-hop-inspired style (streetwear, sneakers, fitted caps), with smartphones and modern tech woven in naturally \u2014 this reflects VEDD's inner-city audience, not a generic stock-photo cast."
+      "imagePrompt": "a vivid, concrete visual scene description (1 sentence) for an AI image generator to render as this slide's dark, moody background. Dark/cinematic tones only. No text overlays, no logos, no UI screenshots. If the scene includes people, they should be Black, Brown, or Indigenous people of color in contemporary urban/hip-hop-inspired style (streetwear, sneakers, fitted caps), with smartphones and modern tech woven in naturally \u2014 this reflects VEDD's inner-city audience, not a generic stock-photo cast.",
+      "visual": {
+        "type": "REQUIRED subject diagram type, one of: ${CAROUSEL_VISUAL_TYPES.join(" | ")}",
+        "heading": "what the picture teaches, naming the EXACT subject of THIS slide (max 60 chars)",
+        "caption": "street-language 'what to see' line explaining the diagram (max 140 chars)",
+        "items": [
+          { "label": "short diagram label naming a real part of the subject (max 32 chars)", "note": "what that part does, plain words (max 70 chars)", "value": "optional number/percent for split/dials/gauge only" }
+        ],
+        "center": "optional hub label for cycle/network only (max 18 chars)"
+      }
     }
   ]
 }
+
+VISUAL RULE (locked): EVERY slide must carry a "visual" \u2014 an image OF the subject, not just words explaining it. Pick the diagram type that matches the slide's subject (chart for levels/candles, guardrail for risk/discipline, dials for position size, flow for steps, contrast for vs/mistakes, cycle for journal/review loops, anatomy for parts of a thing, funnel for filtering/leads, layers for security, network for community, scale for supply/demand, split for budgets/allocations, gauge for sentiment/scores, timeline for stages over time). 2-5 items, every label a real part of THIS slide's subject \u2014 never generic filler, never the same diagram sequence repeated slide after slide. No slide ships text-only.
 
 Write exactly ${slideCount} slides, in logical order (slide 1 is a hook that stops the scroll, the last slide is always a CTA to join VEDD).`;
   const response = await openai2.chat.completions.create({
     model,
     messages: [
       { role: "system", content: systemPrompt },
-      { role: "user", content: `Write a VEDD slide carousel about: ${topic}` }
+      { role: "user", content: `Write a VEDD slide carousel about: ${topic}${context ? `
+
+${context}` : ""}` }
     ],
     response_format: { type: "json_object" },
-    max_tokens: 1500
+    max_tokens: 2600
   });
   const raw = response.choices[0]?.message?.content || "{}";
   let data = {};
@@ -58288,14 +58436,16 @@ Write exactly ${slideCount} slides, in logical order (slide 1 is a hook that sto
     body: i === slideCount - 1 ? "Join VEDD and put this to work in your own account." : `Here's what you need to know about ${topic}.`,
     imagePrompt: `A clean, modern trading desk scene, warm natural light, cinematic depth of field`
   }));
-  const slides = Array.isArray(data.slides) && data.slides.length > 0 ? data.slides.slice(0, slideCount).map((s, i) => ({
+  const rawSlides = Array.isArray(data.slides) && data.slides.length > 0 ? data.slides.slice(0, slideCount).map((s, i) => ({
     heading: s.heading || fallbackSlides[i]?.heading || `Step ${i + 1}`,
     body: s.body || fallbackSlides[i]?.body || "",
-    imagePrompt: s.imagePrompt || fallbackSlides[i]?.imagePrompt || "A clean, modern trading desk scene, warm natural light"
+    imagePrompt: s.imagePrompt || fallbackSlides[i]?.imagePrompt || "A clean, modern trading desk scene, warm natural light",
+    visual: s.visual
   })) : fallbackSlides;
+  const slides = rawSlides.map((s, i) => ensureSlideVisual(s, topic, i));
   return {
     title: data.title || `How ${topic} Works`,
-    caption: data.caption || `Here's exactly how ${topic} works on VEDD \u2014 swipe through, then start free at veddbuild.com.`,
+    caption: data.caption || `Here's exactly how ${topic} works on VEDD \u2014 swipe through, then start free at veddbuild.xyz.`,
     slides
   };
 }
@@ -58570,6 +58720,7 @@ var TOP_PROFITABLE_STRATEGIES, _openaiInstance, openai, AVAILABLE_VISION_MODELS,
 var init_openai = __esm({
   "server/openai.ts"() {
     "use strict";
+    init_carousel_slide_visual();
     init_github_strategy_context();
     init_confirmation_learning();
     init_ai_usage();
@@ -71744,24 +71895,24 @@ function getKalshiEngineState(userId) {
 }
 function updateKalshiEngineConfig(userId, patch) {
   const s = getKalshiEngineState(userId);
-  const clean = { ...patch };
-  if (clean.strategy && !STRATEGY_LABELS[clean.strategy]) delete clean.strategy;
-  if (clean.symbols) {
-    const deduped = Array.from(new Set(clean.symbols)).filter((c) => KALSHI_TRADEABLE_COINS.includes(c));
-    clean.symbols = deduped.length ? deduped : ["BTC"];
+  const clean2 = { ...patch };
+  if (clean2.strategy && !STRATEGY_LABELS[clean2.strategy]) delete clean2.strategy;
+  if (clean2.symbols) {
+    const deduped = Array.from(new Set(clean2.symbols)).filter((c) => KALSHI_TRADEABLE_COINS.includes(c));
+    clean2.symbols = deduped.length ? deduped : ["BTC"];
   }
-  if (clean.timeframe && clean.timeframe !== "hourly" && clean.timeframe !== "fifteen_min") delete clean.timeframe;
-  if (clean.minValueScore != null) clean.minValueScore = Math.max(1, Math.min(50, clean.minValueScore));
-  if (clean.minEntryPriceCents != null) clean.minEntryPriceCents = Math.max(1, Math.min(95, clean.minEntryPriceCents));
-  if (clean.takeProfitCents != null) clean.takeProfitCents = Math.max(0, Math.min(500, clean.takeProfitCents));
-  if (clean.stopLossCents != null) clean.stopLossCents = Math.max(0, Math.min(99, clean.stopLossCents));
-  if (clean.riskPctPerTrade != null) clean.riskPctPerTrade = Math.max(1, Math.min(25, clean.riskPctPerTrade));
-  if (clean.startingBankroll != null) clean.startingBankroll = Math.max(10, Math.min(1e6, clean.startingBankroll));
-  if (clean.dailyLossLimitPct != null) clean.dailyLossLimitPct = Math.max(1, Math.min(100, clean.dailyLossLimitPct));
-  if (clean.maxDrawdownLimitPct != null) clean.maxDrawdownLimitPct = Math.max(1, Math.min(100, clean.maxDrawdownLimitPct));
-  if (clean.weatherMinEdgeCents != null) clean.weatherMinEdgeCents = Math.max(1, Math.min(50, clean.weatherMinEdgeCents));
-  if (clean.weatherMaxBiasDegrees != null) clean.weatherMaxBiasDegrees = Math.max(1, Math.min(15, clean.weatherMaxBiasDegrees));
-  s.config = { ...s.config, ...clean };
+  if (clean2.timeframe && clean2.timeframe !== "hourly" && clean2.timeframe !== "fifteen_min") delete clean2.timeframe;
+  if (clean2.minValueScore != null) clean2.minValueScore = Math.max(1, Math.min(50, clean2.minValueScore));
+  if (clean2.minEntryPriceCents != null) clean2.minEntryPriceCents = Math.max(1, Math.min(95, clean2.minEntryPriceCents));
+  if (clean2.takeProfitCents != null) clean2.takeProfitCents = Math.max(0, Math.min(500, clean2.takeProfitCents));
+  if (clean2.stopLossCents != null) clean2.stopLossCents = Math.max(0, Math.min(99, clean2.stopLossCents));
+  if (clean2.riskPctPerTrade != null) clean2.riskPctPerTrade = Math.max(1, Math.min(25, clean2.riskPctPerTrade));
+  if (clean2.startingBankroll != null) clean2.startingBankroll = Math.max(10, Math.min(1e6, clean2.startingBankroll));
+  if (clean2.dailyLossLimitPct != null) clean2.dailyLossLimitPct = Math.max(1, Math.min(100, clean2.dailyLossLimitPct));
+  if (clean2.maxDrawdownLimitPct != null) clean2.maxDrawdownLimitPct = Math.max(1, Math.min(100, clean2.maxDrawdownLimitPct));
+  if (clean2.weatherMinEdgeCents != null) clean2.weatherMinEdgeCents = Math.max(1, Math.min(50, clean2.weatherMinEdgeCents));
+  if (clean2.weatherMaxBiasDegrees != null) clean2.weatherMaxBiasDegrees = Math.max(1, Math.min(15, clean2.weatherMaxBiasDegrees));
+  s.config = { ...s.config, ...clean2 };
   _persistKalshiConfig(userId, s.config);
 }
 function _persistKalshiConfig(userId, config) {
@@ -75232,14 +75383,14 @@ function getPmUsEngineState(userId) {
 }
 function updatePmUsEngineConfig(userId, patch) {
   const s = getPmUsEngineState(userId);
-  const clean = { ...patch };
-  if (clean.strategy && !STRATEGY_LABELS2[clean.strategy]) delete clean.strategy;
-  if (clean.minValueScore != null) clean.minValueScore = Math.max(1, Math.min(50, clean.minValueScore));
-  if (clean.takeProfitCents != null) clean.takeProfitCents = Math.max(0, Math.min(99, clean.takeProfitCents));
-  if (clean.stopLossCents != null) clean.stopLossCents = Math.max(0, Math.min(95, clean.stopLossCents));
-  if (clean.riskPctPerTrade != null) clean.riskPctPerTrade = Math.max(1, Math.min(25, clean.riskPctPerTrade));
-  if (clean.startingBankroll != null) clean.startingBankroll = Math.max(10, Math.min(1e6, clean.startingBankroll));
-  s.config = { ...s.config, ...clean };
+  const clean2 = { ...patch };
+  if (clean2.strategy && !STRATEGY_LABELS2[clean2.strategy]) delete clean2.strategy;
+  if (clean2.minValueScore != null) clean2.minValueScore = Math.max(1, Math.min(50, clean2.minValueScore));
+  if (clean2.takeProfitCents != null) clean2.takeProfitCents = Math.max(0, Math.min(99, clean2.takeProfitCents));
+  if (clean2.stopLossCents != null) clean2.stopLossCents = Math.max(0, Math.min(95, clean2.stopLossCents));
+  if (clean2.riskPctPerTrade != null) clean2.riskPctPerTrade = Math.max(1, Math.min(25, clean2.riskPctPerTrade));
+  if (clean2.startingBankroll != null) clean2.startingBankroll = Math.max(10, Math.min(1e6, clean2.startingBankroll));
+  s.config = { ...s.config, ...clean2 };
 }
 function pmUsBankroll(s) {
   return Math.max(1, (s.config.startingBankroll || 100) + (s.totalRealizedPnl || 0));
@@ -78541,7 +78692,7 @@ var init_daily_carousel_core = __esm({
     CAROUSEL_RULES_PROMPT = [
       "VEDD DAILY CAROUSEL RULES (locked):",
       "(1) Teach the EXACT subject of the day \u2014 every slide explains that one concept itself, never generic trading filler.",
-      "(2) Concept-first: describe the mechanism/diagram that teaches the subject (guardrail, dials, paths, gauge, levels) in the body copy.",
+      "(2) Concept-first: every slide carries a visual \u2014 an image OF the exact subject (diagram type + labels naming its real parts), not just words explaining it. No text-only slides.",
       "(3) Hook to real current events with real numbers when provided; never invent prices, stats, or results.",
       "(4) Include the daily market sentiment (Fear & Greed) and the shadow/paper signals being traded, labeled paper/shadow \u2014 never live trades to copy.",
       "(5) One chart application with support/resistance + a risk line, labeled an example with approximate levels, not a signal.",
@@ -85359,10 +85510,10 @@ function sanitizeCopilotSuggestions(raw, spec) {
     if (!text3) continue;
     let action;
     if (item?.action != null) {
-      const clean = sanitizeCopilotAction(item.action);
-      if (clean) {
-        const applied = applyCopilotAction(spec, clean);
-        if (applied && validateStrategySpec(applied).ok) action = clean;
+      const clean2 = sanitizeCopilotAction(item.action);
+      if (clean2) {
+        const applied = applyCopilotAction(spec, clean2);
+        if (applied && validateStrategySpec(applied).ok) action = clean2;
       }
     }
     out.push(action ? { text: text3, action } : { text: text3 });
@@ -86756,8 +86907,8 @@ ${pairHint ? `The user seems to be discussing ${pairHint} \u2014 use that as the
     ]
   });
   const raw = response.choices[0]?.message?.content?.trim() ?? "";
-  const clean = raw.replace(/```json?\n?/g, "").replace(/```/g, "").trim();
-  return JSON.parse(clean);
+  const clean2 = raw.replace(/```json?\n?/g, "").replace(/```/g, "").trim();
+  return JSON.parse(clean2);
 }
 async function generateMQL5Code(userId, strategy, liveContext) {
   const ai = await getUniversalAIClientForUser(userId);
@@ -89581,9 +89732,9 @@ function resolveMusicBed() {
 }
 function capNarrationText(raw, maxWords = MAX_NARRATION_WORDS) {
   const cap = Math.max(1, Math.floor(maxWords) || MAX_NARRATION_WORDS);
-  const clean = String(raw || "").replace(/https?:\/\/\S+/g, "").replace(/[*_~`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, Math.max(600, cap * 12));
-  if (!clean) return "";
-  const sentences = clean.match(/[^.!?]+[.!?]+/g) || [clean];
+  const clean2 = String(raw || "").replace(/https?:\/\/\S+/g, "").replace(/[*_~`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, Math.max(600, cap * 12));
+  if (!clean2) return "";
+  const sentences = clean2.match(/[^.!?]+[.!?]+/g) || [clean2];
   const out = [];
   let words = 0;
   for (const s of sentences) {
@@ -89593,7 +89744,7 @@ function capNarrationText(raw, maxWords = MAX_NARRATION_WORDS) {
     words += w;
   }
   if (out.length) return out.join(" ");
-  return clean.split(/\s+/).slice(0, cap).join(" ");
+  return clean2.split(/\s+/).slice(0, cap).join(" ");
 }
 async function generateNarrationText(sourceText, userId) {
   const { getUniversalAIClientForUser: getUniversalAIClientForUser2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
@@ -101184,9 +101335,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "638b8a6e-dirty";
-var BUILD_BRANCH = "fix/carousel-subject-specific";
-var BUILT_AT = "2026-12-13T16:57:36.136Z";
+var BUILD_COMMIT = "c29e532d-dirty";
+var BUILD_BRANCH = "fix/make-carousel-subject-images";
+var BUILT_AT = "2026-12-13T17:05:00.141Z";
 
 // server/stripe.ts
 init_db();
@@ -110778,8 +110929,8 @@ For summary, write a 1-sentence human-readable description of the plan.`;
         temperature: 0.1
       });
       const raw = completion.choices[0].message.content || "{}";
-      const clean = raw.replace(/^```[a-z]*\n?/i, "").replace(/\n?```$/i, "").trim();
-      const parsed = JSON.parse(clean);
+      const clean2 = raw.replace(/^```[a-z]*\n?/i, "").replace(/\n?```$/i, "").trim();
+      const parsed = JSON.parse(clean2);
       if (!parsed.accountBalance && knownBalance > 0) {
         parsed.accountBalance = knownBalance;
         parsed.missingFields = (parsed.missingFields || []).filter((f) => f !== "accountBalance");
@@ -111067,8 +111218,8 @@ IMPORTANT:
     const userId = req.user.id;
     const { text: text3 } = req.body;
     if (!text3?.trim()) return res2.status(400).json({ error: "text required" });
-    const clean = text3.replace(/\[NAV:.*?\]/g, "").replace(/\[PLAN_PROPOSAL:.*?\]/gs, "").replace(/https?:\/\/\S+/g, "").replace(/[*_~`#>]/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, 4096);
-    if (!clean) return res2.status(400).json({ error: "No speakable text" });
+    const clean2 = text3.replace(/\[NAV:.*?\]/g, "").replace(/\[PLAN_PROPOSAL:.*?\]/gs, "").replace(/https?:\/\/\S+/g, "").replace(/[*_~`#>]/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, 4096);
+    if (!clean2) return res2.status(400).json({ error: "No speakable text" });
     const attempts = [];
     const cleanErr = (s) => (s || "unknown error").replace(/\s+/g, " ").trim().slice(0, 160);
     const recordAttempt = (name, slug, status, rawError) => {
@@ -111127,7 +111278,7 @@ IMPORTANT:
               method: "POST",
               headers: { "xi-api-key": elKey, "Content-Type": "application/json", "Accept": "audio/mpeg" },
               body: JSON.stringify({
-                text: clean,
+                text: clean2,
                 model_id: "eleven_turbo_v2_5",
                 voice_settings: {
                   stability: 0.32,
@@ -111185,7 +111336,7 @@ IMPORTANT:
               // response_format pinned to mp3 — the endpoint defaults to pcm.
               // voice_settings are not part of the OpenAI-compatible speech
               // schema and are not forwarded.
-              body: JSON.stringify({ model, input: clean, voice, response_format: "mp3" })
+              body: JSON.stringify({ model, input: clean2, voice, response_format: "mp3" })
             });
           } finally {
             clearTimeout(timer2);
@@ -111221,7 +111372,7 @@ IMPORTANT:
         try {
           const ttsClient = new OpenAILib({ apiKey: openaiKey });
           const ttsVoice = OPENAI_VOICE;
-          const mp3 = await ttsClient.audio.speech.create({ model: "tts-1-hd", voice: ttsVoice, input: clean, speed: 1 });
+          const mp3 = await ttsClient.audio.speech.create({ model: "tts-1-hd", voice: ttsVoice, input: clean2, speed: 1 });
           const buffer = Buffer.from(await mp3.arrayBuffer());
           console.log(`[ABBA TTS] OpenAI OK \u2014 ${buffer.length} bytes`);
           return sendAudio(buffer, "openai");
@@ -111240,7 +111391,7 @@ IMPORTANT:
         const tts = new MsEdgeTTS();
         const voice = process.env.EDGE_TTS_VOICE || (requestedVoiceGender === "female" ? "en-US-JennyNeural" : "en-US-GuyNeural");
         await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
-        const { audioStream } = tts.toStream(clean);
+        const { audioStream } = tts.toStream(clean2);
         const chunks = [];
         await new Promise((resolve, reject) => {
           audioStream.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
@@ -124871,8 +125022,8 @@ Respond with ONLY valid JSON:
       let provider = "none";
       try {
         const { marketDataService: marketDataService2 } = await Promise.resolve().then(() => (init_service(), service_exports));
-        const clean = spec.symbol.replace(/[^A-Za-z]/g, "").toUpperCase();
-        const assetType = /^(BTC|ETH|SOL|XRP|LTC|DOGE)/.test(clean) ? "crypto" : "forex";
+        const clean2 = spec.symbol.replace(/[^A-Za-z]/g, "").toUpperCase();
+        const assetType = /^(BTC|ETH|SOL|XRP|LTC|DOGE)/.test(clean2) ? "crypto" : "forex";
         const result2 = await marketDataService2.fetchMarketData({
           symbol: spec.symbol,
           timeframe: wizardTfMap[spec.timeframe] || "1h",
@@ -127277,10 +127428,10 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
     const userId = req.user.id;
     const { privateKey } = req.body;
     if (!privateKey || typeof privateKey !== "string") return res2.status(400).json({ error: "privateKey required" });
-    const clean = privateKey.startsWith("0x") ? privateKey : `0x${privateKey}`;
-    if (!/^0x[0-9a-fA-F]{64}$/.test(clean)) return res2.status(400).json({ error: "Invalid private key format (must be 32-byte hex)" });
+    const clean2 = privateKey.startsWith("0x") ? privateKey : `0x${privateKey}`;
+    if (!/^0x[0-9a-fA-F]{64}$/.test(clean2)) return res2.status(400).json({ error: "Invalid private key format (must be 32-byte hex)" });
     const map = _loadPolyKeys();
-    map[String(userId)] = encryptPassword(clean);
+    map[String(userId)] = encryptPassword(clean2);
     _savePolyKeys(map);
     res2.json({ success: true });
   });
@@ -128491,8 +128642,8 @@ Format your response as JSON with exactly these keys:
         }
         throw aiErr;
       }
-      const clean = rawContent.replace(/^```[a-z]*\n?/i, "").replace(/\n?```$/i, "").trim();
-      const generatedContent = JSON.parse(clean || "{}");
+      const clean2 = rawContent.replace(/^```[a-z]*\n?/i, "").replace(/\n?```$/i, "").trim();
+      const generatedContent = JSON.parse(clean2 || "{}");
       const progress2 = await storage.upsertAmbassadorDayProgress(userId, dayNumber, {
         aiGeneratedContent: JSON.stringify(generatedContent),
         status: "in_progress"
@@ -134255,9 +134406,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const count = Math.min(Math.max(Math.round(slideCount ?? 6), 3), 8);
       const { generateSlideCarouselScript: generateSlideCarouselScript2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
       const { CAROUSEL_RULES_PROMPT: CAROUSEL_RULES_PROMPT2 } = await Promise.resolve().then(() => (init_daily_carousel_core(), daily_carousel_core_exports));
-      const script = await generateSlideCarouselScript2(`${topic}
-
-${CAROUSEL_RULES_PROMPT2}`, count, u?.id);
+      const script = await generateSlideCarouselScript2(topic, count, u?.id, CAROUSEL_RULES_PROMPT2);
       const { generateContentImage: generateContentImage2 } = await Promise.resolve().then(() => (init_image_generation(), image_generation_exports));
       const { persistRemoteAsset: persistRemoteAsset2 } = await Promise.resolve().then(() => (init_content_asset_store(), content_asset_store_exports));
       const slides = [];
@@ -134272,7 +134421,7 @@ ${CAROUSEL_RULES_PROMPT2}`, count, u?.id);
             persistedOk = true;
           } else console.error(`[content-studio] generate-carousel: slide "${slide.heading}" image failed to persist after retries \u2014 using temporary URL, will expire`);
         }
-        slides.push({ heading: slide.heading, body: slide.body, imageUrl, persisted: persistedOk });
+        slides.push({ heading: slide.heading, body: slide.body, imageUrl, persisted: persistedOk, visual: slide.visual });
       }
       await storage.createContentStudioGeneration({
         userId: u.id,
@@ -134280,13 +134429,13 @@ ${CAROUSEL_RULES_PROMPT2}`, count, u?.id);
         prompt: topic,
         title: script.title,
         caption: script.caption,
-        metadata: { slides: style === "photo" ? slides : script.slides.map((x) => ({ heading: x.heading, body: x.body, imageUrl: null })), style: style === "photo" ? "photo" : "explainer" }
+        metadata: { slides: style === "photo" ? slides : script.slides.map((x) => ({ heading: x.heading, body: x.body, imageUrl: null, visual: x.visual })), style: style === "photo" ? "photo" : "explainer" }
       }).catch((e) => console.error("[content-studio] failed to save generation record:", e.message));
       res2.json({
         title: script.title,
         caption: script.caption,
         style: style === "photo" ? "photo" : "explainer",
-        slides: style === "photo" ? slides : script.slides.map((x) => ({ heading: x.heading, body: x.body, imageUrl: null, persisted: false }))
+        slides: style === "photo" ? slides : script.slides.map((x) => ({ heading: x.heading, body: x.body, imageUrl: null, persisted: false, visual: x.visual }))
       });
     } catch (err) {
       res2.status(500).json({ error: err.message });
@@ -138914,11 +139063,11 @@ import { sql as sql18 } from "drizzle-orm";
     "OPENROUTER_TOKEN",
     "OPENROUTER"
   ];
-  const clean = (v) => (v || "").trim().replace(/^["']|["']$/g, "");
-  let found = clean(process.env.OPENROUTER_API_KEY);
+  const clean2 = (v) => (v || "").trim().replace(/^["']|["']$/g, "");
+  let found = clean2(process.env.OPENROUTER_API_KEY);
   if (!found) {
     for (const name of ALIASES) {
-      const v = clean(process.env[name]);
+      const v = clean2(process.env[name]);
       if (v) {
         found = v;
         console.log(`[env] OPENROUTER_API_KEY not set \u2014 using alternate env var "${name}"`);
