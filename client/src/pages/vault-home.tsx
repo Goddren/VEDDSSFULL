@@ -11,6 +11,7 @@ import {
 } from "@shared/token-rewards";
 import { PageTransition, RevealSection, useCountUp, useInView } from "@/components/vault-motion";
 import CamsCenterCard from "@/components/cams-center-card";
+import TodaysCarouselCard from "@/components/todays-carousel";
 import { LessonPractice } from "@/components/lesson-practice";
 import { VAULT_PRACTICE } from "@shared/vault-practice";
 
@@ -528,6 +529,9 @@ export default function VaultHomePage() {
                 </div>
               </RevealSection>
             )}
+
+            {/* ── Today's Carousel: the daily Word + lesson deck ──── */}
+            <TodaysCarouselCard />
 
             {/* ── Cams Center: the Watch pillar's home ────────────── */}
             <CamsCenterCard />
