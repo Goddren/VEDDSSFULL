@@ -522,6 +522,9 @@ export interface KalshiPerpBrainPanelReport {
   vpEnabled: boolean;
   /** Brain 'avoid'-verdict blocks logged in the selected window. */
   blocksInWindow: number;
+  /** Generic-dim (spread/side) warnings in the window — trades still
+   *  opened; counted separately so they never inflate the block count. */
+  warnsInWindow: number;
   /** Volume-profile value-edge skips logged in the selected window. */
   vpSkipsInWindow: number;
   /** Earnings blackout state (build #3): whether the blackout is on, and
@@ -933,6 +936,7 @@ export async function getKalshiStockShadowReport(userId: number, days = 30): Pro
     enabled: perpBrainEnabled(),
     vpEnabled: perpVpEnabled(),
     blocksInWindow: brainBlockSummary?.brainBlocks ?? 0,
+    warnsInWindow: brainBlockSummary?.brainWarns ?? 0,
     vpSkipsInWindow: brainBlockSummary?.vpSkips ?? 0,
     earningsEnabled: perpEarningsEnabled(),
     earningsSkipsInWindow: brainBlockSummary?.earningsSkips ?? 0,
@@ -1929,13 +1933,45 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
       // boost). Verdicts roll with the 60-day stats window, so a block
       // lifts by itself when the bucket's record improves past the bar —
       // rehabilitation is automatic and needs no human action.
+      let brainWarnDims: string[] = [];
       if (perpBrainEnabled()) {
         const gate = evaluatePerpBrainGate(stats, sig.strategy, kalshiBucketsOf(ctx));
+        // Generic dims (spread/side) warn, never block (Dec 12 audit):
+        // logged as 'brain_warn', tagged, and passed to Win-Mind below.
+        if (gate.warn.length) {
+          brainWarnDims = gate.warn.map((s) => s.dim);
+          await logPerpBrainBlocks(userId, gate.warn.map((s) => ({
+            strategy: sig.strategy, ticker: mkt.ticker, underlying: mkt.underlying, direction: sig.direction,
+            reason: 'brain_warn' as const, bucketDim: s.dim, bucketValue: s.bucket, medianNetPct: s.medianNet, bucketN: s.n,
+          })));
+          tags.push('brain_warn');
+        }
         if (gate.blocked) {
           await logPerpBrainBlocks(userId, gate.avoid.map((s) => ({
             strategy: sig.strategy, ticker: mkt.ticker, underlying: mkt.underlying, direction: sig.direction,
             reason: 'brain_avoid' as const, bucketDim: s.dim, bucketValue: s.bucket, medianNetPct: s.medianNet, bucketN: s.n,
           })));
+          // Grade the blocked candidate anyway (Win-Mind, record-only):
+          // the block itself accumulates proof instead of starving the
+          // lane of evidence. trade_ref 'blocked:...' never joins a trade.
+          if (winMindOn()) {
+            const regime = classifyRegime({ h1Trend, h4Trend, atrPct });
+            const family = strategyFamily(sig.strategy);
+            const conf = confluenceScore({
+              viaPlan: null, htfAligned: aligned,
+              direction: sig.direction, fundingRate: fundEst?.rate ?? null,
+            });
+            stampWinMind({
+              lane: 'kalshi_perp', userId,
+              tradeRef: `blocked:${mkt.ticker}:${sig.strategy}:${now}`,
+              strategy: sig.strategy, regime, family,
+              regimeWouldBlock: regimeWouldBlock(family, regime),
+              confluence: conf.score,
+              confluenceLegs: { ...conf.legs, brain_blocked: true, brain_warn: brainWarnDims.length > 0 },
+              spreadFlag: spreadFlag({ spreadBps, slPct: effSlPct, targetR: RR() }),
+              expectancyBucket: regime,
+            });
+          }
           continue;
         }
         if (gate.favor.length) tags.push('brain_favor');
@@ -2110,7 +2146,8 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
         return {
           regime, family,
           regimeWouldBlock: regimeWouldBlock(family, regime),
-          confluence: conf.score, confluenceLegs: conf.legs,
+          confluence: conf.score,
+          confluenceLegs: { ...conf.legs, brain_warn: brainWarnDims.length > 0 },
           spreadFlag: spreadFlag({ spreadBps, slPct: effSlPct, targetR: RR() }),
           expectancyBucket: regime,
         };

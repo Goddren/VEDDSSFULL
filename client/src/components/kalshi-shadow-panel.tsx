@@ -103,6 +103,7 @@ interface KalshiPerpBrain {
   enabled: boolean;
   vpEnabled: boolean;
   blocksInWindow: number;
+  warnsInWindow?: number;
   vpSkipsInWindow: number;
   earningsEnabled?: boolean;
   earningsSkipsInWindow?: number;
@@ -236,6 +237,7 @@ interface KalshiEntryVariants {
 interface KalshiWinMind {
   on: boolean;
   gradedEntries: number;
+  blockedGrades?: number;
   confluenceTiers: Array<{ tier: number; n: number; winRate: number | null; avgR: number | null }>;
   regimeProof: Array<{ label: string; n: number; winRate: number | null; avgR: number | null }>;
   spreadProof: Array<{ label: string; n: number; winRate: number | null; avgR: number | null }>;
@@ -752,6 +754,7 @@ function BrainLearningSection({ data }: { data: KalshiShadowReport }) {
         buy and sell price — a wide one taxes you before the trade even starts.) Nothing
         gets blocked yet. The grades just collect proof.
         {wm && wm.gradedEntries > 0 ? <> {wm.gradedEntries} entries graded so far.</> : " Grading starts with the next entries."}
+        {wm && (wm.blockedGrades ?? 0) > 0 ? <> Even the {wm.blockedGrades} setups the brain stopped got graded — so we learn if the block was right or just scared money.</> : null}
       </p>
 
       {wm?.confluenceTiers?.length ? (
@@ -1343,10 +1346,11 @@ export function KalshiShadowPanel({ className = "" }: { className?: string }) {
               {data.perpBrain.enabled ? (
                 <>
                   <p className="mt-1 text-[10px] leading-snug text-gray-400">
-                    The brain blocks new shadow trades in setups its own record proves lose; blocks lift on their own as old results age out of the 60-day window.
+                    The brain blocks new shadow trades in specific setups its own record proves lose; blocks lift on their own as old results age out of the 60-day window. Broad conditions like tight spread or short side only warn now — they were choking the whole lane instead of naming a bad setup.
                   </p>
                   <div className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px] tabular-nums text-gray-400">
                     <span>Blocked in the last {data.days} days: <b className="text-gray-200">{data.perpBrain.blocksInWindow}</b></span>
+                    <span>Warned but let through: <b className="text-gray-200">{data.perpBrain.warnsInWindow ?? 0}</b></span>
                     {data.perpBrain.vpEnabled ? (
                       <span>Volume-profile edge skips: <b className="text-gray-200">{data.perpBrain.vpSkipsInWindow}</b></span>
                     ) : null}

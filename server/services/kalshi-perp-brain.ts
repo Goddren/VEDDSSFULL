@@ -36,10 +36,27 @@
 // Kill switches: KALSHI_PERP_BRAIN=off → no gating (advice stamping in the
 // lane continues exactly as before). KALSHI_PERP_VP=off → no volume-profile
 // veto and no 'vp' bucket dimension (the lane stops computing the profile).
+//
+// GENERIC-DIM WARNINGS (Dec 12, 2026 avoid-bucket audit, Chris's "Build"):
+// the lane starved — 1,405 blocks/24h, 72% from ONE bucket (spread<10bps,
+// which described 232 of 272 closed trades) plus side=short (168/272).
+// 'spread' and 'side' are generic conditions, not setups: when entries
+// lose broadly, those buckets just re-state "almost every trade" and
+// banning them bans the lane, so nothing opens and nothing new is
+// learned. Generic-dim 'avoid' matches now WARN instead of hard-block:
+// logged as reason 'brain_warn', tagged on the trade, and handed to
+// Win-Mind grading as context. Specific dims (ticker/session/volatility/
+// funding/htf/hourEt/vp) keep hard-blocking exactly as before, and
+// hard-blocked candidates still get a Win-Mind grade (trade_ref
+// 'blocked:...') so the block itself gets graded. Kill switch:
+// KALSHI_AVOID_GENERIC_WARN=off restores the old any-avoid-blocks gate.
 // ─────────────────────────────────────────────────────────────────────────────
 import { pool } from '../db';
 
 export const perpBrainEnabled = () => process.env.KALSHI_PERP_BRAIN !== 'off';
+/** Generic dims warn instead of hard-block (see header). =off → old gate. */
+export const genericWarnEnabled = () => process.env.KALSHI_AVOID_GENERIC_WARN !== 'off';
+export const GENERIC_AVOID_DIMS: ReadonlySet<string> = new Set(['spread', 'side']);
 export const perpVpEnabled = () => process.env.KALSHI_PERP_VP !== 'off';
 
 // ── bucket-stat matching (pure) ─────────────────────────────────────────────
@@ -57,8 +74,11 @@ export interface PerpBucketStatLike {
 
 export interface PerpBrainGateResult {
   blocked: boolean;
-  /** Matching buckets whose verdict is 'avoid' — each one blocks on its own. */
+  /** Specific-dim 'avoid' matches — each one blocks on its own. */
   avoid: PerpBucketStatLike[];
+  /** Generic-dim (spread/side) 'avoid' matches — warn only, never block
+   *  (empty when KALSHI_AVOID_GENERIC_WARN=off; then they sit in avoid). */
+  warn: PerpBucketStatLike[];
   /** Matching buckets whose verdict is 'favor' — recorded as tags only. */
   favor: PerpBucketStatLike[];
 }
@@ -79,9 +99,12 @@ export function evaluatePerpBrainGate(
   const hits = (stats || []).filter(
     (s) => s.strategy === strategy && s.verdict !== 'learning' && buckets[s.dim] === s.bucket,
   );
-  const avoid = hits.filter((s) => s.verdict === 'avoid');
+  const avoidAll = hits.filter((s) => s.verdict === 'avoid');
+  const warnOn = genericWarnEnabled();
+  const warn = warnOn ? avoidAll.filter((s) => GENERIC_AVOID_DIMS.has(s.dim)) : [];
+  const avoid = warnOn ? avoidAll.filter((s) => !GENERIC_AVOID_DIMS.has(s.dim)) : avoidAll;
   const favor = hits.filter((s) => s.verdict === 'favor');
-  return { blocked: avoid.length > 0, avoid, favor };
+  return { blocked: avoid.length > 0, avoid, warn, favor };
 }
 
 // ── volume-profile position + value-edge veto (pure) ────────────────────────
@@ -150,7 +173,7 @@ export interface PerpBrainBlockRow {
   ticker: string;
   underlying?: string | null;
   direction?: string | null;
-  reason: 'brain_avoid' | 'vp_edge' | 'earnings';
+  reason: 'brain_avoid' | 'brain_warn' | 'vp_edge' | 'earnings';
   bucketDim?: string | null;
   bucketValue?: string | null;
   medianNetPct?: number | null;
@@ -193,6 +216,8 @@ export interface PerpBrainTopBlock {
 
 export interface PerpBrainBlockSummary {
   brainBlocks: number;
+  /** Generic-dim warnings (trade still opened) — never counted as blocks. */
+  brainWarns: number;
   vpSkips: number;
   earningsSkips: number;
   topBlocks: PerpBrainTopBlock[];
@@ -228,6 +253,7 @@ export async function getPerpBrainBlockSummary(userId: number, days: number): Pr
   const counts = new Map<string, number>((countsRes.rows || []).map((r: any) => [String(r.reason), Number(r.n) || 0]));
   return {
     brainBlocks: counts.get('brain_avoid') || 0,
+    brainWarns: counts.get('brain_warn') || 0,
     vpSkips: counts.get('vp_edge') || 0,
     earningsSkips: counts.get('earnings') || 0,
     topBlocks: (topRes.rows || []).map((r: any): PerpBrainTopBlock => ({

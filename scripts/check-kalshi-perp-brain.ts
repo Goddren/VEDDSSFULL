@@ -21,6 +21,11 @@
  *      into VAL; positions classify at the edges exactly as inside.
  *   E. Kill switches: KALSHI_PERP_BRAIN=off / KALSHI_PERP_VP=off flip the
  *      enabled checks the lane consults.
+ *   G. Generic-dim warnings (Dec 12, 2026 audit): spread/side 'avoid'
+ *      warns and never blocks alone; specific dims (vp/hourEt) still
+ *      hard-block; KALSHI_AVOID_GENERIC_WARN=off restores the old gate;
+ *      warns log as 'brain_warn' and blocked candidates get a Win-Mind
+ *      grade ('blocked:...' trade_ref).
  *   F. Source pins: the brain learns only from perp-lane stats passed in
  *      by the lane (no main-Kalshi-brain imports, no coin fallback), the
  *      block log is written BEFORE the lane skips a blocked candidate,
@@ -32,7 +37,8 @@
 import { readFileSync } from 'node:fs';
 import {
   evaluatePerpBrainGate, classifyVpPosition, vpValueEdgeBlock, VP_EDGE_TOL_ATR_MULT,
-  perpBrainEnabled, perpVpEnabled, type PerpBucketStatLike,
+  perpBrainEnabled, perpVpEnabled, genericWarnEnabled, GENERIC_AVOID_DIMS,
+  type PerpBucketStatLike,
 } from '../server/services/kalshi-perp-brain';
 import { aggregateKalshiStats, kalshiBucketsOf } from '../server/services/kalshi-stock-shadow';
 
@@ -173,6 +179,38 @@ const ORB_CANDIDATE = { ticker: 'KXAAPLPERP1', direction: 'long', hour_et: 17, s
   check('F11 panel renders the perp-brain section + plain-words summary',
     panel.includes('Perp brain') && panel.includes('blocks lift on their own as old results age out of the 60-day window'));
   check('F12 report payload carries the perpBrain summary', lane.includes('perpBrain,'));
+}
+
+// G — generic dims warn, specific dims block (Dec 12, 2026 audit)
+{
+  const cand = kalshiBucketsOf({ ticker: 'KXETHPERP', direction: 'short', hour_et: 10, session_et: 'regular', spread_bps: 5, vp_position: 'inside_value' });
+  const spreadAvoid = stat({ strategy: 'structure', dim: 'spread', bucket: '<10bps', n: 33, medianNet: -1.1 });
+  const sideAvoid = stat({ strategy: 'structure', dim: 'side', bucket: 'short', n: 22, medianNet: -1.04 });
+  const vpAvoid = stat({ strategy: 'structure', dim: 'vp', bucket: 'inside_value', n: 17, medianNet: -1.04 });
+  const hourAvoid = stat({ strategy: 'structure', dim: 'hourEt', bucket: '08-12ET', n: 16, medianNet: -1.27 });
+  const g1 = evaluatePerpBrainGate([spreadAvoid], 'structure', cand);
+  check('G1 spread-only avoid warns, does not block', !g1.blocked && g1.warn.length === 1 && g1.avoid.length === 0);
+  const g2 = evaluatePerpBrainGate([sideAvoid], 'structure', cand);
+  check('G2 side-only avoid warns, does not block', !g2.blocked && g2.warn.length === 1);
+  const g3 = evaluatePerpBrainGate([spreadAvoid, sideAvoid], 'structure', cand);
+  check('G3 spread+side together still only warn', !g3.blocked && g3.warn.length === 2);
+  const g4 = evaluatePerpBrainGate([vpAvoid], 'structure', cand);
+  check('G4 vp avoid still hard-blocks', g4.blocked && g4.avoid.length === 1 && g4.warn.length === 0);
+  const g5 = evaluatePerpBrainGate([hourAvoid, spreadAvoid], 'structure', cand);
+  check('G5 hourEt avoid blocks; spread rides along as warning', g5.blocked && g5.avoid.length === 1 && g5.warn.length === 1);
+  check('G6 generic dims are exactly spread+side', GENERIC_AVOID_DIMS.has('spread') && GENERIC_AVOID_DIMS.has('side') && GENERIC_AVOID_DIMS.size === 2);
+  const w0 = process.env.KALSHI_AVOID_GENERIC_WARN;
+  delete process.env.KALSHI_AVOID_GENERIC_WARN;
+  check('G7 generic-warn on by default', genericWarnEnabled() === true);
+  process.env.KALSHI_AVOID_GENERIC_WARN = 'off';
+  const g8 = evaluatePerpBrainGate([spreadAvoid], 'structure', cand);
+  check('G8 kill switch off: spread hard-blocks again (old gate)', genericWarnEnabled() === false && g8.blocked && g8.warn.length === 0 && g8.avoid.length === 1);
+  if (w0 === undefined) delete process.env.KALSHI_AVOID_GENERIC_WARN; else process.env.KALSHI_AVOID_GENERIC_WARN = w0;
+  const lane = readFileSync(new URL('../server/services/kalshi-stock-shadow.ts', import.meta.url), 'utf8');
+  const brain = readFileSync(new URL('../server/services/kalshi-perp-brain.ts', import.meta.url), 'utf8');
+  check('G9 warns log as brain_warn and tag the trade', lane.includes("reason: 'brain_warn'") && lane.includes("tags.push('brain_warn')"));
+  check('G10 blocked candidates get a Win-Mind grade', lane.includes('blocked:${mkt.ticker}:${sig.strategy}:${now}') && lane.includes('brain_blocked: true'));
+  check('G11 summary counts warns separately from blocks', brain.includes("counts.get('brain_warn')") && brain.includes('brainWarns'));
 }
 
 console.log(`\n${total - failures}/${total} checks passed`);
