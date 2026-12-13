@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import { ChartAnalysisResponse, TrendCell } from "@shared/types";
 import { CAROUSEL_VISUAL_TYPES, ensureSlideVisual } from "@shared/carousel-slide-visual";
+import { SUBJECT_IMAGE_IDS } from "@shared/subject-images";
 import type { LessonVisual } from "@shared/academy-lesson-visuals";
 import fs from "fs";
 import { getStrategyContext, formatStrategyContextForPrompt } from "./services/github-strategy-context";
@@ -5394,6 +5395,7 @@ Return a JSON object with these exact fields:
       "body": "one short supporting line (max 100 chars) — sharpens or proves the heading, never repeats it",
       "imagePrompt": "a vivid, concrete visual scene description (1 sentence) for an AI image generator to render as this slide's dark, moody background. Dark/cinematic tones only. No text overlays, no logos, no UI screenshots. If the scene includes people, they should be Black, Brown, or Indigenous people of color in contemporary urban/hip-hop-inspired style (streetwear, sneakers, fitted caps), with smartphones and modern tech woven in naturally — this reflects VEDD's inner-city audience, not a generic stock-photo cast.",
       "visual": {
+        "imageId": "REQUIRED when this slide's subject is in the picture library — the ACTUAL picture of the subject (real candlestick pattern / chart pattern / indicator drawing), one of: ${SUBJECT_IMAGE_IDS.join(' | ')}. Omit only when no library picture matches the subject.",
         "type": "REQUIRED subject diagram type, one of: ${CAROUSEL_VISUAL_TYPES.join(' | ')}",
         "heading": "what the picture teaches, naming the EXACT subject of THIS slide (max 60 chars)",
         "caption": "street-language 'what to see' line explaining the diagram (max 140 chars)",
@@ -5406,7 +5408,7 @@ Return a JSON object with these exact fields:
   ]
 }
 
-VISUAL RULE (locked): EVERY slide must carry a "visual" — an image OF the subject, not just words explaining it. Pick the diagram type that matches the slide's subject (chart for levels/candles, guardrail for risk/discipline, dials for position size, flow for steps, contrast for vs/mistakes, cycle for journal/review loops, anatomy for parts of a thing, funnel for filtering/leads, layers for security, network for community, scale for supply/demand, split for budgets/allocations, gauge for sentiment/scores, timeline for stages over time). 2-5 items, every label a real part of THIS slide's subject — never generic filler, never the same diagram sequence repeated slide after slide. No slide ships text-only.
+VISUAL RULE (locked): EVERY slide must carry a "visual" — an image OF the subject, not just words explaining it. When the subject is in the picture library, set visual.imageId to that exact picture (a slide about the doji gets the actual doji candles; "candlestick types" means one DIFFERENT real pattern per slide — doji, hammer, engulfing, shooting star... — never the same chart repeated). Otherwise pick the diagram type that matches the slide's subject (chart for levels/candles, guardrail for risk/discipline, dials for position size, flow for steps, contrast for vs/mistakes, cycle for journal/review loops, anatomy for parts of a thing, funnel for filtering/leads, layers for security, network for community, scale for supply/demand, split for budgets/allocations, gauge for sentiment/scores, timeline for stages over time). 2-5 items, every label a real part of THIS slide's subject — never generic filler, never the same diagram sequence repeated slide after slide. No slide ships text-only.
 
 Write exactly ${slideCount} slides, in logical order (slide 1 is a hook that stops the scroll, the last slide is always a CTA to join VEDD).`;
 
@@ -5444,7 +5446,7 @@ Write exactly ${slideCount} slides, in logical order (slide 1 is a hook that sto
     : fallbackSlides;
   // No text-only slides: AI visual validated, else keyword-mapped
   // subject diagram derived from the slide's own copy.
-  const slides = rawSlides.map((s, i) => ensureSlideVisual(s, topic, i));
+  const slides = rawSlides.map((s, i) => ensureSlideVisual(s, topic, i, rawSlides.length));
 
   return {
     title: data.title || `How ${topic} Works`,

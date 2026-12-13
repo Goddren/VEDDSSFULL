@@ -219,7 +219,7 @@ function main() {
       engineTouched.join(','));
   }
   const sw = readFileSync('client/public/sw.js', 'utf8');
-  check('F3 sw bumped to vedd-v357', sw.includes('vedd-v357'));
+  check('F3 sw bumped to vedd-v358', sw.includes('vedd-v358'));
 
   console.log('G. Token pay — 20 VEDD once per Chicago day');
   {

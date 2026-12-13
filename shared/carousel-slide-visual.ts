@@ -1,4 +1,5 @@
 import type { LessonVisual, LessonVisualItem, LessonVisualType } from "./academy-lesson-visuals";
+import { resolveSlideImage, subjectImageById, type SubjectImage } from "./subject-images";
 
 /* Make-a-carousel subject visuals (Dec 13, 2026) — Chris: "in 'make a
    carousel' I need the images of the subject to not just the words
@@ -129,9 +130,32 @@ export function fallbackSlideVisual(
   };
 }
 
+/** Attach the REAL subject picture. Router wins over the AI's pick
+ *  whenever the typed topic / slide section names a library subject
+ *  (actual doji candles for a doji slide — never a generic chart);
+ *  a valid AI-picked library id is honored for unknown topics. */
+function withSubjectImage(
+  visual: LessonVisual, topic: string, heading: string, body: string,
+  index: number, total: number, aiImageId?: unknown,
+): LessonVisual {
+  const img: SubjectImage | null =
+    resolveSlideImage(topic, heading, body, index, total) ?? subjectImageById(aiImageId);
+  if (!img) return visual;
+  const ownSection = resolveSlideImage("", heading, body, 0, 1)?.id === img.id;
+  return {
+    ...visual,
+    imageId: img.id,
+    // Family-plan slides teach the dealt pattern by name; a slide
+    // already about that subject keeps its own heading.
+    heading: ownSection ? visual.heading : `${img.name} — what it actually looks like`,
+    caption: img.signal,
+    items: img.labels.slice(0, 4).map((l) => ({ label: l.text, note: img.signal })),
+  };
+}
+
 /** Validate/normalize an AI-supplied visual; fall back when unusable. */
 export function normalizeSlideVisual(
-  raw: unknown, topic: string, heading: string, body: string, index = 0,
+  raw: unknown, topic: string, heading: string, body: string, index = 0, total = 1,
 ): LessonVisual {
   const v = (raw ?? {}) as Partial<LessonVisual>;
   const type = CAROUSEL_VISUAL_TYPES.includes(v.type as LessonVisualType)
@@ -145,23 +169,26 @@ export function normalizeSlideVisual(
     }))
     .filter((it) => it.label && it.note)
     .slice(0, 5);
-  if (!type || items.length < 2) return fallbackSlideVisual(topic, heading, body, index);
-  return {
-    type,
-    heading: clean(v.heading, 80) || `See it: ${shortLabel(heading || topic, 48)}`,
-    caption: clean(v.caption, 200) || clean(body, 180),
-    items: shapeItems(type, items, topic, heading, body),
-    center: v.center ? clean(v.center, 24) : undefined,
-  };
+  const base: LessonVisual = (!type || items.length < 2)
+    ? fallbackSlideVisual(topic, heading, body, index)
+    : {
+        type,
+        heading: clean(v.heading, 80) || `See it: ${shortLabel(heading || topic, 48)}`,
+        caption: clean(v.caption, 200) || clean(body, 180),
+        items: shapeItems(type, items, topic, heading, body),
+        center: v.center ? clean(v.center, 24) : undefined,
+      };
+  return withSubjectImage(base, topic, heading, body, index, total, v.imageId);
 }
 
-/** Guarantee: every slide leaves with a subject visual. */
+/** Guarantee: every slide leaves with a subject visual — and when
+ *  the typed topic is a real library subject, the actual picture. */
 export function ensureSlideVisual<T extends CarouselSlideLike>(
-  slide: T, topic: string, index = 0,
+  slide: T, topic: string, index = 0, total = 1,
 ): T & { visual: LessonVisual } {
   return {
     ...slide,
-    visual: normalizeSlideVisual(slide.visual, topic, slide.heading ?? "", slide.body ?? "", index),
+    visual: normalizeSlideVisual(slide.visual, topic, slide.heading ?? "", slide.body ?? "", index, total),
   };
 }
 

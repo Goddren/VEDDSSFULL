@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Maximize2, X } from "lucide-react";
 import type { LessonVisual, LessonVisualItem } from "@shared/academy-lesson-visuals";
+import { SubjectImageDiagram } from "./subject-image";
 
 /* Lesson concept visual (Dec 13, 2026) — Chris: visuals must depict the
    EXACT subject of the lesson and thoroughly explain it. Native SVG/React
@@ -334,6 +335,9 @@ function NetworkDiagram({ visual }: { visual: LessonVisual }) {
 }
 
 export function LessonDiagram({ visual }: { visual: LessonVisual }) {
+  // Real subject picture wins: actual candlestick pattern / chart
+  // pattern / indicator drawing, never the generic diagram.
+  if (visual.imageId) return <SubjectImageDiagram imageId={visual.imageId} />;
   switch (visual.type) {
     case "flow": return <FlowDiagram visual={visual} />;
     case "cycle": return <CycleDiagram visual={visual} />;
