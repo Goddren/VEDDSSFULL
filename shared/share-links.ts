@@ -69,3 +69,38 @@ export function lessonShareText(title: string, context?: string): string {
     SHARE_RISK_LINE,
   ].join('\n');
 }
+
+export interface ShareDevotionalLike {
+  date: string;
+  title: string;
+  scripture: string;
+  scriptureText?: string;
+  tradingTieIn?: string;
+}
+
+export function devotionalSharePath(date: string): string {
+  return `/devotional/${date}`;
+}
+
+export function devotionalShareUrl(date: string, origin = SHARE_ORIGIN): string {
+  return `${origin}${devotionalSharePath(date)}`;
+}
+
+/** Existing Listen narration path (staged /lesson-media mp3, same
+ *  pattern the devotional page's ListenButton already uses). */
+export function devotionalAudioPath(date: string): string {
+  return `/lesson-media/audio/devotional/${date}.mp3`;
+}
+
+/** Pre-approved devotional share text — Scripture backs the principle,
+ *  never a profit promise; hashtags kept from the original share. */
+export function devotionalShareText(d: ShareDevotionalLike): string {
+  return [
+    `📖 ${d.scripture}`,
+    ...(d.scriptureText ? [`"${d.scriptureText}"`] : []),
+    ...(d.tradingTieIn ? [`💹 Trading wisdom: ${d.tradingTieIn}`] : []),
+    `Today's VEDD devotional, free at ${SHARE_ORIGIN}`,
+    SHARE_RISK_LINE,
+    '#VEDDDevotional #FaithAndTrades',
+  ].join('\n');
+}

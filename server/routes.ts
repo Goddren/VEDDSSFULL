@@ -33254,6 +33254,26 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
     }
   });
 
+  // GET public devotional by date (social-share landing /devotional/:date;
+  // published only, no login, never generates, no token pay)
+  app.get("/api/devotionals/public/:date", async (req, res) => {
+    try {
+      const { date } = req.params;
+      if (date !== 'today' && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return res.status(400).json({ error: 'date must be YYYY-MM-DD or today' });
+      }
+      const raw = date === 'today'
+        ? await db.execute(sql`SELECT id, date, title, theme, scripture, scripture_text, reflection, prayer_points, affirmation, trading_tie_in, hero_image, minimum_minutes FROM devotionals WHERE is_published = true AND date <= CURRENT_DATE ORDER BY date DESC LIMIT 1`)
+        : await db.execute(sql`SELECT id, date, title, theme, scripture, scripture_text, reflection, prayer_points, affirmation, trading_tie_in, hero_image, minimum_minutes FROM devotionals WHERE is_published = true AND date = ${date} LIMIT 1`);
+      const rows: any[] = Array.isArray(raw) ? raw : (raw as any).rows || [];
+      if (!rows.length) return res.status(404).json({ error: 'No devotional for that date' });
+      const d = rows[0];
+      res.json({ ...d, date: d.date instanceof Date ? d.date.toISOString().slice(0, 10) : String(d.date).slice(0, 10) });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   // Admin: manually trigger generation for a specific date
   app.post("/api/devotionals/generate", async (req, res) => {
     if (!(req as any).isAuthenticated() || !(req.user as any)?.isAdmin) {
