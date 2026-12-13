@@ -1,10 +1,21 @@
 /**
  * Shared on-brand image generation for VEDD content surfaces (blog posts,
  * devotionals, Ambassador Prime social content, Content Studio cards, etc).
- * Tries DALL-E 3 first, falls back to Replicate FLUX.1-schnell (cheaper,
- * no per-image OpenAI billing dependency) if DALL-E is unavailable/fails.
+ * ALL generation routes through OpenRouter FIRST (Chris, Dec 13, 2026:
+ * "This should be going to open router" — same funded OPENROUTER_API_KEY
+ * the working TTS/video paths use). Direct OpenAI and Replicate FLUX are
+ * last-resort fallbacks only, never primary. A provider that answers 402
+ * (out of credit) is benched (provider-credit.ts) and skipped until the
+ * bench expires — Dec 13, 2026 every job hammered a credit-out Replicate.
  */
 import { OpenAI } from 'openai';
+import { isProviderBenched, recordProviderOutcome } from './provider-credit';
+import { persistBuffer } from './content-asset-store';
+
+/** OpenAI image model. dall-e-3 was retired for this account (live 400
+ *  "model 'dall-e-3' does not exist", Dec 13, 2026) — gpt-image-1 is the
+ *  current model and returns b64_json instead of a URL. Env-swappable. */
+export const OPENAI_IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || 'gpt-image-1';
 
 // Appended to every generated-image prompt so content stays visually on-brand
 // regardless of what the caller's own prompt describes. Palette pulled from
@@ -34,30 +45,93 @@ export const HUMAN_STYLE_SUFFIX = '. If depicting people: they are Black, Brown,
 
 export interface GeneratedImage {
   url: string;
-  provider: 'dall-e-3' | 'replicate-flux-schnell';
+  provider: 'openrouter-image' | 'openai-image' | 'replicate-flux-schnell';
 }
 
-// ── DALL-E image generation ───────────────────────────────────────────────────
-async function generateDalleImage(prompt: string): Promise<string | null> {
+/** OpenRouter image model (primary route). Env-swappable. */
+export const OPENROUTER_IMAGE_MODEL = process.env.OPENROUTER_IMAGE_MODEL || 'google/gemini-2.5-flash-image';
+
+// ── OpenRouter image generation (PRIMARY) ───────────────────────────────────
+// Chat-completions image modality on the platform OPENROUTER_API_KEY —
+// the same key/config path as OpenRouter video + ElevenLabs TTS.
+async function generateOpenRouterImage(prompt: string): Promise<string | null> {
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  if (!apiKey || isProviderBenched('openrouter')) return null;
+  try {
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        'HTTP-Referer': 'https://veddbuild.com',
+        'X-Title': 'VEDDBuild',
+      },
+      body: JSON.stringify({
+        model: OPENROUTER_IMAGE_MODEL,
+        messages: [{ role: 'user', content: prompt }],
+        modalities: ['image', 'text'],
+      }),
+      signal: AbortSignal.timeout(90000),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      recordProviderOutcome('openrouter', { ok: false, status: res.status, message: body.slice(0, 300) });
+      console.error('[image-generation] OpenRouter image error:', res.status, body.slice(0, 300));
+      return null;
+    }
+    const data: any = await res.json();
+    const msg = data?.choices?.[0]?.message;
+    const imgUrl: string | undefined =
+      msg?.images?.[0]?.image_url?.url || msg?.images?.[0]?.url ||
+      (Array.isArray(msg?.content) ? msg.content.find((c: any) => c?.type === 'image_url')?.image_url?.url : undefined);
+    if (!imgUrl) {
+      console.error('[image-generation] OpenRouter image returned no image');
+      return null;
+    }
+    recordProviderOutcome('openrouter', { ok: true });
+    if (imgUrl.startsWith('data:')) {
+      const m = imgUrl.match(/^data:([^;]+);base64,(.*)$/s);
+      if (m) {
+        const saved = await persistBuffer(Buffer.from(m[2], 'base64'), m[1]).catch(() => null);
+        if (saved) return saved.url;
+      }
+    }
+    return imgUrl;
+  } catch (e: any) {
+    recordProviderOutcome('openrouter', { ok: false, message: e?.message });
+    console.error('[image-generation] OpenRouter image error:', e.message);
+    return null;
+  }
+}
+
+// ── OpenAI image generation (last-resort fallback) ─────────────────────────────────────────────────
+async function generateOpenAiImage(prompt: string): Promise<string | null> {
   const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return null;
+  if (!apiKey || isProviderBenched('openai')) return null;
   try {
     const openai = new OpenAI({ apiKey, maxRetries: 2, timeout: 60000 });
-    const res = await openai.images.generate({
-      model: 'dall-e-3',
+    const res: any = await openai.images.generate({
+      model: OPENAI_IMAGE_MODEL,
       prompt,
       n: 1,
       size: '1024x1024',
-      quality: 'standard',
-    });
-    return res.data?.[0]?.url ?? null;
+      ...(OPENAI_IMAGE_MODEL.startsWith('gpt-image') ? {} : { quality: 'standard' as const }),
+    } as any);
+    const item = res.data?.[0];
+    recordProviderOutcome('openai', { ok: true });
+    if (item?.url) return item.url;
+    if (item?.b64_json) {
+      // gpt-image-* returns base64, not a URL — persist into the asset
+      // store so callers keep getting a fetchable app URL.
+      const saved = await persistBuffer(Buffer.from(item.b64_json, 'base64'), 'image/png').catch(() => null);
+      if (saved) return saved.url;
+      return `data:image/png;base64,${item.b64_json}`;
+    }
+    return null;
   } catch (e: any) {
     const status = e?.status ?? e?.statusCode;
-    if (status === 429 || /quota|insufficient_quota/i.test(e?.message || '')) {
-      console.error('[image-generation] DALL-E quota exceeded — check OpenAI billing/plan:', e.message);
-    } else {
-      console.error('[image-generation] DALL-E error:', e.message);
-    }
+    recordProviderOutcome('openai', { ok: false, status, message: e?.message });
+    console.error('[image-generation] OpenAI image error:', status ?? '', e.message);
     return null;
   }
 }
@@ -70,7 +144,7 @@ async function generateDalleImage(prompt: string): Promise<string | null> {
 // response is final.
 async function generateFluxImage(prompt: string, retriesLeft = 2): Promise<string | null> {
   const apiKey = process.env.REPLICATE_API_TOKEN;
-  if (!apiKey) return null;
+  if (!apiKey || isProviderBenched('replicate')) return null;
   try {
     const res = await fetch('https://api.replicate.com/v1/models/black-forest-labs/flux-schnell/predictions', {
       method: 'POST',
@@ -101,6 +175,7 @@ async function generateFluxImage(prompt: string, retriesLeft = 2): Promise<strin
     }
     if (!res.ok) {
       const body = await res.text().catch(() => '');
+      recordProviderOutcome('replicate', { ok: false, status: res.status, message: body.slice(0, 300) });
       console.error('[image-generation] Replicate FLUX error:', res.status, body.slice(0, 300));
       return null;
     }
@@ -123,6 +198,7 @@ async function generateFluxImage(prompt: string, retriesLeft = 2): Promise<strin
     }
     const output = data?.output;
     const url = Array.isArray(output) ? output[0] : output;
+    if (url) recordProviderOutcome('replicate', { ok: true });
     return url ?? null;
   } catch (e: any) {
     console.error('[image-generation] Replicate FLUX error:', e.message);
@@ -131,17 +207,20 @@ async function generateFluxImage(prompt: string, retriesLeft = 2): Promise<strin
 }
 
 /**
- * Generate an on-brand image for the given prompt, trying DALL-E first and
- * falling back to Replicate FLUX. Returns null (never throws) if both fail
- * or neither API key is configured — callers should treat a missing image
- * as non-fatal.
+ * Generate an on-brand image: OpenRouter primary, direct OpenAI then
+ * Replicate FLUX as last-resort fallbacks. Benched (credit-out) providers are
+ * skipped. Returns null (never throws) if both fail or neither API key is
+ * configured — callers should treat a missing image as non-fatal.
  */
 export async function generateContentImage(prompt: string, template?: ContentTemplate): Promise<GeneratedImage | null> {
   const styleSuffix = template ? TEMPLATE_BACKGROUND_SUFFIX[template] : BRAND_STYLE_SUFFIX;
   const brandedPrompt = `${prompt}${styleSuffix}${HUMAN_STYLE_SUFFIX}`;
 
-  const dalleUrl = await generateDalleImage(brandedPrompt);
-  if (dalleUrl) return { url: dalleUrl, provider: 'dall-e-3' };
+  const orUrl = await generateOpenRouterImage(brandedPrompt);
+  if (orUrl) return { url: orUrl, provider: 'openrouter-image' };
+
+  const openAiUrl = await generateOpenAiImage(brandedPrompt);
+  if (openAiUrl) return { url: openAiUrl, provider: 'openai-image' };
 
   const fluxUrl = await generateFluxImage(brandedPrompt);
   if (fluxUrl) return { url: fluxUrl, provider: 'replicate-flux-schnell' };
