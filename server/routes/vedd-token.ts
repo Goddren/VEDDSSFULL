@@ -206,6 +206,11 @@ router.get('/vault-home', async (req: Request, res: Response) => {
          completed transfer jobs (users.vedd_token_balance). Both are
          real ledgers — the page shows both, never a blended number. */
       veddTokenBalance: Number(user?.veddTokenBalance || 0),
+      // Earned vs delivered, labeled separately until they reconcile:
+      // delivered = completed on-chain payouts; pendingDelivery = verified
+      // earnings not yet delivered to the wallet.
+      deliveredVedd: Number(user?.veddTokenBalance || 0),
+      pendingDelivery: Math.max(0, earnings.completed - Number(user?.veddTokenBalance || 0)),
       referralCode: user?.referralCode ?? null,
       rank: resolveVaultRank(earnings.total),
       nextRank: nextVaultRank(earnings.total),
