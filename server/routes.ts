@@ -18509,6 +18509,16 @@ Rules:
   // panel report for the Sol / crypto / FX shadow lanes — recipe
   // standings, FAVOR buckets, grade proof, and proposals per lane,
   // in the same shape as the Kalshi perp section.
+  // Brain Monitor (brain-self-teaching.ts): stages 1-2 read model over
+  // all four brains — grades, blocks/warns/explores, auto-promotions,
+  // mastery stages, stall flags, daily summary lines. Read-only.
+  app.get("/api/brain-monitor", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const { getBrainMonitorReport } = await import('./services/brain-self-teaching');
+      res.json(await getBrainMonitorReport((req.user as User).id));
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
   app.get("/api/win-side-lanes", async (req: Request, res: Response) => {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
     try {

@@ -131,6 +131,7 @@ import {
   winMindOn, classifyRegime, strategyFamily, regimeWouldBlock, confluenceScore,
   spreadFlag, stampWinMind, getWinMindPanelReport,
 } from './win-mind';
+import { exploreAllowed, decayedVerdict } from './brain-self-teaching';
 import {
   entryVariantsOn, getActiveVariants, variantDefaultsCached, knownVariants, findVariant,
   variantClass, filterAccepts, parseVariantKnobs, parentBestSession, rotateVariantSlots,
@@ -406,18 +407,30 @@ export function kalshiBucketsOf(c: {
 }
 export interface KalshiBucketStat { strategy: string; dim: string; bucket: string; n: number; medianNet: number; winRate: number; verdict: 'favor' | 'avoid' | 'learning' }
 function quantile(s: number[], q: number) { if (!s.length) return 0; const p = (s.length - 1) * q, lo = Math.floor(p), hi = Math.ceil(p); return s[lo] + (s[hi] - s[lo]) * (p - lo); }
-export function aggregateKalshiStats(rows: any[]): KalshiBucketStat[] {
-  const g = new Map<string, number[]>();
+export function aggregateKalshiStats(rows: any[], nowMs: number = Date.now()): KalshiBucketStat[] {
+  const g = new Map<string, Array<{ v: number; at: number | null }>>();
   for (const r of rows) {
     const v = Number(r.net_pct); if (!isValidShadowReturnPct(v)) continue;
+    const at = r.closed_at ? new Date(r.closed_at).getTime() : null;
     for (const [dim, bucket] of Object.entries({ ...kalshiBucketsOf(r), all: 'all' })) {
-      const k = `${r.strategy}|${dim}|${bucket}`; (g.get(k) ?? g.set(k, []).get(k)!).push(v);
+      const k = `${r.strategy}|${dim}|${bucket}`; (g.get(k) ?? g.set(k, []).get(k)!).push({ v, at });
     }
   }
   const minN = num('KALSHI_STOCK_SHADOW_STATS_MIN_N', 15), fav = num('KALSHI_STOCK_SHADOW_FAVOR_MEDIAN_PCT', 0.5), avd = num('KALSHI_STOCK_SHADOW_AVOID_MEDIAN_PCT', 1);
-  return Array.from(g.entries()).map(([k, v]) => {
-    const [strategy, dim, bucket] = k.split('|'); const s = v.slice().sort((a, b) => a - b); const med = quantile(s, 0.5);
-    const verdict: KalshiBucketStat['verdict'] = s.length >= minN ? (med > fav ? 'favor' : med < -avd ? 'avoid' : 'learning') : 'learning';
+  return Array.from(g.entries()).map(([k, entries]) => {
+    const [strategy, dim, bucket] = k.split('|');
+    const v = entries.map((e) => e.v);
+    const s = v.slice().sort((a, b) => a - b); const med = quantile(s, 0.5);
+    let verdict: KalshiBucketStat['verdict'] = s.length >= minN ? (med > fav ? 'favor' : med < -avd ? 'avoid' : 'learning') : 'learning';
+    // Lesson decay (brain-self-teaching.ts): a verdict with no fresh
+    // confirming close inside the decay window expires to 'learning'
+    // so the lane re-tests it instead of banning on stale proof.
+    // Rows without closed_at (older callers/tests) skip decay.
+    if (verdict !== 'learning' && entries.some((e) => e.at != null)) {
+      const confirms = entries.filter((e) => e.at != null && (verdict === 'avoid' ? e.v < 0 : e.v > 0));
+      const lastConfirm = confirms.length ? Math.max(...confirms.map((e) => e.at!)) : null;
+      verdict = decayedVerdict(verdict, lastConfirm, nowMs);
+    }
     return { strategy, dim, bucket, n: s.length, medianNet: med, winRate: s.filter((x) => x > 0).length / s.length, verdict };
   });
 }
@@ -427,7 +440,7 @@ export async function computeKalshiStockShadowStats(userId: number, force = fals
   if (!force && hit && Date.now() - hit.at < 15 * 60_000) return hit.stats;
   await ensureKalshiPerpShadowTables();
   const { rows } = await pool.query(
-    `SELECT c.strategy, c.ticker, c.direction, c.session_et, c.spread_bps, c.atr_pct, c.funding_rate_at_entry, c.htf_aligned, c.hour_et, c.vp_position, c.net_pct
+    `SELECT c.strategy, c.ticker, c.direction, c.session_et, c.spread_bps, c.atr_pct, c.funding_rate_at_entry, c.htf_aligned, c.hour_et, c.vp_position, c.net_pct, c.closed_at
        FROM kalshi_perp_shadow_context c JOIN kalshi_perp_shadow_trades t ON t.id = c.trade_id
       WHERE c.user_id=$1 AND c.closed_at IS NOT NULL AND c.net_pct IS NOT NULL AND t.exclude_from_stats IS NOT TRUE
         AND abs(c.net_pct) <= $2::float
@@ -1946,7 +1959,24 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
           })));
           tags.push('brain_warn');
         }
-        if (gate.blocked) {
+        // Explore quota (brain-self-teaching.ts): a deterministic
+        // 1-in-10 slice of brain_avoid blocks, capped per day, still
+        // trades on shadow tagged 'explore' so the ban keeps getting
+        // tested against real prices. Earnings (above) and the VP
+        // veto (below) are safety blocks — never explored past.
+        let exploring = false;
+        if (gate.blocked && await exploreAllowed({
+          userId, lane: 'kalshi_perp', strategy: sig.strategy,
+          ticker: mkt.ticker, direction: sig.direction, nowMs: now,
+        })) {
+          exploring = true;
+          tags.push('explore');
+          await logPerpBrainBlocks(userId, gate.avoid.map((s) => ({
+            strategy: sig.strategy, ticker: mkt.ticker, underlying: mkt.underlying, direction: sig.direction,
+            reason: 'brain_explore' as const, bucketDim: s.dim, bucketValue: s.bucket, medianNetPct: s.medianNet, bucketN: s.n,
+          })));
+        }
+        if (gate.blocked && !exploring) {
           await logPerpBrainBlocks(userId, gate.avoid.map((s) => ({
             strategy: sig.strategy, ticker: mkt.ticker, underlying: mkt.underlying, direction: sig.direction,
             reason: 'brain_avoid' as const, bucketDim: s.dim, bucketValue: s.bucket, medianNetPct: s.medianNet, bucketN: s.n,
@@ -2147,7 +2177,7 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
           regime, family,
           regimeWouldBlock: regimeWouldBlock(family, regime),
           confluence: conf.score,
-          confluenceLegs: { ...conf.legs, brain_warn: brainWarnDims.length > 0 },
+          confluenceLegs: { ...conf.legs, brain_warn: brainWarnDims.length > 0, explore: tags.includes('explore') },
           spreadFlag: spreadFlag({ spreadBps, slPct: effSlPct, targetR: RR() }),
           expectancyBucket: regime,
         };

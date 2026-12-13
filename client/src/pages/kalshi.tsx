@@ -6,6 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
 import { Activity, Brain, Loader2, Play, Square, Scan, Save, Store, TrendingUp, Wallet, XCircle } from "lucide-react";
 import { KalshiShadowPanel } from "@/components/kalshi-shadow-panel";
+import { BrainMonitorPanel } from "@/components/brain-monitor-panel";
 import { KalshiWeatherShadowPanel } from "@/components/kalshi-weather-shadow-panel";
 import { KalshiSportsShadowPanel } from "@/components/kalshi-sports-shadow-panel";
 import { KalshiLateFavoriteShadowPanel } from "@/components/kalshi-late-favorite-shadow-panel";
@@ -204,6 +205,7 @@ export default function KalshiHubPage() {
         )}
 
         {/* Kalshi Stock Perps — shadow results (moved from Weekly Strategy) */}
+        <BrainMonitorPanel className="mb-5" />
         <KalshiShadowPanel className="mb-5" />
 
         {/* Kalshi Weather — ensemble shadow lane */}
