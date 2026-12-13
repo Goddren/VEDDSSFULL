@@ -1,4 +1,4 @@
-﻿import { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/use-auth';
 import { apiRequest, queryClient } from '@/lib/queryClient';
@@ -11,6 +11,8 @@ import { lessonShareText, lessonShareUrl } from '@shared/share-links';
 import { LessonPractice } from '@/components/lesson-practice';
 import { AMBASSADOR_PRACTICE } from '@shared/ambassador-practice';
 import { ZoomableCards } from '@/components/zoomable-cards';
+import { ambassadorLessonVisualFor } from '@shared/ambassador-lesson-visuals';
+import { LessonVisualBlock } from '@/components/lesson-visual';
 
 // Import module images
 import socialMediaImg from '@assets/stock_images/social_media_marketi_1d2f1efd.jpg';
@@ -4420,6 +4422,12 @@ export default function AmbassadorTrainingPage() {
                                   url={lessonShareUrl('ambassador', lesson.id)} />
                                 <span className="text-xs text-gray-500">Listen to this lesson instead of reading</span>
                               </div>
+                              {ambassadorLessonVisualFor(lesson.id) && (
+                                <LessonVisualBlock
+                                  visual={ambassadorLessonVisualFor(lesson.id)!}
+                                  lessonTitle={lesson.title}
+                                />
+                              )}
                               {lessonCards && (
                                 <div>
                                   <ZoomableCards cards={lessonCards} altPrefix={lesson.title} imgClassName="w-full rounded-lg border border-gray-700" />
