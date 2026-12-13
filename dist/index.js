@@ -8946,6 +8946,763 @@ var init_token_rewards = __esm({
   }
 });
 
+// shared/subject-images.ts
+function subjectImageById(id) {
+  return SUBJECT_IMAGES.find((i) => i.id === id) ?? null;
+}
+function detectSubjectImage(text3) {
+  const hay = ` ${String(text3 || "").toLowerCase()} `;
+  for (const [re, id] of ALIASES) if (re.test(hay)) return subjectImageById(id);
+  return null;
+}
+function planSubjectImages(topic, count) {
+  const hay = String(topic || "").toLowerCase();
+  const family = FAMILIES.find((f) => f.re.test(hay));
+  if (family) {
+    return Array.from({ length: count }, (_, i) => subjectImageById(family.ids[i % family.ids.length]));
+  }
+  const single = detectSubjectImage(topic);
+  return Array.from({ length: count }, () => single);
+}
+function resolveSlideImage(topic, heading, body, index = 0, total = 1) {
+  const own = detectSubjectImage(`${heading} ${body}`);
+  if (own) return own;
+  const plan = planSubjectImages(topic, Math.max(total, index + 1));
+  return plan[index] ?? null;
+}
+var down, up, CANDLESTICK_PATTERNS, CHART_PATTERNS, seq, INDICATOR_IMAGES, LINES_IMAGES, SUBJECT_IMAGES, SUBJECT_IMAGE_IDS, ALIASES, FAMILIES;
+var init_subject_images = __esm({
+  "shared/subject-images.ts"() {
+    "use strict";
+    down = (n, from, step) => Array.from({ length: n }, (_, i) => {
+      const o = from - i * step;
+      return [o, o + 2, o - step - 2, o - step];
+    });
+    up = (n, from, step) => Array.from({ length: n }, (_, i) => {
+      const o = from + i * step;
+      return [o, o + step + 2, o - 2, o + step];
+    });
+    CANDLESTICK_PATTERNS = [
+      {
+        kind: "candlestick",
+        id: "candle-anatomy",
+        name: "Anatomy of one candle",
+        bias: "indecision",
+        signal: "One candle is the whole fight: open, high, low, close. Body = who won. Wicks = where price got rejected.",
+        candles: [[38, 88, 14, 72]],
+        highlight: [0],
+        labels: [
+          { text: "HIGH \u2014 buyers' best push", at: 0, anchor: "high" },
+          { text: "CLOSE \u2014 who won", at: 0, anchor: "close" },
+          { text: "OPEN \u2014 where it started", at: 0, anchor: "open" },
+          { text: "LOW \u2014 sellers' best drag", at: 0, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "doji",
+        name: "Doji",
+        bias: "indecision",
+        signal: "Open and close at the same spot \u2014 nobody won. After a run, a doji says the move is tired. Wait for confirmation.",
+        candles: [...up(3, 30, 11), [63, 78, 48, 63.5]],
+        highlight: [3],
+        labels: [
+          { text: "long upper wick \u2014 buyers rejected", at: 3, anchor: "high" },
+          { text: "open \u2248 close \u2014 a tie", at: 3, anchor: "close" },
+          { text: "long lower wick \u2014 sellers rejected", at: 3, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "hammer",
+        name: "Hammer",
+        bias: "bullish",
+        signal: "Sellers dragged it down, buyers snatched it back before the close. At the bottom of a drop, that's a reversal warning.",
+        candles: [...down(3, 78, 12), [42, 46, 14, 44]],
+        highlight: [3],
+        labels: [
+          { text: "small body up top", at: 3, anchor: "close" },
+          { text: "long lower wick \u2014 dip bought up", at: 3, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "inverted-hammer",
+        name: "Inverted Hammer",
+        bias: "bullish",
+        signal: "Buyers pushed it way up, sellers pulled it back \u2014 but buyers showed up at the bottom. Needs a green confirm next candle.",
+        candles: [...down(3, 80, 12), [42, 74, 39, 45]],
+        highlight: [3],
+        labels: [
+          { text: "long upper wick \u2014 buyers tested higher", at: 3, anchor: "high" },
+          { text: "small body down low", at: 3, anchor: "open" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "shooting-star",
+        name: "Shooting Star",
+        bias: "bearish",
+        signal: "Same shape as inverted hammer, but at the TOP of a run: buyers pushed, got rejected hard. Reversal warning down.",
+        candles: [...up(3, 28, 12), [64, 92, 61, 66]],
+        highlight: [3],
+        labels: [
+          { text: "long upper wick \u2014 push rejected", at: 3, anchor: "high" },
+          { text: "small body \u2014 closed near open", at: 3, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "hanging-man",
+        name: "Hanging Man",
+        bias: "bearish",
+        signal: "Hammer shape at the TOP of a run. Sellers showed they can drag it down \u2014 if the next candle confirms, get careful.",
+        candles: [...up(3, 26, 12), [62, 66, 34, 64]],
+        highlight: [3],
+        labels: [
+          { text: "small body at the top", at: 3, anchor: "close" },
+          { text: "long lower wick \u2014 sellers flexed", at: 3, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "bullish-engulfing",
+        name: "Bullish Engulfing",
+        bias: "bullish",
+        signal: "A big green body swallows the whole red candle before it. Buyers just took the wheel \u2014 classic bottom signal.",
+        candles: [...down(2, 80, 10), [58, 61, 44, 47], [45, 74, 43, 72]],
+        highlight: [2, 3],
+        labels: [
+          { text: "red candle \u2014 sellers in control", at: 2, anchor: "high" },
+          { text: "green body swallows it whole", at: 3, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "bearish-engulfing",
+        name: "Bearish Engulfing",
+        bias: "bearish",
+        signal: "A big red body swallows the whole green candle before it at the top. Sellers just took the wheel.",
+        candles: [...up(2, 26, 11), [50, 62, 47, 59], [61, 63, 34, 37]],
+        highlight: [2, 3],
+        labels: [
+          { text: "green candle \u2014 buyers in control", at: 2, anchor: "low" },
+          { text: "red body swallows it whole", at: 3, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "morning-star",
+        name: "Morning Star",
+        bias: "bullish",
+        signal: "Three acts: big red, tiny pause, big green closing back into the red. The night ends \u2014 bottom reversal.",
+        candles: [...down(2, 84, 8), [66, 68, 40, 43], [42, 48, 38, 45], [46, 76, 44, 73]],
+        highlight: [2, 3, 4],
+        labels: [
+          { text: "1 \xB7 big red \u2014 sellers push", at: 2, anchor: "high" },
+          { text: "2 \xB7 tiny star \u2014 pause", at: 3, anchor: "low" },
+          { text: "3 \xB7 big green \u2014 buyers answer", at: 4, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "evening-star",
+        name: "Evening Star",
+        bias: "bearish",
+        signal: "Big green, tiny pause at the top, big red closing back into the green. Day is over \u2014 top reversal.",
+        candles: [...up(2, 22, 9), [42, 68, 40, 65], [66, 72, 62, 68], [67, 69, 38, 41]],
+        highlight: [2, 3, 4],
+        labels: [
+          { text: "1 \xB7 big green \u2014 buyers push", at: 2, anchor: "low" },
+          { text: "2 \xB7 tiny star \u2014 pause", at: 3, anchor: "high" },
+          { text: "3 \xB7 big red \u2014 sellers answer", at: 4, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "harami",
+        name: "Harami",
+        bias: "indecision",
+        signal: "A small candle tucked inside the big one before it \u2014 momentum just stalled. The pause before a possible turn.",
+        candles: [...down(2, 84, 8), [66, 68, 36, 39], [52, 56, 46, 50]],
+        highlight: [2, 3],
+        labels: [
+          { text: "big mother candle", at: 2, anchor: "high" },
+          { text: "small candle inside her range", at: 3, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "marubozu",
+        name: "Marubozu",
+        bias: "bullish",
+        signal: "All body, no wicks \u2014 buyers owned it from open to close, no rejection anywhere. Pure conviction candle.",
+        candles: [...down(2, 62, 6), [44, 82, 44, 82]],
+        highlight: [2],
+        labels: [
+          { text: "close = high \u2014 no upper wick", at: 2, anchor: "high" },
+          { text: "open = low \u2014 no lower wick", at: 2, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "spinning-top",
+        name: "Spinning Top",
+        bias: "indecision",
+        signal: "Small body, wicks both ways \u2014 buyers and sellers both took shots, nobody landed. Indecision; wait for the next candle.",
+        candles: [...up(3, 30, 10), [58, 76, 42, 61]],
+        highlight: [3],
+        labels: [
+          { text: "wick up \u2014 buyers tried", at: 3, anchor: "high" },
+          { text: "tiny body \u2014 tie game", at: 3, anchor: "close" },
+          { text: "wick down \u2014 sellers tried", at: 3, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "three-white-soldiers",
+        name: "Three White Soldiers",
+        bias: "bullish",
+        signal: "Three strong green candles marching up, each closing higher. Buyers in formation \u2014 trend reversal with muscle.",
+        candles: [...down(2, 56, 6), [42, 60, 40, 58], [54, 72, 52, 70], [66, 84, 64, 82]],
+        highlight: [2, 3, 4],
+        labels: [
+          { text: "soldier 1 \u2014 buyers step in", at: 2, anchor: "low" },
+          { text: "soldier 3 \u2014 higher close again", at: 4, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "three-black-crows",
+        name: "Three Black Crows",
+        bias: "bearish",
+        signal: "Three strong red candles marching down, each closing lower. Sellers in formation \u2014 top reversal with muscle.",
+        candles: [...up(2, 40, 7), [60, 62, 42, 44], [48, 50, 30, 32], [36, 38, 18, 20]],
+        highlight: [2, 3, 4],
+        labels: [
+          { text: "crow 1 \u2014 sellers step in", at: 2, anchor: "high" },
+          { text: "crow 3 \u2014 lower close again", at: 4, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "piercing-line",
+        name: "Piercing Line",
+        bias: "bullish",
+        signal: "Red candle, then green opens lower but closes back above the red's halfway point. Buyers pierced the selling.",
+        candles: [...down(2, 82, 8), [64, 66, 42, 45], [40, 62, 38, 59]],
+        highlight: [2, 3],
+        labels: [
+          { text: "red body \u2014 sellers push", at: 2, anchor: "high" },
+          { text: "green closes past halfway up", at: 3, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "dark-cloud-cover",
+        name: "Dark Cloud Cover",
+        bias: "bearish",
+        signal: "Green candle, then red opens higher but closes back below the green's halfway point. A cloud over the rally.",
+        candles: [...up(2, 24, 9), [44, 66, 42, 63], [68, 70, 46, 50]],
+        highlight: [2, 3],
+        labels: [
+          { text: "green body \u2014 buyers push", at: 2, anchor: "low" },
+          { text: "red closes past halfway down", at: 3, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "tweezer-bottom",
+        name: "Tweezer Bottom",
+        bias: "bullish",
+        signal: "Two candles, same exact low \u2014 sellers hit that floor twice and couldn't break it. The floor is real.",
+        candles: [...down(2, 80, 12), [54, 57, 30, 36], [37, 58, 30, 55]],
+        highlight: [2, 3],
+        labels: [
+          { text: "first test of the floor", at: 2, anchor: "low" },
+          { text: "same low \u2014 floor holds", at: 3, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "tweezer-top",
+        name: "Tweezer Top",
+        bias: "bearish",
+        signal: "Two candles, same exact high \u2014 buyers hit that ceiling twice and couldn't break it. The ceiling is real.",
+        candles: [...up(2, 24, 12), [50, 76, 47, 70], [69, 76, 48, 53]],
+        highlight: [2, 3],
+        labels: [
+          { text: "first test of the ceiling", at: 2, anchor: "high" },
+          { text: "same high \u2014 ceiling holds", at: 3, anchor: "high" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "dragonfly-doji",
+        name: "Dragonfly Doji",
+        bias: "bullish",
+        signal: "Open, high, close all at the top, one long tail down \u2014 sellers got fully rejected. Bullish at a bottom.",
+        candles: [...down(3, 80, 12), [44, 46, 12, 45]],
+        highlight: [3],
+        labels: [
+          { text: "open \u2248 high \u2248 close", at: 3, anchor: "close" },
+          { text: "one long tail \u2014 dip rejected", at: 3, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "gravestone-doji",
+        name: "Gravestone Doji",
+        bias: "bearish",
+        signal: "Open, low, close all at the bottom, one long wick up \u2014 buyers got fully rejected. Bearish at a top.",
+        candles: [...up(3, 26, 12), [64, 92, 62, 65]],
+        highlight: [3],
+        labels: [
+          { text: "one long wick \u2014 rally rejected", at: 3, anchor: "high" },
+          { text: "open \u2248 low \u2248 close", at: 3, anchor: "open" }
+        ]
+      }
+    ];
+    CHART_PATTERNS = [
+      {
+        kind: "chart-pattern",
+        id: "head-and-shoulders",
+        name: "Head and Shoulders",
+        bias: "bearish",
+        signal: "Left shoulder, higher head, right shoulder \u2014 buyers ran out of strength. Break the neckline and the top is in.",
+        points: [[0, 34], [0.14, 62], [0.28, 44], [0.44, 84], [0.6, 44], [0.74, 62], [0.88, 42], [1, 24]],
+        neckline: 43,
+        labels: [
+          { text: "left shoulder", at: 0.14, anchor: "point", y: 62 },
+          { text: "HEAD \u2014 highest push", at: 0.44, anchor: "point", y: 84 },
+          { text: "right shoulder \u2014 weaker", at: 0.74, anchor: "point", y: 62 },
+          { text: "neckline breaks = confirmed", at: 0.9, anchor: "point", y: 43 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "inverse-head-and-shoulders",
+        name: "Inverse Head and Shoulders",
+        bias: "bullish",
+        signal: "The flip: shoulder, deeper head, shoulder at the bottom. Break up through the neckline and the bottom is in.",
+        points: [[0, 66], [0.14, 40], [0.28, 58], [0.44, 18], [0.6, 58], [0.74, 40], [0.88, 60], [1, 78]],
+        neckline: 59,
+        labels: [
+          { text: "left shoulder", at: 0.14, anchor: "point", y: 40 },
+          { text: "HEAD \u2014 deepest drop", at: 0.44, anchor: "point", y: 18 },
+          { text: "right shoulder \u2014 higher low", at: 0.74, anchor: "point", y: 40 },
+          { text: "neckline breaks = confirmed", at: 0.9, anchor: "point", y: 59 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "double-top",
+        name: "Double Top",
+        bias: "bearish",
+        signal: "Price hit the same ceiling twice and got turned away both times. Lose the middle valley and it's confirmed down.",
+        points: [[0, 30], [0.2, 78], [0.42, 52], [0.64, 78], [0.84, 50], [1, 30]],
+        neckline: 51,
+        labels: [
+          { text: "top 1 \u2014 ceiling", at: 0.2, anchor: "point", y: 78 },
+          { text: "top 2 \u2014 same ceiling, rejected", at: 0.64, anchor: "point", y: 78 },
+          { text: "valley breaks = confirmed", at: 0.85, anchor: "point", y: 51 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "double-bottom",
+        name: "Double Bottom",
+        bias: "bullish",
+        signal: "Price hit the same floor twice and bounced both times. Break the middle peak and it's confirmed up.",
+        points: [[0, 72], [0.2, 24], [0.42, 50], [0.64, 24], [0.84, 52], [1, 74]],
+        neckline: 51,
+        labels: [
+          { text: "bottom 1 \u2014 floor", at: 0.2, anchor: "point", y: 24 },
+          { text: "bottom 2 \u2014 same floor, held", at: 0.64, anchor: "point", y: 24 },
+          { text: "peak breaks = confirmed", at: 0.85, anchor: "point", y: 51 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "ascending-triangle",
+        name: "Ascending Triangle",
+        bias: "bullish",
+        signal: "Flat ceiling, rising floor \u2014 buyers keep paying more, squeezing price against resistance. Breakout usually goes up.",
+        points: [[0, 30], [0.16, 74], [0.34, 44], [0.5, 74], [0.66, 56], [0.8, 74], [0.9, 64], [1, 88]],
+        neckline: 74,
+        labels: [
+          { text: "flat resistance ceiling", at: 0.5, anchor: "point", y: 74 },
+          { text: "higher lows \u2014 buyers squeeze", at: 0.66, anchor: "point", y: 56 },
+          { text: "breakout", at: 0.97, anchor: "point", y: 88 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "descending-triangle",
+        name: "Descending Triangle",
+        bias: "bearish",
+        signal: "Flat floor, falling ceiling \u2014 sellers keep accepting less, squeezing price against support. Breakdown usually goes down.",
+        points: [[0, 72], [0.16, 28], [0.34, 58], [0.5, 28], [0.66, 46], [0.8, 28], [0.9, 38], [1, 14]],
+        neckline: 28,
+        labels: [
+          { text: "flat support floor", at: 0.5, anchor: "point", y: 28 },
+          { text: "lower highs \u2014 sellers squeeze", at: 0.66, anchor: "point", y: 46 },
+          { text: "breakdown", at: 0.97, anchor: "point", y: 14 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "bull-flag",
+        name: "Bull Flag",
+        bias: "bullish",
+        signal: "Sharp pole up, then a small slanted drift down \u2014 a breather, not a reversal. Break the flag top and the run continues.",
+        points: [[0, 18], [0.3, 80], [0.44, 66], [0.56, 74], [0.68, 60], [0.8, 68], [1, 92]],
+        labels: [
+          { text: "the pole \u2014 sharp run up", at: 0.18, anchor: "point", y: 52 },
+          { text: "the flag \u2014 small drift down", at: 0.62, anchor: "point", y: 74 },
+          { text: "continuation", at: 0.97, anchor: "point", y: 92 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "bear-flag",
+        name: "Bear Flag",
+        bias: "bearish",
+        signal: "Sharp pole down, small slanted drift up \u2014 a breather before more downside. Lose the flag bottom and it continues.",
+        points: [[0, 84], [0.3, 22], [0.44, 36], [0.56, 28], [0.68, 42], [0.8, 34], [1, 10]],
+        labels: [
+          { text: "the pole \u2014 sharp drop", at: 0.18, anchor: "point", y: 52 },
+          { text: "the flag \u2014 small drift up", at: 0.62, anchor: "point", y: 42 },
+          { text: "continuation", at: 0.97, anchor: "point", y: 10 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "rising-wedge",
+        name: "Rising Wedge",
+        bias: "bearish",
+        signal: "Price climbs but the range keeps narrowing \u2014 each push gains less. Wedges rising like this usually break DOWN.",
+        points: [[0, 22], [0.16, 52], [0.3, 36], [0.46, 64], [0.6, 50], [0.74, 72], [0.86, 62], [1, 34]],
+        labels: [
+          { text: "higher highs, barely", at: 0.74, anchor: "point", y: 72 },
+          { text: "range narrowing \u2014 momentum dying", at: 0.45, anchor: "point", y: 36 },
+          { text: "breaks down", at: 0.97, anchor: "point", y: 34 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "falling-wedge",
+        name: "Falling Wedge",
+        bias: "bullish",
+        signal: "Price slides but the range keeps narrowing \u2014 sellers running out of steam. Wedges falling like this usually break UP.",
+        points: [[0, 80], [0.16, 50], [0.3, 66], [0.46, 38], [0.6, 52], [0.74, 30], [0.86, 40], [1, 68]],
+        labels: [
+          { text: "lower lows, barely", at: 0.74, anchor: "point", y: 30 },
+          { text: "range narrowing \u2014 selling dying", at: 0.45, anchor: "point", y: 66 },
+          { text: "breaks up", at: 0.97, anchor: "point", y: 68 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "cup-and-handle",
+        name: "Cup and Handle",
+        bias: "bullish",
+        signal: "A rounded U recovery (the cup), a small dip (the handle), then breakout over the rim. Slow base, strong launch.",
+        points: [[0, 74], [0.12, 46], [0.26, 28], [0.42, 22], [0.58, 30], [0.7, 52], [0.78, 74], [0.86, 62], [0.93, 70], [1, 90]],
+        neckline: 74,
+        labels: [
+          { text: "the cup \u2014 rounded base", at: 0.42, anchor: "point", y: 22 },
+          { text: "the handle \u2014 small dip", at: 0.86, anchor: "point", y: 62 },
+          { text: "rim breaks = launch", at: 0.97, anchor: "point", y: 90 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "support-resistance",
+        name: "Support & Resistance",
+        bias: "either",
+        signal: "Support is the floor buyers defend, resistance the ceiling sellers defend. Trade the reaction at the line, not the middle.",
+        points: [[0, 58], [0.14, 76], [0.28, 40], [0.42, 76], [0.56, 40], [0.7, 76], [0.84, 44], [1, 62]],
+        labels: [
+          { text: "RESISTANCE \u2014 ceiling sellers defend", at: 0.42, anchor: "point", y: 76 },
+          { text: "SUPPORT \u2014 floor buyers defend", at: 0.56, anchor: "point", y: 40 }
+        ]
+      }
+    ];
+    seq = (n, f) => Array.from({ length: n }, (_, i) => Math.round(f(i) * 10) / 10);
+    INDICATOR_IMAGES = [
+      {
+        kind: "indicator",
+        id: "rsi",
+        name: "RSI \u2014 Relative Strength Index",
+        signal: "RSI runs 0\u2013100. Over 70 = stretched hot, under 30 = washed out. It's a speedometer, not a signal by itself.",
+        price: seq(24, (i) => 34 + i * 2.1 + Math.sin(i / 2.4) * 4),
+        panel: {
+          name: "RSI",
+          values: seq(24, (i) => 42 + i * 1.7 + Math.sin(i / 2.4) * 7),
+          guides: [[70, "70 \u2014 overbought"], [30, "30 \u2014 oversold"]]
+        },
+        labels: [
+          { text: "price climbing", at: 0.8, anchor: "point", y: 82 },
+          { text: "RSI pushing over 70 \u2014 stretched", at: 0.8, anchor: "point", y: 20 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "rsi-divergence",
+        name: "RSI Divergence",
+        signal: "Price makes a higher high but RSI makes a lower high \u2014 momentum is lying. That's bearish divergence: the run is tired.",
+        price: [40, 48, 58, 66, 60, 54, 58, 66, 74, 80, 76, 70],
+        panel: {
+          name: "RSI",
+          values: [46, 56, 68, 76, 68, 58, 60, 64, 67, 65, 58, 50],
+          guides: [[70, "70"], [30, "30"]]
+        },
+        labels: [
+          { text: "price: HIGHER high", at: 0.82, anchor: "point", y: 80 },
+          { text: "RSI: LOWER high \u2014 divergence", at: 0.82, anchor: "point", y: 18 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "macd",
+        name: "MACD",
+        signal: "Fast line crosses over the slow signal line = momentum shifting up. Histogram bars shrinking = the move is losing steam.",
+        price: seq(24, (i) => 40 + Math.sin(i / 3.4) * 12 + i * 1.1),
+        panel: {
+          name: "MACD",
+          zero: true,
+          values: seq(24, (i) => Math.sin(i / 3.4 - 0.5) * 26),
+          bars: true
+        },
+        labels: [
+          { text: "histogram bars grow \u2014 momentum builds", at: 0.72, anchor: "point", y: 18 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "moving-average-crossover",
+        name: "Moving Average Crossover",
+        signal: "Fast average crosses ABOVE the slow one (golden cross) = trend turning up. Below (death cross) = trend turning down.",
+        price: seq(26, (i) => 62 - i * 1.15 + Math.max(0, i - 13) * 2.6 + Math.sin(i / 2) * 2.5),
+        overlays: [
+          { name: "fast MA", values: seq(26, (i) => 62 - i * 1.05 + Math.max(0, i - 13) * 2.3) },
+          { name: "slow MA", values: seq(26, (i) => 58 - i * 0.45 + Math.max(0, i - 16) * 1.1), dashed: true }
+        ],
+        labels: [
+          { text: "fast MA crosses ABOVE slow MA", at: 0.62, anchor: "point", y: 62 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "bollinger-bands",
+        name: "Bollinger Bands",
+        signal: "Bands wrap price like a rubber band. Squeeze = quiet before a move. Riding the upper band = strong, not automatically a sell.",
+        price: seq(26, (i) => 50 + Math.sin(i / 2.6) * (4 + Math.max(0, i - 14) * 1.6) + Math.max(0, i - 15) * 1.8),
+        overlays: [
+          { name: "upper band", values: seq(26, (i) => 58 + Math.max(0, i - 15) * 2.6) },
+          { name: "middle (20 MA)", values: seq(26, (i) => 50 + Math.max(0, i - 15) * 1.8), dashed: true },
+          { name: "lower band", values: seq(26, (i) => 42 + Math.max(0, i - 15) * 1) }
+        ],
+        labels: [
+          { text: "the squeeze \u2014 bands pinch", at: 0.4, anchor: "point", y: 64 },
+          { text: "expansion \u2014 move releases", at: 0.85, anchor: "point", y: 84 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "vwap",
+        name: "VWAP",
+        signal: "VWAP is the average price weighted by volume \u2014 the day's fair price. Above it buyers are winning the day, below it sellers are.",
+        price: seq(24, (i) => 46 + Math.sin(i / 3) * 9 + i * 0.9),
+        overlays: [{ name: "VWAP", values: seq(24, (i) => 47 + i * 0.75), dashed: true }],
+        labels: [
+          { text: "price above VWAP \u2014 buyers winning", at: 0.78, anchor: "point", y: 80 },
+          { text: "VWAP \u2014 fair price line", at: 0.3, anchor: "point", y: 40 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "fibonacci",
+        name: "Fibonacci Retracement",
+        signal: "After a big move, price often pulls back to 38.2%, 50%, or 61.8% of it before continuing. Those are the watch levels.",
+        price: [24, 34, 46, 58, 70, 82, 76, 68, 62, 58, 64, 74, 84],
+        levels: [
+          { y: 82, label: "0% \u2014 swing high" },
+          { y: 60, label: "38.2%" },
+          { y: 53, label: "50%" },
+          { y: 46, label: "61.8% \u2014 golden pocket" },
+          { y: 24, label: "100% \u2014 swing low" }
+        ],
+        labels: [
+          { text: "pullback stalls near 61.8%", at: 0.72, anchor: "point", y: 58 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "volume",
+        name: "Volume",
+        signal: "Volume is conviction. Breakouts on big green bars are real; breakouts on tiny bars are usually fakeouts.",
+        price: [44, 46, 45, 47, 46, 48, 47, 49, 52, 58, 66, 74, 80],
+        panel: { name: "VOLUME", bars: true, values: [22, 18, 20, 17, 19, 16, 18, 21, 34, 52, 68, 80, 64] },
+        labels: [
+          { text: "quiet base \u2014 low volume", at: 0.25, anchor: "point", y: 18 },
+          { text: "breakout bars explode \u2014 conviction", at: 0.85, anchor: "point", y: 18 }
+        ]
+      }
+    ];
+    LINES_IMAGES = [
+      {
+        kind: "lines",
+        id: "options-payoff",
+        name: "Options Payoff \u2014 Call vs Put",
+        signal: "Call pays when price rises past the strike; put pays when it falls. Flat part = max loss is the premium you paid.",
+        xLabel: "stock price at expiry \u2192",
+        yLabel: "profit / loss",
+        series: [
+          { name: "CALL", points: [[0, 34], [0.5, 34], [1, 88]] },
+          { name: "PUT", points: [[0, 88], [0.5, 34], [1, 34]], dashed: true }
+        ],
+        labels: [
+          { text: "strike price", at: 0.5, anchor: "point", y: 26 },
+          { text: "flat = premium lost, capped", at: 0.22, anchor: "point", y: 44 }
+        ]
+      },
+      {
+        kind: "lines",
+        id: "leverage-margin",
+        name: "Leverage & Margin",
+        signal: "Leverage multiplies BOTH ways: 10x means a 1% move is 10% of your margin \u2014 and a 10% move against you wipes it. Liquidation is real.",
+        xLabel: "price move against you \u2192",
+        yLabel: "your margin left",
+        series: [
+          { name: "1x \u2014 no leverage", points: [[0, 88], [1, 78]] },
+          { name: "10x leverage", points: [[0, 88], [0.1, 8], [1, 8]] }
+        ],
+        labels: [
+          { text: "10% move = margin gone at 10x", at: 0.12, anchor: "point", y: 20 }
+        ]
+      },
+      {
+        kind: "lines",
+        id: "order-types",
+        name: "Order Types on a Chart",
+        signal: "Market = now at any price. Limit = only at your price or better. Stop = triggers when price hits your line. Know which one you're placing.",
+        xLabel: "time \u2192",
+        yLabel: "price",
+        series: [
+          { name: "price", points: [[0, 40], [0.2, 58], [0.4, 48], [0.6, 70], [0.8, 62], [1, 78]] },
+          { name: "limit buy", points: [[0, 34], [1, 34]], dashed: true },
+          { name: "stop loss", points: [[0, 22], [1, 22]], dashed: true }
+        ],
+        labels: [
+          { text: "LIMIT \u2014 buy only down here", at: 0.5, anchor: "point", y: 38 },
+          { text: "STOP \u2014 exit if it falls here", at: 0.5, anchor: "point", y: 14 }
+        ]
+      }
+    ];
+    SUBJECT_IMAGES = [
+      ...CANDLESTICK_PATTERNS,
+      ...CHART_PATTERNS,
+      ...INDICATOR_IMAGES,
+      ...LINES_IMAGES
+    ];
+    SUBJECT_IMAGE_IDS = SUBJECT_IMAGES.map((i) => i.id);
+    ALIASES = [
+      [/\binverted hammer\b/, "inverted-hammer"],
+      [/\bshooting star\b/, "shooting-star"],
+      [/\bhanging man\b/, "hanging-man"],
+      [/\bdragonfly\b/, "dragonfly-doji"],
+      [/\bgravestone\b/, "gravestone-doji"],
+      [/\bbullish engulfing\b/, "bullish-engulfing"],
+      [/\bbearish engulfing\b/, "bearish-engulfing"],
+      [/\bmorning star\b/, "morning-star"],
+      [/\bevening star\b/, "evening-star"],
+      [/\bthree white soldiers\b/, "three-white-soldiers"],
+      [/\bthree black crows\b/, "three-black-crows"],
+      [/\bpiercing line\b/, "piercing-line"],
+      [/\bdark cloud\b/, "dark-cloud-cover"],
+      [/\btweezer (bottom|low)s?\b/, "tweezer-bottom"],
+      [/\btweezer (top|high)s?\b/, "tweezer-top"],
+      [/\bspinning top\b/, "spinning-top"],
+      [/\bmarubozu\b/, "marubozu"],
+      [/\bharami\b/, "harami"],
+      [/\bdoji\b/, "doji"],
+      [/\bhammer\b/, "hammer"],
+      [/\bengulfing\b/, "bullish-engulfing"],
+      [/\bcandle anatomy\b|\banatomy of a candle\b|\bparts of a candle\b|\bohlc\b/, "candle-anatomy"],
+      [/\binverse head and shoulders\b|\binverted head and shoulders\b/, "inverse-head-and-shoulders"],
+      [/\bhead and shoulders\b/, "head-and-shoulders"],
+      [/\bdouble top\b/, "double-top"],
+      [/\bdouble bottom\b/, "double-bottom"],
+      [/\bascending triangle\b/, "ascending-triangle"],
+      [/\bdescending triangle\b/, "descending-triangle"],
+      [/\bbull flag\b/, "bull-flag"],
+      [/\bbear flag\b/, "bear-flag"],
+      [/\brising wedge\b/, "rising-wedge"],
+      [/\bfalling wedge\b/, "falling-wedge"],
+      [/\bcup and handle\b/, "cup-and-handle"],
+      [/\bsupport and resistance\b|\bsupport & resistance\b|\bs\/r\b/, "support-resistance"],
+      [/\brsi divergence\b|\bdivergence\b/, "rsi-divergence"],
+      [/\brsi\b|relative strength/, "rsi"],
+      [/\bmacd\b/, "macd"],
+      [/\bgolden cross\b|\bdeath cross\b|\bmoving average\b|\bema\b|\bsma\b/, "moving-average-crossover"],
+      [/\bbollinger\b/, "bollinger-bands"],
+      [/\bvwap\b/, "vwap"],
+      [/\bfibonacci\b|\bfib\b/, "fibonacci"],
+      [/\bvolume\b/, "volume"],
+      [/\boptions? (payoff|basics|explained)\b|\bcall vs put\b|\bcalls and puts\b/, "options-payoff"],
+      [/\bleverage\b|\bmargin call\b|\bliquidation\b/, "leverage-margin"],
+      [/\border types?\b|\blimit order\b|\bstop order\b|\bmarket order\b/, "order-types"]
+    ];
+    FAMILIES = [
+      {
+        re: /\bcandlesticks?\b|\bcandle (types|patterns|sticks)\b|\bcandles\b/,
+        ids: [
+          "candle-anatomy",
+          "doji",
+          "hammer",
+          "bullish-engulfing",
+          "shooting-star",
+          "morning-star",
+          "bearish-engulfing",
+          "spinning-top",
+          "three-white-soldiers",
+          "evening-star",
+          "marubozu",
+          "tweezer-bottom"
+        ]
+      },
+      {
+        re: /\bchart patterns?\b|\bprice patterns?\b/,
+        ids: [
+          "head-and-shoulders",
+          "double-bottom",
+          "ascending-triangle",
+          "bull-flag",
+          "double-top",
+          "cup-and-handle",
+          "falling-wedge",
+          "descending-triangle"
+        ]
+      },
+      {
+        re: /\bindicators?\b|\btechnical analysis\b/,
+        ids: [
+          "rsi",
+          "macd",
+          "moving-average-crossover",
+          "bollinger-bands",
+          "fibonacci",
+          "vwap",
+          "volume",
+          "rsi-divergence"
+        ]
+      }
+    ];
+  }
+});
+
 // shared/carousel-slide-visual.ts
 function clauses(text3) {
   return text3.split(/[.;:—–\n]+|,\s+(?=(?:and|then|so|but|while|before|after)\b)/i).map((c) => c.trim()).filter((c) => c.length >= 8);
@@ -9011,7 +9768,21 @@ function fallbackSlideVisual(topic, heading, body, index = 0) {
     center: rule.type === "cycle" || rule.type === "network" ? shortLabel(topic, 18).toUpperCase() : void 0
   };
 }
-function normalizeSlideVisual(raw, topic, heading, body, index = 0) {
+function withSubjectImage(visual, topic, heading, body, index, total, aiImageId) {
+  const img = resolveSlideImage(topic, heading, body, index, total) ?? subjectImageById(aiImageId);
+  if (!img) return visual;
+  const ownSection = resolveSlideImage("", heading, body, 0, 1)?.id === img.id;
+  return {
+    ...visual,
+    imageId: img.id,
+    // Family-plan slides teach the dealt pattern by name; a slide
+    // already about that subject keeps its own heading.
+    heading: ownSection ? visual.heading : `${img.name} \u2014 what it actually looks like`,
+    caption: img.signal,
+    items: img.labels.slice(0, 4).map((l) => ({ label: l.text, note: img.signal }))
+  };
+}
+function normalizeSlideVisual(raw, topic, heading, body, index = 0, total = 1) {
   const v = raw ?? {};
   const type = CAROUSEL_VISUAL_TYPES.includes(v.type) ? v.type : null;
   const rawItems = Array.isArray(v.items) ? v.items : [];
@@ -9020,25 +9791,26 @@ function normalizeSlideVisual(raw, topic, heading, body, index = 0) {
     note: clean(it?.note, 100),
     value: it?.value != null ? clean(it.value, 16) : void 0
   })).filter((it) => it.label && it.note).slice(0, 5);
-  if (!type || items.length < 2) return fallbackSlideVisual(topic, heading, body, index);
-  return {
+  const base = !type || items.length < 2 ? fallbackSlideVisual(topic, heading, body, index) : {
     type,
     heading: clean(v.heading, 80) || `See it: ${shortLabel(heading || topic, 48)}`,
     caption: clean(v.caption, 200) || clean(body, 180),
     items: shapeItems(type, items, topic, heading, body),
     center: v.center ? clean(v.center, 24) : void 0
   };
+  return withSubjectImage(base, topic, heading, body, index, total, v.imageId);
 }
-function ensureSlideVisual(slide, topic, index = 0) {
+function ensureSlideVisual(slide, topic, index = 0, total = 1) {
   return {
     ...slide,
-    visual: normalizeSlideVisual(slide.visual, topic, slide.heading ?? "", slide.body ?? "", index)
+    visual: normalizeSlideVisual(slide.visual, topic, slide.heading ?? "", slide.body ?? "", index, total)
   };
 }
 var CAROUSEL_VISUAL_TYPES, clean, RULES, ROTATION;
 var init_carousel_slide_visual = __esm({
   "shared/carousel-slide-visual.ts"() {
     "use strict";
+    init_subject_images();
     CAROUSEL_VISUAL_TYPES = [
       "flow",
       "cycle",
@@ -24536,7 +25308,7 @@ var init_tradelocker = __esm({
               }
               const strippedSym = sym2.replace(/[._]?(PRO|ECN|STP|RAW|M|Z|A|B|C|R)\+?$/i, "");
               if (strippedSym !== sym2) symVariants.push(strippedSym);
-              const ALIASES = {
+              const ALIASES2 = {
                 "XAUUSD": ["GOLD", "XAU/USD", "GOLD/USD", "XAUUSD.PRO", "XAUUSDPRO"],
                 "GOLD": ["XAUUSD", "XAU/USD"],
                 "XAGUSD": ["SILVER", "XAG/USD"],
@@ -24550,7 +25322,7 @@ var init_tradelocker = __esm({
                 "UK100": ["FTSE100", "UKX"],
                 "JP225": ["JPN225", "NIKKEI", "N225"]
               };
-              const knownAliases = ALIASES[canonicalIndexSymbol(sym2)] || ALIASES[sym2] || [];
+              const knownAliases = ALIASES2[canonicalIndexSymbol(sym2)] || ALIASES2[sym2] || [];
               for (const alias of knownAliases) {
                 symVariants.push(alias);
                 symVariants.push(alias.replace("/", ""));
@@ -33187,12 +33959,12 @@ async function resolveToken(chainKey, token) {
   const c = DEFI_CHAINS[chainKey];
   const t = token.trim();
   if (/^0x[a-fA-F0-9]{40}$/i.test(t)) return "0x" + t.slice(2).toLowerCase();
-  const up = t.toUpperCase();
-  if (up === c.native || up === "ETH" || up === "NATIVE" || up === "POL" || up === "MATIC") return NATIVE_PSEUDO;
-  if (up === "USDC") return c.usdc;
-  if (up === "WETH") return c.weth;
+  const up2 = t.toUpperCase();
+  if (up2 === c.native || up2 === "ETH" || up2 === "NATIVE" || up2 === "POL" || up2 === "MATIC") return NATIVE_PSEUDO;
+  if (up2 === "USDC") return c.usdc;
+  if (up2 === "WETH") return c.weth;
   const idx = await loadTokenIndex(chainKey);
-  const candidates = SYMBOL_ALIASES[up] ?? [up];
+  const candidates = SYMBOL_ALIASES[up2] ?? [up2];
   for (const sym2 of candidates) {
     const addr = idx.get(sym2);
     if (addr) return addr;
@@ -38762,10 +39534,10 @@ function adxParts(bars, period) {
   if (n <= period * 2) return { adx, plus, minus };
   const trs = [0], pdm = [0], mdm = [0];
   for (let i = 1; i < n; i++) {
-    const up = bars[i].high - bars[i - 1].high;
+    const up2 = bars[i].high - bars[i - 1].high;
     const dn = bars[i - 1].low - bars[i].low;
-    pdm.push(up > dn && up > 0 ? up : 0);
-    mdm.push(dn > up && dn > 0 ? dn : 0);
+    pdm.push(up2 > dn && up2 > 0 ? up2 : 0);
+    mdm.push(dn > up2 && dn > 0 ? dn : 0);
     trs.push(Math.max(bars[i].high - bars[i].low, Math.abs(bars[i].high - bars[i - 1].close), Math.abs(bars[i].low - bars[i - 1].close)));
   }
   let sTr = 0, sP = 0, sM = 0;
@@ -38922,21 +39694,21 @@ function volumeProfileSeries(bars, lookback, vaPct) {
     }
     let pocBin = 0;
     for (let b = 1; b < BINS; b++) if (bins[b] > bins[pocBin]) pocBin = b;
-    let acc = bins[pocBin], up = pocBin, dn = pocBin;
+    let acc = bins[pocBin], up2 = pocBin, dn = pocBin;
     const target = total * (vaPct / 100);
-    while (acc < target && (up < BINS - 1 || dn > 0)) {
-      const upVol = up < BINS - 1 ? bins[up + 1] : -1;
+    while (acc < target && (up2 < BINS - 1 || dn > 0)) {
+      const upVol = up2 < BINS - 1 ? bins[up2 + 1] : -1;
       const dnVol = dn > 0 ? bins[dn - 1] : -1;
       if (upVol >= dnVol && upVol >= 0) {
-        up++;
-        acc += bins[up];
+        up2++;
+        acc += bins[up2];
       } else if (dnVol >= 0) {
         dn--;
         acc += bins[dn];
       } else break;
     }
     poc[i] = lo2 + (pocBin + 0.5) * width;
-    vah[i] = lo2 + (up + 1) * width;
+    vah[i] = lo2 + (up2 + 1) * width;
     val[i] = lo2 + dn * width;
   }
   return { poc, vah, val };
@@ -53936,11 +54708,11 @@ function adx14(bars) {
   const dxs = [];
   for (let i = 1; i < bars.length; i++) {
     const h = bars[i].high, l = bars[i].low, pc = bars[i - 1].close;
-    const up = h - bars[i - 1].high, dn = bars[i - 1].low - l;
+    const up2 = h - bars[i - 1].high, dn = bars[i - 1].low - l;
     const t = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
     tr = tr - tr / 14 + t;
-    pdm = pdm - pdm / 14 + (up > dn && up > 0 ? up : 0);
-    mdm = mdm - mdm / 14 + (dn > up && dn > 0 ? dn : 0);
+    pdm = pdm - pdm / 14 + (up2 > dn && up2 > 0 ? up2 : 0);
+    mdm = mdm - mdm / 14 + (dn > up2 && dn > 0 ? dn : 0);
     if (i >= 14 && tr > 0) {
       const pdi = 100 * pdm / tr, mdi = 100 * mdm / tr;
       dxs.push(pdi + mdi > 0 ? 100 * Math.abs(pdi - mdi) / (pdi + mdi) : 0);
@@ -58428,6 +59200,7 @@ Return a JSON object with these exact fields:
       "body": "one short supporting line (max 100 chars) \u2014 sharpens or proves the heading, never repeats it",
       "imagePrompt": "a vivid, concrete visual scene description (1 sentence) for an AI image generator to render as this slide's dark, moody background. Dark/cinematic tones only. No text overlays, no logos, no UI screenshots. If the scene includes people, they should be Black, Brown, or Indigenous people of color in contemporary urban/hip-hop-inspired style (streetwear, sneakers, fitted caps), with smartphones and modern tech woven in naturally \u2014 this reflects VEDD's inner-city audience, not a generic stock-photo cast.",
       "visual": {
+        "imageId": "REQUIRED when this slide's subject is in the picture library \u2014 the ACTUAL picture of the subject (real candlestick pattern / chart pattern / indicator drawing), one of: ${SUBJECT_IMAGE_IDS.join(" | ")}. Omit only when no library picture matches the subject.",
         "type": "REQUIRED subject diagram type, one of: ${CAROUSEL_VISUAL_TYPES.join(" | ")}",
         "heading": "what the picture teaches, naming the EXACT subject of THIS slide (max 60 chars)",
         "caption": "street-language 'what to see' line explaining the diagram (max 140 chars)",
@@ -58440,7 +59213,7 @@ Return a JSON object with these exact fields:
   ]
 }
 
-VISUAL RULE (locked): EVERY slide must carry a "visual" \u2014 an image OF the subject, not just words explaining it. Pick the diagram type that matches the slide's subject (chart for levels/candles, guardrail for risk/discipline, dials for position size, flow for steps, contrast for vs/mistakes, cycle for journal/review loops, anatomy for parts of a thing, funnel for filtering/leads, layers for security, network for community, scale for supply/demand, split for budgets/allocations, gauge for sentiment/scores, timeline for stages over time). 2-5 items, every label a real part of THIS slide's subject \u2014 never generic filler, never the same diagram sequence repeated slide after slide. No slide ships text-only.
+VISUAL RULE (locked): EVERY slide must carry a "visual" \u2014 an image OF the subject, not just words explaining it. When the subject is in the picture library, set visual.imageId to that exact picture (a slide about the doji gets the actual doji candles; "candlestick types" means one DIFFERENT real pattern per slide \u2014 doji, hammer, engulfing, shooting star... \u2014 never the same chart repeated). Otherwise pick the diagram type that matches the slide's subject (chart for levels/candles, guardrail for risk/discipline, dials for position size, flow for steps, contrast for vs/mistakes, cycle for journal/review loops, anatomy for parts of a thing, funnel for filtering/leads, layers for security, network for community, scale for supply/demand, split for budgets/allocations, gauge for sentiment/scores, timeline for stages over time). 2-5 items, every label a real part of THIS slide's subject \u2014 never generic filler, never the same diagram sequence repeated slide after slide. No slide ships text-only.
 
 Write exactly ${slideCount} slides, in logical order (slide 1 is a hook that stops the scroll, the last slide is always a CTA to join VEDD).`;
   const response = await openai2.chat.completions.create({
@@ -58472,7 +59245,7 @@ ${context}` : ""}` }
     imagePrompt: s.imagePrompt || fallbackSlides[i]?.imagePrompt || "A clean, modern trading desk scene, warm natural light",
     visual: s.visual
   })) : fallbackSlides;
-  const slides = rawSlides.map((s, i) => ensureSlideVisual(s, topic, i));
+  const slides = rawSlides.map((s, i) => ensureSlideVisual(s, topic, i, rawSlides.length));
   return {
     title: data.title || `How ${topic} Works`,
     caption: data.caption || `Here's exactly how ${topic} works on VEDD \u2014 swipe through, then start free at veddbuild.xyz.`,
@@ -58751,6 +59524,7 @@ var init_openai = __esm({
   "server/openai.ts"() {
     "use strict";
     init_carousel_slide_visual();
+    init_subject_images();
     init_github_strategy_context();
     init_confirmation_learning();
     init_ai_usage();
@@ -64057,9 +64831,9 @@ function rsi2(c, n) {
   let g = 0, l = 0;
   for (let i = 1; i < c.length; i++) {
     const d = c[i] - c[i - 1];
-    const up = Math.max(d, 0), dn = Math.max(-d, 0);
+    const up2 = Math.max(d, 0), dn = Math.max(-d, 0);
     if (i <= n) {
-      g += up;
+      g += up2;
       l += dn;
       if (i === n) {
         g /= n;
@@ -64068,7 +64842,7 @@ function rsi2(c, n) {
       }
       continue;
     }
-    g = (g * (n - 1) + up) / n;
+    g = (g * (n - 1) + up2) / n;
     l = (l * (n - 1) + dn) / n;
     out[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
   }
@@ -64170,9 +64944,9 @@ function buildSignals(id, b, params) {
         const prev = b[i - 1], cur = b[i];
         const pb = Math.abs(prev.c - prev.o), cb = Math.abs(cur.c - cur.o);
         if (pb === 0 || cb < pb * bodyX) continue;
-        const down = c[i - 1] < c[i - 1 - tl], up = c[i - 1] > c[i - 1 - tl];
-        if (down && prev.c < prev.o && cur.c > cur.o && cur.c >= prev.o && cur.o <= prev.c) sig[i] = "BUY";
-        else if (up && prev.c > prev.o && cur.c < cur.o && cur.c <= prev.o && cur.o >= prev.c) sig[i] = "SELL";
+        const down2 = c[i - 1] < c[i - 1 - tl], up2 = c[i - 1] > c[i - 1 - tl];
+        if (down2 && prev.c < prev.o && cur.c > cur.o && cur.c >= prev.o && cur.o <= prev.c) sig[i] = "BUY";
+        else if (up2 && prev.c > prev.o && cur.c < cur.o && cur.c <= prev.o && cur.o >= prev.c) sig[i] = "SELL";
       }
       break;
     }
@@ -71075,9 +71849,9 @@ function volumeProfileSignal(candles) {
   let included = vol[pocIdx];
   let loIdx = pocIdx, hiIdx = pocIdx;
   while (included < totalVol * 0.7 && (loIdx > 0 || hiIdx < bins - 1)) {
-    const down = loIdx > 0 ? vol[loIdx - 1] : -1;
-    const up = hiIdx < bins - 1 ? vol[hiIdx + 1] : -1;
-    if (up >= down) {
+    const down2 = loIdx > 0 ? vol[loIdx - 1] : -1;
+    const up2 = hiIdx < bins - 1 ? vol[hiIdx + 1] : -1;
+    if (up2 >= down2) {
       hiIdx++;
       included += vol[hiIdx];
     } else {
@@ -79795,8 +80569,8 @@ async function mastery() {
 async function buildWeeklyRecap() {
   const w = await fxWeek();
   if (!w) return null;
-  const up = w.pct >= 0;
-  const hook = up ? pick2(["The AI engine closed the week green.", "Another week of the engine doing its thing.", "Week in the books \u2014 engine finished up."]) : pick2(["Red week for the engine \u2014 here\u2019s the honest breakdown.", "Not every week is green. Full transparency below."]);
+  const up2 = w.pct >= 0;
+  const hook = up2 ? pick2(["The AI engine closed the week green.", "Another week of the engine doing its thing.", "Week in the books \u2014 engine finished up."]) : pick2(["Red week for the engine \u2014 here\u2019s the honest breakdown.", "Not every week is green. Full transparency below."]);
   const lines = [
     `Week result: ${pct2(w.pct, 2)} of account`,
     `Signals: ${w.signals} \xB7 Win rate ${w.winRate.toFixed(0)}%`,
@@ -79809,7 +80583,7 @@ async function buildWeeklyRecap() {
       eyebrow: "Live \xB7 weekly recap",
       title: "AI FX engine \u2014 this week",
       big: pct2(w.pct, 2),
-      bigColor: up ? "#34d399" : "#f87171",
+      bigColor: up2 ? "#34d399" : "#f87171",
       sub: "of account, all live trades",
       series: w.series,
       rows: [["Signals traded", String(w.signals)], ["Win rate", `${w.winRate.toFixed(0)}%`], ...w.best ? [["Best pair", `${w.best.pair} ${pct2(w.best.pct, 2)}`]] : []]
@@ -80043,7 +80817,7 @@ async function buildDailyUpdate() {
   const f2 = fx.models.find((x) => x.model === "M2"), f1 = fx.models.find((x) => x.model === "M1");
   if (!d && !f2 && !f1) return null;
   const day = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  const up = (d?.pct ?? 0) >= 0;
+  const up2 = (d?.pct ?? 0) >= 0;
   const live = d ? `Last 24h (live): ${pct2(d.pct, 2)} of account \xB7 ${d.signals} signal${d.signals === 1 ? "" : "s"} \xB7 ${d.winRate.toFixed(0)}% win rate` : "Last 24h (live): no closed trades";
   const shadow = [f2 && `Trend model (shadow): ${f2.trades} ideas, ${(f2.winRate * 100).toFixed(0)}% (${lvl(f2.level)})`, f1 && `Range model (shadow): ${f1.trades} ideas, ${(f1.winRate * 100).toFixed(0)}% (${lvl(f1.level)})`].filter(Boolean);
   return {
@@ -80053,7 +80827,7 @@ async function buildDailyUpdate() {
       eyebrow: "Daily engine update",
       title: "AI FX engine \u2014 last 24h",
       big: d ? pct2(d.pct, 2) : "\u2014",
-      bigColor: d ? up ? "#34d399" : "#f87171" : "#94a3b8",
+      bigColor: d ? up2 ? "#34d399" : "#f87171" : "#94a3b8",
       sub: d ? "of account, live trades" : "no closed trades in the last 24h",
       series: d?.series,
       rows: [...d ? [["Signals", String(d.signals)], ["Win rate", `${d.winRate.toFixed(0)}%`]] : [], ...f2 ? [["Trend model", `${f2.trades} ideas \xB7 ${lvl(f2.level)}`]] : []]
@@ -80155,7 +80929,7 @@ async function buildChallengeDaily() {
   const trades = Number(tr.rows[0]?.n) || 0;
   const usd$ = (x) => `${x >= 0 ? "+" : "-"}$${Math.abs(x).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
   const bal$ = (x) => `$${x.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
-  const up = (dayUsd ?? 0) >= 0;
+  const up2 = (dayUsd ?? 0) >= 0;
   const title = `${firm} $${Math.round(size / 1e3)}K challenge${dayN ? ` \u2014 day ${dayN}` : ""}`;
   const dayLine = dayUsd != null ? `Yesterday: ${usd$(dayUsd)} (${pct2(dayPct, 2)}) \xB7 ${trades} trade${trades === 1 ? "" : "s"}` : `Yesterday: first tracked day`;
   const totLine = `Balance: ${bal$(nowEq)} \xB7 Total: ${usd$(totUsd)} (${pct2(totPct, 2)})`;
@@ -80167,11 +80941,11 @@ async function buildChallengeDaily() {
       eyebrow: "Live \xB7 prop firm challenge",
       title,
       big: dayUsd != null ? usd$(dayUsd) : bal$(nowEq),
-      bigColor: dayUsd == null ? "#f8fafc" : up ? "#34d399" : "#f87171",
+      bigColor: dayUsd == null ? "#f8fafc" : up2 ? "#34d399" : "#f87171",
       sub: dayUsd != null ? `yesterday (${pct2(dayPct, 2)}) \xB7 real account, real money` : "starting balance tracked from today",
       rows: [["Balance", bal$(nowEq)], ["Total since start", `${usd$(totUsd)} (${pct2(totPct, 2)})`], [`Target ${target}%`, `${progress2.toFixed(0)}% there`], ["Trades yesterday", String(trades)]]
     },
-    ig: `${up ? "\u{1F4C8}" : "\u{1F4C9}"} ${title}
+    ig: `${up2 ? "\u{1F4C8}" : "\u{1F4C9}"} ${title}
 
 ${dayLine}
 ${totLine}
@@ -80183,7 +80957,7 @@ ${RISK}
 
 #propfirm #fundedtrader #forex #aitrading #challenge #buildinpublic`,
     x: [
-      `${up ? "\u{1F4C8}" : "\u{1F4C9}"} ${title}
+      `${up2 ? "\u{1F4C8}" : "\u{1F4C9}"} ${title}
 
 ${dayLine}
 ${totLine}`,
@@ -93816,7 +94590,9 @@ __export(devotional_narration_exports, {
   chunkNarration: () => chunkNarration,
   devotionalNarrationPath: () => devotionalNarrationPath,
   devotionalNarrationText: () => devotionalNarrationText,
-  ensureDevotionalNarration: () => ensureDevotionalNarration
+  ensureDevotionalNarration: () => ensureDevotionalNarration,
+  ensureGVoiceNarration: () => ensureGVoiceNarration,
+  gVoiceText: () => gVoiceText
 });
 import { promises as fs19 } from "fs";
 import path20 from "path";
@@ -93843,22 +94619,35 @@ function chunkNarration(text3, max = 900) {
   if (cur) chunks.push(cur);
   return chunks;
 }
+function gVoiceText(raw) {
+  return String(raw || "").replace(/\[YOUR REFERRAL LINK\]/gi, "your referral link").replace(/\[Referrer's Name\]/gi, "your referrer").replace(/\[Name\]/gi, "friend").replace(/\[Your Name\]/gi, "your ambassador").replace(/https?:\/\/\S+/g, "").replace(/[\u2600-\u27BF\u2190-\u21FF\uFE0F]|\uD83C[\uDF00-\uDFFF]|\uD83D[\uDC00-\uDE4F\uDE80-\uDEFF]|\uD83E[\uDD00-\uDDFF]/g, " ").replace(/[*_~`#>]/g, "").replace(/\s+/g, " ").trim();
+}
+async function ensureGVoiceNarration(cacheKey, rawText) {
+  if (!/^[a-z0-9][a-z0-9-]{0,60}$/.test(cacheKey)) throw new Error("bad cache key");
+  const { createHash: createHash4 } = await import("crypto");
+  const text3 = gVoiceText(rawText).slice(0, 4e4);
+  const hash = createHash4("sha256").update(text3).digest("hex").slice(0, 10);
+  const dir = process.env.LESSON_MEDIA_DIR || "/opt/vedd-media";
+  const file = path20.join(dir, "audio", "g-voice", `${cacheKey}-${hash}.mp3`);
+  return ensureNarrationFile(cacheKey, file, text3);
+}
 async function ensureDevotionalNarration(date2, devotional) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date2)) throw new Error("bad date");
-  const file = devotionalNarrationPath(date2);
+  return ensureNarrationFile(date2, devotionalNarrationPath(date2), devotionalNarrationText(devotional));
+}
+async function ensureNarrationFile(key, file, text3) {
   try {
     const st = await fs19.stat(file);
     if (st.size > 1e3) return file;
   } catch {
   }
-  const existing = inFlight2.get(date2);
+  const existing = inFlight2.get(key);
   if (existing) return existing;
   const job = (async () => {
     if (process.env.DEVOTIONAL_NARRATION === "off") throw new Error("narration disabled");
     const orKey2 = process.env.OPENROUTER_API_KEY;
     if (!orKey2) throw new Error("no OpenRouter key configured for G-voice narration");
-    const text3 = devotionalNarrationText(devotional);
-    if (!text3) throw new Error("devotional has no speakable text");
+    if (!text3) throw new Error("no speakable text");
     const parts = [];
     for (const chunk of chunkNarration(text3)) {
       const ctrl = new AbortController();
@@ -93888,14 +94677,14 @@ async function ensureDevotionalNarration(date2, devotional) {
     const tmp = `${file}.tmp-${process.pid}`;
     await fs19.writeFile(tmp, Buffer.concat(parts));
     await fs19.rename(tmp, file);
-    console.log(`[devotional-narration] ${date2} G-voice mp3 cached (${parts.length} chunk(s))`);
+    console.log(`[g-voice-narration] ${key} mp3 cached (${parts.length} chunk(s))`);
     return file;
   })();
-  inFlight2.set(date2, job);
+  inFlight2.set(key, job);
   try {
     return await job;
   } finally {
-    inFlight2.delete(date2);
+    inFlight2.delete(key);
   }
 }
 var G_VOICE_ID, inFlight2;
@@ -93904,6 +94693,402 @@ var init_devotional_narration = __esm({
     "use strict";
     G_VOICE_ID = "nJvj5shg2xu1GKGxqfkE";
     inFlight2 = /* @__PURE__ */ new Map();
+  }
+});
+
+// shared/ambassador-sales-script.ts
+var ambassador_sales_script_exports = {};
+__export(ambassador_sales_script_exports, {
+  SALES_FEATURE_SECTIONS: () => SALES_FEATURE_SECTIONS,
+  SALES_SCRIPT_SECTIONS: () => SALES_SCRIPT_SECTIONS,
+  closingScripts: () => closingScripts,
+  demoPoints: () => demoPoints,
+  discoveryQuestions: () => discoveryQuestions,
+  followUps: () => followUps,
+  hooks: () => hooks,
+  objections: () => objections,
+  painSolutions: () => painSolutions,
+  pricingScripts: () => pricingScripts,
+  salesScriptSection: () => salesScriptSection
+});
+function salesScriptSection(id) {
+  return SALES_SCRIPT_SECTIONS.find((s) => s.id === id) ?? null;
+}
+var hooks, discoveryQuestions, painSolutions, demoPoints, pricingScripts, objections, closingScripts, followUps, join11, SALES_SCRIPT_SECTIONS, SALES_FEATURE_SECTIONS;
+var init_ambassador_sales_script = __esm({
+  "shared/ambassador-sales-script.ts"() {
+    "use strict";
+    hooks = [
+      {
+        label: "Cold Call",
+        text: `"Aye [Name], real talk \u2014 I'm reaching out 'cause I been putting people on to something that's been lowkey changing the game for traders. It's called VEDD AI and no cap, this thing does the whole chart analysis for you, drops the entry, the stop loss, the take profit \u2014 all of it \u2014 in like 30 seconds. Most people out here fumbling the bag 'cause they don't have the right tools. I think this could hit different for you. You got 5 minutes right now or nah?"`
+      },
+      {
+        label: "Warm Lead / DM",
+        text: `"Aye [Name] what's good! I saw you're into trading \u2014 bro/sis I had to put you on to VEDD AI. This thing is different, fr. AI does the chart breakdowns, runs live signals, builds EAs for your MT5, got a whole Solana scanner \u2014 it's giving full trading desk energy for one low monthly. No cap it's been a W for me and I think you'd vibe with it heavy. Let me show you real quick, you free for 10?"`
+      },
+      {
+        label: "Referral",
+        text: `"Hey [Name], [Referrer's Name] put me onto you \u2014 said you're the one I need to talk to! They been locked in with VEDD AI and told me you'd be the perfect fit. It's an AI trading platform \u2014 chart analysis, live signals, EA generator, Solana scanner, the whole bag. On God it's built for people who move serious in these markets. I don't wanna waste your time but I know once you see it you'll understand why [Referrer's Name] sent me. When can we connect for a quick 10?"`
+      },
+      {
+        label: "Social Media / IG/TikTok DM",
+        text: `"Hey [Name] \u{1F44B} I see you're out here in the trading space \u2014 I had to slide in your DMs because I feel like you're sleepin on something. It's called VEDD AI and it's lowkey the plug for traders rn. AI chart analysis, live trade signals, EA builder for MT5, Solana token scanner \u2014 all in one. Not gonna cap you, it's been bussin for me and I think you'd eat with this. Wanna see how it works? I can break it down no pressure \u{1F525}"`
+      },
+      {
+        label: "Community / In-Person",
+        text: `"Aye real quick \u2014 you trade? I gotta put you on to something. There's this AI platform called VEDD, and bro it's not like them other things out here. This one actually analyzes your charts, drops full trade setups, runs a live engine 24/7, and builds EAs for MetaTrader. I been using it and it's been moving different. They got a free plan too so there's no risk. Let me send you the link and you can see for yourself \u2014 secure the bag, you feel me?"`
+      }
+    ];
+    discoveryQuestions = [
+      {
+        q: "Aye so what you trading out here \u2014 you in forex, crypto, stocks, or you doing a lil bit of everything?",
+        tip: "Listen for: what they trade, how deep they are, what tools or apps they're already using. This tells you which VEDD features to push hardest."
+      },
+      {
+        q: "Real talk \u2014 how long you been at it and would you say you've been eating good off it or is it still a struggle?",
+        tip: "This is where the bag pain comes out. If they're losing or inconsistent, that's your whole pitch right there. Let them vent \u2014 don't interrupt."
+      },
+      {
+        q: "So how you moving right now \u2014 you doing your own analysis, following somebody's signals, or are you just out here winging it?",
+        tip: "If they're in a Telegram signal group or paying for another tool, VEDD replaces it at the same or lower cost with way more firepower. That's your angle."
+      },
+      {
+        q: "What's the one thing in your trading right now that's holding you back from really securing the bag?",
+        tip: "The golden question \u2014 just be quiet and let them talk. Whatever they say becomes your entire VEDD pitch. Use their exact words back at them."
+      },
+      {
+        q: "If you could fix one thing about how you trade in the next 30 days and level up for real \u2014 what would that look like for you?",
+        tip: "This gets them thinking about their future W. Connect that W directly to the VEDD feature that delivers it. Make it feel like it was made for their situation."
+      },
+      {
+        q: "You ever heard of VEDD before or is this the first time you're seeing it?",
+        tip: `If they've heard of it: "What's your impression so far?" If not: "Perfect \u2014 let me show you something different." Adjust your energy based on their familiarity.`
+      }
+    ];
+    painSolutions = [
+      {
+        pain: "Taking L's / no consistent system",
+        solution: `"Real talk \u2014 that's exactly what VEDD fixes. Most people out here are guessing. VEDD uses GPT-4o to analyze your chart in seconds and gives you the full breakdown \u2014 signal direction, entry point, stop loss, take profit, confidence score. No cap. No more vibing on bad setups and watching your bag shrink. Every trade you take is backed by AI, not feelings."`
+      },
+      {
+        pain: "Spending too much time on analysis / staring at charts",
+        solution: `"Bro you don't have to be glued to your screen no more. Upload any chart \u2014 or connect your MT5 \u2014 and VEDD's engine hits 12+ indicators simultaneously: RSI, MACD, Bollinger Bands, VWAP, volume, all of it \u2014 under 30 seconds and you get the full read. You could be doing other things and still be locked in. That's moving different."`
+      },
+      {
+        pain: "Trading emotional / getting FOMO / no discipline",
+        solution: `"That's the real bag killer right there \u2014 emotions. VEDD's Live Trading Engine runs 24/7 completely autonomous. It takes the trades, manages the positions, no hesitation, no FOMO, no panic selling. The AI doesn't have feelings. It just executes. That's the difference between retail traders and people who are actually eating off this."`
+      },
+      {
+        pain: "Paying for too many separate tools / overspending",
+        solution: `"You're out here subsidizing 5 different subscriptions when VEDD does all of it in one spot. TradingView, signal Telegram, EA builder, copy trade service, news sentiment tool \u2014 that's $200-300/month easy. VEDD starts at $49.95. Same features, one platform. That's not just a W \u2014 that's just facts."`
+      },
+      {
+        pain: "No coding knowledge / can't build EAs",
+        solution: `"You don't need to know how to code, period. VEDD's EA Generator has 18 built-in strategies \u2014 scalping, breakout, momentum, sniper. One click and it builds the full Expert Advisor for MT4 or MT5. Download it, drag it in, it runs. The coding barrier was the only thing keeping most people out. VEDD just unlocked the door."`
+      },
+      {
+        pain: "In a signal group that's not hitting / bad signals",
+        solution: `"On God \u2014 those Telegram signal groups are one person's opinion. Some random dude thinking he knows what the market's doing. VEDD runs 12+ indicators PLUS GPT-4o AI analysis PLUS live news sentiment all at the same time. It's not a comparison. Level up and stop paying for someone's guesses."`
+      },
+      {
+        pain: "Got my own strategy idea but can't code it / scared to test it with real money",
+        solution: `"That's literally what the Strategy Studio was built for. You build your idea yourself \u2014 volume profile, ICT, ORB, VWAP, session filters, breakeven rules \u2014 no code at all. Backtest it on history in minutes. Then run it in Shadow mode: live prices, virtual money, and it builds a real record of every decision. You find out if your idea is real BEFORE your money does. And if it proves out in Shadow, you can even list it in the Brain Marketplace and let other traders subscribe to it. Your idea stops being a theory and becomes a product."`
+      },
+      {
+        pain: "Want to get into crypto / Solana but don't know where to start",
+        solution: `"VEDD has a whole Solana token scanner that AI scans trending tokens, scores them on sentiment, tokenomics, whale activity \u2014 and you can paper trade first before putting real money in. It's literally built for people who want to move smart in crypto without getting rugged. No cap."`
+      }
+    ];
+    demoPoints = [
+      { step: "1. Chart Analysis \u2014 The Main Plug", detail: `"Aight watch this \u2014 take any chart you're looking at right now, upload it or type in the pair, and VEDD's AI gives you the full breakdown in like 30 seconds. Trend direction, entry zone, stop loss, take profit, confidence score \u2014 everything. This is what a professional analyst would charge you for, and the AI does it instantly. That's the whole bag right there."` },
+      { step: "2. Multi-Timeframe Analysis \u2014 See the Full Picture", detail: `"This is the one that hits different. You run your pair across 5 timeframes at once \u2014 1H, 4H, Daily, Weekly, whatever \u2014 and VEDD shows you where all of them agree. When the daily, the 4-hour, and the 1-hour are all saying the same thing? That's a high-confluence setup. That's how the smart money moves. Retail traders don't have access to this \u2014 you do."` },
+      { step: "3. Live Trading Engine \u2014 Set It and Secure the Bag", detail: `"The Live Engine is on another level, fr. It monitors 20+ pairs 24/7 \u2014 while you sleep, while you're at work, while you're living your life. It computes indicators, pulls live news sentiment, and executes trades automatically via TradeLocker. Also syncs signals straight to your MT5 via a free EA. You don't have to be locked to a screen. The AI stays on go for you."` },
+      { step: "4. EA Generator \u2014 No Code, No Cap", detail: '"This one is slept on. VEDD has 18 built-in trading strategies \u2014 scalping, breakout, momentum, sniper mode. You pick the one that fits your style, click generate, and it builds a full Expert Advisor for MT4 or MT5. Download it, drop it in MetaTrader, and it runs. No coding, no technical knowledge needed. Most people pay hundreds for custom EAs \u2014 VEDD does it with one click."' },
+      { step: "5. Solana Scanner \u2014 Crypto Bag Alert", detail: `"For my crypto people \u2014 VEDD has an AI scanner that goes through trending Solana tokens and scores them. Sentiment, tokenomics, whale activity, on-chain data \u2014 all analyzed. You can paper trade first before putting any real money in. It's built so you can move smart in crypto without getting caught in a rug pull. IYKYK."` },
+      { step: "6. Workforce Academy \u2014 Level Up Your Knowledge", detail: `"VEDD isn't just a tool \u2014 it's a whole education ecosystem. The Workforce Academy has 12 full courses: AI trading, Web3, financial literacy, credit building, entrepreneurship. You complete courses, earn certificates that stack for grant eligibility, and level up your knowledge while you level up your bag. It's built for communities that been slept on."` },
+      { step: "7. VEDD Token Rewards \u2014 Earn While You Learn", detail: `"Every analysis you run, every EA you build, every trade that executes \u2014 you're earning VEDD tokens. Those tokens are redeemable for subscription credits, exclusive features, and governance votes in the ecosystem. You're not just using a platform \u2014 you're building equity in it. That's the difference."` },
+      { step: "8. Strategy Studio & Shadow Mode \u2014 Build Your Own, Test It First", detail: `"Now this one is for the traders who got their OWN ideas. The Strategy Studio lets you build your own strategy \u2014 volume profile, ICT, opening range breakout, VWAP, Ichimoku, Supertrend, the serious blocks \u2014 no code, and there's 13 presets to start from. You backtest it on history first. Then you deploy it to Shadow mode: it trades live prices with VIRTUAL money and builds a real record \u2014 no real dollars at risk while you find out if your idea actually holds up. If the record proves out, you deploy it live on your own broker account \u2014 or you list it in the Brain Marketplace with the 'Proven in shadow' label and charge a one-time price or a monthly subscription, and other traders deploy it the same way. Build it, backtest it, prove it in Shadow, then trade it or sell it. And I'ma keep it real \u2014 Shadow is virtual money, so nobody's calling that earnings. It's proof of how the strategy behaves, and that proof is the whole point."` }
+    ];
+    pricingScripts = [
+      {
+        plan: "Free Plan \u2014 The Starter W",
+        price: "$0 \u2014 No credit card",
+        script: `"First off \u2014 there's a free plan. Zero dollars. No credit card. You can get in right now and see everything with your own eyes. Chart analysis, EA generator, the full platform. Most people who start on the free plan upgrade within the first week 'cause once you see what it does, it's lowkey hard to go back. Start there. I'll send you the link right now."`
+      },
+      {
+        plan: "Starter \u2014 $49.95/mo",
+        price: "$49.95/mo",
+        script: `"The Starter plan is $49.95 a month \u2014 and real talk, you probably spending more than that right now on tools that ain't moving the needle. Most people in Telegram signal groups are paying $50 just for someone's opinion. VEDD gives you AI chart analysis, the EA generator, live signals, multi-timeframe analysis, AND the Solana scanner for the same price. That's not 5 tools \u2014 that's one. Do the math on that."`
+      },
+      {
+        plan: "Premium \u2014 $149.99/mo",
+        price: "$149.99/mo",
+        script: `"Premium is where it gets real \u2014 $149.99 a month. You get the full Live Trading Engine running 24/7, priority AI models, unlimited analyses, everything unlocked. Break it down: that's less than $5 a day for a full AI trading system working for you around the clock while you're sleep, at work, living your life. If you're trying to make trading a real income stream \u2014 not a hobby \u2014 this is the move. And lowkey it pays for itself fast."`
+      },
+      {
+        plan: "Yearly \u2014 $999.99",
+        price: "$999.99 \u2014 Best value",
+        script: `"The yearly deal is $999.99 \u2014 one time, and you're locked in. No monthly fees ever again. Compare that to $149.99 times 12 \u2014 that's $1,800 a year on monthly. You're saving $800, basically getting 5 months free. If you're serious about this and you're not just kicking tires, the yearly is the bag move. Most people who are committed to their trading grab this one. Real ones know."`
+      }
+    ];
+    objections = [
+      {
+        objection: "It's too expensive / I'm on a budget.",
+        response: `"Facts, I hear you \u2014 and I respect that. But real talk, what are you paying right now? Signal groups, charting tools, EAs, all that? Most traders out here are dropping $150\u2013$300 a month spread across different stuff that still ain't consistent. VEDD puts all of that in one spot starting at $49.95. And there's a free plan with zero credit card \u2014 so there's literally no risk to getting in and seeing it with your own eyes first. Stop fumbling the bag on separate tools."`
+      },
+      {
+        objection: "I need to think about it / let me think on it.",
+        response: `"That's valid \u2014 and I'm not here to pressure you. But can I ask real quick: what specifically do you need to think through? Is it the price, whether it fits your style, something else? I just want to make sure I give you the right info so you're not going back and forth on something that has a free trial. Most people who say 'let me think' are really just one question away from understanding it. What's the thing that's making you hesitate?"`
+      },
+      {
+        objection: "I already got signals / I got a broker.",
+        response: `"On God \u2014 VEDD doesn't replace your broker, it works with it. It connects straight to MT5 and can push signals directly to your account. And your signal group? Lowkey respect the hustle, but that's one person's read on the market. VEDD runs 12+ indicators simultaneously PLUS GPT-4o AI analysis PLUS live news sentiment all at the same time and cross-references all of it. That's not the same thing. That's not even close to the same thing."`
+      },
+      {
+        objection: "I'm new to trading / I don't know enough yet.",
+        response: `"Bro/sis that's literally the best time to get on VEDD \u2014 no cap. The AI does the heavy lifting for you. It tells you the direction, the entry, the stop loss, the take profit, AND explains the reasoning behind it in plain language. VEDD even has a whole Workforce Academy built in \u2014 12 courses on trading, AI, financial literacy, crypto. You're not just getting a tool, you're getting an education. Start where you are and let VEDD level you up."`
+      },
+      {
+        objection: "I've been burned by trading platforms before.",
+        response: `"I respect that 100% \u2014 there's a lot of garbage out here, and I get why you're skeptical. VEDD moves different though. It's not promising you a guaranteed bag or some crazy return \u2014 it's a tool. Like having a professional analyst on call who explains their thinking every single time. And there's a free plan so you can test the whole thing before spending a dime. Give it a real test run. If it ain't for you after that, we cool. But don't let something that wasn't right before stop you from seeing something that actually is."`
+      },
+      {
+        objection: "I don't have time to learn a new platform.",
+        response: `"Nah that's what I'm saying \u2014 VEDD is built so you DON'T have to spend time. You upload a chart, you get the analysis in 30 seconds. Or you connect your MT5 and the Live Engine just runs on its own 24/7. You don't have to be locked to a screen. If anything, VEDD gives you TIME BACK that you'd be spending staring at candles. That's the whole point \u2014 the AI does the work, you live your life."`
+      },
+      {
+        objection: "Can I actually make real money with this?",
+        response: `"Real talk \u2014 VEDD is a tool, not a magic button. What I can tell you is it gives you better information, faster, than what most retail traders have access to. Hedge funds and institutions have been running AI and algorithmic trading tools for years while regular people been out here guessing. VEDD puts those same capabilities in your hands for under $50 a month. The results depend on how you use it \u2014 but the edge is real. A lot of people use it to refine their entries and exits and that alone changes the game."`
+      },
+      {
+        objection: "What if it doesn't work for me?",
+        response: `"That's why the free plan exists \u2014 literally zero risk. Get in, run a few chart analyses on pairs you're already watching, see how the signals line up with what happens in the market. You don't have to spend anything to know if it works for you. Most people who actually try it find it hits immediately. But if after a real test it genuinely ain't for you, no pressure. Just don't count it out before you try it \u2014 that's leaving a W on the table."`
+      },
+      {
+        objection: "I'm not technical / I'm not a tech person.",
+        response: `"You don't have to be \u2014 on God. The whole interface is built for people who are NOT technical. You type in a pair, or upload a chart screenshot, and the AI handles everything else. There's no code to write, no settings to configure, nothing complicated to set up. If you can use Instagram or TikTok, you can use VEDD. It's literally built to be that simple."`
+      },
+      {
+        objection: "I'll check the website later.",
+        response: `"For sure \u2014 I'll send you the link right now so you got it. But while I got you, can I show you one thing real quick? Takes 60 seconds and I think once you see the AI analyze a chart it'll all make sense when you visit the site. Most people who see it go from 'I'll check it later' to 'aight how do I get started' in under a minute. You got 60 seconds?"`
+      },
+      {
+        objection: "I want to trade my own strategy, not follow somebody else's signals.",
+        response: `"Say less \u2014 that's exactly who the Strategy Studio is for. You build YOUR strategy in the builder: volume profile, ICT, ORB, VWAP, higher-timeframe and session filters, breakeven rules \u2014 your rules, no code. Backtest it on history, then deploy it to Shadow mode so it trades live prices with virtual money and builds a real record. When the record proves your idea works, you deploy it live on your own broker account. And here's the part nobody else is doing: a strategy with a proven shadow record can be listed in the Brain Marketplace \u2014 labeled 'Proven in shadow' \u2014 at a one-time price or a monthly subscription YOU set. You're not following anybody. You're building something other traders pay to deploy."`
+      },
+      {
+        objection: "I don't trust AI for trading.",
+        response: `"That's a fair perspective \u2014 and the truth is VEDD isn't asking you to hand over control. The AI gives you the analysis and the recommendation, but YOU make the final call. Think of it like having a really smart analyst explain exactly what they see on the chart and why \u2014 then you decide. It's AI-assisted trading, not AI-controlled. The smart money has been using algorithmic tools for years. VEDD just makes that same firepower available to everyone."`
+      }
+    ];
+    closingScripts = [
+      {
+        title: "Assumptive Close \u2014 You Already Know",
+        text: `"Aight, it sounds like you're ready to lock in \u2014 let me send you the link right now and you'll be set up in under 5 minutes. Start on the free plan if you want zero risk, or go straight to Starter if you're serious. Either way I got you \u2014 I'll drop my number too so you can hit me directly once you're in if you have any questions. Let's get you in there."`
+      },
+      {
+        title: "Urgency Close \u2014 Don't Sleep On It",
+        text: `"Real talk \u2014 the pricing VEDD is at right now is not gonna stay here forever. This platform is scaling, they're adding features, and rates are going up. People who get in now are locking in the current price. If this is something you're gonna do eventually \u2014 and I think you know it is \u2014 doing it now is just the smarter move. Don't fumble the bag on timing."`
+      },
+      {
+        title: "Summary Close \u2014 Here's the Full Bag",
+        text: `"Aight let me break it down one more time \u2014 AI chart analysis, live trading engine running 24/7, EA generator with 18 strategies, Solana scanner, multi-timeframe analysis, Workforce Academy with 12 courses, VEDD token rewards \u2014 all of that for $49.95/month or free to start. You told me [their specific pain point] is the thing holding you back. VEDD directly solves that. So the real question is \u2014 are you gonna keep dealing with that, or are you ready to level up today?"`
+      },
+      {
+        title: "Soft Close \u2014 No Pressure, Just Facts",
+        text: `"Aye I'm not here to pressure you \u2014 I genuinely think this could be a W for you based on everything you told me. Here's what I'd say: start on the free plan, spend a week with it, run some analyses on charts you're already watching. See how it moves. If it's for you, upgrade. If not, no hard feelings. There's zero risk to that. Can I just send you the link right now and get you in the door?"`
+      },
+      {
+        title: "Community Close \u2014 Built for Us",
+        text: `"I'ma keep it a buck with you \u2014 VEDD was built for communities that have been slept on by traditional finance. People who don't have a hedge fund behind them. People trying to build generational wealth from nothing. The tools that used to be only for the rich? VEDD made them accessible. This is the plug. Are you gonna be one of the ones who got on early, or are you gonna watch from the sideline?"`
+      }
+    ];
+    followUps = [
+      {
+        title: "Text / WhatsApp \u2014 Same Day (After Call)",
+        text: `Aye [Name]! Good linking with you today fr \u{1F91D} Here's the VEDD link I was telling you about: [YOUR REFERRAL LINK]
+
+Start on the free plan \u2014 no credit card needed. Just upload any chart you're looking at and see what the AI drops. It's giving full analyst energy lol
+
+Hit me whenever if you got questions \u2014 I got you \u{1F680}`
+      },
+      {
+        title: "IG/TikTok DM \u2014 After Initial Conversation",
+        text: `Aye [Name] \u{1F44B} real good connecting! Here's that VEDD link \u2014 [YOUR REFERRAL LINK]
+
+Jump on the free plan and run one chart analysis. You'll see exactly what I was talking about no cap \u{1F525}
+
+Lmk what you think when you try it \u2014 I'm right here if anything doesn't make sense \u{1F4AA}`
+      },
+      {
+        title: "WhatsApp / Text \u2014 3 Day Follow-Up",
+        text: `Hey [Name] \u{1F44B} just checking in \u2014 did you get a chance to pull up VEDD yet? Even just running one chart analysis is enough to see what it's really doing.
+
+If you haven't jumped in yet no worries \u2014 I can walk you through it on a quick screen share anytime, literally 10 minutes. Just lmk \u{1F4F2}
+
+Don't sleep on it tho \u2014 you already know what it is \u{1F60E}`
+      },
+      {
+        title: "Email Follow-Up \u2014 Professional + Street",
+        text: `Subject: VEDD AI \u2014 Let's Get Your Access Set Up \u{1F525}
+
+Hey [Name],
+
+Just following up after our conversation \u2014 hope you've been able to check out VEDD!
+
+Here's where to start when you're ready:
+1. Run a chart analysis on any pair you're currently watching
+2. Try the Multi-Timeframe Analysis on your go-to pair
+3. Generate an EA \u2014 takes 1 click and you'll see what I mean
+
+Your link: [YOUR REFERRAL LINK]
+
+Real talk \u2014 most people who actually get in say the chart analysis alone was worth it in the first session.
+
+If you want to jump on a quick call or screen share, just reply and we'll set it up. I got time for you.
+
+Let's secure the bag \u{1F4AA}
+
+[Your Name]
+VEDD Ambassador`
+      },
+      {
+        title: "Re-engagement \u2014 1 Week Later (They Went Quiet)",
+        text: `Hey [Name] \u2014 no pressure at all, just wanted to swing back around \u{1F44B}
+
+VEDD just dropped [mention a new feature or update] and I thought about you when I saw it because you mentioned [their specific pain point].
+
+If the timing wasn't right before, it might be the move now. And if you got questions that were holding you back, I'm here \u2014 real talk no sales pressure.
+
+[YOUR REFERRAL LINK] \u2014 still got the free plan if you wanna just see it \u{1F3AF}`
+      },
+      {
+        title: "Community Group Message (Facebook/Discord/Group Chat)",
+        text: `Aye fam \u{1F44B} \u2014 I keep getting asked about the AI trading platform I've been using so let me just put y'all on.
+
+It's called VEDD AI and it's lowkey different from everything else out here. AI chart analysis, live trade signals, EA builder for MT5, Solana scanner, financial literacy courses \u2014 all in one spot. They got a free plan so you can try it with zero risk.
+
+Not here to spam \u2014 just putting the plug on the table for whoever's ready to level up their trading game \u{1F525}
+
+My link: [YOUR REFERRAL LINK]
+
+Drop a \u{1F64B}\u200D\u2642\uFE0F if you want me to walk you through it`
+      }
+    ];
+    join11 = (parts) => parts.filter(Boolean).join("\n\n");
+    SALES_SCRIPT_SECTIONS = [
+      { id: "opening", title: "Opening Hook", text: join11(hooks.map((h) => `${h.label}. ${h.text}`)) },
+      { id: "discovery", title: "Discovery", text: join11(discoveryQuestions.map((d) => `${d.q} ${d.tip}`)) },
+      { id: "pain-solution", title: "Pain to Solution", text: join11(painSolutions.map((p2) => `${p2.pain}. ${p2.solution}`)) },
+      { id: "demo", title: "Platform Demo", text: join11(demoPoints.map((d) => `${d.step}. ${d.detail}`)) },
+      { id: "pricing", title: "Pricing", text: join11(pricingScripts.map((p2) => `${p2.plan}. ${p2.script}`)) },
+      { id: "objections", title: "Objections", text: join11(objections.map((o) => `${o.objection} ${o.response}`)) },
+      { id: "closing", title: "Closing", text: join11(closingScripts.map((c) => `${c.title}. ${c.text}`)) },
+      { id: "follow-up", title: "Follow-Up", text: join11(followUps.map((f) => `${f.title}. ${f.text}`)) }
+    ];
+    SALES_SCRIPT_SECTIONS.push({
+      id: "full",
+      title: "Full Sales Script",
+      text: join11(SALES_SCRIPT_SECTIONS.map((s) => `${s.title}. ${s.text}`))
+    });
+    SALES_FEATURE_SECTIONS = [
+      {
+        id: "feature-engines",
+        title: "AI Trading Engines \u2014 FX, Kalshi, Crypto, Sol",
+        discovery: '"Real talk, which market got your attention right now \u2014 forex, Kalshi, crypto, or Solana? And are you trading live money or still watching from the sideline?"',
+        pain: `"Most people jump straight to live money and pay tuition to the market. That's backwards."`,
+        proof: `"VEDD runs engines for FX, Kalshi, crypto, and Sol \u2014 and every one starts paper or shadow first. Live prices, virtual money, real record. You watch how it actually behaves before a real dollar is on the line. No profit promises \u2014 proof first, that's the whole design."`,
+        ladder: `"Scale path: Free \u2014 watch the engines work on paper and learn the screens. Starter at $49.95 \u2014 deeper analysis and more engine access as you build your record. Premium at $149.99 \u2014 the full engine suite and priority models once your paper record says you're ready. You scale when the record says so, not when hype says so."`,
+        close: '"Start free, pick your market, and let the paper record talk. Which one we turning on first \u2014 FX, Kalshi, crypto, or Sol?"',
+        objection: `"If they say 'paper ain't real': paper at live prices with a graded record is how professionals test. The only thing fake about it is the money \u2014 and that's exactly the part you want fake while you learn."`
+      },
+      {
+        id: "feature-brain",
+        title: "The Brain \u2014 Self-Teaching, Win-Mind, Road to Profits",
+        discovery: '"You ever wish your system actually learned from every trade instead of making the same mistake on repeat?"',
+        pain: '"Most tools forget yesterday. Same bad entries, same blown weeks, no lesson kept."',
+        proof: `"VEDD's brain grades every setup it sees \u2014 Win-Mind scoring on regime, confluence, and expectancy \u2014 learns which setups earn and which ones to avoid, and the Brain Monitor shows your road to real profits: percent to live, timeframe at its real pace, and the last things needed before live money. A strategy only goes live after it masters on its real record and YOU tap. Then it can even be listed in the Brain Marketplace. No guarantees \u2014 a record you can read."`,
+        ladder: '"Free \u2014 watch the brain grade setups and read the monitor. Starter \u2014 deeper brain access as your strategies build records. Premium \u2014 full brain suite, and when a strategy masters, your live tap and Marketplace listing path. Ambassador \u2014 teach others to read their road to profits and earn on your team."',
+        close: `"Get in free and look at the Brain Monitor with your own eyes. When you see the percent-to-live bar, you'll get it."`,
+        objection: `"If they say 'AI trading sounds like a scam': that's why ours shows its homework \u2014 graded setups, shadow record, mastery bar, your tap before live. Judge the record, not the pitch."`
+      },
+      {
+        id: "feature-chart-ai",
+        title: "Chart Analysis AI",
+        discovery: '"When you look at a chart right now, how long before you actually know your entry, your stop, and your target?"',
+        pain: '"Staring at candles guessing is how accounts bleed slow. Feelings in, money out."',
+        proof: '"Upload a chart or pick a pair and Chart AI breaks it down in about 30 seconds \u2014 trend, entry zone, stop, target, confidence, and the reasoning in plain language. Forex, Kalshi, crypto. It teaches while it analyzes, so your eye gets sharper every time."',
+        ladder: '"Free \u2014 run analyses and see the breakdown quality yourself. Starter \u2014 more analyses and multi-timeframe confluence. Premium \u2014 priority models and unlimited analysis for daily traders. Ambassador \u2014 demo it live to prospects; it sells itself in 30 seconds."',
+        close: `"Pull up a chart you're watching right now and let's run it free. Thirty seconds, you'll see."`,
+        objection: `"If they say 'I do my own analysis': perfect \u2014 this is your second set of eyes. Run yours, run the AI's, compare. Where they agree is where conviction lives."`
+      },
+      {
+        id: "feature-academy",
+        title: "Workforce Academy \u2014 Lessons + Certification Path",
+        discovery: '"Be honest \u2014 is it the tools holding you back, or is it that nobody ever actually taught you this game right?"',
+        pain: '"YouTube University leaves gaps, and the market charges full price for every gap."',
+        proof: '"The Workforce Academy is 14 courses, 99 lessons \u2014 trading, AI, credit, business \u2014 every lesson with concept visuals, G-voice Listen, practice, and test-out. Finish courses, stack certificates, build a real record of skills. Education backed by the Word and Supreme Mathematics, in language that sounds like us."',
+        ladder: '"Free \u2014 start learning today, earn tokens as you complete lessons. Starter \u2014 full academy access with your trading tools in one home. Premium \u2014 everything unlocked plus the engines your lessons teach you to run. Ambassador \u2014 your students become your team; teach, certify, earn."',
+        close: `"Start free with Lesson 1 today. By the weekend you'll know more than most people paying for signal groups."`,
+        objection: `"If they say 'I don't have time for courses': lessons are phone-sized with Listen audio \u2014 learn on the drive, on break, wherever. Ten minutes a day compounds."`
+      },
+      {
+        id: "feature-vault",
+        title: "Vault Home \u2014 Token Earning & Ranks",
+        discovery: '"What if showing up every day to learn actually paid you back instead of just costing you time?"',
+        pain: '"Most platforms only take \u2014 subscription out, nothing back. Motivation dies by week two."',
+        proof: '"Vault Home is your home base: daily carousel lesson, devotional, and VEDD tokens you EARN for learning \u2014 daily posts, lessons, training modules. Tokens are earned only, never bought, no cash value \u2014 they redeem toward free Premium time. Ranks climb Young Gun to OG as your lifetime earning grows. Consistency becomes visible."',
+        ladder: '"Free \u2014 earn from day one and climb the ranks. Starter \u2014 earn faster with full training access. Premium \u2014 redeem earned tokens toward free months. Ambassador \u2014 your team earning under you builds your rank and your income together."',
+        close: `"Get in free, do today's carousel, earn your first tokens. That's the habit that builds everything else."`,
+        objection: `"If they ask 'can I cash tokens out': straight answer \u2014 no. Tokens have no cash value; they redeem for Premium time inside VEDD. Anybody promising cash for clicks is selling you something."`
+      },
+      {
+        id: "feature-trader-feed",
+        title: "Trader Feed & Cams Center",
+        discovery: '"You learn better watching real people move, or reading theory by yourself?"',
+        pain: '"Trading alone in the dark is lonely and slow. You never see how disciplined traders actually operate."',
+        proof: '"Trader Feed shows real past records before any mimic button \u2014 and mimic runs shadow-only until you arm it, so you learn from proven traders without copying blind. Cams Center is your monitoring wall: engines, accounts, and activity in one view. See everything, guess nothing."',
+        ladder: '"Free \u2014 watch the feed and learn what a real record looks like. Starter \u2014 shadow-mimic proven traders and build your own record. Premium \u2014 full monitoring wall across your engines. Ambassador \u2014 become the record others watch."',
+        close: `"Start free and just watch the feed for a week. You'll learn more than a month of guessing."`,
+        objection: `"If they say 'copy trading burned me': that's exactly why mimic is shadow-first with the record shown up front. Proof before money, every time."`
+      },
+      {
+        id: "feature-ambassador",
+        title: "Ambassador Income \u2014 30% Split",
+        discovery: '"You already put people on to things for free every day. What if that actually paid you?"',
+        pain: '"Your influence is real, but right now everybody eats off it except you."',
+        proof: `"Ambassadors earn a 30% profit split on the members they bring in, with training, scripts in G's voice, a sales team system, and a leaderboard. You're not selling hype \u2014 you're putting people on to education and tools with paper-first proof. Real product, real split, tracked automatically through your link."`,
+        ladder: '"Free \u2014 get your link and start sharing. Starter \u2014 use the platform yourself so your pitch is your own record. Premium \u2014 full access makes you the example. Ambassador \u2014 scale your team, train your people, and let the 30% compound as they grow."',
+        close: `"Grab your free link today and put one person on this week. That's how every big team started \u2014 one."`,
+        objection: `"If they say 'I'm not a salesperson': you don't sell, you share what you use. The script, the training, and the free plan do the heavy lifting."`
+      },
+      {
+        id: "feature-strategy-builder",
+        title: "Strategy Builder & Backtest",
+        discovery: `"You got your own strategy idea in your head that you've never been able to test properly?"`,
+        pain: '"Ideas die untested, or worse \u2014 tested with live money first. Both cost you."',
+        proof: '"Strategy Builder turns your rules into a real strategy, no code \u2014 then backtest it on history, run it in shadow at live prices, and let the Brain Monitor grade its road to live. Proven strategies can list in the Brain Marketplace at your price. Your idea becomes a product with a record."',
+        ladder: '"Free \u2014 build and backtest your first strategy. Starter \u2014 shadow-run it and build the record. Premium \u2014 mastery path, live tap, Marketplace listing. Ambassador \u2014 teach your team to build theirs and earn on the whole tree."',
+        close: '"Build your idea free today and backtest it before dinner. Let the numbers argue with you."',
+        objection: `"If they say 'backtests lie': agreed, that's why backtest is step one, shadow at live prices is step two, and live money only comes after mastery. Three gates, not one promise."`
+      }
+    ];
+    for (const f of SALES_FEATURE_SECTIONS) {
+      SALES_SCRIPT_SECTIONS.splice(SALES_SCRIPT_SECTIONS.length - 1, 0, {
+        id: f.id,
+        title: f.title,
+        text: join11([
+          `Discovery. ${f.discovery}`,
+          `The pain. ${f.pain}`,
+          `The proof. ${f.proof}`,
+          `Scale path. ${f.ladder}`,
+          `The close. ${f.close}`,
+          `Objection handle. ${f.objection}`
+        ])
+      });
+    }
+    SALES_SCRIPT_SECTIONS[SALES_SCRIPT_SECTIONS.length - 1].text = join11(SALES_SCRIPT_SECTIONS.slice(0, -1).map((s) => `${s.title}. ${s.text}`));
   }
 });
 
@@ -101365,9 +102550,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "9a62ce4b-dirty";
+var BUILD_COMMIT = "aac0ffa5-dirty";
 var BUILD_BRANCH = "feat/sales-brain-dm-voice";
-var BUILT_AT = "2026-12-13T17:34:37.640Z";
+var BUILT_AT = "2026-12-13T17:36:51.635Z";
 
 // server/stripe.ts
 init_db();
@@ -111353,11 +112538,11 @@ data: ${JSON.stringify(data)}
           if (c1) {
             const o = c1.o || c1.open || (c2 ? c2.c || c2.close : 0) || 0, cl = c1.c || c1.close || 0, hi2 = c1.h || c1.high || 0, lo2 = c1.l || c1.low || 0;
             if (o && cl && hi2 && lo2) {
-              const bd = Math.abs(cl - o), rn = hi2 - lo2, up = hi2 - Math.max(o, cl), lw = Math.min(o, cl) - lo2;
+              const bd = Math.abs(cl - o), rn = hi2 - lo2, up2 = hi2 - Math.max(o, cl), lw = Math.min(o, cl) - lo2;
               if (rn > 0) {
                 if (bd / rn < 0.1) pat = "Doji";
-                else if (lw >= bd * 2 && up <= bd * 0.8) pat = "Hammer/Pin Bar";
-                else if (up >= bd * 2 && lw <= bd * 0.8) pat = "Shooting Star";
+                else if (lw >= bd * 2 && up2 <= bd * 0.8) pat = "Hammer/Pin Bar";
+                else if (up2 >= bd * 2 && lw <= bd * 0.8) pat = "Shooting Star";
                 else if (c2) {
                   const po = c2.o || c2.open || c2.c || c2.close || 0, pc = c2.c || c2.close || 0;
                   if (po && pc) {
@@ -135370,6 +136555,22 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       res2.status(503).json({ error: "G-voice narration is warming up \u2014 try Listen again in a minute." });
     }
   });
+  app2.get("/api/ambassador/sales-script/narration/:section", async (req, res2) => {
+    try {
+      if (!req.isAuthenticated?.()) return res2.status(401).json({ error: "Authentication required" });
+      const { salesScriptSection: salesScriptSection2 } = await Promise.resolve().then(() => (init_ambassador_sales_script(), ambassador_sales_script_exports));
+      const section = salesScriptSection2(String(req.params.section || ""));
+      if (!section) return res2.status(404).json({ error: "No such script section" });
+      const { ensureGVoiceNarration: ensureGVoiceNarration2 } = await Promise.resolve().then(() => (init_devotional_narration(), devotional_narration_exports));
+      const file = await ensureGVoiceNarration2(`sales-script-${section.id}`, section.text);
+      res2.set({ "Content-Type": "audio/mpeg", "Cache-Control": "private, max-age=86400" });
+      const { createReadStream } = await import("fs");
+      createReadStream(file).pipe(res2);
+    } catch (err) {
+      console.warn("[sales-script-narration] failed:", err?.message);
+      res2.status(503).json({ error: "G's voice is warming up \u2014 try Listen again in a minute." });
+    }
+  });
   app2.post("/api/devotionals/generate", async (req, res2) => {
     if (!req.isAuthenticated() || !req.user?.isAdmin) {
       return res2.status(403).json({ error: "Admin only" });
@@ -138243,7 +139444,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const { ambassadorDailyContent: ambassadorDailyContent2, ambassadorHookVariations: ambassadorHookVariations2, ambassadorBonusContent: ambassadorBonusContent2, ambassadorCommunityContent: ambassadorCommunityContent2, ambassadorRedditInsights: ambassadorRedditInsights2, ambassadorRunStepLog: ambassadorRunStepLog2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
       const { desc: desc12 } = await import("drizzle-orm");
       const { date: date2 } = req.params;
-      const [content, hooks, bonus, community, insights, steps] = await Promise.all([
+      const [content, hooks2, bonus, community, insights, steps] = await Promise.all([
         db.select().from(ambassadorDailyContent2).where(eq20(ambassadorDailyContent2.runDate, date2)),
         db.select().from(ambassadorHookVariations2).where(eq20(ambassadorHookVariations2.runDate, date2)),
         db.select().from(ambassadorBonusContent2).where(eq20(ambassadorBonusContent2.runDate, date2)),
@@ -138251,7 +139452,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
         db.select().from(ambassadorRedditInsights2).where(eq20(ambassadorRedditInsights2.runDate, date2)),
         db.select().from(ambassadorRunStepLog2).where(eq20(ambassadorRunStepLog2.runDate, date2)).orderBy(desc12(ambassadorRunStepLog2.createdAt))
       ]);
-      res2.json({ content, hooks, bonus, community, insights, steps });
+      res2.json({ content, hooks: hooks2, bonus, community, insights, steps });
     } catch (e) {
       res2.status(500).json({ error: e.message });
     }
@@ -139699,7 +140900,7 @@ init_db();
 import { execSync } from "child_process";
 import { sql as sql18 } from "drizzle-orm";
 (() => {
-  const ALIASES = [
+  const ALIASES2 = [
     "OPENROUTER_API_KEY",
     "OPENROUTER_KEY",
     "OPEN_ROUTER_API_KEY",
@@ -139713,7 +140914,7 @@ import { sql as sql18 } from "drizzle-orm";
   const clean2 = (v) => (v || "").trim().replace(/^["']|["']$/g, "");
   let found = clean2(process.env.OPENROUTER_API_KEY);
   if (!found) {
-    for (const name of ALIASES) {
+    for (const name of ALIASES2) {
       const v = clean2(process.env[name]);
       if (v) {
         found = v;

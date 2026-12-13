@@ -3,6 +3,7 @@ import { Download, Share2 } from 'lucide-react';
 import logoUrl from '@assets/IMG_3645.png';
 import { ensureSlideVisual } from '@shared/carousel-slide-visual';
 import type { LessonVisual } from '@shared/academy-lesson-visuals';
+import { subjectImageById, type SubjectImage } from '@shared/subject-images';
 
 // Explainer carousel slides drawn on <canvas> in the veddbuild.com landing
 // style (pages/landing.tsx palette: near-black bg, red eyebrow pill, big white
@@ -272,10 +273,152 @@ function drawDials(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 }
 
 
+/* Real subject picture on canvas (Dec 13, 2026) — same specs the
+   SVG viewer draws (shared/subject-images.ts): actual candlestick
+   pattern OHLC shapes, chart-pattern price paths, indicator lines. */
+function drawSubjectImage(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, img: SubjectImage) {
+  const padX = 44, top = y + 58, bot = y + h - 40;
+  const Y = (p: number) => top + ((100 - p) / 100) * (bot - top);
+  const X = (f: number) => x + padX + f * (w - padX * 2);
+  const title = img.kind === 'candlestick' ? `${img.name} · ${img.bias}` : img.name;
+  dText(ctx, title, x + w / 2, y + 6, 32, D.ink, 900, 'center');
+  const label = (text: string, lx: number, ly: number, col = D.ink) =>
+    dText(ctx, text, Math.min(x + w - 210, Math.max(x + 210, lx)), ly, 25, col, 800, 'center');
+
+  if (img.kind === 'candlestick') {
+    const n = img.candles.length;
+    const slot = (w - padX * 2) / Math.max(n, 3);
+    const bw = Math.min(92, slot * 0.52);
+    const cx = (i: number) => x + padX + slot * (i + 0.5) + (n < 3 ? (slot * (3 - n)) / 2 : 0);
+    img.candles.forEach(([o, hi, lo, c], i) => {
+      const hot = img.highlight.includes(i);
+      const col = c >= o ? D.green : D.red;
+      ctx.globalAlpha = hot ? 1 : 0.45;
+      if (hot) {
+        ctx.fillStyle = col; ctx.globalAlpha = 0.08;
+        roundRect(ctx, cx(i) - slot / 2 + 6, top - 24, slot - 12, bot - top + 48, 18); ctx.fill();
+        ctx.globalAlpha = 1; ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.setLineDash([8, 7]);
+        roundRect(ctx, cx(i) - slot / 2 + 6, top - 24, slot - 12, bot - top + 48, 18); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.strokeStyle = col; ctx.lineWidth = hot ? 7 : 5;
+      ctx.beginPath(); ctx.moveTo(cx(i), Y(hi)); ctx.lineTo(cx(i), Y(lo)); ctx.stroke();
+      ctx.fillStyle = col;
+      ctx.fillRect(cx(i) - bw / 2, Y(Math.max(o, c)), bw, Math.max(7, Math.abs(Y(o) - Y(c))));
+      ctx.globalAlpha = 1;
+    });
+    img.labels.forEach((l) => {
+      const [o, hi, lo, c] = img.candles[l.at] ?? img.candles[0];
+      const price = l.anchor === 'high' ? hi : l.anchor === 'low' ? lo : l.anchor === 'open' ? o : c;
+      const above = l.anchor === 'high' || l.anchor === 'close';
+      label(l.text, cx(l.at), Y(price) + (above ? -52 : 34));
+    });
+  } else if (img.kind === 'chart-pattern') {
+    if (img.neckline != null) {
+      ctx.strokeStyle = D.red; ctx.lineWidth = 4; ctx.setLineDash([12, 9]);
+      ctx.beginPath(); ctx.moveTo(x + padX, Y(img.neckline)); ctx.lineTo(x + w - padX, Y(img.neckline)); ctx.stroke();
+      ctx.setLineDash([]);
+      dText(ctx, 'NECKLINE', x + w - padX, Y(img.neckline) - 40, 25, D.red, 900, 'right');
+    }
+    ctx.strokeStyle = D.ink; ctx.lineWidth = 8; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.beginPath();
+    img.points.forEach(([f, p], i) => (i ? ctx.lineTo(X(f), Y(p)) : ctx.moveTo(X(f), Y(p))));
+    ctx.stroke();
+    img.points.forEach(([f, p], i) => {
+      ctx.fillStyle = i % 2 ? D.red : D.green;
+      ctx.beginPath(); ctx.arc(X(f), Y(p), 9, 0, Math.PI * 2); ctx.fill();
+    });
+    img.labels.forEach((l) => label(l.text, X(l.at), Y(l.y ?? 50) + ((l.y ?? 50) >= 55 ? -48 : 26)));
+  } else if (img.kind === 'indicator') {
+    const hasPanel = !!img.panel;
+    const priceBot = hasPanel ? y + h * 0.6 : bot;
+    const all = [...img.price, ...(img.overlays ?? []).flatMap((o) => o.values),
+      ...(img.levels ?? []).map((l) => l.y)];
+    const lo = Math.min(...all) - 6, hi = Math.max(...all) + 6;
+    const PY = (p: number) => top + ((hi - p) / (hi - lo)) * (priceBot - top);
+    const line = (values: number[], col: string, width: number, dash?: number[],
+      yTop = top, yBot = priceBot, vLo = lo, vHi = hi) => {
+      ctx.strokeStyle = col; ctx.lineWidth = width; ctx.lineJoin = 'round';
+      ctx.setLineDash(dash ?? []);
+      ctx.beginPath();
+      values.forEach((v, i) => {
+        const px = x + padX + (i / Math.max(1, values.length - 1)) * (w - padX * 2);
+        const py = yTop + ((vHi - v) / (vHi - vLo)) * (yBot - yTop);
+        i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+      });
+      ctx.stroke(); ctx.setLineDash([]);
+    };
+    (img.levels ?? []).forEach((l, i) => {
+      ctx.strokeStyle = i === 3 ? D.red : D.gray; ctx.lineWidth = 3; ctx.setLineDash([10, 8]);
+      ctx.beginPath(); ctx.moveTo(x + padX, PY(l.y)); ctx.lineTo(x + w - padX, PY(l.y)); ctx.stroke();
+      ctx.setLineDash([]);
+      dText(ctx, l.label, x + w - padX, PY(l.y) - 34, 23, i === 3 ? D.red : D.gray, 800, 'right');
+    });
+    const cols = ['#F08A4B', D.red, D.ink];
+    (img.overlays ?? []).forEach((o, i) => {
+      line(o.values, cols[i % 3], 5, o.dashed ? [12, 8] : undefined);
+      dText(ctx, o.name.toUpperCase(), x + padX + 6, top + i * 32, 23, cols[i % 3], 900);
+    });
+    line(img.price, D.ink, 7);
+    if (img.panel) {
+      const pTop = y + h * 0.68, pBot = bot;
+      const vals = img.panel.values;
+      const pLo = img.panel.zero ? -Math.max(...vals.map(Math.abs)) - 6 : 0;
+      const pHi = img.panel.guides ? 100 : Math.max(...vals) + 8;
+      const YY = (v: number) => pTop + ((pHi - v) / (pHi - pLo)) * (pBot - pTop);
+      ctx.strokeStyle = D.line; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(x + padX, pTop - 16); ctx.lineTo(x + w - padX, pTop - 16); ctx.stroke();
+      dText(ctx, img.panel.name, x + padX + 6, pTop, 23, D.gray, 900);
+      (img.panel.guides ?? []).forEach(([g, gl]) => {
+        ctx.strokeStyle = D.red; ctx.lineWidth = 3; ctx.setLineDash([10, 8]);
+        ctx.beginPath(); ctx.moveTo(x + padX, YY(g)); ctx.lineTo(x + w - padX, YY(g)); ctx.stroke();
+        ctx.setLineDash([]);
+        dText(ctx, gl, x + w - padX, YY(g) - 34, 22, D.red, 800, 'right');
+      });
+      if (img.panel.zero) {
+        ctx.strokeStyle = D.gray; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(x + padX, YY(0)); ctx.lineTo(x + w - padX, YY(0)); ctx.stroke();
+      }
+      if (img.panel.bars) {
+        const bw = (w - padX * 2) / vals.length;
+        const base = img.panel.zero ? YY(0) : pBot;
+        vals.forEach((v, i) => {
+          ctx.fillStyle = v >= 0 ? D.green : D.red;
+          ctx.fillRect(x + padX + i * bw + bw * 0.18, Math.min(YY(v), base),
+            bw * 0.64, Math.max(4, Math.abs(base - YY(v))));
+        });
+      } else line(vals, D.red, 6, undefined, pTop, pBot, pLo, pHi);
+    }
+    img.labels.forEach((l) => label(l.text, X(l.at),
+      (l.y ?? 50) <= 30 && hasPanel ? bot - 6 : Math.max(y + 44, PY(Math.min(hi, (l.y ?? 60) + 14)) - 30)));
+  } else {
+    const cols = [D.green, D.red, D.ink];
+    ctx.strokeStyle = D.gray; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(x + padX, top - 16); ctx.lineTo(x + padX, bot); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x + padX, bot); ctx.lineTo(x + w - padX, bot); ctx.stroke();
+    dText(ctx, img.yLabel, x + padX + 10, top - 48, 23, D.gray, 800);
+    dText(ctx, img.xLabel, x + w - padX, bot + 8, 23, D.gray, 800, 'right');
+    img.series.forEach((s, i) => {
+      ctx.strokeStyle = cols[i % 3]; ctx.lineWidth = 8; ctx.lineJoin = 'round';
+      ctx.setLineDash(s.dashed ? [14, 9] : []);
+      ctx.beginPath();
+      s.points.forEach(([f, p], j) => (j ? ctx.lineTo(X(f), Y(p)) : ctx.moveTo(X(f), Y(p))));
+      ctx.stroke(); ctx.setLineDash([]);
+      const last = s.points[s.points.length - 1];
+      dText(ctx, s.name, X(last[0]) - 8, Y(last[1]) - 44, 26, cols[i % 3], 900, 'right');
+    });
+    img.labels.forEach((l) => label(l.text, X(l.at), Y(l.y ?? 50) - 12));
+  }
+  dText(ctx, 'Example illustration of the pattern — not a live signal.',
+    x + w / 2, y + h - 30, 22, D.faint, 600, 'center');
+}
+
 /* Subject-specific lesson visuals on canvas (Dec 13, 2026): each
    lesson's own metaphor — chart anatomy, ledger, timeline, split,
    scale, governor hub, guard funnel, blueprint, audit wheel. */
 function drawLessonVisual(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, visual: any) {
+  const img = subjectImageById(visual?.imageId);
+  if (img) { drawSubjectImage(ctx, x, y, w, h, img); return; }
   const items: any[] = Array.isArray(visual?.items) ? visual.items : [];
   const cols = [D.green, D.red, D.ink, '#F08A4B'];
   const type = visual?.type ?? 'flow';
@@ -672,7 +815,7 @@ export function ExplainerCarousel({ title, slides, eyebrow = 'Explainer', referr
   const all: ExplainerSlide[] = isDeck
     ? slides
     : slides.map((s, i) => {
-        const visual = ensureSlideVisual(s, title, i).visual;
+        const visual = ensureSlideVisual(s, title, i, slides.length).visual;
         return {
           heading: s.heading, body: s.body, visual,
           type: 'concept-diagram', kicker: eyebrow,

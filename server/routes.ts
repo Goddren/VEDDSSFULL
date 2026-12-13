@@ -33369,6 +33369,27 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
     }
   });
 
+  // GET ambassador sales-script narration — G's voice per section +
+  // full script (Dec 13, 2026, Chris). Canonical shared script text
+  // only (no arbitrary-text TTS), auth required, cached mp3,
+  // generated on first Listen. Never robotic fallback.
+  app.get("/api/ambassador/sales-script/narration/:section", async (req, res) => {
+    try {
+      if (!(req as any).isAuthenticated?.()) return res.status(401).json({ error: 'Authentication required' });
+      const { salesScriptSection } = await import('@shared/ambassador-sales-script');
+      const section = salesScriptSection(String(req.params.section || ''));
+      if (!section) return res.status(404).json({ error: 'No such script section' });
+      const { ensureGVoiceNarration } = await import('./services/devotional-narration');
+      const file = await ensureGVoiceNarration(`sales-script-${section.id}`, section.text);
+      res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400' });
+      const { createReadStream } = await import('fs');
+      createReadStream(file).pipe(res);
+    } catch (err: any) {
+      console.warn('[sales-script-narration] failed:', err?.message);
+      res.status(503).json({ error: "G's voice is warming up — try Listen again in a minute." });
+    }
+  });
+
   // Admin: manually trigger generation for a specific date
   app.post("/api/devotionals/generate", async (req, res) => {
     if (!(req as any).isAuthenticated() || !(req.user as any)?.isAdmin) {
