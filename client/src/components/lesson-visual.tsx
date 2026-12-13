@@ -333,7 +333,7 @@ function NetworkDiagram({ visual }: { visual: LessonVisual }) {
   );
 }
 
-function Diagram({ visual }: { visual: LessonVisual }) {
+export function LessonDiagram({ visual }: { visual: LessonVisual }) {
   switch (visual.type) {
     case "flow": return <FlowDiagram visual={visual} />;
     case "cycle": return <CycleDiagram visual={visual} />;
@@ -359,7 +359,7 @@ function VisualCard({ visual, lessonTitle }: { visual: LessonVisual; lessonTitle
         See it — {lessonTitle}
       </p>
       <h3 className="font-black text-lg leading-tight mt-1" style={{ color: INK }}>{visual.heading}</h3>
-      <div className="mt-4"><Diagram visual={visual} /></div>
+      <div className="mt-4"><LessonDiagram visual={visual} /></div>
       <p className="font-semibold text-sm leading-relaxed mt-4" style={{ color: "#33373b" }}>{visual.caption}</p>
     </div>
   );

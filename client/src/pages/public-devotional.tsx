@@ -93,7 +93,7 @@ export default function PublicDevotionalPage() {
           text={[devotional.title, devotional.scripture_text, devotional.scripture, devotional.reflection,
             ...(devotional.prayer_points || []), devotional.affirmation, devotional.trading_tie_in]
             .filter(Boolean).join(". ")}
-          audioUrl={devotionalAudioPath(devotional.date)}
+          audioUrl={`/api/devotionals/${devotional.date}/narration`} requireRecordedVoice
         />
         <ShareButton
           label="Share devotional"

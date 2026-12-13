@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Volume2, Pause, Play, Square } from "lucide-react";
+import { Volume2, Pause, Play, Square, Loader2 } from "lucide-react";
 
 /**
  * ListenButton — a universal "listen instead of read" option for lessons,
@@ -57,9 +57,13 @@ function chunkText(text: string): string[] {
   return chunks;
 }
 
-export function ListenButton({ text, audioUrl, className = "" }: { text: string; audioUrl?: string; className?: string }) {
-  const synthSupported = typeof window !== "undefined" && "speechSynthesis" in window;
-  const [state, setState] = useState<"idle" | "playing" | "paused">("idle");
+export function ListenButton({ text, audioUrl, className = "", requireRecordedVoice = false }:
+  { text: string; audioUrl?: string; className?: string; requireRecordedVoice?: boolean }) {
+  // requireRecordedVoice (devotional): G's recorded voice ONLY — never
+  // the robotic browser speechSynthesis fallback. Missing/failed audio
+  // shows an honest loading/error state instead.
+  const synthSupported = !requireRecordedVoice && typeof window !== "undefined" && "speechSynthesis" in window;
+  const [state, setState] = useState<"idle" | "loading" | "playing" | "paused" | "error">("idle");
   const [audioBroken, setAudioBroken] = useState(false);
   const idRef = useRef<string>(`listen-${Math.random().toString(36).slice(2, 9)}`);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -120,8 +124,9 @@ export function ListenButton({ text, audioUrl, className = "" }: { text: string;
       el.preload = "auto";
       el.onended = () => { if (activeListenId === idRef.current) { activeListenId = null; setState("idle"); } };
       el.onerror = () => {
-        // Recorded file missing/unreadable — fall back to the device voice.
         if (activeListenId === idRef.current) activeListenId = null;
+        if (requireRecordedVoice) { audioRef.current = null; setState("error"); return; }
+        // Recorded file missing/unreadable — fall back to the device voice.
         setAudioBroken(true);
         if (synthSupported) startSynth(); else setState("idle");
       };
@@ -130,7 +135,9 @@ export function ListenButton({ text, audioUrl, className = "" }: { text: string;
     if (synthSupported) window.speechSynthesis.cancel();
     claimActive(idRef.current);
     audioRef.current.currentTime = 0;
+    if (requireRecordedVoice) setState("loading");
     audioRef.current.play().then(() => setState("playing")).catch(() => {
+      if (requireRecordedVoice) { audioRef.current = null; setState("error"); return; }
       setAudioBroken(true);
       if (synthSupported) startSynth();
     });
@@ -161,15 +168,19 @@ export function ListenButton({ text, audioUrl, className = "" }: { text: string;
 
   return (
     <span className={`inline-flex items-center gap-2 ${className}`}>
-      {state === "idle" ? (
+      {state === "idle" || state === "error" ? (
         <button
           type="button"
           onClick={start}
-          aria-label="Listen to this lesson read aloud"
+          aria-label="Listen in G's voice"
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-gray-200 transition-colors"
         >
-          <Volume2 className="w-3.5 h-3.5" /> Listen
+          <Volume2 className="w-3.5 h-3.5" /> {state === "error" ? "G's voice warming up — tap to retry" : "Listen"}
         </button>
+      ) : state === "loading" ? (
+        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/15 bg-white/5 text-xs font-semibold text-gray-300">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading G's voice…
+        </span>
       ) : (
         <>
           <button

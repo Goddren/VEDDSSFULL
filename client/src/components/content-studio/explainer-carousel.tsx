@@ -218,10 +218,27 @@ function drawGuardrail(ctx: CanvasRenderingContext2D, x: number, y: number, w: n
   dText(ctx, labels?.ground ?? 'solid ground: your plan', x + 16, y + h - 40, 24, D.gray, 600);
 }
 
+function dWrapC(ctx: CanvasRenderingContext2D, text: string, cx: number, y: number, maxW: number,
+  size: number, col: string, weight = 500, maxLines = 3, lh = 1.2): number {
+  const f = fit(ctx, text, weight, size, Math.max(20, size - 12), maxW, maxLines);
+  ctx.font = `${weight} ${f.size}px ${SANS}`; ctx.fillStyle = col; ctx.textBaseline = 'top'; ctx.textAlign = 'center';
+  for (const line of f.lines) { ctx.fillText(line, cx, y); y += f.size * lh; }
+  ctx.textAlign = 'left';
+  return y;
+}
+
 function drawDials(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, payload: any): number {
   const dials: any[] = Array.isArray(payload.dials) ? payload.dials : [];
   const cols = [D.green, D.red, D.ink];
-  const gap = 20, cw = (w - gap * (dials.length - 1)) / Math.max(1, dials.length), ch = 330;
+  const gap = 20, cw = (w - gap * (dials.length - 1)) / Math.max(1, dials.length);
+  // Measure first: value may wrap to 2 lines — note starts BELOW the
+  // measured value block, never at a fixed offset (overlap bug Dec 13).
+  const measured = dials.map((d) => {
+    const vf = fit(ctx, String(d.value ?? ''), 900, 32, 22, cw - 36, 2);
+    const nf = fit(ctx, String(d.note ?? ''), 600, 25, 19, cw - 36, 3);
+    return { vf, nf, h: 212 + vf.lines.length * vf.size * 1.15 + 12 + nf.lines.length * nf.size * 1.25 + 24 };
+  });
+  const ch = Math.max(330, ...measured.map((m) => m.h));
   dials.forEach((d, i) => {
     const cx0 = x + i * (cw + gap);
     dCard(ctx, cx0, y, cw, ch, '#FAFAF7');
@@ -235,9 +252,8 @@ function drawDials(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
     ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + (r - 26) * Math.cos(a), cy - (r - 26) * Math.sin(a)); ctx.stroke();
     ctx.fillStyle = D.ink; ctx.beginPath(); ctx.arc(cx, cy, 13, 0, Math.PI * 2); ctx.fill();
     dText(ctx, String(d.step ?? ''), cx, y + 168, 30, D.ink, 900, 'center');
-    dWrap(ctx, String(d.value ?? ''), cx0 + 18, y + 212, cw - 36, 32, D.red, 900, 2, 1.15);
-    // center the value/note roughly by re-drawing is overkill; left-in-card reads fine
-    dWrap(ctx, String(d.note ?? ''), cx0 + 18, y + 262, cw - 36, 25, D.gray, 600, 2, 1.25);
+    const afterValue = dWrapC(ctx, String(d.value ?? ''), cx, y + 212, cw - 36, 32, D.red, 900, 2, 1.15);
+    dWrapC(ctx, String(d.note ?? ''), cx, afterValue + 12, cw - 36, 25, D.gray, 600, 3, 1.25);
   });
   let yy = y + ch + 24;
   if (payload.lockTitle) {
@@ -248,6 +264,149 @@ function drawDials(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   }
   if (payload.closing) yy = dWrap(ctx, payload.closing, x, yy + 8, w, 34, '#33373b', 500, 3) + 8;
   return yy;
+}
+
+
+/* Subject-specific lesson visuals on canvas (Dec 13, 2026): each
+   lesson's own metaphor — chart anatomy, ledger, timeline, split,
+   scale, governor hub, guard funnel, blueprint, audit wheel. */
+function drawLessonVisual(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, visual: any) {
+  const items: any[] = Array.isArray(visual?.items) ? visual.items : [];
+  const cols = [D.green, D.red, D.ink, '#F08A4B'];
+  const type = visual?.type ?? 'flow';
+  const box = (bx: number, by: number, bw: number, bh: number, item: any, i: number, fill = '#fff') => {
+    dCard(ctx, bx, by, bw, bh, fill);
+    ctx.strokeStyle = D.line; ctx.lineWidth = 3; roundRect(ctx, bx, by, bw, bh, 22); ctx.stroke();
+    let ty = dWrapC(ctx, String(item.label ?? ''), bx + bw / 2, by + 16, bw - 28, 27, cols[i % 4], 900, 2, 1.12);
+    if (item.value && type !== 'split') ty = dWrapC(ctx, String(item.value), bx + bw / 2, ty + 2, bw - 28, 26, D.red, 900, 1);
+    dWrapC(ctx, String(item.note ?? ''), bx + bw / 2, ty + 6, bw - 28, 22, D.gray, 600, 3, 1.22);
+  };
+  if (type === 'flow' || type === 'timeline') {
+    const gap = 34, cw = (w - gap * (items.length - 1)) / Math.max(1, items.length);
+    if (type === 'timeline') {
+      ctx.strokeStyle = D.line; ctx.lineWidth = 8; ctx.beginPath();
+      ctx.moveTo(x + 10, y + 44); ctx.lineTo(x + w - 10, y + 44); ctx.stroke();
+      items.forEach((_, i) => {
+        ctx.fillStyle = cols[i % 4]; ctx.beginPath();
+        ctx.arc(x + i * (cw + gap) + cw / 2, y + 44, 17, 0, Math.PI * 2); ctx.fill();
+      });
+    }
+    items.forEach((item, i) => {
+      const bx = x + i * (cw + gap);
+      box(bx, y + (type === 'timeline' ? 92 : h / 2 - 150), cw, 300, item, i);
+      if (type === 'flow' && i < items.length - 1)
+        dText(ctx, '→', bx + cw + gap / 2, y + h / 2 - 26, 40, D.red, 900, 'center');
+    });
+    return;
+  }
+  if (type === 'anatomy') {
+    const rh = Math.min(96, (h - 16) / Math.max(1, items.length));
+    items.forEach((item, i) => {
+      const by = y + 8 + i * rh;
+      dCard(ctx, x + i * 18, by, w - i * 18, rh - 12, '#fff');
+      ctx.strokeStyle = D.line; ctx.lineWidth = 3; roundRect(ctx, x + i * 18, by, w - i * 18, rh - 12, 20); ctx.stroke();
+      ctx.fillStyle = cols[i % 4]; ctx.beginPath(); ctx.arc(x + i * 18 + 44, by + (rh - 12) / 2, 24, 0, Math.PI * 2); ctx.fill();
+      dText(ctx, String(i + 1), x + i * 18 + 44, by + (rh - 12) / 2 - 17, 28, '#fff', 900, 'center');
+      dText(ctx, String(item.label ?? ''), x + i * 18 + 88, by + 14, 28, D.ink, 900);
+      dWrap(ctx, String(item.note ?? ''), x + i * 18 + 88, by + 50, w - i * 18 - 116, 23, D.gray, 600, 1);
+    });
+    return;
+  }
+  if (type === 'contrast') {
+    const gap = 24, cw = (w - gap) / 2;
+    items.slice(0, 2).forEach((item, i) => {
+      const bx = x + i * (cw + gap);
+      dCard(ctx, bx, y + 30, cw, h - 60, i === 0 ? '#FDF0EF' : '#EDF7F1');
+      ctx.strokeStyle = i === 0 ? D.red : D.green; ctx.lineWidth = 4;
+      roundRect(ctx, bx, y + 30, cw, h - 60, 24); ctx.stroke();
+      dText(ctx, i === 0 ? '✕' : '✓', bx + cw / 2, y + 66, 54, i === 0 ? D.red : D.green, 900, 'center');
+      const ty = dWrapC(ctx, String(item.label ?? ''), bx + cw / 2, y + 150, cw - 44, 32, D.ink, 900, 2, 1.15);
+      dWrapC(ctx, String(item.note ?? ''), bx + cw / 2, ty + 14, cw - 44, 25, D.gray, 600, 4, 1.3);
+    });
+    return;
+  }
+  if (type === 'cycle' || type === 'network') {
+    const cx = x + w / 2, cy = y + h / 2, R = Math.min(h / 2 - 78, w / 2 - 130);
+    ctx.strokeStyle = D.line; ctx.lineWidth = 10;
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = D.ink; ctx.beginPath(); ctx.arc(cx, cy, 66, 0, Math.PI * 2); ctx.fill();
+    dWrapC(ctx, String(visual.center ?? 'LOOP'), cx, cy - 20, 124, 25, '#fff', 900, 2, 1.1);
+    items.forEach((item, i) => {
+      const a = (i / items.length) * Math.PI * 2 - Math.PI / 2;
+      const nx = cx + R * Math.cos(a), ny = cy + R * Math.sin(a);
+      if (type === 'network') {
+        ctx.strokeStyle = D.line; ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(nx, ny); ctx.stroke();
+      }
+      ctx.fillStyle = cols[i % 4]; ctx.beginPath(); ctx.arc(nx, ny, 40, 0, Math.PI * 2); ctx.fill();
+      dText(ctx, String(i + 1), nx, ny - 18, 30, '#fff', 900, 'center');
+      dWrapC(ctx, String(item.label ?? ''), nx, ny + (ny > cy ? 52 : -92), 190, 24, D.ink, 900, 2, 1.1);
+    });
+    return;
+  }
+  if (type === 'scale') {
+    const cx = x + w / 2;
+    ctx.strokeStyle = D.ink; ctx.lineWidth = 10; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(cx, y + 70); ctx.lineTo(cx, y + h - 90); ctx.stroke();
+    ctx.lineWidth = 9; ctx.beginPath(); ctx.moveTo(x + 130, y + 110); ctx.lineTo(x + w - 130, y + 110); ctx.stroke();
+    ctx.fillStyle = D.red; ctx.beginPath(); ctx.arc(cx, y + 70, 17, 0, Math.PI * 2); ctx.fill();
+    [x + 130, x + w - 130].forEach((px, i) => {
+      ctx.strokeStyle = D.gray; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.moveTo(px, y + 110); ctx.lineTo(px - 62, y + 220); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, y + 110); ctx.lineTo(px + 62, y + 220); ctx.stroke();
+      ctx.fillStyle = i === 0 ? D.red : D.green;
+      ctx.beginPath(); ctx.ellipse(px, y + 222, 78, 30, 0, 0, Math.PI); ctx.fill();
+      const item = items[i];
+      if (item) {
+        const ty = dWrapC(ctx, String(item.label ?? ''), px, y + 282, 300, 28, i === 0 ? D.red : D.green, 900, 2, 1.12);
+        dWrapC(ctx, String(item.note ?? ''), px, ty + 8, 300, 23, D.gray, 600, 3, 1.25);
+      }
+    });
+    ctx.fillStyle = D.ink; roundRect(ctx, cx - 90, y + h - 84, 180, 20, 10); ctx.fill();
+    return;
+  }
+  if (type === 'funnel' || type === 'layers') {
+    const rh = Math.min(104, (h - 20) / Math.max(1, items.length));
+    items.forEach((item, i) => {
+      const frac = type === 'funnel'
+        ? 1 - i * (0.52 / Math.max(1, items.length - 1))
+        : 0.68 + i * (0.32 / Math.max(1, items.length - 1));
+      const bw = w * frac, bx = x + (w - bw) / 2, by = y + 10 + i * rh;
+      const last = i === items.length - 1;
+      dCard(ctx, bx, by, bw, rh - 14, type === 'funnel' ? cols[i % 4] : last ? D.ink : '#fff');
+      if (type === 'layers') { ctx.strokeStyle = cols[i % 4]; ctx.lineWidth = 4; roundRect(ctx, bx, by, bw, rh - 14, 22); ctx.stroke(); }
+      const fg = type === 'funnel' || last ? '#fff' : D.ink;
+      const ty = dWrapC(ctx, String(item.label ?? ''), bx + bw / 2, by + 14, bw - 40, 28, fg, 900, 1);
+      dWrapC(ctx, String(item.note ?? ''), bx + bw / 2, ty + 4, bw - 40, 22,
+        type === 'funnel' || last ? 'rgba(255,255,255,0.88)' : D.gray, 600, 2, 1.2);
+    });
+    return;
+  }
+  if (type === 'split') {
+    let bx = x;
+    items.forEach((item, i) => {
+      const bw = (w * Number(item.value ?? 0)) / 100;
+      ctx.fillStyle = cols[i % 4]; ctx.fillRect(bx, y + 60, Math.max(bw, 4), 110);
+      if (bw > 90) dText(ctx, `${item.value}%`, bx + bw / 2, y + 96, 36, '#fff', 900, 'center');
+      bx += bw;
+    });
+    const gap = 22, cw = (w - gap * (items.length - 1)) / Math.max(1, items.length);
+    items.forEach((item, i) => box(x + i * (cw + gap), y + 220, cw, 230, item, i));
+    return;
+  }
+  if (type === 'chart') {
+    drawChart(ctx, x, y + 10, w, h - 90, {
+      closes: [62, 58, 64, 55, 50, 57, 52, 60, 66, 61, 68, 72].map((v) => v * 100),
+      top: 8400, bottom: 3800, resistance: 7700, support: 5000, riskLine: 4300,
+      price: 7200, priceLabel: items[1]?.label ?? 'PRICE NOW', priceNote: items[1]?.note ?? '',
+      scriptNote: 'example — not a signal',
+    });
+    dText(ctx, 'Example illustration, approximate levels — not a live signal.', x + 8, y + h - 52, 23, D.gray, 600);
+    return;
+  }
+  // fallback: item cards row
+  const gap = 20, cw = (w - gap * (items.length - 1)) / Math.max(1, items.length);
+  items.forEach((item, i) => box(x + i * (cw + gap), y + 40, cw, h - 80, item, i));
 }
 
 function drawPaths(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, labels: any) {
@@ -422,11 +581,19 @@ export async function drawDeckSlide(
     const vh = Math.min(520, footerY - y - 260);
     dCard(ctx, pad, y, maxW, vh + 30, '#FAFAF7');
     ctx.strokeStyle = D.line; ctx.lineWidth = 3; roundRect(ctx, pad, y, maxW, vh + 30, 28); ctx.stroke();
-    if (p.variant === 'guardrail') drawGuardrail(ctx, pad + 30, y + 16, maxW - 60, vh, p.labels ?? {});
+    if (p.variant === 'lesson-visual' && p.visual) drawLessonVisual(ctx, pad + 30, y + 16, maxW - 60, vh, p.visual);
+    else if (p.variant === 'guardrail') drawGuardrail(ctx, pad + 30, y + 16, maxW - 60, vh, p.labels ?? {});
     else drawPaths(ctx, pad + 30, y + 16, maxW - 60, vh, p.labels ?? {});
     y += vh + 58;
     if (p.caption) y = dWrap(ctx, p.caption, pad, y, maxW, 26, D.faint, 600, 3) + 14;
     if (slide.body) y = dWrap(ctx, slide.body, pad, y, maxW, 38, '#33373b', 500, 4) + 14;
+    if (p.lockTitle) {
+      dCard(ctx, pad, y, maxW, 118, D.ink);
+      dText(ctx, p.lockTitle, pad + 36, y + 24, 34, '#fff', 900);
+      dWrap(ctx, p.lockBody ?? '', pad + 36, y + 68, maxW - 72, 27, '#c9ccd1', 600, 1);
+      y += 142;
+      if (p.closing) y = dWrap(ctx, p.closing, pad, y + 4, maxW, 32, '#33373b', 500, 2) + 10;
+    }
     if (p.cardTitle) {
       dCard(ctx, pad, y, maxW, 190);
       dWrap(ctx, p.cardTitle, pad + 44, y + 34, maxW - 88, 40, D.ink, 800, 2, 1.2);

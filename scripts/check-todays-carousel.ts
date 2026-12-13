@@ -126,7 +126,7 @@ function main() {
   }).ok);
   check('B9 empty slide list refused', !validateCarouselInput({ ...seed, slides: [] }).ok);
   check('B10 slide types + variants are the locked sets',
-    CAROUSEL_SLIDE_TYPES.length === 7 && CAROUSEL_CONCEPT_VARIANTS.length === 3);
+    CAROUSEL_SLIDE_TYPES.length === 7 && CAROUSEL_CONCEPT_VARIANTS.length === 4 && CAROUSEL_CONCEPT_VARIANTS.includes('lesson-visual'));
 
   console.log('C. Table + seed (ensure pattern)');
   const ensure = readFileSync('server/services/ensure-daily-carousels-table.ts', 'utf8');
@@ -219,7 +219,7 @@ function main() {
       engineTouched.join(','));
   }
   const sw = readFileSync('client/public/sw.js', 'utf8');
-  check('F3 sw bumped to vedd-v341', sw.includes('vedd-v341'));
+  check('F3 sw bumped to vedd-v356', sw.includes('vedd-v356'));
 
   console.log('G. Token pay — 20 VEDD once per Chicago day');
   {

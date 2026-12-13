@@ -33300,6 +33300,11 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
       }
 
       const inserted = await insertDevotional({ date: today, ...generated, heroImage });
+      // G-voice narration generates with the devotional (best-effort;
+      // first Listen also generates it — never robotic fallback).
+      import('./services/devotional-narration')
+        .then((m) => m.ensureDevotionalNarration(today, inserted[0] || generated))
+        .catch((e: any) => console.warn('[devotional-narration] pre-generate failed:', e?.message));
       res.json(inserted[0] || inserted);
     } catch (err: any) {
       console.error('[devotional] GET today failed:', err);
@@ -33337,6 +33342,28 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
       res.json({ ...d, date: d.date instanceof Date ? d.date.toISOString().slice(0, 10) : String(d.date).slice(0, 10) });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
+    }
+  });
+
+  // GET devotional narration — G's voice mp3, generated server-side on
+  // first Listen and cached at /lesson-media/audio/devotional/{date}.mp3.
+  // Published devotionals only; failure is honest JSON, never robotic TTS.
+  app.get("/api/devotionals/:date/narration", async (req, res) => {
+    try {
+      const { date } = req.params;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'date must be YYYY-MM-DD' });
+      const raw = await db.execute(
+        sql`SELECT * FROM devotionals WHERE is_published = true AND date = ${date} LIMIT 1`);
+      const rows: any[] = Array.isArray(raw) ? raw : (raw as any).rows || [];
+      if (!rows.length) return res.status(404).json({ error: 'No devotional for that date' });
+      const { ensureDevotionalNarration } = await import('./services/devotional-narration');
+      const file = await ensureDevotionalNarration(date, rows[0]);
+      res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=86400' });
+      const { createReadStream } = await import('fs');
+      createReadStream(file).pipe(res);
+    } catch (err: any) {
+      console.warn('[devotional-narration] failed:', err?.message);
+      res.status(503).json({ error: 'G-voice narration is warming up — try Listen again in a minute.' });
     }
   });
 
