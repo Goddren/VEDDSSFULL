@@ -11,9 +11,9 @@ import { useToast } from '@/hooks/use-toast';
 import { Brain, TrendingUp, Calendar, Target, Check, ShoppingCart, RefreshCw, XCircle } from 'lucide-react';
 import BrainVisualization3D from '@/components/brain-visualization-3d';
 
-type SourceCategory = 'forex' | 'tradelocker' | 'kalshi' | 'options' | 'fx_models' | 'wizard_strategy';
+type SourceCategory = 'forex' | 'tradelocker' | 'kalshi' | 'options' | 'fx_models' | 'wizard_strategy' | 'kalshi_perp' | 'sol' | 'crypto' | 'fx';
 
-const CATEGORY_LABEL: Record<SourceCategory, string> = { forex: 'Forex / MT5 Brain', tradelocker: 'TradeLocker Brain', kalshi: 'Kalshi Brain', options: 'Options Engine Brain', fx_models: 'FX Models (M1/M2)', wizard_strategy: 'Strategy Studio Strategy' };
+const CATEGORY_LABEL: Record<SourceCategory, string> = { forex: 'Forex / MT5 Brain', tradelocker: 'TradeLocker Brain', kalshi: 'Kalshi Brain', options: 'Options Engine Brain', fx_models: 'FX Models (M1/M2)', wizard_strategy: 'Strategy Studio Strategy', kalshi_perp: 'Kalshi Perps Strategy Record', sol: 'Sol Strategy Record', crypto: 'Crypto Strategy Record', fx: 'FX Strategy Record' };
 
 // FX Models bundles carry their scope as tokens inside symbolFilter
 // ("MODEL:M1", "DAY:RANGE") next to plain pair symbols.
@@ -37,7 +37,9 @@ interface PropSimSummary {
 }
 
 interface MarketplaceProof {
-  kind: 'fx_model' | 'strategy';
+  kind: 'fx_model' | 'strategy' | 'strategy_mastery';
+  lane?: string;
+  strategy?: string;
   proofType: 'shadow' | 'live';
   epoch?: number;
   legacy?: boolean;
@@ -141,6 +143,13 @@ function ProofBlock({ listing }: { listing: BrainListing }) {
       {propSim && <p className="text-muted-foreground">{propSim}</p>}
       {proof.kind === 'strategy' && (
         <p className="text-muted-foreground">You get your own copy of this strategy — deploy it to Shadow or to your own accounts.</p>
+      )}
+      {proof.kind === 'strategy_mastery' && (
+        <p className="text-muted-foreground">
+          Mastered strategy record{proof.strategy ? <> — <span className="font-mono">{proof.strategy}</span></> : ''}.
+          You get the frozen record, stage history, and lessons snapshot — not a deployable copy,
+          and no trades merge into your brain. Past shadow results don't guarantee future results.
+        </p>
       )}
       {proof.kind === 'fx_model' && proof.legacy && (
         <p className="text-amber-400">This listing predates the current system, so its record cannot qualify live trading.</p>

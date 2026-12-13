@@ -70949,6 +70949,545 @@ var init_kalshi_perp_brain = __esm({
   }
 });
 
+// server/services/brain-marketplace.ts
+var brain_marketplace_exports = {};
+__export(brain_marketplace_exports, {
+  MAX_PRICE_VEDD: () => MAX_PRICE_VEDD,
+  MIN_PRICE_VEDD: () => MIN_PRICE_VEDD,
+  MIN_TRADES_TO_LIST: () => MIN_TRADES_TO_LIST,
+  clampPrice: () => clampPrice,
+  computeListingStats: () => computeListingStats
+});
+function clampPrice(n) {
+  if (!Number.isFinite(n)) return MIN_PRICE_VEDD;
+  return Math.max(MIN_PRICE_VEDD, Math.min(MAX_PRICE_VEDD, Math.round(n)));
+}
+function computeListingStats(rows) {
+  const tradeCount = rows.length;
+  const distinctPairs = new Set(rows.map((r) => (r.symbol || "").toUpperCase())).size;
+  const timestamps = rows.map((r) => new Date(r.confirmedAt).getTime()).filter((t) => !Number.isNaN(t));
+  const oldestMs = timestamps.length ? Math.min(...timestamps) : Date.now();
+  const newestMs = timestamps.length ? Math.max(...timestamps) : Date.now();
+  const oldestTradeAt = new Date(oldestMs);
+  const newestTradeAt = new Date(newestMs);
+  const ageDays = Math.max(0, Math.round((newestMs - oldestMs) / 864e5));
+  const closed = rows.filter((r) => r.tradeOutcome && r.tradeOutcome !== "PENDING");
+  const wins = closed.filter((r) => r.tradeOutcome === "WIN");
+  const winRate2 = closed.length > 0 ? wins.length / closed.length : null;
+  const ageMultiplier = 1 + Math.min(ageDays / 30, 2);
+  const pairsMultiplier = 1 + Math.min(distinctPairs * 0.15, 1.5);
+  const tradesMultiplier = 1 + Math.min(tradeCount / 50, 2);
+  const winRateMultiplier = 0.5 + Math.min(winRate2 ?? 0.5, 1);
+  const suggestedPriceVedd = clampPrice(5 * ageMultiplier * pairsMultiplier * tradesMultiplier * winRateMultiplier);
+  return { tradeCount, distinctPairs, ageDays, winRate: winRate2, oldestTradeAt, newestTradeAt, suggestedPriceVedd };
+}
+var MIN_TRADES_TO_LIST, MIN_PRICE_VEDD, MAX_PRICE_VEDD;
+var init_brain_marketplace = __esm({
+  "server/services/brain-marketplace.ts"() {
+    "use strict";
+    MIN_TRADES_TO_LIST = 10;
+    MIN_PRICE_VEDD = 5;
+    MAX_PRICE_VEDD = 500;
+  }
+});
+
+// server/services/brain-stage34.ts
+var brain_stage34_exports = {};
+__export(brain_stage34_exports, {
+  CRYPTO_AUTO_OFF_BLOCKER: () => CRYPTO_AUTO_OFF_BLOCKER,
+  LISTING_DISCLAIMER: () => LISTING_DISCLAIMER,
+  STRATEGY_MASTERY_KIND: () => STRATEGY_MASTERY_KIND,
+  applyStageFlag: () => applyStageFlag,
+  brainLiveSwitchOn: () => brainLiveSwitchOn,
+  buildStrategyListingSnapshot: () => buildStrategyListingSnapshot,
+  cryptoAutoSwitches: () => cryptoAutoSwitches,
+  ensureStage34Tables: () => ensureStage34Tables,
+  isBrainLane: () => isBrainLane,
+  isStrategyMasterySnapshot: () => isStrategyMasterySnapshot,
+  listStageFlags: () => listStageFlags,
+  listStrategy: () => listStrategy,
+  listingGate: () => listingGate,
+  liveSwitchGate: () => liveSwitchGate,
+  setLiveSwitch: () => setLiveSwitch,
+  stageHistory: () => stageHistory,
+  strategyListingDescription: () => strategyListingDescription,
+  strategyListingTitle: () => strategyListingTitle,
+  strategyMasteryProof: () => strategyMasteryProof,
+  unlistStrategy: () => unlistStrategy
+});
+function liveSwitchGate(input) {
+  if (!input.on) return { ok: true, status: 200, gaps: [], checklist: [] };
+  if (input.confirm !== true) {
+    return {
+      ok: false,
+      status: 400,
+      gaps: [],
+      checklist: [],
+      error: "Going live needs your explicit confirm tap (confirm: true). Nothing was flipped."
+    };
+  }
+  if (input.killSwitchOff) {
+    return {
+      ok: false,
+      status: 403,
+      gaps: [],
+      checklist: [],
+      error: "The live switch is switched off right now (BRAIN_LIVE_SWITCH=off). Nothing was flipped."
+    };
+  }
+  const m = input.mastery;
+  if (!m || m.stage !== "mastered") {
+    const gaps = m?.gaps?.length ? m.gaps : ["no closed shadow record for this strategy yet"];
+    return {
+      ok: false,
+      status: 422,
+      gaps,
+      checklist: m?.game.needed ?? [],
+      error: `Not mastered yet \u2014 the live switch stays locked: ${gaps.join(" \xB7 ")}.`
+    };
+  }
+  return { ok: true, status: 200, gaps: [], checklist: [] };
+}
+function listingGate(input) {
+  const m = input.mastery;
+  if (!m || m.stage !== "mastered" || !m.game.listingReady) {
+    const gaps = [
+      ...m?.gaps ?? ["no closed shadow record for this strategy yet"],
+      ...m && m.stage === "mastered" && !m.game.recordComplete ? ["record not complete yet \u2014 listing needs a full 4-week window"] : []
+    ];
+    return {
+      ok: false,
+      status: 422,
+      gaps,
+      checklist: m?.game.sellNeeded ?? [],
+      error: `Not listable yet: ${gaps.join(" \xB7 ")}.`
+    };
+  }
+  return { ok: true, status: 200, gaps: [], checklist: [] };
+}
+function ensureStage34Tables() {
+  if (!_ensured16) {
+    _ensured16 = (async () => {
+      await pool.query(`CREATE TABLE IF NOT EXISTS brain_strategy_stage_flags (
+        user_id int NOT NULL, lane text NOT NULL, strategy text NOT NULL,
+        live_enabled boolean NOT NULL DEFAULT false, live_since timestamptz,
+        listing_id int, listed_at timestamptz,
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (user_id, lane, strategy))`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS brain_stage_audit (
+        id serial PRIMARY KEY, user_id int NOT NULL, lane text NOT NULL,
+        strategy text NOT NULL, action text NOT NULL, ok boolean NOT NULL,
+        detail jsonb, created_at timestamptz NOT NULL DEFAULT now())`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS brain_stage_audit_user
+        ON brain_stage_audit (user_id, lane, strategy, created_at)`);
+    })().catch((e) => {
+      _ensured16 = null;
+      throw e;
+    });
+  }
+  return _ensured16;
+}
+async function listStageFlags(userId) {
+  try {
+    await ensureStage34Tables();
+    const { rows } = await pool.query(
+      `SELECT lane, strategy, live_enabled, live_since, listing_id, listed_at, updated_at
+         FROM brain_strategy_stage_flags WHERE user_id=$1`,
+      [userId]
+    );
+    return rows.map(flagFromRow);
+  } catch {
+    return [];
+  }
+}
+async function getStageFlag(userId, lane, strategy) {
+  await ensureStage34Tables();
+  const { rows } = await pool.query(
+    `SELECT lane, strategy, live_enabled, live_since, listing_id, listed_at, updated_at
+       FROM brain_strategy_stage_flags WHERE user_id=$1 AND lane=$2 AND strategy=$3`,
+    [userId, lane, strategy]
+  );
+  return rows[0] ? flagFromRow(rows[0]) : null;
+}
+async function upsertStageFlag(userId, lane, strategy, patch) {
+  await ensureStage34Tables();
+  const cur = await getStageFlag(userId, lane, strategy);
+  const liveEnabled = patch.liveEnabled ?? cur?.liveEnabled ?? false;
+  const listingId = patch.listingId !== void 0 ? patch.listingId : cur?.listingId ?? null;
+  const { rows } = await pool.query(
+    `INSERT INTO brain_strategy_stage_flags
+       (user_id, lane, strategy, live_enabled, live_since, listing_id, listed_at, updated_at)
+     VALUES ($1,$2,$3,$4, CASE WHEN $4 THEN now() ELSE NULL END,
+             $5, CASE WHEN $5 IS NOT NULL THEN now() ELSE NULL END, now())
+     ON CONFLICT (user_id, lane, strategy) DO UPDATE SET
+       live_enabled = EXCLUDED.live_enabled,
+       live_since = CASE WHEN EXCLUDED.live_enabled AND NOT brain_strategy_stage_flags.live_enabled
+                         THEN now()
+                         WHEN EXCLUDED.live_enabled THEN brain_strategy_stage_flags.live_since
+                         ELSE NULL END,
+       listing_id = EXCLUDED.listing_id,
+       listed_at = CASE WHEN EXCLUDED.listing_id IS NOT NULL
+                          AND brain_strategy_stage_flags.listing_id IS DISTINCT FROM EXCLUDED.listing_id
+                        THEN now()
+                        WHEN EXCLUDED.listing_id IS NOT NULL THEN brain_strategy_stage_flags.listed_at
+                        ELSE NULL END,
+       updated_at = now()
+     RETURNING lane, strategy, live_enabled, live_since, listing_id, listed_at, updated_at`,
+    [userId, lane, strategy, liveEnabled, listingId]
+  );
+  return flagFromRow(rows[0]);
+}
+async function auditStage(row) {
+  try {
+    await ensureStage34Tables();
+    await pool.query(
+      `INSERT INTO brain_stage_audit (user_id, lane, strategy, action, ok, detail)
+       VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,
+      [row.userId, row.lane, row.strategy, row.action, row.ok, JSON.stringify(row.detail)]
+    );
+  } catch (e) {
+    console.error("[brain-stage34] audit write failed (non-fatal):", e?.message ?? e);
+  }
+}
+async function stageHistory(userId, lane, strategy) {
+  try {
+    await ensureStage34Tables();
+    const { rows } = await pool.query(
+      `SELECT action, ok, created_at FROM brain_stage_audit
+        WHERE user_id=$1 AND lane=$2 AND strategy=$3 ORDER BY created_at ASC LIMIT 100`,
+      [userId, lane, strategy]
+    );
+    return rows.map((r) => ({
+      action: String(r.action),
+      ok: r.ok === true,
+      at: new Date(r.created_at).toISOString()
+    }));
+  } catch {
+    return [];
+  }
+}
+function applyStageFlag(m, flag) {
+  if (!flag || !flag.liveEnabled && flag.listingId == null) {
+    return { ...m, stageFlag: flag };
+  }
+  const live = flag.liveEnabled;
+  const listed = flag.listingId != null;
+  const game = computeGameProgress({
+    stage: m.stage,
+    trades: m.trades,
+    avgR: m.avgR,
+    winRate: m.winRate,
+    losingWeeks: m.losingWeeks,
+    maxDrawdownPct: m.maxDrawdownPct,
+    firstClosedAtMs: m.firstClosedAtMs,
+    lastClosedAtMs: m.lastClosedAtMs,
+    live,
+    listed
+  });
+  return { ...m, game, stageFlag: flag };
+}
+async function cryptoAutoSwitches(userId) {
+  try {
+    const { rows } = await pool.query(
+      `SELECT enable_auto_execution, defi_auto_trade_enabled
+         FROM cryptocom_engine_configs WHERE user_id=$1`,
+      [userId]
+    );
+    if (!rows[0]) return { enableAutoExecution: null, defiAutoTradeEnabled: null };
+    return {
+      enableAutoExecution: rows[0].enable_auto_execution === true,
+      defiAutoTradeEnabled: rows[0].defi_auto_trade_enabled === true
+    };
+  } catch {
+    return { enableAutoExecution: null, defiAutoTradeEnabled: null };
+  }
+}
+async function setLiveSwitch(input) {
+  const { userId, lane, strategy, on } = input;
+  const base = {
+    ok: false,
+    status: 500,
+    lane,
+    strategy,
+    on,
+    intentOnly: false,
+    blockers: [],
+    gaps: [],
+    checklist: [],
+    flag: null
+  };
+  const toggles = await Promise.resolve().then(() => (init_shadow_live_toggles(), shadow_live_toggles_exports));
+  if (!on) {
+    const blockers2 = [];
+    try {
+      if (lane === "kalshi_perp") await toggles.setKalshiPerpArmed(userId, strategy, false);
+      if (lane === "crypto" && toggles.CRYPTO_LIVE_STRATEGIES.includes(strategy)) {
+        await toggles.flipCryptoLiveToggle(userId, strategy, false);
+      }
+    } catch (e) {
+      blockers2.push(`lane disarm reported an error (${e?.message ?? e}) \u2014 the stage flag is off; double-check the lane panel`);
+    }
+    const flag2 = await upsertStageFlag(userId, lane, strategy, { liveEnabled: false });
+    await auditStage({ userId, lane, strategy, action: "live_off", ok: true, detail: { blockers: blockers2 } });
+    return { ...base, ok: true, status: 200, blockers: blockers2, flag: flag2 };
+  }
+  const mastery2 = (await laneMastery(lane, userId).catch(() => [])).find((m) => m.strategy === strategy) ?? null;
+  const gate = liveSwitchGate({
+    on,
+    confirm: input.confirm,
+    killSwitchOff: !brainLiveSwitchOn(),
+    mastery: mastery2
+  });
+  if (!gate.ok) {
+    await auditStage({
+      userId,
+      lane,
+      strategy,
+      action: "live_on",
+      ok: false,
+      detail: { status: gate.status, error: gate.error, gaps: gate.gaps }
+    });
+    return { ...base, status: gate.status, error: gate.error, gaps: gate.gaps, checklist: gate.checklist };
+  }
+  const blockers = [];
+  let intentOnly = false;
+  if (lane === "kalshi_perp") {
+    const armed = await toggles.setKalshiPerpArmed(userId, strategy, true);
+    if (!armed.ok) {
+      await auditStage({ userId, lane, strategy, action: "live_on", ok: false, detail: { error: armed.error } });
+      return { ...base, status: armed.status ?? 500, error: armed.error };
+    }
+    const readiness = await toggles.getKalshiPerpReadiness(userId);
+    if (!readiness.livePathBuilt) {
+      blockers.push("the Kalshi live lane report could not be read \u2014 armed, but live trading is unproven until that lane answers");
+    }
+    if (readiness.marginStatus === "disabled") {
+      blockers.push("Kalshi margin is DISABLED on the account \u2014 the live lane will not place orders until margin is enabled");
+    } else if (readiness.marginStatus === "unknown") {
+      blockers.push("Kalshi margin status is unknown (no answer from Kalshi) \u2014 the live lane re-checks margin every cycle and will not trade without it");
+    }
+    blockers.push("armed through the existing Kalshi live lane, which re-verifies the bar + margin every cycle before any order");
+  } else if (lane === "crypto") {
+    if (toggles.CRYPTO_LIVE_STRATEGIES.includes(strategy)) {
+      const flipped = await toggles.flipCryptoLiveToggle(userId, strategy, true);
+      if (!flipped.ok) {
+        await auditStage({
+          userId,
+          lane,
+          strategy,
+          action: "live_on",
+          ok: false,
+          detail: { error: flipped.error, missing: flipped.missing ?? [] }
+        });
+        return {
+          ...base,
+          status: flipped.status ?? 422,
+          error: flipped.error,
+          gaps: flipped.missing ?? [],
+          checklist: flipped.missing ?? []
+        };
+      }
+    } else {
+      intentOnly = true;
+      blockers.push(`"${strategy}" is not a strategy that can trade on the DeFi hot wallet \u2014 intent recorded only, nothing will execute from this switch`);
+    }
+    const auto = await cryptoAutoSwitches(userId);
+    if (auto.enableAutoExecution !== true || auto.defiAutoTradeEnabled !== true) {
+      blockers.push(CRYPTO_AUTO_OFF_BLOCKER);
+    }
+  } else {
+    intentOnly = true;
+    blockers.push(lane === "sol" ? SOL_BLOCKER : FX_BLOCKER);
+  }
+  const flag = await upsertStageFlag(userId, lane, strategy, { liveEnabled: true });
+  await auditStage({
+    userId,
+    lane,
+    strategy,
+    action: "live_on",
+    ok: true,
+    detail: { intentOnly, blockers, trades: mastery2?.trades, avgR: mastery2?.avgR, winRate: mastery2?.winRate }
+  });
+  return { ...base, ok: true, status: 200, intentOnly, blockers, flag };
+}
+function buildStrategyListingSnapshot(input) {
+  const m = input.mastery;
+  const iso2 = (ms) => ms == null ? null : new Date(ms).toISOString();
+  return {
+    kind: STRATEGY_MASTERY_KIND,
+    lane: input.lane,
+    strategy: m.strategy,
+    record: {
+      trades: m.trades,
+      avgR: m.avgR,
+      winRate: m.winRate,
+      maxDrawdownPct: m.maxDrawdownPct,
+      losingWeeks: m.losingWeeks,
+      firstClosedAt: iso2(m.firstClosedAtMs),
+      lastClosedAt: iso2(m.lastClosedAtMs)
+    },
+    stageHistory: input.stageHistory,
+    lessons: { gaps: m.gaps, checklist: m.game.needed, sellChecklist: m.game.sellNeeded },
+    disclaimer: LISTING_DISCLAIMER,
+    frozenAt: new Date(input.nowMs ?? Date.now()).toISOString()
+  };
+}
+function strategyMasteryProof(snap) {
+  if (!isStrategyMasterySnapshot(snap)) return null;
+  return {
+    kind: STRATEGY_MASTERY_KIND,
+    proofType: "shadow",
+    lane: snap.lane,
+    strategy: snap.strategy,
+    tradeCount: snap.record?.trades ?? 0,
+    winRate: snap.record?.winRate ?? null,
+    avgR: snap.record?.avgR ?? null,
+    maxDrawdownPct: snap.record?.maxDrawdownPct ?? null,
+    losingWeeks: snap.record?.losingWeeks ?? null,
+    firstClosedAt: snap.record?.firstClosedAt ?? null,
+    lastClosedAt: snap.record?.lastClosedAt ?? null,
+    frozenAt: snap.frozenAt ?? null
+  };
+}
+function strategyListingTitle(lane, strategy) {
+  return `${strategy} \u2014 mastered ${LANE_LABEL[lane]} strategy record`;
+}
+function strategyListingDescription(lane, m) {
+  const wr = m.winRate == null ? "\u2014" : `${Math.round(m.winRate * 100)}%`;
+  const avg = m.avgR == null ? "\u2014" : `${m.avgR >= 0 ? "+" : ""}${m.avgR.toFixed(2)}R`;
+  return [
+    `Frozen mastery record for the "${m.strategy}" strategy on the ${LANE_LABEL[lane]} lane, proven in shadow (practice) trading:`,
+    `${m.trades} closed shadow trades \xB7 avg ${avg} \xB7 ${wr} wins \xB7 max drawdown ${m.maxDrawdownPct ?? "\u2014"}% \xB7 ${m.losingWeeks} losing week(s) in the last 4.`,
+    "It cleared the mastery bar (50+ trades, +0.2R avg, 40%+ wins, no losing week in the last 4, drawdown under 10%) over a full 4-week record.",
+    "What you get: the frozen record, its stage history, and the lessons/checklist snapshot. This does NOT give you a deployable copy of the strategy, does not merge trades into your brain, and does not place trades for you.",
+    LISTING_DISCLAIMER
+  ].join(" ");
+}
+async function listStrategy(input) {
+  const { userId, lane, strategy } = input;
+  const base = {
+    ok: false,
+    status: 500,
+    gaps: [],
+    checklist: [],
+    listing: null,
+    flag: null
+  };
+  const mastery2 = (await laneMastery(lane, userId).catch(() => [])).find((m) => m.strategy === strategy) ?? null;
+  const gate = listingGate({ mastery: mastery2 });
+  if (!gate.ok || !mastery2) {
+    await auditStage({
+      userId,
+      lane,
+      strategy,
+      action: "list",
+      ok: false,
+      detail: { status: gate.status, error: gate.error, gaps: gate.gaps }
+    });
+    return { ...base, status: gate.status, error: gate.error, gaps: gate.gaps, checklist: gate.checklist };
+  }
+  const { storage: storage2 } = await Promise.resolve().then(() => (init_storage(), storage_exports));
+  const prior = await getStageFlag(userId, lane, strategy);
+  const history = await stageHistory(userId, lane, strategy);
+  const snapshot = buildStrategyListingSnapshot({ lane, mastery: mastery2, stageHistory: history });
+  const price = clampPrice(input.priceVedd ?? 100);
+  const monthly = input.priceVeddMonthly != null && Number(input.priceVeddMonthly) > 0 ? clampPrice(Number(input.priceVeddMonthly)) : null;
+  const firstMs = mastery2.firstClosedAtMs ?? Date.now();
+  const lastMs = mastery2.lastClosedAtMs ?? Date.now();
+  const listing = await storage2.createBrainListing({
+    sellerId: userId,
+    sourceCategory: lane,
+    symbolFilter: null,
+    includesManualTrades: false,
+    title: (input.title?.trim() || strategyListingTitle(lane, strategy)).slice(0, 200),
+    description: strategyListingDescription(lane, mastery2),
+    priceVedd: price,
+    priceVeddMonthly: monthly,
+    suggestedPriceVedd: price,
+    snapshotData: snapshot,
+    tradeCount: mastery2.trades,
+    // One strategy is what is being sold — pair scope is not tracked
+    // per strategy record, so this stays an honest 1, not a guess.
+    distinctPairs: 1,
+    ageDays: Math.max(0, Math.round((lastMs - firstMs) / 864e5)),
+    winRate: mastery2.winRate,
+    oldestTradeAt: new Date(firstMs),
+    newestTradeAt: new Date(lastMs)
+  });
+  if (prior?.listingId != null && prior.listingId !== listing.id) {
+    const old = await storage2.getBrainListing(prior.listingId).catch(() => void 0);
+    if (old && old.sellerId === userId && old.isActive) {
+      await storage2.deactivateBrainListing(old.id);
+    }
+  }
+  const flag = await upsertStageFlag(userId, lane, strategy, { listingId: listing.id });
+  await auditStage({
+    userId,
+    lane,
+    strategy,
+    action: "list",
+    ok: true,
+    detail: { listingId: listing.id, priceVedd: price, priceVeddMonthly: monthly, trades: mastery2.trades }
+  });
+  const { snapshotData: _omit, ...safe3 } = listing;
+  return {
+    ...base,
+    ok: true,
+    status: 201,
+    flag,
+    listing: { ...safe3, marketplaceProof: strategyMasteryProof(snapshot) }
+  };
+}
+async function unlistStrategy(input) {
+  const { userId, lane, strategy } = input;
+  const flag = await getStageFlag(userId, lane, strategy);
+  if (!flag || flag.listingId == null) {
+    await auditStage({ userId, lane, strategy, action: "unlist", ok: false, detail: { error: "not listed" } });
+    return { ok: false, status: 404, error: "This strategy is not listed.", flag };
+  }
+  const { storage: storage2 } = await Promise.resolve().then(() => (init_storage(), storage_exports));
+  const listing = await storage2.getBrainListing(flag.listingId).catch(() => void 0);
+  if (listing && listing.sellerId === userId && listing.isActive) {
+    await storage2.deactivateBrainListing(listing.id);
+  }
+  const cleared = await upsertStageFlag(userId, lane, strategy, { listingId: null });
+  await auditStage({ userId, lane, strategy, action: "unlist", ok: true, detail: { listingId: flag.listingId } });
+  return { ok: true, status: 200, flag: cleared };
+}
+var brainLiveSwitchOn, isBrainLane, STRATEGY_MASTERY_KIND, LISTING_DISCLAIMER, _ensured16, flagFromRow, SOL_BLOCKER, FX_BLOCKER, CRYPTO_AUTO_OFF_BLOCKER, isStrategyMasterySnapshot, LANE_LABEL;
+var init_brain_stage34 = __esm({
+  "server/services/brain-stage34.ts"() {
+    "use strict";
+    init_db();
+    init_brain_self_teaching();
+    init_brain_marketplace();
+    brainLiveSwitchOn = () => process.env.BRAIN_LIVE_SWITCH !== "off";
+    isBrainLane = (v) => typeof v === "string" && BRAIN_LANES.includes(v);
+    STRATEGY_MASTERY_KIND = "strategy_mastery";
+    LISTING_DISCLAIMER = "Past shadow performance does not guarantee future results. This is a frozen record of practice (shadow) trades, not a promise of profit. Trading involves risk of loss \u2014 only risk what you can afford to lose.";
+    _ensured16 = null;
+    flagFromRow = (r) => ({
+      lane: String(r.lane),
+      strategy: String(r.strategy),
+      liveEnabled: r.live_enabled === true,
+      liveSince: r.live_since ? new Date(r.live_since).toISOString() : null,
+      listingId: r.listing_id == null ? null : Number(r.listing_id),
+      listedAt: r.listed_at ? new Date(r.listed_at).toISOString() : null,
+      updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : null
+    });
+    SOL_BLOCKER = "Sol has no per-strategy live gate yet \u2014 this records your intent only; nothing is trading live from this switch.";
+    FX_BLOCKER = "FX runs through the MT5 signal path \u2014 there is no per-strategy live switch to flip; this records your intent only, nothing new is trading.";
+    CRYPTO_AUTO_OFF_BLOCKER = "auto execution switches are OFF (your order) \u2014 strategy armed, engine won't execute until you flip them in engine settings";
+    isStrategyMasterySnapshot = (snap) => !!snap && typeof snap === "object" && !Array.isArray(snap) && snap.kind === STRATEGY_MASTERY_KIND;
+    LANE_LABEL = {
+      kalshi_perp: "Kalshi perps",
+      sol: "Sol",
+      crypto: "Crypto",
+      fx: "FX"
+    };
+  }
+});
+
 // server/services/brain-self-teaching.ts
 var brain_self_teaching_exports = {};
 __export(brain_self_teaching_exports, {
@@ -71109,13 +71648,16 @@ function computeGameProgress(input) {
   const spanDays = input.firstClosedAtMs != null && input.lastClosedAtMs != null ? (input.lastClosedAtMs - input.firstClosedAtMs) / 864e5 : 0;
   const recordComplete = trades >= MASTERY_BAR.trades && spanDays >= 28;
   const listingReady = mastered && recordComplete;
-  const sellPct = Math.round(livePct / 100 * 60 + (recordComplete ? 20 : 0) + (listingReady ? 20 : 0));
+  const sellPct = input.listed ? 100 : Math.round(livePct / 100 * 60 + (recordComplete ? 20 : 0) + (listingReady ? 20 : 0));
   const tradesPerDay = trades >= 10 && spanDays >= 3 ? Math.round(trades / spanDays * 100) / 100 : null;
   const tradeGap = Math.max(0, MASTERY_BAR.trades - trades);
   const qualityGap = avgR == null || avgR < MASTERY_BAR.avgR || (winRate2 == null || winRate2 < MASTERY_BAR.winRate) || maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct;
   let etaDays = null;
   let etaLabel;
-  if (mastered) {
+  if (input.live) {
+    etaDays = 0;
+    etaLabel = "live \u2014 kill switch on this card";
+  } else if (mastered) {
     etaDays = 0;
     etaLabel = "ready now \u2014 waiting on your tap";
   } else if (tradesPerDay == null) {
@@ -71129,7 +71671,9 @@ function computeGameProgress(input) {
     etaLabel = `~${etaDays} day${etaDays === 1 ? "" : "s"} at the current pace (${tradesPerDay} closes/day) \u2014 estimate, not a promise` + (qualityGap ? "; the numbers still have to flip, pace alone don't clear the bar" : "");
   }
   const needed = [];
-  if (!mastered) {
+  if (input.live) {
+    needed.push("live \u2014 kill switch on this card");
+  } else if (!mastered) {
     if (tradeGap > 0) needed.push(`${tradeGap} more trade${tradeGap === 1 ? "" : "s"}`);
     if (avgR == null || avgR < MASTERY_BAR.avgR)
       needed.push(`avg R needs +${(MASTERY_BAR.avgR - (avgR ?? 0)).toFixed(2)} to hit the bar`);
@@ -71144,6 +71688,21 @@ function computeGameProgress(input) {
     needed.push("your live tap \u2014 nothing flips without it");
   }
   const sellNeeded = [];
+  if (input.listed) {
+    sellNeeded.push("listed in Marketplace \u2014 unlist from this card");
+    return {
+      stage: "listed",
+      livePct: input.live ? 100 : livePct,
+      sellPct,
+      recordComplete,
+      listingReady,
+      tradesPerDay,
+      etaDays: 0,
+      etaLabel: "listed in Marketplace",
+      needed,
+      sellNeeded
+    };
+  }
   if (!mastered) sellNeeded.push("master the bar first");
   if (!recordComplete)
     sellNeeded.push(trades < MASTERY_BAR.trades ? `full record: ${MASTERY_BAR.trades - trades} more trades across a 4-week window` : `full record: ${Math.ceil(28 - spanDays)} more day${Math.ceil(28 - spanDays) === 1 ? "" : "s"} of history (4-week window)`);
@@ -71258,7 +71817,12 @@ async function getBrainMonitorReport(userId) {
   const base = {
     on: brainMonitorOn(),
     generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
-    switches: { explore: brainExploreOn(), lessonDecay: brainLessonDecayOn(), autoPromote: brainAutoPromoteOn() },
+    switches: {
+      explore: brainExploreOn(),
+      lessonDecay: brainLessonDecayOn(),
+      autoPromote: brainAutoPromoteOn(),
+      liveSwitch: process.env.BRAIN_LIVE_SWITCH !== "off"
+    },
     lanes: [],
     promotions: [],
     summary: []
@@ -71284,8 +71848,12 @@ async function getBrainMonitorReport(userId) {
   const grades = new Map(gradeRows.map((r) => [String(r.lane), Number(r.n) || 0]));
   const blocks = new Map(blockRows.map((r) => [String(r.reason), { n24: Number(r.n24) || 0, n48: Number(r.n48) || 0 }]));
   const lastOpenMs = lastOpenRows[0]?.last_open ? new Date(lastOpenRows[0].last_open).getTime() : null;
+  const stage34 = await Promise.resolve().then(() => (init_brain_stage34(), brain_stage34_exports)).catch(() => null);
+  const stageFlags = stage34 ? await stage34.listStageFlags(userId) : [];
+  const flagByKey = new Map(stageFlags.map((f) => [`${f.lane}|${f.strategy}`, f]));
   for (const lane of BRAIN_LANES) {
-    const mastery2 = await laneMastery(lane, userId).catch(() => []);
+    const rawMastery = await laneMastery(lane, userId).catch(() => []);
+    const mastery2 = stage34 ? rawMastery.map((m) => stage34.applyStageFlag(m, flagByKey.get(`${lane}|${m.strategy}`) ?? null)) : rawMastery;
     const isKalshi = lane === "kalshi_perp";
     base.lanes.push({
       lane,
@@ -71302,8 +71870,8 @@ async function getBrainMonitorReport(userId) {
         for (const m of mastery2) counts[m.game.stage]++;
         const best = mastery2[0] ?? null;
         return {
-          livePct: best?.game.livePct ?? 0,
-          sellPct: best?.game.sellPct ?? 0,
+          livePct: mastery2.reduce((a, m) => Math.max(a, m.game.livePct), 0),
+          sellPct: mastery2.reduce((a, m) => Math.max(a, m.game.sellPct), 0),
           bestStrategy: best?.strategy ?? null,
           etaLabel: best?.game.etaLabel ?? "not enough data yet \u2014 no closed shadow record",
           counts
@@ -71315,8 +71883,10 @@ async function getBrainMonitorReport(userId) {
   base.summary = base.lanes.map((l) => {
     const mastered = l.mastery.filter((m) => m.stage === "mastered").length;
     const proving = l.mastery.filter((m) => m.stage === "proving").length;
+    const liveN = l.mastery.filter((m) => m.game.stage === "live" || m.game.stage === "listed").length;
+    const listedN = l.mastery.filter((m) => m.game.stage === "listed").length;
     const top = l.mastery[0];
-    return `${l.label}: ${l.game.livePct}% to live, ${l.game.sellPct}% to sell; ${l.grades24h} grades/24h` + (l.lane === "kalshi_perp" ? `, ${l.blocks24h} blocked, ${l.warns24h} warned-through, ${l.explores24h} explore tests` : "") + ` \u2014 ${mastered} mastered, ${proving} proving` + (top ? `; closest: ${top.strategy} (${top.trades} trades, ${top.game.etaLabel}${top.game.needed.length ? "; still needs: " + top.game.needed.join(", ") : ""})` : "; no closed shadow record yet") + (l.stalled ? " \u26A0\uFE0F STALLED: no opens in 48h while blocking" : "");
+    return `${l.label}: ${l.game.livePct}% to live, ${l.game.sellPct}% to sell; ${l.grades24h} grades/24h` + (l.lane === "kalshi_perp" ? `, ${l.blocks24h} blocked, ${l.warns24h} warned-through, ${l.explores24h} explore tests` : "") + ` \u2014 ${mastered} mastered, ${proving} proving` + (liveN ? `, ${liveN} switched live` : "") + (listedN ? `, ${listedN} listed` : "") + (top ? `; closest: ${top.strategy} (${top.trades} trades, ${top.game.etaLabel}${top.game.needed.length ? "; still needs: " + top.game.needed.join(", ") : ""})` : "; no closed shadow record yet") + (l.stalled ? " \u26A0\uFE0F STALLED: no opens in 48h while blocking" : "");
   });
   return base;
 }
@@ -81741,18 +82311,18 @@ var init_shadow_live_toggles = __esm({
 
 // server/services/kalshi-price-snapshots.ts
 function ensureKalshiPriceSnapshotTable() {
-  if (!_ensured16) {
-    _ensured16 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_price_snapshots (
+  if (!_ensured17) {
+    _ensured17 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_price_snapshots (
       id serial PRIMARY KEY, lane text NOT NULL, user_id int NOT NULL,
       market_ticker text NOT NULL, event_ticker text, series_ticker text,
       yes_bid_cents int, yes_ask_cents int, last_price_cents int,
       volume double precision, kind text NOT NULL DEFAULT 'interval',
       captured_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_price_snapshots_market_time ON kalshi_price_snapshots (market_ticker, captured_at)`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_price_snapshots_time ON kalshi_price_snapshots (captured_at)`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_price_snapshots_lane_user ON kalshi_price_snapshots (lane, user_id)`)).then(() => void 0).catch((e) => {
-      _ensured16 = null;
+      _ensured17 = null;
       throw e;
     });
   }
-  return _ensured16;
+  return _ensured17;
 }
 async function recordKalshiPriceSnapshots(rows) {
   if (!rows.length) return 0;
@@ -81816,12 +82386,12 @@ async function pruneKalshiPriceSnapshots(nowMs = Date.now()) {
     return -1;
   }
 }
-var _ensured16, centsOrNull, INTERVAL_RETENTION_DAYS, DECISION_RETENTION_DAYS, _lastPruneMs;
+var _ensured17, centsOrNull, INTERVAL_RETENTION_DAYS, DECISION_RETENTION_DAYS, _lastPruneMs;
 var init_kalshi_price_snapshots = __esm({
   "server/services/kalshi-price-snapshots.ts"() {
     "use strict";
     init_db();
-    _ensured16 = null;
+    _ensured17 = null;
     centsOrNull = (v) => v == null || !Number.isFinite(v) ? null : Math.round(v);
     INTERVAL_RETENTION_DAYS = 45;
     DECISION_RETENTION_DAYS = 180;
@@ -85116,48 +85686,6 @@ var init_strategy_brain = __esm({
     STRATEGY_SHADOW_MIN_AVG_R = 0.2;
     STRATEGY_SHADOW_MIN_WIN_RATE = 0.4;
     studioMarketplaceShadowOn = () => process.env.STUDIO_MARKETPLACE_SHADOW !== "off";
-  }
-});
-
-// server/services/brain-marketplace.ts
-var brain_marketplace_exports = {};
-__export(brain_marketplace_exports, {
-  MAX_PRICE_VEDD: () => MAX_PRICE_VEDD,
-  MIN_PRICE_VEDD: () => MIN_PRICE_VEDD,
-  MIN_TRADES_TO_LIST: () => MIN_TRADES_TO_LIST,
-  clampPrice: () => clampPrice,
-  computeListingStats: () => computeListingStats
-});
-function clampPrice(n) {
-  if (!Number.isFinite(n)) return MIN_PRICE_VEDD;
-  return Math.max(MIN_PRICE_VEDD, Math.min(MAX_PRICE_VEDD, Math.round(n)));
-}
-function computeListingStats(rows) {
-  const tradeCount = rows.length;
-  const distinctPairs = new Set(rows.map((r) => (r.symbol || "").toUpperCase())).size;
-  const timestamps = rows.map((r) => new Date(r.confirmedAt).getTime()).filter((t) => !Number.isNaN(t));
-  const oldestMs = timestamps.length ? Math.min(...timestamps) : Date.now();
-  const newestMs = timestamps.length ? Math.max(...timestamps) : Date.now();
-  const oldestTradeAt = new Date(oldestMs);
-  const newestTradeAt = new Date(newestMs);
-  const ageDays = Math.max(0, Math.round((newestMs - oldestMs) / 864e5));
-  const closed = rows.filter((r) => r.tradeOutcome && r.tradeOutcome !== "PENDING");
-  const wins = closed.filter((r) => r.tradeOutcome === "WIN");
-  const winRate2 = closed.length > 0 ? wins.length / closed.length : null;
-  const ageMultiplier = 1 + Math.min(ageDays / 30, 2);
-  const pairsMultiplier = 1 + Math.min(distinctPairs * 0.15, 1.5);
-  const tradesMultiplier = 1 + Math.min(tradeCount / 50, 2);
-  const winRateMultiplier = 0.5 + Math.min(winRate2 ?? 0.5, 1);
-  const suggestedPriceVedd = clampPrice(5 * ageMultiplier * pairsMultiplier * tradesMultiplier * winRateMultiplier);
-  return { tradeCount, distinctPairs, ageDays, winRate: winRate2, oldestTradeAt, newestTradeAt, suggestedPriceVedd };
-}
-var MIN_TRADES_TO_LIST, MIN_PRICE_VEDD, MAX_PRICE_VEDD;
-var init_brain_marketplace = __esm({
-  "server/services/brain-marketplace.ts"() {
-    "use strict";
-    MIN_TRADES_TO_LIST = 10;
-    MIN_PRICE_VEDD = 5;
-    MAX_PRICE_VEDD = 500;
   }
 });
 
@@ -99005,9 +99533,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "82137891-dirty";
-var BUILD_BRANCH = "feat/brain-self-teaching";
-var BUILT_AT = "2026-12-13T06:53:44.505Z";
+var BUILD_COMMIT = "3bac551e-dirty";
+var BUILD_BRANCH = "feat/brain-live-switch-marketplace";
+var BUILT_AT = "2026-12-13T07:12:02.393Z";
 
 // server/stripe.ts
 init_db();
@@ -119982,6 +120510,66 @@ Rules:
       res2.status(500).json({ error: err.message });
     }
   });
+  app2.post("/api/brain-monitor/live-switch", async (req, res2) => {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
+    try {
+      const { setLiveSwitch: setLiveSwitch2, isBrainLane: isBrainLane2 } = await Promise.resolve().then(() => (init_brain_stage34(), brain_stage34_exports));
+      const lane = req.body?.lane;
+      const strategy = typeof req.body?.strategy === "string" ? req.body.strategy.trim() : "";
+      if (!isBrainLane2(lane)) return res2.status(400).json({ error: "lane must be one of kalshi_perp, sol, crypto, fx" });
+      if (!strategy) return res2.status(400).json({ error: "strategy is required" });
+      if (typeof req.body?.on !== "boolean") return res2.status(400).json({ error: "on (boolean) is required" });
+      const result = await setLiveSwitch2({
+        userId: req.user.id,
+        lane,
+        strategy,
+        on: req.body.on,
+        confirm: req.body?.confirm === true
+      });
+      res2.status(result.status).json(result);
+    } catch (err) {
+      res2.status(500).json({ error: err.message });
+    }
+  });
+  app2.post("/api/brain-monitor/list-strategy", async (req, res2) => {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
+    try {
+      const { listStrategy: listStrategy2, isBrainLane: isBrainLane2 } = await Promise.resolve().then(() => (init_brain_stage34(), brain_stage34_exports));
+      const lane = req.body?.lane;
+      const strategy = typeof req.body?.strategy === "string" ? req.body.strategy.trim() : "";
+      if (!isBrainLane2(lane)) return res2.status(400).json({ error: "lane must be one of kalshi_perp, sol, crypto, fx" });
+      if (!strategy) return res2.status(400).json({ error: "strategy is required" });
+      const priceVedd = req.body?.priceVedd == null ? void 0 : Number(req.body.priceVedd);
+      if (priceVedd !== void 0 && !Number.isFinite(priceVedd)) return res2.status(400).json({ error: "priceVedd must be a number" });
+      const priceVeddMonthly = req.body?.priceVeddMonthly == null ? null : Number(req.body.priceVeddMonthly);
+      if (priceVeddMonthly !== null && !Number.isFinite(priceVeddMonthly)) return res2.status(400).json({ error: "priceVeddMonthly must be a number" });
+      const result = await listStrategy2({
+        userId: req.user.id,
+        lane,
+        strategy,
+        priceVedd,
+        priceVeddMonthly,
+        title: typeof req.body?.title === "string" ? req.body.title : void 0
+      });
+      res2.status(result.status).json(result);
+    } catch (err) {
+      res2.status(500).json({ error: err.message });
+    }
+  });
+  app2.post("/api/brain-monitor/unlist-strategy", async (req, res2) => {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
+    try {
+      const { unlistStrategy: unlistStrategy2, isBrainLane: isBrainLane2 } = await Promise.resolve().then(() => (init_brain_stage34(), brain_stage34_exports));
+      const lane = req.body?.lane;
+      const strategy = typeof req.body?.strategy === "string" ? req.body.strategy.trim() : "";
+      if (!isBrainLane2(lane)) return res2.status(400).json({ error: "lane must be one of kalshi_perp, sol, crypto, fx" });
+      if (!strategy) return res2.status(400).json({ error: "strategy is required" });
+      const result = await unlistStrategy2({ userId: req.user.id, lane, strategy });
+      res2.status(result.status).json(result);
+    } catch (err) {
+      res2.status(500).json({ error: err.message });
+    }
+  });
   app2.get("/api/win-side-lanes", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     try {
@@ -134195,7 +134783,10 @@ ${CAROUSEL_RULES_PROMPT2}`, count, u?.id);
     const { snapshotData: _omit, ...safe3 } = listing || {};
     let marketplaceProof = null;
     try {
-      if (listing?.sourceCategory === "fx_models" && Array.isArray(listing.snapshotData)) {
+      if (listing?.snapshotData && !Array.isArray(listing.snapshotData) && listing.snapshotData.kind === "strategy_mastery") {
+        const s34 = await Promise.resolve().then(() => (init_brain_stage34(), brain_stage34_exports));
+        marketplaceProof = s34.strategyMasteryProof(listing.snapshotData);
+      } else if (listing?.sourceCategory === "fx_models" && Array.isArray(listing.snapshotData)) {
         const fm = await Promise.resolve().then(() => (init_fx_models(), fx_models_exports));
         marketplaceProof = fm.fxModelListingProof(listing.snapshotData);
       } else if (listing?.sourceCategory === "wizard_strategy") {
@@ -134544,6 +135135,15 @@ ${CAROUSEL_RULES_PROMPT2}`, count, u?.id);
         alreadyGranted: false
       };
     }
+    if (listing.snapshotData && !Array.isArray(listing.snapshotData) && listing.snapshotData.kind === "strategy_mastery") {
+      const s34 = await Promise.resolve().then(() => (init_brain_stage34(), brain_stage34_exports));
+      return {
+        tradesImported: 0,
+        strategyClone: null,
+        alreadyGranted: false,
+        strategyMastery: s34.strategyMasteryProof(listing.snapshotData)
+      };
+    }
     if (listing.sourceCategory === "options") {
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { optionsBrainOutcomes: optionsBrainOutcomes2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
@@ -134623,7 +135223,7 @@ ${CAROUSEL_RULES_PROMPT2}`, count, u?.id);
         tradesImported
       });
       await storage.incrementBrainListingPurchaseCount(listingId);
-      res2.json({ success: true, tradesImported, veddCharged: listing.priceVedd, ...strategyClone ? { strategyClone } : {} });
+      res2.json({ success: true, tradesImported, veddCharged: listing.priceVedd, ...strategyClone ? { strategyClone } : {}, ...grant.strategyMastery ? { strategyMastery: grant.strategyMastery } : {} });
     } catch (e) {
       res2.status(500).json({ error: e.message });
     }
@@ -134689,7 +135289,8 @@ ${CAROUSEL_RULES_PROMPT2}`, count, u?.id);
         subscription: sub,
         veddCharged: monthlyPrice,
         tradesImported: grant?.tradesImported ?? 0,
-        ...grant?.strategyClone ? { strategyClone: grant.strategyClone } : {}
+        ...grant?.strategyClone ? { strategyClone: grant.strategyClone } : {},
+        ...grant?.strategyMastery ? { strategyMastery: grant.strategyMastery } : {}
       });
     } catch (e) {
       res2.status(500).json({ error: e.message });
