@@ -523,9 +523,14 @@ async function withRetry<T>(
 
   // Ensure Today's Carousel table exists + the Dec 12 seed deck is in
   // place (insert-if-absent; a published deck is never overwritten).
+  // Then start in-app daily auto-generation (Chris, Dec 13, 2026:
+  // "full updated in the app not a scheduled task") — boot + hourly
+  // check publishes today's deck itself; DAILY_CAROUSEL_AUTO=off kills.
   try {
     const { ensureDailyCarouselsTable } = await import('./services/ensure-daily-carousels-table');
     await ensureDailyCarouselsTable();
+    const { startDailyCarouselAuto } = await import('./services/daily-carousel-auto');
+    startDailyCarouselAuto();
   } catch (err: any) {
     console.error(`[startup] ensureDailyCarouselsTable import error (non-fatal):`, err?.message ?? err);
   }
