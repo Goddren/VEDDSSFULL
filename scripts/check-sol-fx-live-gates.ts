@@ -111,7 +111,7 @@ ok('no order path / sizing in gate module',
 ok('exits not gated (no consult in confirm/exit paths)',
   !sol.slice(sol.indexOf('export function confirmLiveTrade')).includes('consultSolFxLiveGate'));
 const sw = readFileSync('client/public/sw.js', 'utf8');
-ok('SW bumped v349', sw.includes("CACHE_VERSION = 'vedd-v349'"));
+ok('SW bumped v351', sw.includes("CACHE_VERSION = 'vedd-v351'"));
 
 console.log(`check-sol-fx-live-gates: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
