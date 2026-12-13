@@ -78658,62 +78658,227 @@ var init_futures_brain = __esm({
 // server/services/self-deploy.ts
 var self_deploy_exports = {};
 __export(self_deploy_exports, {
-  registerSelfDeploy: () => registerSelfDeploy
+  NPM_CI_TIMEOUT_S: () => NPM_CI_TIMEOUT_S,
+  PULL_TIMEOUT_S: () => PULL_TIMEOUT_S,
+  RATE_LIMIT_MS: () => RATE_LIMIT_MS,
+  RESTART_TIMEOUT_S: () => RESTART_TIMEOUT_S,
+  STATUS_STALE_MS: () => STATUS_STALE_MS,
+  buildDeployScript: () => buildDeployScript,
+  deployRateLimitDecision: () => deployRateLimitDecision,
+  parseDeployStatus: () => parseDeployStatus,
+  registerSelfDeploy: () => registerSelfDeploy,
+  selfDeployGate: () => selfDeployGate,
+  withStaleness: () => withStaleness
 });
-import { execFile } from "node:child_process";
+import { execFile, spawn as spawn2 } from "node:child_process";
 import { timingSafeEqual as timingSafeEqual2 } from "node:crypto";
+import { readFileSync as readFileSync10, writeFileSync as writeFileSync8 } from "node:fs";
+import { join as join9 } from "node:path";
 function tokenMatches(provided, expected) {
   const a = Buffer.from(provided);
   const b = Buffer.from(expected);
   if (a.length !== b.length) return false;
   return timingSafeEqual2(a, b);
 }
+function selfDeployGate(opts) {
+  if (opts.killSwitchOff && !opts.forStatus) {
+    return { status: 403, error: "Self-deploy disabled" };
+  }
+  if (!opts.expected) {
+    return { status: 503, error: "Self-deploy not configured" };
+  }
+  if (!opts.provided || !tokenMatches(opts.provided, opts.expected)) {
+    return { status: 401, error: "Invalid deploy token" };
+  }
+  return null;
+}
+function deployRateLimitDecision(lastAtMs, statusUpdatedAtMs, nowMs) {
+  const last2 = Math.max(lastAtMs, statusUpdatedAtMs ?? 0);
+  const elapsed = nowMs - last2;
+  if (last2 > 0 && elapsed < RATE_LIMIT_MS) {
+    return { allowed: false, retryAfterMs: RATE_LIMIT_MS - elapsed };
+  }
+  return { allowed: true, retryAfterMs: 0 };
+}
+function parseDeployStatus(raw) {
+  try {
+    const parsed = JSON.parse(raw);
+    const states = ["running", "restarting", "ok", "failed", "none"];
+    if (!states.includes(parsed.state)) return null;
+    return {
+      state: parsed.state,
+      step: String(parsed.step ?? ""),
+      head: String(parsed.head ?? ""),
+      fromHead: String(parsed.fromHead ?? ""),
+      message: String(parsed.message ?? ""),
+      updatedAt: String(parsed.updatedAt ?? "")
+    };
+  } catch {
+    return null;
+  }
+}
+function withStaleness(status, nowMs) {
+  const updatedMs = Date.parse(status.updatedAt);
+  const inFlight2 = status.state === "running" || status.state === "restarting";
+  const stale = inFlight2 && Number.isFinite(updatedMs) && nowMs - updatedMs > STATUS_STALE_MS;
+  return { ...status, stale };
+}
+function buildDeployScript(dir, service) {
+  return [
+    `cd ${dir} || exit 1`,
+    // One deploy at a time, even across service restarts.
+    "exec 9>deploy.lock",
+    'if ! flock -n 9; then echo "$(date -u +%FT%TZ) self-deploy refused: another deploy holds the lock" >> deploy.log; exit 1; fi',
+    "export GIT_TERMINAL_PROMPT=0",
+    "FROM_FULL=$(git rev-parse HEAD 2>/dev/null || echo unknown)",
+    "FROM=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)",
+    // Fixed strings + hashes + exit codes only — safe to printf as JSON.
+    `status() { printf '{"state":"%s","step":"%s","head":"%s","fromHead":"%s","message":"%s","updatedAt":"%s"}\\n' "$1" "$2" "$(git rev-parse --short HEAD 2>/dev/null || echo unknown)" "$FROM" "$3" "$(date -u +%FT%TZ)" > deploy-status.json.tmp && mv deploy-status.json.tmp deploy-status.json; }`,
+    'fail() { echo "$(date -u +%FT%TZ) self-deploy FAILED at $1: $2 \u2014 rolling back to $FROM, old version still running" >> deploy.log; git reset --hard "$FROM_FULL" >> deploy.log 2>&1 || true; status failed "$1" "$2 \u2014 rolled back, old version still running"; exit 1; }',
+    'echo "$(date -u +%FT%TZ) self-deploy start $FROM" >> deploy.log',
+    'status running start "deploy started"',
+    "git checkout -- . >> deploy.log 2>&1 || true",
+    'status running pull "pulling origin/main"',
+    `timeout ${PULL_TIMEOUT_S} git pull --ff-only >> deploy.log 2>&1`,
+    "RC=$?",
+    'echo "$(date -u +%FT%TZ) git pull exit $RC" >> deploy.log',
+    '[ "$RC" -eq 0 ] || fail pull "git pull failed (exit $RC)"',
+    "HEAD_NOW=$(git rev-parse --short HEAD)",
+    // Dependencies only when the pull actually changed them.
+    `if git diff --name-only "$FROM_FULL" HEAD | grep -qxE "package\\.json|package-lock\\.json"; then status running npm-ci "dependencies changed, running npm ci"; timeout ${NPM_CI_TIMEOUT_S} npm ci --omit=dev >> deploy.log 2>&1; RC=$?; echo "$(date -u +%FT%TZ) npm ci exit $RC" >> deploy.log; [ "$RC" -eq 0 ] || fail npm-ci "npm ci failed (exit $RC)"; fi`,
+    `echo "$(date -u +%FT%TZ) now at $HEAD_NOW \u2014 restarting ${service}" >> deploy.log`,
+    'status restarting restart "pull ok, restarting service"',
+    `timeout ${RESTART_TIMEOUT_S} systemctl restart ${service} >> deploy.log 2>&1`,
+    "RC=$?",
+    'if [ "$RC" -ne 0 ]; then echo "$(date -u +%FT%TZ) systemctl restart exit $RC" >> deploy.log; status failed restart "systemctl restart failed (exit $RC) \u2014 check service state"; exit 1; fi',
+    'status ok done "deployed and restarted"',
+    'echo "$(date -u +%FT%TZ) self-deploy ok $FROM -> $HEAD_NOW" >> deploy.log'
+  ].join("\n");
+}
+function readStatusFile(dir) {
+  try {
+    return parseDeployStatus(readFileSync10(join9(dir, "deploy-status.json"), "utf8"));
+  } catch {
+    return null;
+  }
+}
+function writeStatusFile(dir, status) {
+  try {
+    writeFileSync8(join9(dir, "deploy-status.json"), JSON.stringify(status) + "\n");
+  } catch (err) {
+    console.error("[self-deploy] could not write deploy-status.json:", err.message);
+  }
+}
 function registerSelfDeploy(app2) {
+  const deployDir = () => process.env.DEPLOY_DIR || "/opt/vedd";
+  const gate = (req, forStatus = false) => selfDeployGate({
+    killSwitchOff: process.env.SELF_DEPLOY === "off",
+    expected: process.env.DEPLOY_TOKEN || "",
+    provided: String(req.headers["x-deploy-token"] || ""),
+    forStatus
+  });
+  app2.get("/api/admin/self-deploy/status", (req, res2) => {
+    const blocked = gate(req, true);
+    if (blocked) return res2.status(blocked.status).json({ error: blocked.error });
+    const status = readStatusFile(deployDir());
+    if (!status) {
+      return res2.json({
+        state: "none",
+        step: "",
+        head: "",
+        fromHead: "",
+        message: "no deploy has reported yet",
+        updatedAt: "",
+        stale: false
+      });
+    }
+    return res2.json(withStaleness(status, Date.now()));
+  });
   app2.post("/api/admin/self-deploy", (req, res2) => {
-    if (process.env.SELF_DEPLOY === "off") {
-      return res2.status(403).json({ error: "Self-deploy disabled" });
-    }
-    const expected = process.env.DEPLOY_TOKEN || "";
-    if (!expected) {
-      return res2.status(503).json({ error: "Self-deploy not configured" });
-    }
-    const provided = String(req.headers["x-deploy-token"] || "");
-    if (!provided || !tokenMatches(provided, expected)) {
-      return res2.status(401).json({ error: "Invalid deploy token" });
-    }
-    const now = Date.now();
-    if (now - lastDeployAt < 12e4) {
-      return res2.status(429).json({ error: "Deploy already in progress or just ran \u2014 wait 2 minutes" });
-    }
-    lastDeployAt = now;
-    const dir = process.env.DEPLOY_DIR || "/opt/vedd";
+    const blocked = gate(req);
+    if (blocked) return res2.status(blocked.status).json({ error: blocked.error });
+    const dir = deployDir();
     const service = process.env.DEPLOY_SERVICE || "vedd-web";
     if (!/^\/[A-Za-z0-9/_.-]+$/.test(dir) || !/^[A-Za-z0-9_.-]+$/.test(service)) {
       return res2.status(500).json({ error: "Deploy misconfigured" });
     }
-    const script = [
-      `cd ${dir}`,
-      `echo "$(date -u +%FT%TZ) self-deploy start $(git rev-parse --short HEAD)" >> deploy.log`,
-      "git checkout -- . 2>/dev/null || true",
-      "git pull --ff-only >> deploy.log 2>&1",
-      `echo "$(date -u +%FT%TZ) now at $(git rev-parse --short HEAD) \u2014 restarting ${service}" >> deploy.log`,
-      `systemctl restart ${service}`
-    ].join(" && ");
+    const now = Date.now();
+    const prior = readStatusFile(dir);
+    const priorInFlightMs = prior && (prior.state === "running" || prior.state === "restarting") ? Date.parse(prior.updatedAt) : null;
+    const decision = deployRateLimitDecision(
+      lastDeployAt,
+      Number.isFinite(priorInFlightMs) ? priorInFlightMs : null,
+      now
+    );
+    if (!decision.allowed) {
+      return res2.status(429).json({
+        error: "Deploy already in progress or just ran \u2014 wait 2 minutes",
+        retryAfterMs: decision.retryAfterMs
+      });
+    }
+    lastDeployAt = now;
+    const script = buildDeployScript(dir, service);
+    const unit = `vedd-self-deploy-${now}`;
     execFile(
       "systemd-run",
-      ["--no-block", "--collect", "/bin/bash", "-c", script],
+      ["--no-block", "--collect", `--unit=${unit}`, "/bin/bash", "-c", script],
       (err) => {
-        if (err) console.error("[self-deploy] systemd-run failed:", err.message);
+        if (!err) return;
+        console.error("[self-deploy] systemd-run failed, falling back to detached spawn:", err.message);
+        writeStatusFile(dir, {
+          state: "running",
+          step: "spawn-fallback",
+          head: "",
+          fromHead: "",
+          message: `systemd-run unavailable (${err.message}); deploy running detached`,
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+        });
+        try {
+          const child = spawn2("/bin/bash", ["-c", script], {
+            detached: true,
+            stdio: "ignore"
+          });
+          child.on("error", (spawnErr) => {
+            console.error("[self-deploy] detached spawn failed:", spawnErr.message);
+            writeStatusFile(dir, {
+              state: "failed",
+              step: "spawn",
+              head: "",
+              fromHead: "",
+              message: `could not start deploy script: ${spawnErr.message} \u2014 old version still running`,
+              updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+            });
+          });
+          child.unref();
+        } catch (spawnErr) {
+          writeStatusFile(dir, {
+            state: "failed",
+            step: "spawn",
+            head: "",
+            fromHead: "",
+            message: `could not start deploy script: ${spawnErr.message} \u2014 old version still running`,
+            updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+          });
+        }
       }
     );
     console.log("[self-deploy] deploy triggered via endpoint");
-    return res2.status(202).json({ ok: true, message: "Deploy started \u2014 server will pull main and restart" });
+    return res2.status(202).json({
+      ok: true,
+      message: "Deploy started \u2014 poll GET /api/admin/self-deploy/status with the same token",
+      startedAt: new Date(now).toISOString()
+    });
   });
 }
-var lastDeployAt;
+var RATE_LIMIT_MS, PULL_TIMEOUT_S, NPM_CI_TIMEOUT_S, RESTART_TIMEOUT_S, STATUS_STALE_MS, lastDeployAt;
 var init_self_deploy = __esm({
   "server/services/self-deploy.ts"() {
     "use strict";
+    RATE_LIMIT_MS = 12e4;
+    PULL_TIMEOUT_S = 120;
+    NPM_CI_TIMEOUT_S = 300;
+    RESTART_TIMEOUT_S = 60;
+    STATUS_STALE_MS = 10 * 6e4;
     lastDeployAt = 0;
   }
 });
@@ -88999,7 +89164,7 @@ var init_host_results = __esm({
 });
 
 // server/services/ffmpeg.ts
-import { spawn as spawn2 } from "child_process";
+import { spawn as spawn3 } from "child_process";
 import { createRequire } from "module";
 function ffmpegBin() {
   if (cached) return cached;
@@ -89014,7 +89179,7 @@ function ffmpegBin() {
 }
 function runFfmpeg(args, timeoutMs = 18e4) {
   return new Promise((resolve, reject) => {
-    const p2 = spawn2(ffmpegBin(), ["-hide_banner", ...args]);
+    const p2 = spawn3(ffmpegBin(), ["-hide_banner", ...args]);
     let err = "";
     const t = setTimeout(() => {
       p2.kill("SIGKILL");
@@ -92617,7 +92782,7 @@ var init_clipper_core = __esm({
 });
 
 // server/services/ytdlp.ts
-import { spawn as spawn3 } from "child_process";
+import { spawn as spawn4 } from "child_process";
 import crypto16 from "crypto";
 import fs16 from "fs";
 import path17 from "path";
@@ -92668,7 +92833,7 @@ function runYtdlp(args, timeoutMs, scrub = []) {
     const bin = resolveYtdlpBin();
     const childEnv = { ...process.env };
     delete childEnv.YOUTUBE_COOKIES;
-    const p2 = spawn3(bin, args, { env: childEnv });
+    const p2 = spawn4(bin, args, { env: childEnv });
     let stdout = "", stderr = "";
     const cap = (s) => s.length > 4e5 ? s.slice(-2e5) : s;
     const t = setTimeout(() => {
@@ -99767,9 +99932,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "36aa88c5-dirty";
-var BUILD_BRANCH = "feat/sol-fx-live-gates";
-var BUILT_AT = "2026-12-13T12:11:33.004Z";
+var BUILD_COMMIT = "796324d7-dirty";
+var BUILD_BRANCH = "fix/self-deploy-endpoint2";
+var BUILT_AT = "2026-12-13T12:16:12.384Z";
 
 // server/stripe.ts
 init_db();
