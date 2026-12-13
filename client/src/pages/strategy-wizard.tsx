@@ -941,6 +941,12 @@ export default function StrategyWizard() {
       return;
     }
 
+    if (currentStep === 'configure' && !customizedStrategy) {
+      toast({ title: 'Pick a strategy first', description: 'Choose a strategy marked "Real backtest" — then Configure and the Run Backtest button show up.' });
+      setCurrentStep('select');
+      return;
+    }
+
     const stepOrder: WizardStep[] = ['select', 'configure', 'backtest', 'results'];
     const currentIndex = stepOrder.indexOf(currentStep);
     if (currentIndex < stepOrder.length - 1) {
@@ -957,9 +963,42 @@ export default function StrategyWizard() {
     }
   };
 
+  // Jump via the step header — never land on a dead page. Steps that need
+  // a strategy (or results) route back to where that gets fixed, with a toast.
+  const goToStep = (step: WizardStep) => {
+    if ((step === 'configure' || step === 'backtest') && !customizedStrategy) {
+      toast({ title: 'Pick a strategy first', description: 'Choose a strategy marked "Real backtest" — then Configure and the Run Backtest button show up.' });
+      setCurrentStep('select');
+      return;
+    }
+    if (step === 'results' && !results) {
+      toast({ title: 'No results yet', description: customizedStrategy ? 'Run the backtest first — results land here.' : 'Pick a strategy first, then run its backtest.' });
+      setCurrentStep(customizedStrategy ? 'backtest' : 'select');
+      return;
+    }
+    setCurrentStep(step);
+  };
+
+  const emptyStep = (what: string) => (
+    <div className="p-10 border rounded-lg text-center">
+      <Play className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
+      <h3 className="text-lg font-medium mb-2">Pick a strategy first</h3>
+      <p className="text-muted-foreground mb-4">
+        Nothing to {what} yet — choose a strategy marked "Real backtest" and this page fills in, Run Backtest button included.
+      </p>
+      <Button onClick={() => setCurrentStep('select')} className="mx-auto">
+        Pick a strategy
+      </Button>
+    </div>
+  );
+
   // Run backtest
   const handleRunBacktest = async () => {
-    if (!customizedStrategy) return;
+    if (!customizedStrategy) {
+      toast({ title: 'Pick a strategy first', description: 'Choose a strategy marked "Real backtest" — then the Run Backtest button shows up here.', variant: 'destructive' });
+      setCurrentStep('select');
+      return;
+    }
     
     setIsLoading(true);
     
@@ -1247,7 +1286,7 @@ export default function StrategyWizard() {
       case 'configure':
         return (
           <>
-            {customizedStrategy && (
+            {!customizedStrategy ? emptyStep('configure') : (
               <div className="space-y-6">
                 <Card>
                   <CardHeader>
@@ -1329,7 +1368,7 @@ export default function StrategyWizard() {
       case 'backtest':
         return (
           <>
-            {customizedStrategy && (
+            {!customizedStrategy ? emptyStep('backtest') : (
               <div className="space-y-6">
                 <Card>
                   <CardHeader>
@@ -1415,7 +1454,7 @@ export default function StrategyWizard() {
                       <p>Spread and commission are not included, so treat results as slightly optimistic. M5/M15 tests cover fewer days because of the candle limit (5,000).</p>
                     </div>
                   </CardContent>
-                  <CardFooter className="flex justify-center">
+                  <CardFooter className="flex justify-center sticky bottom-0 bg-card/95 backdrop-blur py-4 border-t">
                     <Button 
                       size="lg" 
                       disabled={isLoading}
@@ -1444,7 +1483,7 @@ export default function StrategyWizard() {
       case 'results':
         return (
           <>
-            {results && (
+            {!results ? emptyStep('review') : (
               <div className="space-y-6">
                 <Card>
                   <CardHeader>
@@ -1780,7 +1819,7 @@ export default function StrategyWizard() {
             
             return (
               <React.Fragment key={step.id}>
-                <div className="flex flex-col items-center flex-1">
+                <button type="button" onClick={() => goToStep(step.id as WizardStep)} className="flex flex-col items-center flex-1 cursor-pointer" aria-label={`Go to ${step.name}`}>
                   <div className={cn(
                     "w-10 h-10 rounded-full flex items-center justify-center transition-colors",
                     isActive && "bg-primary text-primary-foreground",
@@ -1799,7 +1838,7 @@ export default function StrategyWizard() {
                   )}>
                     {step.name}
                   </span>
-                </div>
+                </button>
                 
                 {index < steps.length - 1 && (
                   <div className={cn(
