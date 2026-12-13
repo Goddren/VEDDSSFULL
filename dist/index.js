@@ -40570,6 +40570,19 @@ async function runKalshiStockShadowCycle(userId) {
   const judgeOn = kalshiPerpAiJudgeEnabled();
   const plansOn = kalshiPerpWatchPlansEnabled();
   const planCycle = newPerpPlanCycle();
+  let planStalled = false;
+  let planStallFallbacksThisCycle = 0;
+  if (plansOn && process.env.KALSHI_PLAN_STALL_FALLBACK !== "off") {
+    const stallHoursRaw = Number(process.env.KALSHI_PLAN_STALL_HOURS);
+    const stallHours = Number.isFinite(stallHoursRaw) && stallHoursRaw > 0 ? stallHoursRaw : 48;
+    const { rows: lastOpen } = await pool.query(
+      `SELECT max(opened_at) AS last_open FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND variant_id IS NULL`,
+      [userId]
+    ).catch(() => ({ rows: [] }));
+    const lastOpenMs = lastOpen[0]?.last_open ? new Date(lastOpen[0].last_open).getTime() : 0;
+    planStalled = Date.now() - lastOpenMs > stallHours * 36e5;
+    if (planStalled) console.warn(`[kalshi-stock-shadow] plan-starvation stall: no shadow open in ${stallHours}h \u2014 plan skips degrade to mechanical entries this cycle (cap 2).`);
+  }
   const judgeRowsByUnderlying = /* @__PURE__ */ new Map();
   const judgeRowsByStrategy = /* @__PURE__ */ new Map();
   if (judgeOn || plansOn) {
@@ -40945,7 +40958,24 @@ async function runKalshiStockShadowCycle(userId) {
         } catch {
           res2 = { action: "fallback" };
         }
-        if (res2.action === "skip") continue;
+        if (res2.action === "skip") {
+          const starved = planStalled && planStallFallbacksThisCycle < 2;
+          await logPerpBrainBlocks(userId, [{
+            strategy: sig.strategy,
+            ticker: mkt.ticker,
+            underlying: mkt.underlying,
+            direction: sig.direction,
+            reason: starved ? "plan_starved" : "plan_skip",
+            bucketDim: "watch_plan",
+            bucketValue: res2.plan ? "untriggered" : "no_plan",
+            medianNetPct: null,
+            bucketN: null
+          }]);
+          if (!starved) continue;
+          planStallFallbacksThisCycle += 1;
+          tags.push("plan_starved_fallback");
+          res2 = { action: "fallback" };
+        }
         viaPlan = res2.action === "triggered";
         if (res2.action === "fallback" && res2.budgetDegraded) {
           tags.push(AI_BUDGET_DEGRADED_MODE);
@@ -43332,8 +43362,8 @@ function exploreHash(key) {
 }
 function exploreSelected(input) {
   if (!brainExploreOn()) return false;
-  const day = new Date(input.nowMs ?? Date.now()).toISOString().slice(0, 10);
-  const key = `${input.userId}|${input.lane}|${input.strategy}|${input.ticker}|${input.direction}|${day}`;
+  const hour = new Date(input.nowMs ?? Date.now()).toISOString().slice(0, 13);
+  const key = `${input.userId}|${input.lane}|${input.strategy}|${input.ticker}|${input.direction}|${hour}`;
   return exploreHash(key) % Math.max(2, input.oneIn ?? exploreOneIn()) === 0;
 }
 async function exploresToday(userId) {
@@ -101335,9 +101365,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "c29e532d-dirty";
-var BUILD_BRANCH = "fix/make-carousel-subject-images";
-var BUILT_AT = "2026-12-13T17:05:00.141Z";
+var BUILD_COMMIT = "53a51049-dirty";
+var BUILD_BRANCH = "fix/kalshi-shadow-stall";
+var BUILT_AT = "2026-12-13T17:25:16.046Z";
 
 // server/stripe.ts
 init_db();

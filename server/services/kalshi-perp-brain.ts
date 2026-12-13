@@ -173,7 +173,7 @@ export interface PerpBrainBlockRow {
   ticker: string;
   underlying?: string | null;
   direction?: string | null;
-  reason: 'brain_avoid' | 'brain_warn' | 'brain_explore' | 'vp_edge' | 'earnings';
+  reason: 'brain_avoid' | 'brain_warn' | 'brain_explore' | 'vp_edge' | 'earnings' | 'plan_skip' | 'plan_starved';
   bucketDim?: string | null;
   bucketValue?: string | null;
   medianNetPct?: number | null;
