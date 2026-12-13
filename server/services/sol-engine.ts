@@ -2915,7 +2915,28 @@ async function runScan(userId: number, state: SolEngineState, triggerToken?: str
           const brainMult = SOL_BRAIN_ENABLED ? solBrainSizeMultiplier(userId, analysis.token.symbol) : 1.0;
           const liveSizeSOL = brainMult !== 1.0 ? Math.round(sizeSOL * brainMult * 1000) / 1000 : sizeSOL;
 
-          if (!alreadyOpen && !alreadyQueued && !onCooldown && !confluenceOk) {
+          // Per-strategy live gate (sol-fx-live-gates.ts, Dec 13): the
+          // position's strategy must be mastered + owner-tapped live
+          // (default OFF). Live entries only — paper/shadow above are
+          // practice and never gated; exits never gated. Dynamic import
+          // (house pattern) so no cycle with the brain modules forms.
+          const _liveGate = (!alreadyOpen && !alreadyQueued && !onCooldown)
+            ? await import('./sol-fx-live-gates')
+                .then((m) => m.consultSolFxLiveGate({
+                  userId, lane: 'sol', keys: [topStrat.id], symbol: analysis.token.symbol,
+                }))
+                .catch((e: any) => ({
+                  allowed: false, matchedKey: null,
+                  reason: `live gate consult failed (${e?.message ?? e}) — live entry blocked rather than guessed`,
+                }))
+            : null;
+
+          if (!alreadyOpen && !alreadyQueued && !onCooldown && _liveGate && !_liveGate.allowed) {
+            addActivity(state, {
+              type: 'info',
+              message: `🚦 Live entry BLOCKED (per-strategy gate): ${analysis.token.symbol} [${topStrat.icon}${topStrat.name}] — ${_liveGate.reason}. Paper still learning.`,
+            });
+          } else if (!alreadyOpen && !alreadyQueued && !onCooldown && !confluenceOk) {
             addActivity(state, {
               type: 'info',
               message: `🚦 Live entry BLOCKED (confluence): ${analysis.token.symbol} — ${confluenceCount}/${SOL_CONFLUENCE_REQUIRED} strategies agree, composite ${compositeEdge.toFixed(0)} < ${SOL_COMPOSITE_FLOOR}. Paper still learning.`,

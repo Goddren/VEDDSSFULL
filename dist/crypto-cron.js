@@ -26357,6 +26357,3151 @@ var init_composite_signal = __esm({
   }
 });
 
+// server/services/brain-self-teaching.ts
+function computeGameProgress(input) {
+  const { trades, avgR, winRate, losingWeeks, maxDrawdownPct } = input;
+  const mastered = input.stage === "mastered";
+  const parts = {
+    trades: clamp01(trades / MASTERY_BAR.trades),
+    // -1R avg = 0, +0.2R bar = full; no record = 0.
+    avgR: avgR == null ? 0 : clamp01((avgR + 1) / (MASTERY_BAR.avgR + 1)),
+    winRate: winRate == null ? 0 : clamp01(winRate / MASTERY_BAR.winRate),
+    weeks: trades === 0 ? 0 : clamp01(1 - losingWeeks / 4),
+    drawdown: maxDrawdownPct == null ? 0 : maxDrawdownPct <= MASTERY_BAR.maxDrawdownPct ? 1 : clamp01(1 - (maxDrawdownPct - MASTERY_BAR.maxDrawdownPct) / 20)
+  };
+  const raw = 30 * parts.trades + 30 * parts.avgR + 20 * parts.winRate + 10 * parts.weeks + 10 * parts.drawdown;
+  const livePct = mastered ? 100 : Math.min(99, Math.round(raw));
+  const spanDays = input.firstClosedAtMs != null && input.lastClosedAtMs != null ? (input.lastClosedAtMs - input.firstClosedAtMs) / 864e5 : 0;
+  const recordComplete = trades >= MASTERY_BAR.trades && spanDays >= 28;
+  const listingReady = mastered && recordComplete;
+  const sellPct = input.listed ? 100 : Math.round(livePct / 100 * 60 + (recordComplete ? 20 : 0) + (listingReady ? 20 : 0));
+  const tradesPerDay = trades >= 10 && spanDays >= 3 ? Math.round(trades / spanDays * 100) / 100 : null;
+  const tradeGap = Math.max(0, MASTERY_BAR.trades - trades);
+  const qualityGap = avgR == null || avgR < MASTERY_BAR.avgR || (winRate == null || winRate < MASTERY_BAR.winRate) || maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct;
+  let etaDays = null;
+  let etaLabel;
+  if (input.live) {
+    etaDays = 0;
+    etaLabel = "live \u2014 kill switch on this card";
+  } else if (mastered) {
+    etaDays = 0;
+    etaLabel = "ready now \u2014 waiting on your tap";
+  } else if (tradesPerDay == null) {
+    etaLabel = "not enough data yet \u2014 need 10+ closes over 3+ days to call a pace";
+  } else {
+    etaDays = Math.ceil(Math.max(
+      tradeGap / tradesPerDay,
+      losingWeeks * 7
+      // a losing week needs its week to roll off the 4
+    ));
+    etaLabel = `~${etaDays} day${etaDays === 1 ? "" : "s"} at the current pace (${tradesPerDay} closes/day) \u2014 estimate, not a promise` + (qualityGap ? "; the numbers still have to flip, pace alone don't clear the bar" : "");
+  }
+  const needed = [];
+  if (input.live) {
+    needed.push("live \u2014 kill switch on this card");
+  } else if (!mastered) {
+    if (tradeGap > 0) needed.push(`${tradeGap} more trade${tradeGap === 1 ? "" : "s"}`);
+    if (avgR == null || avgR < MASTERY_BAR.avgR)
+      needed.push(`avg R needs +${(MASTERY_BAR.avgR - (avgR ?? 0)).toFixed(2)} to hit the bar`);
+    if (winRate == null || winRate < MASTERY_BAR.winRate)
+      needed.push(`win rate needs ${Math.ceil((MASTERY_BAR.winRate - (winRate ?? 0)) * 100)} more points (40% bar)`);
+    if (losingWeeks === 1) needed.push("one clean week to roll the losing one off");
+    else if (losingWeeks > 1) needed.push(`${losingWeeks} clean weeks to roll the losing ones off`);
+    if (maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct)
+      needed.push(`drawdown gotta cool under 10% (sitting at ${maxDrawdownPct}%)`);
+  } else {
+    if (input.lane === "kalshi_perp") needed.push("margin check on Kalshi");
+    if (input.lane === "fx") needed.push("MT5 connected + fresh balance (15-min window)");
+    if (input.lane === "sol") needed.push("Sol Live Trade on + wallet connected in engine settings");
+    needed.push("your live tap \u2014 nothing flips without it");
+  }
+  const sellNeeded = [];
+  if (input.listed) {
+    sellNeeded.push("listed in Marketplace \u2014 unlist from this card");
+    return {
+      stage: "listed",
+      livePct: input.live ? 100 : livePct,
+      sellPct,
+      recordComplete,
+      listingReady,
+      tradesPerDay,
+      etaDays: 0,
+      etaLabel: "listed in Marketplace",
+      needed,
+      sellNeeded
+    };
+  }
+  if (!mastered) sellNeeded.push("master the bar first");
+  if (!recordComplete)
+    sellNeeded.push(trades < MASTERY_BAR.trades ? `full record: ${MASTERY_BAR.trades - trades} more trades across a 4-week window` : `full record: ${Math.ceil(28 - spanDays)} more day${Math.ceil(28 - spanDays) === 1 ? "" : "s"} of history (4-week window)`);
+  if (listingReady) sellNeeded.push("your listing tap \u2014 snapshot + price ready to freeze");
+  else if (mastered) sellNeeded.push("listing unlocks when the record is complete");
+  return {
+    stage: input.listed ? "listed" : input.live ? "live" : input.stage,
+    livePct,
+    sellPct,
+    recordComplete,
+    listingReady,
+    tradesPerDay,
+    etaDays,
+    etaLabel,
+    needed,
+    sellNeeded
+  };
+}
+function computeMastery(strategy, rows, nowMs = Date.now(), lane) {
+  const clean = rows.filter((x) => x.r != null && Number.isFinite(Number(x.r))).map((x) => ({ r: Number(x.r), at: x.closedAtMs ?? 0 })).sort((a, b) => a.at - b.at);
+  const trades = clean.length;
+  const avgR = trades ? clean.reduce((a, x) => a + x.r, 0) / trades : null;
+  const winRate = trades ? clean.filter((x) => x.r > 0).length / trades : null;
+  let cum = 0, peak = 0, maxDdR = 0;
+  for (const x of clean) {
+    cum += x.r;
+    peak = Math.max(peak, cum);
+    maxDdR = Math.max(maxDdR, peak - cum);
+  }
+  const maxDrawdownPct = trades ? Math.round(maxDdR * 10) / 10 : null;
+  const weekMs = 7 * 864e5;
+  let losingWeeks = 0;
+  for (let w = 0; w < 4; w++) {
+    const inWeek = clean.filter((x) => x.at > nowMs - (w + 1) * weekMs && x.at <= nowMs - w * weekMs);
+    if (inWeek.length && inWeek.reduce((a, x) => a + x.r, 0) < 0) losingWeeks++;
+  }
+  const gaps = [];
+  if (trades < MASTERY_BAR.trades) gaps.push(`needs ${MASTERY_BAR.trades - trades} more trades`);
+  if (avgR == null || avgR < MASTERY_BAR.avgR) gaps.push(`avg R ${avgR == null ? "\u2014" : avgR.toFixed(2)} vs +${MASTERY_BAR.avgR} bar`);
+  if (winRate == null || winRate < MASTERY_BAR.winRate) gaps.push(`win rate ${winRate == null ? "\u2014" : Math.round(winRate * 100) + "%"} vs 40% bar`);
+  if (losingWeeks > 0) gaps.push(`${losingWeeks} losing week${losingWeeks > 1 ? "s" : ""} in last 4`);
+  if (maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct) gaps.push(`drawdown ${maxDrawdownPct}% over 10% bar`);
+  const mastered = gaps.length === 0;
+  const proving = !mastered && trades >= 25 && (avgR ?? -Infinity) >= 0 && (winRate ?? 0) >= 0.3;
+  const stage = mastered ? "mastered" : proving ? "proving" : "learning";
+  const stamps = clean.map((x) => x.at).filter((t) => t > 0);
+  const firstClosedAtMs = stamps.length ? Math.min(...stamps) : null;
+  const lastClosedAtMs = stamps.length ? Math.max(...stamps) : null;
+  return {
+    strategy,
+    trades,
+    avgR,
+    winRate,
+    losingWeeks,
+    maxDrawdownPct,
+    stage,
+    gaps,
+    firstClosedAtMs,
+    lastClosedAtMs,
+    game: computeGameProgress({
+      lane,
+      stage,
+      trades,
+      avgR,
+      winRate,
+      losingWeeks,
+      maxDrawdownPct,
+      firstClosedAtMs,
+      lastClosedAtMs,
+      nowMs
+    })
+  };
+}
+async function laneTradeRows(lane, userId) {
+  const q = async (sql5) => {
+    try {
+      return (await pool.query(sql5, [userId])).rows;
+    } catch {
+      return [];
+    }
+  };
+  const ms = (v) => v ? new Date(v).getTime() : null;
+  if (lane === "kalshi_perp") {
+    const rows2 = await q(`SELECT strategy, r_multiple AS r, closed_at FROM kalshi_perp_shadow_trades
+      WHERE user_id=$1 AND status='closed' AND exclude_from_stats IS NOT TRUE AND r_multiple IS NOT NULL LIMIT 5000`);
+    return rows2.map((r) => ({ strategy: String(r.strategy), r: Number(r.r), closedAtMs: ms(r.closed_at) }));
+  }
+  if (lane === "sol") {
+    const rows2 = await q(`SELECT strategy_id AS strategy, net_pct, sl_pct, closed_at FROM sol_shadow_context
+      WHERE user_id=$1 AND closed_at IS NOT NULL AND net_pct IS NOT NULL AND sl_pct > 0 LIMIT 5000`);
+    return rows2.map((r) => ({ strategy: String(r.strategy), r: Number(r.net_pct) / Number(r.sl_pct), closedAtMs: ms(r.closed_at) }));
+  }
+  if (lane === "crypto") {
+    const rows2 = await q(`SELECT strategy, r_multiple AS r, closed_at FROM crypto_shadow_trades
+      WHERE user_id=$1 AND status='closed' AND r_multiple IS NOT NULL LIMIT 5000`);
+    return rows2.map((r) => ({ strategy: String(r.strategy), r: Number(r.r), closedAtMs: ms(r.closed_at) }));
+  }
+  const rows = await q(`SELECT source AS strategy, r_multiple AS r, resolved_at AS closed_at FROM brain_shadow_trades
+    WHERE user_id=$1 AND status IN ('win','loss') AND r_multiple IS NOT NULL LIMIT 5000`);
+  return rows.map((r) => ({ strategy: String(r.strategy || "fx_shadow"), r: Number(r.r), closedAtMs: ms(r.closed_at) }));
+}
+async function laneMastery(lane, userId) {
+  const rows = await laneTradeRows(lane, userId);
+  const by = /* @__PURE__ */ new Map();
+  for (const r of rows) (by.get(r.strategy) ?? by.set(r.strategy, []).get(r.strategy)).push(r);
+  return Array.from(by.entries()).map(([strategy, rs]) => computeMastery(strategy, rs, Date.now(), lane)).sort((a, b) => b.game.livePct - a.game.livePct || b.trades - a.trades);
+}
+var MASTERY_BAR, clamp01, BRAIN_LANES;
+var init_brain_self_teaching = __esm({
+  "server/services/brain-self-teaching.ts"() {
+    "use strict";
+    init_db();
+    MASTERY_BAR = { trades: 50, avgR: 0.2, winRate: 0.4, maxDrawdownPct: 10 };
+    clamp01 = (v) => Math.max(0, Math.min(1, v));
+    BRAIN_LANES = ["kalshi_perp", "sol", "crypto", "fx"];
+  }
+});
+
+// server/services/brain-marketplace.ts
+function clampPrice(n) {
+  if (!Number.isFinite(n)) return MIN_PRICE_VEDD;
+  return Math.max(MIN_PRICE_VEDD, Math.min(MAX_PRICE_VEDD, Math.round(n)));
+}
+var MIN_PRICE_VEDD, MAX_PRICE_VEDD;
+var init_brain_marketplace = __esm({
+  "server/services/brain-marketplace.ts"() {
+    "use strict";
+    MIN_PRICE_VEDD = 5;
+    MAX_PRICE_VEDD = 500;
+  }
+});
+
+// server/services/ensure-kalshi-perp-live-tables.ts
+function ensureKalshiPerpLiveTables() {
+  if (!_ensured11) {
+    _ensured11 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_live_trades (
+      id serial PRIMARY KEY, user_id int NOT NULL,
+      shadow_trade_id int NOT NULL UNIQUE,
+      strategy text NOT NULL, ticker text NOT NULL, underlying text NOT NULL,
+      direction text NOT NULL,
+      contracts double precision NOT NULL DEFAULT 0,
+      entry_price double precision, stop_loss double precision NOT NULL, take_profit double precision NOT NULL,
+      sl_pct double precision NOT NULL, notional_usd double precision NOT NULL DEFAULT 0,
+      max_hours double precision NOT NULL,
+      entry_order_id text, entry_client_order_id text,
+      status text NOT NULL DEFAULT 'pending_entry',
+      exit_price double precision, exit_reason text,
+      gross_pnl_usd double precision, funding_usd double precision, net_pnl_usd double precision,
+      return_pct double precision, r_multiple double precision,
+      opened_at timestamptz, closed_at timestamptz,
+      last_reconciled_at timestamptz, notes text,
+      created_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_perp_live_trades_user_status ON kalshi_perp_live_trades (user_id, status)`)).then(() => pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_live_orders (
+      id serial PRIMARY KEY, user_id int NOT NULL, live_trade_id int,
+      kind text NOT NULL, client_order_id text NOT NULL UNIQUE,
+      order_id text, ticker text NOT NULL, side text NOT NULL,
+      count double precision NOT NULL, price double precision NOT NULL,
+      status text NOT NULL DEFAULT 'sending',
+      fill_count double precision, remaining_count double precision, avg_fill_price double precision,
+      error text, reconcile_attempts int NOT NULL DEFAULT 0,
+      created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_perp_live_orders_trade ON kalshi_perp_live_orders (live_trade_id)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS fees_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS cost_model text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => void 0).catch((e) => {
+      _ensured11 = null;
+      throw e;
+    });
+  }
+  return _ensured11;
+}
+var _ensured11;
+var init_ensure_kalshi_perp_live_tables = __esm({
+  "server/services/ensure-kalshi-perp-live-tables.ts"() {
+    "use strict";
+    init_db();
+    _ensured11 = null;
+  }
+});
+
+// server/services/cred-store.ts
+import * as path2 from "path";
+var DATA_DIR;
+var init_cred_store = __esm({
+  "server/services/cred-store.ts"() {
+    "use strict";
+    init_db();
+    DATA_DIR = path2.join(process.cwd(), "data");
+  }
+});
+
+// server/services/kalshi-perp-costs.ts
+function feeValueToBps(v) {
+  const n = typeof v === "string" ? parseFloat(v) : Number(v);
+  if (!Number.isFinite(n) || n < 0) return null;
+  const bps = n <= 0.1 ? n * 1e4 : n;
+  return saneBps(bps) ? Math.round(bps * 1e4) / 1e4 : null;
+}
+function pickFee(entry, keys) {
+  for (const k of keys) {
+    if (entry && entry[k] != null) {
+      const bps = feeValueToBps(entry[k]);
+      if (bps != null) return bps;
+    }
+  }
+  return null;
+}
+function parseFeeTiersPayload(data) {
+  const arr = Array.isArray(data) ? data : Array.isArray(data?.fee_tiers) ? data.fee_tiers : Array.isArray(data?.feeTiers) ? data.feeTiers : Array.isArray(data?.tiers) ? data.tiers : [];
+  let best = null;
+  for (const entry of arr) {
+    const takerBps = pickFee(entry, TAKER_KEYS);
+    const makerBps = pickFee(entry, MAKER_KEYS);
+    if (takerBps == null || makerBps == null) continue;
+    if (!best || takerBps > best.takerBps) best = { takerBps, makerBps, source: "api" };
+  }
+  return best;
+}
+function resolveFeeSchedule(api) {
+  return api ?? PUBLISHED_FEE_SCHEDULE;
+}
+function feeUsd(notionalUsd, schedule, liquidity) {
+  if (!(notionalUsd > 0)) return 0;
+  const bps = liquidity === "maker" ? schedule.makerBps : schedule.takerBps;
+  return notionalUsd * bps / 1e4;
+}
+var exactCostsEnabled, COST_MODEL_EXACT, PERP_FEE_TAKER_BPS, PERP_FEE_MAKER_BPS, PUBLISHED_FEE_SCHEDULE, saneBps, TAKER_KEYS, MAKER_KEYS, etDateFmt;
+var init_kalshi_perp_costs = __esm({
+  "server/services/kalshi-perp-costs.ts"() {
+    "use strict";
+    exactCostsEnabled = () => process.env.KALSHI_PERP_EXACT_COSTS !== "off";
+    COST_MODEL_EXACT = "exact_v1";
+    PERP_FEE_TAKER_BPS = 12;
+    PERP_FEE_MAKER_BPS = 5;
+    PUBLISHED_FEE_SCHEDULE = {
+      takerBps: PERP_FEE_TAKER_BPS,
+      makerBps: PERP_FEE_MAKER_BPS,
+      source: "published"
+    };
+    saneBps = (v) => Number.isFinite(v) && v >= 0 && v <= 100;
+    TAKER_KEYS = ["taker_fee_bps", "taker_bps", "taker_fee", "takerFeeBps", "taker"];
+    MAKER_KEYS = ["maker_fee_bps", "maker_bps", "maker_fee", "makerFeeBps", "maker"];
+    etDateFmt = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", weekday: "short" });
+  }
+});
+
+// server/services/kalshi-perp-small-account.ts
+function perpSaMode(equityUsd) {
+  if (equityUsd == null || !Number.isFinite(equityUsd) || equityUsd < SA_SURVIVAL_MAX_USD()) return "survival";
+  if (equityUsd < SA_GROWTH_MAX_USD()) return "growth";
+  return "standard";
+}
+function perpSaRiskPct(mode) {
+  if (mode === "survival") return num4("KALSHI_PERP_SA_SURVIVAL_RISK_PCT", 2);
+  if (mode === "growth") return num4("KALSHI_PERP_SA_GROWTH_RISK_PCT", 3);
+  return null;
+}
+function perpSaMaxOpen(mode) {
+  if (mode === "survival") return Math.max(1, Math.floor(num4("KALSHI_PERP_SA_SURVIVAL_MAX_OPEN", 1)));
+  if (mode === "growth") return Math.max(1, Math.floor(num4("KALSHI_PERP_SA_GROWTH_MAX_OPEN", 2)));
+  return null;
+}
+function floorToIncrement(x, increment = SA_MIN_INCREMENT()) {
+  if (!(x > 0) || !(increment > 0)) return 0;
+  const v = Math.floor((x + 1e-9) / increment) * increment;
+  return Math.round(v * 1e6) / 1e6;
+}
+function formatPerpCount(count) {
+  const c = floorToIncrement(count);
+  if (!(c > 0)) return "0";
+  const s = c.toFixed(2);
+  return s.includes(".") ? s.replace(/0+$/, "").replace(/\.$/, "") : s;
+}
+function sizePerpByRisk(input) {
+  const { equityUsd, price, slPct, mode } = input;
+  const riskPct = perpSaRiskPct(mode);
+  const fail = (reason) => ({ contracts: 0, notionalUsd: 0, riskUsd: 0, targetUsd: 0, cappedBy: "risk", reason });
+  if (riskPct == null) return fail("standard mode sizes with the legacy fixed-$250 target, not the risk ladder");
+  if (!(equityUsd > 0)) return fail("no equity to size against");
+  if (!(price > 0)) return fail("no price to size against");
+  if (!(slPct > 0)) return fail("no stop distance to size against");
+  const riskUsd = equityUsd * riskPct / 100;
+  const riskPerContract = price * slPct / 100;
+  const byRisk = riskUsd / riskPerContract;
+  const byNotionalCap = SA_NOTIONAL_CAP_USD() / price;
+  const leverage = input.leverage != null && input.leverage > 0 ? input.leverage : null;
+  const byMargin = input.availableMarginUsd != null && input.availableMarginUsd >= 0 && leverage != null ? input.availableMarginUsd * leverage / price : Infinity;
+  const raw = Math.min(byRisk, byNotionalCap, byMargin);
+  const cappedBy = raw === byMargin ? "margin" : raw === byNotionalCap ? "notional_cap" : "risk";
+  const contracts = floorToIncrement(raw);
+  const increment = SA_MIN_INCREMENT();
+  if (contracts < increment) {
+    return {
+      contracts: 0,
+      notionalUsd: 0,
+      riskUsd,
+      targetUsd: raw * price,
+      cappedBy,
+      reason: `risk $${riskUsd.toFixed(2)} (${riskPct}% of $${equityUsd.toFixed(2)}) at a ${slPct.toFixed(2)}% stop on a $${price.toFixed(2)} perp sizes below the ${increment}-contract minimum`
+    };
+  }
+  return { contracts, notionalUsd: contracts * price, riskUsd, targetUsd: raw * price, cappedBy, reason: null };
+}
+function perpLossStreak(closesNewestFirst) {
+  let n = 0;
+  for (const c of closesNewestFirst) {
+    if (c.netPnlUsd != null && Number.isFinite(c.netPnlUsd) && c.netPnlUsd < 0) n++;
+    else break;
+  }
+  return n;
+}
+var num4, smallAccountEnabled, SA_SURVIVAL_MAX_USD, SA_GROWTH_MAX_USD, SA_NOTIONAL_CAP_USD, SA_EQUITY_FLOOR_USD, SA_LOSS_STREAK, SA_MIN_INCREMENT;
+var init_kalshi_perp_small_account = __esm({
+  "server/services/kalshi-perp-small-account.ts"() {
+    "use strict";
+    init_runtime_state();
+    num4 = (n, d) => {
+      const v = Number(process.env[n]);
+      return Number.isFinite(v) && v > 0 ? v : d;
+    };
+    smallAccountEnabled = () => process.env.KALSHI_PERP_SMALL_ACCOUNT !== "off";
+    SA_SURVIVAL_MAX_USD = () => num4("KALSHI_PERP_SA_SURVIVAL_MAX_USD", 100);
+    SA_GROWTH_MAX_USD = () => num4("KALSHI_PERP_SA_GROWTH_MAX_USD", 1e3);
+    SA_NOTIONAL_CAP_USD = () => num4("KALSHI_PERP_SA_NOTIONAL_CAP_USD", 250);
+    SA_EQUITY_FLOOR_USD = () => num4("KALSHI_PERP_SA_EQUITY_FLOOR_USD", 10);
+    SA_LOSS_STREAK = () => Math.max(1, Math.floor(num4("KALSHI_PERP_SA_LOSS_STREAK", 3)));
+    SA_MIN_INCREMENT = () => num4("KALSHI_PERP_SA_MIN_INCREMENT", 0.02);
+  }
+});
+
+// server/services/kalshi-trading.ts
+import * as fs2 from "fs";
+import * as path3 from "path";
+import * as crypto7 from "crypto";
+function loadAllCreds() {
+  try {
+    if (fs2.existsSync(CREDS_FILE)) return JSON.parse(fs2.readFileSync(CREDS_FILE, "utf-8"));
+  } catch (e) {
+    console.error("[Kalshi] Credential store is unreadable (corrupted JSON?) \u2014 treating as empty:", e?.message);
+  }
+  return {};
+}
+function loadKalshiCredentials(userId) {
+  return loadAllCreds()[String(userId)] ?? null;
+}
+async function getOrRefreshToken(userId, creds) {
+  const existing = _sessions.get(userId);
+  if (existing && Date.now() < existing.expiresAt) return existing.token;
+  const res2 = await fetch(`${KALSHI_BASE}/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Accept": "application/json", "User-Agent": "VEDD-Trading-AI/1.0" },
+    body: JSON.stringify({ email: creds.email, password: creds.password }),
+    signal: AbortSignal.timeout(1e4)
+  });
+  if (!res2.ok) {
+    const body = await res2.text();
+    if (res2.status === 404) {
+      throw new Error("Kalshi no longer supports email/password API login. Please connect using an API Key instead (Kalshi \u2192 Settings \u2192 API Keys \u2192 kalshi.com/account/api).");
+    }
+    throw new Error(`Kalshi login failed (${res2.status}): ${body.slice(0, 200)}`);
+  }
+  const data = await res2.json();
+  const token = data.token ?? data.access_token;
+  const memberId = data.member_id ?? "";
+  if (!token) throw new Error("Kalshi login response missing token field");
+  const session2 = { token, memberId, expiresAt: Date.now() + 20 * 60 * 60 * 1e3 };
+  _sessions.set(userId, session2);
+  return token;
+}
+function signKalshiRequest(privateKeyPem, timestampMs, method, endpoint) {
+  const pathOnly = endpoint.split("?")[0];
+  const message = String(timestampMs) + method.toUpperCase() + KALSHI_PATH_PREFIX + pathOnly;
+  const keyObject = crypto7.createPrivateKey(privateKeyPem);
+  if (keyObject.asymmetricKeyType === "ed25519") {
+    return crypto7.sign(null, Buffer.from(message, "utf8"), keyObject).toString("base64");
+  }
+  const sign2 = crypto7.createSign("sha256");
+  sign2.update(message);
+  sign2.end();
+  return sign2.sign(
+    {
+      key: keyObject,
+      padding: crypto7.constants.RSA_PKCS1_PSS_PADDING,
+      saltLength: crypto7.constants.RSA_PSS_SALTLEN_DIGEST
+    },
+    "base64"
+  );
+}
+async function getAuthHeaders(userId, method, endpoint) {
+  const creds = loadKalshiCredentials(userId);
+  if (!creds) throw new Error("No Kalshi credentials saved for this account");
+  const base = { "Accept": "application/json", "User-Agent": "VEDD-Trading-AI/1.0" };
+  if (creds.authMethod === "apikey" && creds.keyId && creds.privateKeyPem) {
+    const ts = Date.now();
+    const sig = signKalshiRequest(creds.privateKeyPem, ts, method, endpoint);
+    return {
+      ...base,
+      "KALSHI-ACCESS-KEY": creds.keyId,
+      "KALSHI-ACCESS-TIMESTAMP": String(ts),
+      "KALSHI-ACCESS-SIGNATURE": sig
+    };
+  }
+  const token = await getOrRefreshToken(userId, creds);
+  return { ...base, "Authorization": `Bearer ${token}` };
+}
+async function kalshiMarginFetchRaw(userId, endpoint) {
+  const headers = await getAuthHeaders(userId, "GET", endpoint);
+  const res2 = await fetch(`${perpHost()}${endpoint}`, { headers, signal: AbortSignal.timeout(1e4) });
+  const bodyText = await res2.text();
+  return { status: res2.status, bodyText };
+}
+async function kalshiMarginGet(userId, endpoint) {
+  const { status, bodyText } = await kalshiMarginFetchRaw(userId, endpoint);
+  if (status < 200 || status >= 300) {
+    throw new Error(`Kalshi margin GET ${endpoint} failed (${status}): ${bodyText.slice(0, 200)}`);
+  }
+  return JSON.parse(bodyText);
+}
+function parseMarginEnabled(data) {
+  if (data === true) return true;
+  if (!data || typeof data !== "object") return false;
+  return data.enabled === true || data.margin_enabled === true || data.is_enabled === true;
+}
+async function getKalshiMarginEnabled(userId) {
+  const data = await kalshiMarginGet(userId, "/margin/enabled");
+  return parseMarginEnabled(data);
+}
+function pickFp(obj, keys) {
+  if (!obj || typeof obj !== "object") return null;
+  for (const k of keys) {
+    const v = fpNum(obj[k]);
+    if (v != null) return v;
+  }
+  return null;
+}
+function nullMarginBalance() {
+  return { cashUsd: null, positionValueUsd: null, equityUsd: null, maintenanceMarginUsd: null, availableUsd: null };
+}
+function parseKalshiMarginBalanceCurrent(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const hasSubs = Array.isArray(data.subaccount_balances);
+  const hasSettled = data.settled_funds != null && data.settled_funds !== "";
+  if (!hasSubs && !hasSettled) return null;
+  const settled = hasSettled ? fpNum(data.settled_funds) : null;
+  if (hasSettled && settled == null) return { balance: nullMarginBalance(), breakdown: null };
+  let subsSeen = false;
+  let equitySum = 0;
+  let positionValueSum = 0;
+  let maintenanceMarginSum = 0;
+  let reportedAvailableSum = 0;
+  let derivedFreeSum = 0;
+  const rows = [];
+  if (hasSubs) {
+    for (const s of data.subaccount_balances) {
+      if (!s || typeof s !== "object" || Array.isArray(s)) return { balance: nullMarginBalance(), breakdown: null };
+      const vals = {};
+      for (const f of MARGIN_SUBACCOUNT_FIELDS) {
+        const v = fpNum(s[f]);
+        if (v == null) return { balance: nullMarginBalance(), breakdown: null };
+        vals[f] = v;
+      }
+      subsSeen = true;
+      equitySum += vals.account_equity;
+      positionValueSum += vals.position_value;
+      maintenanceMarginSum += vals.maintenance_margin;
+      reportedAvailableSum += vals.available_balance;
+      const derivedFree = Math.max(0, vals.account_equity - vals.initial_margin - vals.resting_orders_margin);
+      derivedFreeSum += derivedFree;
+      rows.push({
+        subaccount: fpNum(s.subaccount),
+        subaccountType: typeof s.subaccount_type === "string" ? s.subaccount_type : null,
+        accountEquityUsd: vals.account_equity,
+        initialMarginUsd: vals.initial_margin,
+        maintenanceMarginUsd: vals.maintenance_margin,
+        restingOrdersMarginUsd: vals.resting_orders_margin,
+        positionValueUsd: vals.position_value,
+        availableBalanceRawUsd: vals.available_balance,
+        derivedFreeMarginUsd: derivedFree
+      });
+    }
+  }
+  const views = [];
+  if (settled != null) views.push(settled);
+  if (subsSeen) views.push(equitySum);
+  const equityUsd = views.length ? Math.max(...views) : null;
+  let availableUsd = null;
+  if (equityUsd != null) {
+    const unallocatedSettled = settled != null ? Math.max(0, settled - equitySum) : 0;
+    availableUsd = Math.min(equityUsd, Math.max(reportedAvailableSum, derivedFreeSum) + unallocatedSettled);
+  }
+  const balance = {
+    cashUsd: settled,
+    positionValueUsd: subsSeen ? positionValueSum : null,
+    equityUsd,
+    maintenanceMarginUsd: subsSeen ? maintenanceMarginSum : null,
+    availableUsd
+  };
+  const breakdown = {
+    settledFundsUsd: settled,
+    subaccounts: rows,
+    sumSubaccountEquityUsd: subsSeen ? equitySum : null,
+    equityUsd,
+    availableUsd
+  };
+  return { balance, breakdown };
+}
+function normalizeKalshiMarginBalanceCurrent(data) {
+  const parsed = parseKalshiMarginBalanceCurrent(data);
+  return parsed ? parsed.balance : null;
+}
+function kalshiMarginBalanceBreakdown(data) {
+  const parsed = parseKalshiMarginBalanceCurrent(data) ?? parseKalshiMarginBalanceCurrent(data?.balance);
+  return parsed ? parsed.breakdown : null;
+}
+function normalizeMarginBalance(data) {
+  const current2 = normalizeKalshiMarginBalanceCurrent(data) ?? normalizeKalshiMarginBalanceCurrent(data?.balance);
+  if (current2) return current2;
+  let src = data?.balance ?? data ?? null;
+  if (Array.isArray(data?.subaccounts)) {
+    src = data.subaccounts.find((s) => Number(s?.subaccount ?? 0) === 0) ?? data.subaccounts[0] ?? src;
+  } else if (data && typeof data === "object" && data["0"] && typeof data["0"] === "object") {
+    src = data["0"];
+  }
+  const cashUsd = pickFp(src, ["cash_balance", "cash", "available_cash", "available_balance", "balance"]);
+  const positionValueUsd = pickFp(src, ["position_value", "positions_value", "market_value", "position_notional_value"]);
+  const reportedEquity = pickFp(src, ["portfolio_value", "equity", "total_equity", "account_value", "net_liquidation_value"]);
+  const equityUsd = reportedEquity ?? (cashUsd != null && positionValueUsd != null ? cashUsd + positionValueUsd : cashUsd);
+  const maintenanceMarginUsd = pickFp(src, ["maintenance_margin", "maintenance_margin_requirement", "maintenance_requirement"]);
+  const availableUsd = pickFp(src, ["available_balance", "available_cash"]);
+  return { cashUsd, positionValueUsd, equityUsd, maintenanceMarginUsd, availableUsd };
+}
+async function getKalshiMarginBalance(userId) {
+  const data = await kalshiMarginGet(userId, "/margin/balance");
+  return normalizeMarginBalance(data);
+}
+function marginBodySnippet(bodyText) {
+  const collapsed = bodyText.replace(/\s+/g, " ").trim();
+  return collapsed.length > MARGIN_DIAG_SNIPPET_MAX ? `${collapsed.slice(0, MARGIN_DIAG_SNIPPET_MAX)}\u2026` : collapsed;
+}
+function marginCallDiagnosticFromHttp(endpoint, httpStatus, bodyText) {
+  return {
+    endpoint,
+    ok: httpStatus >= 200 && httpStatus < 300,
+    httpStatus,
+    bodySnippet: marginBodySnippet(bodyText),
+    errorMessage: null
+  };
+}
+function marginCallDiagnosticFromError(endpoint, err) {
+  return {
+    endpoint,
+    ok: false,
+    httpStatus: null,
+    bodySnippet: null,
+    errorMessage: err instanceof Error ? err.message : String(err)
+  };
+}
+function parseMarginEnabledOrNull(data) {
+  if (data === true || data === false) return data;
+  if (!data || typeof data !== "object") return null;
+  for (const k of ["enabled", "margin_enabled", "is_enabled"]) {
+    if (typeof data[k] === "boolean") return data[k];
+  }
+  return null;
+}
+function tryParseJson(text2) {
+  try {
+    return JSON.parse(text2);
+  } catch {
+    return void 0;
+  }
+}
+async function runMarginDiagnosticCall(userId, endpoint) {
+  try {
+    const { status, bodyText } = await kalshiMarginFetchRaw(userId, endpoint);
+    return { call: marginCallDiagnosticFromHttp(endpoint, status, bodyText), data: tryParseJson(bodyText) };
+  } catch (e) {
+    return { call: marginCallDiagnosticFromError(endpoint, e), data: void 0 };
+  }
+}
+async function getKalshiMarginDiagnostic(userId) {
+  const [enabledRes, balanceRes] = await Promise.all([
+    runMarginDiagnosticCall(userId, "/margin/enabled"),
+    runMarginDiagnosticCall(userId, "/margin/balance")
+  ]);
+  return {
+    checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    host: perpHost().includes("demo") ? "demo" : "prod",
+    enabled: enabledRes.call,
+    enabledParsed: enabledRes.call.ok && enabledRes.data !== void 0 ? parseMarginEnabledOrNull(enabledRes.data) : null,
+    balance: balanceRes.call,
+    balanceParsed: balanceRes.call.ok && balanceRes.data !== void 0 ? normalizeMarginBalance(balanceRes.data) : null,
+    balanceBreakdown: balanceRes.call.ok && balanceRes.data !== void 0 ? kalshiMarginBalanceBreakdown(balanceRes.data) : null
+  };
+}
+function normalizeMarginPosition(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const ticker = String(raw.ticker ?? raw.market_ticker ?? "");
+  if (!ticker) return null;
+  let contracts = fpNum(raw.position_fp ?? raw.position ?? raw.contracts ?? raw.quantity ?? raw.count);
+  if (contracts == null) return null;
+  const sideRaw = String(raw.side ?? raw.direction ?? "").toLowerCase();
+  if (contracts > 0 && (sideRaw === "ask" || sideRaw === "short" || sideRaw === "sell")) contracts = -contracts;
+  if (contracts === 0) return null;
+  return {
+    ticker,
+    contracts,
+    entryPrice: fpNum(raw.average_entry_price ?? raw.entry_price ?? raw.avg_entry_price ?? raw.average_price),
+    unrealizedPnlUsd: fpNum(raw.unrealized_pnl ?? raw.unrealized_pnl_usd ?? raw.unrealized_profit_loss),
+    subaccount: raw.subaccount != null && Number.isFinite(Number(raw.subaccount)) ? Number(raw.subaccount) : null
+  };
+}
+function normalizeMarginPositions(data) {
+  const list = Array.isArray(data) ? data : data?.positions ?? data?.market_positions ?? [];
+  return list.map(normalizeMarginPosition).filter((p) => !!p);
+}
+async function getKalshiMarginPositions(userId) {
+  const data = await kalshiMarginGet(userId, "/margin/positions");
+  const all = normalizeMarginPositions(data);
+  const primary = all.filter((p) => p.subaccount == null || p.subaccount === 0);
+  return primary.length || !all.length ? primary : all;
+}
+function normalizeMarginOrder(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const orderId = String(raw.order_id ?? raw.id ?? "");
+  if (!orderId) return null;
+  return {
+    orderId,
+    clientOrderId: raw.client_order_id != null ? String(raw.client_order_id) : null,
+    ticker: String(raw.ticker ?? ""),
+    side: String(raw.side ?? ""),
+    status: String(raw.status ?? ""),
+    fillCount: fpNum(raw.fill_count) ?? 0,
+    remainingCount: fpNum(raw.remaining_count) ?? 0,
+    avgFillPrice: fpNum(raw.average_fill_price ?? raw.avg_fill_price)
+  };
+}
+async function getKalshiMarginOrders(userId, limit = 100) {
+  const data = await kalshiMarginGet(userId, `/margin/orders?limit=${Math.max(1, Math.min(200, Math.floor(limit)))}`);
+  const list = Array.isArray(data) ? data : data?.orders ?? [];
+  return list.map(normalizeMarginOrder).filter((o) => !!o);
+}
+async function findKalshiMarginOrderByClientId(userId, clientOrderId) {
+  const orders = await getKalshiMarginOrders(userId, 200);
+  return orders.find((o) => o.clientOrderId === clientOrderId) ?? null;
+}
+function formatMarginPrice(price, tickSize) {
+  const tick = tickSize != null && tickSize > 0 ? tickSize : 1e-4;
+  const decimals = Math.min(6, Math.max(0, Math.round(-Math.log10(tick))));
+  const rounded = Math.round(price / tick) * tick;
+  return rounded.toFixed(decimals);
+}
+function buildMarginOrderBody(input) {
+  const body = {
+    ticker: input.ticker,
+    client_order_id: input.clientOrderId,
+    side: input.side,
+    count: input.fractional ? formatPerpCount(input.count) : String(Math.max(1, Math.floor(input.count))),
+    price: formatMarginPrice(input.price, input.tickSize),
+    time_in_force: "immediate_or_cancel",
+    self_trade_prevention_type: "taker_at_cross"
+  };
+  if (input.reduceOnly) body.reduce_only = true;
+  return body;
+}
+function classifyMarginOrderHttp(status, data) {
+  if (status != null && status >= 200 && status < 300 && data && typeof data === "object" && (data.order_id || data.order?.order_id)) return "responded";
+  if (status != null && status >= 400 && status < 500 && data && typeof data === "object") return "rejected";
+  return "ambiguous";
+}
+async function placeKalshiMarginOrder(userId, input) {
+  const body = buildMarginOrderBody(input);
+  const headers = await getAuthHeaders(userId, "POST", "/margin/orders");
+  let status = null;
+  let data = null;
+  let transportError = "";
+  try {
+    const res2 = await fetch(`${perpHost()}/margin/orders`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(12e3)
+    });
+    status = res2.status;
+    const text2 = await res2.text().catch(() => "");
+    try {
+      data = text2 ? JSON.parse(text2) : null;
+    } catch {
+      data = null;
+    }
+  } catch (e) {
+    transportError = e?.message ?? String(e);
+  }
+  const cls = classifyMarginOrderHttp(status, data);
+  if (cls === "responded") {
+    const o = data.order ?? data;
+    return {
+      outcome: "responded",
+      orderId: String(o.order_id ?? ""),
+      fillCount: fpNum(o.fill_count) ?? 0,
+      remainingCount: fpNum(o.remaining_count) ?? 0,
+      avgFillPrice: fpNum(o.average_fill_price ?? o.avg_fill_price)
+    };
+  }
+  if (cls === "rejected") {
+    const err = data.error ?? data;
+    return {
+      outcome: "rejected",
+      status: status ?? 0,
+      code: String(err?.code ?? ""),
+      message: String(err?.message ?? err?.details ?? `HTTP ${status}`).slice(0, 300)
+    };
+  }
+  return { outcome: "ambiguous", status, error: transportError || `unparseable or error response (HTTP ${status})` };
+}
+async function getKalshiMarginFills(userId, ticker, limit = 50) {
+  try {
+    const data = await kalshiMarginGet(userId, `/margin/fills?ticker=${encodeURIComponent(ticker)}&limit=${Math.max(1, Math.min(100, Math.floor(limit)))}`);
+    return Array.isArray(data) ? data : data?.fills ?? [];
+  } catch {
+    return [];
+  }
+}
+async function getKalshiMarginFundingHistoryUsd(userId, ticker, fromMs, toMs) {
+  try {
+    const qs = new URLSearchParams({
+      ticker,
+      start_date: new Date(fromMs).toISOString(),
+      end_date: new Date(toMs).toISOString()
+    });
+    const data = await kalshiMarginGet(userId, `/margin/funding_history?${qs.toString()}`);
+    const list = Array.isArray(data) ? data : data?.funding_history ?? data?.history ?? [];
+    let sum = 0;
+    let parsed = 0;
+    for (const e of list) {
+      const v = fpNum(e?.funding_amount ?? e?.amount ?? e?.payment_amount);
+      if (v != null) {
+        sum += v;
+        parsed++;
+      }
+    }
+    if (list.length && !parsed) return null;
+    return sum;
+  } catch {
+    return null;
+  }
+}
+async function getKalshiMarginFeeTiers(userId) {
+  const hit = _feeTierCache.get(userId);
+  if (hit && Date.now() - hit.at < FEE_TIER_TTL_MS) return hit.schedule;
+  let schedule = null;
+  try {
+    const data = await kalshiMarginGet(userId, "/margin/fee_tiers");
+    schedule = parseFeeTiersPayload(data);
+  } catch {
+    schedule = null;
+  }
+  _feeTierCache.set(userId, { at: Date.now(), schedule });
+  return schedule;
+}
+var KALSHI_BASE, KALSHI_PATH_PREFIX, CREDS_FILE, _sessions, fpNum, MARGIN_SUBACCOUNT_FIELDS, MARGIN_DIAG_SNIPPET_MAX, _feeTierCache, FEE_TIER_TTL_MS;
+var init_kalshi_trading = __esm({
+  "server/services/kalshi-trading.ts"() {
+    "use strict";
+    init_cred_store();
+    init_kalshi_perps();
+    init_kalshi_perp_costs();
+    init_kalshi_perp_small_account();
+    KALSHI_BASE = "https://api.elections.kalshi.com/trade-api/v2";
+    KALSHI_PATH_PREFIX = "/trade-api/v2";
+    CREDS_FILE = path3.join(process.cwd(), "data", "kalshi_credentials.json");
+    _sessions = /* @__PURE__ */ new Map();
+    fpNum = (v) => {
+      if (v == null || v === "") return null;
+      const n = typeof v === "string" ? parseFloat(v) : Number(v);
+      return Number.isFinite(n) ? n : null;
+    };
+    MARGIN_SUBACCOUNT_FIELDS = ["account_equity", "available_balance", "position_value", "initial_margin", "maintenance_margin", "resting_orders_margin"];
+    MARGIN_DIAG_SNIPPET_MAX = 300;
+    _feeTierCache = /* @__PURE__ */ new Map();
+    FEE_TIER_TTL_MS = 10 * 6e4;
+  }
+});
+
+// server/services/kalshi-orb.ts
+var etDateFmt2, etPartsFmt, ORB_OPEN_MIN_ET, ORB_RANGE_END_MIN_ET, ORB_CLOSE_MIN_ET;
+var init_kalshi_orb = __esm({
+  "server/services/kalshi-orb.ts"() {
+    "use strict";
+    etDateFmt2 = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
+    etPartsFmt = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour12: false, hour: "2-digit", minute: "2-digit", weekday: "short" });
+    ORB_OPEN_MIN_ET = 9 * 60 + 30;
+    ORB_RANGE_END_MIN_ET = 9 * 60 + 45;
+    ORB_CLOSE_MIN_ET = 15 * 60;
+  }
+});
+
+// server/services/kalshi-perp-brain.ts
+var init_kalshi_perp_brain = __esm({
+  "server/services/kalshi-perp-brain.ts"() {
+    "use strict";
+    init_db();
+  }
+});
+
+// server/services/entry-variants.ts
+var CONTROL_KNOBS, STARTER_MENU, STARTER_VARIANT_IDS, VARIANT_PENDING_MAX_AGE_MS, BAR_MS;
+var init_entry_variants = __esm({
+  "server/services/entry-variants.ts"() {
+    "use strict";
+    init_db();
+    init_runtime_state();
+    init_win_side_brain();
+    CONTROL_KNOBS = {
+      trigger_style: "as_is",
+      confirm_bars: 0,
+      min_strength: 1,
+      context_filter: "none",
+      entry_delay_min: 0
+    };
+    STARTER_MENU = [
+      { id: "V0", knobs: { ...CONTROL_KNOBS }, blurb: "Control \u2014 the parent exactly as-is" },
+      { id: "V1", knobs: { ...CONTROL_KNOBS, confirm_bars: 1 }, blurb: "Confirmed \u2014 waits 1 confirming candle" },
+      { id: "V2", knobs: { ...CONTROL_KNOBS, min_strength: 1.25 }, blurb: "Strong-only \u2014 only signals \u2265 1.25\xD7 strength" },
+      { id: "V3", knobs: { ...CONTROL_KNOBS, trigger_style: "pullback" }, blurb: "Pullback \u2014 enters after a 0.3\xD7ATR retrace" },
+      { id: "V4", knobs: { ...CONTROL_KNOBS, context_filter: "htf_aligned" }, blurb: "Aligned \u2014 only with the higher-timeframe trend" }
+    ];
+    STARTER_VARIANT_IDS = STARTER_MENU.map((v) => v.id);
+    VARIANT_PENDING_MAX_AGE_MS = 4 * 36e5;
+    BAR_MS = 15 * 6e4;
+  }
+});
+
+// server/services/kalshi-earnings-calendar.ts
+var etPartsFmt2;
+var init_kalshi_earnings_calendar = __esm({
+  "server/services/kalshi-earnings-calendar.ts"() {
+    "use strict";
+    init_runtime_state();
+    etPartsFmt2 = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/New_York",
+      hour12: false,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit"
+    });
+  }
+});
+
+// server/services/kalshi-funding-fade.ts
+var BOOK_TTL_MS;
+var init_kalshi_funding_fade = __esm({
+  "server/services/kalshi-funding-fade.ts"() {
+    "use strict";
+    init_kalshi_perps();
+    BOOK_TTL_MS = 30 * 6e4;
+  }
+});
+
+// server/services/kalshi-perp-ai-judge.ts
+var DEDUPE_TTL_MS;
+var init_kalshi_perp_ai_judge = __esm({
+  "server/services/kalshi-perp-ai-judge.ts"() {
+    "use strict";
+    init_openai();
+    init_kalshi_perp_small_account();
+    DEDUPE_TTL_MS = 10 * 6e4;
+  }
+});
+
+// server/services/kalshi-perp-watch-plans.ts
+var PERP_PLAN_MIN_EXPIRY_MS, PERP_PLAN_MAX_EXPIRY_MS;
+var init_kalshi_perp_watch_plans = __esm({
+  "server/services/kalshi-perp-watch-plans.ts"() {
+    "use strict";
+    init_openai();
+    init_ai_engine_budget();
+    init_ai_budget_degrade();
+    init_runtime_state();
+    init_kalshi_perp_small_account();
+    init_db();
+    init_ai_watch_plans();
+    PERP_PLAN_MIN_EXPIRY_MS = 1 * 36e5;
+    PERP_PLAN_MAX_EXPIRY_MS = 48 * 36e5;
+  }
+});
+
+// server/services/kalshi-stock-shadow.ts
+function accountReplay(closes, startBalance = 100, maxValidPct) {
+  const start = Number.isFinite(startBalance) && startBalance > 0 ? startBalance : 100;
+  const bound = maxValidPct != null && Number.isFinite(maxValidPct) && maxValidPct > 0 ? maxValidPct : null;
+  let balance = start;
+  let peak = start;
+  let maxDrawdownPct = 0;
+  let worstTradePct = null;
+  let bestTradePct = null;
+  let trades = 0;
+  for (const close of closes) {
+    const pct = typeof close === "number" ? close : Number(close?.return_pct);
+    if (!Number.isFinite(pct)) continue;
+    if (bound != null && Math.abs(pct) > bound) continue;
+    balance += balance * pct / 100;
+    trades++;
+    if (balance > peak) peak = balance;
+    if (peak > 0) maxDrawdownPct = Math.max(maxDrawdownPct, (peak - balance) / peak * 100);
+    worstTradePct = worstTradePct == null ? pct : Math.min(worstTradePct, pct);
+    bestTradePct = bestTradePct == null ? pct : Math.max(bestTradePct, pct);
+  }
+  return {
+    startBalance: start,
+    endBalance: balance,
+    totalReturnPct: (balance - start) / start * 100,
+    trades,
+    maxDrawdownPct,
+    worstTradePct,
+    bestTradePct
+  };
+}
+function fxSpec(key, name, timeframe, indicators, long, short, symbol) {
+  return {
+    name: `${name} (mechanical approximation)`,
+    source: "engine",
+    engineStrategyKey: key,
+    symbol,
+    timeframe,
+    indicators,
+    entryLong: { logic: "AND", conditions: long },
+    entryShort: { logic: "AND", conditions: short },
+    risk: { lotSize: 0.1 }
+  };
+}
+var TICK_MS, CRYPTO_PORTS, OPTIONS_PORTS, etFmt, emaTrend, crossUp, crossDown, rsiAbove, rsiBelow, rsiCrossUp, rsiCrossDown, emaAbove, emaBelow, FX_PORTS, PERP_STRATEGY_KEYS;
+var init_kalshi_stock_shadow = __esm({
+  "server/services/kalshi-stock-shadow.ts"() {
+    "use strict";
+    init_db();
+    init_crash_heartbeat();
+    init_ensure_kalshi_perp_shadow_tables();
+    init_trail_brain();
+    init_improvement_loop();
+    init_kalshi_perps();
+    init_kalshi_orb();
+    init_kalshi_perp_brain();
+    init_win_side_brain();
+    init_win_mind();
+    init_brain_self_teaching();
+    init_entry_variants();
+    init_kalshi_earnings_calendar();
+    init_kalshi_funding_fade();
+    init_kalshi_perp_costs();
+    init_kalshi_perp_ai_judge();
+    init_kalshi_perp_watch_plans();
+    init_kalshi_perp_small_account();
+    init_kalshi_trading();
+    init_sentiment_brief();
+    init_ai_budget_degrade();
+    TICK_MS = 5 * 6e4;
+    CRYPTO_PORTS = ["breakout", "trend_following", "structure", "divergence", "order_flow", "volume_profile"];
+    OPTIONS_PORTS = ["orb", "volume_profile", "breakout", "momentum", "order_flow"];
+    etFmt = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour12: false, hour: "2-digit", minute: "2-digit", weekday: "short" });
+    emaTrend = (fast, slow) => [
+      { id: "emaFast", kind: "EMA", period: fast },
+      { id: "emaSlow", kind: "EMA", period: slow }
+    ];
+    crossUp = { indicatorId: "emaFast", field: "value", operator: "crosses_above", compare: { kind: "indicator", indicatorId: "emaSlow", field: "value" } };
+    crossDown = { indicatorId: "emaFast", field: "value", operator: "crosses_below", compare: { kind: "indicator", indicatorId: "emaSlow", field: "value" } };
+    rsiAbove = (v) => ({ indicatorId: "rsi", field: "value", operator: "above", compare: { kind: "value", value: v } });
+    rsiBelow = (v) => ({ indicatorId: "rsi", field: "value", operator: "below", compare: { kind: "value", value: v } });
+    rsiCrossUp = (v) => ({ indicatorId: "rsi", field: "value", operator: "crosses_above", compare: { kind: "value", value: v } });
+    rsiCrossDown = (v) => ({ indicatorId: "rsi", field: "value", operator: "crosses_below", compare: { kind: "value", value: v } });
+    emaAbove = { indicatorId: "emaFast", field: "value", operator: "above", compare: { kind: "indicator", indicatorId: "emaSlow", field: "value" } };
+    emaBelow = { indicatorId: "emaFast", field: "value", operator: "below", compare: { kind: "indicator", indicatorId: "emaSlow", field: "value" } };
+    FX_PORTS = [
+      { id: "fx_scalping", tf: "5m", bars: 60, make: (s) => fxSpec("scalping", "Scalping", "M5", emaTrend(5, 13), [crossUp], [crossDown], s) },
+      { id: "fx_momentum", tf: "1h", bars: 120, make: (s) => fxSpec("momentum", "Momentum Surfing", "H1", [...emaTrend(9, 21), { id: "rsi", kind: "RSI", period: 14 }], [crossUp, rsiAbove(50)], [crossDown, rsiBelow(50)], s) },
+      { id: "fx_aggressive", tf: "1h", bars: 120, make: (s) => fxSpec("aggressive", "Aggressive Compound", "H1", [...emaTrend(9, 21), { id: "rsi", kind: "RSI", period: 14 }], [crossUp, rsiAbove(50)], [crossDown, rsiBelow(50)], s) },
+      { id: "fx_sniper", tf: "1h", bars: 120, make: (s) => fxSpec("sniper", "Sniper Mode", "H1", [...emaTrend(9, 21), { id: "rsi", kind: "RSI", period: 14 }], [emaAbove, rsiCrossUp(40)], [emaBelow, rsiCrossDown(60)], s) },
+      { id: "fx_prop_firm_sniper", tf: "1h", bars: 120, make: (s) => fxSpec("prop_firm_sniper", "Prop Firm Sniper", "H1", [...emaTrend(9, 21), { id: "rsi", kind: "RSI", period: 14 }], [emaAbove, rsiCrossUp(35)], [emaBelow, rsiCrossDown(65)], s) }
+    ];
+    PERP_STRATEGY_KEYS = /* @__PURE__ */ new Set([
+      ...CRYPTO_PORTS,
+      ...OPTIONS_PORTS.map((k) => `opt_${k}`),
+      ...FX_PORTS.map((f) => f.id),
+      "orb",
+      "composite_autonomous",
+      "funding_fade"
+    ]);
+  }
+});
+
+// server/services/kalshi-perp-live.ts
+var kalshi_perp_live_exports = {};
+__export(kalshi_perp_live_exports, {
+  evaluatePerpPromotionBar: () => evaluatePerpPromotionBar,
+  exitLevelsFor: () => exitLevelsFor,
+  getArmedPerpStrategies: () => getArmedPerpStrategies,
+  getKalshiPerpLiveReport: () => getKalshiPerpLiveReport,
+  isoWeekKey: () => isoWeekKey,
+  marginCoverageBlock: () => marginCoverageBlock,
+  parseArmedStrategies: () => parseArmedStrategies,
+  perpLiveContractsFor: () => perpLiveContractsFor,
+  perpLiveEnabled: () => perpLiveEnabled,
+  runKalshiPerpLiveCycle: () => runKalshiPerpLiveCycle,
+  scanExitTrigger: () => scanExitTrigger,
+  sizeLiveEntry: () => sizeLiveEntry,
+  sizeLiveEntrySA: () => sizeLiveEntrySA,
+  startKalshiPerpLive: () => startKalshiPerpLive
+});
+function isoWeekKey(ms) {
+  const d = new Date(ms);
+  const day = (d.getUTCDay() + 6) % 7;
+  const monday = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day));
+  return monday.toISOString().slice(0, 10);
+}
+function evaluatePerpPromotionBar(closes, nowMs = Date.now()) {
+  const valid = closes.filter((c) => Number.isFinite(c.returnPct) && Number.isFinite(c.closedAtMs)).sort((a, b) => a.closedAtMs - b.closedAtMs);
+  const trades = valid.length;
+  const rRows = valid.filter((c) => c.rMultiple != null && Number.isFinite(c.rMultiple));
+  const avgR = rRows.length ? rRows.reduce((a, c) => a + c.rMultiple, 0) / rRows.length : null;
+  const winRate = trades ? valid.filter((c) => c.returnPct > 0).length / trades : null;
+  const now = new Date(nowMs);
+  const dow = (now.getUTCDay() + 6) % 7;
+  const windowStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - dow) - 7 * 864e5;
+  const byWeek = /* @__PURE__ */ new Map();
+  for (const c of valid) {
+    if (c.closedAtMs < windowStart || c.rMultiple == null || !Number.isFinite(c.rMultiple)) continue;
+    const k = isoWeekKey(c.closedAtMs);
+    byWeek.set(k, (byWeek.get(k) ?? 0) + c.rMultiple);
+  }
+  const losingWeeks = Array.from(byWeek.entries()).filter(([, sum]) => sum < 0).map(([k]) => k).sort();
+  const maxDrawdownPct = accountReplay(valid.map((c) => c.returnPct)).maxDrawdownPct;
+  const reasons = [];
+  if (trades < 50) reasons.push(`${trades}/50 resolved shadow trades`);
+  if (avgR == null || avgR < 0.2) reasons.push(`avg ${avgR == null ? "\u2014" : avgR.toFixed(2)}R is below the +0.2R bar`);
+  if (winRate == null || winRate < 0.4) reasons.push(`win rate ${winRate == null ? "\u2014" : `${Math.round(winRate * 100)}%`} is below 40%`);
+  if (losingWeeks.length) reasons.push(`losing week in the last two weeks: ${losingWeeks.join(", ")}`);
+  if (maxDrawdownPct > 10) reasons.push(`shadow drawdown ${maxDrawdownPct.toFixed(1)}% exceeds 10%`);
+  return { met: reasons.length === 0, trades, avgR, winRate, losingWeeks, maxDrawdownPct, reasons };
+}
+async function loadShadowClosesByStrategy(userId) {
+  await ensureKalshiPerpShadowTables();
+  const { rows } = await pool.query(
+    `SELECT strategy, return_pct, r_multiple, closed_at FROM kalshi_perp_shadow_trades
+      WHERE user_id=$1 AND status='closed' AND exclude_from_stats IS NOT TRUE
+        AND return_pct IS NOT NULL AND closed_at IS NOT NULL ORDER BY closed_at ASC`,
+    [userId]
+  );
+  const out = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    const list = out.get(String(r.strategy)) ?? [];
+    list.push({
+      closedAtMs: new Date(r.closed_at).getTime(),
+      returnPct: Number(r.return_pct),
+      rMultiple: r.r_multiple == null ? null : Number(r.r_multiple)
+    });
+    out.set(String(r.strategy), list);
+  }
+  return out;
+}
+function perpLiveContractsFor(targetNotionalUsd, price) {
+  if (!(targetNotionalUsd > 0) || !(price > 0)) return 0;
+  return Math.floor(targetNotionalUsd / price);
+}
+function sizeLiveEntry(equityUsd, price) {
+  const modelTarget = NOTIONAL2();
+  const equityCap = equityUsd != null && equityUsd > 0 ? equityUsd * MAX_EQUITY_PCT() / 100 : null;
+  const targetUsd = equityCap != null ? Math.min(modelTarget, equityCap) : modelTarget;
+  const contracts = perpLiveContractsFor(targetUsd, price);
+  if (contracts < 1) {
+    return { contracts: 0, notionalUsd: 0, targetUsd, reason: `price ${price} leaves no whole contract inside the $${targetUsd.toFixed(0)} target` };
+  }
+  return { contracts, notionalUsd: contracts * price, targetUsd, reason: null };
+}
+function sizeLiveEntrySA(equityUsd, price, slPct, availableMarginUsd) {
+  const mode = perpSaMode(equityUsd);
+  if (mode === "standard" || equityUsd == null) return sizeLiveEntry(equityUsd, price);
+  const s = sizePerpByRisk({ equityUsd, price, slPct, mode, availableMarginUsd, leverage: ASSUMED_LEVERAGE() });
+  return { contracts: s.contracts, notionalUsd: s.notionalUsd, targetUsd: s.targetUsd, reason: s.reason };
+}
+function marginCoverageBlock(balance, notionalUsd, leverage) {
+  if (!balance || !(notionalUsd > 0) || !(leverage > 0)) return null;
+  const usableUsd = balance.availableUsd ?? balance.equityUsd;
+  if (usableUsd == null) return null;
+  const requiredUsd = notionalUsd / leverage;
+  if (usableUsd >= requiredUsd) return null;
+  return `margin balance too low \u2014 $${usableUsd.toFixed(2)} available, needs ~$${requiredUsd.toFixed(2)} for $${notionalUsd.toFixed(0)} notional`;
+}
+function exitLevelsFor(direction, fillPrice, slPct) {
+  const short = direction === "short";
+  return {
+    stop: short ? fillPrice * (1 + slPct / 100) : fillPrice * (1 - slPct / 100),
+    target: short ? fillPrice * (1 - slPct * 2 / 100) : fillPrice * (1 + slPct * 2 / 100)
+  };
+}
+function scanExitTrigger(candles, direction, stop, target) {
+  const short = direction === "short";
+  for (const cd of candles) {
+    if (short ? cd.ask.h >= stop : cd.bid.l <= stop) return "stop";
+    if (short ? cd.ask.l <= target : cd.bid.h >= target) return "target";
+  }
+  return null;
+}
+function parseArmedStrategies(v) {
+  const out = /* @__PURE__ */ new Set();
+  const add = (s) => {
+    if (typeof s === "string" && s.trim()) out.add(s.trim());
+  };
+  if (Array.isArray(v)) v.forEach(add);
+  else if (v && typeof v === "object") {
+    if (Array.isArray(v.strategies)) v.strategies.forEach(add);
+    if (Array.isArray(v.armed)) v.armed.forEach(add);
+    else if (v.armed && typeof v.armed === "object") {
+      for (const [k, on] of Object.entries(v.armed)) if (on) add(k);
+    }
+    if (v.armedStrategies && typeof v.armedStrategies === "object") {
+      for (const [k, on] of Object.entries(v.armedStrategies)) if (on) add(k);
+    }
+    for (const [k, val] of Object.entries(v)) {
+      if (k === "strategies" || k === "armed" || k === "armedStrategies") continue;
+      if (val === true) add(k);
+      else if (val && typeof val === "object" && val.armed === true) add(k);
+    }
+  }
+  return out;
+}
+async function getArmedPerpStrategies(userId) {
+  for (const scope of ARM_SCOPES) {
+    let v = null;
+    try {
+      v = await getRuntimeStateStrict(scope, String(userId));
+    } catch {
+      return /* @__PURE__ */ new Set();
+    }
+    const parsed = parseArmedStrategies(v);
+    if (parsed.size) return parsed;
+  }
+  return /* @__PURE__ */ new Set();
+}
+async function loadPerpLiveState(userId) {
+  try {
+    const v = await getRuntimeStateStrict(STATE_SCOPE, String(userId));
+    if (v && typeof v === "object") return { ...defaultState(), ...v };
+  } catch {
+  }
+  return defaultState();
+}
+function savePerpLiveState(userId, s) {
+  saveRuntimeState(STATE_SCOPE, String(userId), s);
+}
+async function adoptFoundOrder(userId, orderRowId, found) {
+  const status = found.fillCount > 0 ? "reconciled" : "canceled";
+  await pool.query(
+    `UPDATE kalshi_perp_live_orders SET status=$2, order_id=$3, fill_count=$4, avg_fill_price=$5, updated_at=now() WHERE id=$1`,
+    [orderRowId, status, found.orderId, found.fillCount, found.avgFillPrice]
+  ).catch(() => {
+  });
+  if (found.fillCount > 0) return { kind: "filled", orderId: found.orderId, fillCount: found.fillCount, avgFillPrice: found.avgFillPrice };
+  return { kind: "unfilled", orderId: found.orderId, fillCount: 0, avgFillPrice: null };
+}
+async function sendMarginOrderIntent(userId, intent) {
+  await ensureKalshiPerpLiveTables();
+  const ins = await pool.query(
+    `INSERT INTO kalshi_perp_live_orders (user_id, live_trade_id, kind, client_order_id, ticker, side, count, price, status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'sending')
+     ON CONFLICT (client_order_id) DO NOTHING RETURNING id`,
+    [userId, intent.liveTradeId, intent.kind, intent.clientOrderId, intent.ticker, intent.side, intent.count, intent.price]
+  );
+  let orderRowId = ins.rows[0]?.id ?? null;
+  if (!orderRowId) {
+    const { rows } = await pool.query(`SELECT * FROM kalshi_perp_live_orders WHERE client_order_id=$1`, [intent.clientOrderId]);
+    const existing = rows[0];
+    if (!existing) return { kind: "blocked", why: "order intent row vanished" };
+    orderRowId = Number(existing.id);
+    if (existing.status === "filled" || existing.status === "partial") {
+      return { kind: existing.status === "filled" ? "filled" : "partial", orderId: String(existing.order_id ?? ""), fillCount: Number(existing.fill_count) || 0, avgFillPrice: existing.avg_fill_price == null ? null : Number(existing.avg_fill_price) };
+    }
+    if (existing.status === "rejected") return { kind: "rejected", code: "", message: String(existing.error ?? "previously rejected") };
+    if (existing.status === "not_placed") return { kind: "unfilled", orderId: "", fillCount: 0, avgFillPrice: null };
+    const found2 = await findKalshiMarginOrderByClientId(userId, intent.clientOrderId).catch(() => null);
+    await pool.query(`UPDATE kalshi_perp_live_orders SET reconcile_attempts = reconcile_attempts + 1, updated_at=now() WHERE id=$1`, [orderRowId]).catch(() => {
+    });
+    if (found2) return adoptFoundOrder(userId, orderRowId, found2);
+    const ageMs = Date.now() - new Date(existing.created_at).getTime();
+    if (ageMs > AMBIGUOUS_ABANDON_MS && Number(existing.reconcile_attempts ?? 0) >= 1) {
+      await pool.query(`UPDATE kalshi_perp_live_orders SET status='not_placed', error='never appeared on Kalshi after repeated reconciliation', updated_at=now() WHERE id=$1`, [orderRowId]).catch(() => {
+      });
+      return { kind: "unfilled", orderId: "", fillCount: 0, avgFillPrice: null };
+    }
+    return { kind: "blocked", why: `order ${intent.clientOrderId} is unresolved on Kalshi (sent, no confirmation) \u2014 waiting for reconciliation` };
+  }
+  const outcome = await placeKalshiMarginOrder(userId, {
+    ticker: intent.ticker,
+    clientOrderId: intent.clientOrderId,
+    side: intent.side,
+    count: intent.count,
+    price: intent.price,
+    tickSize: intent.tickSize,
+    reduceOnly: intent.reduceOnly,
+    // Fractional counts ride the order body's opt-in only when the
+    // small-account brain is on — or when the count itself is already
+    // fractional (an exit of a fractional position must never be
+    // floored up past the position, whatever the switch says).
+    fractional: smallAccountEnabled() || !Number.isInteger(intent.count)
+  });
+  if (outcome.outcome === "responded") {
+    const status = outcome.fillCount <= 0 ? "canceled" : outcome.remainingCount > 0 ? "partial" : "filled";
+    await pool.query(
+      `UPDATE kalshi_perp_live_orders SET status=$2, order_id=$3, fill_count=$4, remaining_count=$5, avg_fill_price=$6, updated_at=now() WHERE id=$1`,
+      [orderRowId, status, outcome.orderId, outcome.fillCount, outcome.remainingCount, outcome.avgFillPrice]
+    ).catch(() => {
+    });
+    if (outcome.fillCount <= 0) return { kind: "unfilled", orderId: outcome.orderId, fillCount: 0, avgFillPrice: null };
+    return { kind: outcome.remainingCount > 0 ? "partial" : "filled", orderId: outcome.orderId, fillCount: outcome.fillCount, avgFillPrice: outcome.avgFillPrice };
+  }
+  if (outcome.outcome === "rejected") {
+    if (outcome.code === "order_already_exists") {
+      const found2 = await findKalshiMarginOrderByClientId(userId, intent.clientOrderId).catch(() => null);
+      if (found2) return adoptFoundOrder(userId, orderRowId, found2);
+      await pool.query(`UPDATE kalshi_perp_live_orders SET status='ambiguous', error='order_already_exists but order not yet visible', updated_at=now() WHERE id=$1`, [orderRowId]).catch(() => {
+      });
+      return { kind: "blocked", why: "Kalshi reports this order exists but it is not visible yet \u2014 waiting for reconciliation" };
+    }
+    await pool.query(
+      `UPDATE kalshi_perp_live_orders SET status='rejected', error=$2, updated_at=now() WHERE id=$1`,
+      [orderRowId, `${outcome.code}: ${outcome.message}`.slice(0, 500)]
+    ).catch(() => {
+    });
+    return { kind: "rejected", code: outcome.code, message: outcome.message };
+  }
+  await pool.query(
+    `UPDATE kalshi_perp_live_orders SET status='ambiguous', error=$2, updated_at=now() WHERE id=$1`,
+    [orderRowId, outcome.error.slice(0, 500)]
+  ).catch(() => {
+  });
+  const found = await findKalshiMarginOrderByClientId(userId, intent.clientOrderId).catch(() => null);
+  if (found) return adoptFoundOrder(userId, orderRowId, found);
+  return { kind: "blocked", why: `order ${intent.clientOrderId} unconfirmed (${outcome.error}) \u2014 reconciliation pending, no retry fired` };
+}
+async function fundingHistoryUsd(userId, ticker, fromMs, toMs) {
+  return getKalshiMarginFundingHistoryUsd(userId, ticker, fromMs, toMs);
+}
+async function closeLiveTrade(userId, t, exitPrice, why, fundingUsd) {
+  const entry = Number(t.entry_price);
+  const contracts = Number(t.contracts);
+  const dirSign = t.direction === "short" ? -1 : 1;
+  const gross = exitPrice != null && entry > 0 && contracts > 0 ? dirSign * (exitPrice - entry) * contracts : null;
+  const notional = entry > 0 && contracts > 0 ? entry * contracts : Number(t.notional_usd) || 0;
+  const exactEra = exactCostsEnabled();
+  const schedule = exactEra ? resolveFeeSchedule(await getKalshiMarginFeeTiers(userId).catch(() => null)) : null;
+  const feesUsd = schedule ? feeUsd(notional, schedule, "taker") + (exitPrice != null ? feeUsd(exitPrice * contracts, schedule, "taker") : 0) : 0;
+  const costModel = exactEra ? COST_MODEL_EXACT : "legacy";
+  const net = gross != null ? gross + (fundingUsd ?? 0) - feesUsd : null;
+  const returnPct = net != null && notional > 0 ? net / notional * 100 : null;
+  const rMultiple = returnPct != null && Number(t.sl_pct) > 0 ? returnPct / Number(t.sl_pct) : null;
+  const upd = await pool.query(
+    `UPDATE kalshi_perp_live_trades SET status='closed', exit_price=$2, exit_reason=$3, gross_pnl_usd=$4,
+       funding_usd=$5, net_pnl_usd=$6, return_pct=$7, r_multiple=$8, fees_usd=$9, cost_model=$10, closed_at=now()
+     WHERE id=$1 AND status IN ('open','closing')`,
+    [t.id, exitPrice, why, gross, fundingUsd, net, returnPct, rMultiple, feesUsd, costModel]
+  );
+  if (!upd.rowCount) return false;
+  Promise.resolve().then(async () => {
+    try {
+      const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
+      const { aiTradeResults: aiTradeResults2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
+      await db2.insert(aiTradeResults2).values({
+        userId,
+        symbol: `KALSHI:${t.ticker}`,
+        direction: t.direction === "short" ? "SELL" : "BUY",
+        entryPrice: entry,
+        exitPrice: exitPrice ?? void 0,
+        stopLoss: Number(t.stop_loss),
+        takeProfit: Number(t.take_profit),
+        result: net == null ? "PENDING" : net > 0 ? "WIN" : net < 0 ? "LOSS" : "BREAKEVEN",
+        profitLoss: net == null ? void 0 : Math.round(net * 100) / 100,
+        closedAt: /* @__PURE__ */ new Date(),
+        source: "kalshi_perp",
+        mt5Ticket: `perp-live-${t.id}`,
+        notes: `${t.strategy}: Kalshi stock-perp LIVE | ${why}${fundingUsd == null ? " | funding unrecorded" : ""}${exactEra ? ` | fees $${feesUsd.toFixed(2)} (${costModel}, ${schedule?.source ?? "published"} schedule)` : ""}`
+      });
+    } catch {
+    }
+  });
+  return true;
+}
+async function reconcileLivePositions(userId, state) {
+  const positions = await getKalshiMarginPositions(userId);
+  const byTicker = new Map(positions.map((p) => [p.ticker, p]));
+  const { rows } = await pool.query(
+    `SELECT * FROM kalshi_perp_live_trades WHERE user_id=$1 AND status IN ('open','closing','pending_entry') ORDER BY id ASC`,
+    [userId]
+  );
+  const claimed = /* @__PURE__ */ new Set();
+  for (const t of rows) {
+    const pos = byTicker.get(String(t.ticker));
+    if (t.status === "pending_entry") {
+      const { rows: ords } = await pool.query(
+        `SELECT * FROM kalshi_perp_live_orders WHERE live_trade_id=$1 AND kind='entry' ORDER BY id DESC LIMIT 1`,
+        [t.id]
+      );
+      const ord = ords[0];
+      if (ord && (ord.status === "sending" || ord.status === "ambiguous")) {
+        const res2 = await sendMarginOrderIntent(userId, {
+          liveTradeId: Number(t.id),
+          kind: "entry",
+          clientOrderId: String(ord.client_order_id),
+          ticker: String(t.ticker),
+          side: ord.side === "ask" ? "ask" : "bid",
+          count: Number(ord.count),
+          price: Number(ord.price),
+          reduceOnly: false
+        });
+        if ((res2.kind === "filled" || res2.kind === "partial") && pos) {
+          const fillPrice = res2.avgFillPrice ?? pos.entryPrice ?? Number(ord.price);
+          const levels = exitLevelsFor(String(t.direction), fillPrice, Number(t.sl_pct));
+          await pool.query(
+            `UPDATE kalshi_perp_live_trades SET status='open', contracts=$2, entry_price=$3, stop_loss=$4, take_profit=$5,
+               notional_usd=$6, entry_order_id=$7, opened_at=COALESCE(opened_at, now()), last_reconciled_at=now(),
+               notes=COALESCE(notes,'') || ' entry adopted via reconciliation;' WHERE id=$1`,
+            [t.id, Math.abs(pos.contracts), fillPrice, levels.stop, levels.target, Math.abs(pos.contracts) * fillPrice, res2.orderId]
+          );
+          claimed.add(String(t.ticker));
+          continue;
+        }
+        if (res2.kind === "unfilled") {
+          await pool.query(`UPDATE kalshi_perp_live_trades SET status='unfilled', closed_at=now(), exit_reason='entry never landed (reconciled)', last_reconciled_at=now() WHERE id=$1`, [t.id]);
+          continue;
+        }
+        if (res2.kind === "rejected") {
+          await pool.query(
+            `UPDATE kalshi_perp_live_trades SET status='rejected', closed_at=now(), exit_reason=$2, last_reconciled_at=now() WHERE id=$1`,
+            [t.id, `entry rejected: ${res2.code} ${res2.message}`.slice(0, 300)]
+          );
+        }
+        continue;
+      }
+      if (ord && (ord.status === "filled" || ord.status === "partial" || ord.status === "reconciled") && Number(ord.fill_count ?? 0) > 0) {
+        if (pos) {
+          const fillPrice = ord.avg_fill_price != null ? Number(ord.avg_fill_price) : pos.entryPrice ?? Number(ord.price);
+          const levels = exitLevelsFor(String(t.direction), fillPrice, Number(t.sl_pct));
+          await pool.query(
+            `UPDATE kalshi_perp_live_trades SET status='open', contracts=$2, entry_price=$3, stop_loss=$4, take_profit=$5,
+               notional_usd=$6, entry_order_id=$7, opened_at=COALESCE(opened_at, now()), last_reconciled_at=now(),
+               notes=COALESCE(notes,'') || ' entry adopted from terminal order state;' WHERE id=$1`,
+            [t.id, Math.abs(pos.contracts), fillPrice, levels.stop, levels.target, Math.abs(pos.contracts) * fillPrice, ord.order_id != null ? String(ord.order_id) : null]
+          );
+          claimed.add(String(t.ticker));
+        } else {
+          const fillPrice = ord.avg_fill_price != null ? Number(ord.avg_fill_price) : Number(ord.price);
+          await pool.query(
+            `UPDATE kalshi_perp_live_trades SET status='open', contracts=$2, entry_price=$3, opened_at=COALESCE(opened_at, $4), entry_order_id=$5 WHERE id=$1`,
+            [t.id, Number(ord.fill_count), fillPrice, ord.created_at, ord.order_id != null ? String(ord.order_id) : null]
+          );
+          const fills = await getKalshiMarginFills(userId, String(t.ticker)).catch(() => []);
+          const ordMs = new Date(ord.created_at).getTime();
+          const exitSide = t.direction === "short" ? "bid" : "ask";
+          const closeFill = fills.filter((f) => String(f.side ?? "") === exitSide).map((f) => ({ px: Number(f.price ?? f.fill_price ?? NaN), ts: new Date(f.created_time ?? f.ts ?? f.created_at ?? 0).getTime() })).filter((f) => Number.isFinite(f.px) && f.px > 0 && f.ts >= ordMs).sort((a, b) => b.ts - a.ts)[0];
+          await closeLiveTrade(userId, { ...t, contracts: Number(ord.fill_count), entry_price: fillPrice }, closeFill?.px ?? null, "reconciled_closed", null);
+        }
+        continue;
+      }
+      if (ord && (ord.status === "canceled" || ord.status === "not_placed")) {
+        await pool.query(`UPDATE kalshi_perp_live_trades SET status='unfilled', closed_at=now(), exit_reason='entry never landed (terminal order state)', last_reconciled_at=now() WHERE id=$1`, [t.id]);
+        continue;
+      }
+      if (ord && ord.status === "rejected") {
+        await pool.query(
+          `UPDATE kalshi_perp_live_trades SET status='rejected', closed_at=now(), exit_reason=$2, last_reconciled_at=now() WHERE id=$1`,
+          [t.id, `entry rejected: ${String(ord.error ?? "")}`.slice(0, 300)]
+        );
+        continue;
+      }
+      if (!ord && !pos) {
+        const ageMs = Date.now() - new Date(t.created_at).getTime();
+        if (ageMs > 2 * 6e4) {
+          await pool.query(`UPDATE kalshi_perp_live_trades SET status='unfilled', closed_at=now(), exit_reason='entry intent lost before send (recovered in reconciliation)', last_reconciled_at=now() WHERE id=$1`, [t.id]);
+        }
+      }
+      continue;
+    }
+    if (!pos) {
+      const fills = await getKalshiMarginFills(userId, String(t.ticker)).catch(() => []);
+      const openedMs = t.opened_at ? new Date(t.opened_at).getTime() : 0;
+      const exitSide = t.direction === "short" ? "bid" : "ask";
+      const closeFill = fills.filter((f) => String(f.side ?? "") === exitSide).map((f) => ({ px: Number(f.price ?? f.fill_price ?? NaN), ts: new Date(f.created_time ?? f.ts ?? f.created_at ?? 0).getTime() })).filter((f) => Number.isFinite(f.px) && f.px > 0 && (openedMs === 0 || f.ts >= openedMs)).sort((a, b) => b.ts - a.ts)[0];
+      await closeLiveTrade(userId, t, closeFill?.px ?? null, "reconciled_closed", null);
+      continue;
+    }
+    claimed.add(String(t.ticker));
+    const kalshiCount = Math.abs(pos.contracts);
+    const kalshiDir = pos.contracts < 0 ? "short" : "long";
+    if (kalshiDir !== t.direction) {
+      await pool.query(
+        `UPDATE kalshi_perp_live_trades SET contracts=$2, direction=$3, last_reconciled_at=now(),
+           notes=COALESCE(notes,'') || ' direction corrected to Kalshi position;' WHERE id=$1`,
+        [t.id, kalshiCount, kalshiDir]
+      );
+      t.direction = kalshiDir;
+      t.contracts = kalshiCount;
+    } else if (Math.abs(kalshiCount - Number(t.contracts)) > 1e-9) {
+      await pool.query(
+        `UPDATE kalshi_perp_live_trades SET contracts=$2, last_reconciled_at=now(),
+           notes=COALESCE(notes,'') || ' size corrected to Kalshi position;' WHERE id=$1`,
+        [t.id, kalshiCount]
+      );
+      t.contracts = kalshiCount;
+    } else {
+      await pool.query(`UPDATE kalshi_perp_live_trades SET last_reconciled_at=now() WHERE id=$1`, [t.id]).catch(() => {
+      });
+    }
+  }
+  state.unknownPositions = positions.filter((p) => !claimed.has(p.ticker)).map((p) => ({ ticker: p.ticker, contracts: p.contracts, seenAt: (/* @__PURE__ */ new Date()).toISOString() }));
+  return { positions, byTicker };
+}
+function ensureLivePeakColumn() {
+  if (!_livePeakEnsured) {
+    _livePeakEnsured = pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS peak_gain_pct double precision`).then(() => void 0).catch((e) => {
+      _livePeakEnsured = null;
+      console.error("[kalshi-perp-live] peak-column ensure failed (non-fatal, will retry):", e?.message || e);
+    });
+  }
+  return _livePeakEnsured;
+}
+async function monitorLiveExits(userId, actions) {
+  const { rows } = await pool.query(
+    `SELECT * FROM kalshi_perp_live_trades WHERE user_id=$1 AND status IN ('open','closing') ORDER BY id ASC`,
+    [userId]
+  );
+  for (const t of rows) {
+    try {
+      const openedMs = t.opened_at ? new Date(t.opened_at).getTime() : Date.now();
+      const ca = actions.find((a) => a.ticker === t.ticker && a.status !== "cancelled" && a.status !== "lapsed" && a.effectiveMs != null && a.effectiveMs > openedMs && a.effectiveMs <= Date.now());
+      let why = t.status === "closing" ? "closing" : null;
+      if (ca) why = "corporate_action";
+      if (!why) {
+        const since = Math.max(openedMs, _exitWatermark.get(Number(t.id)) ?? openedMs);
+        const mins = Math.max(1, Math.min(5e3, Math.ceil((Date.now() - since) / 6e4) + 2));
+        const candles = await getPerpCandles(String(t.ticker), 1, mins).catch(() => []);
+        const fresh = candles.filter((c) => c.t + 6e4 > since);
+        if (fresh.length) {
+          const tb = await trailBrainConsult(userId, "kalshi", String(t.strategy || "all"), String(t.underlying || "all"));
+          if (tb) {
+            const short = t.direction === "short";
+            let peak = Number(t.peak_gain_pct) || 0;
+            let effStop = Number(t.stop_loss);
+            let trailBound = false;
+            for (const cd of fresh) {
+              const gain = short ? (Number(t.entry_price) - cd.ask.l) / Number(t.entry_price) * 100 : (cd.bid.h - Number(t.entry_price)) / Number(t.entry_price) * 100;
+              if (gain > peak) peak = gain;
+              const ts = trailBrainStopPrice({ direction: String(t.direction), entryPrice: Number(t.entry_price), peakGainPct: peak, currentGainPct: gain, slPct: Number(t.sl_pct), params: tb.params, rActivation: kalshiPerpTrailActivation({ entryPrice: Number(t.entry_price), takeProfit: Number(t.take_profit), slPct: Number(t.sl_pct) }) ?? void 0 });
+              if (ts) {
+                effStop = short ? Math.min(effStop, ts.stopPrice) : Math.max(effStop, ts.stopPrice);
+                trailBound = true;
+              }
+              if (short ? cd.ask.h >= effStop : cd.bid.l <= effStop) {
+                why = trailBound && effStop !== Number(t.stop_loss) ? "trail" : "stop";
+                break;
+              }
+              if (short ? cd.ask.l <= Number(t.take_profit) : cd.bid.h >= Number(t.take_profit)) {
+                why = "target";
+                break;
+              }
+            }
+            if (peak !== (Number(t.peak_gain_pct) || 0)) {
+              await ensureLivePeakColumn();
+              await pool.query(`UPDATE kalshi_perp_live_trades SET peak_gain_pct=$2 WHERE id=$1`, [t.id, peak]).catch(() => {
+              });
+              t.peak_gain_pct = peak;
+            }
+            if (trailBound) void stampTrailBrainTrade("kalshi_perp_live_trades", t.id, tb);
+          } else {
+            why = scanExitTrigger(fresh, String(t.direction), Number(t.stop_loss), Number(t.take_profit));
+          }
+          _exitWatermark.set(Number(t.id), fresh[fresh.length - 1].t + 6e4);
+        }
+        if (!why && (Date.now() - openedMs) / 36e5 >= Number(t.max_hours)) why = "time limit";
+      }
+      if (!why) continue;
+      if (t.status !== "closing") {
+        await pool.query(`UPDATE kalshi_perp_live_trades SET status='closing' WHERE id=$1 AND status='open'`, [t.id]).catch(() => {
+        });
+      }
+      const { rows: priorExits } = await pool.query(
+        `SELECT * FROM kalshi_perp_live_orders WHERE live_trade_id=$1 AND kind='exit' ORDER BY id DESC LIMIT 1`,
+        [t.id]
+      );
+      const prior = priorExits[0];
+      let price;
+      let res2;
+      if (prior && (prior.status === "sending" || prior.status === "ambiguous")) {
+        price = Number(prior.price);
+        res2 = await sendMarginOrderIntent(userId, {
+          liveTradeId: Number(t.id),
+          kind: "exit",
+          clientOrderId: String(prior.client_order_id),
+          ticker: String(t.ticker),
+          side: prior.side === "ask" ? "ask" : "bid",
+          count: Number(prior.count),
+          price,
+          reduceOnly: true
+        });
+      } else {
+        const touch = await getPerpTouch(String(t.ticker)).catch(() => null);
+        if (!touch) {
+          console.error(`[kalshi-perp-live] exit ${why} for trade ${t.id} deferred \u2014 no live touch for ${t.ticker}`);
+          continue;
+        }
+        const short = t.direction === "short";
+        const slip = EXIT_SLIPPAGE_PCT() / 100;
+        const side = short ? "bid" : "ask";
+        price = short ? touch.ask * (1 + slip) : touch.bid * (1 - slip);
+        const attempt = await pool.query(
+          `SELECT count(*)::int AS n FROM kalshi_perp_live_orders WHERE live_trade_id=$1 AND kind='exit'`,
+          [t.id]
+        );
+        const clientOrderId = `vedd-perp-x${t.id}-${Number(attempt.rows[0]?.n ?? 0) + 1}`;
+        res2 = await sendMarginOrderIntent(userId, {
+          liveTradeId: Number(t.id),
+          kind: "exit",
+          clientOrderId,
+          ticker: String(t.ticker),
+          side,
+          count: Number(t.contracts),
+          price,
+          reduceOnly: true
+        });
+      }
+      if (res2.kind === "filled") {
+        const funding = await fundingHistoryUsd(userId, String(t.ticker), openedMs, Date.now());
+        await closeLiveTrade(userId, t, res2.avgFillPrice ?? price, why, funding);
+        _exitWatermark.delete(Number(t.id));
+      } else if (res2.kind === "partial") {
+        const remaining = Math.max(0, Number(t.contracts) - res2.fillCount);
+        await pool.query(`UPDATE kalshi_perp_live_trades SET contracts=$2, notes=COALESCE(notes,'') || ' partial exit fill;' WHERE id=$1`, [t.id, remaining]);
+        if (remaining <= 0) {
+          const funding = await fundingHistoryUsd(userId, String(t.ticker), openedMs, Date.now());
+          await closeLiveTrade(userId, { ...t, contracts: res2.fillCount }, res2.avgFillPrice ?? price, why, funding);
+          _exitWatermark.delete(Number(t.id));
+        }
+      } else if (res2.kind === "rejected") {
+        console.error(`[kalshi-perp-live] exit order rejected for trade ${t.id} (${why}): ${res2.code} ${res2.message} \u2014 will retry next cycle`);
+      } else if (res2.kind === "unfilled") {
+        console.error(`[kalshi-perp-live] exit order for trade ${t.id} (${why}) did not fill (IOC) \u2014 will retry next cycle`);
+      } else if (res2.kind === "blocked") {
+        console.error(`[kalshi-perp-live] exit order for trade ${t.id} (${why}) blocked: ${res2.why}`);
+      }
+    } catch (e) {
+      console.error(`[kalshi-perp-live] exit monitor failed for trade ${t.id} (non-fatal):`, e?.message ?? e);
+    }
+  }
+}
+async function processLiveEntries(userId, state, markets, pendingCa) {
+  const block = (reason) => {
+    state.lastBlockReason = reason;
+  };
+  if (!perpLiveEnabled()) return block("kill switch KALSHI_PERP_LIVE=off \u2014 entries disabled (exits still monitored)");
+  if (state.pausedUntilMs > Date.now()) return block(`auto-paused until ${new Date(state.pausedUntilMs).toISOString()}: ${state.pauseReason ?? ""}`);
+  if (!loadKalshiCredentials(userId)) return block("no Kalshi credentials saved for the owner account");
+  let marginEnabled = false;
+  try {
+    marginEnabled = await getKalshiMarginEnabled(userId);
+  } catch (e) {
+    state.consecutiveApiErrors++;
+    return block(`margin check failed: ${e?.message ?? e}`);
+  }
+  if (!marginEnabled) return block("Kalshi margin is not enabled for this account (/margin/enabled is not true)");
+  let equityUsd = null;
+  let marginBalance = null;
+  try {
+    marginBalance = await getKalshiMarginBalance(userId);
+    equityUsd = marginBalance.equityUsd;
+  } catch (e) {
+    state.consecutiveApiErrors++;
+    return block(`margin balance read failed: ${e?.message ?? e}`);
+  }
+  if (equityUsd == null || !(equityUsd > 0)) return block("margin balance unreadable \u2014 cannot size safely");
+  const saOn = smallAccountEnabled();
+  const saMode = saOn ? perpSaMode(equityUsd) : null;
+  if (saOn) {
+    state.saMode = saMode;
+    state.saEquityUsd = equityUsd;
+    state.saRiskPct = saMode ? perpSaRiskPct(saMode) : null;
+  }
+  if (!saOn) {
+    const coverageBlock = marginCoverageBlock(marginBalance, NOTIONAL2(), ASSUMED_LEVERAGE());
+    if (coverageBlock) return block(coverageBlock);
+  }
+  const today = utcDayKey(Date.now());
+  if (state.dayAnchorDate !== today || state.dayAnchorEquityUsd == null) {
+    state.dayAnchorDate = today;
+    state.dayAnchorEquityUsd = equityUsd;
+  }
+  const anchor = state.dayAnchorEquityUsd;
+  const { rows: pnlRows } = await pool.query(
+    `SELECT COALESCE(sum(net_pnl_usd),0)::float AS realized FROM kalshi_perp_live_trades
+      WHERE user_id=$1 AND status='closed' AND closed_at >= $2::date AND net_pnl_usd IS NOT NULL`,
+    [userId, today]
+  );
+  const realizedToday = Number(pnlRows[0]?.realized) || 0;
+  const { rows: openRows } = await pool.query(
+    `SELECT * FROM kalshi_perp_live_trades WHERE user_id=$1 AND status IN ('open','closing','pending_entry')`,
+    [userId]
+  );
+  let floatingToday = 0;
+  for (const t of openRows) {
+    if (t.status !== "open" && t.status !== "closing" || t.entry_price == null) continue;
+    const entry = Number(t.entry_price);
+    const contracts = Number(t.contracts);
+    if (!(entry > 0) || !(contracts > 0)) continue;
+    const touch = await getPerpTouch(String(t.ticker)).catch(() => null);
+    if (!touch) continue;
+    const mark = t.direction === "short" ? touch.ask : touch.bid;
+    floatingToday += (t.direction === "short" ? entry - mark : mark - entry) * contracts;
+  }
+  if (anchor > 0 && realizedToday + floatingToday <= -(DAILY_LOSS_PCT() / 100) * anchor) {
+    return block(`daily-loss halt: realized ${realizedToday.toFixed(2)} + floating ${floatingToday.toFixed(2)} today vs \u2212${DAILY_LOSS_PCT()}% of the day's opening equity $${anchor.toFixed(2)}`);
+  }
+  if (saOn) {
+    const floorUsd = SA_EQUITY_FLOOR_USD();
+    state.saFloorBlocked = equityUsd < floorUsd;
+    if (state.saFloorBlocked) {
+      return block(`small-account equity floor: margin equity $${equityUsd.toFixed(2)} is below the $${floorUsd.toFixed(2)} floor \u2014 entries paused (exits unaffected)`);
+    }
+    const { rows: streakRows } = await pool.query(
+      `SELECT net_pnl_usd, closed_at FROM kalshi_perp_live_trades
+        WHERE user_id=$1 AND status='closed' AND net_pnl_usd IS NOT NULL
+        ORDER BY closed_at DESC, id DESC LIMIT 25`,
+      [userId]
+    );
+    const streak = perpLossStreak(streakRows.map((r) => ({ netPnlUsd: r.net_pnl_usd == null ? null : Number(r.net_pnl_usd) })));
+    const lastLossDay = streakRows.length ? utcDayKey(new Date(streakRows[0].closed_at).getTime()) : null;
+    state.saLossStreak = streak;
+    state.saStreakPaused = streak >= SA_LOSS_STREAK() && lastLossDay === today;
+    if (state.saStreakPaused) {
+      return block(`small-account loss-streak pause: ${streak} consecutive live losses \u2014 entries paused until the next UTC day (exits unaffected)`);
+    }
+  }
+  const armed = await getArmedPerpStrategies(userId);
+  if (!armed.size) return block("no perp strategy is armed for live (toggle is off for every strategy)");
+  const { rows: candidates } = await pool.query(
+    `SELECT s.* FROM kalshi_perp_shadow_trades s
+      LEFT JOIN kalshi_perp_live_trades l ON l.shadow_trade_id = s.id
+      WHERE s.user_id=$1 AND s.status='open' AND l.id IS NULL
+        AND s.opened_at >= now() - ($2::text || ' minutes')::interval
+      ORDER BY s.opened_at ASC LIMIT 10`,
+    [userId, String(SIGNAL_MAX_AGE_MIN())]
+  );
+  if (!candidates.length) return block("no fresh shadow entries from armed strategies right now");
+  const closesByStrategy = await loadShadowClosesByStrategy(userId);
+  const barByStrategy = /* @__PURE__ */ new Map();
+  const { rows: orderCountRows } = await pool.query(
+    `SELECT count(*)::int AS n FROM kalshi_perp_live_orders WHERE user_id=$1 AND created_at >= $2::date`,
+    [userId, today]
+  );
+  let ordersToday = Number(orderCountRows[0]?.n) || 0;
+  const marketByTicker = new Map(markets.map((m) => [m.ticker, m]));
+  let openLive = [...openRows];
+  const maxOpenCap = (saMode ? perpSaMaxOpen(saMode) : null) ?? MAX_OPEN2();
+  for (const s of candidates) {
+    const strategy = String(s.strategy);
+    if (!armed.has(strategy)) continue;
+    if (openLive.length >= maxOpenCap) {
+      block(`live cap reached (${maxOpenCap} open)`);
+      break;
+    }
+    if (ordersToday >= MAX_ORDERS_DAY()) {
+      block(`daily live order cap reached (${MAX_ORDERS_DAY()})`);
+      break;
+    }
+    if (openLive.filter((r) => r.strategy === strategy).length >= MAX_PER_STRAT2()) continue;
+    if (openLive.some((r) => r.strategy === strategy && r.underlying === s.underlying)) continue;
+    let bar = barByStrategy.get(strategy);
+    if (!bar) {
+      bar = evaluatePerpPromotionBar(closesByStrategy.get(strategy) ?? []);
+      barByStrategy.set(strategy, bar);
+    }
+    if (!bar.met) {
+      block(`${strategy} has not cleared the promotion bar (${bar.reasons.join("; ")})`);
+      continue;
+    }
+    const mkt = marketByTicker.get(String(s.ticker));
+    if (!mkt || mkt.status !== "active" || !mkt.scheduleOpen) continue;
+    if (pendingCa.has(String(s.ticker))) continue;
+    const touch = await getPerpTouch(String(s.ticker)).catch(() => null);
+    if (!touch || !(touch.ask > touch.bid) || !(touch.bid > 0)) continue;
+    const short = s.direction === "short";
+    if (short ? touch.ask >= Number(s.stop_loss) : touch.bid <= Number(s.stop_loss)) continue;
+    const entryBasis = short ? touch.bid : touch.ask;
+    let sizing = saOn ? sizeLiveEntrySA(equityUsd, entryBasis, Number(s.sl_pct), marginBalance?.availableUsd ?? marginBalance?.equityUsd ?? null) : sizeLiveEntry(equityUsd, entryBasis);
+    let setupGrade = null;
+    if (winSideGradingOn()) {
+      const { rows: gRows } = await pool.query(
+        `SELECT setup_grade FROM kalshi_perp_shadow_context WHERE trade_id=$1`,
+        [s.id]
+      ).catch(() => ({ rows: [] }));
+      const g = gRows[0]?.setup_grade;
+      setupGrade = g === "A" || g === "B" || g === "C" ? g : null;
+      const mult = gradeSizeMultiplier(setupGrade);
+      if (mult === 0) {
+        block(`${strategy}/${s.ticker}: win-side grade C \u2014 a shadow-only setup (no FAVOR match, no judge approve, no plan trigger), no live entry`);
+        continue;
+      }
+      if (mult < 1 && sizing.contracts > 0) {
+        const minInc = saOn ? SA_MIN_INCREMENT() : 1;
+        const scaled = Math.floor(sizing.contracts * mult / minInc) * minInc;
+        sizing = { ...sizing, contracts: scaled, notionalUsd: scaled * entryBasis };
+      }
+    }
+    if (sizing.contracts < (saOn ? SA_MIN_INCREMENT() : 1)) {
+      block(`${strategy}/${s.ticker}: ${sizing.reason}`);
+      continue;
+    }
+    if (saOn) {
+      const cov = marginCoverageBlock(marginBalance, sizing.notionalUsd, ASSUMED_LEVERAGE());
+      if (cov) {
+        block(`${strategy}/${s.ticker}: ${cov}`);
+        continue;
+      }
+    }
+    const ins = await pool.query(
+      `INSERT INTO kalshi_perp_live_trades (user_id, shadow_trade_id, strategy, ticker, underlying, direction,
+         contracts, stop_loss, take_profit, sl_pct, notional_usd, max_hours, entry_client_order_id, status, notes, setup_grade)
+       VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8,$9,0,$10,$11,'pending_entry',$12,$13)
+       ON CONFLICT (shadow_trade_id) DO NOTHING RETURNING id`,
+      [
+        userId,
+        s.id,
+        strategy,
+        s.ticker,
+        s.underlying,
+        s.direction,
+        s.stop_loss,
+        s.take_profit,
+        s.sl_pct,
+        s.max_hours,
+        `vedd-perp-e${s.id}`,
+        saOn ? `small-account mode=${saMode} equity=$${equityUsd.toFixed(2)} risk=${state.saRiskPct ?? "legacy"}%/trade; ` : null,
+        setupGrade
+      ]
+    );
+    const liveId = ins.rows[0]?.id;
+    if (!liveId) continue;
+    ordersToday++;
+    const res2 = await sendMarginOrderIntent(userId, {
+      liveTradeId: Number(liveId),
+      kind: "entry",
+      clientOrderId: `vedd-perp-e${s.id}`,
+      ticker: String(s.ticker),
+      side: short ? "ask" : "bid",
+      count: sizing.contracts,
+      price: entryBasis,
+      tickSize: mkt.tickSize,
+      reduceOnly: false
+    });
+    if (res2.kind === "filled" || res2.kind === "partial") {
+      const fillPrice = res2.avgFillPrice ?? entryBasis;
+      const levels = exitLevelsFor(String(s.direction), fillPrice, Number(s.sl_pct));
+      await pool.query(
+        `UPDATE kalshi_perp_live_trades SET status='open', contracts=$2, entry_price=$3, stop_loss=$4, take_profit=$5,
+           notional_usd=$6, entry_order_id=$7, opened_at=now(), last_reconciled_at=now() WHERE id=$1`,
+        [liveId, res2.fillCount, fillPrice, levels.stop, levels.target, res2.fillCount * fillPrice, res2.orderId]
+      );
+      openLive = [...openLive, { strategy, underlying: String(s.underlying), status: "open" }];
+      console.log(`[kalshi-perp-live] LIVE entry: ${strategy} ${s.direction} ${res2.fillCount} \xD7 ${s.ticker} @ ${fillPrice}`);
+    } else if (res2.kind === "unfilled") {
+      await pool.query(`UPDATE kalshi_perp_live_trades SET status='unfilled', closed_at=now(), exit_reason='entry order did not fill (IOC)' WHERE id=$1`, [liveId]);
+    } else if (res2.kind === "rejected") {
+      await pool.query(
+        `UPDATE kalshi_perp_live_trades SET status='rejected', closed_at=now(), exit_reason=$2 WHERE id=$1`,
+        [liveId, `entry rejected: ${res2.code} ${res2.message}`.slice(0, 300)]
+      );
+      block(`${strategy}/${s.ticker} entry rejected by Kalshi: ${res2.code} ${res2.message}`);
+    } else if (res2.kind === "blocked") {
+      openLive = [...openLive, { strategy, underlying: String(s.underlying), status: "pending_entry" }];
+      block(`${strategy}/${s.ticker}: ${res2.why}`);
+    }
+  }
+}
+async function runKalshiPerpLiveCycle(userId) {
+  await ensureKalshiPerpLiveTables();
+  await ensureKalshiPerpShadowTables();
+  const state = await loadPerpLiveState(userId);
+  state.lastCycleAt = (/* @__PURE__ */ new Date()).toISOString();
+  state.lastBlockReason = null;
+  let apiFailed = false;
+  const hasCreds = !!loadKalshiCredentials(userId);
+  const actions = await getPerpCorporateActions().catch(() => []);
+  if (hasCreds) {
+    try {
+      await reconcileLivePositions(userId, state);
+    } catch (e) {
+      apiFailed = true;
+      state.lastBlockReason = `position reconciliation failed: ${e?.message ?? e}`;
+      console.error("[kalshi-perp-live] reconciliation failed:", e?.message ?? e);
+    }
+    await monitorLiveExits(userId, actions).catch((e) => console.error("[kalshi-perp-live] exit monitor failed (non-fatal):", e?.message ?? e));
+  } else {
+    state.lastBlockReason = "no Kalshi credentials saved for the owner account";
+  }
+  const markets = await getPerpMarkets().catch(() => []);
+  const pendingCa = new Set(actions.filter((a) => a.status === "scheduled" && a.effectiveMs != null && a.effectiveMs <= Date.now() + 24 * 36e5).map((a) => a.ticker));
+  const errorsBefore = state.consecutiveApiErrors;
+  await processLiveEntries(userId, state, markets, pendingCa).catch((e) => {
+    apiFailed = true;
+    state.lastBlockReason = `entry processing failed: ${e?.message ?? e}`;
+    console.error("[kalshi-perp-live] entry processing failed:", e?.message ?? e);
+  });
+  if (state.consecutiveApiErrors > errorsBefore) apiFailed = true;
+  if (apiFailed) {
+    if (state.consecutiveApiErrors === errorsBefore) state.consecutiveApiErrors++;
+    if (state.consecutiveApiErrors >= ERROR_STORM_LIMIT && state.pausedUntilMs <= Date.now()) {
+      state.pausedUntilMs = Date.now() + ERROR_PAUSE_MS;
+      state.pauseReason = `Kalshi API error storm (${state.consecutiveApiErrors} consecutive failed cycles)`;
+      console.error(`[kalshi-perp-live] AUTO-PAUSED: ${state.pauseReason}`);
+    }
+  } else if (hasCreds) {
+    state.consecutiveApiErrors = 0;
+    if (state.pausedUntilMs > 0 && state.pausedUntilMs <= Date.now()) {
+      state.pausedUntilMs = 0;
+      state.pauseReason = null;
+    }
+  }
+  savePerpLiveState(userId, state);
+}
+async function getKalshiPerpLiveReport(userId) {
+  await ensureKalshiPerpLiveTables();
+  const state = await loadPerpLiveState(userId);
+  const hasCredentials = !!loadKalshiCredentials(userId);
+  let marginEnabled = null;
+  let marginDiagnostic = null;
+  if (hasCredentials) {
+    marginEnabled = await getKalshiMarginEnabled(userId).catch(() => null);
+    marginDiagnostic = await getKalshiMarginDiagnostic(userId).catch(() => null);
+  }
+  const armed = await getArmedPerpStrategies(userId).catch(() => /* @__PURE__ */ new Set());
+  const closesByStrategy = await loadShadowClosesByStrategy(userId).catch(() => /* @__PURE__ */ new Map());
+  const strategyNames = /* @__PURE__ */ new Set();
+  armed.forEach((s) => strategyNames.add(s));
+  closesByStrategy.forEach((_v, k) => strategyNames.add(k));
+  const strategies = Array.from(strategyNames).sort().map((strategy) => ({
+    strategy,
+    armed: armed.has(strategy),
+    bar: evaluatePerpPromotionBar(closesByStrategy.get(strategy) ?? [])
+  }));
+  const today = utcDayKey(Date.now());
+  const [openRes, closesRes, pnlRes, ordRes] = await Promise.all([
+    pool.query(`SELECT * FROM kalshi_perp_live_trades WHERE user_id=$1 AND status IN ('open','closing','pending_entry') ORDER BY id DESC LIMIT 20`, [userId]),
+    pool.query(`SELECT * FROM kalshi_perp_live_trades WHERE user_id=$1 AND status IN ('closed','rejected','unfilled') ORDER BY closed_at DESC NULLS LAST, id DESC LIMIT 10`, [userId]),
+    pool.query(`SELECT COALESCE(sum(net_pnl_usd),0)::float AS realized FROM kalshi_perp_live_trades WHERE user_id=$1 AND status='closed' AND closed_at >= $2::date AND net_pnl_usd IS NOT NULL`, [userId, today]),
+    pool.query(`SELECT count(*)::int AS n FROM kalshi_perp_live_orders WHERE user_id=$1 AND created_at >= $2::date`, [userId, today])
+  ]);
+  const touches = /* @__PURE__ */ new Map();
+  await Promise.all(Array.from(new Set(openRes.rows.map((p) => String(p.ticker)))).map(async (ticker) => {
+    touches.set(ticker, await getPerpTouch(ticker).catch(() => null));
+  }));
+  const toIso = (v) => {
+    if (v == null) return null;
+    const d = v instanceof Date ? v : new Date(String(v));
+    return Number.isFinite(d.getTime()) ? d.toISOString() : null;
+  };
+  return {
+    enabled: perpLiveEnabled(),
+    host: perpHost().includes("demo") ? "demo" : "prod",
+    hasCredentials,
+    marginEnabled,
+    marginDiagnostic,
+    paused: {
+      active: state.pausedUntilMs > Date.now(),
+      reason: state.pauseReason,
+      until: state.pausedUntilMs > 0 ? new Date(state.pausedUntilMs).toISOString() : null
+    },
+    lastBlockReason: state.lastBlockReason,
+    lastCycleAt: state.lastCycleAt,
+    dayAnchorEquityUsd: state.dayAnchorEquityUsd,
+    todayRealizedPnlUsd: Number(pnlRes.rows[0]?.realized) || 0,
+    todayOrders: Number(ordRes.rows[0]?.n) || 0,
+    caps: { maxOpen: MAX_OPEN2(), maxPerStrategy: MAX_PER_STRAT2(), maxOrdersPerDay: MAX_ORDERS_DAY(), notionalUsd: NOTIONAL2(), dailyLossPct: DAILY_LOSS_PCT() },
+    smallAccount: (() => {
+      const equityUsd = state.saEquityUsd ?? marginDiagnostic?.balanceParsed?.equityUsd ?? null;
+      const mode = state.saMode ?? (smallAccountEnabled() ? perpSaMode(equityUsd) : null);
+      return {
+        enabled: smallAccountEnabled(),
+        mode,
+        equityUsd,
+        riskPct: state.saRiskPct ?? (mode ? perpSaRiskPct(mode) : null),
+        brakes: {
+          lossStreak: state.saLossStreak ?? 0,
+          streakPaused: state.saStreakPaused ?? false,
+          equityFloorUsd: SA_EQUITY_FLOOR_USD(),
+          floorBlocked: state.saFloorBlocked ?? (equityUsd != null && equityUsd < SA_EQUITY_FLOOR_USD())
+        }
+      };
+    })(),
+    strategies,
+    openPositions: openRes.rows.map((p) => {
+      const touch = touches.get(String(p.ticker)) || null;
+      const entry = p.entry_price == null ? null : Number(p.entry_price);
+      const mark = touch ? p.direction === "short" ? touch.ask : touch.bid : null;
+      const unrealized = mark != null && entry != null && entry > 0 ? (p.direction === "short" ? entry - mark : mark - entry) * Number(p.contracts) : null;
+      return {
+        id: Number(p.id),
+        strategy: String(p.strategy),
+        ticker: String(p.ticker),
+        underlying: String(p.underlying),
+        direction: String(p.direction),
+        status: String(p.status),
+        contracts: Number(p.contracts),
+        entry_price: entry,
+        stop_loss: Number(p.stop_loss),
+        take_profit: Number(p.take_profit),
+        opened_at: toIso(p.opened_at),
+        current_mark: mark,
+        unrealized_usd: unrealized
+      };
+    }),
+    unknownPositions: state.unknownPositions ?? [],
+    recentCloses: closesRes.rows.map((c) => ({
+      id: Number(c.id),
+      strategy: String(c.strategy),
+      ticker: String(c.ticker),
+      underlying: String(c.underlying),
+      direction: String(c.direction),
+      entry_price: c.entry_price == null ? null : Number(c.entry_price),
+      exit_price: c.exit_price == null ? null : Number(c.exit_price),
+      net_pnl_usd: c.net_pnl_usd == null ? null : Number(c.net_pnl_usd),
+      return_pct: c.return_pct == null ? null : Number(c.return_pct),
+      exit_reason: c.exit_reason == null ? null : String(c.exit_reason),
+      closed_at: toIso(c.closed_at)
+    }))
+  };
+}
+async function resolveOwnerUserId() {
+  if (_ownerId) return _ownerId;
+  const env = Number(process.env.KALSHI_STOCK_SHADOW_USER_ID);
+  if (Number.isFinite(env) && env > 0) {
+    _ownerId = env;
+    return _ownerId;
+  }
+  try {
+    const { rows } = await pool.query(`SELECT id FROM users WHERE is_admin = true ORDER BY id LIMIT 1`);
+    _ownerId = rows[0]?.id ?? 1;
+  } catch {
+    _ownerId = 1;
+  }
+  return _ownerId;
+}
+function startKalshiPerpLive() {
+  if (_started2) return;
+  _started2 = true;
+  const tick = async () => {
+    try {
+      const uid = await resolveOwnerUserId();
+      if (uid) await runKalshiPerpLiveCycle(uid);
+      loopTick("kalshi-perp-live");
+    } catch (e) {
+      console.error("[kalshi-perp-live] tick failed (non-fatal):", e?.message ?? e);
+    }
+  };
+  setTimeout(tick, 4 * 6e4).unref?.();
+  setInterval(tick, 6e4).unref?.();
+  console.log(perpLiveEnabled() ? "[kalshi-perp-live] started \u2014 LIVE perp lane: entries require arm + promotion bar + margin-enabled, re-verified every cycle." : "[kalshi-perp-live] started with KALSHI_PERP_LIVE=off \u2014 entries disabled; exit monitoring + reconciliation active.");
+}
+var num5, perpLiveEnabled, NOTIONAL2, MAX_OPEN2, MAX_PER_STRAT2, MAX_ORDERS_DAY, MAX_EQUITY_PCT, ASSUMED_LEVERAGE, DAILY_LOSS_PCT, SIGNAL_MAX_AGE_MIN, EXIT_SLIPPAGE_PCT, ERROR_STORM_LIMIT, ERROR_PAUSE_MS, AMBIGUOUS_ABANDON_MS, ARM_SCOPES, STATE_SCOPE, defaultState, utcDayKey, _exitWatermark, _livePeakEnsured, _ownerId, _started2;
+var init_kalshi_perp_live = __esm({
+  "server/services/kalshi-perp-live.ts"() {
+    "use strict";
+    init_db();
+    init_crash_heartbeat();
+    init_ensure_kalshi_perp_live_tables();
+    init_trail_brain();
+    init_ensure_kalshi_perp_shadow_tables();
+    init_runtime_state();
+    init_win_side_brain();
+    init_kalshi_perps();
+    init_kalshi_trading();
+    init_kalshi_stock_shadow();
+    init_kalshi_perp_costs();
+    init_kalshi_perp_small_account();
+    num5 = (n, d) => {
+      const v = Number(process.env[n]);
+      return Number.isFinite(v) && v > 0 ? v : d;
+    };
+    perpLiveEnabled = () => process.env.KALSHI_PERP_LIVE !== "off";
+    NOTIONAL2 = () => num5("KALSHI_PERP_LIVE_NOTIONAL_USD", 250);
+    MAX_OPEN2 = () => Math.max(1, Math.floor(num5("KALSHI_PERP_LIVE_MAX_OPEN", 3)));
+    MAX_PER_STRAT2 = () => Math.max(1, Math.floor(num5("KALSHI_PERP_LIVE_MAX_PER_STRATEGY", 2)));
+    MAX_ORDERS_DAY = () => Math.max(1, Math.floor(num5("KALSHI_PERP_LIVE_MAX_ORDERS_PER_DAY", 10)));
+    MAX_EQUITY_PCT = () => num5("KALSHI_PERP_LIVE_MAX_EQUITY_PCT_PER_TRADE", 25);
+    ASSUMED_LEVERAGE = () => num5("KALSHI_PERP_LIVE_ASSUMED_LEVERAGE", 5);
+    DAILY_LOSS_PCT = () => num5("KALSHI_PERP_LIVE_DAILY_LOSS_PCT", 5);
+    SIGNAL_MAX_AGE_MIN = () => num5("KALSHI_PERP_LIVE_SIGNAL_MAX_AGE_MIN", 10);
+    EXIT_SLIPPAGE_PCT = () => num5("KALSHI_PERP_LIVE_EXIT_SLIPPAGE_PCT", 0.5);
+    ERROR_STORM_LIMIT = 3;
+    ERROR_PAUSE_MS = 30 * 6e4;
+    AMBIGUOUS_ABANDON_MS = 15 * 6e4;
+    ARM_SCOPES = ["kalshi_perp_armed", "kalshi_perp_live_arm", "kalshi_perp_arm"];
+    STATE_SCOPE = "kalshi_perp_live";
+    defaultState = () => ({
+      pausedUntilMs: 0,
+      pauseReason: null,
+      consecutiveApiErrors: 0,
+      dayAnchorDate: null,
+      dayAnchorEquityUsd: null,
+      unknownPositions: [],
+      lastCycleAt: null,
+      lastBlockReason: null,
+      saMode: null,
+      saEquityUsd: null,
+      saRiskPct: null,
+      saLossStreak: 0,
+      saStreakPaused: false,
+      saFloorBlocked: false
+    });
+    utcDayKey = (ms) => new Date(ms).toISOString().slice(0, 10);
+    _exitWatermark = /* @__PURE__ */ new Map();
+    _livePeakEnsured = null;
+    _ownerId = null;
+    _started2 = false;
+  }
+});
+
+// server/services/shadow-live-toggles.ts
+var shadow_live_toggles_exports = {};
+__export(shadow_live_toggles_exports, {
+  CRYPTO_LIVE_BAR: () => CRYPTO_LIVE_BAR,
+  CRYPTO_LIVE_STRATEGIES: () => CRYPTO_LIVE_STRATEGIES,
+  KALSHI_PERP_BAR: () => KALSHI_PERP_BAR,
+  cryptoLiveToggleOn: () => cryptoLiveToggleOn,
+  ensureLiveToggleAuditTable: () => ensureLiveToggleAuditTable,
+  evaluateCryptoBar: () => evaluateCryptoBar,
+  evaluateKalshiBar: () => evaluateKalshiBar,
+  flipCryptoLiveToggle: () => flipCryptoLiveToggle,
+  getCryptoLiveTogglePanel: () => getCryptoLiveTogglePanel,
+  getCryptoLiveToggles: () => getCryptoLiveToggles,
+  getCryptoStrategyBar: () => getCryptoStrategyBar,
+  getKalshiPerpArmingPanel: () => getKalshiPerpArmingPanel,
+  getKalshiPerpArms: () => getKalshiPerpArms,
+  getKalshiPerpReadiness: () => getKalshiPerpReadiness,
+  getKalshiStrategyBar: () => getKalshiStrategyBar,
+  isCryptoStrategyLiveEnabled: () => isCryptoStrategyLiveEnabled,
+  kalshiPerpArmOn: () => kalshiPerpArmOn,
+  lastTwoWeeks: () => lastTwoWeeks,
+  maxDrawdownPctFromReturns: () => maxDrawdownPctFromReturns,
+  setKalshiPerpArmed: () => setKalshiPerpArmed,
+  summarizeCloses: () => summarizeCloses,
+  weekStartUtc: () => weekStartUtc
+});
+function cryptoLiveToggleOn() {
+  return process.env.CRYPTO_LIVE_TOGGLE !== "off";
+}
+function kalshiPerpArmOn() {
+  return process.env.KALSHI_PERP_ARM !== "off";
+}
+function ensureLiveToggleAuditTable() {
+  if (!_auditEnsured) {
+    _auditEnsured = pool.query(`CREATE TABLE IF NOT EXISTS shadow_live_toggle_audit (
+      id serial PRIMARY KEY, user_id int NOT NULL, lane text NOT NULL, strategy text NOT NULL,
+      action text NOT NULL, ok boolean NOT NULL, meets_bar boolean,
+      missing jsonb, bar_snapshot jsonb, created_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS shadow_live_toggle_audit_user ON shadow_live_toggle_audit (user_id, created_at)`)).then(() => void 0).catch((e) => {
+      _auditEnsured = null;
+      throw e;
+    });
+  }
+  return _auditEnsured;
+}
+async function auditFlip(row) {
+  try {
+    await ensureLiveToggleAuditTable();
+    await pool.query(
+      `INSERT INTO shadow_live_toggle_audit (user_id, lane, strategy, action, ok, meets_bar, missing, bar_snapshot)
+       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb)`,
+      [
+        row.userId,
+        row.lane,
+        row.strategy,
+        row.action,
+        row.ok,
+        row.meetsBar,
+        JSON.stringify(row.missing),
+        row.bar ? JSON.stringify(row.bar) : null
+      ]
+    );
+  } catch (e) {
+    console.error("[live-toggles] audit write failed (non-fatal):", e?.message ?? e);
+  }
+}
+function weekStartUtc(d) {
+  const t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const dow = new Date(t).getUTCDay();
+  return t - (dow + 6) % 7 * 864e5;
+}
+function lastTwoWeeks(closes, pick, now) {
+  const windowStart = weekStartUtc(now) - 7 * 864e5;
+  const byWeek = /* @__PURE__ */ new Map();
+  for (const c of closes) {
+    const t = new Date(c.closedAt).getTime();
+    if (!Number.isFinite(t) || t < windowStart) continue;
+    const v = pick(c);
+    if (v == null || !Number.isFinite(v)) continue;
+    const wk = weekStartUtc(new Date(t));
+    byWeek.set(wk, (byWeek.get(wk) ?? 0) + v);
+  }
+  const weeks = Array.from(byWeek.entries()).sort((a, b) => a[0] - b[0]).map(([wk, sum]) => ({ weekStart: new Date(wk).toISOString(), sum }));
+  return { losingWeek: weeks.some((w) => w.sum < 0), weeks };
+}
+function maxDrawdownPctFromReturns(pcts) {
+  let balance = 100, peak = 100, maxDd = 0;
+  for (const pct of pcts) {
+    if (!Number.isFinite(pct)) continue;
+    balance += balance * pct / 100;
+    if (balance > peak) peak = balance;
+    if (peak > 0) maxDd = Math.max(maxDd, (peak - balance) / peak * 100);
+  }
+  return maxDd;
+}
+function summarizeCloses(closes, now, weekUnit) {
+  const pcts = closes.map((c) => c.returnPct).filter((v) => Number.isFinite(v));
+  const trades = pcts.length;
+  const meanNetPct = trades ? pcts.reduce((a, b) => a + b, 0) / trades : null;
+  const winRate = trades ? pcts.filter((v) => v > 0).length / trades : null;
+  const rs = closes.map((c) => c.rMultiple).filter((v) => v != null && Number.isFinite(v));
+  const avgR = rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : null;
+  const { losingWeek, weeks } = lastTwoWeeks(closes, weekUnit === "r" ? (c) => c.rMultiple ?? null : (c) => c.returnPct, now);
+  return { trades, meanNetPct, avgR, winRate, maxDrawdownPct: maxDrawdownPctFromReturns(pcts), losingWeek, weeks };
+}
+function evaluateCryptoBar(s) {
+  const missing = [];
+  if (s.trades < CRYPTO_LIVE_BAR.minTrades) missing.push(`${s.trades}/${CRYPTO_LIVE_BAR.minTrades} shadow trades`);
+  if (!(s.meanNetPct != null && s.meanNetPct > 0)) missing.push(`mean net ${s.meanNetPct == null ? "\u2014" : signedPct(s.meanNetPct)} (needs above 0%)`);
+  if (!(s.winRate != null && s.winRate >= CRYPTO_LIVE_BAR.minWinRate)) missing.push(`win rate ${s.winRate == null ? "\u2014" : wrPct(s.winRate)} (needs \u2265 ${wrPct(CRYPTO_LIVE_BAR.minWinRate)})`);
+  if (s.losingWeek) missing.push("a losing week in the last two weeks");
+  if (s.maxDrawdownPct > CRYPTO_LIVE_BAR.maxDrawdownPct) missing.push(`shadow drawdown ${pct1(s.maxDrawdownPct)} (needs \u2264 ${CRYPTO_LIVE_BAR.maxDrawdownPct}%)`);
+  return { meetsBar: missing.length === 0, missing };
+}
+async function cryptoStrategyCloses(userId, strategy) {
+  await ensureCryptoShadowTables();
+  const { rows } = await pool.query(
+    `SELECT return_pct, closed_at FROM crypto_shadow_trades
+      WHERE user_id=$1 AND strategy=$2 AND status='closed' AND return_pct IS NOT NULL
+        AND closed_at >= now() - interval '${CRYPTO_LIVE_BAR.windowDays} days'
+      ORDER BY closed_at ASC`,
+    [userId, strategy]
+  );
+  return rows.map((r) => ({ returnPct: Number(r.return_pct), closedAt: r.closed_at }));
+}
+async function getCryptoStrategyBar(userId, strategy) {
+  const stats = summarizeCloses(await cryptoStrategyCloses(userId, strategy), /* @__PURE__ */ new Date(), "pct");
+  const { weeks: _weeks, ...snapshot } = stats;
+  return { ...snapshot, ...evaluateCryptoBar(snapshot) };
+}
+async function getCryptoLiveToggles(userId) {
+  const hit = _cryptoCache.get(userId);
+  if (hit && Date.now() - hit.at < CACHE_MS4) return hit.toggles;
+  let toggles = {};
+  try {
+    const { getRuntimeStateStrict: getRuntimeStateStrict2 } = await Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports));
+    const v = await getRuntimeStateStrict2(CRYPTO_SCOPE, String(userId));
+    if (v && typeof v === "object") toggles = v;
+  } catch {
+  }
+  _cryptoCache.set(userId, { at: Date.now(), toggles });
+  return toggles;
+}
+async function storeCryptoLiveToggles(userId, toggles) {
+  await ensureRuntimeStateTable();
+  await pool.query(
+    `INSERT INTO runtime_state (scope, key, value, updated_at) VALUES ($1, $2, $3::jsonb, now())
+     ON CONFLICT (scope, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+    [CRYPTO_SCOPE, String(userId), JSON.stringify(toggles)]
+  );
+  _cryptoCache.set(userId, { at: Date.now(), toggles });
+}
+async function getCryptoLiveTogglePanel(userId) {
+  const toggles = await getCryptoLiveToggles(userId);
+  const strategies = [];
+  for (const strategy of CRYPTO_LIVE_STRATEGIES) {
+    const bar = await getCryptoStrategyBar(userId, strategy).catch(() => ({
+      trades: 0,
+      meanNetPct: null,
+      avgR: null,
+      winRate: null,
+      maxDrawdownPct: 0,
+      losingWeek: false,
+      ...evaluateCryptoBar({ trades: 0, meanNetPct: null, avgR: null, winRate: null, maxDrawdownPct: 0, losingWeek: false })
+    }));
+    strategies.push({ strategy, on: toggles[strategy]?.on === true, updatedAt: toggles[strategy]?.updatedAt ?? null, bar });
+  }
+  return { enabled: cryptoLiveToggleOn(), strategies };
+}
+async function flipCryptoLiveToggle(userId, strategy, on) {
+  if (!CRYPTO_LIVE_STRATEGIES.includes(strategy)) {
+    return { ok: false, status: 400, error: `"${strategy}" is not a strategy that can trade on the DeFi hot wallet.` };
+  }
+  if (!on) {
+    const toggles2 = await getCryptoLiveToggles(userId);
+    toggles2[strategy] = { on: false, updatedAt: (/* @__PURE__ */ new Date()).toISOString(), bar: toggles2[strategy]?.bar ?? null };
+    await storeCryptoLiveToggles(userId, toggles2);
+    void auditFlip({ userId, lane: "crypto", strategy, action: "off", ok: true, meetsBar: null, missing: [], bar: null });
+    return { ok: true };
+  }
+  if (!cryptoLiveToggleOn()) {
+    void auditFlip({ userId, lane: "crypto", strategy, action: "on", ok: false, meetsBar: null, missing: [], bar: null });
+    return { ok: false, status: 403, error: "Go-live toggles are switched off right now (CRYPTO_LIVE_TOGGLE=off). The DeFi arm is running on its existing engine switches." };
+  }
+  const bar = await getCryptoStrategyBar(userId, strategy);
+  const cleanBar = {
+    trades: bar.trades,
+    meanNetPct: bar.meanNetPct,
+    avgR: bar.avgR,
+    winRate: bar.winRate,
+    maxDrawdownPct: bar.maxDrawdownPct,
+    losingWeek: bar.losingWeek
+  };
+  if (!bar.meetsBar) {
+    void auditFlip({ userId, lane: "crypto", strategy, action: "on", ok: false, meetsBar: false, missing: bar.missing, bar: cleanBar });
+    return { ok: false, status: 422, error: `${strategy} has not cleared the go-live bar yet: ${bar.missing.join(" \xB7 ")}.`, missing: bar.missing, bar: cleanBar };
+  }
+  const toggles = await getCryptoLiveToggles(userId);
+  toggles[strategy] = { on: true, updatedAt: (/* @__PURE__ */ new Date()).toISOString(), bar: cleanBar };
+  await storeCryptoLiveToggles(userId, toggles);
+  void auditFlip({ userId, lane: "crypto", strategy, action: "on", ok: true, meetsBar: true, missing: [], bar: cleanBar });
+  return { ok: true, bar: cleanBar };
+}
+async function isCryptoStrategyLiveEnabled(userId, strategy) {
+  if (!cryptoLiveToggleOn()) return true;
+  try {
+    return (await getCryptoLiveToggles(userId))[strategy]?.on === true;
+  } catch {
+    return false;
+  }
+}
+function evaluateKalshiBar(s) {
+  const missing = [];
+  if (s.trades < KALSHI_PERP_BAR.minTrades) missing.push(`${s.trades}/${KALSHI_PERP_BAR.minTrades} shadow trades`);
+  if (!(s.avgR != null && s.avgR >= KALSHI_PERP_BAR.minAvgR)) missing.push(`avg ${s.avgR == null ? "\u2014" : `${s.avgR >= 0 ? "+" : ""}${s.avgR.toFixed(2)}R`} (needs \u2265 +${KALSHI_PERP_BAR.minAvgR.toFixed(2)}R)`);
+  if (!(s.winRate != null && s.winRate >= KALSHI_PERP_BAR.minWinRate)) missing.push(`win rate ${s.winRate == null ? "\u2014" : wrPct(s.winRate)} (needs \u2265 ${wrPct(KALSHI_PERP_BAR.minWinRate)})`);
+  if (s.losingWeek) missing.push("a losing week in the last two weeks");
+  if (s.maxDrawdownPct > KALSHI_PERP_BAR.maxDrawdownPct) missing.push(`shadow drawdown ${pct1(s.maxDrawdownPct)} (needs \u2264 ${KALSHI_PERP_BAR.maxDrawdownPct}%)`);
+  return { meetsBar: missing.length === 0, missing };
+}
+async function kalshiStrategyCloses(userId, strategy) {
+  await ensureKalshiPerpShadowTables();
+  const { rows } = await pool.query(
+    `SELECT return_pct, r_multiple, closed_at FROM kalshi_perp_shadow_trades
+      WHERE user_id=$1 AND strategy=$2 AND status='closed' AND return_pct IS NOT NULL
+        AND exclude_from_stats IS NOT TRUE
+      ORDER BY closed_at ASC`,
+    [userId, strategy]
+  );
+  return rows.map((r) => ({
+    returnPct: Number(r.return_pct),
+    rMultiple: r.r_multiple == null ? null : Number(r.r_multiple),
+    closedAt: r.closed_at
+  }));
+}
+async function getKalshiStrategyBar(userId, strategy) {
+  const stats = summarizeCloses(await kalshiStrategyCloses(userId, strategy), /* @__PURE__ */ new Date(), "r");
+  const { weeks: _weeks, ...snapshot } = stats;
+  return { ...snapshot, ...evaluateKalshiBar(snapshot) };
+}
+async function getKalshiPerpArms(userId) {
+  const hit = _kalshiCache.get(userId);
+  if (hit && Date.now() - hit.at < CACHE_MS4) return hit.arms;
+  let arms = {};
+  try {
+    const { getRuntimeStateStrict: getRuntimeStateStrict2 } = await Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports));
+    const v = await getRuntimeStateStrict2(KALSHI_SCOPE, String(userId));
+    if (v && typeof v === "object") arms = v;
+  } catch {
+  }
+  _kalshiCache.set(userId, { at: Date.now(), arms });
+  return arms;
+}
+async function storeKalshiPerpArms(userId, arms) {
+  await ensureRuntimeStateTable();
+  await pool.query(
+    `INSERT INTO runtime_state (scope, key, value, updated_at) VALUES ($1, $2, $3::jsonb, now())
+     ON CONFLICT (scope, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+    [KALSHI_SCOPE, String(userId), JSON.stringify(arms)]
+  );
+  _kalshiCache.set(userId, { at: Date.now(), arms });
+}
+async function getKalshiPerpReadiness(userId) {
+  try {
+    const { getKalshiPerpLiveReport: getKalshiPerpLiveReport2 } = await Promise.resolve().then(() => (init_kalshi_perp_live(), kalshi_perp_live_exports));
+    const report = await getKalshiPerpLiveReport2(userId);
+    return {
+      marginStatus: report.marginEnabled === true ? "enabled" : report.marginEnabled === false ? "disabled" : "unknown",
+      livePathBuilt: true
+    };
+  } catch {
+    return { marginStatus: "unknown", livePathBuilt: false };
+  }
+}
+async function getKalshiPerpArmingPanel(userId) {
+  await ensureKalshiPerpShadowTables();
+  const arms = await getKalshiPerpArms(userId);
+  const { rows } = await pool.query(
+    `SELECT DISTINCT strategy FROM kalshi_perp_shadow_trades WHERE user_id=$1`,
+    [userId]
+  ).catch(() => ({ rows: [] }));
+  const names = /* @__PURE__ */ new Set([...rows.map((r) => String(r.strategy)), ...Object.keys(arms)]);
+  const strategies = [];
+  for (const strategy of Array.from(names)) {
+    const bar = await getKalshiStrategyBar(userId, strategy).catch(() => ({
+      trades: 0,
+      meanNetPct: null,
+      avgR: null,
+      winRate: null,
+      maxDrawdownPct: 0,
+      losingWeek: false,
+      ...evaluateKalshiBar({ trades: 0, meanNetPct: null, avgR: null, winRate: null, maxDrawdownPct: 0, losingWeek: false })
+    }));
+    strategies.push({ strategy, armed: arms[strategy]?.armed === true, updatedAt: arms[strategy]?.updatedAt ?? null, bar });
+  }
+  strategies.sort((a, b) => Number(b.armed) - Number(a.armed) || b.bar.trades - a.bar.trades || a.strategy.localeCompare(b.strategy));
+  const readiness = await getKalshiPerpReadiness(userId);
+  return { enabled: kalshiPerpArmOn(), readiness, strategies };
+}
+async function setKalshiPerpArmed(userId, strategy, armed) {
+  if (!strategy || typeof strategy !== "string") return { ok: false, status: 400, error: "strategy is required" };
+  if (armed && !kalshiPerpArmOn()) {
+    void auditFlip({ userId, lane: "kalshi_perp", strategy, action: "arm", ok: false, meetsBar: null, missing: [], bar: null });
+    return { ok: false, status: 403, error: "Arming is switched off right now (KALSHI_PERP_ARM=off)." };
+  }
+  const bar = await getKalshiStrategyBar(userId, strategy).catch(() => null);
+  const cleanBar = bar ? {
+    trades: bar.trades,
+    meanNetPct: bar.meanNetPct,
+    avgR: bar.avgR,
+    winRate: bar.winRate,
+    maxDrawdownPct: bar.maxDrawdownPct,
+    losingWeek: bar.losingWeek
+  } : null;
+  const arms = await getKalshiPerpArms(userId);
+  arms[strategy] = { armed, updatedAt: (/* @__PURE__ */ new Date()).toISOString(), bar: cleanBar };
+  await storeKalshiPerpArms(userId, arms);
+  void auditFlip({
+    userId,
+    lane: "kalshi_perp",
+    strategy,
+    action: armed ? "arm" : "disarm",
+    ok: true,
+    meetsBar: bar ? bar.meetsBar : null,
+    missing: bar ? bar.missing : [],
+    bar: cleanBar
+  });
+  return { ok: true, bar: cleanBar ?? void 0 };
+}
+var _auditEnsured, pct1, signedPct, wrPct, CRYPTO_LIVE_BAR, CRYPTO_LIVE_STRATEGIES, CRYPTO_SCOPE, _cryptoCache, CACHE_MS4, KALSHI_PERP_BAR, KALSHI_SCOPE, _kalshiCache;
+var init_shadow_live_toggles = __esm({
+  "server/services/shadow-live-toggles.ts"() {
+    "use strict";
+    init_db();
+    init_runtime_state();
+    init_crypto_shadow();
+    init_ensure_kalshi_perp_shadow_tables();
+    _auditEnsured = null;
+    pct1 = (v) => `${v.toFixed(1)}%`;
+    signedPct = (v) => `${v >= 0 ? "+" : "\u2212"}${pct1(Math.abs(v))}`;
+    wrPct = (v) => `${Math.round(v * 100)}%`;
+    CRYPTO_LIVE_BAR = { minTrades: 50, minWinRate: 0.4, maxDrawdownPct: 10, windowDays: 90 };
+    CRYPTO_LIVE_STRATEGIES = [
+      "trend_following",
+      "momentum",
+      "order_flow",
+      "volume_profile",
+      "breakout",
+      "structure",
+      "divergence",
+      "composite_autonomous"
+    ];
+    CRYPTO_SCOPE = "crypto_live_toggles";
+    _cryptoCache = /* @__PURE__ */ new Map();
+    CACHE_MS4 = 3e4;
+    KALSHI_PERP_BAR = { minTrades: 50, minAvgR: 0.2, minWinRate: 0.4, maxDrawdownPct: 10 };
+    KALSHI_SCOPE = "kalshi_perp_armed";
+    _kalshiCache = /* @__PURE__ */ new Map();
+  }
+});
+
+// server/services/brain-stage34.ts
+var brain_stage34_exports = {};
+__export(brain_stage34_exports, {
+  CRYPTO_AUTO_OFF_BLOCKER: () => CRYPTO_AUTO_OFF_BLOCKER,
+  FX_GATE_NOTE: () => FX_GATE_NOTE,
+  LISTING_DISCLAIMER: () => LISTING_DISCLAIMER,
+  SOL_GATE_NOTE: () => SOL_GATE_NOTE,
+  STRATEGY_MASTERY_KIND: () => STRATEGY_MASTERY_KIND,
+  applyStageFlag: () => applyStageFlag,
+  brainLiveSwitchOn: () => brainLiveSwitchOn,
+  buildStrategyListingSnapshot: () => buildStrategyListingSnapshot,
+  cryptoAutoSwitches: () => cryptoAutoSwitches,
+  ensureStage34Tables: () => ensureStage34Tables,
+  isBrainLane: () => isBrainLane,
+  isStrategyMasterySnapshot: () => isStrategyMasterySnapshot,
+  listStageFlags: () => listStageFlags,
+  listStrategy: () => listStrategy,
+  listingGate: () => listingGate,
+  liveSwitchGate: () => liveSwitchGate,
+  setLiveSwitch: () => setLiveSwitch,
+  stageHistory: () => stageHistory,
+  strategyListingDescription: () => strategyListingDescription,
+  strategyListingTitle: () => strategyListingTitle,
+  strategyMasteryProof: () => strategyMasteryProof,
+  unlistStrategy: () => unlistStrategy
+});
+function liveSwitchGate(input) {
+  if (!input.on) return { ok: true, status: 200, gaps: [], checklist: [] };
+  if (input.confirm !== true) {
+    return {
+      ok: false,
+      status: 400,
+      gaps: [],
+      checklist: [],
+      error: "Going live needs your explicit confirm tap (confirm: true). Nothing was flipped."
+    };
+  }
+  if (input.killSwitchOff) {
+    return {
+      ok: false,
+      status: 403,
+      gaps: [],
+      checklist: [],
+      error: "The live switch is switched off right now (BRAIN_LIVE_SWITCH=off). Nothing was flipped."
+    };
+  }
+  const m = input.mastery;
+  if (!m || m.stage !== "mastered") {
+    const gaps = m?.gaps?.length ? m.gaps : ["no closed shadow record for this strategy yet"];
+    return {
+      ok: false,
+      status: 422,
+      gaps,
+      checklist: m?.game.needed ?? [],
+      error: `Not mastered yet \u2014 the live switch stays locked: ${gaps.join(" \xB7 ")}.`
+    };
+  }
+  return { ok: true, status: 200, gaps: [], checklist: [] };
+}
+function listingGate(input) {
+  const m = input.mastery;
+  if (!m || m.stage !== "mastered" || !m.game.listingReady) {
+    const gaps = [
+      ...m?.gaps ?? ["no closed shadow record for this strategy yet"],
+      ...m && m.stage === "mastered" && !m.game.recordComplete ? ["record not complete yet \u2014 listing needs a full 4-week window"] : []
+    ];
+    return {
+      ok: false,
+      status: 422,
+      gaps,
+      checklist: m?.game.sellNeeded ?? [],
+      error: `Not listable yet: ${gaps.join(" \xB7 ")}.`
+    };
+  }
+  return { ok: true, status: 200, gaps: [], checklist: [] };
+}
+function ensureStage34Tables() {
+  if (!_ensured12) {
+    _ensured12 = (async () => {
+      await pool.query(`CREATE TABLE IF NOT EXISTS brain_strategy_stage_flags (
+        user_id int NOT NULL, lane text NOT NULL, strategy text NOT NULL,
+        live_enabled boolean NOT NULL DEFAULT false, live_since timestamptz,
+        listing_id int, listed_at timestamptz,
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (user_id, lane, strategy))`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS brain_stage_audit (
+        id serial PRIMARY KEY, user_id int NOT NULL, lane text NOT NULL,
+        strategy text NOT NULL, action text NOT NULL, ok boolean NOT NULL,
+        detail jsonb, created_at timestamptz NOT NULL DEFAULT now())`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS brain_stage_audit_user
+        ON brain_stage_audit (user_id, lane, strategy, created_at)`);
+    })().catch((e) => {
+      _ensured12 = null;
+      throw e;
+    });
+  }
+  return _ensured12;
+}
+async function listStageFlags(userId) {
+  try {
+    await ensureStage34Tables();
+    const { rows } = await pool.query(
+      `SELECT lane, strategy, live_enabled, live_since, listing_id, listed_at, updated_at
+         FROM brain_strategy_stage_flags WHERE user_id=$1`,
+      [userId]
+    );
+    return rows.map(flagFromRow);
+  } catch {
+    return [];
+  }
+}
+async function getStageFlag(userId, lane, strategy) {
+  await ensureStage34Tables();
+  const { rows } = await pool.query(
+    `SELECT lane, strategy, live_enabled, live_since, listing_id, listed_at, updated_at
+       FROM brain_strategy_stage_flags WHERE user_id=$1 AND lane=$2 AND strategy=$3`,
+    [userId, lane, strategy]
+  );
+  return rows[0] ? flagFromRow(rows[0]) : null;
+}
+async function upsertStageFlag(userId, lane, strategy, patch) {
+  await ensureStage34Tables();
+  const cur = await getStageFlag(userId, lane, strategy);
+  const liveEnabled = patch.liveEnabled ?? cur?.liveEnabled ?? false;
+  const listingId = patch.listingId !== void 0 ? patch.listingId : cur?.listingId ?? null;
+  const { rows } = await pool.query(
+    `INSERT INTO brain_strategy_stage_flags
+       (user_id, lane, strategy, live_enabled, live_since, listing_id, listed_at, updated_at)
+     VALUES ($1,$2,$3,$4, CASE WHEN $4 THEN now() ELSE NULL END,
+             $5, CASE WHEN $5 IS NOT NULL THEN now() ELSE NULL END, now())
+     ON CONFLICT (user_id, lane, strategy) DO UPDATE SET
+       live_enabled = EXCLUDED.live_enabled,
+       live_since = CASE WHEN EXCLUDED.live_enabled AND NOT brain_strategy_stage_flags.live_enabled
+                         THEN now()
+                         WHEN EXCLUDED.live_enabled THEN brain_strategy_stage_flags.live_since
+                         ELSE NULL END,
+       listing_id = EXCLUDED.listing_id,
+       listed_at = CASE WHEN EXCLUDED.listing_id IS NOT NULL
+                          AND brain_strategy_stage_flags.listing_id IS DISTINCT FROM EXCLUDED.listing_id
+                        THEN now()
+                        WHEN EXCLUDED.listing_id IS NOT NULL THEN brain_strategy_stage_flags.listed_at
+                        ELSE NULL END,
+       updated_at = now()
+     RETURNING lane, strategy, live_enabled, live_since, listing_id, listed_at, updated_at`,
+    [userId, lane, strategy, liveEnabled, listingId]
+  );
+  return flagFromRow(rows[0]);
+}
+async function auditStage(row) {
+  try {
+    await ensureStage34Tables();
+    await pool.query(
+      `INSERT INTO brain_stage_audit (user_id, lane, strategy, action, ok, detail)
+       VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,
+      [row.userId, row.lane, row.strategy, row.action, row.ok, JSON.stringify(row.detail)]
+    );
+  } catch (e) {
+    console.error("[brain-stage34] audit write failed (non-fatal):", e?.message ?? e);
+  }
+}
+async function stageHistory(userId, lane, strategy) {
+  try {
+    await ensureStage34Tables();
+    const { rows } = await pool.query(
+      `SELECT action, ok, created_at FROM brain_stage_audit
+        WHERE user_id=$1 AND lane=$2 AND strategy=$3 ORDER BY created_at ASC LIMIT 100`,
+      [userId, lane, strategy]
+    );
+    return rows.map((r) => ({
+      action: String(r.action),
+      ok: r.ok === true,
+      at: new Date(r.created_at).toISOString()
+    }));
+  } catch {
+    return [];
+  }
+}
+function applyStageFlag(m, flag) {
+  if (!flag || !flag.liveEnabled && flag.listingId == null) {
+    return { ...m, stageFlag: flag };
+  }
+  const live = flag.liveEnabled;
+  const listed = flag.listingId != null;
+  const game = computeGameProgress({
+    stage: m.stage,
+    trades: m.trades,
+    avgR: m.avgR,
+    winRate: m.winRate,
+    losingWeeks: m.losingWeeks,
+    maxDrawdownPct: m.maxDrawdownPct,
+    firstClosedAtMs: m.firstClosedAtMs,
+    lastClosedAtMs: m.lastClosedAtMs,
+    live,
+    listed
+  });
+  return { ...m, game, stageFlag: flag };
+}
+async function cryptoAutoSwitches(userId) {
+  try {
+    const { rows } = await pool.query(
+      `SELECT enable_auto_execution, defi_auto_trade_enabled
+         FROM cryptocom_engine_configs WHERE user_id=$1`,
+      [userId]
+    );
+    if (!rows[0]) return { enableAutoExecution: null, defiAutoTradeEnabled: null };
+    return {
+      enableAutoExecution: rows[0].enable_auto_execution === true,
+      defiAutoTradeEnabled: rows[0].defi_auto_trade_enabled === true
+    };
+  } catch {
+    return { enableAutoExecution: null, defiAutoTradeEnabled: null };
+  }
+}
+async function setLiveSwitch(input) {
+  const { userId, lane, strategy, on } = input;
+  const base = {
+    ok: false,
+    status: 500,
+    lane,
+    strategy,
+    on,
+    intentOnly: false,
+    blockers: [],
+    gaps: [],
+    checklist: [],
+    flag: null
+  };
+  const toggles = await Promise.resolve().then(() => (init_shadow_live_toggles(), shadow_live_toggles_exports));
+  if (!on) {
+    const blockers2 = [];
+    try {
+      if (lane === "kalshi_perp") await toggles.setKalshiPerpArmed(userId, strategy, false);
+      if (lane === "crypto" && toggles.CRYPTO_LIVE_STRATEGIES.includes(strategy)) {
+        await toggles.flipCryptoLiveToggle(userId, strategy, false);
+      }
+    } catch (e) {
+      blockers2.push(`lane disarm reported an error (${e?.message ?? e}) \u2014 the stage flag is off; double-check the lane panel`);
+    }
+    const flag2 = await upsertStageFlag(userId, lane, strategy, { liveEnabled: false });
+    await auditStage({ userId, lane, strategy, action: "live_off", ok: true, detail: { blockers: blockers2 } });
+    return { ...base, ok: true, status: 200, blockers: blockers2, flag: flag2 };
+  }
+  const mastery = (await laneMastery(lane, userId).catch(() => [])).find((m) => m.strategy === strategy) ?? null;
+  const gate = liveSwitchGate({
+    on,
+    confirm: input.confirm,
+    killSwitchOff: !brainLiveSwitchOn(),
+    mastery
+  });
+  if (!gate.ok) {
+    await auditStage({
+      userId,
+      lane,
+      strategy,
+      action: "live_on",
+      ok: false,
+      detail: { status: gate.status, error: gate.error, gaps: gate.gaps }
+    });
+    return { ...base, status: gate.status, error: gate.error, gaps: gate.gaps, checklist: gate.checklist };
+  }
+  const blockers = [];
+  let intentOnly = false;
+  if (lane === "kalshi_perp") {
+    const armed = await toggles.setKalshiPerpArmed(userId, strategy, true);
+    if (!armed.ok) {
+      await auditStage({ userId, lane, strategy, action: "live_on", ok: false, detail: { error: armed.error } });
+      return { ...base, status: armed.status ?? 500, error: armed.error };
+    }
+    const readiness = await toggles.getKalshiPerpReadiness(userId);
+    if (!readiness.livePathBuilt) {
+      blockers.push("the Kalshi live lane report could not be read \u2014 armed, but live trading is unproven until that lane answers");
+    }
+    if (readiness.marginStatus === "disabled") {
+      blockers.push("Kalshi margin is DISABLED on the account \u2014 the live lane will not place orders until margin is enabled");
+    } else if (readiness.marginStatus === "unknown") {
+      blockers.push("Kalshi margin status is unknown (no answer from Kalshi) \u2014 the live lane re-checks margin every cycle and will not trade without it");
+    }
+    blockers.push("armed through the existing Kalshi live lane, which re-verifies the bar + margin every cycle before any order");
+  } else if (lane === "crypto") {
+    if (toggles.CRYPTO_LIVE_STRATEGIES.includes(strategy)) {
+      const flipped = await toggles.flipCryptoLiveToggle(userId, strategy, true);
+      if (!flipped.ok) {
+        await auditStage({
+          userId,
+          lane,
+          strategy,
+          action: "live_on",
+          ok: false,
+          detail: { error: flipped.error, missing: flipped.missing ?? [] }
+        });
+        return {
+          ...base,
+          status: flipped.status ?? 422,
+          error: flipped.error,
+          gaps: flipped.missing ?? [],
+          checklist: flipped.missing ?? []
+        };
+      }
+    } else {
+      intentOnly = true;
+      blockers.push(`"${strategy}" is not a strategy that can trade on the DeFi hot wallet \u2014 intent recorded only, nothing will execute from this switch`);
+    }
+    const auto = await cryptoAutoSwitches(userId);
+    if (auto.enableAutoExecution !== true || auto.defiAutoTradeEnabled !== true) {
+      blockers.push(CRYPTO_AUTO_OFF_BLOCKER);
+    }
+  } else if (lane === "sol") {
+    const { getSolReadiness: getSolReadiness2, solFxLiveGatesOn: solFxLiveGatesOn2 } = await Promise.resolve().then(() => (init_sol_fx_live_gates(), sol_fx_live_gates_exports));
+    if (!solFxLiveGatesOn2()) {
+      blockers.push("per-strategy live gates are bypassed right now (BRAIN_SOL_FX_LIVE_GATES=off) \u2014 Sol live entries run on the existing engine switches until that is unset");
+    }
+    blockers.push(SOL_GATE_NOTE);
+    blockers.push(...(await getSolReadiness2(userId)).blockers);
+  } else {
+    const { getFxReadiness: getFxReadiness2, solFxLiveGatesOn: solFxLiveGatesOn2 } = await Promise.resolve().then(() => (init_sol_fx_live_gates(), sol_fx_live_gates_exports));
+    if (!solFxLiveGatesOn2()) {
+      blockers.push("per-strategy live gates are bypassed right now (BRAIN_SOL_FX_LIVE_GATES=off) \u2014 FX live entries run on the existing engine switches until that is unset");
+    }
+    blockers.push(FX_GATE_NOTE);
+    blockers.push(...getFxReadiness2(userId).blockers);
+  }
+  const flag = await upsertStageFlag(userId, lane, strategy, { liveEnabled: true });
+  await auditStage({
+    userId,
+    lane,
+    strategy,
+    action: "live_on",
+    ok: true,
+    detail: { intentOnly, blockers, trades: mastery?.trades, avgR: mastery?.avgR, winRate: mastery?.winRate }
+  });
+  return { ...base, ok: true, status: 200, intentOnly, blockers, flag };
+}
+function buildStrategyListingSnapshot(input) {
+  const m = input.mastery;
+  const iso = (ms) => ms == null ? null : new Date(ms).toISOString();
+  return {
+    kind: STRATEGY_MASTERY_KIND,
+    lane: input.lane,
+    strategy: m.strategy,
+    record: {
+      trades: m.trades,
+      avgR: m.avgR,
+      winRate: m.winRate,
+      maxDrawdownPct: m.maxDrawdownPct,
+      losingWeeks: m.losingWeeks,
+      firstClosedAt: iso(m.firstClosedAtMs),
+      lastClosedAt: iso(m.lastClosedAtMs)
+    },
+    stageHistory: input.stageHistory,
+    lessons: { gaps: m.gaps, checklist: m.game.needed, sellChecklist: m.game.sellNeeded },
+    disclaimer: LISTING_DISCLAIMER,
+    frozenAt: new Date(input.nowMs ?? Date.now()).toISOString()
+  };
+}
+function strategyMasteryProof(snap) {
+  if (!isStrategyMasterySnapshot(snap)) return null;
+  return {
+    kind: STRATEGY_MASTERY_KIND,
+    proofType: "shadow",
+    lane: snap.lane,
+    strategy: snap.strategy,
+    tradeCount: snap.record?.trades ?? 0,
+    winRate: snap.record?.winRate ?? null,
+    avgR: snap.record?.avgR ?? null,
+    maxDrawdownPct: snap.record?.maxDrawdownPct ?? null,
+    losingWeeks: snap.record?.losingWeeks ?? null,
+    firstClosedAt: snap.record?.firstClosedAt ?? null,
+    lastClosedAt: snap.record?.lastClosedAt ?? null,
+    frozenAt: snap.frozenAt ?? null
+  };
+}
+function strategyListingTitle(lane, strategy) {
+  return `${strategy} \u2014 mastered ${LANE_LABEL[lane]} strategy record`;
+}
+function strategyListingDescription(lane, m) {
+  const wr = m.winRate == null ? "\u2014" : `${Math.round(m.winRate * 100)}%`;
+  const avg = m.avgR == null ? "\u2014" : `${m.avgR >= 0 ? "+" : ""}${m.avgR.toFixed(2)}R`;
+  return [
+    `Frozen mastery record for the "${m.strategy}" strategy on the ${LANE_LABEL[lane]} lane, proven in shadow (practice) trading:`,
+    `${m.trades} closed shadow trades \xB7 avg ${avg} \xB7 ${wr} wins \xB7 max drawdown ${m.maxDrawdownPct ?? "\u2014"}% \xB7 ${m.losingWeeks} losing week(s) in the last 4.`,
+    "It cleared the mastery bar (50+ trades, +0.2R avg, 40%+ wins, no losing week in the last 4, drawdown under 10%) over a full 4-week record.",
+    "What you get: the frozen record, its stage history, and the lessons/checklist snapshot. This does NOT give you a deployable copy of the strategy, does not merge trades into your brain, and does not place trades for you.",
+    LISTING_DISCLAIMER
+  ].join(" ");
+}
+async function listStrategy(input) {
+  const { userId, lane, strategy } = input;
+  const base = {
+    ok: false,
+    status: 500,
+    gaps: [],
+    checklist: [],
+    listing: null,
+    flag: null
+  };
+  const mastery = (await laneMastery(lane, userId).catch(() => [])).find((m) => m.strategy === strategy) ?? null;
+  const gate = listingGate({ mastery });
+  if (!gate.ok || !mastery) {
+    await auditStage({
+      userId,
+      lane,
+      strategy,
+      action: "list",
+      ok: false,
+      detail: { status: gate.status, error: gate.error, gaps: gate.gaps }
+    });
+    return { ...base, status: gate.status, error: gate.error, gaps: gate.gaps, checklist: gate.checklist };
+  }
+  const { storage: storage2 } = await Promise.resolve().then(() => (init_storage(), storage_exports));
+  const prior = await getStageFlag(userId, lane, strategy);
+  const history = await stageHistory(userId, lane, strategy);
+  const snapshot = buildStrategyListingSnapshot({ lane, mastery, stageHistory: history });
+  const price = clampPrice(input.priceVedd ?? 100);
+  const monthly = input.priceVeddMonthly != null && Number(input.priceVeddMonthly) > 0 ? clampPrice(Number(input.priceVeddMonthly)) : null;
+  const firstMs = mastery.firstClosedAtMs ?? Date.now();
+  const lastMs = mastery.lastClosedAtMs ?? Date.now();
+  const listing = await storage2.createBrainListing({
+    sellerId: userId,
+    sourceCategory: lane,
+    symbolFilter: null,
+    includesManualTrades: false,
+    title: (input.title?.trim() || strategyListingTitle(lane, strategy)).slice(0, 200),
+    description: strategyListingDescription(lane, mastery),
+    priceVedd: price,
+    priceVeddMonthly: monthly,
+    suggestedPriceVedd: price,
+    snapshotData: snapshot,
+    tradeCount: mastery.trades,
+    // One strategy is what is being sold — pair scope is not tracked
+    // per strategy record, so this stays an honest 1, not a guess.
+    distinctPairs: 1,
+    ageDays: Math.max(0, Math.round((lastMs - firstMs) / 864e5)),
+    winRate: mastery.winRate,
+    oldestTradeAt: new Date(firstMs),
+    newestTradeAt: new Date(lastMs)
+  });
+  if (prior?.listingId != null && prior.listingId !== listing.id) {
+    const old = await storage2.getBrainListing(prior.listingId).catch(() => void 0);
+    if (old && old.sellerId === userId && old.isActive) {
+      await storage2.deactivateBrainListing(old.id);
+    }
+  }
+  const flag = await upsertStageFlag(userId, lane, strategy, { listingId: listing.id });
+  await auditStage({
+    userId,
+    lane,
+    strategy,
+    action: "list",
+    ok: true,
+    detail: { listingId: listing.id, priceVedd: price, priceVeddMonthly: monthly, trades: mastery.trades }
+  });
+  const { snapshotData: _omit, ...safe } = listing;
+  return {
+    ...base,
+    ok: true,
+    status: 201,
+    flag,
+    listing: { ...safe, marketplaceProof: strategyMasteryProof(snapshot) }
+  };
+}
+async function unlistStrategy(input) {
+  const { userId, lane, strategy } = input;
+  const flag = await getStageFlag(userId, lane, strategy);
+  if (!flag || flag.listingId == null) {
+    await auditStage({ userId, lane, strategy, action: "unlist", ok: false, detail: { error: "not listed" } });
+    return { ok: false, status: 404, error: "This strategy is not listed.", flag };
+  }
+  const { storage: storage2 } = await Promise.resolve().then(() => (init_storage(), storage_exports));
+  const listing = await storage2.getBrainListing(flag.listingId).catch(() => void 0);
+  if (listing && listing.sellerId === userId && listing.isActive) {
+    await storage2.deactivateBrainListing(listing.id);
+  }
+  const cleared = await upsertStageFlag(userId, lane, strategy, { listingId: null });
+  await auditStage({ userId, lane, strategy, action: "unlist", ok: true, detail: { listingId: flag.listingId } });
+  return { ok: true, status: 200, flag: cleared };
+}
+var brainLiveSwitchOn, isBrainLane, STRATEGY_MASTERY_KIND, LISTING_DISCLAIMER, _ensured12, flagFromRow, SOL_GATE_NOTE, FX_GATE_NOTE, CRYPTO_AUTO_OFF_BLOCKER, isStrategyMasterySnapshot, LANE_LABEL;
+var init_brain_stage34 = __esm({
+  "server/services/brain-stage34.ts"() {
+    "use strict";
+    init_db();
+    init_brain_self_teaching();
+    init_brain_marketplace();
+    brainLiveSwitchOn = () => process.env.BRAIN_LIVE_SWITCH !== "off";
+    isBrainLane = (v) => typeof v === "string" && BRAIN_LANES.includes(v);
+    STRATEGY_MASTERY_KIND = "strategy_mastery";
+    LISTING_DISCLAIMER = "Past shadow performance does not guarantee future results. This is a frozen record of practice (shadow) trades, not a promise of profit. Trading involves risk of loss \u2014 only risk what you can afford to lose.";
+    _ensured12 = null;
+    flagFromRow = (r) => ({
+      lane: String(r.lane),
+      strategy: String(r.strategy),
+      liveEnabled: r.live_enabled === true,
+      liveSince: r.live_since ? new Date(r.live_since).toISOString() : null,
+      listingId: r.listing_id == null ? null : Number(r.listing_id),
+      listedAt: r.listed_at ? new Date(r.listed_at).toISOString() : null,
+      updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : null
+    });
+    SOL_GATE_NOTE = "armed on the Sol per-strategy live gate \u2014 live entries for this strategy now pass the gate (mastery re-checked at entry); sizing, confluence and brain gates unchanged, kill switch on this card stops it instantly";
+    FX_GATE_NOTE = "armed on the FX per-strategy live gate \u2014 live entries for this strategy now pass the gate inside the MT5/TradeLocker/DXtrade signal path (mastery re-checked at entry; paper mode still intercepts everything while it is on); kill switch on this card stops it instantly";
+    CRYPTO_AUTO_OFF_BLOCKER = "auto execution switches are OFF (your order) \u2014 strategy armed, engine won't execute until you flip them in engine settings";
+    isStrategyMasterySnapshot = (snap) => !!snap && typeof snap === "object" && !Array.isArray(snap) && snap.kind === STRATEGY_MASTERY_KIND;
+    LANE_LABEL = {
+      kalshi_perp: "Kalshi perps",
+      sol: "Sol",
+      crypto: "Crypto",
+      fx: "FX"
+    };
+  }
+});
+
+// server/services/sol-fx-live-gates.ts
+var sol_fx_live_gates_exports = {};
+__export(sol_fx_live_gates_exports, {
+  clearSolFxMasteryCache: () => clearSolFxMasteryCache,
+  consultSolFxLiveGate: () => consultSolFxLiveGate,
+  evaluateSolFxGate: () => evaluateSolFxGate,
+  fxGateKeys: () => fxGateKeys,
+  fxReadinessFromCache: () => fxReadinessFromCache,
+  getFxReadiness: () => getFxReadiness,
+  getSolReadiness: () => getSolReadiness,
+  normalizeGateKey: () => normalizeGateKey,
+  solFxLiveGatesOn: () => solFxLiveGatesOn
+});
+function fxGateKeys(decision) {
+  const own = normalizeGateKey(decision?.strategy) || "auto";
+  const keys = [own];
+  const ownOnly = own === "orb_breakout" || own === "sunday_gap" || own.startsWith("fx_model_");
+  if (!ownOnly) {
+    const family = normalizeGateKey(decision?.decisionLane) === "rules" ? "trend" : "ai";
+    if (!keys.includes(family)) keys.push(family);
+  }
+  return keys;
+}
+function evaluateSolFxGate(input) {
+  const { gatesOn, lane, keys, flags, mastered } = input;
+  if (!gatesOn) {
+    return {
+      allowed: true,
+      matchedKey: null,
+      reason: "per-strategy live gates bypassed (BRAIN_SOL_FX_LIVE_GATES=off) \u2014 existing engine switches govern"
+    };
+  }
+  for (const key of keys) {
+    if (flags[key] === true && mastered.has(key)) {
+      return { allowed: true, matchedKey: key, reason: `"${key}" is mastered and switched live by the owner` };
+    }
+  }
+  const armedNotMastered = keys.find((k) => flags[k] === true);
+  if (armedNotMastered) {
+    return {
+      allowed: false,
+      matchedKey: null,
+      reason: `"${armedNotMastered}" was switched live but its record is no longer mastered \u2014 live entries pause until it re-clears the bar (paper/shadow keep learning)`
+    };
+  }
+  const masteredNotArmed = keys.find((k) => mastered.has(k));
+  if (masteredNotArmed) {
+    return {
+      allowed: false,
+      matchedKey: null,
+      reason: `"${masteredNotArmed}" is mastered but not switched live \u2014 the owner's live tap on the Brain Monitor is required (default OFF)`
+    };
+  }
+  return {
+    allowed: false,
+    matchedKey: null,
+    reason: `no ${lane === "sol" ? "Sol" : "FX"} strategy for this entry (${keys.join(" / ")}) is mastered + switched live \u2014 live entry blocked, paper/shadow keep learning`
+  };
+}
+async function masteredKeys(userId, lane) {
+  const ck = `${userId}|${lane}`;
+  const hit = _masteryCache.get(ck);
+  if (hit && Date.now() - hit.at < MASTERY_CACHE_MS) return hit.mastered;
+  const rows = await laneMastery(lane, userId);
+  const mastered = new Set(
+    rows.filter((m) => m.stage === "mastered").map((m) => normalizeGateKey(m.strategy))
+  );
+  _masteryCache.set(ck, { at: Date.now(), mastered });
+  return mastered;
+}
+function clearSolFxMasteryCache() {
+  _masteryCache.clear();
+}
+async function auditGateBlock(userId, lane, keys, symbol, reason) {
+  const ak = `${userId}|${lane}|${keys.join("/")}`;
+  const now = Date.now();
+  if (now - (_blockAuditAt.get(ak) ?? 0) < BLOCK_AUDIT_THROTTLE_MS) return;
+  _blockAuditAt.set(ak, now);
+  try {
+    const { ensureStage34Tables: ensureStage34Tables2 } = await Promise.resolve().then(() => (init_brain_stage34(), brain_stage34_exports));
+    await ensureStage34Tables2();
+    await pool.query(
+      `INSERT INTO brain_stage_audit (user_id, lane, strategy, action, ok, detail)
+       VALUES ($1,$2,$3,'live_gate_block',false,$4::jsonb)`,
+      [userId, lane, keys[0] ?? "unknown", JSON.stringify({ keys, symbol, reason })]
+    );
+  } catch (e) {
+    console.error("[sol-fx-gates] block audit failed (non-fatal):", e?.message ?? e);
+  }
+}
+async function consultSolFxLiveGate(input) {
+  const keys = input.keys.map(normalizeGateKey).filter(Boolean);
+  if (!solFxLiveGatesOn()) {
+    return evaluateSolFxGate({ gatesOn: false, lane: input.lane, keys, flags: {}, mastered: /* @__PURE__ */ new Set() });
+  }
+  try {
+    const { ensureStage34Tables: ensureStage34Tables2 } = await Promise.resolve().then(() => (init_brain_stage34(), brain_stage34_exports));
+    await ensureStage34Tables2();
+    const { rows } = await pool.query(
+      `SELECT strategy, live_enabled FROM brain_strategy_stage_flags
+        WHERE user_id=$1 AND lane=$2 AND strategy = ANY($3::text[])`,
+      [input.userId, input.lane, keys]
+    );
+    const flags = {};
+    for (const r of rows) flags[normalizeGateKey(r.strategy)] = r.live_enabled === true;
+    const mastered = await masteredKeys(input.userId, input.lane);
+    const verdict = evaluateSolFxGate({ gatesOn: true, lane: input.lane, keys, flags, mastered });
+    if (!verdict.allowed) {
+      void auditGateBlock(input.userId, input.lane, keys, input.symbol, verdict.reason);
+    }
+    return verdict;
+  } catch (e) {
+    const reason = `live gate store unreadable (${e?.message ?? e}) \u2014 live entry blocked rather than guessed; paper/shadow unaffected`;
+    void auditGateBlock(input.userId, input.lane, keys, input.symbol, reason);
+    return { allowed: false, matchedKey: null, reason };
+  }
+}
+function fxReadinessFromCache(raw, nowMs) {
+  const entries = !raw ? [] : typeof raw.balance === "number" && raw.lastUpdated ? [raw] : Object.values(raw).filter((e) => e && typeof e === "object" && typeof e.balance === "number" && e.lastUpdated);
+  const freshest = entries.reduce((a, e) => Math.max(a, new Date(e.lastUpdated).getTime() || 0), 0);
+  const mt5Connected = entries.length > 0;
+  const balanceAgeMin = freshest ? Math.max(0, Math.round((nowMs - freshest) / 6e4)) : null;
+  const freshBalance = entries.some(
+    (e) => e.balance > 0 && nowMs - new Date(e.lastUpdated).getTime() < 15 * 6e4
+  );
+  const blockers = [];
+  if (!mt5Connected) {
+    blockers.push("MT5 is not connected (no account data seen) \u2014 the gate is armed, but no MT5 signal can execute until the terminal connects; TradeLocker/DXtrade fan-out still needs its own connection");
+  } else if (!freshBalance) {
+    blockers.push(`MT5 balance is stale (last seen ${balanceAgeMin ?? "\u2014"} min ago; the engine's freshness window is 15 min) \u2014 the FX safety gate will hold live entries until a fresh balance lands`);
+  }
+  return { mt5Connected, freshBalance, balanceAgeMin, blockers };
+}
+function getFxReadiness(userId) {
+  return fxReadinessFromCache(global.mt5AccountData?.[userId], Date.now());
+}
+async function getSolReadiness(userId) {
+  try {
+    const { rows } = await pool.query(
+      `SELECT live_trade_enabled, server_wallet_key FROM sol_engine_settings WHERE user_id=$1`,
+      [userId]
+    );
+    if (!rows[0]) {
+      return {
+        liveTradeEnabled: null,
+        serverWalletConnected: null,
+        blockers: ["Sol engine settings not found \u2014 the gate is armed, but the engine itself still needs Live Trade enabled in Sol settings before anything can execute"]
+      };
+    }
+    const liveTradeEnabled = rows[0].live_trade_enabled === true;
+    const serverWalletConnected = !!rows[0].server_wallet_key;
+    const blockers = [];
+    if (!liveTradeEnabled) {
+      blockers.push("Sol Live Trade is OFF in engine settings \u2014 strategy gate armed, engine will not execute until you enable Live Trade there");
+    }
+    if (!serverWalletConnected) {
+      blockers.push("no server wallet connected \u2014 live signals queue for Phantom approval instead of auto-executing");
+    }
+    return { liveTradeEnabled, serverWalletConnected, blockers };
+  } catch {
+    return {
+      liveTradeEnabled: null,
+      serverWalletConnected: null,
+      blockers: ["Sol engine settings could not be read \u2014 gate armed; live execution state unproven until the engine answers"]
+    };
+  }
+}
+var solFxLiveGatesOn, normalizeGateKey, _masteryCache, MASTERY_CACHE_MS, _blockAuditAt, BLOCK_AUDIT_THROTTLE_MS;
+var init_sol_fx_live_gates = __esm({
+  "server/services/sol-fx-live-gates.ts"() {
+    "use strict";
+    init_db();
+    init_brain_self_teaching();
+    solFxLiveGatesOn = () => process.env.BRAIN_SOL_FX_LIVE_GATES !== "off";
+    normalizeGateKey = (v) => String(v ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    _masteryCache = /* @__PURE__ */ new Map();
+    MASTERY_CACHE_MS = 6e4;
+    _blockAuditAt = /* @__PURE__ */ new Map();
+    BLOCK_AUDIT_THROTTLE_MS = 36e5;
+  }
+});
+
 // server/services/pair-filter.ts
 var pair_filter_exports = {};
 __export(pair_filter_exports, {
@@ -31823,6 +34968,28 @@ async function processDecision(userId, decision, newsCtx) {
     } catch (_paperErr) {
       console.error(`[Paper Mode] Check failed for user ${userId} (non-critical, falling through to live path):`, _paperErr?.message);
     }
+    {
+      const _gateKeys = await Promise.resolve().then(() => (init_sol_fx_live_gates(), sol_fx_live_gates_exports)).then((m) => m.fxGateKeys(decision)).catch(() => [String(decision.strategy || "auto").toLowerCase()]);
+      const _liveGate = await Promise.resolve().then(() => (init_sol_fx_live_gates(), sol_fx_live_gates_exports)).then((m) => m.consultSolFxLiveGate({
+        userId,
+        lane: "fx",
+        keys: _gateKeys,
+        symbol: decision.symbol
+      })).catch((e) => ({
+        allowed: false,
+        matchedKey: null,
+        reason: `live gate consult failed (${e?.message ?? e}) \u2014 live entry blocked rather than guessed`
+      }));
+      if (!_liveGate.allowed) {
+        addActivity(userId, {
+          type: "info",
+          symbol: decision.symbol,
+          message: `\u{1F6A6} LIVE entry BLOCKED (per-strategy gate): ${decision.direction} ${decision.symbol} [${(decision.strategy || "auto").toUpperCase()}] \u2014 ${_liveGate.reason}. Paper/shadow keep learning.`
+        });
+        state.signalsGenerated++;
+        return;
+      }
+    }
     if (state.drawdownShieldActive && config.accountBalance > 0) {
       const shieldLot = Math.max(0.01, Math.round(config.accountBalance * 25e-4 / 1e3 * 100) / 100);
       const shieldFinal = Math.min(shieldLot, safeMaxLot);
@@ -35781,7 +38948,7 @@ async function runFxModelsCycle(userId, ctx) {
          ON CONFLICT (user_id, symbol, day, hour_utc) DO UPDATE SET day_type=EXCLUDED.day_type, auto_model=EXCLUDED.auto_model,
            trend_score=EXCLUDED.trend_score, adx_m15=EXCLUDED.adx_m15, rel_volume=EXCLUDED.rel_volume, atr=EXCLUDED.atr,
            h1_trend=EXCLUDED.h1_trend, h4_trend=EXCLUDED.h4_trend, features=EXCLUDED.features`,
-        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num4(snap.adx), num4(snap.relativeVolume), num4(snap.atr), h1?.trend ?? null, h4?.trend ?? null, JSON.stringify(features)]
+        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num6(snap.adx), num6(snap.relativeVolume), num6(snap.atr), h1?.trend ?? null, h4?.trend ?? null, JSON.stringify(features)]
       ).catch(() => {
       });
       const candle = Math.floor(now.getTime() / 36e5);
@@ -35805,7 +38972,7 @@ async function runFxModelsCycle(userId, ctx) {
     console.error("[fx-models] cycle failed (non-fatal):", e?.message || e);
   }
 }
-function num4(x) {
+function num6(x) {
   const n = Number(x);
   return Number.isFinite(n) ? n : null;
 }
@@ -36801,7 +39968,7 @@ async function runCryptoModelsCycle(userId, symbols) {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULL,$11,$12,$13::jsonb,'crypto')
          ON CONFLICT (user_id, symbol, day, hour_utc) DO UPDATE SET day_type=EXCLUDED.day_type, auto_model=EXCLUDED.auto_model, trend_score=EXCLUDED.trend_score,
            adx_m15=EXCLUDED.adx_m15, rel_volume=EXCLUDED.rel_volume, h1_trend=EXCLUDED.h1_trend, h4_trend=EXCLUDED.h4_trend, features=EXCLUDED.features, engine='crypto'`,
-        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num4(adx), num4(relVolume), t1, t4, JSON.stringify(features)]
+        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num6(adx), num6(relVolume), t1, t4, JSON.stringify(features)]
       ).catch(() => {
       });
       lastShadowCandle.set(key, candle);
@@ -41838,2261 +45005,6 @@ var init_engine_consensus = __esm({
   "server/services/engine-consensus.ts"() {
     "use strict";
     init_db();
-  }
-});
-
-// server/services/ensure-kalshi-perp-live-tables.ts
-function ensureKalshiPerpLiveTables() {
-  if (!_ensured11) {
-    _ensured11 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_live_trades (
-      id serial PRIMARY KEY, user_id int NOT NULL,
-      shadow_trade_id int NOT NULL UNIQUE,
-      strategy text NOT NULL, ticker text NOT NULL, underlying text NOT NULL,
-      direction text NOT NULL,
-      contracts double precision NOT NULL DEFAULT 0,
-      entry_price double precision, stop_loss double precision NOT NULL, take_profit double precision NOT NULL,
-      sl_pct double precision NOT NULL, notional_usd double precision NOT NULL DEFAULT 0,
-      max_hours double precision NOT NULL,
-      entry_order_id text, entry_client_order_id text,
-      status text NOT NULL DEFAULT 'pending_entry',
-      exit_price double precision, exit_reason text,
-      gross_pnl_usd double precision, funding_usd double precision, net_pnl_usd double precision,
-      return_pct double precision, r_multiple double precision,
-      opened_at timestamptz, closed_at timestamptz,
-      last_reconciled_at timestamptz, notes text,
-      created_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_perp_live_trades_user_status ON kalshi_perp_live_trades (user_id, status)`)).then(() => pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_live_orders (
-      id serial PRIMARY KEY, user_id int NOT NULL, live_trade_id int,
-      kind text NOT NULL, client_order_id text NOT NULL UNIQUE,
-      order_id text, ticker text NOT NULL, side text NOT NULL,
-      count double precision NOT NULL, price double precision NOT NULL,
-      status text NOT NULL DEFAULT 'sending',
-      fill_count double precision, remaining_count double precision, avg_fill_price double precision,
-      error text, reconcile_attempts int NOT NULL DEFAULT 0,
-      created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_perp_live_orders_trade ON kalshi_perp_live_orders (live_trade_id)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS fees_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS cost_model text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => void 0).catch((e) => {
-      _ensured11 = null;
-      throw e;
-    });
-  }
-  return _ensured11;
-}
-var _ensured11;
-var init_ensure_kalshi_perp_live_tables = __esm({
-  "server/services/ensure-kalshi-perp-live-tables.ts"() {
-    "use strict";
-    init_db();
-    _ensured11 = null;
-  }
-});
-
-// server/services/cred-store.ts
-import * as path2 from "path";
-var DATA_DIR;
-var init_cred_store = __esm({
-  "server/services/cred-store.ts"() {
-    "use strict";
-    init_db();
-    DATA_DIR = path2.join(process.cwd(), "data");
-  }
-});
-
-// server/services/kalshi-perp-costs.ts
-function feeValueToBps(v) {
-  const n = typeof v === "string" ? parseFloat(v) : Number(v);
-  if (!Number.isFinite(n) || n < 0) return null;
-  const bps = n <= 0.1 ? n * 1e4 : n;
-  return saneBps(bps) ? Math.round(bps * 1e4) / 1e4 : null;
-}
-function pickFee(entry, keys) {
-  for (const k of keys) {
-    if (entry && entry[k] != null) {
-      const bps = feeValueToBps(entry[k]);
-      if (bps != null) return bps;
-    }
-  }
-  return null;
-}
-function parseFeeTiersPayload(data) {
-  const arr = Array.isArray(data) ? data : Array.isArray(data?.fee_tiers) ? data.fee_tiers : Array.isArray(data?.feeTiers) ? data.feeTiers : Array.isArray(data?.tiers) ? data.tiers : [];
-  let best = null;
-  for (const entry of arr) {
-    const takerBps = pickFee(entry, TAKER_KEYS);
-    const makerBps = pickFee(entry, MAKER_KEYS);
-    if (takerBps == null || makerBps == null) continue;
-    if (!best || takerBps > best.takerBps) best = { takerBps, makerBps, source: "api" };
-  }
-  return best;
-}
-function resolveFeeSchedule(api) {
-  return api ?? PUBLISHED_FEE_SCHEDULE;
-}
-function feeUsd(notionalUsd, schedule, liquidity) {
-  if (!(notionalUsd > 0)) return 0;
-  const bps = liquidity === "maker" ? schedule.makerBps : schedule.takerBps;
-  return notionalUsd * bps / 1e4;
-}
-var exactCostsEnabled, COST_MODEL_EXACT, PERP_FEE_TAKER_BPS, PERP_FEE_MAKER_BPS, PUBLISHED_FEE_SCHEDULE, saneBps, TAKER_KEYS, MAKER_KEYS, etDateFmt;
-var init_kalshi_perp_costs = __esm({
-  "server/services/kalshi-perp-costs.ts"() {
-    "use strict";
-    exactCostsEnabled = () => process.env.KALSHI_PERP_EXACT_COSTS !== "off";
-    COST_MODEL_EXACT = "exact_v1";
-    PERP_FEE_TAKER_BPS = 12;
-    PERP_FEE_MAKER_BPS = 5;
-    PUBLISHED_FEE_SCHEDULE = {
-      takerBps: PERP_FEE_TAKER_BPS,
-      makerBps: PERP_FEE_MAKER_BPS,
-      source: "published"
-    };
-    saneBps = (v) => Number.isFinite(v) && v >= 0 && v <= 100;
-    TAKER_KEYS = ["taker_fee_bps", "taker_bps", "taker_fee", "takerFeeBps", "taker"];
-    MAKER_KEYS = ["maker_fee_bps", "maker_bps", "maker_fee", "makerFeeBps", "maker"];
-    etDateFmt = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", weekday: "short" });
-  }
-});
-
-// server/services/kalshi-perp-small-account.ts
-function perpSaMode(equityUsd) {
-  if (equityUsd == null || !Number.isFinite(equityUsd) || equityUsd < SA_SURVIVAL_MAX_USD()) return "survival";
-  if (equityUsd < SA_GROWTH_MAX_USD()) return "growth";
-  return "standard";
-}
-function perpSaRiskPct(mode) {
-  if (mode === "survival") return num5("KALSHI_PERP_SA_SURVIVAL_RISK_PCT", 2);
-  if (mode === "growth") return num5("KALSHI_PERP_SA_GROWTH_RISK_PCT", 3);
-  return null;
-}
-function perpSaMaxOpen(mode) {
-  if (mode === "survival") return Math.max(1, Math.floor(num5("KALSHI_PERP_SA_SURVIVAL_MAX_OPEN", 1)));
-  if (mode === "growth") return Math.max(1, Math.floor(num5("KALSHI_PERP_SA_GROWTH_MAX_OPEN", 2)));
-  return null;
-}
-function floorToIncrement(x, increment = SA_MIN_INCREMENT()) {
-  if (!(x > 0) || !(increment > 0)) return 0;
-  const v = Math.floor((x + 1e-9) / increment) * increment;
-  return Math.round(v * 1e6) / 1e6;
-}
-function formatPerpCount(count) {
-  const c = floorToIncrement(count);
-  if (!(c > 0)) return "0";
-  const s = c.toFixed(2);
-  return s.includes(".") ? s.replace(/0+$/, "").replace(/\.$/, "") : s;
-}
-function sizePerpByRisk(input) {
-  const { equityUsd, price, slPct, mode } = input;
-  const riskPct = perpSaRiskPct(mode);
-  const fail = (reason) => ({ contracts: 0, notionalUsd: 0, riskUsd: 0, targetUsd: 0, cappedBy: "risk", reason });
-  if (riskPct == null) return fail("standard mode sizes with the legacy fixed-$250 target, not the risk ladder");
-  if (!(equityUsd > 0)) return fail("no equity to size against");
-  if (!(price > 0)) return fail("no price to size against");
-  if (!(slPct > 0)) return fail("no stop distance to size against");
-  const riskUsd = equityUsd * riskPct / 100;
-  const riskPerContract = price * slPct / 100;
-  const byRisk = riskUsd / riskPerContract;
-  const byNotionalCap = SA_NOTIONAL_CAP_USD() / price;
-  const leverage = input.leverage != null && input.leverage > 0 ? input.leverage : null;
-  const byMargin = input.availableMarginUsd != null && input.availableMarginUsd >= 0 && leverage != null ? input.availableMarginUsd * leverage / price : Infinity;
-  const raw = Math.min(byRisk, byNotionalCap, byMargin);
-  const cappedBy = raw === byMargin ? "margin" : raw === byNotionalCap ? "notional_cap" : "risk";
-  const contracts = floorToIncrement(raw);
-  const increment = SA_MIN_INCREMENT();
-  if (contracts < increment) {
-    return {
-      contracts: 0,
-      notionalUsd: 0,
-      riskUsd,
-      targetUsd: raw * price,
-      cappedBy,
-      reason: `risk $${riskUsd.toFixed(2)} (${riskPct}% of $${equityUsd.toFixed(2)}) at a ${slPct.toFixed(2)}% stop on a $${price.toFixed(2)} perp sizes below the ${increment}-contract minimum`
-    };
-  }
-  return { contracts, notionalUsd: contracts * price, riskUsd, targetUsd: raw * price, cappedBy, reason: null };
-}
-function perpLossStreak(closesNewestFirst) {
-  let n = 0;
-  for (const c of closesNewestFirst) {
-    if (c.netPnlUsd != null && Number.isFinite(c.netPnlUsd) && c.netPnlUsd < 0) n++;
-    else break;
-  }
-  return n;
-}
-var num5, smallAccountEnabled, SA_SURVIVAL_MAX_USD, SA_GROWTH_MAX_USD, SA_NOTIONAL_CAP_USD, SA_EQUITY_FLOOR_USD, SA_LOSS_STREAK, SA_MIN_INCREMENT;
-var init_kalshi_perp_small_account = __esm({
-  "server/services/kalshi-perp-small-account.ts"() {
-    "use strict";
-    init_runtime_state();
-    num5 = (n, d) => {
-      const v = Number(process.env[n]);
-      return Number.isFinite(v) && v > 0 ? v : d;
-    };
-    smallAccountEnabled = () => process.env.KALSHI_PERP_SMALL_ACCOUNT !== "off";
-    SA_SURVIVAL_MAX_USD = () => num5("KALSHI_PERP_SA_SURVIVAL_MAX_USD", 100);
-    SA_GROWTH_MAX_USD = () => num5("KALSHI_PERP_SA_GROWTH_MAX_USD", 1e3);
-    SA_NOTIONAL_CAP_USD = () => num5("KALSHI_PERP_SA_NOTIONAL_CAP_USD", 250);
-    SA_EQUITY_FLOOR_USD = () => num5("KALSHI_PERP_SA_EQUITY_FLOOR_USD", 10);
-    SA_LOSS_STREAK = () => Math.max(1, Math.floor(num5("KALSHI_PERP_SA_LOSS_STREAK", 3)));
-    SA_MIN_INCREMENT = () => num5("KALSHI_PERP_SA_MIN_INCREMENT", 0.02);
-  }
-});
-
-// server/services/kalshi-trading.ts
-import * as fs2 from "fs";
-import * as path3 from "path";
-import * as crypto7 from "crypto";
-function loadAllCreds() {
-  try {
-    if (fs2.existsSync(CREDS_FILE)) return JSON.parse(fs2.readFileSync(CREDS_FILE, "utf-8"));
-  } catch (e) {
-    console.error("[Kalshi] Credential store is unreadable (corrupted JSON?) \u2014 treating as empty:", e?.message);
-  }
-  return {};
-}
-function loadKalshiCredentials(userId) {
-  return loadAllCreds()[String(userId)] ?? null;
-}
-async function getOrRefreshToken(userId, creds) {
-  const existing = _sessions.get(userId);
-  if (existing && Date.now() < existing.expiresAt) return existing.token;
-  const res2 = await fetch(`${KALSHI_BASE}/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Accept": "application/json", "User-Agent": "VEDD-Trading-AI/1.0" },
-    body: JSON.stringify({ email: creds.email, password: creds.password }),
-    signal: AbortSignal.timeout(1e4)
-  });
-  if (!res2.ok) {
-    const body = await res2.text();
-    if (res2.status === 404) {
-      throw new Error("Kalshi no longer supports email/password API login. Please connect using an API Key instead (Kalshi \u2192 Settings \u2192 API Keys \u2192 kalshi.com/account/api).");
-    }
-    throw new Error(`Kalshi login failed (${res2.status}): ${body.slice(0, 200)}`);
-  }
-  const data = await res2.json();
-  const token = data.token ?? data.access_token;
-  const memberId = data.member_id ?? "";
-  if (!token) throw new Error("Kalshi login response missing token field");
-  const session2 = { token, memberId, expiresAt: Date.now() + 20 * 60 * 60 * 1e3 };
-  _sessions.set(userId, session2);
-  return token;
-}
-function signKalshiRequest(privateKeyPem, timestampMs, method, endpoint) {
-  const pathOnly = endpoint.split("?")[0];
-  const message = String(timestampMs) + method.toUpperCase() + KALSHI_PATH_PREFIX + pathOnly;
-  const keyObject = crypto7.createPrivateKey(privateKeyPem);
-  if (keyObject.asymmetricKeyType === "ed25519") {
-    return crypto7.sign(null, Buffer.from(message, "utf8"), keyObject).toString("base64");
-  }
-  const sign2 = crypto7.createSign("sha256");
-  sign2.update(message);
-  sign2.end();
-  return sign2.sign(
-    {
-      key: keyObject,
-      padding: crypto7.constants.RSA_PKCS1_PSS_PADDING,
-      saltLength: crypto7.constants.RSA_PSS_SALTLEN_DIGEST
-    },
-    "base64"
-  );
-}
-async function getAuthHeaders(userId, method, endpoint) {
-  const creds = loadKalshiCredentials(userId);
-  if (!creds) throw new Error("No Kalshi credentials saved for this account");
-  const base = { "Accept": "application/json", "User-Agent": "VEDD-Trading-AI/1.0" };
-  if (creds.authMethod === "apikey" && creds.keyId && creds.privateKeyPem) {
-    const ts = Date.now();
-    const sig = signKalshiRequest(creds.privateKeyPem, ts, method, endpoint);
-    return {
-      ...base,
-      "KALSHI-ACCESS-KEY": creds.keyId,
-      "KALSHI-ACCESS-TIMESTAMP": String(ts),
-      "KALSHI-ACCESS-SIGNATURE": sig
-    };
-  }
-  const token = await getOrRefreshToken(userId, creds);
-  return { ...base, "Authorization": `Bearer ${token}` };
-}
-async function kalshiMarginFetchRaw(userId, endpoint) {
-  const headers = await getAuthHeaders(userId, "GET", endpoint);
-  const res2 = await fetch(`${perpHost()}${endpoint}`, { headers, signal: AbortSignal.timeout(1e4) });
-  const bodyText = await res2.text();
-  return { status: res2.status, bodyText };
-}
-async function kalshiMarginGet(userId, endpoint) {
-  const { status, bodyText } = await kalshiMarginFetchRaw(userId, endpoint);
-  if (status < 200 || status >= 300) {
-    throw new Error(`Kalshi margin GET ${endpoint} failed (${status}): ${bodyText.slice(0, 200)}`);
-  }
-  return JSON.parse(bodyText);
-}
-function parseMarginEnabled(data) {
-  if (data === true) return true;
-  if (!data || typeof data !== "object") return false;
-  return data.enabled === true || data.margin_enabled === true || data.is_enabled === true;
-}
-async function getKalshiMarginEnabled(userId) {
-  const data = await kalshiMarginGet(userId, "/margin/enabled");
-  return parseMarginEnabled(data);
-}
-function pickFp(obj, keys) {
-  if (!obj || typeof obj !== "object") return null;
-  for (const k of keys) {
-    const v = fpNum(obj[k]);
-    if (v != null) return v;
-  }
-  return null;
-}
-function nullMarginBalance() {
-  return { cashUsd: null, positionValueUsd: null, equityUsd: null, maintenanceMarginUsd: null, availableUsd: null };
-}
-function parseKalshiMarginBalanceCurrent(data) {
-  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
-  const hasSubs = Array.isArray(data.subaccount_balances);
-  const hasSettled = data.settled_funds != null && data.settled_funds !== "";
-  if (!hasSubs && !hasSettled) return null;
-  const settled = hasSettled ? fpNum(data.settled_funds) : null;
-  if (hasSettled && settled == null) return { balance: nullMarginBalance(), breakdown: null };
-  let subsSeen = false;
-  let equitySum = 0;
-  let positionValueSum = 0;
-  let maintenanceMarginSum = 0;
-  let reportedAvailableSum = 0;
-  let derivedFreeSum = 0;
-  const rows = [];
-  if (hasSubs) {
-    for (const s of data.subaccount_balances) {
-      if (!s || typeof s !== "object" || Array.isArray(s)) return { balance: nullMarginBalance(), breakdown: null };
-      const vals = {};
-      for (const f of MARGIN_SUBACCOUNT_FIELDS) {
-        const v = fpNum(s[f]);
-        if (v == null) return { balance: nullMarginBalance(), breakdown: null };
-        vals[f] = v;
-      }
-      subsSeen = true;
-      equitySum += vals.account_equity;
-      positionValueSum += vals.position_value;
-      maintenanceMarginSum += vals.maintenance_margin;
-      reportedAvailableSum += vals.available_balance;
-      const derivedFree = Math.max(0, vals.account_equity - vals.initial_margin - vals.resting_orders_margin);
-      derivedFreeSum += derivedFree;
-      rows.push({
-        subaccount: fpNum(s.subaccount),
-        subaccountType: typeof s.subaccount_type === "string" ? s.subaccount_type : null,
-        accountEquityUsd: vals.account_equity,
-        initialMarginUsd: vals.initial_margin,
-        maintenanceMarginUsd: vals.maintenance_margin,
-        restingOrdersMarginUsd: vals.resting_orders_margin,
-        positionValueUsd: vals.position_value,
-        availableBalanceRawUsd: vals.available_balance,
-        derivedFreeMarginUsd: derivedFree
-      });
-    }
-  }
-  const views = [];
-  if (settled != null) views.push(settled);
-  if (subsSeen) views.push(equitySum);
-  const equityUsd = views.length ? Math.max(...views) : null;
-  let availableUsd = null;
-  if (equityUsd != null) {
-    const unallocatedSettled = settled != null ? Math.max(0, settled - equitySum) : 0;
-    availableUsd = Math.min(equityUsd, Math.max(reportedAvailableSum, derivedFreeSum) + unallocatedSettled);
-  }
-  const balance = {
-    cashUsd: settled,
-    positionValueUsd: subsSeen ? positionValueSum : null,
-    equityUsd,
-    maintenanceMarginUsd: subsSeen ? maintenanceMarginSum : null,
-    availableUsd
-  };
-  const breakdown = {
-    settledFundsUsd: settled,
-    subaccounts: rows,
-    sumSubaccountEquityUsd: subsSeen ? equitySum : null,
-    equityUsd,
-    availableUsd
-  };
-  return { balance, breakdown };
-}
-function normalizeKalshiMarginBalanceCurrent(data) {
-  const parsed = parseKalshiMarginBalanceCurrent(data);
-  return parsed ? parsed.balance : null;
-}
-function kalshiMarginBalanceBreakdown(data) {
-  const parsed = parseKalshiMarginBalanceCurrent(data) ?? parseKalshiMarginBalanceCurrent(data?.balance);
-  return parsed ? parsed.breakdown : null;
-}
-function normalizeMarginBalance(data) {
-  const current2 = normalizeKalshiMarginBalanceCurrent(data) ?? normalizeKalshiMarginBalanceCurrent(data?.balance);
-  if (current2) return current2;
-  let src = data?.balance ?? data ?? null;
-  if (Array.isArray(data?.subaccounts)) {
-    src = data.subaccounts.find((s) => Number(s?.subaccount ?? 0) === 0) ?? data.subaccounts[0] ?? src;
-  } else if (data && typeof data === "object" && data["0"] && typeof data["0"] === "object") {
-    src = data["0"];
-  }
-  const cashUsd = pickFp(src, ["cash_balance", "cash", "available_cash", "available_balance", "balance"]);
-  const positionValueUsd = pickFp(src, ["position_value", "positions_value", "market_value", "position_notional_value"]);
-  const reportedEquity = pickFp(src, ["portfolio_value", "equity", "total_equity", "account_value", "net_liquidation_value"]);
-  const equityUsd = reportedEquity ?? (cashUsd != null && positionValueUsd != null ? cashUsd + positionValueUsd : cashUsd);
-  const maintenanceMarginUsd = pickFp(src, ["maintenance_margin", "maintenance_margin_requirement", "maintenance_requirement"]);
-  const availableUsd = pickFp(src, ["available_balance", "available_cash"]);
-  return { cashUsd, positionValueUsd, equityUsd, maintenanceMarginUsd, availableUsd };
-}
-async function getKalshiMarginBalance(userId) {
-  const data = await kalshiMarginGet(userId, "/margin/balance");
-  return normalizeMarginBalance(data);
-}
-function marginBodySnippet(bodyText) {
-  const collapsed = bodyText.replace(/\s+/g, " ").trim();
-  return collapsed.length > MARGIN_DIAG_SNIPPET_MAX ? `${collapsed.slice(0, MARGIN_DIAG_SNIPPET_MAX)}\u2026` : collapsed;
-}
-function marginCallDiagnosticFromHttp(endpoint, httpStatus, bodyText) {
-  return {
-    endpoint,
-    ok: httpStatus >= 200 && httpStatus < 300,
-    httpStatus,
-    bodySnippet: marginBodySnippet(bodyText),
-    errorMessage: null
-  };
-}
-function marginCallDiagnosticFromError(endpoint, err) {
-  return {
-    endpoint,
-    ok: false,
-    httpStatus: null,
-    bodySnippet: null,
-    errorMessage: err instanceof Error ? err.message : String(err)
-  };
-}
-function parseMarginEnabledOrNull(data) {
-  if (data === true || data === false) return data;
-  if (!data || typeof data !== "object") return null;
-  for (const k of ["enabled", "margin_enabled", "is_enabled"]) {
-    if (typeof data[k] === "boolean") return data[k];
-  }
-  return null;
-}
-function tryParseJson(text2) {
-  try {
-    return JSON.parse(text2);
-  } catch {
-    return void 0;
-  }
-}
-async function runMarginDiagnosticCall(userId, endpoint) {
-  try {
-    const { status, bodyText } = await kalshiMarginFetchRaw(userId, endpoint);
-    return { call: marginCallDiagnosticFromHttp(endpoint, status, bodyText), data: tryParseJson(bodyText) };
-  } catch (e) {
-    return { call: marginCallDiagnosticFromError(endpoint, e), data: void 0 };
-  }
-}
-async function getKalshiMarginDiagnostic(userId) {
-  const [enabledRes, balanceRes] = await Promise.all([
-    runMarginDiagnosticCall(userId, "/margin/enabled"),
-    runMarginDiagnosticCall(userId, "/margin/balance")
-  ]);
-  return {
-    checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
-    host: perpHost().includes("demo") ? "demo" : "prod",
-    enabled: enabledRes.call,
-    enabledParsed: enabledRes.call.ok && enabledRes.data !== void 0 ? parseMarginEnabledOrNull(enabledRes.data) : null,
-    balance: balanceRes.call,
-    balanceParsed: balanceRes.call.ok && balanceRes.data !== void 0 ? normalizeMarginBalance(balanceRes.data) : null,
-    balanceBreakdown: balanceRes.call.ok && balanceRes.data !== void 0 ? kalshiMarginBalanceBreakdown(balanceRes.data) : null
-  };
-}
-function normalizeMarginPosition(raw) {
-  if (!raw || typeof raw !== "object") return null;
-  const ticker = String(raw.ticker ?? raw.market_ticker ?? "");
-  if (!ticker) return null;
-  let contracts = fpNum(raw.position_fp ?? raw.position ?? raw.contracts ?? raw.quantity ?? raw.count);
-  if (contracts == null) return null;
-  const sideRaw = String(raw.side ?? raw.direction ?? "").toLowerCase();
-  if (contracts > 0 && (sideRaw === "ask" || sideRaw === "short" || sideRaw === "sell")) contracts = -contracts;
-  if (contracts === 0) return null;
-  return {
-    ticker,
-    contracts,
-    entryPrice: fpNum(raw.average_entry_price ?? raw.entry_price ?? raw.avg_entry_price ?? raw.average_price),
-    unrealizedPnlUsd: fpNum(raw.unrealized_pnl ?? raw.unrealized_pnl_usd ?? raw.unrealized_profit_loss),
-    subaccount: raw.subaccount != null && Number.isFinite(Number(raw.subaccount)) ? Number(raw.subaccount) : null
-  };
-}
-function normalizeMarginPositions(data) {
-  const list = Array.isArray(data) ? data : data?.positions ?? data?.market_positions ?? [];
-  return list.map(normalizeMarginPosition).filter((p) => !!p);
-}
-async function getKalshiMarginPositions(userId) {
-  const data = await kalshiMarginGet(userId, "/margin/positions");
-  const all = normalizeMarginPositions(data);
-  const primary = all.filter((p) => p.subaccount == null || p.subaccount === 0);
-  return primary.length || !all.length ? primary : all;
-}
-function normalizeMarginOrder(raw) {
-  if (!raw || typeof raw !== "object") return null;
-  const orderId = String(raw.order_id ?? raw.id ?? "");
-  if (!orderId) return null;
-  return {
-    orderId,
-    clientOrderId: raw.client_order_id != null ? String(raw.client_order_id) : null,
-    ticker: String(raw.ticker ?? ""),
-    side: String(raw.side ?? ""),
-    status: String(raw.status ?? ""),
-    fillCount: fpNum(raw.fill_count) ?? 0,
-    remainingCount: fpNum(raw.remaining_count) ?? 0,
-    avgFillPrice: fpNum(raw.average_fill_price ?? raw.avg_fill_price)
-  };
-}
-async function getKalshiMarginOrders(userId, limit = 100) {
-  const data = await kalshiMarginGet(userId, `/margin/orders?limit=${Math.max(1, Math.min(200, Math.floor(limit)))}`);
-  const list = Array.isArray(data) ? data : data?.orders ?? [];
-  return list.map(normalizeMarginOrder).filter((o) => !!o);
-}
-async function findKalshiMarginOrderByClientId(userId, clientOrderId) {
-  const orders = await getKalshiMarginOrders(userId, 200);
-  return orders.find((o) => o.clientOrderId === clientOrderId) ?? null;
-}
-function formatMarginPrice(price, tickSize) {
-  const tick = tickSize != null && tickSize > 0 ? tickSize : 1e-4;
-  const decimals = Math.min(6, Math.max(0, Math.round(-Math.log10(tick))));
-  const rounded = Math.round(price / tick) * tick;
-  return rounded.toFixed(decimals);
-}
-function buildMarginOrderBody(input) {
-  const body = {
-    ticker: input.ticker,
-    client_order_id: input.clientOrderId,
-    side: input.side,
-    count: input.fractional ? formatPerpCount(input.count) : String(Math.max(1, Math.floor(input.count))),
-    price: formatMarginPrice(input.price, input.tickSize),
-    time_in_force: "immediate_or_cancel",
-    self_trade_prevention_type: "taker_at_cross"
-  };
-  if (input.reduceOnly) body.reduce_only = true;
-  return body;
-}
-function classifyMarginOrderHttp(status, data) {
-  if (status != null && status >= 200 && status < 300 && data && typeof data === "object" && (data.order_id || data.order?.order_id)) return "responded";
-  if (status != null && status >= 400 && status < 500 && data && typeof data === "object") return "rejected";
-  return "ambiguous";
-}
-async function placeKalshiMarginOrder(userId, input) {
-  const body = buildMarginOrderBody(input);
-  const headers = await getAuthHeaders(userId, "POST", "/margin/orders");
-  let status = null;
-  let data = null;
-  let transportError = "";
-  try {
-    const res2 = await fetch(`${perpHost()}/margin/orders`, {
-      method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(12e3)
-    });
-    status = res2.status;
-    const text2 = await res2.text().catch(() => "");
-    try {
-      data = text2 ? JSON.parse(text2) : null;
-    } catch {
-      data = null;
-    }
-  } catch (e) {
-    transportError = e?.message ?? String(e);
-  }
-  const cls = classifyMarginOrderHttp(status, data);
-  if (cls === "responded") {
-    const o = data.order ?? data;
-    return {
-      outcome: "responded",
-      orderId: String(o.order_id ?? ""),
-      fillCount: fpNum(o.fill_count) ?? 0,
-      remainingCount: fpNum(o.remaining_count) ?? 0,
-      avgFillPrice: fpNum(o.average_fill_price ?? o.avg_fill_price)
-    };
-  }
-  if (cls === "rejected") {
-    const err = data.error ?? data;
-    return {
-      outcome: "rejected",
-      status: status ?? 0,
-      code: String(err?.code ?? ""),
-      message: String(err?.message ?? err?.details ?? `HTTP ${status}`).slice(0, 300)
-    };
-  }
-  return { outcome: "ambiguous", status, error: transportError || `unparseable or error response (HTTP ${status})` };
-}
-async function getKalshiMarginFills(userId, ticker, limit = 50) {
-  try {
-    const data = await kalshiMarginGet(userId, `/margin/fills?ticker=${encodeURIComponent(ticker)}&limit=${Math.max(1, Math.min(100, Math.floor(limit)))}`);
-    return Array.isArray(data) ? data : data?.fills ?? [];
-  } catch {
-    return [];
-  }
-}
-async function getKalshiMarginFundingHistoryUsd(userId, ticker, fromMs, toMs) {
-  try {
-    const qs = new URLSearchParams({
-      ticker,
-      start_date: new Date(fromMs).toISOString(),
-      end_date: new Date(toMs).toISOString()
-    });
-    const data = await kalshiMarginGet(userId, `/margin/funding_history?${qs.toString()}`);
-    const list = Array.isArray(data) ? data : data?.funding_history ?? data?.history ?? [];
-    let sum = 0;
-    let parsed = 0;
-    for (const e of list) {
-      const v = fpNum(e?.funding_amount ?? e?.amount ?? e?.payment_amount);
-      if (v != null) {
-        sum += v;
-        parsed++;
-      }
-    }
-    if (list.length && !parsed) return null;
-    return sum;
-  } catch {
-    return null;
-  }
-}
-async function getKalshiMarginFeeTiers(userId) {
-  const hit = _feeTierCache.get(userId);
-  if (hit && Date.now() - hit.at < FEE_TIER_TTL_MS) return hit.schedule;
-  let schedule = null;
-  try {
-    const data = await kalshiMarginGet(userId, "/margin/fee_tiers");
-    schedule = parseFeeTiersPayload(data);
-  } catch {
-    schedule = null;
-  }
-  _feeTierCache.set(userId, { at: Date.now(), schedule });
-  return schedule;
-}
-var KALSHI_BASE, KALSHI_PATH_PREFIX, CREDS_FILE, _sessions, fpNum, MARGIN_SUBACCOUNT_FIELDS, MARGIN_DIAG_SNIPPET_MAX, _feeTierCache, FEE_TIER_TTL_MS;
-var init_kalshi_trading = __esm({
-  "server/services/kalshi-trading.ts"() {
-    "use strict";
-    init_cred_store();
-    init_kalshi_perps();
-    init_kalshi_perp_costs();
-    init_kalshi_perp_small_account();
-    KALSHI_BASE = "https://api.elections.kalshi.com/trade-api/v2";
-    KALSHI_PATH_PREFIX = "/trade-api/v2";
-    CREDS_FILE = path3.join(process.cwd(), "data", "kalshi_credentials.json");
-    _sessions = /* @__PURE__ */ new Map();
-    fpNum = (v) => {
-      if (v == null || v === "") return null;
-      const n = typeof v === "string" ? parseFloat(v) : Number(v);
-      return Number.isFinite(n) ? n : null;
-    };
-    MARGIN_SUBACCOUNT_FIELDS = ["account_equity", "available_balance", "position_value", "initial_margin", "maintenance_margin", "resting_orders_margin"];
-    MARGIN_DIAG_SNIPPET_MAX = 300;
-    _feeTierCache = /* @__PURE__ */ new Map();
-    FEE_TIER_TTL_MS = 10 * 6e4;
-  }
-});
-
-// server/services/kalshi-orb.ts
-var etDateFmt2, etPartsFmt, ORB_OPEN_MIN_ET, ORB_RANGE_END_MIN_ET, ORB_CLOSE_MIN_ET;
-var init_kalshi_orb = __esm({
-  "server/services/kalshi-orb.ts"() {
-    "use strict";
-    etDateFmt2 = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
-    etPartsFmt = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour12: false, hour: "2-digit", minute: "2-digit", weekday: "short" });
-    ORB_OPEN_MIN_ET = 9 * 60 + 30;
-    ORB_RANGE_END_MIN_ET = 9 * 60 + 45;
-    ORB_CLOSE_MIN_ET = 15 * 60;
-  }
-});
-
-// server/services/kalshi-perp-brain.ts
-var init_kalshi_perp_brain = __esm({
-  "server/services/kalshi-perp-brain.ts"() {
-    "use strict";
-    init_db();
-  }
-});
-
-// server/services/brain-self-teaching.ts
-var init_brain_self_teaching = __esm({
-  "server/services/brain-self-teaching.ts"() {
-    "use strict";
-    init_db();
-  }
-});
-
-// server/services/entry-variants.ts
-var CONTROL_KNOBS, STARTER_MENU, STARTER_VARIANT_IDS, VARIANT_PENDING_MAX_AGE_MS, BAR_MS;
-var init_entry_variants = __esm({
-  "server/services/entry-variants.ts"() {
-    "use strict";
-    init_db();
-    init_runtime_state();
-    init_win_side_brain();
-    CONTROL_KNOBS = {
-      trigger_style: "as_is",
-      confirm_bars: 0,
-      min_strength: 1,
-      context_filter: "none",
-      entry_delay_min: 0
-    };
-    STARTER_MENU = [
-      { id: "V0", knobs: { ...CONTROL_KNOBS }, blurb: "Control \u2014 the parent exactly as-is" },
-      { id: "V1", knobs: { ...CONTROL_KNOBS, confirm_bars: 1 }, blurb: "Confirmed \u2014 waits 1 confirming candle" },
-      { id: "V2", knobs: { ...CONTROL_KNOBS, min_strength: 1.25 }, blurb: "Strong-only \u2014 only signals \u2265 1.25\xD7 strength" },
-      { id: "V3", knobs: { ...CONTROL_KNOBS, trigger_style: "pullback" }, blurb: "Pullback \u2014 enters after a 0.3\xD7ATR retrace" },
-      { id: "V4", knobs: { ...CONTROL_KNOBS, context_filter: "htf_aligned" }, blurb: "Aligned \u2014 only with the higher-timeframe trend" }
-    ];
-    STARTER_VARIANT_IDS = STARTER_MENU.map((v) => v.id);
-    VARIANT_PENDING_MAX_AGE_MS = 4 * 36e5;
-    BAR_MS = 15 * 6e4;
-  }
-});
-
-// server/services/kalshi-earnings-calendar.ts
-var etPartsFmt2;
-var init_kalshi_earnings_calendar = __esm({
-  "server/services/kalshi-earnings-calendar.ts"() {
-    "use strict";
-    init_runtime_state();
-    etPartsFmt2 = new Intl.DateTimeFormat("en-US", {
-      timeZone: "America/New_York",
-      hour12: false,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit"
-    });
-  }
-});
-
-// server/services/kalshi-funding-fade.ts
-var BOOK_TTL_MS;
-var init_kalshi_funding_fade = __esm({
-  "server/services/kalshi-funding-fade.ts"() {
-    "use strict";
-    init_kalshi_perps();
-    BOOK_TTL_MS = 30 * 6e4;
-  }
-});
-
-// server/services/kalshi-perp-ai-judge.ts
-var DEDUPE_TTL_MS;
-var init_kalshi_perp_ai_judge = __esm({
-  "server/services/kalshi-perp-ai-judge.ts"() {
-    "use strict";
-    init_openai();
-    init_kalshi_perp_small_account();
-    DEDUPE_TTL_MS = 10 * 6e4;
-  }
-});
-
-// server/services/kalshi-perp-watch-plans.ts
-var PERP_PLAN_MIN_EXPIRY_MS, PERP_PLAN_MAX_EXPIRY_MS;
-var init_kalshi_perp_watch_plans = __esm({
-  "server/services/kalshi-perp-watch-plans.ts"() {
-    "use strict";
-    init_openai();
-    init_ai_engine_budget();
-    init_ai_budget_degrade();
-    init_runtime_state();
-    init_kalshi_perp_small_account();
-    init_db();
-    init_ai_watch_plans();
-    PERP_PLAN_MIN_EXPIRY_MS = 1 * 36e5;
-    PERP_PLAN_MAX_EXPIRY_MS = 48 * 36e5;
-  }
-});
-
-// server/services/kalshi-stock-shadow.ts
-function accountReplay(closes, startBalance = 100, maxValidPct) {
-  const start = Number.isFinite(startBalance) && startBalance > 0 ? startBalance : 100;
-  const bound = maxValidPct != null && Number.isFinite(maxValidPct) && maxValidPct > 0 ? maxValidPct : null;
-  let balance = start;
-  let peak = start;
-  let maxDrawdownPct = 0;
-  let worstTradePct = null;
-  let bestTradePct = null;
-  let trades = 0;
-  for (const close of closes) {
-    const pct = typeof close === "number" ? close : Number(close?.return_pct);
-    if (!Number.isFinite(pct)) continue;
-    if (bound != null && Math.abs(pct) > bound) continue;
-    balance += balance * pct / 100;
-    trades++;
-    if (balance > peak) peak = balance;
-    if (peak > 0) maxDrawdownPct = Math.max(maxDrawdownPct, (peak - balance) / peak * 100);
-    worstTradePct = worstTradePct == null ? pct : Math.min(worstTradePct, pct);
-    bestTradePct = bestTradePct == null ? pct : Math.max(bestTradePct, pct);
-  }
-  return {
-    startBalance: start,
-    endBalance: balance,
-    totalReturnPct: (balance - start) / start * 100,
-    trades,
-    maxDrawdownPct,
-    worstTradePct,
-    bestTradePct
-  };
-}
-function fxSpec(key, name, timeframe, indicators, long, short, symbol) {
-  return {
-    name: `${name} (mechanical approximation)`,
-    source: "engine",
-    engineStrategyKey: key,
-    symbol,
-    timeframe,
-    indicators,
-    entryLong: { logic: "AND", conditions: long },
-    entryShort: { logic: "AND", conditions: short },
-    risk: { lotSize: 0.1 }
-  };
-}
-var TICK_MS, CRYPTO_PORTS, OPTIONS_PORTS, etFmt, emaTrend, crossUp, crossDown, rsiAbove, rsiBelow, rsiCrossUp, rsiCrossDown, emaAbove, emaBelow, FX_PORTS, PERP_STRATEGY_KEYS;
-var init_kalshi_stock_shadow = __esm({
-  "server/services/kalshi-stock-shadow.ts"() {
-    "use strict";
-    init_db();
-    init_crash_heartbeat();
-    init_ensure_kalshi_perp_shadow_tables();
-    init_trail_brain();
-    init_improvement_loop();
-    init_kalshi_perps();
-    init_kalshi_orb();
-    init_kalshi_perp_brain();
-    init_win_side_brain();
-    init_win_mind();
-    init_brain_self_teaching();
-    init_entry_variants();
-    init_kalshi_earnings_calendar();
-    init_kalshi_funding_fade();
-    init_kalshi_perp_costs();
-    init_kalshi_perp_ai_judge();
-    init_kalshi_perp_watch_plans();
-    init_kalshi_perp_small_account();
-    init_kalshi_trading();
-    init_sentiment_brief();
-    init_ai_budget_degrade();
-    TICK_MS = 5 * 6e4;
-    CRYPTO_PORTS = ["breakout", "trend_following", "structure", "divergence", "order_flow", "volume_profile"];
-    OPTIONS_PORTS = ["orb", "volume_profile", "breakout", "momentum", "order_flow"];
-    etFmt = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour12: false, hour: "2-digit", minute: "2-digit", weekday: "short" });
-    emaTrend = (fast, slow) => [
-      { id: "emaFast", kind: "EMA", period: fast },
-      { id: "emaSlow", kind: "EMA", period: slow }
-    ];
-    crossUp = { indicatorId: "emaFast", field: "value", operator: "crosses_above", compare: { kind: "indicator", indicatorId: "emaSlow", field: "value" } };
-    crossDown = { indicatorId: "emaFast", field: "value", operator: "crosses_below", compare: { kind: "indicator", indicatorId: "emaSlow", field: "value" } };
-    rsiAbove = (v) => ({ indicatorId: "rsi", field: "value", operator: "above", compare: { kind: "value", value: v } });
-    rsiBelow = (v) => ({ indicatorId: "rsi", field: "value", operator: "below", compare: { kind: "value", value: v } });
-    rsiCrossUp = (v) => ({ indicatorId: "rsi", field: "value", operator: "crosses_above", compare: { kind: "value", value: v } });
-    rsiCrossDown = (v) => ({ indicatorId: "rsi", field: "value", operator: "crosses_below", compare: { kind: "value", value: v } });
-    emaAbove = { indicatorId: "emaFast", field: "value", operator: "above", compare: { kind: "indicator", indicatorId: "emaSlow", field: "value" } };
-    emaBelow = { indicatorId: "emaFast", field: "value", operator: "below", compare: { kind: "indicator", indicatorId: "emaSlow", field: "value" } };
-    FX_PORTS = [
-      { id: "fx_scalping", tf: "5m", bars: 60, make: (s) => fxSpec("scalping", "Scalping", "M5", emaTrend(5, 13), [crossUp], [crossDown], s) },
-      { id: "fx_momentum", tf: "1h", bars: 120, make: (s) => fxSpec("momentum", "Momentum Surfing", "H1", [...emaTrend(9, 21), { id: "rsi", kind: "RSI", period: 14 }], [crossUp, rsiAbove(50)], [crossDown, rsiBelow(50)], s) },
-      { id: "fx_aggressive", tf: "1h", bars: 120, make: (s) => fxSpec("aggressive", "Aggressive Compound", "H1", [...emaTrend(9, 21), { id: "rsi", kind: "RSI", period: 14 }], [crossUp, rsiAbove(50)], [crossDown, rsiBelow(50)], s) },
-      { id: "fx_sniper", tf: "1h", bars: 120, make: (s) => fxSpec("sniper", "Sniper Mode", "H1", [...emaTrend(9, 21), { id: "rsi", kind: "RSI", period: 14 }], [emaAbove, rsiCrossUp(40)], [emaBelow, rsiCrossDown(60)], s) },
-      { id: "fx_prop_firm_sniper", tf: "1h", bars: 120, make: (s) => fxSpec("prop_firm_sniper", "Prop Firm Sniper", "H1", [...emaTrend(9, 21), { id: "rsi", kind: "RSI", period: 14 }], [emaAbove, rsiCrossUp(35)], [emaBelow, rsiCrossDown(65)], s) }
-    ];
-    PERP_STRATEGY_KEYS = /* @__PURE__ */ new Set([
-      ...CRYPTO_PORTS,
-      ...OPTIONS_PORTS.map((k) => `opt_${k}`),
-      ...FX_PORTS.map((f) => f.id),
-      "orb",
-      "composite_autonomous",
-      "funding_fade"
-    ]);
-  }
-});
-
-// server/services/kalshi-perp-live.ts
-var kalshi_perp_live_exports = {};
-__export(kalshi_perp_live_exports, {
-  evaluatePerpPromotionBar: () => evaluatePerpPromotionBar,
-  exitLevelsFor: () => exitLevelsFor,
-  getArmedPerpStrategies: () => getArmedPerpStrategies,
-  getKalshiPerpLiveReport: () => getKalshiPerpLiveReport,
-  isoWeekKey: () => isoWeekKey,
-  marginCoverageBlock: () => marginCoverageBlock,
-  parseArmedStrategies: () => parseArmedStrategies,
-  perpLiveContractsFor: () => perpLiveContractsFor,
-  perpLiveEnabled: () => perpLiveEnabled,
-  runKalshiPerpLiveCycle: () => runKalshiPerpLiveCycle,
-  scanExitTrigger: () => scanExitTrigger,
-  sizeLiveEntry: () => sizeLiveEntry,
-  sizeLiveEntrySA: () => sizeLiveEntrySA,
-  startKalshiPerpLive: () => startKalshiPerpLive
-});
-function isoWeekKey(ms) {
-  const d = new Date(ms);
-  const day = (d.getUTCDay() + 6) % 7;
-  const monday = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day));
-  return monday.toISOString().slice(0, 10);
-}
-function evaluatePerpPromotionBar(closes, nowMs = Date.now()) {
-  const valid = closes.filter((c) => Number.isFinite(c.returnPct) && Number.isFinite(c.closedAtMs)).sort((a, b) => a.closedAtMs - b.closedAtMs);
-  const trades = valid.length;
-  const rRows = valid.filter((c) => c.rMultiple != null && Number.isFinite(c.rMultiple));
-  const avgR = rRows.length ? rRows.reduce((a, c) => a + c.rMultiple, 0) / rRows.length : null;
-  const winRate = trades ? valid.filter((c) => c.returnPct > 0).length / trades : null;
-  const now = new Date(nowMs);
-  const dow = (now.getUTCDay() + 6) % 7;
-  const windowStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - dow) - 7 * 864e5;
-  const byWeek = /* @__PURE__ */ new Map();
-  for (const c of valid) {
-    if (c.closedAtMs < windowStart || c.rMultiple == null || !Number.isFinite(c.rMultiple)) continue;
-    const k = isoWeekKey(c.closedAtMs);
-    byWeek.set(k, (byWeek.get(k) ?? 0) + c.rMultiple);
-  }
-  const losingWeeks = Array.from(byWeek.entries()).filter(([, sum]) => sum < 0).map(([k]) => k).sort();
-  const maxDrawdownPct = accountReplay(valid.map((c) => c.returnPct)).maxDrawdownPct;
-  const reasons = [];
-  if (trades < 50) reasons.push(`${trades}/50 resolved shadow trades`);
-  if (avgR == null || avgR < 0.2) reasons.push(`avg ${avgR == null ? "\u2014" : avgR.toFixed(2)}R is below the +0.2R bar`);
-  if (winRate == null || winRate < 0.4) reasons.push(`win rate ${winRate == null ? "\u2014" : `${Math.round(winRate * 100)}%`} is below 40%`);
-  if (losingWeeks.length) reasons.push(`losing week in the last two weeks: ${losingWeeks.join(", ")}`);
-  if (maxDrawdownPct > 10) reasons.push(`shadow drawdown ${maxDrawdownPct.toFixed(1)}% exceeds 10%`);
-  return { met: reasons.length === 0, trades, avgR, winRate, losingWeeks, maxDrawdownPct, reasons };
-}
-async function loadShadowClosesByStrategy(userId) {
-  await ensureKalshiPerpShadowTables();
-  const { rows } = await pool.query(
-    `SELECT strategy, return_pct, r_multiple, closed_at FROM kalshi_perp_shadow_trades
-      WHERE user_id=$1 AND status='closed' AND exclude_from_stats IS NOT TRUE
-        AND return_pct IS NOT NULL AND closed_at IS NOT NULL ORDER BY closed_at ASC`,
-    [userId]
-  );
-  const out = /* @__PURE__ */ new Map();
-  for (const r of rows) {
-    const list = out.get(String(r.strategy)) ?? [];
-    list.push({
-      closedAtMs: new Date(r.closed_at).getTime(),
-      returnPct: Number(r.return_pct),
-      rMultiple: r.r_multiple == null ? null : Number(r.r_multiple)
-    });
-    out.set(String(r.strategy), list);
-  }
-  return out;
-}
-function perpLiveContractsFor(targetNotionalUsd, price) {
-  if (!(targetNotionalUsd > 0) || !(price > 0)) return 0;
-  return Math.floor(targetNotionalUsd / price);
-}
-function sizeLiveEntry(equityUsd, price) {
-  const modelTarget = NOTIONAL2();
-  const equityCap = equityUsd != null && equityUsd > 0 ? equityUsd * MAX_EQUITY_PCT() / 100 : null;
-  const targetUsd = equityCap != null ? Math.min(modelTarget, equityCap) : modelTarget;
-  const contracts = perpLiveContractsFor(targetUsd, price);
-  if (contracts < 1) {
-    return { contracts: 0, notionalUsd: 0, targetUsd, reason: `price ${price} leaves no whole contract inside the $${targetUsd.toFixed(0)} target` };
-  }
-  return { contracts, notionalUsd: contracts * price, targetUsd, reason: null };
-}
-function sizeLiveEntrySA(equityUsd, price, slPct, availableMarginUsd) {
-  const mode = perpSaMode(equityUsd);
-  if (mode === "standard" || equityUsd == null) return sizeLiveEntry(equityUsd, price);
-  const s = sizePerpByRisk({ equityUsd, price, slPct, mode, availableMarginUsd, leverage: ASSUMED_LEVERAGE() });
-  return { contracts: s.contracts, notionalUsd: s.notionalUsd, targetUsd: s.targetUsd, reason: s.reason };
-}
-function marginCoverageBlock(balance, notionalUsd, leverage) {
-  if (!balance || !(notionalUsd > 0) || !(leverage > 0)) return null;
-  const usableUsd = balance.availableUsd ?? balance.equityUsd;
-  if (usableUsd == null) return null;
-  const requiredUsd = notionalUsd / leverage;
-  if (usableUsd >= requiredUsd) return null;
-  return `margin balance too low \u2014 $${usableUsd.toFixed(2)} available, needs ~$${requiredUsd.toFixed(2)} for $${notionalUsd.toFixed(0)} notional`;
-}
-function exitLevelsFor(direction, fillPrice, slPct) {
-  const short = direction === "short";
-  return {
-    stop: short ? fillPrice * (1 + slPct / 100) : fillPrice * (1 - slPct / 100),
-    target: short ? fillPrice * (1 - slPct * 2 / 100) : fillPrice * (1 + slPct * 2 / 100)
-  };
-}
-function scanExitTrigger(candles, direction, stop, target) {
-  const short = direction === "short";
-  for (const cd of candles) {
-    if (short ? cd.ask.h >= stop : cd.bid.l <= stop) return "stop";
-    if (short ? cd.ask.l <= target : cd.bid.h >= target) return "target";
-  }
-  return null;
-}
-function parseArmedStrategies(v) {
-  const out = /* @__PURE__ */ new Set();
-  const add = (s) => {
-    if (typeof s === "string" && s.trim()) out.add(s.trim());
-  };
-  if (Array.isArray(v)) v.forEach(add);
-  else if (v && typeof v === "object") {
-    if (Array.isArray(v.strategies)) v.strategies.forEach(add);
-    if (Array.isArray(v.armed)) v.armed.forEach(add);
-    else if (v.armed && typeof v.armed === "object") {
-      for (const [k, on] of Object.entries(v.armed)) if (on) add(k);
-    }
-    if (v.armedStrategies && typeof v.armedStrategies === "object") {
-      for (const [k, on] of Object.entries(v.armedStrategies)) if (on) add(k);
-    }
-    for (const [k, val] of Object.entries(v)) {
-      if (k === "strategies" || k === "armed" || k === "armedStrategies") continue;
-      if (val === true) add(k);
-      else if (val && typeof val === "object" && val.armed === true) add(k);
-    }
-  }
-  return out;
-}
-async function getArmedPerpStrategies(userId) {
-  for (const scope of ARM_SCOPES) {
-    let v = null;
-    try {
-      v = await getRuntimeStateStrict(scope, String(userId));
-    } catch {
-      return /* @__PURE__ */ new Set();
-    }
-    const parsed = parseArmedStrategies(v);
-    if (parsed.size) return parsed;
-  }
-  return /* @__PURE__ */ new Set();
-}
-async function loadPerpLiveState(userId) {
-  try {
-    const v = await getRuntimeStateStrict(STATE_SCOPE, String(userId));
-    if (v && typeof v === "object") return { ...defaultState(), ...v };
-  } catch {
-  }
-  return defaultState();
-}
-function savePerpLiveState(userId, s) {
-  saveRuntimeState(STATE_SCOPE, String(userId), s);
-}
-async function adoptFoundOrder(userId, orderRowId, found) {
-  const status = found.fillCount > 0 ? "reconciled" : "canceled";
-  await pool.query(
-    `UPDATE kalshi_perp_live_orders SET status=$2, order_id=$3, fill_count=$4, avg_fill_price=$5, updated_at=now() WHERE id=$1`,
-    [orderRowId, status, found.orderId, found.fillCount, found.avgFillPrice]
-  ).catch(() => {
-  });
-  if (found.fillCount > 0) return { kind: "filled", orderId: found.orderId, fillCount: found.fillCount, avgFillPrice: found.avgFillPrice };
-  return { kind: "unfilled", orderId: found.orderId, fillCount: 0, avgFillPrice: null };
-}
-async function sendMarginOrderIntent(userId, intent) {
-  await ensureKalshiPerpLiveTables();
-  const ins = await pool.query(
-    `INSERT INTO kalshi_perp_live_orders (user_id, live_trade_id, kind, client_order_id, ticker, side, count, price, status)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'sending')
-     ON CONFLICT (client_order_id) DO NOTHING RETURNING id`,
-    [userId, intent.liveTradeId, intent.kind, intent.clientOrderId, intent.ticker, intent.side, intent.count, intent.price]
-  );
-  let orderRowId = ins.rows[0]?.id ?? null;
-  if (!orderRowId) {
-    const { rows } = await pool.query(`SELECT * FROM kalshi_perp_live_orders WHERE client_order_id=$1`, [intent.clientOrderId]);
-    const existing = rows[0];
-    if (!existing) return { kind: "blocked", why: "order intent row vanished" };
-    orderRowId = Number(existing.id);
-    if (existing.status === "filled" || existing.status === "partial") {
-      return { kind: existing.status === "filled" ? "filled" : "partial", orderId: String(existing.order_id ?? ""), fillCount: Number(existing.fill_count) || 0, avgFillPrice: existing.avg_fill_price == null ? null : Number(existing.avg_fill_price) };
-    }
-    if (existing.status === "rejected") return { kind: "rejected", code: "", message: String(existing.error ?? "previously rejected") };
-    if (existing.status === "not_placed") return { kind: "unfilled", orderId: "", fillCount: 0, avgFillPrice: null };
-    const found2 = await findKalshiMarginOrderByClientId(userId, intent.clientOrderId).catch(() => null);
-    await pool.query(`UPDATE kalshi_perp_live_orders SET reconcile_attempts = reconcile_attempts + 1, updated_at=now() WHERE id=$1`, [orderRowId]).catch(() => {
-    });
-    if (found2) return adoptFoundOrder(userId, orderRowId, found2);
-    const ageMs = Date.now() - new Date(existing.created_at).getTime();
-    if (ageMs > AMBIGUOUS_ABANDON_MS && Number(existing.reconcile_attempts ?? 0) >= 1) {
-      await pool.query(`UPDATE kalshi_perp_live_orders SET status='not_placed', error='never appeared on Kalshi after repeated reconciliation', updated_at=now() WHERE id=$1`, [orderRowId]).catch(() => {
-      });
-      return { kind: "unfilled", orderId: "", fillCount: 0, avgFillPrice: null };
-    }
-    return { kind: "blocked", why: `order ${intent.clientOrderId} is unresolved on Kalshi (sent, no confirmation) \u2014 waiting for reconciliation` };
-  }
-  const outcome = await placeKalshiMarginOrder(userId, {
-    ticker: intent.ticker,
-    clientOrderId: intent.clientOrderId,
-    side: intent.side,
-    count: intent.count,
-    price: intent.price,
-    tickSize: intent.tickSize,
-    reduceOnly: intent.reduceOnly,
-    // Fractional counts ride the order body's opt-in only when the
-    // small-account brain is on — or when the count itself is already
-    // fractional (an exit of a fractional position must never be
-    // floored up past the position, whatever the switch says).
-    fractional: smallAccountEnabled() || !Number.isInteger(intent.count)
-  });
-  if (outcome.outcome === "responded") {
-    const status = outcome.fillCount <= 0 ? "canceled" : outcome.remainingCount > 0 ? "partial" : "filled";
-    await pool.query(
-      `UPDATE kalshi_perp_live_orders SET status=$2, order_id=$3, fill_count=$4, remaining_count=$5, avg_fill_price=$6, updated_at=now() WHERE id=$1`,
-      [orderRowId, status, outcome.orderId, outcome.fillCount, outcome.remainingCount, outcome.avgFillPrice]
-    ).catch(() => {
-    });
-    if (outcome.fillCount <= 0) return { kind: "unfilled", orderId: outcome.orderId, fillCount: 0, avgFillPrice: null };
-    return { kind: outcome.remainingCount > 0 ? "partial" : "filled", orderId: outcome.orderId, fillCount: outcome.fillCount, avgFillPrice: outcome.avgFillPrice };
-  }
-  if (outcome.outcome === "rejected") {
-    if (outcome.code === "order_already_exists") {
-      const found2 = await findKalshiMarginOrderByClientId(userId, intent.clientOrderId).catch(() => null);
-      if (found2) return adoptFoundOrder(userId, orderRowId, found2);
-      await pool.query(`UPDATE kalshi_perp_live_orders SET status='ambiguous', error='order_already_exists but order not yet visible', updated_at=now() WHERE id=$1`, [orderRowId]).catch(() => {
-      });
-      return { kind: "blocked", why: "Kalshi reports this order exists but it is not visible yet \u2014 waiting for reconciliation" };
-    }
-    await pool.query(
-      `UPDATE kalshi_perp_live_orders SET status='rejected', error=$2, updated_at=now() WHERE id=$1`,
-      [orderRowId, `${outcome.code}: ${outcome.message}`.slice(0, 500)]
-    ).catch(() => {
-    });
-    return { kind: "rejected", code: outcome.code, message: outcome.message };
-  }
-  await pool.query(
-    `UPDATE kalshi_perp_live_orders SET status='ambiguous', error=$2, updated_at=now() WHERE id=$1`,
-    [orderRowId, outcome.error.slice(0, 500)]
-  ).catch(() => {
-  });
-  const found = await findKalshiMarginOrderByClientId(userId, intent.clientOrderId).catch(() => null);
-  if (found) return adoptFoundOrder(userId, orderRowId, found);
-  return { kind: "blocked", why: `order ${intent.clientOrderId} unconfirmed (${outcome.error}) \u2014 reconciliation pending, no retry fired` };
-}
-async function fundingHistoryUsd(userId, ticker, fromMs, toMs) {
-  return getKalshiMarginFundingHistoryUsd(userId, ticker, fromMs, toMs);
-}
-async function closeLiveTrade(userId, t, exitPrice, why, fundingUsd) {
-  const entry = Number(t.entry_price);
-  const contracts = Number(t.contracts);
-  const dirSign = t.direction === "short" ? -1 : 1;
-  const gross = exitPrice != null && entry > 0 && contracts > 0 ? dirSign * (exitPrice - entry) * contracts : null;
-  const notional = entry > 0 && contracts > 0 ? entry * contracts : Number(t.notional_usd) || 0;
-  const exactEra = exactCostsEnabled();
-  const schedule = exactEra ? resolveFeeSchedule(await getKalshiMarginFeeTiers(userId).catch(() => null)) : null;
-  const feesUsd = schedule ? feeUsd(notional, schedule, "taker") + (exitPrice != null ? feeUsd(exitPrice * contracts, schedule, "taker") : 0) : 0;
-  const costModel = exactEra ? COST_MODEL_EXACT : "legacy";
-  const net = gross != null ? gross + (fundingUsd ?? 0) - feesUsd : null;
-  const returnPct = net != null && notional > 0 ? net / notional * 100 : null;
-  const rMultiple = returnPct != null && Number(t.sl_pct) > 0 ? returnPct / Number(t.sl_pct) : null;
-  const upd = await pool.query(
-    `UPDATE kalshi_perp_live_trades SET status='closed', exit_price=$2, exit_reason=$3, gross_pnl_usd=$4,
-       funding_usd=$5, net_pnl_usd=$6, return_pct=$7, r_multiple=$8, fees_usd=$9, cost_model=$10, closed_at=now()
-     WHERE id=$1 AND status IN ('open','closing')`,
-    [t.id, exitPrice, why, gross, fundingUsd, net, returnPct, rMultiple, feesUsd, costModel]
-  );
-  if (!upd.rowCount) return false;
-  Promise.resolve().then(async () => {
-    try {
-      const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
-      const { aiTradeResults: aiTradeResults2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      await db2.insert(aiTradeResults2).values({
-        userId,
-        symbol: `KALSHI:${t.ticker}`,
-        direction: t.direction === "short" ? "SELL" : "BUY",
-        entryPrice: entry,
-        exitPrice: exitPrice ?? void 0,
-        stopLoss: Number(t.stop_loss),
-        takeProfit: Number(t.take_profit),
-        result: net == null ? "PENDING" : net > 0 ? "WIN" : net < 0 ? "LOSS" : "BREAKEVEN",
-        profitLoss: net == null ? void 0 : Math.round(net * 100) / 100,
-        closedAt: /* @__PURE__ */ new Date(),
-        source: "kalshi_perp",
-        mt5Ticket: `perp-live-${t.id}`,
-        notes: `${t.strategy}: Kalshi stock-perp LIVE | ${why}${fundingUsd == null ? " | funding unrecorded" : ""}${exactEra ? ` | fees $${feesUsd.toFixed(2)} (${costModel}, ${schedule?.source ?? "published"} schedule)` : ""}`
-      });
-    } catch {
-    }
-  });
-  return true;
-}
-async function reconcileLivePositions(userId, state) {
-  const positions = await getKalshiMarginPositions(userId);
-  const byTicker = new Map(positions.map((p) => [p.ticker, p]));
-  const { rows } = await pool.query(
-    `SELECT * FROM kalshi_perp_live_trades WHERE user_id=$1 AND status IN ('open','closing','pending_entry') ORDER BY id ASC`,
-    [userId]
-  );
-  const claimed = /* @__PURE__ */ new Set();
-  for (const t of rows) {
-    const pos = byTicker.get(String(t.ticker));
-    if (t.status === "pending_entry") {
-      const { rows: ords } = await pool.query(
-        `SELECT * FROM kalshi_perp_live_orders WHERE live_trade_id=$1 AND kind='entry' ORDER BY id DESC LIMIT 1`,
-        [t.id]
-      );
-      const ord = ords[0];
-      if (ord && (ord.status === "sending" || ord.status === "ambiguous")) {
-        const res2 = await sendMarginOrderIntent(userId, {
-          liveTradeId: Number(t.id),
-          kind: "entry",
-          clientOrderId: String(ord.client_order_id),
-          ticker: String(t.ticker),
-          side: ord.side === "ask" ? "ask" : "bid",
-          count: Number(ord.count),
-          price: Number(ord.price),
-          reduceOnly: false
-        });
-        if ((res2.kind === "filled" || res2.kind === "partial") && pos) {
-          const fillPrice = res2.avgFillPrice ?? pos.entryPrice ?? Number(ord.price);
-          const levels = exitLevelsFor(String(t.direction), fillPrice, Number(t.sl_pct));
-          await pool.query(
-            `UPDATE kalshi_perp_live_trades SET status='open', contracts=$2, entry_price=$3, stop_loss=$4, take_profit=$5,
-               notional_usd=$6, entry_order_id=$7, opened_at=COALESCE(opened_at, now()), last_reconciled_at=now(),
-               notes=COALESCE(notes,'') || ' entry adopted via reconciliation;' WHERE id=$1`,
-            [t.id, Math.abs(pos.contracts), fillPrice, levels.stop, levels.target, Math.abs(pos.contracts) * fillPrice, res2.orderId]
-          );
-          claimed.add(String(t.ticker));
-          continue;
-        }
-        if (res2.kind === "unfilled") {
-          await pool.query(`UPDATE kalshi_perp_live_trades SET status='unfilled', closed_at=now(), exit_reason='entry never landed (reconciled)', last_reconciled_at=now() WHERE id=$1`, [t.id]);
-          continue;
-        }
-        if (res2.kind === "rejected") {
-          await pool.query(
-            `UPDATE kalshi_perp_live_trades SET status='rejected', closed_at=now(), exit_reason=$2, last_reconciled_at=now() WHERE id=$1`,
-            [t.id, `entry rejected: ${res2.code} ${res2.message}`.slice(0, 300)]
-          );
-        }
-        continue;
-      }
-      if (ord && (ord.status === "filled" || ord.status === "partial" || ord.status === "reconciled") && Number(ord.fill_count ?? 0) > 0) {
-        if (pos) {
-          const fillPrice = ord.avg_fill_price != null ? Number(ord.avg_fill_price) : pos.entryPrice ?? Number(ord.price);
-          const levels = exitLevelsFor(String(t.direction), fillPrice, Number(t.sl_pct));
-          await pool.query(
-            `UPDATE kalshi_perp_live_trades SET status='open', contracts=$2, entry_price=$3, stop_loss=$4, take_profit=$5,
-               notional_usd=$6, entry_order_id=$7, opened_at=COALESCE(opened_at, now()), last_reconciled_at=now(),
-               notes=COALESCE(notes,'') || ' entry adopted from terminal order state;' WHERE id=$1`,
-            [t.id, Math.abs(pos.contracts), fillPrice, levels.stop, levels.target, Math.abs(pos.contracts) * fillPrice, ord.order_id != null ? String(ord.order_id) : null]
-          );
-          claimed.add(String(t.ticker));
-        } else {
-          const fillPrice = ord.avg_fill_price != null ? Number(ord.avg_fill_price) : Number(ord.price);
-          await pool.query(
-            `UPDATE kalshi_perp_live_trades SET status='open', contracts=$2, entry_price=$3, opened_at=COALESCE(opened_at, $4), entry_order_id=$5 WHERE id=$1`,
-            [t.id, Number(ord.fill_count), fillPrice, ord.created_at, ord.order_id != null ? String(ord.order_id) : null]
-          );
-          const fills = await getKalshiMarginFills(userId, String(t.ticker)).catch(() => []);
-          const ordMs = new Date(ord.created_at).getTime();
-          const exitSide = t.direction === "short" ? "bid" : "ask";
-          const closeFill = fills.filter((f) => String(f.side ?? "") === exitSide).map((f) => ({ px: Number(f.price ?? f.fill_price ?? NaN), ts: new Date(f.created_time ?? f.ts ?? f.created_at ?? 0).getTime() })).filter((f) => Number.isFinite(f.px) && f.px > 0 && f.ts >= ordMs).sort((a, b) => b.ts - a.ts)[0];
-          await closeLiveTrade(userId, { ...t, contracts: Number(ord.fill_count), entry_price: fillPrice }, closeFill?.px ?? null, "reconciled_closed", null);
-        }
-        continue;
-      }
-      if (ord && (ord.status === "canceled" || ord.status === "not_placed")) {
-        await pool.query(`UPDATE kalshi_perp_live_trades SET status='unfilled', closed_at=now(), exit_reason='entry never landed (terminal order state)', last_reconciled_at=now() WHERE id=$1`, [t.id]);
-        continue;
-      }
-      if (ord && ord.status === "rejected") {
-        await pool.query(
-          `UPDATE kalshi_perp_live_trades SET status='rejected', closed_at=now(), exit_reason=$2, last_reconciled_at=now() WHERE id=$1`,
-          [t.id, `entry rejected: ${String(ord.error ?? "")}`.slice(0, 300)]
-        );
-        continue;
-      }
-      if (!ord && !pos) {
-        const ageMs = Date.now() - new Date(t.created_at).getTime();
-        if (ageMs > 2 * 6e4) {
-          await pool.query(`UPDATE kalshi_perp_live_trades SET status='unfilled', closed_at=now(), exit_reason='entry intent lost before send (recovered in reconciliation)', last_reconciled_at=now() WHERE id=$1`, [t.id]);
-        }
-      }
-      continue;
-    }
-    if (!pos) {
-      const fills = await getKalshiMarginFills(userId, String(t.ticker)).catch(() => []);
-      const openedMs = t.opened_at ? new Date(t.opened_at).getTime() : 0;
-      const exitSide = t.direction === "short" ? "bid" : "ask";
-      const closeFill = fills.filter((f) => String(f.side ?? "") === exitSide).map((f) => ({ px: Number(f.price ?? f.fill_price ?? NaN), ts: new Date(f.created_time ?? f.ts ?? f.created_at ?? 0).getTime() })).filter((f) => Number.isFinite(f.px) && f.px > 0 && (openedMs === 0 || f.ts >= openedMs)).sort((a, b) => b.ts - a.ts)[0];
-      await closeLiveTrade(userId, t, closeFill?.px ?? null, "reconciled_closed", null);
-      continue;
-    }
-    claimed.add(String(t.ticker));
-    const kalshiCount = Math.abs(pos.contracts);
-    const kalshiDir = pos.contracts < 0 ? "short" : "long";
-    if (kalshiDir !== t.direction) {
-      await pool.query(
-        `UPDATE kalshi_perp_live_trades SET contracts=$2, direction=$3, last_reconciled_at=now(),
-           notes=COALESCE(notes,'') || ' direction corrected to Kalshi position;' WHERE id=$1`,
-        [t.id, kalshiCount, kalshiDir]
-      );
-      t.direction = kalshiDir;
-      t.contracts = kalshiCount;
-    } else if (Math.abs(kalshiCount - Number(t.contracts)) > 1e-9) {
-      await pool.query(
-        `UPDATE kalshi_perp_live_trades SET contracts=$2, last_reconciled_at=now(),
-           notes=COALESCE(notes,'') || ' size corrected to Kalshi position;' WHERE id=$1`,
-        [t.id, kalshiCount]
-      );
-      t.contracts = kalshiCount;
-    } else {
-      await pool.query(`UPDATE kalshi_perp_live_trades SET last_reconciled_at=now() WHERE id=$1`, [t.id]).catch(() => {
-      });
-    }
-  }
-  state.unknownPositions = positions.filter((p) => !claimed.has(p.ticker)).map((p) => ({ ticker: p.ticker, contracts: p.contracts, seenAt: (/* @__PURE__ */ new Date()).toISOString() }));
-  return { positions, byTicker };
-}
-function ensureLivePeakColumn() {
-  if (!_livePeakEnsured) {
-    _livePeakEnsured = pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS peak_gain_pct double precision`).then(() => void 0).catch((e) => {
-      _livePeakEnsured = null;
-      console.error("[kalshi-perp-live] peak-column ensure failed (non-fatal, will retry):", e?.message || e);
-    });
-  }
-  return _livePeakEnsured;
-}
-async function monitorLiveExits(userId, actions) {
-  const { rows } = await pool.query(
-    `SELECT * FROM kalshi_perp_live_trades WHERE user_id=$1 AND status IN ('open','closing') ORDER BY id ASC`,
-    [userId]
-  );
-  for (const t of rows) {
-    try {
-      const openedMs = t.opened_at ? new Date(t.opened_at).getTime() : Date.now();
-      const ca = actions.find((a) => a.ticker === t.ticker && a.status !== "cancelled" && a.status !== "lapsed" && a.effectiveMs != null && a.effectiveMs > openedMs && a.effectiveMs <= Date.now());
-      let why = t.status === "closing" ? "closing" : null;
-      if (ca) why = "corporate_action";
-      if (!why) {
-        const since = Math.max(openedMs, _exitWatermark.get(Number(t.id)) ?? openedMs);
-        const mins = Math.max(1, Math.min(5e3, Math.ceil((Date.now() - since) / 6e4) + 2));
-        const candles = await getPerpCandles(String(t.ticker), 1, mins).catch(() => []);
-        const fresh = candles.filter((c) => c.t + 6e4 > since);
-        if (fresh.length) {
-          const tb = await trailBrainConsult(userId, "kalshi", String(t.strategy || "all"), String(t.underlying || "all"));
-          if (tb) {
-            const short = t.direction === "short";
-            let peak = Number(t.peak_gain_pct) || 0;
-            let effStop = Number(t.stop_loss);
-            let trailBound = false;
-            for (const cd of fresh) {
-              const gain = short ? (Number(t.entry_price) - cd.ask.l) / Number(t.entry_price) * 100 : (cd.bid.h - Number(t.entry_price)) / Number(t.entry_price) * 100;
-              if (gain > peak) peak = gain;
-              const ts = trailBrainStopPrice({ direction: String(t.direction), entryPrice: Number(t.entry_price), peakGainPct: peak, currentGainPct: gain, slPct: Number(t.sl_pct), params: tb.params, rActivation: kalshiPerpTrailActivation({ entryPrice: Number(t.entry_price), takeProfit: Number(t.take_profit), slPct: Number(t.sl_pct) }) ?? void 0 });
-              if (ts) {
-                effStop = short ? Math.min(effStop, ts.stopPrice) : Math.max(effStop, ts.stopPrice);
-                trailBound = true;
-              }
-              if (short ? cd.ask.h >= effStop : cd.bid.l <= effStop) {
-                why = trailBound && effStop !== Number(t.stop_loss) ? "trail" : "stop";
-                break;
-              }
-              if (short ? cd.ask.l <= Number(t.take_profit) : cd.bid.h >= Number(t.take_profit)) {
-                why = "target";
-                break;
-              }
-            }
-            if (peak !== (Number(t.peak_gain_pct) || 0)) {
-              await ensureLivePeakColumn();
-              await pool.query(`UPDATE kalshi_perp_live_trades SET peak_gain_pct=$2 WHERE id=$1`, [t.id, peak]).catch(() => {
-              });
-              t.peak_gain_pct = peak;
-            }
-            if (trailBound) void stampTrailBrainTrade("kalshi_perp_live_trades", t.id, tb);
-          } else {
-            why = scanExitTrigger(fresh, String(t.direction), Number(t.stop_loss), Number(t.take_profit));
-          }
-          _exitWatermark.set(Number(t.id), fresh[fresh.length - 1].t + 6e4);
-        }
-        if (!why && (Date.now() - openedMs) / 36e5 >= Number(t.max_hours)) why = "time limit";
-      }
-      if (!why) continue;
-      if (t.status !== "closing") {
-        await pool.query(`UPDATE kalshi_perp_live_trades SET status='closing' WHERE id=$1 AND status='open'`, [t.id]).catch(() => {
-        });
-      }
-      const { rows: priorExits } = await pool.query(
-        `SELECT * FROM kalshi_perp_live_orders WHERE live_trade_id=$1 AND kind='exit' ORDER BY id DESC LIMIT 1`,
-        [t.id]
-      );
-      const prior = priorExits[0];
-      let price;
-      let res2;
-      if (prior && (prior.status === "sending" || prior.status === "ambiguous")) {
-        price = Number(prior.price);
-        res2 = await sendMarginOrderIntent(userId, {
-          liveTradeId: Number(t.id),
-          kind: "exit",
-          clientOrderId: String(prior.client_order_id),
-          ticker: String(t.ticker),
-          side: prior.side === "ask" ? "ask" : "bid",
-          count: Number(prior.count),
-          price,
-          reduceOnly: true
-        });
-      } else {
-        const touch = await getPerpTouch(String(t.ticker)).catch(() => null);
-        if (!touch) {
-          console.error(`[kalshi-perp-live] exit ${why} for trade ${t.id} deferred \u2014 no live touch for ${t.ticker}`);
-          continue;
-        }
-        const short = t.direction === "short";
-        const slip = EXIT_SLIPPAGE_PCT() / 100;
-        const side = short ? "bid" : "ask";
-        price = short ? touch.ask * (1 + slip) : touch.bid * (1 - slip);
-        const attempt = await pool.query(
-          `SELECT count(*)::int AS n FROM kalshi_perp_live_orders WHERE live_trade_id=$1 AND kind='exit'`,
-          [t.id]
-        );
-        const clientOrderId = `vedd-perp-x${t.id}-${Number(attempt.rows[0]?.n ?? 0) + 1}`;
-        res2 = await sendMarginOrderIntent(userId, {
-          liveTradeId: Number(t.id),
-          kind: "exit",
-          clientOrderId,
-          ticker: String(t.ticker),
-          side,
-          count: Number(t.contracts),
-          price,
-          reduceOnly: true
-        });
-      }
-      if (res2.kind === "filled") {
-        const funding = await fundingHistoryUsd(userId, String(t.ticker), openedMs, Date.now());
-        await closeLiveTrade(userId, t, res2.avgFillPrice ?? price, why, funding);
-        _exitWatermark.delete(Number(t.id));
-      } else if (res2.kind === "partial") {
-        const remaining = Math.max(0, Number(t.contracts) - res2.fillCount);
-        await pool.query(`UPDATE kalshi_perp_live_trades SET contracts=$2, notes=COALESCE(notes,'') || ' partial exit fill;' WHERE id=$1`, [t.id, remaining]);
-        if (remaining <= 0) {
-          const funding = await fundingHistoryUsd(userId, String(t.ticker), openedMs, Date.now());
-          await closeLiveTrade(userId, { ...t, contracts: res2.fillCount }, res2.avgFillPrice ?? price, why, funding);
-          _exitWatermark.delete(Number(t.id));
-        }
-      } else if (res2.kind === "rejected") {
-        console.error(`[kalshi-perp-live] exit order rejected for trade ${t.id} (${why}): ${res2.code} ${res2.message} \u2014 will retry next cycle`);
-      } else if (res2.kind === "unfilled") {
-        console.error(`[kalshi-perp-live] exit order for trade ${t.id} (${why}) did not fill (IOC) \u2014 will retry next cycle`);
-      } else if (res2.kind === "blocked") {
-        console.error(`[kalshi-perp-live] exit order for trade ${t.id} (${why}) blocked: ${res2.why}`);
-      }
-    } catch (e) {
-      console.error(`[kalshi-perp-live] exit monitor failed for trade ${t.id} (non-fatal):`, e?.message ?? e);
-    }
-  }
-}
-async function processLiveEntries(userId, state, markets, pendingCa) {
-  const block = (reason) => {
-    state.lastBlockReason = reason;
-  };
-  if (!perpLiveEnabled()) return block("kill switch KALSHI_PERP_LIVE=off \u2014 entries disabled (exits still monitored)");
-  if (state.pausedUntilMs > Date.now()) return block(`auto-paused until ${new Date(state.pausedUntilMs).toISOString()}: ${state.pauseReason ?? ""}`);
-  if (!loadKalshiCredentials(userId)) return block("no Kalshi credentials saved for the owner account");
-  let marginEnabled = false;
-  try {
-    marginEnabled = await getKalshiMarginEnabled(userId);
-  } catch (e) {
-    state.consecutiveApiErrors++;
-    return block(`margin check failed: ${e?.message ?? e}`);
-  }
-  if (!marginEnabled) return block("Kalshi margin is not enabled for this account (/margin/enabled is not true)");
-  let equityUsd = null;
-  let marginBalance = null;
-  try {
-    marginBalance = await getKalshiMarginBalance(userId);
-    equityUsd = marginBalance.equityUsd;
-  } catch (e) {
-    state.consecutiveApiErrors++;
-    return block(`margin balance read failed: ${e?.message ?? e}`);
-  }
-  if (equityUsd == null || !(equityUsd > 0)) return block("margin balance unreadable \u2014 cannot size safely");
-  const saOn = smallAccountEnabled();
-  const saMode = saOn ? perpSaMode(equityUsd) : null;
-  if (saOn) {
-    state.saMode = saMode;
-    state.saEquityUsd = equityUsd;
-    state.saRiskPct = saMode ? perpSaRiskPct(saMode) : null;
-  }
-  if (!saOn) {
-    const coverageBlock = marginCoverageBlock(marginBalance, NOTIONAL2(), ASSUMED_LEVERAGE());
-    if (coverageBlock) return block(coverageBlock);
-  }
-  const today = utcDayKey(Date.now());
-  if (state.dayAnchorDate !== today || state.dayAnchorEquityUsd == null) {
-    state.dayAnchorDate = today;
-    state.dayAnchorEquityUsd = equityUsd;
-  }
-  const anchor = state.dayAnchorEquityUsd;
-  const { rows: pnlRows } = await pool.query(
-    `SELECT COALESCE(sum(net_pnl_usd),0)::float AS realized FROM kalshi_perp_live_trades
-      WHERE user_id=$1 AND status='closed' AND closed_at >= $2::date AND net_pnl_usd IS NOT NULL`,
-    [userId, today]
-  );
-  const realizedToday = Number(pnlRows[0]?.realized) || 0;
-  const { rows: openRows } = await pool.query(
-    `SELECT * FROM kalshi_perp_live_trades WHERE user_id=$1 AND status IN ('open','closing','pending_entry')`,
-    [userId]
-  );
-  let floatingToday = 0;
-  for (const t of openRows) {
-    if (t.status !== "open" && t.status !== "closing" || t.entry_price == null) continue;
-    const entry = Number(t.entry_price);
-    const contracts = Number(t.contracts);
-    if (!(entry > 0) || !(contracts > 0)) continue;
-    const touch = await getPerpTouch(String(t.ticker)).catch(() => null);
-    if (!touch) continue;
-    const mark = t.direction === "short" ? touch.ask : touch.bid;
-    floatingToday += (t.direction === "short" ? entry - mark : mark - entry) * contracts;
-  }
-  if (anchor > 0 && realizedToday + floatingToday <= -(DAILY_LOSS_PCT() / 100) * anchor) {
-    return block(`daily-loss halt: realized ${realizedToday.toFixed(2)} + floating ${floatingToday.toFixed(2)} today vs \u2212${DAILY_LOSS_PCT()}% of the day's opening equity $${anchor.toFixed(2)}`);
-  }
-  if (saOn) {
-    const floorUsd = SA_EQUITY_FLOOR_USD();
-    state.saFloorBlocked = equityUsd < floorUsd;
-    if (state.saFloorBlocked) {
-      return block(`small-account equity floor: margin equity $${equityUsd.toFixed(2)} is below the $${floorUsd.toFixed(2)} floor \u2014 entries paused (exits unaffected)`);
-    }
-    const { rows: streakRows } = await pool.query(
-      `SELECT net_pnl_usd, closed_at FROM kalshi_perp_live_trades
-        WHERE user_id=$1 AND status='closed' AND net_pnl_usd IS NOT NULL
-        ORDER BY closed_at DESC, id DESC LIMIT 25`,
-      [userId]
-    );
-    const streak = perpLossStreak(streakRows.map((r) => ({ netPnlUsd: r.net_pnl_usd == null ? null : Number(r.net_pnl_usd) })));
-    const lastLossDay = streakRows.length ? utcDayKey(new Date(streakRows[0].closed_at).getTime()) : null;
-    state.saLossStreak = streak;
-    state.saStreakPaused = streak >= SA_LOSS_STREAK() && lastLossDay === today;
-    if (state.saStreakPaused) {
-      return block(`small-account loss-streak pause: ${streak} consecutive live losses \u2014 entries paused until the next UTC day (exits unaffected)`);
-    }
-  }
-  const armed = await getArmedPerpStrategies(userId);
-  if (!armed.size) return block("no perp strategy is armed for live (toggle is off for every strategy)");
-  const { rows: candidates } = await pool.query(
-    `SELECT s.* FROM kalshi_perp_shadow_trades s
-      LEFT JOIN kalshi_perp_live_trades l ON l.shadow_trade_id = s.id
-      WHERE s.user_id=$1 AND s.status='open' AND l.id IS NULL
-        AND s.opened_at >= now() - ($2::text || ' minutes')::interval
-      ORDER BY s.opened_at ASC LIMIT 10`,
-    [userId, String(SIGNAL_MAX_AGE_MIN())]
-  );
-  if (!candidates.length) return block("no fresh shadow entries from armed strategies right now");
-  const closesByStrategy = await loadShadowClosesByStrategy(userId);
-  const barByStrategy = /* @__PURE__ */ new Map();
-  const { rows: orderCountRows } = await pool.query(
-    `SELECT count(*)::int AS n FROM kalshi_perp_live_orders WHERE user_id=$1 AND created_at >= $2::date`,
-    [userId, today]
-  );
-  let ordersToday = Number(orderCountRows[0]?.n) || 0;
-  const marketByTicker = new Map(markets.map((m) => [m.ticker, m]));
-  let openLive = [...openRows];
-  const maxOpenCap = (saMode ? perpSaMaxOpen(saMode) : null) ?? MAX_OPEN2();
-  for (const s of candidates) {
-    const strategy = String(s.strategy);
-    if (!armed.has(strategy)) continue;
-    if (openLive.length >= maxOpenCap) {
-      block(`live cap reached (${maxOpenCap} open)`);
-      break;
-    }
-    if (ordersToday >= MAX_ORDERS_DAY()) {
-      block(`daily live order cap reached (${MAX_ORDERS_DAY()})`);
-      break;
-    }
-    if (openLive.filter((r) => r.strategy === strategy).length >= MAX_PER_STRAT2()) continue;
-    if (openLive.some((r) => r.strategy === strategy && r.underlying === s.underlying)) continue;
-    let bar = barByStrategy.get(strategy);
-    if (!bar) {
-      bar = evaluatePerpPromotionBar(closesByStrategy.get(strategy) ?? []);
-      barByStrategy.set(strategy, bar);
-    }
-    if (!bar.met) {
-      block(`${strategy} has not cleared the promotion bar (${bar.reasons.join("; ")})`);
-      continue;
-    }
-    const mkt = marketByTicker.get(String(s.ticker));
-    if (!mkt || mkt.status !== "active" || !mkt.scheduleOpen) continue;
-    if (pendingCa.has(String(s.ticker))) continue;
-    const touch = await getPerpTouch(String(s.ticker)).catch(() => null);
-    if (!touch || !(touch.ask > touch.bid) || !(touch.bid > 0)) continue;
-    const short = s.direction === "short";
-    if (short ? touch.ask >= Number(s.stop_loss) : touch.bid <= Number(s.stop_loss)) continue;
-    const entryBasis = short ? touch.bid : touch.ask;
-    let sizing = saOn ? sizeLiveEntrySA(equityUsd, entryBasis, Number(s.sl_pct), marginBalance?.availableUsd ?? marginBalance?.equityUsd ?? null) : sizeLiveEntry(equityUsd, entryBasis);
-    let setupGrade = null;
-    if (winSideGradingOn()) {
-      const { rows: gRows } = await pool.query(
-        `SELECT setup_grade FROM kalshi_perp_shadow_context WHERE trade_id=$1`,
-        [s.id]
-      ).catch(() => ({ rows: [] }));
-      const g = gRows[0]?.setup_grade;
-      setupGrade = g === "A" || g === "B" || g === "C" ? g : null;
-      const mult = gradeSizeMultiplier(setupGrade);
-      if (mult === 0) {
-        block(`${strategy}/${s.ticker}: win-side grade C \u2014 a shadow-only setup (no FAVOR match, no judge approve, no plan trigger), no live entry`);
-        continue;
-      }
-      if (mult < 1 && sizing.contracts > 0) {
-        const minInc = saOn ? SA_MIN_INCREMENT() : 1;
-        const scaled = Math.floor(sizing.contracts * mult / minInc) * minInc;
-        sizing = { ...sizing, contracts: scaled, notionalUsd: scaled * entryBasis };
-      }
-    }
-    if (sizing.contracts < (saOn ? SA_MIN_INCREMENT() : 1)) {
-      block(`${strategy}/${s.ticker}: ${sizing.reason}`);
-      continue;
-    }
-    if (saOn) {
-      const cov = marginCoverageBlock(marginBalance, sizing.notionalUsd, ASSUMED_LEVERAGE());
-      if (cov) {
-        block(`${strategy}/${s.ticker}: ${cov}`);
-        continue;
-      }
-    }
-    const ins = await pool.query(
-      `INSERT INTO kalshi_perp_live_trades (user_id, shadow_trade_id, strategy, ticker, underlying, direction,
-         contracts, stop_loss, take_profit, sl_pct, notional_usd, max_hours, entry_client_order_id, status, notes, setup_grade)
-       VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8,$9,0,$10,$11,'pending_entry',$12,$13)
-       ON CONFLICT (shadow_trade_id) DO NOTHING RETURNING id`,
-      [
-        userId,
-        s.id,
-        strategy,
-        s.ticker,
-        s.underlying,
-        s.direction,
-        s.stop_loss,
-        s.take_profit,
-        s.sl_pct,
-        s.max_hours,
-        `vedd-perp-e${s.id}`,
-        saOn ? `small-account mode=${saMode} equity=$${equityUsd.toFixed(2)} risk=${state.saRiskPct ?? "legacy"}%/trade; ` : null,
-        setupGrade
-      ]
-    );
-    const liveId = ins.rows[0]?.id;
-    if (!liveId) continue;
-    ordersToday++;
-    const res2 = await sendMarginOrderIntent(userId, {
-      liveTradeId: Number(liveId),
-      kind: "entry",
-      clientOrderId: `vedd-perp-e${s.id}`,
-      ticker: String(s.ticker),
-      side: short ? "ask" : "bid",
-      count: sizing.contracts,
-      price: entryBasis,
-      tickSize: mkt.tickSize,
-      reduceOnly: false
-    });
-    if (res2.kind === "filled" || res2.kind === "partial") {
-      const fillPrice = res2.avgFillPrice ?? entryBasis;
-      const levels = exitLevelsFor(String(s.direction), fillPrice, Number(s.sl_pct));
-      await pool.query(
-        `UPDATE kalshi_perp_live_trades SET status='open', contracts=$2, entry_price=$3, stop_loss=$4, take_profit=$5,
-           notional_usd=$6, entry_order_id=$7, opened_at=now(), last_reconciled_at=now() WHERE id=$1`,
-        [liveId, res2.fillCount, fillPrice, levels.stop, levels.target, res2.fillCount * fillPrice, res2.orderId]
-      );
-      openLive = [...openLive, { strategy, underlying: String(s.underlying), status: "open" }];
-      console.log(`[kalshi-perp-live] LIVE entry: ${strategy} ${s.direction} ${res2.fillCount} \xD7 ${s.ticker} @ ${fillPrice}`);
-    } else if (res2.kind === "unfilled") {
-      await pool.query(`UPDATE kalshi_perp_live_trades SET status='unfilled', closed_at=now(), exit_reason='entry order did not fill (IOC)' WHERE id=$1`, [liveId]);
-    } else if (res2.kind === "rejected") {
-      await pool.query(
-        `UPDATE kalshi_perp_live_trades SET status='rejected', closed_at=now(), exit_reason=$2 WHERE id=$1`,
-        [liveId, `entry rejected: ${res2.code} ${res2.message}`.slice(0, 300)]
-      );
-      block(`${strategy}/${s.ticker} entry rejected by Kalshi: ${res2.code} ${res2.message}`);
-    } else if (res2.kind === "blocked") {
-      openLive = [...openLive, { strategy, underlying: String(s.underlying), status: "pending_entry" }];
-      block(`${strategy}/${s.ticker}: ${res2.why}`);
-    }
-  }
-}
-async function runKalshiPerpLiveCycle(userId) {
-  await ensureKalshiPerpLiveTables();
-  await ensureKalshiPerpShadowTables();
-  const state = await loadPerpLiveState(userId);
-  state.lastCycleAt = (/* @__PURE__ */ new Date()).toISOString();
-  state.lastBlockReason = null;
-  let apiFailed = false;
-  const hasCreds = !!loadKalshiCredentials(userId);
-  const actions = await getPerpCorporateActions().catch(() => []);
-  if (hasCreds) {
-    try {
-      await reconcileLivePositions(userId, state);
-    } catch (e) {
-      apiFailed = true;
-      state.lastBlockReason = `position reconciliation failed: ${e?.message ?? e}`;
-      console.error("[kalshi-perp-live] reconciliation failed:", e?.message ?? e);
-    }
-    await monitorLiveExits(userId, actions).catch((e) => console.error("[kalshi-perp-live] exit monitor failed (non-fatal):", e?.message ?? e));
-  } else {
-    state.lastBlockReason = "no Kalshi credentials saved for the owner account";
-  }
-  const markets = await getPerpMarkets().catch(() => []);
-  const pendingCa = new Set(actions.filter((a) => a.status === "scheduled" && a.effectiveMs != null && a.effectiveMs <= Date.now() + 24 * 36e5).map((a) => a.ticker));
-  const errorsBefore = state.consecutiveApiErrors;
-  await processLiveEntries(userId, state, markets, pendingCa).catch((e) => {
-    apiFailed = true;
-    state.lastBlockReason = `entry processing failed: ${e?.message ?? e}`;
-    console.error("[kalshi-perp-live] entry processing failed:", e?.message ?? e);
-  });
-  if (state.consecutiveApiErrors > errorsBefore) apiFailed = true;
-  if (apiFailed) {
-    if (state.consecutiveApiErrors === errorsBefore) state.consecutiveApiErrors++;
-    if (state.consecutiveApiErrors >= ERROR_STORM_LIMIT && state.pausedUntilMs <= Date.now()) {
-      state.pausedUntilMs = Date.now() + ERROR_PAUSE_MS;
-      state.pauseReason = `Kalshi API error storm (${state.consecutiveApiErrors} consecutive failed cycles)`;
-      console.error(`[kalshi-perp-live] AUTO-PAUSED: ${state.pauseReason}`);
-    }
-  } else if (hasCreds) {
-    state.consecutiveApiErrors = 0;
-    if (state.pausedUntilMs > 0 && state.pausedUntilMs <= Date.now()) {
-      state.pausedUntilMs = 0;
-      state.pauseReason = null;
-    }
-  }
-  savePerpLiveState(userId, state);
-}
-async function getKalshiPerpLiveReport(userId) {
-  await ensureKalshiPerpLiveTables();
-  const state = await loadPerpLiveState(userId);
-  const hasCredentials = !!loadKalshiCredentials(userId);
-  let marginEnabled = null;
-  let marginDiagnostic = null;
-  if (hasCredentials) {
-    marginEnabled = await getKalshiMarginEnabled(userId).catch(() => null);
-    marginDiagnostic = await getKalshiMarginDiagnostic(userId).catch(() => null);
-  }
-  const armed = await getArmedPerpStrategies(userId).catch(() => /* @__PURE__ */ new Set());
-  const closesByStrategy = await loadShadowClosesByStrategy(userId).catch(() => /* @__PURE__ */ new Map());
-  const strategyNames = /* @__PURE__ */ new Set();
-  armed.forEach((s) => strategyNames.add(s));
-  closesByStrategy.forEach((_v, k) => strategyNames.add(k));
-  const strategies = Array.from(strategyNames).sort().map((strategy) => ({
-    strategy,
-    armed: armed.has(strategy),
-    bar: evaluatePerpPromotionBar(closesByStrategy.get(strategy) ?? [])
-  }));
-  const today = utcDayKey(Date.now());
-  const [openRes, closesRes, pnlRes, ordRes] = await Promise.all([
-    pool.query(`SELECT * FROM kalshi_perp_live_trades WHERE user_id=$1 AND status IN ('open','closing','pending_entry') ORDER BY id DESC LIMIT 20`, [userId]),
-    pool.query(`SELECT * FROM kalshi_perp_live_trades WHERE user_id=$1 AND status IN ('closed','rejected','unfilled') ORDER BY closed_at DESC NULLS LAST, id DESC LIMIT 10`, [userId]),
-    pool.query(`SELECT COALESCE(sum(net_pnl_usd),0)::float AS realized FROM kalshi_perp_live_trades WHERE user_id=$1 AND status='closed' AND closed_at >= $2::date AND net_pnl_usd IS NOT NULL`, [userId, today]),
-    pool.query(`SELECT count(*)::int AS n FROM kalshi_perp_live_orders WHERE user_id=$1 AND created_at >= $2::date`, [userId, today])
-  ]);
-  const touches = /* @__PURE__ */ new Map();
-  await Promise.all(Array.from(new Set(openRes.rows.map((p) => String(p.ticker)))).map(async (ticker) => {
-    touches.set(ticker, await getPerpTouch(ticker).catch(() => null));
-  }));
-  const toIso = (v) => {
-    if (v == null) return null;
-    const d = v instanceof Date ? v : new Date(String(v));
-    return Number.isFinite(d.getTime()) ? d.toISOString() : null;
-  };
-  return {
-    enabled: perpLiveEnabled(),
-    host: perpHost().includes("demo") ? "demo" : "prod",
-    hasCredentials,
-    marginEnabled,
-    marginDiagnostic,
-    paused: {
-      active: state.pausedUntilMs > Date.now(),
-      reason: state.pauseReason,
-      until: state.pausedUntilMs > 0 ? new Date(state.pausedUntilMs).toISOString() : null
-    },
-    lastBlockReason: state.lastBlockReason,
-    lastCycleAt: state.lastCycleAt,
-    dayAnchorEquityUsd: state.dayAnchorEquityUsd,
-    todayRealizedPnlUsd: Number(pnlRes.rows[0]?.realized) || 0,
-    todayOrders: Number(ordRes.rows[0]?.n) || 0,
-    caps: { maxOpen: MAX_OPEN2(), maxPerStrategy: MAX_PER_STRAT2(), maxOrdersPerDay: MAX_ORDERS_DAY(), notionalUsd: NOTIONAL2(), dailyLossPct: DAILY_LOSS_PCT() },
-    smallAccount: (() => {
-      const equityUsd = state.saEquityUsd ?? marginDiagnostic?.balanceParsed?.equityUsd ?? null;
-      const mode = state.saMode ?? (smallAccountEnabled() ? perpSaMode(equityUsd) : null);
-      return {
-        enabled: smallAccountEnabled(),
-        mode,
-        equityUsd,
-        riskPct: state.saRiskPct ?? (mode ? perpSaRiskPct(mode) : null),
-        brakes: {
-          lossStreak: state.saLossStreak ?? 0,
-          streakPaused: state.saStreakPaused ?? false,
-          equityFloorUsd: SA_EQUITY_FLOOR_USD(),
-          floorBlocked: state.saFloorBlocked ?? (equityUsd != null && equityUsd < SA_EQUITY_FLOOR_USD())
-        }
-      };
-    })(),
-    strategies,
-    openPositions: openRes.rows.map((p) => {
-      const touch = touches.get(String(p.ticker)) || null;
-      const entry = p.entry_price == null ? null : Number(p.entry_price);
-      const mark = touch ? p.direction === "short" ? touch.ask : touch.bid : null;
-      const unrealized = mark != null && entry != null && entry > 0 ? (p.direction === "short" ? entry - mark : mark - entry) * Number(p.contracts) : null;
-      return {
-        id: Number(p.id),
-        strategy: String(p.strategy),
-        ticker: String(p.ticker),
-        underlying: String(p.underlying),
-        direction: String(p.direction),
-        status: String(p.status),
-        contracts: Number(p.contracts),
-        entry_price: entry,
-        stop_loss: Number(p.stop_loss),
-        take_profit: Number(p.take_profit),
-        opened_at: toIso(p.opened_at),
-        current_mark: mark,
-        unrealized_usd: unrealized
-      };
-    }),
-    unknownPositions: state.unknownPositions ?? [],
-    recentCloses: closesRes.rows.map((c) => ({
-      id: Number(c.id),
-      strategy: String(c.strategy),
-      ticker: String(c.ticker),
-      underlying: String(c.underlying),
-      direction: String(c.direction),
-      entry_price: c.entry_price == null ? null : Number(c.entry_price),
-      exit_price: c.exit_price == null ? null : Number(c.exit_price),
-      net_pnl_usd: c.net_pnl_usd == null ? null : Number(c.net_pnl_usd),
-      return_pct: c.return_pct == null ? null : Number(c.return_pct),
-      exit_reason: c.exit_reason == null ? null : String(c.exit_reason),
-      closed_at: toIso(c.closed_at)
-    }))
-  };
-}
-async function resolveOwnerUserId() {
-  if (_ownerId) return _ownerId;
-  const env = Number(process.env.KALSHI_STOCK_SHADOW_USER_ID);
-  if (Number.isFinite(env) && env > 0) {
-    _ownerId = env;
-    return _ownerId;
-  }
-  try {
-    const { rows } = await pool.query(`SELECT id FROM users WHERE is_admin = true ORDER BY id LIMIT 1`);
-    _ownerId = rows[0]?.id ?? 1;
-  } catch {
-    _ownerId = 1;
-  }
-  return _ownerId;
-}
-function startKalshiPerpLive() {
-  if (_started2) return;
-  _started2 = true;
-  const tick = async () => {
-    try {
-      const uid = await resolveOwnerUserId();
-      if (uid) await runKalshiPerpLiveCycle(uid);
-      loopTick("kalshi-perp-live");
-    } catch (e) {
-      console.error("[kalshi-perp-live] tick failed (non-fatal):", e?.message ?? e);
-    }
-  };
-  setTimeout(tick, 4 * 6e4).unref?.();
-  setInterval(tick, 6e4).unref?.();
-  console.log(perpLiveEnabled() ? "[kalshi-perp-live] started \u2014 LIVE perp lane: entries require arm + promotion bar + margin-enabled, re-verified every cycle." : "[kalshi-perp-live] started with KALSHI_PERP_LIVE=off \u2014 entries disabled; exit monitoring + reconciliation active.");
-}
-var num6, perpLiveEnabled, NOTIONAL2, MAX_OPEN2, MAX_PER_STRAT2, MAX_ORDERS_DAY, MAX_EQUITY_PCT, ASSUMED_LEVERAGE, DAILY_LOSS_PCT, SIGNAL_MAX_AGE_MIN, EXIT_SLIPPAGE_PCT, ERROR_STORM_LIMIT, ERROR_PAUSE_MS, AMBIGUOUS_ABANDON_MS, ARM_SCOPES, STATE_SCOPE, defaultState, utcDayKey, _exitWatermark, _livePeakEnsured, _ownerId, _started2;
-var init_kalshi_perp_live = __esm({
-  "server/services/kalshi-perp-live.ts"() {
-    "use strict";
-    init_db();
-    init_crash_heartbeat();
-    init_ensure_kalshi_perp_live_tables();
-    init_trail_brain();
-    init_ensure_kalshi_perp_shadow_tables();
-    init_runtime_state();
-    init_win_side_brain();
-    init_kalshi_perps();
-    init_kalshi_trading();
-    init_kalshi_stock_shadow();
-    init_kalshi_perp_costs();
-    init_kalshi_perp_small_account();
-    num6 = (n, d) => {
-      const v = Number(process.env[n]);
-      return Number.isFinite(v) && v > 0 ? v : d;
-    };
-    perpLiveEnabled = () => process.env.KALSHI_PERP_LIVE !== "off";
-    NOTIONAL2 = () => num6("KALSHI_PERP_LIVE_NOTIONAL_USD", 250);
-    MAX_OPEN2 = () => Math.max(1, Math.floor(num6("KALSHI_PERP_LIVE_MAX_OPEN", 3)));
-    MAX_PER_STRAT2 = () => Math.max(1, Math.floor(num6("KALSHI_PERP_LIVE_MAX_PER_STRATEGY", 2)));
-    MAX_ORDERS_DAY = () => Math.max(1, Math.floor(num6("KALSHI_PERP_LIVE_MAX_ORDERS_PER_DAY", 10)));
-    MAX_EQUITY_PCT = () => num6("KALSHI_PERP_LIVE_MAX_EQUITY_PCT_PER_TRADE", 25);
-    ASSUMED_LEVERAGE = () => num6("KALSHI_PERP_LIVE_ASSUMED_LEVERAGE", 5);
-    DAILY_LOSS_PCT = () => num6("KALSHI_PERP_LIVE_DAILY_LOSS_PCT", 5);
-    SIGNAL_MAX_AGE_MIN = () => num6("KALSHI_PERP_LIVE_SIGNAL_MAX_AGE_MIN", 10);
-    EXIT_SLIPPAGE_PCT = () => num6("KALSHI_PERP_LIVE_EXIT_SLIPPAGE_PCT", 0.5);
-    ERROR_STORM_LIMIT = 3;
-    ERROR_PAUSE_MS = 30 * 6e4;
-    AMBIGUOUS_ABANDON_MS = 15 * 6e4;
-    ARM_SCOPES = ["kalshi_perp_armed", "kalshi_perp_live_arm", "kalshi_perp_arm"];
-    STATE_SCOPE = "kalshi_perp_live";
-    defaultState = () => ({
-      pausedUntilMs: 0,
-      pauseReason: null,
-      consecutiveApiErrors: 0,
-      dayAnchorDate: null,
-      dayAnchorEquityUsd: null,
-      unknownPositions: [],
-      lastCycleAt: null,
-      lastBlockReason: null,
-      saMode: null,
-      saEquityUsd: null,
-      saRiskPct: null,
-      saLossStreak: 0,
-      saStreakPaused: false,
-      saFloorBlocked: false
-    });
-    utcDayKey = (ms) => new Date(ms).toISOString().slice(0, 10);
-    _exitWatermark = /* @__PURE__ */ new Map();
-    _livePeakEnsured = null;
-    _ownerId = null;
-    _started2 = false;
-  }
-});
-
-// server/services/shadow-live-toggles.ts
-var shadow_live_toggles_exports = {};
-__export(shadow_live_toggles_exports, {
-  CRYPTO_LIVE_BAR: () => CRYPTO_LIVE_BAR,
-  CRYPTO_LIVE_STRATEGIES: () => CRYPTO_LIVE_STRATEGIES,
-  KALSHI_PERP_BAR: () => KALSHI_PERP_BAR,
-  cryptoLiveToggleOn: () => cryptoLiveToggleOn,
-  ensureLiveToggleAuditTable: () => ensureLiveToggleAuditTable,
-  evaluateCryptoBar: () => evaluateCryptoBar,
-  evaluateKalshiBar: () => evaluateKalshiBar,
-  flipCryptoLiveToggle: () => flipCryptoLiveToggle,
-  getCryptoLiveTogglePanel: () => getCryptoLiveTogglePanel,
-  getCryptoLiveToggles: () => getCryptoLiveToggles,
-  getCryptoStrategyBar: () => getCryptoStrategyBar,
-  getKalshiPerpArmingPanel: () => getKalshiPerpArmingPanel,
-  getKalshiPerpArms: () => getKalshiPerpArms,
-  getKalshiPerpReadiness: () => getKalshiPerpReadiness,
-  getKalshiStrategyBar: () => getKalshiStrategyBar,
-  isCryptoStrategyLiveEnabled: () => isCryptoStrategyLiveEnabled,
-  kalshiPerpArmOn: () => kalshiPerpArmOn,
-  lastTwoWeeks: () => lastTwoWeeks,
-  maxDrawdownPctFromReturns: () => maxDrawdownPctFromReturns,
-  setKalshiPerpArmed: () => setKalshiPerpArmed,
-  summarizeCloses: () => summarizeCloses,
-  weekStartUtc: () => weekStartUtc
-});
-function cryptoLiveToggleOn() {
-  return process.env.CRYPTO_LIVE_TOGGLE !== "off";
-}
-function kalshiPerpArmOn() {
-  return process.env.KALSHI_PERP_ARM !== "off";
-}
-function ensureLiveToggleAuditTable() {
-  if (!_auditEnsured) {
-    _auditEnsured = pool.query(`CREATE TABLE IF NOT EXISTS shadow_live_toggle_audit (
-      id serial PRIMARY KEY, user_id int NOT NULL, lane text NOT NULL, strategy text NOT NULL,
-      action text NOT NULL, ok boolean NOT NULL, meets_bar boolean,
-      missing jsonb, bar_snapshot jsonb, created_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS shadow_live_toggle_audit_user ON shadow_live_toggle_audit (user_id, created_at)`)).then(() => void 0).catch((e) => {
-      _auditEnsured = null;
-      throw e;
-    });
-  }
-  return _auditEnsured;
-}
-async function auditFlip(row) {
-  try {
-    await ensureLiveToggleAuditTable();
-    await pool.query(
-      `INSERT INTO shadow_live_toggle_audit (user_id, lane, strategy, action, ok, meets_bar, missing, bar_snapshot)
-       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb)`,
-      [
-        row.userId,
-        row.lane,
-        row.strategy,
-        row.action,
-        row.ok,
-        row.meetsBar,
-        JSON.stringify(row.missing),
-        row.bar ? JSON.stringify(row.bar) : null
-      ]
-    );
-  } catch (e) {
-    console.error("[live-toggles] audit write failed (non-fatal):", e?.message ?? e);
-  }
-}
-function weekStartUtc(d) {
-  const t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-  const dow = new Date(t).getUTCDay();
-  return t - (dow + 6) % 7 * 864e5;
-}
-function lastTwoWeeks(closes, pick, now) {
-  const windowStart = weekStartUtc(now) - 7 * 864e5;
-  const byWeek = /* @__PURE__ */ new Map();
-  for (const c of closes) {
-    const t = new Date(c.closedAt).getTime();
-    if (!Number.isFinite(t) || t < windowStart) continue;
-    const v = pick(c);
-    if (v == null || !Number.isFinite(v)) continue;
-    const wk = weekStartUtc(new Date(t));
-    byWeek.set(wk, (byWeek.get(wk) ?? 0) + v);
-  }
-  const weeks = Array.from(byWeek.entries()).sort((a, b) => a[0] - b[0]).map(([wk, sum]) => ({ weekStart: new Date(wk).toISOString(), sum }));
-  return { losingWeek: weeks.some((w) => w.sum < 0), weeks };
-}
-function maxDrawdownPctFromReturns(pcts) {
-  let balance = 100, peak = 100, maxDd = 0;
-  for (const pct of pcts) {
-    if (!Number.isFinite(pct)) continue;
-    balance += balance * pct / 100;
-    if (balance > peak) peak = balance;
-    if (peak > 0) maxDd = Math.max(maxDd, (peak - balance) / peak * 100);
-  }
-  return maxDd;
-}
-function summarizeCloses(closes, now, weekUnit) {
-  const pcts = closes.map((c) => c.returnPct).filter((v) => Number.isFinite(v));
-  const trades = pcts.length;
-  const meanNetPct = trades ? pcts.reduce((a, b) => a + b, 0) / trades : null;
-  const winRate = trades ? pcts.filter((v) => v > 0).length / trades : null;
-  const rs = closes.map((c) => c.rMultiple).filter((v) => v != null && Number.isFinite(v));
-  const avgR = rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : null;
-  const { losingWeek, weeks } = lastTwoWeeks(closes, weekUnit === "r" ? (c) => c.rMultiple ?? null : (c) => c.returnPct, now);
-  return { trades, meanNetPct, avgR, winRate, maxDrawdownPct: maxDrawdownPctFromReturns(pcts), losingWeek, weeks };
-}
-function evaluateCryptoBar(s) {
-  const missing = [];
-  if (s.trades < CRYPTO_LIVE_BAR.minTrades) missing.push(`${s.trades}/${CRYPTO_LIVE_BAR.minTrades} shadow trades`);
-  if (!(s.meanNetPct != null && s.meanNetPct > 0)) missing.push(`mean net ${s.meanNetPct == null ? "\u2014" : signedPct(s.meanNetPct)} (needs above 0%)`);
-  if (!(s.winRate != null && s.winRate >= CRYPTO_LIVE_BAR.minWinRate)) missing.push(`win rate ${s.winRate == null ? "\u2014" : wrPct(s.winRate)} (needs \u2265 ${wrPct(CRYPTO_LIVE_BAR.minWinRate)})`);
-  if (s.losingWeek) missing.push("a losing week in the last two weeks");
-  if (s.maxDrawdownPct > CRYPTO_LIVE_BAR.maxDrawdownPct) missing.push(`shadow drawdown ${pct1(s.maxDrawdownPct)} (needs \u2264 ${CRYPTO_LIVE_BAR.maxDrawdownPct}%)`);
-  return { meetsBar: missing.length === 0, missing };
-}
-async function cryptoStrategyCloses(userId, strategy) {
-  await ensureCryptoShadowTables();
-  const { rows } = await pool.query(
-    `SELECT return_pct, closed_at FROM crypto_shadow_trades
-      WHERE user_id=$1 AND strategy=$2 AND status='closed' AND return_pct IS NOT NULL
-        AND closed_at >= now() - interval '${CRYPTO_LIVE_BAR.windowDays} days'
-      ORDER BY closed_at ASC`,
-    [userId, strategy]
-  );
-  return rows.map((r) => ({ returnPct: Number(r.return_pct), closedAt: r.closed_at }));
-}
-async function getCryptoStrategyBar(userId, strategy) {
-  const stats = summarizeCloses(await cryptoStrategyCloses(userId, strategy), /* @__PURE__ */ new Date(), "pct");
-  const { weeks: _weeks, ...snapshot } = stats;
-  return { ...snapshot, ...evaluateCryptoBar(snapshot) };
-}
-async function getCryptoLiveToggles(userId) {
-  const hit = _cryptoCache.get(userId);
-  if (hit && Date.now() - hit.at < CACHE_MS4) return hit.toggles;
-  let toggles = {};
-  try {
-    const { getRuntimeStateStrict: getRuntimeStateStrict2 } = await Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports));
-    const v = await getRuntimeStateStrict2(CRYPTO_SCOPE, String(userId));
-    if (v && typeof v === "object") toggles = v;
-  } catch {
-  }
-  _cryptoCache.set(userId, { at: Date.now(), toggles });
-  return toggles;
-}
-async function storeCryptoLiveToggles(userId, toggles) {
-  await ensureRuntimeStateTable();
-  await pool.query(
-    `INSERT INTO runtime_state (scope, key, value, updated_at) VALUES ($1, $2, $3::jsonb, now())
-     ON CONFLICT (scope, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
-    [CRYPTO_SCOPE, String(userId), JSON.stringify(toggles)]
-  );
-  _cryptoCache.set(userId, { at: Date.now(), toggles });
-}
-async function getCryptoLiveTogglePanel(userId) {
-  const toggles = await getCryptoLiveToggles(userId);
-  const strategies = [];
-  for (const strategy of CRYPTO_LIVE_STRATEGIES) {
-    const bar = await getCryptoStrategyBar(userId, strategy).catch(() => ({
-      trades: 0,
-      meanNetPct: null,
-      avgR: null,
-      winRate: null,
-      maxDrawdownPct: 0,
-      losingWeek: false,
-      ...evaluateCryptoBar({ trades: 0, meanNetPct: null, avgR: null, winRate: null, maxDrawdownPct: 0, losingWeek: false })
-    }));
-    strategies.push({ strategy, on: toggles[strategy]?.on === true, updatedAt: toggles[strategy]?.updatedAt ?? null, bar });
-  }
-  return { enabled: cryptoLiveToggleOn(), strategies };
-}
-async function flipCryptoLiveToggle(userId, strategy, on) {
-  if (!CRYPTO_LIVE_STRATEGIES.includes(strategy)) {
-    return { ok: false, status: 400, error: `"${strategy}" is not a strategy that can trade on the DeFi hot wallet.` };
-  }
-  if (!on) {
-    const toggles2 = await getCryptoLiveToggles(userId);
-    toggles2[strategy] = { on: false, updatedAt: (/* @__PURE__ */ new Date()).toISOString(), bar: toggles2[strategy]?.bar ?? null };
-    await storeCryptoLiveToggles(userId, toggles2);
-    void auditFlip({ userId, lane: "crypto", strategy, action: "off", ok: true, meetsBar: null, missing: [], bar: null });
-    return { ok: true };
-  }
-  if (!cryptoLiveToggleOn()) {
-    void auditFlip({ userId, lane: "crypto", strategy, action: "on", ok: false, meetsBar: null, missing: [], bar: null });
-    return { ok: false, status: 403, error: "Go-live toggles are switched off right now (CRYPTO_LIVE_TOGGLE=off). The DeFi arm is running on its existing engine switches." };
-  }
-  const bar = await getCryptoStrategyBar(userId, strategy);
-  const cleanBar = {
-    trades: bar.trades,
-    meanNetPct: bar.meanNetPct,
-    avgR: bar.avgR,
-    winRate: bar.winRate,
-    maxDrawdownPct: bar.maxDrawdownPct,
-    losingWeek: bar.losingWeek
-  };
-  if (!bar.meetsBar) {
-    void auditFlip({ userId, lane: "crypto", strategy, action: "on", ok: false, meetsBar: false, missing: bar.missing, bar: cleanBar });
-    return { ok: false, status: 422, error: `${strategy} has not cleared the go-live bar yet: ${bar.missing.join(" \xB7 ")}.`, missing: bar.missing, bar: cleanBar };
-  }
-  const toggles = await getCryptoLiveToggles(userId);
-  toggles[strategy] = { on: true, updatedAt: (/* @__PURE__ */ new Date()).toISOString(), bar: cleanBar };
-  await storeCryptoLiveToggles(userId, toggles);
-  void auditFlip({ userId, lane: "crypto", strategy, action: "on", ok: true, meetsBar: true, missing: [], bar: cleanBar });
-  return { ok: true, bar: cleanBar };
-}
-async function isCryptoStrategyLiveEnabled(userId, strategy) {
-  if (!cryptoLiveToggleOn()) return true;
-  try {
-    return (await getCryptoLiveToggles(userId))[strategy]?.on === true;
-  } catch {
-    return false;
-  }
-}
-function evaluateKalshiBar(s) {
-  const missing = [];
-  if (s.trades < KALSHI_PERP_BAR.minTrades) missing.push(`${s.trades}/${KALSHI_PERP_BAR.minTrades} shadow trades`);
-  if (!(s.avgR != null && s.avgR >= KALSHI_PERP_BAR.minAvgR)) missing.push(`avg ${s.avgR == null ? "\u2014" : `${s.avgR >= 0 ? "+" : ""}${s.avgR.toFixed(2)}R`} (needs \u2265 +${KALSHI_PERP_BAR.minAvgR.toFixed(2)}R)`);
-  if (!(s.winRate != null && s.winRate >= KALSHI_PERP_BAR.minWinRate)) missing.push(`win rate ${s.winRate == null ? "\u2014" : wrPct(s.winRate)} (needs \u2265 ${wrPct(KALSHI_PERP_BAR.minWinRate)})`);
-  if (s.losingWeek) missing.push("a losing week in the last two weeks");
-  if (s.maxDrawdownPct > KALSHI_PERP_BAR.maxDrawdownPct) missing.push(`shadow drawdown ${pct1(s.maxDrawdownPct)} (needs \u2264 ${KALSHI_PERP_BAR.maxDrawdownPct}%)`);
-  return { meetsBar: missing.length === 0, missing };
-}
-async function kalshiStrategyCloses(userId, strategy) {
-  await ensureKalshiPerpShadowTables();
-  const { rows } = await pool.query(
-    `SELECT return_pct, r_multiple, closed_at FROM kalshi_perp_shadow_trades
-      WHERE user_id=$1 AND strategy=$2 AND status='closed' AND return_pct IS NOT NULL
-        AND exclude_from_stats IS NOT TRUE
-      ORDER BY closed_at ASC`,
-    [userId, strategy]
-  );
-  return rows.map((r) => ({
-    returnPct: Number(r.return_pct),
-    rMultiple: r.r_multiple == null ? null : Number(r.r_multiple),
-    closedAt: r.closed_at
-  }));
-}
-async function getKalshiStrategyBar(userId, strategy) {
-  const stats = summarizeCloses(await kalshiStrategyCloses(userId, strategy), /* @__PURE__ */ new Date(), "r");
-  const { weeks: _weeks, ...snapshot } = stats;
-  return { ...snapshot, ...evaluateKalshiBar(snapshot) };
-}
-async function getKalshiPerpArms(userId) {
-  const hit = _kalshiCache.get(userId);
-  if (hit && Date.now() - hit.at < CACHE_MS4) return hit.arms;
-  let arms = {};
-  try {
-    const { getRuntimeStateStrict: getRuntimeStateStrict2 } = await Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports));
-    const v = await getRuntimeStateStrict2(KALSHI_SCOPE, String(userId));
-    if (v && typeof v === "object") arms = v;
-  } catch {
-  }
-  _kalshiCache.set(userId, { at: Date.now(), arms });
-  return arms;
-}
-async function storeKalshiPerpArms(userId, arms) {
-  await ensureRuntimeStateTable();
-  await pool.query(
-    `INSERT INTO runtime_state (scope, key, value, updated_at) VALUES ($1, $2, $3::jsonb, now())
-     ON CONFLICT (scope, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
-    [KALSHI_SCOPE, String(userId), JSON.stringify(arms)]
-  );
-  _kalshiCache.set(userId, { at: Date.now(), arms });
-}
-async function getKalshiPerpReadiness(userId) {
-  try {
-    const { getKalshiPerpLiveReport: getKalshiPerpLiveReport2 } = await Promise.resolve().then(() => (init_kalshi_perp_live(), kalshi_perp_live_exports));
-    const report = await getKalshiPerpLiveReport2(userId);
-    return {
-      marginStatus: report.marginEnabled === true ? "enabled" : report.marginEnabled === false ? "disabled" : "unknown",
-      livePathBuilt: true
-    };
-  } catch {
-    return { marginStatus: "unknown", livePathBuilt: false };
-  }
-}
-async function getKalshiPerpArmingPanel(userId) {
-  await ensureKalshiPerpShadowTables();
-  const arms = await getKalshiPerpArms(userId);
-  const { rows } = await pool.query(
-    `SELECT DISTINCT strategy FROM kalshi_perp_shadow_trades WHERE user_id=$1`,
-    [userId]
-  ).catch(() => ({ rows: [] }));
-  const names = /* @__PURE__ */ new Set([...rows.map((r) => String(r.strategy)), ...Object.keys(arms)]);
-  const strategies = [];
-  for (const strategy of Array.from(names)) {
-    const bar = await getKalshiStrategyBar(userId, strategy).catch(() => ({
-      trades: 0,
-      meanNetPct: null,
-      avgR: null,
-      winRate: null,
-      maxDrawdownPct: 0,
-      losingWeek: false,
-      ...evaluateKalshiBar({ trades: 0, meanNetPct: null, avgR: null, winRate: null, maxDrawdownPct: 0, losingWeek: false })
-    }));
-    strategies.push({ strategy, armed: arms[strategy]?.armed === true, updatedAt: arms[strategy]?.updatedAt ?? null, bar });
-  }
-  strategies.sort((a, b) => Number(b.armed) - Number(a.armed) || b.bar.trades - a.bar.trades || a.strategy.localeCompare(b.strategy));
-  const readiness = await getKalshiPerpReadiness(userId);
-  return { enabled: kalshiPerpArmOn(), readiness, strategies };
-}
-async function setKalshiPerpArmed(userId, strategy, armed) {
-  if (!strategy || typeof strategy !== "string") return { ok: false, status: 400, error: "strategy is required" };
-  if (armed && !kalshiPerpArmOn()) {
-    void auditFlip({ userId, lane: "kalshi_perp", strategy, action: "arm", ok: false, meetsBar: null, missing: [], bar: null });
-    return { ok: false, status: 403, error: "Arming is switched off right now (KALSHI_PERP_ARM=off)." };
-  }
-  const bar = await getKalshiStrategyBar(userId, strategy).catch(() => null);
-  const cleanBar = bar ? {
-    trades: bar.trades,
-    meanNetPct: bar.meanNetPct,
-    avgR: bar.avgR,
-    winRate: bar.winRate,
-    maxDrawdownPct: bar.maxDrawdownPct,
-    losingWeek: bar.losingWeek
-  } : null;
-  const arms = await getKalshiPerpArms(userId);
-  arms[strategy] = { armed, updatedAt: (/* @__PURE__ */ new Date()).toISOString(), bar: cleanBar };
-  await storeKalshiPerpArms(userId, arms);
-  void auditFlip({
-    userId,
-    lane: "kalshi_perp",
-    strategy,
-    action: armed ? "arm" : "disarm",
-    ok: true,
-    meetsBar: bar ? bar.meetsBar : null,
-    missing: bar ? bar.missing : [],
-    bar: cleanBar
-  });
-  return { ok: true, bar: cleanBar ?? void 0 };
-}
-var _auditEnsured, pct1, signedPct, wrPct, CRYPTO_LIVE_BAR, CRYPTO_LIVE_STRATEGIES, CRYPTO_SCOPE, _cryptoCache, CACHE_MS4, KALSHI_PERP_BAR, KALSHI_SCOPE, _kalshiCache;
-var init_shadow_live_toggles = __esm({
-  "server/services/shadow-live-toggles.ts"() {
-    "use strict";
-    init_db();
-    init_runtime_state();
-    init_crypto_shadow();
-    init_ensure_kalshi_perp_shadow_tables();
-    _auditEnsured = null;
-    pct1 = (v) => `${v.toFixed(1)}%`;
-    signedPct = (v) => `${v >= 0 ? "+" : "\u2212"}${pct1(Math.abs(v))}`;
-    wrPct = (v) => `${Math.round(v * 100)}%`;
-    CRYPTO_LIVE_BAR = { minTrades: 50, minWinRate: 0.4, maxDrawdownPct: 10, windowDays: 90 };
-    CRYPTO_LIVE_STRATEGIES = [
-      "trend_following",
-      "momentum",
-      "order_flow",
-      "volume_profile",
-      "breakout",
-      "structure",
-      "divergence",
-      "composite_autonomous"
-    ];
-    CRYPTO_SCOPE = "crypto_live_toggles";
-    _cryptoCache = /* @__PURE__ */ new Map();
-    CACHE_MS4 = 3e4;
-    KALSHI_PERP_BAR = { minTrades: 50, minAvgR: 0.2, minWinRate: 0.4, maxDrawdownPct: 10 };
-    KALSHI_SCOPE = "kalshi_perp_armed";
-    _kalshiCache = /* @__PURE__ */ new Map();
   }
 });
 

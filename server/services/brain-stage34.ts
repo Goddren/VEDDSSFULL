@@ -20,10 +20,14 @@
 //       (enable_auto_execution / defi_auto_trade_enabled) are READ and
 //       reported, NEVER flipped here — they stay OFF per Chris's order
 //       until he flips them himself in engine settings.
-//     • sol / fx → no per-strategy live path exists (Sol has no
-//       per-strategy live gate; FX/MT5 is signal-based). The tap
-//       records an intent flag with that blocker spelled out. This
-//       module never claims those lanes are trading.
+//     • sol / fx → per-strategy live gates (sol-fx-live-gates.ts,
+//       Dec 13): the flag this tap sets is consulted inside the
+//       existing Sol live-signal path and the FX processDecision live
+//       path (after the paper intercept). Default OFF for every
+//       strategy; entry also re-checks mastery at consult time.
+//       Engine-level switches (Sol Live Trade / wallet, MT5
+//       connection + fresh balance) are READ and reported as
+//       blockers, never flipped here.
 //   OFF is instant and unconditional on every lane (kill switch
 //   included): kalshi disarm / crypto flip off / intent flag off.
 //   Kill switch BRAIN_LIVE_SWITCH=off refuses ON only.
@@ -264,8 +268,10 @@ export interface LiveSwitchResult {
   flag: StageFlag | null;
 }
 
-const SOL_BLOCKER = 'Sol has no per-strategy live gate yet — this records your intent only; nothing is trading live from this switch.';
-const FX_BLOCKER = 'FX runs through the MT5 signal path — there is no per-strategy live switch to flip; this records your intent only, nothing new is trading.';
+export const SOL_GATE_NOTE =
+  'armed on the Sol per-strategy live gate — live entries for this strategy now pass the gate (mastery re-checked at entry); sizing, confluence and brain gates unchanged, kill switch on this card stops it instantly';
+export const FX_GATE_NOTE =
+  'armed on the FX per-strategy live gate — live entries for this strategy now pass the gate inside the MT5/TradeLocker/DXtrade signal path (mastery re-checked at entry; paper mode still intercepts everything while it is on); kill switch on this card stops it instantly';
 export const CRYPTO_AUTO_OFF_BLOCKER =
   "auto execution switches are OFF (your order) — strategy armed, engine won't execute until you flip them in engine settings";
 
@@ -368,9 +374,24 @@ export async function setLiveSwitch(input: {
     if (auto.enableAutoExecution !== true || auto.defiAutoTradeEnabled !== true) {
       blockers.push(CRYPTO_AUTO_OFF_BLOCKER);
     }
+  } else if (lane === 'sol') {
+    // Real gate (sol-fx-live-gates.ts): the flag set below is consulted
+    // inside the Sol live-signal path. Engine switches read-only here.
+    const { getSolReadiness, solFxLiveGatesOn } = await import('./sol-fx-live-gates');
+    if (!solFxLiveGatesOn()) {
+      blockers.push('per-strategy live gates are bypassed right now (BRAIN_SOL_FX_LIVE_GATES=off) — Sol live entries run on the existing engine switches until that is unset');
+    }
+    blockers.push(SOL_GATE_NOTE);
+    blockers.push(...(await getSolReadiness(userId)).blockers);
   } else {
-    intentOnly = true;
-    blockers.push(lane === 'sol' ? SOL_BLOCKER : FX_BLOCKER);
+    // Real gate (sol-fx-live-gates.ts): consulted in processDecision
+    // after the paper intercept, before MT5/TL/DX fan-out.
+    const { getFxReadiness, solFxLiveGatesOn } = await import('./sol-fx-live-gates');
+    if (!solFxLiveGatesOn()) {
+      blockers.push('per-strategy live gates are bypassed right now (BRAIN_SOL_FX_LIVE_GATES=off) — FX live entries run on the existing engine switches until that is unset');
+    }
+    blockers.push(FX_GATE_NOTE);
+    blockers.push(...getFxReadiness(userId).blockers);
   }
 
   const flag = await upsertStageFlag(userId, lane, strategy, { liveEnabled: true });

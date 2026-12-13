@@ -354,6 +354,8 @@ export function computeGameProgress(input: {
       needed.push(`drawdown gotta cool under 10% (sitting at ${maxDrawdownPct}%)`);
   } else {
     if (input.lane === 'kalshi_perp') needed.push('margin check on Kalshi');
+    if (input.lane === 'fx') needed.push('MT5 connected + fresh balance (15-min window)');
+    if (input.lane === 'sol') needed.push('Sol Live Trade on + wallet connected in engine settings');
     needed.push('your live tap — nothing flips without it');
   }
   const sellNeeded: string[] = [];
