@@ -107,6 +107,9 @@ export default function AgentCenterPage() {
             <p className="text-sm text-gray-400">
               The daily report, on a page — the wallboard, the funnel, and the road to $10K.
             </p>
+            <Link href="/sales-brain" className="text-sm font-semibold text-red-400 underline">
+              Open the Sales Brain — DM queue, voice agents, lead-touch post →
+            </Link>
           </div>
         </div>
       </header>

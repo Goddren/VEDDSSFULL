@@ -8612,8 +8612,8 @@ var init_storage = __esm({
         const questions = quiz.questions || [];
         const yesCount = answers.filter((a) => a.answer === "yes").length;
         const totalQ = questions.length || 1;
-        const leadScore = Math.round(yesCount / totalQ * 100);
-        const leadQuality = leadScore >= 70 ? "hot" : leadScore >= 40 ? "warm" : "cold";
+        const leadScore2 = Math.round(yesCount / totalQ * 100);
+        const leadQuality = leadScore2 >= 70 ? "hot" : leadScore2 >= 40 ? "warm" : "cold";
         const [lead] = await db.insert(quizLeads).values({
           quizId: quiz.id,
           ambassadorId: quiz.userId,
@@ -8622,7 +8622,7 @@ var init_storage = __esm({
           email: leadData.email || null,
           phone: leadData.phone || null,
           answers,
-          leadScore,
+          leadScore: leadScore2,
           leadQuality,
           status: "new",
           source: "landing_page"
@@ -14943,11 +14943,11 @@ function favorMatchFor(favorBuckets, strategy, candidate) {
   return favorBuckets.some((b) => b.favor && b.strategy === strategy && candidate[b.dim] === b.bucket);
 }
 function gradeSetup(legs, active) {
-  const enabled = [legs.favor];
-  if (active.judge) enabled.push(legs.judge);
-  if (active.plan) enabled.push(legs.plan);
-  const trueCount = enabled.filter(Boolean).length;
-  if (legs.favor && trueCount === enabled.length) return "A";
+  const enabled2 = [legs.favor];
+  if (active.judge) enabled2.push(legs.judge);
+  if (active.plan) enabled2.push(legs.plan);
+  const trueCount = enabled2.filter(Boolean).length;
+  if (legs.favor && trueCount === enabled2.length) return "A";
   if (trueCount >= 1) return "B";
   return "C";
 }
@@ -16827,7 +16827,7 @@ async function runImprovementEvaluation(nowMs = Date.now()) {
   }
 }
 async function getImprovementLoopHealth() {
-  const enabled = improvementLoopOn();
+  const enabled2 = improvementLoopOn();
   let snap = _lastSnapshot;
   if (!snap) {
     const history = await loadSnapshots().catch(() => []);
@@ -16849,7 +16849,7 @@ async function getImprovementLoopHealth() {
   }
   const active = throttled.filter((e) => Date.now() < Date.parse(e.pausedUntil));
   return {
-    enabled,
+    enabled: enabled2,
     lastEvaluationAt: snap?.at ?? null,
     engines,
     throttled: active.map((e) => ({ userId: e.userId, engine: e.engine, strategy: e.strategy, pausedUntil: e.pausedUntil })),
@@ -24306,13 +24306,13 @@ async function getTLAccountValue(userId, conn) {
     const svc = await getOrCreateService(conn);
     const info2 = await svc.getAccountInfo();
     const bal = info2.balance || 0;
-    const eq22 = info2.equity || bal;
+    const eq23 = info2.equity || bal;
     if (bal > 0) {
       g.tlAccountBalances[userId][acctId] = bal;
-      g.tlAccountEquity[userId][acctId] = eq22;
+      g.tlAccountEquity[userId][acctId] = eq23;
       g.tlAccountValueAt[userId][acctId] = Date.now();
-      console.log(`[TL value] ${acctId}: balance=$${bal} equity=$${eq22} (live-fetched for sizing)`);
-      return { balance: bal, equity: eq22 };
+      console.log(`[TL value] ${acctId}: balance=$${bal} equity=$${eq23} (live-fetched for sizing)`);
+      return { balance: bal, equity: eq23 };
     }
   } catch (e) {
     console.warn(`[TL value] live-fetch failed for ${acctId}:`, e?.message ?? e);
@@ -26311,9 +26311,9 @@ async function recordRealizedPnl(userId, connectionId, connectionType, realizedP
     console.error("[Consistency] Failed to record daily P&L (non-fatal):", err?.message ?? err);
   }
 }
-async function getConsistencyStatus(connectionId, connectionType, thresholdPct, enabled = true) {
+async function getConsistencyStatus(connectionId, connectionType, thresholdPct, enabled2 = true) {
   const threshold = typeof thresholdPct === "number" && thresholdPct > 0 ? thresholdPct : DEFAULT_CONSISTENCY_THRESHOLD_PCT;
-  if (!enabled) {
+  if (!enabled2) {
     return {
       connectionId,
       connectionType,
@@ -29238,10 +29238,10 @@ function btcTrailStop(p2) {
   return { stop: Math.round(want * 100) / 100, why };
 }
 function btcContextLine(crossAssets, fridayClose, price) {
-  const eq22 = crossAssets?.US30?.trend, usd = crossAssets?.USDI?.trend;
+  const eq23 = crossAssets?.US30?.trend, usd = crossAssets?.USDI?.trend;
   const dow = (/* @__PURE__ */ new Date()).getUTCDay();
   const gap = (dow === 0 || dow === 1) && fridayClose && price ? (price - fridayClose) / fridayClose * 100 : null;
-  return `BTCUSD CRYPTO CONTEXT: trades 24/7 but this engine only enters ${HOURS[0]}-${HOURS[1]} UTC. It is a TREND pair here (few large winners; longs far stronger than shorts; holds >4h won 10/12). US equities (US30) ${eq22 ?? "n/a"} \u2014 BTC usually moves WITH stocks; dollar (USDI) ${usd ?? "n/a"} \u2014 BTC usually moves AGAINST the dollar.` + (gap != null ? ` Weekend move vs Friday close: ${gap >= 0 ? "+" : ""}${gap.toFixed(2)}% (CME gap risk on Monday).` : "") + ` Prefer longs with H4 bullish; shorts only with H4 and daily bearish. Stops >= ${ATR_MULT}x H1 ATR, targets >= ${MIN_RR}R, let it run.`;
+  return `BTCUSD CRYPTO CONTEXT: trades 24/7 but this engine only enters ${HOURS[0]}-${HOURS[1]} UTC. It is a TREND pair here (few large winners; longs far stronger than shorts; holds >4h won 10/12). US equities (US30) ${eq23 ?? "n/a"} \u2014 BTC usually moves WITH stocks; dollar (USDI) ${usd ?? "n/a"} \u2014 BTC usually moves AGAINST the dollar.` + (gap != null ? ` Weekend move vs Friday close: ${gap >= 0 ? "+" : ""}${gap.toFixed(2)}% (CME gap risk on Monday).` : "") + ` Prefer longs with H4 bullish; shorts only with H4 and daily bearish. Stops >= ${ATR_MULT}x H1 ATR, targets >= ${MIN_RR}R, let it run.`;
 }
 var BTC_PROFILE_ON, HOURS, ATR_MULT, MIN_RR, WEEKEND_SIZE, h1Cache, d1Cache, lastEntryCandle;
 var init_btc_profile = __esm({
@@ -33482,8 +33482,8 @@ function gasUsdFromNative(gasNative, nativeUsdPrice2) {
   if (gasNative == null || !(gasNative >= 0) || nativeUsdPrice2 == null || !(nativeUsdPrice2 > 0)) return void 0;
   return gasNative * nativeUsdPrice2;
 }
-function realizedPnlAfterGas(grossPnl, entryGasUsd, exitGasUsd, enabled) {
-  if (!enabled) return grossPnl;
+function realizedPnlAfterGas(grossPnl, entryGasUsd, exitGasUsd, enabled2) {
+  if (!enabled2) return grossPnl;
   return grossPnl - (Number(entryGasUsd) || 0) - (Number(exitGasUsd) || 0);
 }
 function partialCloseSplit(quantity, soldQty) {
@@ -37439,8 +37439,8 @@ async function computeOptionsBrain(userId) {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { optionsBrainOutcomes: optionsBrainOutcomes2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { and: and12, eq: eq22 } = await import("drizzle-orm");
-    const purchased = await db2.select().from(optionsBrainOutcomes2).where(and12(eq22(optionsBrainOutcomes2.userId, userId), eq22(optionsBrainOutcomes2.source, "purchased_brain")));
+    const { and: and12, eq: eq23 } = await import("drizzle-orm");
+    const purchased = await db2.select().from(optionsBrainOutcomes2).where(and12(eq23(optionsBrainOutcomes2.userId, userId), eq23(optionsBrainOutcomes2.source, "purchased_brain")));
     for (const r of purchased) {
       const pct3 = Number(r.returnPct ?? 0);
       closed.push({
@@ -45304,8 +45304,8 @@ Generate signals for pairs with strong learned edge. Respect session win-rates. 
       try {
         const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
         const { userApiKeys: uak } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-        const { and: and12, eq: eq22 } = await import("drizzle-orm");
-        await db2.update(uak).set({ isValid: false, lastValidated: /* @__PURE__ */ new Date() }).where(and12(eq22(uak.userId, userId), eq22(uak.provider, openai2.provider)));
+        const { and: and12, eq: eq23 } = await import("drizzle-orm");
+        await db2.update(uak).set({ isValid: false, lastValidated: /* @__PURE__ */ new Date() }).where(and12(eq23(uak.userId, userId), eq23(uak.provider, openai2.provider)));
       } catch {
       }
       addActivity(userId, { type: "error", message: `${openai2.provider} API key invalid \u2014 auto-disabled. Brain engine will switch to your next active provider.` });
@@ -48998,8 +48998,8 @@ Keep it natural \u2014 not every sentence. Weave it in where it fits. ALL prices
       try {
         const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
         const { userApiKeys: uak } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-        const { and: and12, eq: eq22 } = await import("drizzle-orm");
-        await db2.update(uak).set({ isValid: false, lastValidated: /* @__PURE__ */ new Date() }).where(and12(eq22(uak.userId, userId), eq22(uak.provider, openai2.provider)));
+        const { and: and12, eq: eq23 } = await import("drizzle-orm");
+        await db2.update(uak).set({ isValid: false, lastValidated: /* @__PURE__ */ new Date() }).where(and12(eq23(uak.userId, userId), eq23(uak.provider, openai2.provider)));
       } catch {
       }
       addActivity(userId, { type: "error", message: `${openai2.provider} API key is invalid or expired \u2014 auto-disabled. Engine will switch to your next active provider on next scan.` });
@@ -51847,8 +51847,8 @@ async function _restoreFxEnginesNotRunningHere() {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { engineRunState: engineRunState2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12 } = await import("drizzle-orm");
-    const rows = await db2.select().from(engineRunState2).where(and12(eq22(engineRunState2.engine, "fx"), eq22(engineRunState2.isRunning, true)));
+    const { eq: eq23, and: and12 } = await import("drizzle-orm");
+    const rows = await db2.select().from(engineRunState2).where(and12(eq23(engineRunState2.engine, "fx"), eq23(engineRunState2.isRunning, true)));
     for (const row of rows) {
       if (engineStates[row.userId]?.status === "running") continue;
       try {
@@ -51866,8 +51866,8 @@ async function restoreFxEngineStateFromDb() {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { engineRunState: engineRunState2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12 } = await import("drizzle-orm");
-    const rows = await db2.select().from(engineRunState2).where(and12(eq22(engineRunState2.engine, "fx"), eq22(engineRunState2.isRunning, true)));
+    const { eq: eq23, and: and12 } = await import("drizzle-orm");
+    const rows = await db2.select().from(engineRunState2).where(and12(eq23(engineRunState2.engine, "fx"), eq23(engineRunState2.isRunning, true)));
     if (!rows.length) {
       console.log("[VEDD Live Engine] No FX engines were running before restart \u2014 nothing to restore.");
       return;
@@ -55667,11 +55667,11 @@ function resolveVisionModel(modelId) {
   console.log(`[AI Model] ${modelId} is not vision-capable (${provider}) \u2014 switching to ${fallback} for chart confirmation`);
   return fallback;
 }
-function setAiVisionConfirmation(userId, enabled) {
-  aiVisionConfirmationEnabled.set(userId, enabled);
+function setAiVisionConfirmation(userId, enabled2) {
+  aiVisionConfirmationEnabled.set(userId, enabled2);
 }
-function hydrateAiVisionMap(userId, enabled) {
-  aiVisionConfirmationEnabled.set(userId, enabled);
+function hydrateAiVisionMap(userId, enabled2) {
+  aiVisionConfirmationEnabled.set(userId, enabled2);
 }
 function isAiVisionConfirmationEnabled(userId) {
   const val = aiVisionConfirmationEnabled.get(userId);
@@ -55696,8 +55696,8 @@ function noteConfidenceSample(value) {
     console.warn(`[AI-GATE] confidence has only ${uniq.size} distinct values across ${_recentConfidence.length} confirmations (${Array.from(uniq).join(", ")}) \u2014 suspiciously flat.`);
   }
 }
-function setICTStrategyEnabled(userId, enabled) {
-  ictStrategyEnabledMap.set(userId, enabled);
+function setICTStrategyEnabled(userId, enabled2) {
+  ictStrategyEnabledMap.set(userId, enabled2);
   persistFxToggles(userId);
 }
 function persistFxToggles(userId) {
@@ -55734,16 +55734,16 @@ function isICTStrategyEnabled(userId) {
   const val = ictStrategyEnabledMap.get(userId);
   return val === void 0 ? true : val;
 }
-function setSMCStrategyEnabled(userId, enabled) {
-  smcStrategyEnabledMap.set(userId, enabled);
+function setSMCStrategyEnabled(userId, enabled2) {
+  smcStrategyEnabledMap.set(userId, enabled2);
   persistFxToggles(userId);
 }
 function isSMCStrategyEnabled(userId) {
   const val = smcStrategyEnabledMap.get(userId);
   return val === void 0 ? true : val;
 }
-function setBreakoutModeEnabled(userId, enabled) {
-  if (enabled) {
+function setBreakoutModeEnabled(userId, enabled2) {
+  if (enabled2) {
     if (!breakoutModeEnabledMap.get(userId)) {
       breakoutModePriorState.set(userId, {
         ict: isICTStrategyEnabled(userId),
@@ -55769,27 +55769,27 @@ function setBreakoutModeEnabled(userId, enabled) {
       }
     }
   }
-  breakoutModeEnabledMap.set(userId, enabled);
+  breakoutModeEnabledMap.set(userId, enabled2);
   persistFxToggles(userId);
 }
-function hydrateBreakoutModeMap(userId, enabled) {
+function hydrateBreakoutModeMap(userId, enabled2) {
   if (!breakoutModeEnabledMap.has(userId)) {
-    breakoutModeEnabledMap.set(userId, enabled);
+    breakoutModeEnabledMap.set(userId, enabled2);
   }
 }
 function isBreakoutModeEnabled(userId) {
   return breakoutModeEnabledMap.get(userId) ?? false;
 }
-function setTrailingStopEnabled(userId, enabled) {
-  trailingStopEnabledMap.set(userId, enabled);
+function setTrailingStopEnabled(userId, enabled2) {
+  trailingStopEnabledMap.set(userId, enabled2);
   persistFxToggles(userId);
 }
 function isTrailingStopEnabled(userId) {
   const val = trailingStopEnabledMap.get(userId);
   return val === void 0 ? true : val;
 }
-function setPropFirmMode(userId, enabled) {
-  propFirmModeMap.set(userId, enabled);
+function setPropFirmMode(userId, enabled2) {
+  propFirmModeMap.set(userId, enabled2);
   persistFxToggles(userId);
 }
 function isPropFirmModeEnabled(userId) {
@@ -56151,14 +56151,14 @@ function detectMarketRegime(indicators) {
   if (adx < 20) return { regime: "RANGING", adx, reason: `ADX ${adx.toFixed(1)} < 20 \u2014 ranging/mean-reverting` };
   return { regime: "TRANSITIONAL", adx, reason: `ADX ${adx.toFixed(1)} in 20\u201325 \u2014 transitional` };
 }
-function setAdaptiveRegimeEnabled(userId, enabled) {
-  adaptiveRegimeEnabledMap.set(userId, enabled);
+function setAdaptiveRegimeEnabled(userId, enabled2) {
+  adaptiveRegimeEnabledMap.set(userId, enabled2);
 }
 function isAdaptiveRegimeEnabled(userId) {
   return adaptiveRegimeEnabledMap.get(userId) ?? false;
 }
-function hydrateAdaptiveRegimeMap(userId, enabled) {
-  adaptiveRegimeEnabledMap.set(userId, enabled);
+function hydrateAdaptiveRegimeMap(userId, enabled2) {
+  adaptiveRegimeEnabledMap.set(userId, enabled2);
 }
 function buildRegimeAdaptationSection(regime, adx, strategyMode) {
   const isSniperFamily = strategyMode === "sniper" || strategyMode === "prop_firm_sniper";
@@ -64903,9 +64903,9 @@ function buildSignals(id, b, params) {
       const n = p(params, "lookback-period", 20), vt = p(params, "volume-threshold", 150);
       const t = params?.["breakout-type"] || "both";
       for (let i = n; i < b.length; i++) {
-        const H2 = hi(b, i - n, i - 1), L2 = lo(b, i - n, i - 1);
+        const H2 = hi(b, i - n, i - 1), L3 = lo(b, i - n, i - 1);
         if (t !== "bearish" && c[i] > H2 && volOk(i, vt)) sig[i] = "BUY";
-        else if (t !== "bullish" && c[i] < L2 && volOk(i, vt)) sig[i] = "SELL";
+        else if (t !== "bullish" && c[i] < L3 && volOk(i, vt)) sig[i] = "SELL";
       }
       break;
     }
@@ -64927,8 +64927,8 @@ function buildSignals(id, b, params) {
       const ob = p(params, "overbought", 80), os5 = p(params, "oversold", 20);
       const k2 = b.map((_, i) => {
         if (i < n - 1) return NaN;
-        const H2 = hi(b, i - n + 1, i), L2 = lo(b, i - n + 1, i);
-        return H2 === L2 ? 50 : (c[i] - L2) / (H2 - L2) * 100;
+        const H2 = hi(b, i - n + 1, i), L3 = lo(b, i - n + 1, i);
+        return H2 === L3 ? 50 : (c[i] - L3) / (H2 - L3) * 100;
       });
       const d = sma2(k2.map((x) => Number.isFinite(x) ? x : 50), p(params, "d-period", 3));
       for (let i = n + 3; i < b.length; i++) {
@@ -64953,10 +64953,10 @@ function buildSignals(id, b, params) {
     case "channel-trading": {
       const n = p(params, "lookback-periods", 50), edge = p(params, "entry-position", 20) / 100;
       for (let i = n; i < b.length; i++) {
-        const H2 = hi(b, i - n, i - 1), L2 = lo(b, i - n, i - 1);
-        const w = H2 - L2;
+        const H2 = hi(b, i - n, i - 1), L3 = lo(b, i - n, i - 1);
+        const w = H2 - L3;
         if (w <= 0) continue;
-        const pos = (c[i] - L2) / w;
+        const pos = (c[i] - L3) / w;
         if (pos <= edge && pos >= 0 && c[i] > b[i].o) sig[i] = "BUY";
         else if (pos >= 1 - edge && pos <= 1 && c[i] < b[i].o) sig[i] = "SELL";
       }
@@ -64970,8 +64970,8 @@ function buildSignals(id, b, params) {
           for (let k2 = i - n; k2 < i; k2++) if (Math.abs(b[k2].l - x) / x <= tol || Math.abs(b[k2].h - x) / x <= tol) t++;
           return t;
         };
-        const L2 = lo(b, i - 10, i - 1), H2 = hi(b, i - 10, i - 1);
-        if (Math.abs(b[i].l - L2) / L2 <= tol && c[i] > b[i].o && level(L2) >= touches) sig[i] = "BUY";
+        const L3 = lo(b, i - 10, i - 1), H2 = hi(b, i - 10, i - 1);
+        if (Math.abs(b[i].l - L3) / L3 <= tol && c[i] > b[i].o && level(L3) >= touches) sig[i] = "BUY";
         else if (Math.abs(b[i].h - H2) / H2 <= tol && c[i] < b[i].o && level(H2) >= touches) sig[i] = "SELL";
       }
       break;
@@ -64979,16 +64979,16 @@ function buildSignals(id, b, params) {
     case "head-and-shoulders": {
       const sym2 = p(params, "symmetry-tolerance", 15) / 100;
       pivotScan(b, 3, (i, P) => {
-        const H2 = P.filter((x) => x.hi).slice(-3), L2 = P.filter((x) => !x.hi).slice(-3);
+        const H2 = P.filter((x) => x.hi).slice(-3), L3 = P.filter((x) => !x.hi).slice(-3);
         if (H2.length === 3 && H2[1].p > H2[0].p && H2[1].p > H2[2].p) {
-          const neck = Math.min(...L2.filter((x) => x.i > H2[0].i && x.i < H2[2].i).map((x) => x.p));
+          const neck = Math.min(...L3.filter((x) => x.i > H2[0].i && x.i < H2[2].i).map((x) => x.p));
           const height = H2[1].p - Math.max(H2[0].p, H2[2].p);
           if (Number.isFinite(neck) && height > 0 && Math.abs(H2[0].p - H2[2].p) <= (H2[1].p - neck) * sym2 && i - H2[2].i < 30 && c[i] < neck && c[i - 1] >= neck) sig[i] = "SELL";
         }
-        if (L2.length === 3 && L2[1].p < L2[0].p && L2[1].p < L2[2].p) {
-          const neck = Math.max(...H2.filter((x) => x.i > L2[0].i && x.i < L2[2].i).map((x) => x.p));
-          const height = Math.min(L2[0].p, L2[2].p) - L2[1].p;
-          if (Number.isFinite(neck) && height > 0 && Math.abs(L2[0].p - L2[2].p) <= (neck - L2[1].p) * sym2 && i - L2[2].i < 30 && c[i] > neck && c[i - 1] <= neck) sig[i] = "BUY";
+        if (L3.length === 3 && L3[1].p < L3[0].p && L3[1].p < L3[2].p) {
+          const neck = Math.max(...H2.filter((x) => x.i > L3[0].i && x.i < L3[2].i).map((x) => x.p));
+          const height = Math.min(L3[0].p, L3[2].p) - L3[1].p;
+          if (Number.isFinite(neck) && height > 0 && Math.abs(L3[0].p - L3[2].p) <= (neck - L3[1].p) * sym2 && i - L3[2].i < 30 && c[i] > neck && c[i - 1] <= neck) sig[i] = "BUY";
         }
       });
       break;
@@ -64999,10 +64999,10 @@ function buildSignals(id, b, params) {
       const pole = Math.max(p(params, "pole-height", 5), 1) * 0.6;
       for (let i = m + 12; i < b.length; i++) {
         const s = i - m, move = c[s - 1] - c[s - 11];
-        const H2 = hi(b, s, i - 1), L2 = lo(b, s, i - 1);
-        if (!(a[s] > 0) || Math.abs(move) < pole * a[s] || H2 - L2 > Math.abs(move) * 0.6) continue;
+        const H2 = hi(b, s, i - 1), L3 = lo(b, s, i - 1);
+        if (!(a[s] > 0) || Math.abs(move) < pole * a[s] || H2 - L3 > Math.abs(move) * 0.6) continue;
         if (move > 0 && c[i] > H2) sig[i] = "BUY";
-        else if (move < 0 && c[i] < L2) sig[i] = "SELL";
+        else if (move < 0 && c[i] < L3) sig[i] = "SELL";
       }
       break;
     }
@@ -65025,7 +65025,7 @@ function buildSignals(id, b, params) {
       break;
     }
     case "three-drive-pattern": {
-      const eq22 = p(params, "drive-equality", 10) / 100;
+      const eq23 = p(params, "drive-equality", 10) / 100;
       let last2 = -1;
       pivotScan(b, 3, (i, P) => {
         for (const isHi of [true, false]) {
@@ -65033,7 +65033,7 @@ function buildSignals(id, b, params) {
           if (S.length < 3 || S[2].i === last2 || i - S[2].i > 3) continue;
           const d1 = S[1].p - S[0].p, d2 = S[2].p - S[1].p;
           const trending = isHi ? d1 > 0 && d2 > 0 : d1 < 0 && d2 < 0;
-          if (trending && Math.abs(d1 - d2) <= Math.abs(d1) * (eq22 * 3)) {
+          if (trending && Math.abs(d1 - d2) <= Math.abs(d1) * (eq23 * 3)) {
             sig[i] = isHi ? "SELL" : "BUY";
             last2 = S[2].i;
           }
@@ -65057,10 +65057,10 @@ function buildSignals(id, b, params) {
     case "wedge-patterns": {
       const t = params?.["wedge-type"] || "both";
       pivotScan(b, 3, (i, P) => {
-        const H2 = P.filter((x) => x.hi).slice(-3), L2 = P.filter((x) => !x.hi).slice(-3);
-        if (H2.length < 3 || L2.length < 3 || i - Math.max(H2[2].i, L2[2].i) > 20) return;
-        const sH = (H2[2].p - H2[0].p) / (H2[2].i - H2[0].i), sL = (L2[2].p - L2[0].p) / (L2[2].i - L2[0].i);
-        const upper = H2[2].p + sH * (i - H2[2].i), lower = L2[2].p + sL * (i - L2[2].i);
+        const H2 = P.filter((x) => x.hi).slice(-3), L3 = P.filter((x) => !x.hi).slice(-3);
+        if (H2.length < 3 || L3.length < 3 || i - Math.max(H2[2].i, L3[2].i) > 20) return;
+        const sH = (H2[2].p - H2[0].p) / (H2[2].i - H2[0].i), sL = (L3[2].p - L3[0].p) / (L3[2].i - L3[0].i);
+        const upper = H2[2].p + sH * (i - H2[2].i), lower = L3[2].p + sL * (i - L3[2].i);
         const upperPrev = upper - sH, lowerPrev = lower - sL;
         if (t !== "falling" && sH > 0 && sL > 0 && sL > sH && c[i] < lower && c[i - 1] >= lowerPrev) sig[i] = "SELL";
         else if (t !== "rising" && sH < 0 && sL < 0 && sH < sL && c[i] > upper && c[i - 1] <= upperPrev) sig[i] = "BUY";
@@ -65071,10 +65071,10 @@ function buildSignals(id, b, params) {
       const tol = p(params, "price-threshold", 3) / 1e3;
       const t = params?.["pattern-type"] || "both";
       for (let i = 40; i < b.length; i++) {
-        const H1 = hi(b, i - 40, i - 21), H2 = hi(b, i - 20, i - 1), L1 = lo(b, i - 40, i - 21), L2 = lo(b, i - 20, i - 1);
+        const H1 = hi(b, i - 40, i - 21), H2 = hi(b, i - 20, i - 1), L1 = lo(b, i - 40, i - 21), L22 = lo(b, i - 20, i - 1);
         const mid = lo(b, i - 25, i - 15), midH = hi(b, i - 25, i - 15);
         if (t !== "double-bottom" && Math.abs(H1 - H2) / H1 <= tol && c[i] < mid && c[i - 1] >= mid) sig[i] = "SELL";
-        else if (t !== "double-top" && Math.abs(L1 - L2) / L1 <= tol && c[i] > midH && c[i - 1] <= midH) sig[i] = "BUY";
+        else if (t !== "double-top" && Math.abs(L1 - L22) / L1 <= tol && c[i] > midH && c[i - 1] <= midH) sig[i] = "BUY";
       }
       break;
     }
@@ -65125,11 +65125,11 @@ function summarize(base) {
   const t = base.trades;
   const wins = t.filter((x) => x.r > 0), losses = t.filter((x) => x.r <= 0);
   const sum = (a) => a.reduce((s, x) => s + x.r, 0);
-  let eq22 = 0, peak = 0, dd = 0;
+  let eq23 = 0, peak = 0, dd = 0;
   for (const x of t) {
-    eq22 += x.r;
-    peak = Math.max(peak, eq22);
-    dd = Math.max(dd, peak - eq22);
+    eq23 += x.r;
+    peak = Math.max(peak, eq23);
+    dd = Math.max(dd, peak - eq23);
   }
   const mean = t.length ? sum(t) / t.length : 0;
   const sd = t.length > 1 ? Math.sqrt(t.reduce((s, x) => s + (x.r - mean) ** 2, 0) / (t.length - 1)) : 0;
@@ -72832,8 +72832,8 @@ async function restoreKalshiEngineStateFromDb(userId) {
     await _restoreKalshiRealizedPnl(userId);
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { engineRunState: engineRunState2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12 } = await import("drizzle-orm");
-    const rows = await db2.select().from(engineRunState2).where(and12(eq22(engineRunState2.userId, userId), eq22(engineRunState2.engine, "kalshi")));
+    const { eq: eq23, and: and12 } = await import("drizzle-orm");
+    const rows = await db2.select().from(engineRunState2).where(and12(eq23(engineRunState2.userId, userId), eq23(engineRunState2.engine, "kalshi")));
     const row = rows[0];
     if (row?.isRunning) {
       console.log(`[Kalshi] Restoring engine for user ${userId}`);
@@ -72848,8 +72848,8 @@ async function _restoreKalshiRealizedPnl(userId) {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { aiTradeResults: aiTradeResults2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12, sql: sql19 } = await import("drizzle-orm");
-    const [row] = await db2.select({ total: sql19`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq22(aiTradeResults2.userId, userId), eq22(aiTradeResults2.source, "kalshi")));
+    const { eq: eq23, and: and12, sql: sql19 } = await import("drizzle-orm");
+    const [row] = await db2.select({ total: sql19`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq23(aiTradeResults2.userId, userId), eq23(aiTradeResults2.source, "kalshi")));
     const total = parseFloat(row?.total ?? "0") || 0;
     const s = getKalshiEngineState(userId);
     s.totalRealizedPnl = total;
@@ -72999,10 +72999,10 @@ async function ruinGuardStatus(userId, s) {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { aiTradeResults: aiTradeResults2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { and: and12, eq: eq22, gte: gte7, sql: sql19 } = await import("drizzle-orm");
+    const { and: and12, eq: eq23, gte: gte7, sql: sql19 } = await import("drizzle-orm");
     const [row] = await db2.select({ total: sql19`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(
-      eq22(aiTradeResults2.userId, userId),
-      eq22(aiTradeResults2.source, "kalshi"),
+      eq23(aiTradeResults2.userId, userId),
+      eq23(aiTradeResults2.source, "kalshi"),
       gte7(aiTradeResults2.closedAt, startOfDayUtc)
     ));
     dailyRealized = parseFloat(row?.total ?? "0") || 0;
@@ -75660,11 +75660,11 @@ async function sellClobPosition(privateKey, tokenId, priceFloat, shares) {
   const takerAmt = BigInt(Math.round(shares * priceFloat * 1e6));
   return _signAndSubmitClobOrder(privateKey, tokenId, "SELL", makerAmt, takerAmt);
 }
-function setPolymarketLiveMode(userId, enabled, privateKey) {
+function setPolymarketLiveMode(userId, enabled2, privateKey) {
   if (privateKey) _privateKeys.set(userId, privateKey);
   else _privateKeys.delete(userId);
   const s = getEngineState(userId);
-  s.isPaperMode = !enabled;
+  s.isPaperMode = !enabled2;
 }
 function getEngineState(userId) {
   if (!_states2.has(userId)) {
@@ -75724,8 +75724,8 @@ async function restoreEngineStateFromDb(userId) {
     await _restorePolymarketRealizedPnl(userId);
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { engineRunState: engineRunState2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12 } = await import("drizzle-orm");
-    const rows = await db2.select().from(engineRunState2).where(and12(eq22(engineRunState2.userId, userId), eq22(engineRunState2.engine, "polymarket")));
+    const { eq: eq23, and: and12 } = await import("drizzle-orm");
+    const rows = await db2.select().from(engineRunState2).where(and12(eq23(engineRunState2.userId, userId), eq23(engineRunState2.engine, "polymarket")));
     const row = rows[0];
     if (!row?.isRunning) return;
     console.log(`[Polymarket] Restoring engine for user ${userId}`);
@@ -75748,8 +75748,8 @@ async function _restorePolymarketRealizedPnl(userId) {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { aiTradeResults: aiTradeResults2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12, sql: sql19 } = await import("drizzle-orm");
-    const [row] = await db2.select({ total: sql19`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq22(aiTradeResults2.userId, userId), eq22(aiTradeResults2.source, "polymarket")));
+    const { eq: eq23, and: and12, sql: sql19 } = await import("drizzle-orm");
+    const [row] = await db2.select({ total: sql19`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq23(aiTradeResults2.userId, userId), eq23(aiTradeResults2.source, "polymarket")));
     const total = parseFloat(row?.total ?? "0") || 0;
     const s = getEngineState(userId);
     s.totalRealizedPnl = total;
@@ -76240,8 +76240,8 @@ async function restorePmUsEngineStateFromDb(userId) {
     await _restorePmUsRealizedPnl(userId);
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { engineRunState: engineRunState2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12 } = await import("drizzle-orm");
-    const rows = await db2.select().from(engineRunState2).where(and12(eq22(engineRunState2.userId, userId), eq22(engineRunState2.engine, "polymarket-us")));
+    const { eq: eq23, and: and12 } = await import("drizzle-orm");
+    const rows = await db2.select().from(engineRunState2).where(and12(eq23(engineRunState2.userId, userId), eq23(engineRunState2.engine, "polymarket-us")));
     const row = rows[0];
     if (row?.isRunning) {
       console.log(`[PolymarketUS] Restoring engine for user ${userId}`);
@@ -76255,8 +76255,8 @@ async function _restorePmUsRealizedPnl(userId) {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { aiTradeResults: aiTradeResults2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12, sql: sql19 } = await import("drizzle-orm");
-    const [row] = await db2.select({ total: sql19`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq22(aiTradeResults2.userId, userId), eq22(aiTradeResults2.source, "polymarket-us")));
+    const { eq: eq23, and: and12, sql: sql19 } = await import("drizzle-orm");
+    const [row] = await db2.select({ total: sql19`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq23(aiTradeResults2.userId, userId), eq23(aiTradeResults2.source, "polymarket-us")));
     const total = parseFloat(row?.total ?? "0") || 0;
     const s = getPmUsEngineState(userId);
     s.totalRealizedPnl = total;
@@ -79592,6 +79592,30 @@ CREATE INDEX IF NOT EXISTS "daily_carousels_status_date_idx"
   }
 });
 
+// server/services/presenter-voice.ts
+function voiceForPresenterGender(gender) {
+  return PRESENTER_VOICES[gender === "female" ? "female" : "male"];
+}
+function presenterGenderOf(declared, presenterText) {
+  if (declared === "female" || declared === "male") return declared;
+  const t = ` ${String(presenterText ?? "").toLowerCase()} `;
+  if (/\b(woman|female|she|her|girl|lady|queen|sister)\b/.test(t)) return "female";
+  return "male";
+}
+function presenterVoiceDirection(gender) {
+  return gender === "female" ? "The presenter is a woman and speaks in her own warm, confident female voice \u2014 only she speaks, no male voiceover." : "The presenter is a man and speaks in his own deep, warm urban male voice \u2014 only he speaks, no female voiceover.";
+}
+var PRESENTER_VOICES;
+var init_presenter_voice = __esm({
+  "server/services/presenter-voice.ts"() {
+    "use strict";
+    PRESENTER_VOICES = {
+      male: { elevenLabs: "nJvj5shg2xu1GKGxqfkE", elevenLabsName: "Yusuf Hakeem Kiser (G, urban male)", openai: "onyx" },
+      female: { elevenLabs: "21m00Tcm4TlvDq8ikWAM", elevenLabsName: "Rachel (female)", openai: "nova" }
+    };
+  }
+});
+
 // server/services/futures-brain.ts
 var futures_brain_exports = {};
 __export(futures_brain_exports, {
@@ -80439,8 +80463,8 @@ __export(social_autopilot_exports, {
   startSocialAutopilot: () => startSocialAutopilot
 });
 function ensureSocialTables() {
-  if (!ensured10) {
-    ensured10 = pool.query(`
+  if (!ensured11) {
+    ensured11 = pool.query(`
       CREATE TABLE IF NOT EXISTS social_posts (
         id serial PRIMARY KEY,
         kind text NOT NULL,
@@ -80460,10 +80484,10 @@ function ensureSocialTables() {
       CREATE INDEX IF NOT EXISTS social_posts_status_idx ON social_posts (status, created_at);
     `).then(() => void 0).catch((e) => {
       console.error("[social] ensure failed:", e?.message || e);
-      ensured10 = null;
+      ensured11 = null;
     });
   }
-  return ensured10;
+  return ensured11;
 }
 async function renderCard(c) {
   const W = 1080, H2 = 1080, F = "DejaVu Sans, Arial, Helvetica, sans-serif";
@@ -80838,8 +80862,8 @@ async function readChallengeEquity() {
     const { getOrCreateService: getOrCreateService2 } = await Promise.resolve().then(() => (init_tradelocker(), tradelocker_exports));
     const svc = await getOrCreateService2(conn);
     const info2 = await svc.getAccountInfo();
-    const eq22 = Number(info2?.equity) > 0 ? Number(info2.equity) : Number(info2?.balance);
-    return eq22 > 0 ? eq22 : null;
+    const eq23 = Number(info2?.equity) > 0 ? Number(info2.equity) : Number(info2?.balance);
+    return eq23 > 0 ? eq23 : null;
   } catch {
     return null;
   }
@@ -80848,19 +80872,19 @@ async function snapshotChallengeEquity() {
   if (process.env.SOCIAL_CHALLENGE === "off") return;
   const day = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   if (await getState("challenge_equity", `${CH_CONN()}:${day}`)) return;
-  const eq22 = await readChallengeEquity();
-  if (!eq22) return;
+  const eq23 = await readChallengeEquity();
+  if (!eq23) return;
   const { rows } = await pool.query(
     `SELECT (value->>'equity')::float AS eq FROM runtime_state WHERE scope IN ('challenge_equity','tl_day_start') AND key LIKE $1 ORDER BY key DESC LIMIT 1`,
     [`${CH_CONN()}:%`]
   );
   const conn = await challengeConn();
   const ref = rows[0] ? Number(rows[0].eq) : Number(conn?.propFirmAccountSize) || 1e5;
-  if (Math.abs(eq22 - ref) / ref > 0.25) {
-    console.error(`[social] challenge snapshot ${eq22} vs ${ref} rejected as implausible`);
+  if (Math.abs(eq23 - ref) / ref > 0.25) {
+    console.error(`[social] challenge snapshot ${eq23} vs ${ref} rejected as implausible`);
     return;
   }
-  await setState("challenge_equity", `${CH_CONN()}:${day}`, { equity: eq22, at: Date.now() });
+  await setState("challenge_equity", `${CH_CONN()}:${day}`, { equity: eq23, at: Date.now() });
 }
 async function challengeSnap(day) {
   const v = await getState("challenge_equity", `${CH_CONN()}:${day}`);
@@ -81053,7 +81077,7 @@ async function previewKind(kind) {
   const d = kind === "challenge_daily" ? await buildChallengeDaily() : kind === "weekly_recap" ? await buildWeeklyRecap() : kind === "shadow_progress" ? await buildShadowProgress() : await buildEngineInsight();
   return { draft: d, png: d ? await renderCard(d.card) : void 0 };
 }
-var OWNER, SITE, RISK, TAGS_IG, ensured10, esc, pct2, lvl, pick2, CH_CONN;
+var OWNER, SITE, RISK, TAGS_IG, ensured11, esc, pct2, lvl, pick2, CH_CONN;
 var init_social_autopilot = __esm({
   "server/services/social-autopilot.ts"() {
     "use strict";
@@ -81063,7 +81087,7 @@ var init_social_autopilot = __esm({
     SITE = () => (process.env.PUBLIC_SITE_URL || "https://veddbuild.com").replace(/\/$/, "");
     RISK = "Not financial advice. Trading involves risk; past results don\u2019t guarantee future returns.";
     TAGS_IG = "#algotrading #forex #aitrading #tradingbot #buildinpublic #propfirm #tradingjourney";
-    ensured10 = null;
+    ensured11 = null;
     esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     pct2 = (x, d = 1) => `${x >= 0 ? "+" : ""}${x.toFixed(d)}%`;
     lvl = (l) => String(l || "").replace(/\s*\(negative\)/i, "");
@@ -81095,8 +81119,8 @@ function whopEnabled() {
   return !!process.env.WHOP_API_KEY && Object.keys(whopPlanMap()).length > 0;
 }
 function ensureWhopSchema() {
-  if (!ensured11) {
-    ensured11 = pool.query(`
+  if (!ensured12) {
+    ensured12 = pool.query(`
       ALTER TABLE users ADD COLUMN IF NOT EXISTS whop_membership_id text;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS whop_user_id text;
       CREATE TABLE IF NOT EXISTS whop_webhook_events (
@@ -81107,10 +81131,10 @@ function ensureWhopSchema() {
       );
     `).then(() => void 0).catch((e) => {
       console.error("[whop] schema ensure failed:", e?.message || e);
-      ensured11 = null;
+      ensured12 = null;
     });
   }
-  return ensured11;
+  return ensured12;
 }
 async function createWhopCheckout(userId, veddPlanId) {
   const key = process.env.WHOP_API_KEY;
@@ -81227,7 +81251,7 @@ async function handleWhopEvent(webhookId, evt) {
       return { handled: false, note: `unhandled ${type}` };
   }
 }
-var API_BASE, SITE2, NAMED, ensured11;
+var API_BASE, SITE2, NAMED, ensured12;
 var init_whop = __esm({
   "server/whop.ts"() {
     "use strict";
@@ -81235,7 +81259,7 @@ var init_whop = __esm({
     API_BASE = () => (process.env.WHOP_API_BASE || "https://api.whop.com/api/v1").replace(/\/$/, "");
     SITE2 = () => (process.env.PUBLIC_SITE_URL || "https://veddbuild.com").replace(/\/$/, "");
     NAMED = { 2: "STARTER", 3: "PREMIUM", 4: "YEARLY" };
-    ensured11 = null;
+    ensured12 = null;
   }
 });
 
@@ -82284,7 +82308,7 @@ __export(paper_trade_tracker_exports, {
   getPaperTradeStats: () => getPaperTradeStats,
   resolvePaperTrade: () => resolvePaperTrade
 });
-import { eq as eq15, desc as desc7, and as and9, sql as sql11 } from "drizzle-orm";
+import { eq as eq16, desc as desc7, and as and9, sql as sql11 } from "drizzle-orm";
 async function createPaperTrade(data) {
   try {
     const [trade] = await db.insert(paperTrades).values({
@@ -82300,7 +82324,7 @@ async function createPaperTrade(data) {
 }
 async function resolvePaperTrade(tradeId, currentPrice) {
   try {
-    const [trade] = await db.select().from(paperTrades).where(eq15(paperTrades.id, tradeId));
+    const [trade] = await db.select().from(paperTrades).where(eq16(paperTrades.id, tradeId));
     if (!trade || trade.outcome !== "pending") return;
     const now = /* @__PURE__ */ new Date();
     const ageHours = (now.getTime() - trade.createdAt.getTime()) / (1e3 * 60 * 60);
@@ -82330,7 +82354,7 @@ async function resolvePaperTrade(tradeId, currentPrice) {
       console.log(`[PaperTrade] Resolved #${tradeId} \u2014 ${trade.symbol} ${trade.direction}: ${outcome.toUpperCase()} (${pnlPips > 0 ? "+" : ""}${pnlPips} pips)`);
     }
     if (Object.keys(updates).length > 0) {
-      await db.update(paperTrades).set(updates).where(eq15(paperTrades.id, tradeId));
+      await db.update(paperTrades).set(updates).where(eq16(paperTrades.id, tradeId));
     }
   } catch (e) {
     console.error("[PaperTrade] Failed to resolve:", e);
@@ -82338,7 +82362,7 @@ async function resolvePaperTrade(tradeId, currentPrice) {
 }
 async function getAIAccuracyContext(userId, symbol) {
   try {
-    const conditions = [eq15(paperTrades.userId, userId)];
+    const conditions = [eq16(paperTrades.userId, userId)];
     if (symbol) {
       const cleanSymbol = symbol.replace(/[^A-Z0-9]/gi, "").toUpperCase();
       conditions.push(sql11`UPPER(REPLACE(${paperTrades.symbol}, '/', '')) = ${cleanSymbol}`);
@@ -82393,7 +82417,7 @@ Last ${last5.length} trades:
 }
 async function getPaperTradeStats(userId) {
   try {
-    const trades = await db.select().from(paperTrades).where(eq15(paperTrades.userId, userId)).orderBy(desc7(paperTrades.createdAt));
+    const trades = await db.select().from(paperTrades).where(eq16(paperTrades.userId, userId)).orderBy(desc7(paperTrades.createdAt));
     const resolved = trades.filter((t) => t.outcome !== "pending");
     const wins = resolved.filter((t) => t.outcome === "win");
     const losses = resolved.filter((t) => t.outcome === "loss");
@@ -82689,13 +82713,13 @@ __export(fx_models_replay_exports, {
   tsMs: () => tsMs
 });
 function ensureFxModelReplayTables() {
-  if (!ensured12) {
-    ensured12 = pool.query(DDL6).then(() => void 0).catch((e) => {
+  if (!ensured13) {
+    ensured13 = pool.query(DDL6).then(() => void 0).catch((e) => {
       console.error("[fx-models-replay] ensure tables failed (non-fatal):", e?.message || e);
-      ensured12 = null;
+      ensured13 = null;
     });
   }
-  return ensured12;
+  return ensured13;
 }
 function barsBefore(bars, asOfMs, lastN) {
   const out = (bars || []).filter((b) => tsMs(b) < asOfMs);
@@ -83171,7 +83195,7 @@ async function resumeFxModelReplayRuns() {
     console.error("[fx-models-replay] resume scan failed (non-fatal):", e?.message || e);
   }
 }
-var fxModelsReplayOn, HOUR_MS, DAY_MS2, DDL6, ensured12, tsMs, CACHE_PROVIDERS, lteMod, activeRuns, KNOWN_DIFFERENCES;
+var fxModelsReplayOn, HOUR_MS, DAY_MS2, DDL6, ensured13, tsMs, CACHE_PROVIDERS, lteMod, activeRuns, KNOWN_DIFFERENCES;
 var init_fx_models_replay = __esm({
   "server/services/fx-models-replay.ts"() {
     "use strict";
@@ -83234,7 +83258,7 @@ CREATE TABLE IF NOT EXISTS fx_model_replay_decisions (
 );
 CREATE INDEX IF NOT EXISTS fx_model_replay_decisions_run_idx ON fx_model_replay_decisions (run_id, id);
 `;
-    ensured12 = null;
+    ensured13 = null;
     tsMs = (b) => {
       const raw = Number(b?.timestamp);
       return raw < 1e12 ? raw * 1e3 : raw;
@@ -86456,27 +86480,27 @@ function rhsExpr(c, shift) {
   return valueExpr(c.compare.indicatorId, c.compare.field, shift);
 }
 function conditionExprAt(c, s) {
-  const L2 = (sh) => valueExpr(c.indicatorId, c.field, sh);
+  const L3 = (sh) => valueExpr(c.indicatorId, c.field, sh);
   const R = (sh) => rhsExpr(c, sh);
   const gap = c.minGapPips ? ` + ${c.minGapPips} * PipSize()` : "";
   const gapNeg = c.minGapPips ? ` - ${c.minGapPips} * PipSize()` : "";
   switch (c.operator) {
     case "above":
-      return `(${L2(s)} > ${R(s)}${gap})`;
+      return `(${L3(s)} > ${R(s)}${gap})`;
     case "below":
-      return `(${L2(s)} < ${R(s)}${gapNeg})`;
+      return `(${L3(s)} < ${R(s)}${gapNeg})`;
     case "crosses_above":
-      return `(${L2(s + 1)} <= ${R(s + 1)} && ${L2(s)} > ${R(s)}${gap})`;
+      return `(${L3(s + 1)} <= ${R(s + 1)} && ${L3(s)} > ${R(s)}${gap})`;
     case "crosses_below":
-      return `(${L2(s + 1)} >= ${R(s + 1)} && ${L2(s)} < ${R(s)}${gapNeg})`;
+      return `(${L3(s + 1)} >= ${R(s + 1)} && ${L3(s)} < ${R(s)}${gapNeg})`;
     case "rising":
-      return `(${L2(s)} > ${L2(s + 1)})`;
+      return `(${L3(s)} > ${L3(s + 1)})`;
     case "falling":
-      return `(${L2(s)} < ${L2(s + 1)})`;
+      return `(${L3(s)} < ${L3(s + 1)})`;
     case "turns_up":
-      return `(${L2(s + 1)} <= ${L2(s + 2)} && ${L2(s)} > ${L2(s + 1)})`;
+      return `(${L3(s + 1)} <= ${L3(s + 2)} && ${L3(s)} > ${L3(s + 1)})`;
     case "turns_down":
-      return `(${L2(s + 1)} >= ${L2(s + 2)} && ${L2(s)} < ${L2(s + 1)})`;
+      return `(${L3(s + 1)} >= ${L3(s + 2)} && ${L3(s)} < ${L3(s + 1)})`;
   }
 }
 function conditionExpr(c) {
@@ -87198,7 +87222,7 @@ __export(ruin_cone_exports, {
   FTUK_DEFAULTS: () => FTUK_DEFAULTS,
   runRuinConeSimulation: () => runRuinConeSimulation
 });
-import { and as and10, desc as desc8, eq as eq16, isNotNull } from "drizzle-orm";
+import { and as and10, desc as desc8, eq as eq17, isNotNull } from "drizzle-orm";
 function _cacheKey(userId, p2) {
   return `${userId}:${JSON.stringify(p2)}`;
 }
@@ -87239,8 +87263,8 @@ async function runRuinConeSimulation(userId, params = {}) {
     if (hit && hit.expires > Date.now()) return hit.result;
   }
   const rows = await db.select({ pnl: aiTradeResults.profitLoss, closedAt: aiTradeResults.closedAt }).from(aiTradeResults).where(and10(
-    eq16(aiTradeResults.userId, userId),
-    eq16(aiTradeResults.source, source),
+    eq17(aiTradeResults.userId, userId),
+    eq17(aiTradeResults.source, source),
     isNotNull(aiTradeResults.profitLoss),
     isNotNull(aiTradeResults.closedAt)
   )).orderBy(desc8(aiTradeResults.closedAt)).limit(sourceLimit);
@@ -90482,30 +90506,6 @@ var init_content_asset_store = __esm({
     "use strict";
     init_db();
     MAX_ASSET_BYTES = 25 * 1024 * 1024;
-  }
-});
-
-// server/services/presenter-voice.ts
-function voiceForPresenterGender(gender) {
-  return PRESENTER_VOICES[gender === "female" ? "female" : "male"];
-}
-function presenterGenderOf(declared, presenterText) {
-  if (declared === "female" || declared === "male") return declared;
-  const t = ` ${String(presenterText ?? "").toLowerCase()} `;
-  if (/\b(woman|female|she|her|girl|lady|queen|sister)\b/.test(t)) return "female";
-  return "male";
-}
-function presenterVoiceDirection(gender) {
-  return gender === "female" ? "The presenter is a woman and speaks in her own warm, confident female voice \u2014 only she speaks, no male voiceover." : "The presenter is a man and speaks in his own deep, warm urban male voice \u2014 only he speaks, no female voiceover.";
-}
-var PRESENTER_VOICES;
-var init_presenter_voice = __esm({
-  "server/services/presenter-voice.ts"() {
-    "use strict";
-    PRESENTER_VOICES = {
-      male: { elevenLabs: "nJvj5shg2xu1GKGxqfkE", elevenLabsName: "Yusuf Hakeem Kiser (G, urban male)", openai: "onyx" },
-      female: { elevenLabs: "21m00Tcm4TlvDq8ikWAM", elevenLabsName: "Rachel (female)", openai: "nova" }
-    };
   }
 });
 
@@ -95280,7 +95280,7 @@ __export(copy_trade_execution_exports, {
   executeCopyTradeClose: () => executeCopyTradeClose,
   executeCopyTradeOpen: () => executeCopyTradeOpen
 });
-import { eq as eq17 } from "drizzle-orm";
+import { eq as eq18 } from "drizzle-orm";
 function validateSourceForRealMirror(source) {
   const isBuy = String(source.direction).toUpperCase() === "BUY";
   if (!(source.entryPrice > 0)) return "Leader trade has no valid entry price";
@@ -95325,7 +95325,7 @@ async function checkRealModeSafety(rel, mirrorLot) {
   }
   const today = /* @__PURE__ */ new Date();
   today.setHours(0, 0, 0, 0);
-  const todaysLogs = await db.select().from(copyTradeLogs).where(eq17(copyTradeLogs.relationshipId, rel.id));
+  const todaysLogs = await db.select().from(copyTradeLogs).where(eq18(copyTradeLogs.relationshipId, rel.id));
   const realizedToday = todaysLogs.filter((l) => l.status === "closed" && l.closedAt && l.closedAt >= today).reduce((sum, l) => sum + (l.pnl || 0), 0);
   const lossPct = realizedToday / tlCache.balance * 100;
   if (lossPct <= -DAILY_LOSS_BACKSTOP_PCT) {
@@ -95344,7 +95344,7 @@ async function executeCopyTradeOpen(rel, source, copyLogId) {
         executionStatus: "skipped",
         executionError: safety.reason,
         closedAt: /* @__PURE__ */ new Date()
-      }).where(eq17(copyTradeLogs.id, copyLogId));
+      }).where(eq18(copyTradeLogs.id, copyLogId));
       return;
     }
     try {
@@ -95362,12 +95362,12 @@ async function executeCopyTradeOpen(rel, source, copyLogId) {
         executionStatus: result.success ? "placed" : "failed",
         brokerOrderId: result.orderId,
         executionError: result.error
-      }).where(eq17(copyTradeLogs.id, copyLogId));
+      }).where(eq18(copyTradeLogs.id, copyLogId));
     } catch (e) {
       await db.update(copyTradeLogs).set({
         executionStatus: "failed",
         executionError: e.message
-      }).where(eq17(copyTradeLogs.id, copyLogId));
+      }).where(eq18(copyTradeLogs.id, copyLogId));
     }
     return;
   }
@@ -95387,12 +95387,12 @@ async function executeCopyTradeOpen(rel, source, copyLogId) {
     await db.update(copyTradeLogs).set({
       copierFxTradeId,
       executionStatus: "placed"
-    }).where(eq17(copyTradeLogs.id, copyLogId));
+    }).where(eq18(copyTradeLogs.id, copyLogId));
   } catch (e) {
     await db.update(copyTradeLogs).set({
       executionStatus: "failed",
       executionError: e.message
-    }).where(eq17(copyTradeLogs.id, copyLogId));
+    }).where(eq18(copyTradeLogs.id, copyLogId));
   }
 }
 async function executeCopyTradeClose(rel, log2, sourceExitPrice, sourcePnl, sourceLotSize, source) {
@@ -95433,7 +95433,7 @@ async function executeCopyTradeClose(rel, log2, sourceExitPrice, sourcePnl, sour
           await db.update(copyTradeLogs).set({
             executionStatus: "close_failed",
             executionError: String(e?.message || e).slice(0, 500)
-          }).where(eq17(copyTradeLogs.id, log2.id));
+          }).where(eq18(copyTradeLogs.id, log2.id));
         } catch {
         }
         return 0;
@@ -96237,7 +96237,7 @@ __export(ambassador_prime_exports, {
   startAmbassadorPrimeScheduler: () => startAmbassadorPrimeScheduler
 });
 import crypto17 from "crypto";
-import { eq as eq18, sql as drizzleSql } from "drizzle-orm";
+import { eq as eq19, sql as drizzleSql } from "drizzle-orm";
 import { OpenAI as OpenAI8 } from "openai";
 async function logStep(runDate, stepName, status, error) {
   try {
@@ -96533,7 +96533,7 @@ Return JSON: { "insights": ["insight 1", "insight 2", "insight 3"], "context": "
   }
 }
 async function aggregateWeeklyPairs() {
-  const activePlans = await db.select().from(weeklyStrategies).where(eq18(weeklyStrategies.isActive, true));
+  const activePlans = await db.select().from(weeklyStrategies).where(eq19(weeklyStrategies.isActive, true));
   const tally = {};
   for (const row of activePlans) {
     const weeklyPlan = row.plan?.weeklyPlan;
@@ -96596,13 +96596,13 @@ confidenceBoost is an integer 0-5: how much extra conviction this week's researc
   }
 }
 async function getOrCreateTodayDevotional(today) {
-  const [existing] = await db.select().from(devotionals).where(eq18(devotionals.date, today)).limit(1);
+  const [existing] = await db.select().from(devotionals).where(eq19(devotionals.date, today)).limit(1);
   if (existing) return existing;
   try {
     const { generateDailyDevotional: generateDailyDevotional2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
     const generated = await generateDailyDevotional2(today);
     await db.insert(devotionals).values({ date: today, ...generated }).onConflictDoNothing();
-    const [inserted] = await db.select().from(devotionals).where(eq18(devotionals.date, today)).limit(1);
+    const [inserted] = await db.select().from(devotionals).where(eq19(devotionals.date, today)).limit(1);
     return inserted ?? null;
   } catch (e) {
     console.error("[ambassador-prime] Devotional generation failed:", e.message);
@@ -97018,9 +97018,9 @@ ${REFERRAL_LINK2}`;
   }
   if (imageUrl) {
     try {
-      await db.update(ambassadorDailyContent).set({ imageUrl }).where(eq18(ambassadorDailyContent.runDate, runDate));
-      await db.update(ambassadorBonusContent).set({ imageUrl }).where(eq18(ambassadorBonusContent.runDate, runDate));
-      await db.update(ambassadorCommunityContent).set({ imageUrl }).where(eq18(ambassadorCommunityContent.runDate, runDate));
+      await db.update(ambassadorDailyContent).set({ imageUrl }).where(eq19(ambassadorDailyContent.runDate, runDate));
+      await db.update(ambassadorBonusContent).set({ imageUrl }).where(eq19(ambassadorBonusContent.runDate, runDate));
+      await db.update(ambassadorCommunityContent).set({ imageUrl }).where(eq19(ambassadorCommunityContent.runDate, runDate));
     } catch (e) {
       console.error("[ambassador-prime] Backfilling imageUrl onto content rows failed (non-fatal):", e.message);
     }
@@ -97109,7 +97109,7 @@ ${REFERRAL_LINK2}`;
     });
   }
   if (emailResult.success) {
-    await db.update(ambassadorRunSummary).set({ emailSent: true }).where(eq18(ambassadorRunSummary.runDate, runDate));
+    await db.update(ambassadorRunSummary).set({ emailSent: true }).where(eq19(ambassadorRunSummary.runDate, runDate));
     completedSteps.push("Email Report");
     await logStep(runDate, "Email Report", "completed");
   } else {
@@ -101227,9 +101227,9 @@ var paper_trade_resolver_loop_exports = {};
 __export(paper_trade_resolver_loop_exports, {
   startPaperTradeResolverLoop: () => startPaperTradeResolverLoop
 });
-import { eq as eq21 } from "drizzle-orm";
+import { eq as eq22 } from "drizzle-orm";
 async function pollOnce() {
-  const pending = await db.select().from(paperTrades).where(eq21(paperTrades.outcome, "pending"));
+  const pending = await db.select().from(paperTrades).where(eq22(paperTrades.outcome, "pending"));
   if (pending.length === 0) return;
   const uniqueSymbols = Array.from(new Set(pending.map((t) => t.symbol)));
   const priceBySymbol = /* @__PURE__ */ new Map();
@@ -102018,7 +102018,7 @@ init_openai();
 init_twilio();
 init_achievement_tracker();
 init_ea_generators();
-import { eq as eq19, and as and11, sql as sql13, desc as desc11 } from "drizzle-orm";
+import { eq as eq20, and as and11, sql as sql13, desc as desc11 } from "drizzle-orm";
 import { scrypt, randomBytes } from "crypto";
 import { promisify } from "util";
 import { z as z2 } from "zod";
@@ -102550,9 +102550,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "162ac9b3-dirty";
-var BUILD_BRANCH = "fix/carousel-real-subject-images";
-var BUILT_AT = "2026-12-13T17:33:26.056Z";
+var BUILD_COMMIT = "aac0ffa5-dirty";
+var BUILD_BRANCH = "feat/sales-brain-dm-voice";
+var BUILT_AT = "2026-12-13T17:36:51.635Z";
 
 // server/stripe.ts
 init_db();
@@ -106382,11 +106382,627 @@ router5.post("/report", async (req, res2) => {
 });
 var agent_center_default = router5;
 
+// server/routes/sales-brain.ts
+init_db();
+init_schema();
+import { Router as Router6 } from "express";
+import { eq as eq13 } from "drizzle-orm";
+
+// shared/sales-brain.ts
+var SALES_DAILY_CAP = 20;
+var LEAD_KEYWORD = "VEDD";
+var WARM_TRIGGERS = [
+  "own_post_keyword",
+  "inbound_dm",
+  "story_reply",
+  "engaged_follower",
+  "ambassador_intro"
+];
+function isWarmTrigger(t) {
+  return typeof t === "string" && WARM_TRIGGERS.includes(t);
+}
+var OPT_OUT_RE = /\b(stop|unsubscribe|opt ?out|leave me alone|don'?t (message|dm|contact) me|no thanks?|not interested|remove me)\b/i;
+function isOptOut(text3) {
+  return typeof text3 === "string" && OPT_OUT_RE.test(text3);
+}
+function decideAutoSend(input) {
+  if (!isWarmTrigger(input.trigger)) {
+    return { allowed: false, mode: "blocked", reason: "Not a warm trigger \u2014 cold DMs and commenting on other posts are never automated (account protection)." };
+  }
+  if (input.optedOut) {
+    return { allowed: false, mode: "blocked", reason: "Opted out \u2014 stopped instantly, no last word." };
+  }
+  if (!input.scriptApproved) {
+    return { allowed: false, mode: "owner_send", reason: "Off-script \u2014 owner reviews and sends by hand." };
+  }
+  if ((input.sentToday ?? 0) >= SALES_DAILY_CAP) {
+    return { allowed: false, mode: "owner_send", reason: `Daily cap reached (${SALES_DAILY_CAP}/day/account) \u2014 queued for tomorrow or owner-send.` };
+  }
+  if (!input.channelSupportsAuto) {
+    return { allowed: true, mode: "owner_send", reason: "Warm trigger + approved script \u2014 drafted, owner tap-sends (no auto channel connected)." };
+  }
+  return { allowed: true, mode: "auto_queue", reason: "Warm trigger + approved script + under cap \u2014 cleared for comment-to-DM automation." };
+}
+var L2 = "https://veddbuild.xyz";
+var INTEREST_SECTIONS = [
+  {
+    id: "ai-trading",
+    label: "AI Trading Engines",
+    discovery: "You trading already, or you want the AI watching charts so you don't have to stare all day?",
+    dmScript: `Appreciate you tapping in. Real talk: VEDD's AI reads charts and the engine watches FX, Kalshi, crypto and Sol around the clock \u2014 with hard risk controls, because trading can lose money and controls beat promises. Start free, paper-watch it first, no card: ${L2} \u2014 want the 2-minute walkthrough?`,
+    voiceScript: "Quick question before anything: are you trading already, or starting from zero? Either way, the move is the same \u2014 start free, watch the AI read a chart in plain words, paper first. No card, no pressure. The controls are the point: hard stops, size limits, a brain that grades itself.",
+    followUps: [
+      { day: 1, text: `One thing to watch on the free side: open a chart read and see how the AI explains entry, stop and size in plain words. That's the whole game \u2014 ${L2}` },
+      { day: 3, text: "Lesson 2 \u2014 Wisdom: the risk rule. A line you set while calm, for the moment you won't be. Proverbs 4:7 backs it. It's free in the Academy whenever you're ready." },
+      { day: 7, text: "Door stays open. When you want the engine watching while you live your life, start free and paper-watch first. No rush, no guilt." }
+    ],
+    scalePath: "Free paper-watch \u2192 Starter $49.95 (live engines) \u2192 Premium $149.99 (everything + brain marketplace access).",
+    lesson: "Lesson 2 \u2014 Wisdom / Risk rule \xB7 Proverbs 4:7"
+  },
+  {
+    id: "brain",
+    label: "The Brain (self-teaching AI)",
+    discovery: "What matters more to you \u2014 a tool that trades, or a brain that keeps getting smarter from every trade?",
+    dmScript: `You picked the heart of it. The VEDD brain grades every setup, learns what wins, and shows you its road to real profits \u2014 percent to live, timeframe, last things needed. Nothing goes live until it masters on paper and YOU tap. See it free: ${L2}`,
+    voiceScript: "Here's what makes VEDD different: the brain practices on paper, grades itself honestly, and only earns the right to trade real money after it proves it. You watch the scoreboard \u2014 how close, how long, what's left. Your tap is the only switch.",
+    followUps: [
+      { day: 1, text: "Check the Brain Monitor on Vault Home \u2014 every engine shows percent-to-live and its timeframe. That honesty is the product." },
+      { day: 3, text: "Lesson 3 \u2014 Understanding: the trade journal. Feelings blur, receipts don't. The brain journals every trade so you don't have to repeat yours." },
+      { day: 7, text: "When a strategy masters, it can even be listed in the Brain Marketplace with its full real record. Start free and watch one climb." }
+    ],
+    scalePath: "Free monitor + paper \u2192 Starter (brain grading on your lanes) \u2192 Premium (live-switch + marketplace).",
+    lesson: "Lesson 3 \u2014 Understanding / Trade journal \xB7 Proverbs 16:22"
+  },
+  {
+    id: "chart-analysis",
+    label: "Chart Analysis AI",
+    discovery: "When you look at a chart, what trips you up \u2014 where to get in, where you're wrong, or how much to risk?",
+    dmScript: `That's exactly what Chart AI is for: drop a chart, get entry, stop and size explained in street-plain words \u2014 support, resistance, the risk line. Free to try, and the Academy teaches you to read it yourself too: ${L2}`,
+    voiceScript: "Send the chart, get the read: where buyers defended, where sellers defended, where your line sits if you're wrong. Plain words, no guru talk. And every read teaches you one thing, so you get sharper while the AI works.",
+    followUps: [
+      { day: 1, text: "Try one chart read free today \u2014 look for the three dials: entry, stop, size. If you can name all three, you have a trade. If not, you have a hope." },
+      { day: 3, text: "Lesson 1 \u2014 Knowledge: chart anatomy. Body, wick, open, close \u2014 knowledge before money. Hosea 4:6. Free in the Academy." },
+      { day: 7, text: "Still here when you want a second set of eyes on your charts. Start free, bring one chart." }
+    ],
+    scalePath: "Free chart reads \u2192 Starter (unlimited reads + engines) \u2192 Premium (brain-graded reads + marketplace).",
+    lesson: "Lesson 1 \u2014 Knowledge / Chart \xB7 Hosea 4:6"
+  },
+  {
+    id: "academy",
+    label: "Workforce Academy + Certification",
+    discovery: "You trying to learn a skill you can get paid for, or level up the trading side first?",
+    dmScript: `Respect \u2014 that's the builder lane. The Workforce Academy is free: 99 lessons with visuals, G-voice audio, practice and test-outs, all the way to certification-ready skills. Learn first, earn while you learn: ${L2}`,
+    voiceScript: "The Academy is free and it's built like a real school: lessons with pictures that teach the exact subject, listen in my voice, do the work, test out. Finish courses, build the record, get certification-ready \u2014 that paper opens doors.",
+    followUps: [
+      { day: 1, text: "Start with Course 1, lesson 1 \u2014 ten minutes. Every lesson pays VEDD tokens when you complete it, too." },
+      { day: 3, text: "Lesson 4 \u2014 Culture/Freedom: routine. Freedom is a schedule you keep. John 8:32. The Academy builds the routine with you." },
+      { day: 7, text: "Your pace, your certificate path. The door's open \u2014 start free and stack one lesson a day." }
+    ],
+    scalePath: "Free Academy \u2192 Premium (certification track + AI-for-business course) \u2192 Ambassador (teach + earn).",
+    lesson: "Lesson 4 \u2014 Culture/Freedom / Routine \xB7 John 8:32"
+  },
+  {
+    id: "vault-tokens",
+    label: "Vault Home + Token Earning",
+    discovery: "You like earning while you learn \u2014 tokens for lessons, posts and showing up daily?",
+    dmScript: `Then Vault Home is your spot: earn VEDD tokens for lessons, the daily carousel, training and showing up \u2014 rank up Young Gun to OG, and 2,000 tokens covers a free Premium month. Earned only, never bought. Start free: ${L2}`,
+    voiceScript: "Every day you show up, you stack: lesson done, carousel done, training done \u2014 tokens land in your wallet and your rank climbs. Two thousand covers a free month of Premium. It rewards the habit that makes traders.",
+    followUps: [
+      { day: 1, text: "Do today's carousel in the app \u2014 that's +20 tokens and one real lesson. Small stacks, daily." },
+      { day: 3, text: "Lesson 0 \u2014 Cipher: review. We build in a circle, nobody learns alone. Ecclesiastes 4:9. Your rank shows the circle you're in." },
+      { day: 7, text: "Your tokens and rank are waiting on Vault Home. One lesson today keeps the streak alive." }
+    ],
+    scalePath: "Free earning \u2192 token-covered Premium month \u2192 Ambassador ranks + profit split.",
+    lesson: "Lesson 0 \u2014 Cipher / Review \xB7 Ecclesiastes 4:9"
+  },
+  {
+    id: "ambassador",
+    label: "Ambassador Income",
+    discovery: "You already know people who trade or want a side income \u2014 you want to get paid for plugging them in?",
+    dmScript: `That's the ambassador lane: 30% profit split on people you bring in, your own link, scripts and coaching so you're never guessing what to say. Sign up free, start with your circle: ${L2} \u2014 want the playbook walkthrough?`,
+    voiceScript: "You bring the people, VEDD brings the product, the scripts and the training. Thirty percent profit split, tiers as you grow, and a sales brain that learns which words actually convert \u2014 so you get better every week.",
+    followUps: [
+      { day: 1, text: "Your first move as ambassador: post the Comment-VEDD carousel, let the keyword bring warm leads to you. No cold DMing, ever." },
+      { day: 3, text: "Lesson 8 \u2014 Build/Destroy: the guard. Build the list, destroy the spam habits. Ecclesiastes 3:3. Warm touches only \u2014 that's how accounts survive." },
+      { day: 7, text: "Your link and playbook are ready when you are. Start free, plug in one person, learn the loop." }
+    ],
+    scalePath: "Free ambassador \u2192 Bronze\u2192Platinum tiers \u2192 30% split + team overrides as you scale.",
+    lesson: "Lesson 8 \u2014 Build/Destroy / Guard \xB7 Ecclesiastes 3:3"
+  },
+  {
+    id: "strategy-builder",
+    label: "Strategy Builder + Backtest",
+    discovery: "You got your own strategy idea you want to test before real money touches it?",
+    dmScript: `Build it in the Strategy Studio, backtest it on real history, then let the brain paper-trade it and grade it. If it masters, your tap takes it live \u2014 and it can be listed in the Marketplace. Start free: ${L2}`,
+    voiceScript: "Your idea, tested honestly: build the rules, run the backtest, watch it paper-trade with grades. No hype \u2014 the record says if it's ready. That's how a strategy earns real money.",
+    followUps: [
+      { day: 1, text: "Build one simple strategy today and hit Run Backtest \u2014 entry, stop, size. Ten minutes to your first honest record." },
+      { day: 3, text: "Lesson 9 \u2014 Born: strategy. A plan born on paper before it's born in the market. Proverbs 21:5." },
+      { day: 7, text: "Your strategy's record is waiting to be built. Start free and test the idea properly." }
+    ],
+    scalePath: "Free builder + backtest \u2192 Starter (paper lanes) \u2192 Premium (live-switch + marketplace listing).",
+    lesson: "Lesson 9 \u2014 Born / Strategy \xB7 Proverbs 21:5"
+  }
+];
+function sectionById(id) {
+  return INTEREST_SECTIONS.find((s) => s.id === id) ?? null;
+}
+function detectInterest(text3) {
+  const t = String(text3 ?? "").toLowerCase();
+  if (/(ambassador|referral|commission|side income|earn.*(bring|recruit)|profit split)/.test(t)) return "ambassador";
+  if (/(certificate|certification|course|academy|learn.*skill|job skill|workforce)/.test(t)) return "academy";
+  if (/(token|vault|rank|earn.*lesson|daily.*earn)/.test(t)) return "vault-tokens";
+  if (/(backtest|my strategy|build.*strategy|strategy builder)/.test(t)) return "strategy-builder";
+  if (/(chart|support|resistance|candlestick|read.*chart|technical)/.test(t)) return "chart-analysis";
+  if (/(brain|learns|self.teach|marketplace|master)/.test(t)) return "brain";
+  return "ai-trading";
+}
+var OBJECTION_LIBRARY = [
+  { id: "scam", objection: "Is this a scam?", source: "approved", handle: "Fair question \u2014 that's why it starts free. No card. Watch the AI read charts and see the risk controls yourself before you decide anything." },
+  { id: "lose-money", objection: "Will I lose money?", source: "approved", handle: "Trading always has risk \u2014 anybody who tells you different is lying. VEDD's whole thing is controls: hard stops, size limits, paper first. Controls, not guarantees." },
+  { id: "dont-know", objection: "I don't know how to trade.", source: "approved", handle: "That's who it's built for. The AI reads charts in plain words and the free Academy teaches you as you go \u2014 knowledge before money." },
+  { id: "price", objection: "How much is it?", source: "approved", handle: "Free to start. Starter $49.95/mo, Premium $149.99/mo or $999.99/yr when you want everything. Start free first \u2014 earn tokens toward a free Premium month." },
+  { id: "no-time", objection: "I don't have time.", source: "approved", handle: "That's the point of the engine and the brain \u2014 they watch while you live your life. Ten minutes a day for the lesson keeps you in the loop." },
+  { id: "think-about-it", objection: "Let me think about it.", source: "approved", handle: "Take your time \u2014 no pressure here. The free side will be there when you're ready, and I'll check in once. What part do you want to sit with?" }
+];
+function scoreSections(touches) {
+  return INTEREST_SECTIONS.map((s) => {
+    const rows = touches.filter((t) => t.sectionId === s.id);
+    const replies = rows.filter((t) => ["replied", "objection", "signup", "paid"].includes(t.outcome)).length;
+    const signups = rows.filter((t) => t.outcome === "signup" || t.outcome === "paid").length;
+    const paid = rows.filter((t) => t.outcome === "paid").length;
+    const replyRate = rows.length ? replies / rows.length : 0;
+    const conversionRate = rows.length ? signups / rows.length : 0;
+    const verdict = rows.length < 10 ? "not_enough_data" : conversionRate >= 0.1 || replyRate >= 0.35 ? "winning" : replyRate < 0.1 ? "not_working" : "learning";
+    return { sectionId: s.id, touches: rows.length, replies, signups, paid, replyRate, conversionRate, verdict };
+  });
+}
+function suggestTweaks(touches) {
+  const out = [];
+  for (const score of scoreSections(touches)) {
+    const s = sectionById(score.sectionId);
+    if (score.verdict === "not_working") {
+      out.push({
+        id: `sug-${s.id}-opener`,
+        sectionId: s.id,
+        kind: "opener",
+        status: "pending_approval",
+        finding: `${s.label}: ${score.touches} touches, ${Math.round(score.replyRate * 100)}% reply rate \u2014 the opener is not landing.`,
+        suggestion: `Lead with the discovery question first ("${s.discovery}") and teach one Word before any link. Test for 20 touches.`
+      });
+    }
+    if (score.touches >= 10 && score.replies > 0 && score.signups === 0) {
+      out.push({
+        id: `sug-${s.id}-scale`,
+        sectionId: s.id,
+        kind: "scale",
+        status: "pending_approval",
+        finding: `${s.label}: people reply but nobody signs up \u2014 the next step is unclear.`,
+        suggestion: `Make the free first step the whole close: "${s.scalePath.split("\u2192")[0].trim()}" \u2014 one step, link, space.`
+      });
+    }
+  }
+  const byObjection = /* @__PURE__ */ new Map();
+  for (const t of touches) {
+    if (!t.objectionId) continue;
+    const cur = byObjection.get(t.objectionId) ?? { n: 0, converted: 0 };
+    cur.n++;
+    if (t.outcome === "signup" || t.outcome === "paid") cur.converted++;
+    byObjection.set(t.objectionId, cur);
+  }
+  for (const [id, v] of Array.from(byObjection.entries())) {
+    if (v.n >= 5 && v.converted === 0) {
+      out.push({
+        id: `sug-obj-${id}`,
+        sectionId: "ai-trading",
+        kind: "objection",
+        status: "pending_approval",
+        finding: `Objection "${id}" heard ${v.n} times, zero conversions after the current handle.`,
+        suggestion: "Acknowledge first, teach the matching Word/lesson, offer the free look \u2014 then stop talking. Draft a new handle for approval."
+      });
+    }
+  }
+  return out;
+}
+function scoreOpeners(touches) {
+  const map = /* @__PURE__ */ new Map();
+  for (const t of touches) {
+    if (!t.openerVariant) continue;
+    map.set(t.openerVariant, [...map.get(t.openerVariant) ?? [], t]);
+  }
+  return Array.from(map.entries()).map(([variant, rows]) => ({
+    variant,
+    n: rows.length,
+    replyRate: rows.filter((t) => ["replied", "objection", "signup", "paid"].includes(t.outcome)).length / rows.length,
+    conversionRate: rows.filter((t) => t.outcome === "signup" || t.outcome === "paid").length / rows.length
+  })).sort((a, b) => b.conversionRate - a.conversionRate || b.replyRate - a.replyRate);
+}
+function coachNotes(touches) {
+  const notes = [];
+  const scores = scoreSections(touches);
+  const winning = scores.filter((s) => s.verdict === "winning");
+  const dead = scores.filter((s) => s.verdict === "not_working");
+  if (!touches.length) return ["No touches logged yet \u2014 log every DM and voice outcome and the brain starts learning which words convert."];
+  if (winning.length) notes.push(`Lean into: ${winning.map((s) => sectionById(s.sectionId)?.label).join(", ")} \u2014 those sections earn replies. Post and pitch there first.`);
+  if (dead.length) notes.push(`Fix or rest: ${dead.map((s) => sectionById(s.sectionId)?.label).join(", ")} \u2014 openers are not landing. Suggestions are waiting for approval.`);
+  const openers = scoreOpeners(touches).filter((o) => o.n >= 5);
+  if (openers.length >= 2) notes.push(`Voice opener "${openers[0].variant}" is beating "${openers[openers.length - 1].variant}" \u2014 lead with the winner, keep testing one new variant at a time.`);
+  const optOuts = touches.filter((t) => t.outcome === "opt_out").length;
+  if (optOuts) notes.push(`${optOuts} opt-out(s) honored instantly. Respecting the no protects the account and the brand.`);
+  return notes;
+}
+function leadScore(input) {
+  let score = 0;
+  if (input.trigger === "own_post_keyword") score += 40;
+  else if (input.trigger === "inbound_dm") score += 45;
+  else if (input.trigger === "story_reply") score += 30;
+  else if (input.trigger === "ambassador_intro") score += 35;
+  else if (input.trigger === "engaged_follower") score += 20;
+  if (input.interestText && input.interestText.trim().length > 10) score += 15;
+  if (input.replied) score += 25;
+  if (input.clicked) score += 20;
+  return Math.min(100, score);
+}
+function dueFollowUps(input) {
+  if (["opted_out", "signup", "paid", "closed"].includes(input.status)) return [];
+  const days = Math.floor((Date.parse(input.now) - Date.parse(input.firstTouchAt)) / 864e5);
+  return [1, 3, 7].filter((d) => days >= d && !input.sentDays.includes(d));
+}
+var LEAD_TOUCH_POST = {
+  keyword: LEAD_KEYWORD,
+  title: "Comment VEDD \u2014 start free",
+  slides: [
+    { kicker: "VEDD / START FREE", heading: "The brain that trades while you sleep.", body: "AI chart reads. A self-teaching brain. Risk controls, not promises.", visual: "brain-monitor" },
+    { kicker: "LESSON 1 \u2014 KNOWLEDGE", heading: "Knowledge before money.", body: "Free Workforce Academy: lessons with visuals, G-voice audio, practice and test-outs.", visual: "candlestick-anatomy" },
+    { kicker: "LESSON 2 \u2014 WISDOM", heading: "No line, no trade.", body: "Entry, stop, size \u2014 set while calm, honored when it's loud. Paper first, always.", visual: "guardrail-dials" },
+    { kicker: "EARN WHILE YOU LEARN", heading: "Show up. Stack tokens. Rank up.", body: "Lessons and the daily carousel pay VEDD tokens. 2,000 covers a free Premium month.", visual: "rank-ladder" },
+    { kicker: "YOUR MOVE", heading: `Comment ${LEAD_KEYWORD} \u{1F447}`, body: "We'll DM you the free start link. No card. Paper first. Trading can lose money \u2014 controls, not guarantees.", visual: "comment-keyword" }
+  ],
+  caption: `The brain that trades while you sleep \u{1F9E0}
+
+AI chart reads in plain words. A brain that grades itself on paper before real money ever moves. A free Academy that teaches you while you earn tokens for showing up.
+
+Comment ${LEAD_KEYWORD} and we'll DM you the free start link \u{1F447}
+No card. Paper first. Controls, not guarantees.
+
+"Wisdom is the principal thing; therefore get wisdom." \u2014 Proverbs 4:7
+
+${L2}
+
+#VEDD #TradingEducation #LearnToTrade #PaperTrading #FaithAndFinance #SupremeMathematics
+
+Education only, not financial advice. Trading involves risk.`,
+  commentReply: `Got you \u2014 check your DMs \u{1F4E9} Start free, paper first: ${L2}`,
+  dmScript: `Appreciate you commenting ${LEAD_KEYWORD}. Quick question so I send the right thing: you here for the AI trading, the brain, chart reads, the free Academy/certification, earning tokens, or ambassador income? Start free either way, no card: ${L2}`
+};
+
+// server/routes/sales-brain.ts
+init_presenter_voice();
+var router6 = Router6();
+var enabled = () => process.env.SALES_BRAIN !== "off";
+var ensured10 = false;
+async function ensureTables2() {
+  if (ensured10) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS sales_leads (
+      id serial PRIMARY KEY,
+      owner_id integer NOT NULL,
+      name text NOT NULL DEFAULT '',
+      handle text NOT NULL DEFAULT '',
+      platform text NOT NULL DEFAULT 'instagram',
+      trigger text NOT NULL,
+      interest_section text NOT NULL DEFAULT 'ai-trading',
+      interest_text text NOT NULL DEFAULT '',
+      score integer NOT NULL DEFAULT 0,
+      status text NOT NULL DEFAULT 'new',
+      opted_out boolean NOT NULL DEFAULT false,
+      sent_days jsonb NOT NULL DEFAULT '[]'::jsonb,
+      first_touch_at timestamptz,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS sales_touches (
+      id serial PRIMARY KEY,
+      owner_id integer NOT NULL,
+      lead_id integer,
+      section_id text NOT NULL,
+      channel text NOT NULL DEFAULT 'dm',
+      outcome text NOT NULL DEFAULT 'sent',
+      objection_id text,
+      opener_variant text,
+      script_text text NOT NULL DEFAULT '',
+      decision jsonb NOT NULL DEFAULT '{}'::jsonb,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS sales_voice_sessions (
+      id serial PRIMARY KEY,
+      owner_id integer NOT NULL,
+      lead_id integer,
+      section_id text NOT NULL,
+      presenter_gender text NOT NULL DEFAULT 'male',
+      voice_name text NOT NULL DEFAULT '',
+      opener_variant text NOT NULL DEFAULT 'A',
+      outcome text NOT NULL DEFAULT 'sent',
+      objection_id text,
+      objection_text text NOT NULL DEFAULT '',
+      notes text NOT NULL DEFAULT '',
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS sales_script_suggestions (
+      id text PRIMARY KEY,
+      section_id text NOT NULL,
+      kind text NOT NULL,
+      finding text NOT NULL,
+      suggestion text NOT NULL,
+      status text NOT NULL DEFAULT 'pending_approval',
+      decided_by integer,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );`);
+  ensured10 = true;
+}
+async function requireAuth(req, res2, next) {
+  if (!enabled()) return res2.json({ enabled: false });
+  if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+  const userId = req.user.id;
+  const [user] = await db.select({ isAdmin: users.isAdmin }).from(users).where(eq13(users.id, userId)).limit(1);
+  req.salesUser = { id: userId, isAdmin: !!user?.isAdmin };
+  next();
+}
+async function loadTouches(ownerId, isAdmin) {
+  const { rows } = await pool.query(
+    `SELECT section_id, outcome, objection_id, opener_variant, channel FROM sales_touches
+      WHERE ($2 OR owner_id = $1) ORDER BY created_at DESC LIMIT 5000`,
+    [ownerId, isAdmin]
+  );
+  const voice = await pool.query(
+    `SELECT section_id, outcome, objection_id, opener_variant FROM sales_voice_sessions
+      WHERE ($2 OR owner_id = $1) ORDER BY created_at DESC LIMIT 5000`,
+    [ownerId, isAdmin]
+  );
+  return [
+    ...rows.map((r) => ({ sectionId: r.section_id, outcome: r.outcome, objectionId: r.objection_id, openerVariant: r.opener_variant, channel: r.channel })),
+    ...voice.rows.map((r) => ({ sectionId: r.section_id, outcome: r.outcome, objectionId: r.objection_id, openerVariant: r.opener_variant, channel: "voice" }))
+  ];
+}
+async function sentToday(ownerId) {
+  const { rows } = await pool.query(
+    `SELECT count(*)::int AS cnt FROM sales_touches
+      WHERE owner_id = $1 AND outcome = 'sent'
+        AND (created_at AT TIME ZONE 'America/Chicago')::date = (now() AT TIME ZONE 'America/Chicago')::date`,
+    [ownerId]
+  );
+  return Number(rows[0]?.cnt ?? 0);
+}
+router6.get("/overview", requireAuth, async (req, res2) => {
+  try {
+    if (!enabled()) return;
+    await ensureTables2();
+    const { id, isAdmin } = req.salesUser;
+    const touches = await loadTouches(id, isAdmin);
+    const suggestions = suggestTweaks(touches);
+    for (const s of suggestions) {
+      await pool.query(
+        `INSERT INTO sales_script_suggestions (id, section_id, kind, finding, suggestion)
+         VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING`,
+        [s.id, s.sectionId, s.kind, s.finding, s.suggestion]
+      );
+    }
+    const stored = await pool.query(
+      `SELECT id, section_id, kind, finding, suggestion, status FROM sales_script_suggestions
+        ORDER BY created_at DESC LIMIT 50`
+    );
+    const queue = await pool.query(
+      `SELECT status, count(*)::int AS cnt FROM sales_leads
+        WHERE ($2 OR owner_id = $1) GROUP BY status`,
+      [id, isAdmin]
+    );
+    res2.json({
+      enabled: true,
+      dailyCap: SALES_DAILY_CAP,
+      sentToday: await sentToday(id),
+      sections: INTEREST_SECTIONS.map((s) => ({ id: s.id, label: s.label, discovery: s.discovery, scalePath: s.scalePath, lesson: s.lesson })),
+      scores: scoreSections(touches),
+      openers: scoreOpeners(touches),
+      coachNotes: coachNotes(touches),
+      suggestions: stored.rows,
+      queue: queue.rows,
+      objections: OBJECTION_LIBRARY,
+      compliance: "Warm triggers only. No automated cold DMs, no automated commenting on other posts. Opt-out stops instantly."
+    });
+  } catch (err) {
+    console.error("[sales-brain overview]", err);
+    res2.status(500).json({ error: "Failed to load the Sales Brain" });
+  }
+});
+router6.post("/leads", requireAuth, async (req, res2) => {
+  try {
+    if (!enabled()) return;
+    await ensureTables2();
+    const { id } = req.salesUser;
+    const b = req.body || {};
+    if (!isWarmTrigger(b.trigger)) {
+      return res2.status(422).json({ error: "Only warm triggers enter the DM queue (own-post keyword, inbound DM, story reply, engaged follower, intro). Cold outreach is never automated." });
+    }
+    const interestText = String(b.interestText ?? b.commentText ?? "");
+    const sectionId = sectionById(b.sectionId)?.id ?? detectInterest(interestText);
+    const optedOut = isOptOut(interestText);
+    const score = leadScore({ trigger: b.trigger, interestText, replied: !!b.replied, clicked: !!b.clicked });
+    const { rows } = await pool.query(
+      `INSERT INTO sales_leads (owner_id, name, handle, platform, trigger, interest_section, interest_text, score, status, opted_out)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [
+        id,
+        String(b.name ?? ""),
+        String(b.handle ?? ""),
+        String(b.platform ?? "instagram"),
+        b.trigger,
+        sectionId,
+        interestText,
+        score,
+        optedOut ? "opted_out" : "new",
+        optedOut
+      ]
+    );
+    res2.json({ lead: rows[0], section: sectionById(sectionId) });
+  } catch (err) {
+    console.error("[sales-brain lead]", err);
+    res2.status(500).json({ error: "Failed to add the lead" });
+  }
+});
+router6.get("/leads", requireAuth, async (req, res2) => {
+  try {
+    if (!enabled()) return;
+    await ensureTables2();
+    const { id, isAdmin } = req.salesUser;
+    const { rows } = await pool.query(
+      `SELECT * FROM sales_leads WHERE ($2 OR owner_id = $1)
+        ORDER BY score DESC, created_at DESC LIMIT 200`,
+      [id, isAdmin]
+    );
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    res2.json({
+      leads: rows.map((r) => ({
+        ...r,
+        dueFollowUps: r.first_touch_at ? dueFollowUps({ firstTouchAt: new Date(r.first_touch_at).toISOString(), now, status: r.status, sentDays: r.sent_days ?? [] }) : [],
+        draft: sectionById(r.interest_section)?.dmScript ?? ""
+      }))
+    });
+  } catch (err) {
+    console.error("[sales-brain leads]", err);
+    res2.status(500).json({ error: "Failed to load the DM queue" });
+  }
+});
+router6.post("/leads/:leadId/touch", requireAuth, async (req, res2) => {
+  try {
+    if (!enabled()) return;
+    await ensureTables2();
+    const { id, isAdmin } = req.salesUser;
+    const leadId = Number(req.params.leadId);
+    const { rows } = await pool.query(
+      `SELECT * FROM sales_leads WHERE id = $1 AND ($3 OR owner_id = $2)`,
+      [leadId, id, isAdmin]
+    );
+    const lead = rows[0];
+    if (!lead) return res2.status(404).json({ error: "Lead not found" });
+    const b = req.body || {};
+    const section = sectionById(b.sectionId) ?? sectionById(lead.interest_section) ?? INTEREST_SECTIONS[0];
+    const outcome = String(b.outcome ?? "sent");
+    const replyText = String(b.replyText ?? "");
+    const optedOut = lead.opted_out || outcome === "opt_out" || isOptOut(replyText);
+    const scriptApproved = !b.scriptText || b.scriptText === section.dmScript || section.followUps.some((f) => f.text === b.scriptText);
+    const decision = decideAutoSend({
+      trigger: lead.trigger,
+      optedOut,
+      sentToday: await sentToday(id),
+      scriptApproved,
+      channelSupportsAuto: false
+      // no Meta auto channel connected — owner tap-sends the draft
+    });
+    const scriptText = String(b.scriptText ?? section.dmScript);
+    const ins = await pool.query(
+      `INSERT INTO sales_touches (owner_id, lead_id, section_id, channel, outcome, objection_id, opener_variant, script_text, decision)
+       VALUES ($1,$2,$3,'dm',$4,$5,$6,$7,$8) RETURNING *`,
+      [id, leadId, section.id, outcome, b.objectionId ?? null, b.openerVariant ?? null, scriptText, JSON.stringify(decision)]
+    );
+    const status = optedOut ? "opted_out" : outcome === "paid" ? "paid" : outcome === "signup" ? "signup" : outcome === "no" ? "closed" : outcome === "replied" || outcome === "objection" ? "engaged" : "touched";
+    const sentDays = Array.isArray(lead.sent_days) ? lead.sent_days : [];
+    if (b.followUpDay && !sentDays.includes(Number(b.followUpDay))) sentDays.push(Number(b.followUpDay));
+    await pool.query(
+      `UPDATE sales_leads SET status = $2, opted_out = $3, sent_days = $4,
+         first_touch_at = COALESCE(first_touch_at, now()), updated_at = now() WHERE id = $1`,
+      [leadId, status, optedOut, JSON.stringify(sentDays)]
+    );
+    res2.json({ touch: ins.rows[0], decision, draft: scriptText });
+  } catch (err) {
+    console.error("[sales-brain touch]", err);
+    res2.status(500).json({ error: "Failed to log the touch" });
+  }
+});
+router6.get("/voice-script", requireAuth, async (req, res2) => {
+  try {
+    if (!enabled()) return;
+    const section = sectionById(req.query.sectionId) ?? INTEREST_SECTIONS[0];
+    const gender = presenterGenderOf(req.query.gender);
+    const voice = voiceForPresenterGender(gender);
+    res2.json({
+      section: { id: section.id, label: section.label, discovery: section.discovery, scalePath: section.scalePath, lesson: section.lesson },
+      presenterGender: gender,
+      voiceName: voice.elevenLabsName,
+      openers: {
+        A: section.voiceScript,
+        B: `${section.discovery} ${section.voiceScript}`
+      },
+      objections: OBJECTION_LIBRARY,
+      telephony: "not_connected \u2014 in-app voice script + outcome learning; live phone provider not integrated yet"
+    });
+  } catch (err) {
+    console.error("[sales-brain voice-script]", err);
+    res2.status(500).json({ error: "Failed to load the voice script" });
+  }
+});
+router6.post("/voice-sessions", requireAuth, async (req, res2) => {
+  try {
+    if (!enabled()) return;
+    await ensureTables2();
+    const { id } = req.salesUser;
+    const b = req.body || {};
+    const section = sectionById(b.sectionId) ?? INTEREST_SECTIONS[0];
+    const gender = presenterGenderOf(b.presenterGender);
+    const voice = voiceForPresenterGender(gender);
+    const { rows } = await pool.query(
+      `INSERT INTO sales_voice_sessions
+         (owner_id, lead_id, section_id, presenter_gender, voice_name, opener_variant, outcome, objection_id, objection_text, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [
+        id,
+        b.leadId ?? null,
+        section.id,
+        gender,
+        voice.elevenLabsName,
+        String(b.openerVariant ?? "A"),
+        String(b.outcome ?? "sent"),
+        b.objectionId ?? null,
+        String(b.objectionText ?? ""),
+        String(b.notes ?? "")
+      ]
+    );
+    res2.json({ session: rows[0] });
+  } catch (err) {
+    console.error("[sales-brain voice-session]", err);
+    res2.status(500).json({ error: "Failed to log the voice session" });
+  }
+});
+router6.get("/lead-touch-post", requireAuth, async (_req, res2) => {
+  if (!enabled()) return;
+  res2.json({ post: LEAD_TOUCH_POST });
+});
+router6.post("/suggestions/:id/decide", requireAuth, async (req, res2) => {
+  try {
+    if (!enabled()) return;
+    await ensureTables2();
+    const { id, isAdmin } = req.salesUser;
+    if (!isAdmin) return res2.status(403).json({ error: "Script changes need admin approval" });
+    const status = req.body?.approve ? "approved" : "rejected";
+    const { rows } = await pool.query(
+      `UPDATE sales_script_suggestions SET status = $2, decided_by = $3, updated_at = now()
+        WHERE id = $1 RETURNING *`,
+      [req.params.id, status, id]
+    );
+    if (!rows[0]) return res2.status(404).json({ error: "Suggestion not found" });
+    res2.json({ suggestion: rows[0] });
+  } catch (err) {
+    console.error("[sales-brain suggestion]", err);
+    res2.status(500).json({ error: "Failed to decide the suggestion" });
+  }
+});
+var sales_brain_default = router6;
+
 // server/routes/tradovate.ts
 init_storage();
 init_tradovate();
 init_futures_instruments();
-import { Router as Router6 } from "express";
+import { Router as Router7 } from "express";
 
 // server/futures-prop-firms.ts
 var FUTURES_PROP_FIRM_PRESETS = {
@@ -106910,8 +107526,8 @@ namespace NinjaTrader.NinjaScript.Strategies
 
 // server/routes/tradovate.ts
 init_futures_scanner();
-var router6 = Router6();
-function requireAuth(req, res2) {
+var router7 = Router7();
+function requireAuth2(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
     return false;
@@ -106921,14 +107537,14 @@ function requireAuth(req, res2) {
 function getUserId(req) {
   return req.user.id;
 }
-router6.get("/tradovate/api-status", (_req, res2) => {
+router7.get("/tradovate/api-status", (_req, res2) => {
   const cid = process.env.TRADOVATE_CID;
   const sec = process.env.TRADOVATE_SEC;
   const configured = !!(cid && parseInt(cid, 10) > 0 && sec && sec.length > 0);
   res2.json({ configured, message: configured ? "Tradovate API ready" : "Tradovate API credentials not yet configured by admin" });
 });
-router6.get("/tradovate/connection", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/tradovate/connection", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   try {
     const connection2 = await storage.getUserTradovateConnection(getUserId(req));
     if (!connection2) return res2.json({ connected: false });
@@ -106938,8 +107554,8 @@ router6.get("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.post("/tradovate/connection", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.post("/tradovate/connection", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
     const existing = await storage.getUserTradovateConnection(userId);
@@ -106978,8 +107594,8 @@ router6.post("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.patch("/tradovate/connection", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.patch("/tradovate/connection", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
     const connection2 = await storage.getUserTradovateConnection(userId);
@@ -106996,8 +107612,8 @@ router6.patch("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.delete("/tradovate/connection", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.delete("/tradovate/connection", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
     const connection2 = await storage.getUserTradovateConnection(userId);
@@ -107008,8 +107624,8 @@ router6.delete("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.post("/tradovate/test", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.post("/tradovate/test", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
     const connection2 = await storage.getUserTradovateConnection(userId);
@@ -107048,8 +107664,8 @@ router6.post("/tradovate/test", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.get("/tradovate/account", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/tradovate/account", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
     const connection2 = await storage.getUserTradovateConnection(userId);
@@ -107087,8 +107703,8 @@ router6.get("/tradovate/account", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.get("/tradovate/positions", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/tradovate/positions", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
     const connection2 = await storage.getUserTradovateConnection(userId);
@@ -107108,8 +107724,8 @@ router6.get("/tradovate/positions", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.get("/tradovate/trades", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/tradovate/trades", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
     const logs = await storage.getTradovateTradeLogs(userId, 100);
@@ -107118,8 +107734,8 @@ router6.get("/tradovate/trades", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.post("/tradovate/execute", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.post("/tradovate/execute", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
     const connection2 = await storage.getUserTradovateConnection(userId);
@@ -107187,21 +107803,21 @@ router6.post("/tradovate/execute", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.get("/futures/instruments", (_req, res2) => {
+router7.get("/futures/instruments", (_req, res2) => {
   res2.json({ instruments: Object.values(FUTURES_INSTRUMENTS) });
 });
-router6.get("/futures/strategies/:symbol", (req, res2) => {
+router7.get("/futures/strategies/:symbol", (req, res2) => {
   const { symbol } = req.params;
   const strategies = getFuturesStrategiesForSymbol(symbol);
   res2.json({ symbol: symbol.toUpperCase(), strategies, total: FUTURES_PROVEN_STRATEGIES.length });
 });
-router6.get("/futures/strategies", (_req, res2) => {
+router7.get("/futures/strategies", (_req, res2) => {
   res2.json({ strategies: FUTURES_PROVEN_STRATEGIES });
 });
-router6.get("/futures/prop-firm-presets", (_req, res2) => {
+router7.get("/futures/prop-firm-presets", (_req, res2) => {
   res2.json({ presets: buildPresetsTableResponse() });
 });
-router6.post("/futures/contract-size", (req, res2) => {
+router7.post("/futures/contract-size", (req, res2) => {
   const { symbol, accountBalance, riskPercent, entryPrice, stopLossPrice } = req.body;
   if (!symbol || !accountBalance || !riskPercent) {
     return res2.status(400).json({ error: "symbol, accountBalance, riskPercent required" });
@@ -107218,8 +107834,8 @@ router6.post("/futures/contract-size", (req, res2) => {
   const maxContracts = Math.floor(accountBalance * riskPercent / 100 / dollarRiskPerContract);
   res2.json({ contracts: Math.max(1, maxContracts), dollarRisk: dollarRiskPerContract * Math.max(1, maxContracts), instrument: inst });
 });
-router6.post("/futures/generate-ninjatrader", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.post("/futures/generate-ninjatrader", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const { symbol, analyses, config } = req.body;
   if (!symbol) return res2.status(400).json({ error: "symbol required" });
   try {
@@ -107234,15 +107850,15 @@ router6.post("/futures/generate-ninjatrader", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.get("/futures-engine/config", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/futures-engine/config", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   let config = await storage.getUserFuturesEngineConfig(userId);
   if (!config) config = await storage.upsertFuturesEngineConfig(userId, {});
   res2.json(config);
 });
-router6.patch("/futures-engine/config", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.patch("/futures-engine/config", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const allowed = [
     "isActive",
@@ -107303,22 +107919,22 @@ router6.patch("/futures-engine/config", async (req, res2) => {
   const config = await storage.upsertFuturesEngineConfig(userId, updateData);
   res2.json(config);
 });
-router6.post("/futures-brain/learn", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.post("/futures-brain/learn", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const { runFuturesBrainLearning: runFuturesBrainLearning2 } = await Promise.resolve().then(() => (init_futures_brain(), futures_brain_exports));
   const brain = await runFuturesBrainLearning2(userId);
   res2.json({ learned: true, ...brain });
 });
-router6.get("/futures-brain/status", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/futures-brain/status", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const { getOrRefreshFuturesBrain: getOrRefreshFuturesBrain2 } = await Promise.resolve().then(() => (init_futures_brain(), futures_brain_exports));
   const brain = await getOrRefreshFuturesBrain2(userId);
   res2.json({ learned: !!brain, ...brain || {} });
 });
-router6.get("/futures-brain/summary", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/futures-brain/summary", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const trades = await storage.getUserFuturesEngineTrades(userId, 500);
   const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1e3;
@@ -107352,8 +107968,8 @@ router6.get("/futures-brain/summary", async (req, res2) => {
   })).sort((a, b) => b.winRate - a.winRate).slice(0, 15);
   res2.json({ sourceBreakdown, topSetups, totalClosedLast30d: closed.length });
 });
-router6.get("/futures-engine/consensus", (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/futures-engine/consensus", (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const consensus = global.futuresEngineConsensus?.[userId] || [];
   const summary = {
@@ -107364,8 +107980,8 @@ router6.get("/futures-engine/consensus", (req, res2) => {
   };
   res2.json({ consensus, summary, updatedAt: consensus[0]?.timestamp || null });
 });
-router6.post("/tradovate/scanner/start", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.post("/tradovate/scanner/start", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
     const connection2 = await storage.getUserTradovateConnection(userId);
@@ -107421,16 +108037,16 @@ router6.post("/tradovate/scanner/start", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.post("/tradovate/scanner/stop", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.post("/tradovate/scanner/stop", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   stopFuturesScanner(userId);
   await storage.upsertFuturesEngineConfig(userId, { isActive: false }).catch(() => {
   });
   res2.json({ success: true, status: "stopped" });
 });
-router6.get("/tradovate/scanner/status", (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/tradovate/scanner/status", (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const state = getFuturesScannerState(userId);
   if (!state) return res2.json({ status: "stopped", running: false });
@@ -107447,33 +108063,33 @@ router6.get("/tradovate/scanner/status", (req, res2) => {
     symbolPerformance: state.symbolPerformance
   });
 });
-router6.get("/tradovate/scanner/activities", (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/tradovate/scanner/activities", (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const limit = parseInt(req.query.limit || "50", 10);
   res2.json({ activities: getFuturesScannerActivities(userId, limit) });
 });
-router6.get("/tradovate/scanner/signals", (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/tradovate/scanner/signals", (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const limit = parseInt(req.query.limit || "20", 10);
   res2.json({ signals: getFuturesScannerSignals(userId, limit) });
 });
-router6.post("/tradovate/scanner/outcome", (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.post("/tradovate/scanner/outcome", (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const { symbol, won, rMultiple: rMultiple2 } = req.body;
   if (!symbol || typeof won !== "boolean") return res2.status(400).json({ error: "symbol and won required" });
   recordFuturesTradeOutcome(userId, symbol, won, rMultiple2 || 0);
   res2.json({ success: true });
 });
-var tradovate_default = router6;
+var tradovate_default = router7;
 
 // server/routes/moomoo.ts
 init_moomoo();
-import { Router as Router7 } from "express";
-var router7 = Router7();
-function requireAuth2(req, res2) {
+import { Router as Router8 } from "express";
+var router8 = Router8();
+function requireAuth3(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
     return false;
@@ -107483,8 +108099,8 @@ function requireAuth2(req, res2) {
 function getUserId2(req) {
   return req.user.id;
 }
-router7.get("/moomoo/status", (req, res2) => {
-  if (!requireAuth2(req, res2)) return;
+router8.get("/moomoo/status", (req, res2) => {
+  if (!requireAuth3(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc) return res2.json({ connected: false, isPaper: true, message: "Not connected" });
   res2.json({
@@ -107494,8 +108110,8 @@ router7.get("/moomoo/status", (req, res2) => {
     message: svc.isConnected() ? svc.isPaperMode() ? "Paper trading active" : "Live OpenD connection active" : "Connecting..."
   });
 });
-router7.post("/moomoo/connect", async (req, res2) => {
-  if (!requireAuth2(req, res2)) return;
+router8.post("/moomoo/connect", async (req, res2) => {
+  if (!requireAuth3(req, res2)) return;
   const userId = getUserId2(req);
   try {
     const {
@@ -107519,13 +108135,13 @@ router7.post("/moomoo/connect", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router7.delete("/moomoo/connection", (req, res2) => {
-  if (!requireAuth2(req, res2)) return;
+router8.delete("/moomoo/connection", (req, res2) => {
+  if (!requireAuth3(req, res2)) return;
   removeMoomooService(getUserId2(req));
   res2.json({ success: true, message: "Moomoo disconnected" });
 });
-router7.get("/moomoo/account", async (req, res2) => {
-  if (!requireAuth2(req, res2)) return;
+router8.get("/moomoo/account", async (req, res2) => {
+  if (!requireAuth3(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
   try {
@@ -107535,8 +108151,8 @@ router7.get("/moomoo/account", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router7.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
-  if (!requireAuth2(req, res2)) return;
+router8.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
+  if (!requireAuth3(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
   try {
@@ -107546,8 +108162,8 @@ router7.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router7.post("/moomoo/options-order", async (req, res2) => {
-  if (!requireAuth2(req, res2)) return;
+router8.post("/moomoo/options-order", async (req, res2) => {
+  if (!requireAuth3(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
   const { optionCode, direction, contracts, orderType, limitPrice } = req.body;
@@ -107561,15 +108177,15 @@ router7.post("/moomoo/options-order", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-var moomoo_default = router7;
+var moomoo_default = router8;
 
 // server/routes/bizBuilder.ts
 init_db();
 init_schema();
-import { Router as Router8 } from "express";
-import { eq as eq13, desc as desc5 } from "drizzle-orm";
-var router8 = Router8();
-function requireAuth3(req, res2) {
+import { Router as Router9 } from "express";
+import { eq as eq14, desc as desc5 } from "drizzle-orm";
+var router9 = Router9();
+function requireAuth4(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
     return false;
@@ -107620,8 +108236,8 @@ var BANK_URLS = {
   relay: process.env.RELAY_REF_URL || "https://relayfi.com",
   found: process.env.FOUND_REF_URL || "https://found.com"
 };
-router8.post("/biz-builder/create", async (req, res2) => {
-  if (!requireAuth3(req, res2)) return;
+router9.post("/biz-builder/create", async (req, res2) => {
+  if (!requireAuth4(req, res2)) return;
   const userId = getUserId3(req);
   try {
     const { businessIdea, entityType, state } = req.body;
@@ -107656,19 +108272,19 @@ Return JSON: {
     res2.status(500).json({ error: e.message });
   }
 });
-router8.get("/biz-builder/my-profile", async (req, res2) => {
-  if (!requireAuth3(req, res2)) return;
+router9.get("/biz-builder/my-profile", async (req, res2) => {
+  if (!requireAuth4(req, res2)) return;
   const userId = getUserId3(req);
   try {
-    const profiles = await db.select().from(bizProfiles).where(eq13(bizProfiles.userId, userId)).orderBy(desc5(bizProfiles.createdAt)).limit(1);
+    const profiles = await db.select().from(bizProfiles).where(eq14(bizProfiles.userId, userId)).orderBy(desc5(bizProfiles.createdAt)).limit(1);
     if (!profiles.length) return res2.json({ profile: null });
     const profile = profiles[0];
     const [nameChecks, formationLinks, bankLinks, creditTasks, fundingMatches] = await Promise.all([
-      db.select().from(bizNameChecks).where(eq13(bizNameChecks.bizProfileId, profile.id)),
-      db.select().from(bizFormationLinks).where(eq13(bizFormationLinks.bizProfileId, profile.id)),
-      db.select().from(bizBankLinks).where(eq13(bizBankLinks.bizProfileId, profile.id)),
-      db.select().from(bizCreditTasks).where(eq13(bizCreditTasks.bizProfileId, profile.id)),
-      db.select().from(bizFundingMatches).where(eq13(bizFundingMatches.bizProfileId, profile.id))
+      db.select().from(bizNameChecks).where(eq14(bizNameChecks.bizProfileId, profile.id)),
+      db.select().from(bizFormationLinks).where(eq14(bizFormationLinks.bizProfileId, profile.id)),
+      db.select().from(bizBankLinks).where(eq14(bizBankLinks.bizProfileId, profile.id)),
+      db.select().from(bizCreditTasks).where(eq14(bizCreditTasks.bizProfileId, profile.id)),
+      db.select().from(bizFundingMatches).where(eq14(bizFundingMatches.bizProfileId, profile.id))
     ]);
     res2.json({ profile, nameChecks, formationLinks, bankLinks, creditTasks, fundingMatches });
   } catch (e) {
@@ -107676,19 +108292,19 @@ router8.get("/biz-builder/my-profile", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router8.get("/biz-builder/:profileId", async (req, res2) => {
-  if (!requireAuth3(req, res2)) return;
+router9.get("/biz-builder/:profileId", async (req, res2) => {
+  if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
-    const profiles = await db.select().from(bizProfiles).where(eq13(bizProfiles.id, profileId)).limit(1);
+    const profiles = await db.select().from(bizProfiles).where(eq14(bizProfiles.id, profileId)).limit(1);
     if (!profiles.length) return res2.status(404).json({ error: "Profile not found" });
     const profile = profiles[0];
     const [nameChecks, formationLinks, bankLinks, creditTasks, fundingMatches] = await Promise.all([
-      db.select().from(bizNameChecks).where(eq13(bizNameChecks.bizProfileId, profile.id)),
-      db.select().from(bizFormationLinks).where(eq13(bizFormationLinks.bizProfileId, profile.id)),
-      db.select().from(bizBankLinks).where(eq13(bizBankLinks.bizProfileId, profile.id)),
-      db.select().from(bizCreditTasks).where(eq13(bizCreditTasks.bizProfileId, profile.id)),
-      db.select().from(bizFundingMatches).where(eq13(bizFundingMatches.bizProfileId, profile.id))
+      db.select().from(bizNameChecks).where(eq14(bizNameChecks.bizProfileId, profile.id)),
+      db.select().from(bizFormationLinks).where(eq14(bizFormationLinks.bizProfileId, profile.id)),
+      db.select().from(bizBankLinks).where(eq14(bizBankLinks.bizProfileId, profile.id)),
+      db.select().from(bizCreditTasks).where(eq14(bizCreditTasks.bizProfileId, profile.id)),
+      db.select().from(bizFundingMatches).where(eq14(bizFundingMatches.bizProfileId, profile.id))
     ]);
     res2.json({ profile, nameChecks, formationLinks, bankLinks, creditTasks, fundingMatches });
   } catch (e) {
@@ -107696,8 +108312,8 @@ router8.get("/biz-builder/:profileId", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router8.post("/biz-builder/:profileId/name-check", async (req, res2) => {
-  if (!requireAuth3(req, res2)) return;
+router9.post("/biz-builder/:profileId/name-check", async (req, res2) => {
+  if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
     const { name } = req.body;
@@ -107718,8 +108334,8 @@ router8.post("/biz-builder/:profileId/name-check", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router8.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
-  if (!requireAuth3(req, res2)) return;
+router9.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
+  if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
     const { provider } = req.body;
@@ -107728,15 +108344,15 @@ router8.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
     }
     const redirectUrl = FORMATION_URLS[provider];
     await db.insert(bizFormationLinks).values({ bizProfileId: profileId, provider, redirectUrl });
-    await db.update(bizProfiles).set({ status: "formation", updatedAt: /* @__PURE__ */ new Date() }).where(eq13(bizProfiles.id, profileId));
+    await db.update(bizProfiles).set({ status: "formation", updatedAt: /* @__PURE__ */ new Date() }).where(eq14(bizProfiles.id, profileId));
     res2.json({ provider, redirectUrl });
   } catch (e) {
     console.error("[BizBuilder] select-formation error:", e.message);
     res2.status(500).json({ error: e.message });
   }
 });
-router8.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
-  if (!requireAuth3(req, res2)) return;
+router9.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
+  if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
     const { provider } = req.body;
@@ -107745,18 +108361,18 @@ router8.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
     }
     const referralUrl = BANK_URLS[provider];
     await db.insert(bizBankLinks).values({ bizProfileId: profileId, provider, referralUrl });
-    await db.update(bizProfiles).set({ status: "banking", updatedAt: /* @__PURE__ */ new Date() }).where(eq13(bizProfiles.id, profileId));
+    await db.update(bizProfiles).set({ status: "banking", updatedAt: /* @__PURE__ */ new Date() }).where(eq14(bizProfiles.id, profileId));
     res2.json({ provider, referralUrl });
   } catch (e) {
     console.error("[BizBuilder] select-bank error:", e.message);
     res2.status(500).json({ error: e.message });
   }
 });
-router8.post("/biz-builder/:profileId/generate-credit-tasks", async (req, res2) => {
-  if (!requireAuth3(req, res2)) return;
+router9.post("/biz-builder/:profileId/generate-credit-tasks", async (req, res2) => {
+  if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
-    const profiles = await db.select().from(bizProfiles).where(eq13(bizProfiles.id, profileId)).limit(1);
+    const profiles = await db.select().from(bizProfiles).where(eq14(bizProfiles.id, profileId)).limit(1);
     if (!profiles.length) return res2.status(404).json({ error: "Profile not found" });
     const p2 = profiles[0];
     const today = /* @__PURE__ */ new Date();
@@ -107797,18 +108413,18 @@ Return a JSON array: [{ "task_name": "string", "task_type": "net30"|"credit_moni
         status: "pending"
       }))
     ).returning();
-    await db.update(bizProfiles).set({ status: "credit_building", updatedAt: /* @__PURE__ */ new Date() }).where(eq13(bizProfiles.id, profileId));
+    await db.update(bizProfiles).set({ status: "credit_building", updatedAt: /* @__PURE__ */ new Date() }).where(eq14(bizProfiles.id, profileId));
     res2.json({ tasks: inserted });
   } catch (e) {
     console.error("[BizBuilder] generate-credit-tasks error:", e.message);
     res2.status(500).json({ error: e.message });
   }
 });
-router8.post("/biz-builder/:profileId/generate-funding-matches", async (req, res2) => {
-  if (!requireAuth3(req, res2)) return;
+router9.post("/biz-builder/:profileId/generate-funding-matches", async (req, res2) => {
+  if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
-    const profiles = await db.select().from(bizProfiles).where(eq13(bizProfiles.id, profileId)).limit(1);
+    const profiles = await db.select().from(bizProfiles).where(eq14(bizProfiles.id, profileId)).limit(1);
     if (!profiles.length) return res2.status(404).json({ error: "Profile not found" });
     const p2 = profiles[0];
     const raw = await callClaude(
@@ -107830,32 +108446,32 @@ Return a JSON array: [{ "funder_name": "string", "funder_type": "grant"|"cdfi"|"
         notes: f.notes || null
       }))
     ).returning();
-    await db.update(bizProfiles).set({ status: "funded", updatedAt: /* @__PURE__ */ new Date() }).where(eq13(bizProfiles.id, profileId));
+    await db.update(bizProfiles).set({ status: "funded", updatedAt: /* @__PURE__ */ new Date() }).where(eq14(bizProfiles.id, profileId));
     res2.json({ matches: inserted });
   } catch (e) {
     console.error("[BizBuilder] generate-funding-matches error:", e.message);
     res2.status(500).json({ error: e.message });
   }
 });
-router8.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
-  if (!requireAuth3(req, res2)) return;
+router9.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
+  if (!requireAuth4(req, res2)) return;
   try {
     const taskId = parseInt(req.params.taskId);
-    const existing = await db.select().from(bizCreditTasks).where(eq13(bizCreditTasks.id, taskId)).limit(1);
+    const existing = await db.select().from(bizCreditTasks).where(eq14(bizCreditTasks.id, taskId)).limit(1);
     if (!existing.length) return res2.status(404).json({ error: "Task not found" });
     const isComplete = existing[0].status === "complete";
     const newStatus = isComplete ? "pending" : "complete";
     const [updated] = await db.update(bizCreditTasks).set({
       status: newStatus,
       completedAt: newStatus === "complete" ? /* @__PURE__ */ new Date() : null
-    }).where(eq13(bizCreditTasks.id, taskId)).returning();
+    }).where(eq14(bizCreditTasks.id, taskId)).returning();
     res2.json({ task: updated });
   } catch (e) {
     console.error("[BizBuilder] complete task error:", e.message);
     res2.status(500).json({ error: e.message });
   }
 });
-var bizBuilder_default = router8;
+var bizBuilder_default = router9;
 
 // server/routes.ts
 init_vedd_token_service();
@@ -109228,6 +109844,7 @@ async function registerRoutes(app2, existingServer) {
   app2.use("/api/cams-center", cams_center_default);
   app2.use("/api/carousels", carousels_default);
   app2.use("/api/agent-center", agent_center_default);
+  app2.use("/api/sales-brain", sales_brain_default);
   app2.use("/api", tradovate_default);
   app2.use("/api", moomoo_default);
   app2.use("/api", bizBuilder_default);
@@ -111074,7 +111691,7 @@ Respond ONLY in valid JSON format with these exact keys:
           await storage.markReferralSubscribed(userId);
           const refs = await storage.getReferrals(referrerId).catch(() => []);
           const completed = refs.filter((r) => r.status === "completed" || r.status === "credited").length;
-          const [plan] = await db.select({ price: subscriptionPlans.price }).from(subscriptionPlans).where(eq19(subscriptionPlans.id, planId)).limit(1);
+          const [plan] = await db.select({ price: subscriptionPlans.price }).from(subscriptionPlans).where(eq20(subscriptionPlans.id, planId)).limit(1);
           const planPriceCents = plan?.price ?? 0;
           const commission = tierCommissionCredits(completed, planPriceCents);
           const totalCredits = REFERRAL_SUBSCRIPTION_BASE_CREDITS + commission;
@@ -111224,11 +111841,11 @@ Respond ONLY in valid JSON format with these exact keys:
               subscriptionPlanId: planId,
               subscriptionStatus: "active",
               stripeSubscriptionId: session3.subscription
-            }).where(eq19(users.id, userId));
+            }).where(eq20(users.id, userId));
             console.log(`[Stripe] Activated plan ${planId} for user ${userId}`);
             try {
-              const [updatedUser] = await db.select().from(users).where(eq19(users.id, userId));
-              const [plan] = await db.select().from(subscriptionPlans).where(eq19(subscriptionPlans.id, planId));
+              const [updatedUser] = await db.select().from(users).where(eq20(users.id, userId));
+              const [plan] = await db.select().from(subscriptionPlans).where(eq20(subscriptionPlans.id, planId));
               if (updatedUser?.email && plan?.name) {
                 sendSubscriptionConfirmation(updatedUser.email, updatedUser.fullName || updatedUser.username, plan.name).catch(() => {
                 });
@@ -111249,7 +111866,7 @@ Respond ONLY in valid JSON format with these exact keys:
               stripeSubscriptionId: sub.id,
               subscriptionCurrentPeriodEnd: new Date(sub.current_period_end * 1e3),
               ...planId ? { subscriptionPlanId: planId } : {}
-            }).where(eq19(users.id, userId));
+            }).where(eq20(users.id, userId));
             console.log(`[Stripe] Subscription ${sub.status} for user ${userId}`);
           }
           break;
@@ -111258,7 +111875,7 @@ Respond ONLY in valid JSON format with these exact keys:
           const sub = event.data.object;
           const userId = sub.metadata?.userId ? parseInt(sub.metadata.userId) : null;
           if (userId) {
-            await db.update(users).set({ subscriptionStatus: "canceled" }).where(eq19(users.id, userId));
+            await db.update(users).set({ subscriptionStatus: "canceled" }).where(eq20(users.id, userId));
             console.log(`[Stripe] Subscription canceled for user ${userId}`);
           }
           break;
@@ -111266,7 +111883,7 @@ Respond ONLY in valid JSON format with these exact keys:
         case "invoice.payment_succeeded": {
           const invoice = event.data.object;
           if (invoice.subscription) {
-            await db.update(users).set({ subscriptionStatus: "active" }).where(eq19(users.stripeSubscriptionId, invoice.subscription));
+            await db.update(users).set({ subscriptionStatus: "active" }).where(eq20(users.stripeSubscriptionId, invoice.subscription));
             console.log(`[Stripe] Payment succeeded for subscription ${invoice.subscription}`);
           }
           break;
@@ -111274,7 +111891,7 @@ Respond ONLY in valid JSON format with these exact keys:
         case "invoice.payment_failed": {
           const invoice = event.data.object;
           if (invoice.subscription) {
-            await db.update(users).set({ subscriptionStatus: "past_due" }).where(eq19(users.stripeSubscriptionId, invoice.subscription));
+            await db.update(users).set({ subscriptionStatus: "past_due" }).where(eq20(users.stripeSubscriptionId, invoice.subscription));
             console.warn(`[Stripe] Payment failed for subscription ${invoice.subscription}`);
           }
           break;
@@ -120097,7 +120714,7 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
       const bd = data;
       const ageSeconds = Math.floor((now.getTime() - new Date(bd.updatedAt).getTime()) / 1e3);
       const pairKey = bd.symbol.toUpperCase().replace("/", "");
-      const enabled = perPairSettings[pairKey] !== false;
+      const enabled2 = perPairSettings[pairKey] !== false;
       const indResult = independentMonitor?.results?.[pairKey];
       const hasIndBreakout = indResult?.breakoutDetected && !bd.breakoutDetected;
       if (ageSeconds < 600) {
@@ -120109,15 +120726,15 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
           isBreakoutWindow: bd.isBreakoutWindow,
           session: bd.session,
           minutesSinceOpen: bd.minutesSinceOpen,
-          breakoutDetected: enabled ? bd.breakoutDetected || hasIndBreakout : false,
-          breakoutDirection: enabled ? hasIndBreakout ? indResult.breakoutDirection : bd.breakoutDirection : "NONE",
-          breakoutStrength: enabled ? hasIndBreakout ? indResult.breakoutStrength : bd.breakoutStrength : "NONE",
-          priceVsRange: enabled ? hasIndBreakout ? `${indResult.priceVsRange} (M15)` : bd.priceVsRange : "Breakout detection disabled",
-          breakoutDistance: enabled ? hasIndBreakout ? indResult.breakoutDistance : bd.breakoutDistance : 0,
-          volumeConfirmed: enabled ? bd.volumeConfirmed || hasIndBreakout && indResult.volumeConfirmed : false,
-          signal: enabled ? hasIndBreakout ? indResult.signal : bd.signal : "NEUTRAL",
+          breakoutDetected: enabled2 ? bd.breakoutDetected || hasIndBreakout : false,
+          breakoutDirection: enabled2 ? hasIndBreakout ? indResult.breakoutDirection : bd.breakoutDirection : "NONE",
+          breakoutStrength: enabled2 ? hasIndBreakout ? indResult.breakoutStrength : bd.breakoutStrength : "NONE",
+          priceVsRange: enabled2 ? hasIndBreakout ? `${indResult.priceVsRange} (M15)` : bd.priceVsRange : "Breakout detection disabled",
+          breakoutDistance: enabled2 ? hasIndBreakout ? indResult.breakoutDistance : bd.breakoutDistance : 0,
+          volumeConfirmed: enabled2 ? bd.volumeConfirmed || hasIndBreakout && indResult.volumeConfirmed : false,
+          signal: enabled2 ? hasIndBreakout ? indResult.signal : bd.signal : "NEUTRAL",
           preSessionRange: hasIndBreakout ? indResult.preSessionRange : bd.preSessionRange,
-          breakoutEnabled: enabled,
+          breakoutEnabled: enabled2,
           source: hasIndBreakout ? "independent_m15" : "ea_timeframe",
           approachingBreakout: bd.approachingBreakout || indResult?.approachingBreakout || false,
           approachingDirection: bd.approachingDirection || indResult?.approachingDirection || "NONE"
@@ -120126,7 +120743,7 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
       }
     }
     for (const sym2 of allPairSymbols) {
-      const enabled = perPairSettings[sym2] !== false;
+      const enabled2 = perPairSettings[sym2] !== false;
       const indResult = independentMonitor?.results?.[sym2];
       const hasIndData = indResult && indResult.isBreakoutWindow;
       pairStatuses.push({
@@ -120136,15 +120753,15 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
         ageSeconds: hasIndData ? Math.floor((now.getTime() - new Date(indResult.detectedAt).getTime()) / 1e3) : null,
         isBreakoutWindow: hasIndData ? indResult.isBreakoutWindow : false,
         session: hasIndData ? indResult.session : "NONE",
-        breakoutDetected: enabled && hasIndData ? indResult.breakoutDetected : false,
-        breakoutDirection: enabled && hasIndData ? indResult.breakoutDirection : "NONE",
-        breakoutStrength: enabled && hasIndData ? indResult.breakoutStrength : "NONE",
-        priceVsRange: !enabled ? "Breakout detection disabled" : hasIndData ? `${indResult.priceVsRange} (M15)` : "Awaiting data",
-        breakoutDistance: enabled && hasIndData ? indResult.breakoutDistance : 0,
-        volumeConfirmed: enabled && hasIndData ? indResult.volumeConfirmed : false,
-        signal: enabled && hasIndData ? indResult.signal : "NEUTRAL",
+        breakoutDetected: enabled2 && hasIndData ? indResult.breakoutDetected : false,
+        breakoutDirection: enabled2 && hasIndData ? indResult.breakoutDirection : "NONE",
+        breakoutStrength: enabled2 && hasIndData ? indResult.breakoutStrength : "NONE",
+        priceVsRange: !enabled2 ? "Breakout detection disabled" : hasIndData ? `${indResult.priceVsRange} (M15)` : "Awaiting data",
+        breakoutDistance: enabled2 && hasIndData ? indResult.breakoutDistance : 0,
+        volumeConfirmed: enabled2 && hasIndData ? indResult.volumeConfirmed : false,
+        signal: enabled2 && hasIndData ? indResult.signal : "NEUTRAL",
         preSessionRange: hasIndData ? indResult.preSessionRange : { high: 0, low: 0, range: 0 },
-        breakoutEnabled: enabled,
+        breakoutEnabled: enabled2,
         source: hasIndData ? "independent_m15" : "none",
         approachingBreakout: hasIndData ? indResult.approachingBreakout || false : false,
         approachingDirection: hasIndData ? indResult.approachingDirection || "NONE" : "NONE"
@@ -120172,22 +120789,22 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
     }
     const userId = req.user.id;
     global.mt5EaEnabled = global.mt5EaEnabled || {};
-    const enabled = global.mt5EaEnabled[userId] !== false;
-    res2.json({ enabled });
+    const enabled2 = global.mt5EaEnabled[userId] !== false;
+    res2.json({ enabled: enabled2 });
   });
   app2.post("/api/mt5/ea-enabled", async (req, res2) => {
     if (!req.isAuthenticated()) {
       return res2.status(401).json({ error: "Authentication required" });
     }
     const userId = req.user.id;
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") {
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") {
       return res2.status(400).json({ error: "enabled (boolean) required" });
     }
     global.mt5EaEnabled = global.mt5EaEnabled || {};
-    global.mt5EaEnabled[userId] = enabled;
-    console.log(`[EA Kill Switch] User ${userId} ${enabled ? "ENABLED" : "DISABLED"} EA remotely`);
-    res2.json({ enabled });
+    global.mt5EaEnabled[userId] = enabled2;
+    console.log(`[EA Kill Switch] User ${userId} ${enabled2 ? "ENABLED" : "DISABLED"} EA remotely`);
+    res2.json({ enabled: enabled2 });
   });
   app2.get("/api/mt5/breakout-settings", async (req, res2) => {
     if (!req.isAuthenticated()) {
@@ -120203,38 +120820,38 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
       return res2.status(401).json({ error: "Authentication required" });
     }
     const userId = req.user.id;
-    const { symbol, enabled } = req.body;
-    if (!symbol || typeof enabled !== "boolean") {
+    const { symbol, enabled: enabled2 } = req.body;
+    if (!symbol || typeof enabled2 !== "boolean") {
       return res2.status(400).json({ error: "symbol and enabled (boolean) required" });
     }
     global.mt5BreakoutSettings = global.mt5BreakoutSettings || {};
     if (!global.mt5BreakoutSettings[userId]) {
       global.mt5BreakoutSettings[userId] = {};
     }
-    global.mt5BreakoutSettings[userId][symbol.toUpperCase().replace("/", "")] = enabled;
-    res2.json({ symbol, enabled, settings: global.mt5BreakoutSettings[userId] });
+    global.mt5BreakoutSettings[userId][symbol.toUpperCase().replace("/", "")] = enabled2;
+    res2.json({ symbol, enabled: enabled2, settings: global.mt5BreakoutSettings[userId] });
   });
   app2.get("/api/mt5/breakout-global", async (req, res2) => {
     if (!req.isAuthenticated()) {
       return res2.status(401).json({ error: "Authentication required" });
     }
     const userId = req.user.id;
-    const enabled = global.mt5BreakoutGlobal?.[userId] !== false;
-    res2.json({ enabled });
+    const enabled2 = global.mt5BreakoutGlobal?.[userId] !== false;
+    res2.json({ enabled: enabled2 });
   });
   app2.post("/api/mt5/breakout-global", async (req, res2) => {
     if (!req.isAuthenticated()) {
       return res2.status(401).json({ error: "Authentication required" });
     }
     const userId = req.user.id;
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") {
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") {
       return res2.status(400).json({ error: "enabled (boolean) required" });
     }
     global.mt5BreakoutGlobal = global.mt5BreakoutGlobal || {};
-    global.mt5BreakoutGlobal[userId] = enabled;
-    console.log(`[BREAKOUT] Global breakout strategy ${enabled ? "ENABLED" : "DISABLED"} for user ${userId}`);
-    res2.json({ enabled, message: enabled ? "Breakout strategy activated" : "Breakout strategy deactivated" });
+    global.mt5BreakoutGlobal[userId] = enabled2;
+    console.log(`[BREAKOUT] Global breakout strategy ${enabled2 ? "ENABLED" : "DISABLED"} for user ${userId}`);
+    res2.json({ enabled: enabled2, message: enabled2 ? "Breakout strategy activated" : "Breakout strategy deactivated" });
   });
   app2.get("/api/mt5/learning-recommendations", async (req, res2) => {
     if (!req.isAuthenticated()) {
@@ -120996,9 +121613,9 @@ Respond with ONLY valid JSON:
   app2.post("/api/goal-pacing/set-ai-path", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     const userId = req.user.id;
-    const { pathType, pairs, lotSize, enabled } = req.body;
+    const { pathType, pairs, lotSize, enabled: enabled2 } = req.body;
     global.veddAiPathControl = global.veddAiPathControl || {};
-    if (!enabled) {
+    if (!enabled2) {
       global.veddAiPathControl[userId] = { enabled: false };
       try {
         const { updateLiveEngineConfig: updateLiveEngineConfig3 } = await Promise.resolve().then(() => (init_live_trading_engine(), live_trading_engine_exports));
@@ -121343,13 +121960,13 @@ Return this EXACT JSON (no markdown, no commentary):
   app2.post("/api/weekly-strategy/live-mode", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     const userId = req.user.id;
-    const { enabled } = req.body;
+    const { enabled: enabled2 } = req.body;
     const strategy = global.mt5WeeklyStrategies?.[userId];
     if (!strategy) {
       return res2.status(400).json({ error: "No active VEDD SS AI plan. Generate a plan first." });
     }
-    global.mt5VeddSSAILive[userId] = !!enabled;
-    if (!enabled) {
+    global.mt5VeddSSAILive[userId] = !!enabled2;
+    if (!enabled2) {
       global.veddSSAILotOverride = global.veddSSAILotOverride || {};
       for (const key of Object.keys(global.veddSSAILotOverride)) {
         if (key.startsWith(`${userId}_`)) delete global.veddSSAILotOverride[key];
@@ -121358,14 +121975,14 @@ Return this EXACT JSON (no markdown, no commentary):
     try {
       const _activeStrat = await storage.getActiveWeeklyStrategy(userId);
       if (_activeStrat) {
-        const _updatedPlan = { ..._activeStrat.plan, liveMode: !!enabled };
+        const _updatedPlan = { ..._activeStrat.plan, liveMode: !!enabled2 };
         await storage.saveWeeklyStrategyField(userId, { plan: _updatedPlan });
       }
     } catch (_persistErr) {
       console.warn("[VEDD SS AI] Could not persist live mode flag to DB:", _persistErr);
     }
-    console.log(`[VEDD SS AI] Live mode ${enabled ? "ACTIVATED" : "DEACTIVATED"} for user ${userId}`);
-    res2.json({ live: !!enabled, message: enabled ? "VEDD SS AI is now guiding your EA trades" : "VEDD SS AI live mode disabled" });
+    console.log(`[VEDD SS AI] Live mode ${enabled2 ? "ACTIVATED" : "DEACTIVATED"} for user ${userId}`);
+    res2.json({ live: !!enabled2, message: enabled2 ? "VEDD SS AI is now guiding your EA trades" : "VEDD SS AI live mode disabled" });
   });
   app2.delete("/api/weekly-strategy", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
@@ -123675,10 +124292,10 @@ Rules:
     const userId = req.user.id;
     try {
       const { savePaperSettings: savePaperSettings2 } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
-      const enabled = typeof req.body?.enabled === "boolean" ? req.body.enabled : void 0;
+      const enabled2 = typeof req.body?.enabled === "boolean" ? req.body.enabled : void 0;
       const wa = typeof req.body?.walletAddress === "string" && /^0x[a-fA-F0-9]{40}$/.test(req.body.walletAddress) ? req.body.walletAddress.toLowerCase() : void 0;
-      const settings = await savePaperSettings2(userId, { enabled, startBalance: Number(req.body?.startBalance) || void 0, walletAddress: wa });
-      if (enabled === true) {
+      const settings = await savePaperSettings2(userId, { enabled: enabled2, startBalance: Number(req.body?.startBalance) || void 0, walletAddress: wa });
+      if (enabled2 === true) {
         await storage.upsertCryptocomEngineConfig(userId, { isActive: true, executionVenue: "defi", defiChain: "base" });
       }
       res2.json({ settings });
@@ -128679,10 +129296,10 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
   app2.post("/api/polymarket-engine/live-mode", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     const userId = req.user.id;
-    const { enabled } = req.body;
+    const { enabled: enabled2 } = req.body;
     const map = _loadPolyKeys();
     const encKey = map[String(userId)];
-    if (enabled && !encKey) {
+    if (enabled2 && !encKey) {
       return res2.status(400).json({ error: "Save your Polygon private key before enabling live mode" });
     }
     let plainKey = null;
@@ -128694,8 +129311,8 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       }
     }
     const { setPolymarketLiveMode: setPolymarketLiveMode2, getEngineState: getEngineState2 } = await Promise.resolve().then(() => (init_polymarket_autonomous_engine(), polymarket_autonomous_engine_exports));
-    setPolymarketLiveMode2(userId, !!enabled, plainKey);
-    res2.json({ success: true, liveMode: !!enabled, state: getEngineState2(userId) });
+    setPolymarketLiveMode2(userId, !!enabled2, plainKey);
+    res2.json({ success: true, liveMode: !!enabled2, state: getEngineState2(userId) });
   });
   app2.post("/api/abba/generate-ea", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
@@ -129076,11 +129693,11 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       const mt5Acct = getFreshestMt5Account(userId);
       const isOnline = !!mt5Acct?.connected;
       const bal = mt5Acct?.balance ?? 0;
-      const eq22 = mt5Acct?.equity ?? bal;
+      const eq23 = mt5Acct?.equity ?? bal;
       const mt5Results = unified ? _allClosed.filter((t) => t.bucket === "mt5") : _allClosed.filter((t) => !_tlSources.has(t.source || "manual"));
       const dailyPnl = Math.round(mt5Results.filter((t) => new Date(t.closedAt) >= todayStart).reduce((s, t) => s + (t.profitLoss || 0), 0) * 100) / 100;
       const weeklyPnl = Math.round(mt5Results.filter((t) => new Date(t.closedAt) >= weekStart2).reduce((s, t) => s + (t.profitLoss || 0), 0) * 100) / 100;
-      mt5 = { balance: bal, equity: eq22, dailyPnl, weeklyPnl, isOnline };
+      mt5 = { balance: bal, equity: eq23, dailyPnl, weeklyPnl, isOnline };
     } catch {
       mt5 = { balance: 0, equity: 0, dailyPnl: 0, weeklyPnl: 0, isOnline: false };
     }
@@ -129333,7 +129950,7 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         } catch (e) {
           accountError = e.message;
         }
-        const closed = await db.select().from(optionsEngineTrades).where(and11(eq19(optionsEngineTrades.userId, userId), eq19(optionsEngineTrades.connectionId, connId), eq19(optionsEngineTrades.broker, type))).orderBy(desc11(optionsEngineTrades.closedAt)).then((rows) => rows.filter((t) => t.status === "closed" && t.closedAt)).catch(() => []);
+        const closed = await db.select().from(optionsEngineTrades).where(and11(eq20(optionsEngineTrades.userId, userId), eq20(optionsEngineTrades.connectionId, connId), eq20(optionsEngineTrades.broker, type))).orderBy(desc11(optionsEngineTrades.closedAt)).then((rows) => rows.filter((t) => t.status === "closed" && t.closedAt)).catch(() => []);
         const dailyPnl = Math.round(closed.filter((t) => new Date(t.closedAt) >= todayStart).reduce((s, t) => s + (t.realizedPnl || 0), 0) * 100) / 100;
         const weeklyPnl = Math.round(closed.filter((t) => new Date(t.closedAt) >= weekStart2).reduce((s, t) => s + (t.realizedPnl || 0), 0) * 100) / 100;
         const allTimePnl = Math.round(closed.reduce((s, t) => s + (t.realizedPnl || 0), 0) * 100) / 100;
@@ -129341,7 +129958,7 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         const winRate2 = closed.length > 0 ? Math.round(wins / closed.length * 100) : 0;
         const closedForCurve = closed.map((t) => ({ ...t, result: (t.realizedPnl || 0) > 0 ? "WIN" : "LOSS", profitLoss: t.realizedPnl }));
         const { dailyWins, dailyLosses, dailyWinAmount, dailyLossAmount, equityCurve } = computeDailyAndCurve(closedForCurve, todayStart);
-        const openCount = await db.select().from(optionsEngineTrades).where(and11(eq19(optionsEngineTrades.userId, userId), eq19(optionsEngineTrades.connectionId, connId), eq19(optionsEngineTrades.broker, type), eq19(optionsEngineTrades.status, "open"))).then((rows) => rows.length).catch(() => 0);
+        const openCount = await db.select().from(optionsEngineTrades).where(and11(eq20(optionsEngineTrades.userId, userId), eq20(optionsEngineTrades.connectionId, connId), eq20(optionsEngineTrades.broker, type), eq20(optionsEngineTrades.status, "open"))).then((rows) => rows.length).catch(() => 0);
         return res2.json({
           type,
           id: connId,
@@ -132886,7 +133503,7 @@ This request will not trigger a transaction or cost any fees.`;
           }
         }
         if (isValid !== null) {
-          await db.update(userApiKeys).set({ isValid, lastValidated: /* @__PURE__ */ new Date() }).where(and11(eq19(userApiKeys.userId, req.user.id), eq19(userApiKeys.provider, provider)));
+          await db.update(userApiKeys).set({ isValid, lastValidated: /* @__PURE__ */ new Date() }).where(and11(eq20(userApiKeys.userId, req.user.id), eq20(userApiKeys.provider, provider)));
         }
       } catch {
       }
@@ -132911,7 +133528,7 @@ This request will not trigger a transaction or cost any fees.`;
         noteProbeResult(req.user.id, provider, decryptedKey, outcome);
         const validNow = outcome.status !== "auth_failed" && outcome.status !== "unchecked";
         if (outcome.status !== "unchecked") {
-          await db.update(userApiKeys).set({ isValid: outcome.status === "auth_failed" ? false : true, lastValidated: /* @__PURE__ */ new Date() }).where(and11(eq19(userApiKeys.userId, req.user.id), eq19(userApiKeys.provider, provider)));
+          await db.update(userApiKeys).set({ isValid: outcome.status === "auth_failed" ? false : true, lastValidated: /* @__PURE__ */ new Date() }).where(and11(eq20(userApiKeys.userId, req.user.id), eq20(userApiKeys.provider, provider)));
         }
         return res2.json({ valid: validNow, provider, health: keyHealthView(req.user.id, provider, decryptedKey) });
       }
@@ -132961,7 +133578,7 @@ This request will not trigger a transaction or cost any fees.`;
       } catch (e) {
         isValid = false;
       }
-      await db.update(userApiKeys).set({ isValid, lastValidated: /* @__PURE__ */ new Date() }).where(and11(eq19(userApiKeys.userId, req.user.id), eq19(userApiKeys.provider, provider)));
+      await db.update(userApiKeys).set({ isValid, lastValidated: /* @__PURE__ */ new Date() }).where(and11(eq20(userApiKeys.userId, req.user.id), eq20(userApiKeys.provider, provider)));
       res2.json({ valid: isValid, provider });
     } catch (error) {
       res2.status(500).json({ message: error.message });
@@ -132973,7 +133590,7 @@ This request will not trigger a transaction or cost any fees.`;
       const { provider, isActive } = req.body;
       const key = await storage.getUserApiKey(req.user.id, provider);
       if (!key) return res2.status(404).json({ message: "Key not found" });
-      await db.update(userApiKeys).set({ isActive: !!isActive }).where(and11(eq19(userApiKeys.userId, req.user.id), eq19(userApiKeys.provider, provider)));
+      await db.update(userApiKeys).set({ isActive: !!isActive }).where(and11(eq20(userApiKeys.userId, req.user.id), eq20(userApiKeys.provider, provider)));
       res2.json({ success: true });
     } catch (error) {
       res2.status(500).json({ message: error.message });
@@ -133050,20 +133667,20 @@ This request will not trigger a transaction or cost any fees.`;
   });
   app2.post("/api/ai-vision-confirmation", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
-    const { enabled, aiMinConfidence } = req.body;
-    if (typeof enabled !== "boolean") {
+    const { enabled: enabled2, aiMinConfidence } = req.body;
+    if (typeof enabled2 !== "boolean") {
       return res2.status(400).json({ message: "enabled must be a boolean" });
     }
     const { setAiVisionConfirmation: setAiVisionConfirmation2, setAiMinConfidence: setAiMinConfidence2, getAiMinConfidence: getAiMinConfidence2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    setAiVisionConfirmation2(req.user.id, enabled);
+    setAiVisionConfirmation2(req.user.id, enabled2);
     try {
-      await storage.updateUser(req.user.id, { aiVisionEnabled: enabled });
+      await storage.updateUser(req.user.id, { aiVisionEnabled: enabled2 });
     } catch (_dbErr) {
     }
     if (typeof aiMinConfidence === "number") {
       setAiMinConfidence2(req.user.id, aiMinConfidence);
     }
-    res2.json({ success: true, enabled, aiMinConfidence: getAiMinConfidence2(req.user.id) });
+    res2.json({ success: true, enabled: enabled2, aiMinConfidence: getAiMinConfidence2(req.user.id) });
   });
   app2.get("/api/ai-confirmation-logs", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
@@ -133083,12 +133700,12 @@ This request will not trigger a transaction or cost any fees.`;
   });
   app2.post("/api/ict-strategy-setting", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") {
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") {
       return res2.status(400).json({ message: "enabled must be a boolean" });
     }
     const { setICTStrategyEnabled: setICTStrategyEnabled2, isICTStrategyEnabled: isICTStrategyEnabled2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    setICTStrategyEnabled2(req.user.id, enabled);
+    setICTStrategyEnabled2(req.user.id, enabled2);
     res2.json({ success: true, enabled: isICTStrategyEnabled2(req.user.id) });
   });
   app2.get("/api/smc-strategy-setting", async (req, res2) => {
@@ -133098,12 +133715,12 @@ This request will not trigger a transaction or cost any fees.`;
   });
   app2.post("/api/smc-strategy-setting", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") {
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") {
       return res2.status(400).json({ message: "enabled must be a boolean" });
     }
     const { setSMCStrategyEnabled: setSMCStrategyEnabled2, isSMCStrategyEnabled: isSMCStrategyEnabled2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    setSMCStrategyEnabled2(req.user.id, enabled);
+    setSMCStrategyEnabled2(req.user.id, enabled2);
     res2.json({ success: true, enabled: isSMCStrategyEnabled2(req.user.id) });
   });
   app2.get("/api/fx-brain", async (req, res2) => {
@@ -133131,12 +133748,12 @@ This request will not trigger a transaction or cost any fees.`;
   });
   app2.post("/api/prop-firm-mode", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") {
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") {
       return res2.status(400).json({ message: "enabled must be a boolean" });
     }
     const { setPropFirmMode: setPropFirmMode2, isPropFirmModeEnabled: isPropFirmModeEnabled2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    setPropFirmMode2(req.user.id, enabled);
+    setPropFirmMode2(req.user.id, enabled2);
     res2.json({ success: true, enabled: isPropFirmModeEnabled2(req.user.id) });
   });
   app2.get("/api/prop-firm-context", async (req, res2) => {
@@ -133444,12 +134061,12 @@ This request will not trigger a transaction or cost any fees.`;
   });
   app2.post("/api/breakout-mode", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
     const userId = req.user.id;
     const { setBreakoutModeEnabled: setBreakoutModeEnabled2, isBreakoutModeEnabled: isBreakoutModeEnabled2, isICTStrategyEnabled: isICTStrategyEnabled2, isSMCStrategyEnabled: isSMCStrategyEnabled2, isTrailingStopEnabled: isTrailingStopEnabled2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    setBreakoutModeEnabled2(userId, enabled);
-    await storage.updateUser(userId, { breakoutModeEnabled: enabled });
+    setBreakoutModeEnabled2(userId, enabled2);
+    await storage.updateUser(userId, { breakoutModeEnabled: enabled2 });
     res2.json({
       success: true,
       breakoutMode: isBreakoutModeEnabled2(userId),
@@ -133468,12 +134085,12 @@ This request will not trigger a transaction or cost any fees.`;
   });
   app2.post("/api/trailing-stop-setting", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
     const userId = req.user.id;
     const { setTrailingStopEnabled: setTrailingStopEnabled2, isTrailingStopEnabled: isTrailingStopEnabled2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    setTrailingStopEnabled2(userId, enabled);
-    await storage.updateUser(userId, { trailingStopEnabled: enabled });
+    setTrailingStopEnabled2(userId, enabled2);
+    await storage.updateUser(userId, { trailingStopEnabled: enabled2 });
     res2.json({ success: true, enabled: isTrailingStopEnabled2(userId) });
   });
   app2.get("/api/adaptive-regime-setting", async (req, res2) => {
@@ -133488,12 +134105,12 @@ This request will not trigger a transaction or cost any fees.`;
   });
   app2.post("/api/adaptive-regime-setting", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
     const userId = req.user.id;
     const { setAdaptiveRegimeEnabled: setAdaptiveRegimeEnabled2, isAdaptiveRegimeEnabled: isAdaptiveRegimeEnabled2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    setAdaptiveRegimeEnabled2(userId, enabled);
-    await storage.updateUser(userId, { adaptiveRegimeEnabled: enabled });
+    setAdaptiveRegimeEnabled2(userId, enabled2);
+    await storage.updateUser(userId, { adaptiveRegimeEnabled: enabled2 });
     res2.json({ success: true, enabled: isAdaptiveRegimeEnabled2(userId) });
   });
   app2.get("/api/user/breakout-mode", async (req, res2) => {
@@ -133506,12 +134123,12 @@ This request will not trigger a transaction or cost any fees.`;
   });
   app2.post("/api/user/breakout-mode", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
     const userId = req.user.id;
     const { setBreakoutModeEnabled: setBreakoutModeEnabled2, isBreakoutModeEnabled: isBreakoutModeEnabled2, isICTStrategyEnabled: isICTStrategyEnabled2, isSMCStrategyEnabled: isSMCStrategyEnabled2, isTrailingStopEnabled: isTrailingStopEnabled2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    setBreakoutModeEnabled2(userId, enabled);
-    await storage.updateUser(userId, { breakoutModeEnabled: enabled });
+    setBreakoutModeEnabled2(userId, enabled2);
+    await storage.updateUser(userId, { breakoutModeEnabled: enabled2 });
     res2.json({ success: true, breakoutMode: isBreakoutModeEnabled2(userId), ict: isICTStrategyEnabled2(userId), smc: isSMCStrategyEnabled2(userId), trailingStop: isTrailingStopEnabled2(userId) });
   });
   app2.get("/api/user/trailing-stop-setting", async (req, res2) => {
@@ -133524,12 +134141,12 @@ This request will not trigger a transaction or cost any fees.`;
   });
   app2.post("/api/user/trailing-stop-setting", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
     const userId = req.user.id;
     const { setTrailingStopEnabled: setTrailingStopEnabled2, isTrailingStopEnabled: isTrailingStopEnabled2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    setTrailingStopEnabled2(userId, enabled);
-    await storage.updateUser(userId, { trailingStopEnabled: enabled });
+    setTrailingStopEnabled2(userId, enabled2);
+    await storage.updateUser(userId, { trailingStopEnabled: enabled2 });
     res2.json({ success: true, enabled: isTrailingStopEnabled2(userId) });
   });
   app2.get("/api/ai-trading-models", async (req, res2) => {
@@ -133598,7 +134215,7 @@ This request will not trigger a transaction or cost any fees.`;
   });
   {
     const { wearToEarnClaims: wearToEarnClaims2, internalWallets: internalWallets2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12, sql: drizzleSql2 } = await import("drizzle-orm");
+    const { eq: eq23, and: and12, sql: drizzleSql2 } = await import("drizzle-orm");
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     app2.post("/api/wear-to-earn/claim", async (req, res2) => {
       if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
@@ -133611,7 +134228,7 @@ This request will not trigger a transaction or cost any fees.`;
         return res2.status(400).json({ error: "Product name required" });
       }
       const code = claimCode.trim().toUpperCase();
-      const existing = await db2.select().from(wearToEarnClaims2).where(and12(eq22(wearToEarnClaims2.userId, userId), eq22(wearToEarnClaims2.claimCode, code))).limit(1);
+      const existing = await db2.select().from(wearToEarnClaims2).where(and12(eq23(wearToEarnClaims2.userId, userId), eq23(wearToEarnClaims2.claimCode, code))).limit(1);
       if (existing.length > 0) {
         return res2.status(409).json({ error: "You have already claimed this code" });
       }
@@ -133638,7 +134255,7 @@ This request will not trigger a transaction or cost any fees.`;
         rewardAmount: wearToEarnClaims2.rewardAmount,
         submittedAt: wearToEarnClaims2.submittedAt,
         imageUrl: wearToEarnClaims2.imageUrl
-      }).from(wearToEarnClaims2).where(eq22(wearToEarnClaims2.userId, userId)).orderBy(drizzleSql2`${wearToEarnClaims2.submittedAt} DESC`);
+      }).from(wearToEarnClaims2).where(eq23(wearToEarnClaims2.userId, userId)).orderBy(drizzleSql2`${wearToEarnClaims2.submittedAt} DESC`);
       res2.json(claims);
     });
     app2.get("/api/wear-to-earn/stats", async (req, res2) => {
@@ -133647,7 +134264,7 @@ This request will not trigger a transaction or cost any fees.`;
       const claims = await db2.select({
         status: wearToEarnClaims2.status,
         rewardAmount: wearToEarnClaims2.rewardAmount
-      }).from(wearToEarnClaims2).where(eq22(wearToEarnClaims2.userId, userId));
+      }).from(wearToEarnClaims2).where(eq23(wearToEarnClaims2.userId, userId));
       const totalClaims = claims.length;
       const totalVeddEarned = claims.reduce((s, c) => s + (c.rewardAmount || 0), 0);
       const pendingClaims = claims.filter((c) => c.status === "pending").length;
@@ -133656,7 +134273,7 @@ This request will not trigger a transaction or cost any fees.`;
   }
   {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
-    const { sql: drizzleSql2, eq: eq22, and: and12, desc: desc12 } = await import("drizzle-orm");
+    const { sql: drizzleSql2, eq: eq23, and: and12, desc: desc12 } = await import("drizzle-orm");
     const CHECKIN_REWARD = 10;
     const CHECKIN_STREAK_7 = 5;
     const CHECKIN_STREAK_30 = 15;
@@ -133886,7 +134503,7 @@ This request will not trigger a transaction or cost any fees.`;
   }
   {
     const { nfcActivations: nfcActivations2, nfcDailyTaps: nfcDailyTaps2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12, sql: drizzleSql2 } = await import("drizzle-orm");
+    const { eq: eq23, and: and12, sql: drizzleSql2 } = await import("drizzle-orm");
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const ACTIVATION_BONUS = 50;
     const DAILY_REWARD = 15;
@@ -133901,16 +134518,16 @@ This request will not trigger a transaction or cost any fees.`;
         garmentName: nfcActivations2.garmentName,
         activatedAt: nfcActivations2.activatedAt,
         ownedByMe: drizzleSql2`false`
-      }).from(nfcActivations2).where(eq22(nfcActivations2.chipUid, uid2)).limit(1);
+      }).from(nfcActivations2).where(eq23(nfcActivations2.chipUid, uid2)).limit(1);
       if (!row) return res2.json({ status: "unclaimed", chipUid: uid2 });
       return res2.json({ status: "claimed", garmentName: row.garmentName, activatedAt: row.activatedAt });
     });
     app2.get("/api/nfc/my-garments", async (req, res2) => {
       if (!req.isAuthenticated()) return res2.status(401).json({ error: "Auth required" });
       const userId = req.user.id;
-      const garments = await db2.select().from(nfcActivations2).where(eq22(nfcActivations2.userId, userId)).orderBy(drizzleSql2`${nfcActivations2.activatedAt} DESC`);
+      const garments = await db2.select().from(nfcActivations2).where(eq23(nfcActivations2.userId, userId)).orderBy(drizzleSql2`${nfcActivations2.activatedAt} DESC`);
       const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-      const tappedToday = await db2.select({ chipUid: nfcDailyTaps2.chipUid }).from(nfcDailyTaps2).where(and12(eq22(nfcDailyTaps2.userId, userId), eq22(nfcDailyTaps2.dayString, today)));
+      const tappedToday = await db2.select({ chipUid: nfcDailyTaps2.chipUid }).from(nfcDailyTaps2).where(and12(eq23(nfcDailyTaps2.userId, userId), eq23(nfcDailyTaps2.dayString, today)));
       const tappedSet = new Set(tappedToday.map((t) => t.chipUid));
       res2.json(garments.map((g) => ({ ...g, tappedToday: tappedSet.has(g.chipUid) })));
     });
@@ -133921,7 +134538,7 @@ This request will not trigger a transaction or cost any fees.`;
       const garmentName = (req.body?.garmentName || "VEDD Garment").toString().trim().slice(0, 80);
       const uid2 = normaliseUid(rawUid);
       if (uid2.length < 4) return res2.status(400).json({ error: "Invalid chip UID" });
-      const [existing] = await db2.select().from(nfcActivations2).where(eq22(nfcActivations2.chipUid, uid2)).limit(1);
+      const [existing] = await db2.select().from(nfcActivations2).where(eq23(nfcActivations2.chipUid, uid2)).limit(1);
       if (existing) {
         if (existing.userId === userId) {
           return res2.status(409).json({ error: "You already own this garment", alreadyOwned: true, garment: existing });
@@ -133954,13 +134571,13 @@ This request will not trigger a transaction or cost any fees.`;
       const rawUid = req.body?.chipUid || req.body?.uid || "";
       const uid2 = normaliseUid(rawUid);
       if (uid2.length < 4) return res2.status(400).json({ error: "Invalid chip UID" });
-      const [activation] = await db2.select().from(nfcActivations2).where(and12(eq22(nfcActivations2.chipUid, uid2), eq22(nfcActivations2.userId, userId))).limit(1);
+      const [activation] = await db2.select().from(nfcActivations2).where(and12(eq23(nfcActivations2.chipUid, uid2), eq23(nfcActivations2.userId, userId))).limit(1);
       if (!activation) return res2.status(403).json({ error: "Chip not registered to your account. Activate it first." });
       const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
       const [alreadyTapped] = await db2.select().from(nfcDailyTaps2).where(and12(
-        eq22(nfcDailyTaps2.userId, userId),
-        eq22(nfcDailyTaps2.chipUid, uid2),
-        eq22(nfcDailyTaps2.dayString, today)
+        eq23(nfcDailyTaps2.userId, userId),
+        eq23(nfcDailyTaps2.chipUid, uid2),
+        eq23(nfcDailyTaps2.dayString, today)
       )).limit(1);
       if (alreadyTapped) {
         return res2.status(429).json({ error: "Already tapped today \u2014 come back tomorrow!", alreadyTapped: true });
@@ -133987,7 +134604,7 @@ This request will not trigger a transaction or cost any fees.`;
         lastTapAt: /* @__PURE__ */ new Date(),
         currentStreak: newStreak,
         bestStreak: newBest
-      }).where(eq22(nfcActivations2.id, activation.id));
+      }).where(eq23(nfcActivations2.id, activation.id));
       const cap = await creditWalletWithCap(userId, reward, "nfc_tap", false);
       res2.json({
         success: true,
@@ -137332,8 +137949,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     try {
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { paperTrades: paperTrades2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq22, desc: desc12 } = await import("drizzle-orm");
-      const trades = await db2.select().from(paperTrades2).where(eq22(paperTrades2.userId, req.user.id)).orderBy(desc12(paperTrades2.createdAt)).limit(100);
+      const { eq: eq23, desc: desc12 } = await import("drizzle-orm");
+      const trades = await db2.select().from(paperTrades2).where(eq23(paperTrades2.userId, req.user.id)).orderBy(desc12(paperTrades2.createdAt)).limit(100);
       res2.json(trades);
     } catch (err) {
       res2.status(500).json({ error: err.message });
@@ -137347,8 +137964,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       if (!["win", "loss", "breakeven"].includes(outcome)) return res2.status(400).json({ error: "Invalid outcome" });
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { paperTrades: paperTrades2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq22, and: and12 } = await import("drizzle-orm");
-      const [updated] = await db2.update(paperTrades2).set({ outcome, pnlPips, resolvedAt: /* @__PURE__ */ new Date() }).where(and12(eq22(paperTrades2.id, id), eq22(paperTrades2.userId, req.user.id))).returning();
+      const { eq: eq23, and: and12 } = await import("drizzle-orm");
+      const [updated] = await db2.update(paperTrades2).set({ outcome, pnlPips, resolvedAt: /* @__PURE__ */ new Date() }).where(and12(eq23(paperTrades2.id, id), eq23(paperTrades2.userId, req.user.id))).returning();
       if (!updated) return res2.status(404).json({ error: "Paper trade not found" });
       res2.json(updated);
     } catch (err) {
@@ -137892,8 +138509,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       } else if (category === "kalshi") {
         const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
         const { kalshiBrainOutcomes: kalshiBrainOutcomes2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-        const { and: and12, eq: eq22, ne, desc: desc12 } = await import("drizzle-orm");
-        rows = await db2.select().from(kalshiBrainOutcomes2).where(and12(eq22(kalshiBrainOutcomes2.userId, userId), ne(kalshiBrainOutcomes2.source, "purchased_brain"))).orderBy(desc12(kalshiBrainOutcomes2.closedAt)).limit(2e3);
+        const { and: and12, eq: eq23, ne, desc: desc12 } = await import("drizzle-orm");
+        rows = await db2.select().from(kalshiBrainOutcomes2).where(and12(eq23(kalshiBrainOutcomes2.userId, userId), ne(kalshiBrainOutcomes2.source, "purchased_brain"))).orderBy(desc12(kalshiBrainOutcomes2.closedAt)).limit(2e3);
         if (rows.length < MIN_TRADES_TO_LIST2) {
           return res2.status(400).json({ error: `Need at least ${MIN_TRADES_TO_LIST2} Kalshi trades to list (you have ${rows.length}).` });
         }
@@ -138017,8 +138634,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       if (category === "kalshi") {
         const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
         const { kalshiBrainOutcomes: kalshiBrainOutcomes2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-        const { and: and12, eq: eq22, ne, desc: desc12 } = await import("drizzle-orm");
-        const raw = await db2.select().from(kalshiBrainOutcomes2).where(and12(eq22(kalshiBrainOutcomes2.userId, userId), ne(kalshiBrainOutcomes2.source, "purchased_brain"))).orderBy(desc12(kalshiBrainOutcomes2.closedAt)).limit(2e3);
+        const { and: and12, eq: eq23, ne, desc: desc12 } = await import("drizzle-orm");
+        const raw = await db2.select().from(kalshiBrainOutcomes2).where(and12(eq23(kalshiBrainOutcomes2.userId, userId), ne(kalshiBrainOutcomes2.source, "purchased_brain"))).orderBy(desc12(kalshiBrainOutcomes2.closedAt)).limit(2e3);
         if (raw.length < MIN_TRADES_TO_LIST2) return res2.json({ eligible: false, tradeCount: raw.length, minTradesRequired: MIN_TRADES_TO_LIST2 });
         const stats2 = computeListingStats2(raw.map((r) => ({ symbol: r.coin, confirmedAt: r.closedAt, tradeOutcome: r.result })));
         return res2.json({ eligible: true, ...stats2 });
@@ -138715,8 +139332,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     try {
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { leads: leads2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq22 } = await import("drizzle-orm");
-      const [lead] = await db2.select().from(leads2).where(eq22(leads2.id, req.params.id)).limit(1);
+      const { eq: eq23 } = await import("drizzle-orm");
+      const [lead] = await db2.select().from(leads2).where(eq23(leads2.id, req.params.id)).limit(1);
       if (!lead) return res2.status(404).json({ error: "Lead not found" });
       const { outreachLead: outreachLead2 } = await Promise.resolve().then(() => (init_lead_hunter(), lead_hunter_exports));
       const result = await outreachLead2(lead);
@@ -138724,7 +139341,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
         status: "Contacted",
         autoEngaged: result.automated,
         engagementType: result.engagementType || (result.automated ? "auto" : "manual")
-      }).where(eq22(leads2.id, req.params.id));
+      }).where(eq23(leads2.id, req.params.id));
       res2.json(result);
     } catch (e) {
       res2.status(500).json({ error: e.message });
@@ -138735,15 +139352,15 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     try {
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { leads: leads2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq22, and: and12, gte: gte7, sql: dsql } = await import("drizzle-orm");
-      const rows = await db2.select().from(leads2).where(and12(eq22(leads2.status, "New"), gte7(leads2.intentScore, 7))).orderBy(dsql`intent_score DESC`).limit(25);
+      const { eq: eq23, and: and12, gte: gte7, sql: dsql } = await import("drizzle-orm");
+      const rows = await db2.select().from(leads2).where(and12(eq23(leads2.status, "New"), gte7(leads2.intentScore, 7))).orderBy(dsql`intent_score DESC`).limit(25);
       const { outreachLead: outreachLead2 } = await Promise.resolve().then(() => (init_lead_hunter(), lead_hunter_exports));
       let engaged = 0, manualNeeded = 0;
       for (const lead of rows) {
         const r = await outreachLead2(lead).catch(() => null);
         if (r?.automated) {
           engaged++;
-          await db2.update(leads2).set({ status: "Contacted", autoEngaged: true, engagementType: r.engagementType || "auto" }).where(eq22(leads2.id, lead.id));
+          await db2.update(leads2).set({ status: "Contacted", autoEngaged: true, engagementType: r.engagementType || "auto" }).where(eq23(leads2.id, lead.id));
           await new Promise((rs) => setTimeout(rs, 1500));
         } else {
           manualNeeded++;
@@ -138759,8 +139376,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     try {
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { leads: leads2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq22 } = await import("drizzle-orm");
-      await db2.update(leads2).set({ status: req.body.status }).where(eq22(leads2.id, req.params.id));
+      const { eq: eq23 } = await import("drizzle-orm");
+      await db2.update(leads2).set({ status: req.body.status }).where(eq23(leads2.id, req.params.id));
       res2.json({ ok: true });
     } catch (e) {
       res2.status(500).json({ error: e.message });
@@ -138804,9 +139421,9 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const { ambassadorRunSummary: ambassadorRunSummary2, ambassadorDailyContent: ambassadorDailyContent2, ambassadorDailyKpis: ambassadorDailyKpis2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
       const { desc: desc12 } = await import("drizzle-orm");
       const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-      const [summary] = await db.select().from(ambassadorRunSummary2).where(eq19(ambassadorRunSummary2.runDate, today)).limit(1);
-      const content = await db.select().from(ambassadorDailyContent2).where(eq19(ambassadorDailyContent2.runDate, today)).orderBy(desc12(ambassadorDailyContent2.createdAt));
-      const [kpis] = await db.select().from(ambassadorDailyKpis2).where(eq19(ambassadorDailyKpis2.runDate, today)).limit(1);
+      const [summary] = await db.select().from(ambassadorRunSummary2).where(eq20(ambassadorRunSummary2.runDate, today)).limit(1);
+      const content = await db.select().from(ambassadorDailyContent2).where(eq20(ambassadorDailyContent2.runDate, today)).orderBy(desc12(ambassadorDailyContent2.createdAt));
+      const [kpis] = await db.select().from(ambassadorDailyKpis2).where(eq20(ambassadorDailyKpis2.runDate, today)).limit(1);
       res2.json({ summary: summary ?? null, content, kpis: kpis ?? null, date: today });
     } catch (e) {
       res2.status(500).json({ error: e.message });
@@ -138828,12 +139445,12 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const { desc: desc12 } = await import("drizzle-orm");
       const { date: date2 } = req.params;
       const [content, hooks2, bonus, community, insights, steps] = await Promise.all([
-        db.select().from(ambassadorDailyContent2).where(eq19(ambassadorDailyContent2.runDate, date2)),
-        db.select().from(ambassadorHookVariations2).where(eq19(ambassadorHookVariations2.runDate, date2)),
-        db.select().from(ambassadorBonusContent2).where(eq19(ambassadorBonusContent2.runDate, date2)),
-        db.select().from(ambassadorCommunityContent2).where(eq19(ambassadorCommunityContent2.runDate, date2)),
-        db.select().from(ambassadorRedditInsights2).where(eq19(ambassadorRedditInsights2.runDate, date2)),
-        db.select().from(ambassadorRunStepLog2).where(eq19(ambassadorRunStepLog2.runDate, date2)).orderBy(desc12(ambassadorRunStepLog2.createdAt))
+        db.select().from(ambassadorDailyContent2).where(eq20(ambassadorDailyContent2.runDate, date2)),
+        db.select().from(ambassadorHookVariations2).where(eq20(ambassadorHookVariations2.runDate, date2)),
+        db.select().from(ambassadorBonusContent2).where(eq20(ambassadorBonusContent2.runDate, date2)),
+        db.select().from(ambassadorCommunityContent2).where(eq20(ambassadorCommunityContent2.runDate, date2)),
+        db.select().from(ambassadorRedditInsights2).where(eq20(ambassadorRedditInsights2.runDate, date2)),
+        db.select().from(ambassadorRunStepLog2).where(eq20(ambassadorRunStepLog2.runDate, date2)).orderBy(desc12(ambassadorRunStepLog2.createdAt))
       ]);
       res2.json({ content, hooks: hooks2, bonus, community, insights, steps });
     } catch (e) {
@@ -139878,7 +140495,7 @@ var initialAchievements = [
 // server/seed.ts
 init_db();
 init_schema();
-import { eq as eq20 } from "drizzle-orm";
+import { eq as eq21 } from "drizzle-orm";
 import { scrypt as scrypt3, randomBytes as randomBytes4 } from "crypto";
 import { promisify as promisify3 } from "util";
 var scryptAsync3 = promisify3(scrypt3);
@@ -140015,7 +140632,7 @@ async function seedAchievements() {
 }
 async function seedAdminUser() {
   const adminUsername = "donchismkos@gmail.com";
-  const [yearlyPlan] = await db.select({ id: subscriptionPlans.id }).from(subscriptionPlans).where(eq20(subscriptionPlans.name, "Yearly")).limit(1);
+  const [yearlyPlan] = await db.select({ id: subscriptionPlans.id }).from(subscriptionPlans).where(eq21(subscriptionPlans.name, "Yearly")).limit(1);
   if (!yearlyPlan) {
     console.error("[seed] No Yearly plan found \u2014 skipping admin user seed");
     return;
@@ -140439,8 +141056,8 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
     try {
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { engineRunState: engineRunState2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq22 } = await import("drizzle-orm");
-      const runningRows = await db2.select().from(engineRunState2).where(eq22(engineRunState2.isRunning, true));
+      const { eq: eq23 } = await import("drizzle-orm");
+      const runningRows = await db2.select().from(engineRunState2).where(eq23(engineRunState2.isRunning, true));
       if (runningRows.length > 0) {
         for (const row of runningRows) {
           if (process.env.ENABLE_POLYMARKET === "true" && row.engine === "polymarket") {

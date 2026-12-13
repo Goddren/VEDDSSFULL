@@ -68,7 +68,7 @@ ok('E4 specific friendly errors', ex.includes('top-up needed') && ex.includes('c
 ok('E5 watchdog recovery', ex.includes('resumeStaleJobs') && ex.includes('MAX_RESUME_ATTEMPTS'));
 const vg = read('server/services/video-generation.ts');
 ok('E6 clip chain skips benched', vg.includes('isProviderBenched(attempt.name'));
-ok('E7 SW bumped v358', read('client/public/sw.js').includes('vedd-v358'));
+ok('E7 SW bumped v359', read('client/public/sw.js').includes('vedd-v359'));
 
 console.log(`check-video-generation-bugs: ${pass}/${pass + fail}`);
 if (fail) process.exit(1);
