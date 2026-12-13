@@ -531,6 +531,8 @@ async function withRetry<T>(
     await ensureDailyCarouselsTable();
     const { startDailyCarouselAuto } = await import('./services/daily-carousel-auto');
     startDailyCarouselAuto();
+    const { startDailyTrainingDrop } = await import('./services/daily-training-drop');
+    startDailyTrainingDrop();
   } catch (err: any) {
     console.error(`[startup] ensureDailyCarouselsTable import error (non-fatal):`, err?.message ?? err);
   }
@@ -1299,7 +1301,8 @@ async function withRetry<T>(
           ('lesson_video_core',      50,  1.0, 1, false, true, 'Watched today''s Vault core lesson video'),
           ('lesson_video_marketing', 50,  1.0, 1, false, true, 'Watched today''s Vault marketing lesson video'),
           ('devotional_streak_bonus',200, 1.0, 1, false, true, '5-day devotional streak bonus (weekly)'),
-          ('daily_carousel',          20, 1.0, 1, false, true, 'Completed today''s carousel deck')
+          ('daily_carousel',          20, 1.0, 1, false, true, 'Completed today''s carousel deck'),
+          ('daily_training_drop',     20, 1.0, 1, false, true, 'Completed today''s AI Engineer Training Drop')
         ON CONFLICT (action_type) DO UPDATE SET base_amount = EXCLUDED.base_amount
           WHERE vedd_reward_config.action_type IN ('devotional_solo','devotional_group')`);
       console.log('[startup] Devotional & daily-mission reward configs created/verified.');

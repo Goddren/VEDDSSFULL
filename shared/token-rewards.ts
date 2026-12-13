@@ -41,6 +41,9 @@ export const TOKEN_REWARDS = {
   // vedd_reward_config row (max_daily_rewards = 1) + the complete
   // endpoint's Chicago-day idempotency check.
   daily_carousel: 20,
+  // Daily AI Engineer Training Drop (Dec 13, 2026): same 20 as the
+  // daily carousel — a daily learning habit, once per Chicago day.
+  daily_training_drop: 20,
 } as const;
 
 export type TokenRewardAction = keyof typeof TOKEN_REWARDS;

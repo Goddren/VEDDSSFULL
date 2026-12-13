@@ -12,6 +12,7 @@ import {
 import { PageTransition, RevealSection, useCountUp, useInView } from "@/components/vault-motion";
 import CamsCenterCard from "@/components/cams-center-card";
 import TodaysCarouselCard from "@/components/todays-carousel";
+import { TrainingDropCard } from "@/pages/training-drop";
 import { BrainRoadCard } from "@/components/brain-monitor-panel";
 import { LessonPractice } from "@/components/lesson-practice";
 import { ShareButton } from "@/components/share-button";
@@ -555,6 +556,9 @@ export default function VaultHomePage() {
 
             {/* ── Today's Carousel: the daily Word + lesson deck ──── */}
             <TodaysCarouselCard />
+
+            {/* ── Daily AI Engineer Training Drop ──── */}
+            <TrainingDropCard />
 
             {/* ── Brain Monitor: road to real profits, timeframe up front ── */}
             <BrainRoadCard />
