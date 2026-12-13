@@ -70,9 +70,9 @@ const LANE_LIVE_NOTE: Record<string, string> = {
   crypto:
     "This flips the strategy's live toggle for the DeFi hot wallet (its own go-live bar has to pass too). Heads up: the engine auto-execution switches stay OFF by your order — this switch never flips them. Strategy armed, engine won't execute until you flip those in engine settings yourself.",
   sol:
-    "Real talk: Sol has no per-strategy live gate yet. This records your intent only — nothing starts trading live from this switch.",
+    "This arms the strategy on the Sol per-strategy live gate: live entries for it pass the gate (mastery re-checked at entry), everything else stays blocked. Sol Live Trade + wallet in engine settings still govern execution — this switch never flips those. Kill switch on this card stops it instantly.",
   fx:
-    "Real talk: FX runs through the MT5 signal path — there's no per-strategy live switch to flip. This records your intent only; nothing new starts trading.",
+    "This arms the strategy on the FX per-strategy live gate inside the MT5/TradeLocker/DXtrade signal path (mastery re-checked at entry). Paper mode still intercepts everything while it's on, and MT5 needs a fresh balance. Kill switch on this card stops it instantly.",
 };
 
 function Bar({ label, pct, tone }: { label: string; pct: number; tone: string }) {
@@ -195,9 +195,7 @@ function StrategyCard({ lane, laneLabel, m, liveSwitchOn }: {
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <Ladder stage={g.stage} />
-        {live && (lane === "sol" || lane === "fx"
-          ? <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">📝 Live intent recorded — no per-strategy live path on this lane</span>
-          : <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">💸 LIVE</span>)}
+        {live && <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">💸 LIVE — gate armed</span>}
         {listed && <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[11px] font-semibold text-amber-300">🏪 Listed in Marketplace</span>}
       </div>
       <div className="mt-2 flex gap-3">
