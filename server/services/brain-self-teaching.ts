@@ -38,7 +38,12 @@
 // Brain Monitor: one aggregate over Kalshi perp / Sol / crypto / FX —
 // grades, blocks vs warns vs explores, promotions, mastery stages,
 // stall detection (no opens in 48h while candidates are being blocked).
-// Kill switch BRAIN_MONITOR=off. Zero AI calls.
+// Gamified layer (computeGameProgress): per engine + per strategy,
+// % to LIVE vs the mastery bar, % to SELL (mastered + record complete
+// + listing ready), stage badges Learning→Proving→Mastered→Live→Listed,
+// pace ETA from observed closes/day (labeled estimate), and a street-
+// language "last things needed" checklist. Display only — no live
+// switch, no listing execution. Kill switch BRAIN_MONITOR=off. Zero AI calls.
 // ─────────────────────────────────────────────────────────────────────────────
 import { pool } from '../db';
 
@@ -217,11 +222,33 @@ export async function runAutoPromotions(userId: number): Promise<{ applied: numb
 
 // ── mastery (stage 2, pure) ─────────────────────────────────────────────────
 export type MasteryStage = 'learning' | 'proving' | 'mastered';
+/** Full game ladder shown on the monitor. Live/Listed are Chris's taps —
+ *  this module never sets them; they exist so the board shows the road. */
+export type GameStage = MasteryStage | 'live' | 'listed';
+export interface GameProgress {
+  stage: GameStage;
+  /** 0-100 toward the mastery bar (= ready for Chris's live tap). */
+  livePct: number;
+  /** 0-100 toward sellable: mastered 60 + record complete 20 + listing ready 20. */
+  sellPct: number;
+  recordComplete: boolean;
+  listingReady: boolean;
+  tradesPerDay: number | null;
+  /** Honest pace estimate; null = not enough data yet. Never a promise. */
+  etaDays: number | null;
+  etaLabel: string;
+  /** Street-language "last things needed" to go live. */
+  needed: string[];
+  /** Street-language "last things needed" to sell. */
+  sellNeeded: string[];
+}
 export interface MasteryScore {
   strategy: string; trades: number; avgR: number | null; winRate: number | null;
   losingWeeks: number; maxDrawdownPct: number | null; stage: MasteryStage;
   /** Plain-language distance to the bar, e.g. "needs 12 more trades". */
   gaps: string[];
+  firstClosedAtMs: number | null; lastClosedAtMs: number | null;
+  game: GameProgress;
 }
 
 export const MASTERY_BAR = { trades: 50, avgR: 0.2, winRate: 0.4, maxDrawdownPct: 10 };
@@ -233,10 +260,110 @@ export const MASTERY_BAR = { trades: 50, avgR: 0.2, winRate: 0.4, maxDrawdownPct
  * peak-to-trough bleed. Losing weeks counted over the last 4 ISO weeks
  * that have at least one close.
  */
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
+/**
+ * Gamified progress + ETA + checklist (pure, deterministic — pinned in
+ * scripts/check-brain-self-teaching.ts). Progress to LIVE is a weighted
+ * fill of the five mastery bars (trades 30 / avgR 30 / win rate 20 /
+ * clean weeks 10 / drawdown 10); 100 only when actually mastered.
+ * Progress to SELL = mastered 60 + record complete 20 (50+ trades over
+ * a full 4-week window, so the snapshot shows a real month) + listing
+ * ready 20 (mastered + record complete = snapshot can be frozen and
+ * priced; the actual listing stays Chris's tap). ETA is pace math only:
+ * observed closes/day over the strategy's own record vs the trade gap
+ * (and losing weeks rolling off), labeled an estimate; quality gaps
+ * (avgR / win rate / drawdown) are named, never ETA'd away.
+ */
+export function computeGameProgress(input: {
+  lane?: string; stage: MasteryStage; trades: number;
+  avgR: number | null; winRate: number | null; losingWeeks: number;
+  maxDrawdownPct: number | null;
+  firstClosedAtMs: number | null; lastClosedAtMs: number | null;
+  nowMs?: number; live?: boolean; listed?: boolean;
+}): GameProgress {
+  const { trades, avgR, winRate, losingWeeks, maxDrawdownPct } = input;
+  const mastered = input.stage === 'mastered';
+  const parts = {
+    trades: clamp01(trades / MASTERY_BAR.trades),
+    // -1R avg = 0, +0.2R bar = full; no record = 0.
+    avgR: avgR == null ? 0 : clamp01((avgR + 1) / (MASTERY_BAR.avgR + 1)),
+    winRate: winRate == null ? 0 : clamp01(winRate / MASTERY_BAR.winRate),
+    weeks: trades === 0 ? 0 : clamp01(1 - losingWeeks / 4),
+    drawdown: maxDrawdownPct == null ? 0
+      : maxDrawdownPct <= MASTERY_BAR.maxDrawdownPct ? 1
+      : clamp01(1 - (maxDrawdownPct - MASTERY_BAR.maxDrawdownPct) / 20),
+  };
+  const raw = 30 * parts.trades + 30 * parts.avgR + 20 * parts.winRate
+    + 10 * parts.weeks + 10 * parts.drawdown;
+  const livePct = mastered ? 100 : Math.min(99, Math.round(raw));
+
+  const spanDays = input.firstClosedAtMs != null && input.lastClosedAtMs != null
+    ? (input.lastClosedAtMs - input.firstClosedAtMs) / 86_400_000 : 0;
+  const recordComplete = trades >= MASTERY_BAR.trades && spanDays >= 28;
+  const listingReady = mastered && recordComplete;
+  const sellPct = Math.round((livePct / 100) * 60
+    + (recordComplete ? 20 : 0) + (listingReady ? 20 : 0));
+
+  // Pace: closes/day across the strategy's own observed window.
+  const tradesPerDay = trades >= 10 && spanDays >= 3
+    ? Math.round((trades / spanDays) * 100) / 100 : null;
+  const tradeGap = Math.max(0, MASTERY_BAR.trades - trades);
+  const qualityGap = (avgR == null || avgR < MASTERY_BAR.avgR)
+    || (winRate == null || winRate < MASTERY_BAR.winRate)
+    || (maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct);
+  let etaDays: number | null = null;
+  let etaLabel: string;
+  if (mastered) {
+    etaDays = 0;
+    etaLabel = 'ready now — waiting on your tap';
+  } else if (tradesPerDay == null) {
+    etaLabel = 'not enough data yet — need 10+ closes over 3+ days to call a pace';
+  } else {
+    etaDays = Math.ceil(Math.max(
+      tradeGap / tradesPerDay,
+      losingWeeks * 7, // a losing week needs its week to roll off the 4
+    ));
+    etaLabel = `~${etaDays} day${etaDays === 1 ? '' : 's'} at the current pace (${tradesPerDay} closes/day) — estimate, not a promise`
+      + (qualityGap ? '; the numbers still have to flip, pace alone don\'t clear the bar' : '');
+  }
+
+  const needed: string[] = [];
+  if (!mastered) {
+    if (tradeGap > 0) needed.push(`${tradeGap} more trade${tradeGap === 1 ? '' : 's'}`);
+    if (avgR == null || avgR < MASTERY_BAR.avgR)
+      needed.push(`avg R needs +${(MASTERY_BAR.avgR - (avgR ?? 0)).toFixed(2)} to hit the bar`);
+    if (winRate == null || winRate < MASTERY_BAR.winRate)
+      needed.push(`win rate needs ${Math.ceil((MASTERY_BAR.winRate - (winRate ?? 0)) * 100)} more points (40% bar)`);
+    if (losingWeeks === 1) needed.push('one clean week to roll the losing one off');
+    else if (losingWeeks > 1) needed.push(`${losingWeeks} clean weeks to roll the losing ones off`);
+    if (maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct)
+      needed.push(`drawdown gotta cool under 10% (sitting at ${maxDrawdownPct}%)`);
+  } else {
+    if (input.lane === 'kalshi_perp') needed.push('margin check on Kalshi');
+    needed.push('your live tap — nothing flips without it');
+  }
+  const sellNeeded: string[] = [];
+  if (!mastered) sellNeeded.push('master the bar first');
+  if (!recordComplete)
+    sellNeeded.push(trades < MASTERY_BAR.trades
+      ? `full record: ${MASTERY_BAR.trades - trades} more trades across a 4-week window`
+      : `full record: ${Math.ceil(28 - spanDays)} more day${Math.ceil(28 - spanDays) === 1 ? '' : 's'} of history (4-week window)`);
+  if (listingReady) sellNeeded.push('your listing tap — snapshot + price ready to freeze');
+  else if (mastered) sellNeeded.push('listing unlocks when the record is complete');
+
+  return {
+    stage: input.listed ? 'listed' : input.live ? 'live' : input.stage,
+    livePct, sellPct, recordComplete, listingReady,
+    tradesPerDay, etaDays, etaLabel, needed, sellNeeded,
+  };
+}
+
 export function computeMastery(
   strategy: string,
   rows: Array<{ r: number | null; closedAtMs: number | null }>,
   nowMs: number = Date.now(),
+  lane?: string,
 ): MasteryScore {
   const clean = rows
     .filter((x) => x.r != null && Number.isFinite(Number(x.r)))
@@ -263,9 +390,17 @@ export function computeMastery(
   const mastered = gaps.length === 0;
   const proving = !mastered && trades >= 25
     && (avgR ?? -Infinity) >= 0 && (winRate ?? 0) >= 0.3;
+  const stage: MasteryStage = mastered ? 'mastered' : proving ? 'proving' : 'learning';
+  const stamps = clean.map((x) => x.at).filter((t) => t > 0);
+  const firstClosedAtMs = stamps.length ? Math.min(...stamps) : null;
+  const lastClosedAtMs = stamps.length ? Math.max(...stamps) : null;
   return {
     strategy, trades, avgR, winRate, losingWeeks, maxDrawdownPct,
-    stage: mastered ? 'mastered' : proving ? 'proving' : 'learning', gaps,
+    stage, gaps, firstClosedAtMs, lastClosedAtMs,
+    game: computeGameProgress({
+      lane, stage, trades, avgR, winRate, losingWeeks, maxDrawdownPct,
+      firstClosedAtMs, lastClosedAtMs, nowMs,
+    }),
   };
 }
 
@@ -303,8 +438,8 @@ export async function laneMastery(lane: BrainLane, userId: number): Promise<Mast
   const by = new Map<string, Array<{ r: number | null; closedAtMs: number | null }>>();
   for (const r of rows) (by.get(r.strategy) ?? by.set(r.strategy, []).get(r.strategy)!).push(r);
   return Array.from(by.entries())
-    .map(([strategy, rs]) => computeMastery(strategy, rs))
-    .sort((a, b) => b.trades - a.trades);
+    .map(([strategy, rs]) => computeMastery(strategy, rs, Date.now(), lane))
+    .sort((a, b) => b.game.livePct - a.game.livePct || b.trades - a.trades);
 }
 
 // ── Brain Monitor (read model + daily summary payload) ──────────────────────
@@ -313,6 +448,13 @@ export interface BrainMonitorLane {
   grades24h: number; blocks24h: number; warns24h: number; explores24h: number;
   lastOpenAt: string | null; stalled: boolean;
   mastery: MasteryScore[];
+  /** Engine-level game rollup: an engine goes live through its best
+   *  strategy, so lane progress = the closest strategy's progress. */
+  game: {
+    livePct: number; sellPct: number;
+    bestStrategy: string | null; etaLabel: string;
+    counts: Record<GameStage, number>;
+  };
 }
 export interface BrainMonitorReport {
   on: boolean; generatedAt: string;
@@ -368,6 +510,18 @@ export async function getBrainMonitorReport(userId: number): Promise<BrainMonito
       lastOpenAt: isKalshi && lastOpenMs ? new Date(lastOpenMs).toISOString() : null,
       stalled: isKalshi ? isStalled(lastOpenMs, blocks.get('brain_avoid')?.n48 ?? 0, now) : false,
       mastery,
+      game: (() => {
+        const counts: Record<GameStage, number> = { learning: 0, proving: 0, mastered: 0, live: 0, listed: 0 };
+        for (const m of mastery) counts[m.game.stage]++;
+        const best = mastery[0] ?? null;
+        return {
+          livePct: best?.game.livePct ?? 0,
+          sellPct: best?.game.sellPct ?? 0,
+          bestStrategy: best?.strategy ?? null,
+          etaLabel: best?.game.etaLabel ?? 'not enough data yet — no closed shadow record',
+          counts,
+        };
+      })(),
     });
   }
   base.promotions = promotions;
@@ -375,10 +529,10 @@ export async function getBrainMonitorReport(userId: number): Promise<BrainMonito
     const mastered = l.mastery.filter((m) => m.stage === 'mastered').length;
     const proving = l.mastery.filter((m) => m.stage === 'proving').length;
     const top = l.mastery[0];
-    return `${l.label}: ${l.grades24h} grades/24h`
+    return `${l.label}: ${l.game.livePct}% to live, ${l.game.sellPct}% to sell; ${l.grades24h} grades/24h`
       + (l.lane === 'kalshi_perp' ? `, ${l.blocks24h} blocked, ${l.warns24h} warned-through, ${l.explores24h} explore tests` : '')
       + ` — ${mastered} mastered, ${proving} proving`
-      + (top ? `; closest: ${top.strategy} (${top.trades} trades${top.gaps.length ? ', ' + top.gaps[0] : ''})` : '; no closed shadow record yet')
+      + (top ? `; closest: ${top.strategy} (${top.trades} trades, ${top.game.etaLabel}${top.game.needed.length ? '; still needs: ' + top.game.needed.join(', ') : ''})` : '; no closed shadow record yet')
       + (l.stalled ? ' ⚠️ STALLED: no opens in 48h while blocking' : '');
   });
   return base;

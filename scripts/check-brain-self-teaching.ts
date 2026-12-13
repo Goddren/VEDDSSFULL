@@ -6,7 +6,7 @@
 import { readFileSync } from 'fs';
 import {
   exploreSelected, exploreHash, decayedVerdict, promotionClears,
-  computeMastery, isStalled, MASTERY_BAR,
+  computeMastery, computeGameProgress, isStalled, MASTERY_BAR,
 } from '../server/services/brain-self-teaching';
 import { aggregateKalshiStats } from '../server/services/kalshi-stock-shadow';
 
@@ -69,6 +69,48 @@ ok('proving stage', proving.stage === 'proving');
 ok('stalled when blocking + no opens 48h', isStalled(now - 72 * 3_600_000, 10, now));
 ok('not stalled when opening', !isStalled(now - 2 * 3_600_000, 10, now));
 ok('not stalled when not blocking', !isStalled(now - 72 * 3_600_000, 0, now));
+
+// G. Gamified progress / ETA / checklist (deterministic pins)
+const day = 86_400_000;
+// Empty record: 0% everywhere, honest no-data ETA.
+const g0 = computeGameProgress({ stage: 'learning', trades: 0, avgR: null, winRate: null, losingWeeks: 0, maxDrawdownPct: null, firstClosedAtMs: null, lastClosedAtMs: null, nowMs: now });
+ok('empty record 0% live / 0% sell', g0.livePct === 0 && g0.sellPct === 0);
+ok('empty record ETA not enough data', g0.etaDays === null && g0.etaLabel.includes('not enough data yet'));
+ok('empty checklist names trade gap', g0.needed.includes('50 more trades'));
+// Halfway: 25 trades over 10 days (2.5/day), avgR +0.2, WR 40%, clean, DD ok.
+// parts: trades .5*30=15, avgR 1*30=30, WR 1*20=20, weeks 10, DD 10 → 85%.
+const gHalf = computeGameProgress({ lane: 'sol', stage: 'proving', trades: 25, avgR: 0.2, winRate: 0.4, losingWeeks: 0, maxDrawdownPct: 5, firstClosedAtMs: now - 10 * day, lastClosedAtMs: now, nowMs: now });
+ok(`halfway livePct=85 (got ${gHalf.livePct})`, gHalf.livePct === 85);
+ok(`halfway sellPct=51 (got ${gHalf.sellPct})`, gHalf.sellPct === 51); // 85% of 60, no record/listing yet
+ok(`halfway pace 2.5/day, ETA 10d (got ${gHalf.tradesPerDay}, ${gHalf.etaDays})`, gHalf.tradesPerDay === 2.5 && gHalf.etaDays === 10);
+ok('halfway checklist only trades', gHalf.needed.length === 1 && gHalf.needed[0] === '25 more trades');
+ok('ETA labeled estimate', gHalf.etaLabel.includes('estimate, not a promise'));
+// Quality gap: pace exists but numbers must flip; checklist in street words.
+const gQ = computeGameProgress({ lane: 'kalshi_perp', stage: 'learning', trades: 27, avgR: -0.11, winRate: 0.3, losingWeeks: 1, maxDrawdownPct: 14, firstClosedAtMs: now - 9 * day, lastClosedAtMs: now, nowMs: now });
+ok('checklist trade gap', gQ.needed.includes('23 more trades'));
+ok('checklist avgR shortfall', gQ.needed.some((n) => n === 'avg R needs +0.31 to hit the bar'));
+ok('checklist one clean week', gQ.needed.includes('one clean week to roll the losing one off'));
+ok('checklist drawdown', gQ.needed.some((n) => n.includes('drawdown gotta cool under 10%')));
+ok('quality gap named in ETA', gQ.etaLabel.includes('numbers still have to flip'));
+ok('losing week floors ETA at 7d', (gQ.etaDays ?? 0) >= 7);
+// Thin pace data: 9 trades → no ETA even with a span.
+const gThin = computeGameProgress({ stage: 'learning', trades: 9, avgR: 0.3, winRate: 0.5, losingWeeks: 0, maxDrawdownPct: 2, firstClosedAtMs: now - 20 * day, lastClosedAtMs: now, nowMs: now });
+ok('thin record no ETA', gThin.etaDays === null && gThin.tradesPerDay === null);
+// Mastered + full 4-week record: 100/100, margin check + taps on checklist.
+const gM = computeGameProgress({ lane: 'kalshi_perp', stage: 'mastered', trades: 60, avgR: 0.25, winRate: 0.5, losingWeeks: 0, maxDrawdownPct: 4, firstClosedAtMs: now - 35 * day, lastClosedAtMs: now, nowMs: now });
+ok('mastered 100% live', gM.livePct === 100 && gM.etaDays === 0);
+ok('mastered+record 100% sell, listing ready', gM.sellPct === 100 && gM.recordComplete && gM.listingReady);
+ok('mastered checklist margin + live tap', gM.needed.includes('margin check on Kalshi') && gM.needed.some((n) => n.includes('your live tap')));
+ok('sell checklist listing tap', gM.sellNeeded.some((n) => n.includes('your listing tap')));
+ok('stage stays mastered (no auto live/list)', gM.stage === 'mastered');
+// Mastered but record too young: sell at 60, days-of-history named.
+const gYoung = computeGameProgress({ lane: 'fx', stage: 'mastered', trades: 55, avgR: 0.3, winRate: 0.5, losingWeeks: 0, maxDrawdownPct: 3, firstClosedAtMs: now - 10 * day, lastClosedAtMs: now, nowMs: now });
+ok(`young mastered sellPct=60 (got ${gYoung.sellPct})`, gYoung.sellPct === 60 && !gYoung.recordComplete && !gYoung.listingReady);
+ok('young record names missing days', gYoung.sellNeeded.some((n) => n.includes('18 more days of history')));
+ok('non-kalshi mastered no margin line', !gYoung.needed.some((n) => n.includes('margin')));
+// computeMastery carries game + timestamps end to end.
+ok('mastery game wired', mastered.game.livePct === 100 && mastered.firstClosedAtMs != null && mastered.lastClosedAtMs != null);
+ok('few-trades game below proving', few.game.livePct < 100 && few.game.needed.includes('40 more trades'));
 
 // F. Wiring pins
 const lane = readFileSync('server/services/kalshi-stock-shadow.ts', 'utf8');

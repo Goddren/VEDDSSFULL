@@ -69,6 +69,9 @@ import ContentFlowCalendar from "@/pages/content-flow-calendar";
 import ContentFlowDay from "@/pages/content-flow-day";
 import ChallengeSession from "@/pages/challenge-session";
 import PublicEventPage from "@/pages/public-event";
+import PublicCarouselPage from "@/pages/public-carousel";
+import PublicDevotionalPage from "@/pages/public-devotional";
+import { Redirect, useParams } from "wouter";
 import StreakTrackerPage from "@/pages/streak-tracker";
 import WhatIfAnalysisPage from "@/pages/what-if-analysis";
 import AdminVeddPool from "@/pages/admin-vedd-pool";
@@ -283,6 +286,22 @@ function AppLayout() {
 
             {/* Referral landing — /join?ref=CODE starts new members on the Path */}
             <Route path="/join" component={JoinPage} />
+
+            {/* Social-share landings (Dec 12, 2026): public carousel deck +
+                shareable lessons with their Listen audio. Lesson routes
+                deep-link into the public Academy / Ambassador Training
+                pages, which auto-open the lesson (audio included). */}
+            <Route path="/carousel/:date" component={PublicCarouselPage} />
+            <Route path="/devotional/:date" component={PublicDevotionalPage} />
+            <Route path="/lesson/academy/:courseId/:lessonNumber">
+              {() => <AcademyLessonRedirect />}
+            </Route>
+            <Route path="/lesson/ambassador/:lessonId">
+              {() => <AmbassadorLessonRedirect />}
+            </Route>
+            <Route path="/lesson/vault/:lessonId">
+              {() => <Redirect to="/vault-home" />}
+            </Route>
             
             {/* Protected routes */}
             <ProtectedRoute path="/vault" component={PlayerDashboard} />
@@ -432,3 +451,13 @@ function App() {
 }
 
 export default App;
+function AcademyLessonRedirect() {
+  const params = useParams<{ courseId: string; lessonNumber: string }>();
+  return <Redirect to={`/workforce-academy?course=${params.courseId}&lesson=${params.lessonNumber}`} />;
+}
+function AmbassadorLessonRedirect() {
+  const params = useParams<{ lessonId: string }>();
+  return <Redirect to={`/ambassador-training?lesson=${encodeURIComponent(params.lessonId ?? "")}`} />;
+}
+
+

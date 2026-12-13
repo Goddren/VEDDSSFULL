@@ -36,6 +36,11 @@ export const TOKEN_REWARDS = {
   // enforced by the vedd_reward_config rows (max_daily_rewards = 1).
   lesson_video_core: 50,
   lesson_video_marketing: 50,
+  // Today's Carousel (Dec 12, 2026): Chris picked 20 — same as blog_share,
+  // a daily learning habit. Once per Chicago day, enforced by the
+  // vedd_reward_config row (max_daily_rewards = 1) + the complete
+  // endpoint's Chicago-day idempotency check.
+  daily_carousel: 20,
 } as const;
 
 export type TokenRewardAction = keyof typeof TOKEN_REWARDS;

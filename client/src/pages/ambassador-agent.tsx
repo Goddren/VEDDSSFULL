@@ -133,13 +133,28 @@ export default function AmbassadorAgentPage({ embedded = false }: { embedded?: b
   const articleLine = blog?.is_published && blog.shareUrl ? `Read the full lesson: ${blog.shareUrl}` : "";
   const copy = (p: Post) => copyText([p.hook, p.body, articleLine, (p.hashtags || []).join(" ")].filter(Boolean).join("\n\n"), `${LABEL[p.platform] || p.platform} post`);
 
-  // The day's lesson as an explainer carousel.
+  // ONE deck, every surface (Dec 12, 2026): Today's carousel here is
+  // the SAME daily_carousels deck Vault Home shows (Word + lesson +
+  // Scripture, concept diagrams, current events, sentiment/signals,
+  // chart levels) — never a separately AI-generated deck. The
+  // generate endpoint is fallback only if no deck is published.
+  const { data: deckData, isLoading: deckLoading } = useQuery<any>({
+    queryKey: ["/api/carousels/today"],
+    queryFn: () => apiRequest("GET", "/api/carousels/today").then((r) => r.json()),
+    retry: false,
+  });
+  const dailyDeck = deckData?.enabled && deckData?.deck ? deckData.deck : null;
+  const deckSlides: ExplainerSlide[] = (dailyDeck?.slides || []).map((s: any) => ({
+    heading: s.title, body: s.body, type: s.type, kicker: s.kicker,
+    payload: s.payload || {}, disclaimer: dailyDeck.disclaimer,
+  }));
   const [carousel, setCarousel] = useState<{ title: string; slides: ExplainerSlide[] } | null>(null);
   const makeCarousel = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/content-studio/generate-carousel", {
-        topic: `Day ${posts[0]?.day_number} trading lesson: ${posts[0]?.hook || ""}. Teach it step by step for newer traders; the last slide invites them to try VEDD AI.`,
-        slideCount: 5, style: "explainer",
+        source: "daily",
+        topic: `Day ${posts[0]?.day_number} trading lesson: ${posts[0]?.hook || ""}. Teach the exact subject step by step for newer traders; the last slide invites them to try VEDD AI free at veddbuild.xyz.`,
+        slideCount: 8, style: "explainer",
       });
       return res.json();
     },
@@ -277,7 +292,20 @@ export default function AmbassadorAgentPage({ embedded = false }: { embedded?: b
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><Layers className="h-4 w-4" />Today's carousel</CardTitle></CardHeader>
             <CardContent className="space-y-2">
-              {carousel ? <ExplainerCarousel title={carousel.title} slides={carousel.slides} eyebrow={`Day ${posts[0].day_number} lesson`} referralCode={refCode} />
+              {dailyDeck ? (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    Lesson {dailyDeck.lessonNumber} — {dailyDeck.principle}: {dailyDeck.word} · {dailyDeck.slides.length} slides · same deck as Vault Home
+                    {deckData?.isToday ? "" : ` · ${dailyDeck.date}`}
+                  </p>
+                  <ExplainerCarousel
+                    title={`Lesson ${dailyDeck.lessonNumber} — ${dailyDeck.principle}: ${dailyDeck.word}`}
+                    slides={deckSlides}
+                    eyebrow={`Lesson ${dailyDeck.lessonNumber} — ${dailyDeck.principle}`}
+                    referralCode={refCode} />
+                </>
+              ) : carousel ? <ExplainerCarousel title={carousel.title} slides={carousel.slides} eyebrow={`Day ${posts[0].day_number} lesson`} referralCode={refCode} />
+                : deckLoading ? <p className="text-sm text-muted-foreground"><Loader2 className="inline h-3 w-3 mr-1 animate-spin" />Loading today's deck…</p>
                 : <Button size="sm" onClick={() => makeCarousel.mutate()} disabled={makeCarousel.isPending}>
                   {makeCarousel.isPending ? <><Loader2 className="h-4 w-4 mr-1 animate-spin" />Writing slides… about 20 sec</> : <><Layers className="h-4 w-4 mr-1" />Make today's carousel</>}
                 </Button>}

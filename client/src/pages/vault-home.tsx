@@ -11,7 +11,10 @@ import {
 } from "@shared/token-rewards";
 import { PageTransition, RevealSection, useCountUp, useInView } from "@/components/vault-motion";
 import CamsCenterCard from "@/components/cams-center-card";
+import TodaysCarouselCard from "@/components/todays-carousel";
 import { LessonPractice } from "@/components/lesson-practice";
+import { ShareButton } from "@/components/share-button";
+import { lessonShareText, lessonShareUrl } from "@shared/share-links";
 import { VAULT_PRACTICE } from "@shared/vault-practice";
 
 /* Vault Home — the YG → OG member rewards dashboard (Dec 4, 2026).
@@ -97,6 +100,7 @@ const MISSION_LINKS: Record<string, string> = {
   training_module: "/ambassador-training",
   lesson_video_core: "/vault-home",
   lesson_video_marketing: "/vault-home",
+  daily_carousel: "/vault-home",
   daily_post: "/social-hub",
   event_hosting: "/community",
   event_attendance: "/community",
@@ -127,6 +131,7 @@ const EARN_LABELS: Record<string, string> = {
   devotional_streak_bonus: "5-day devotional streak bonus",
   lesson_video_core: "Watch today's core lesson video",
   lesson_video_marketing: "Watch today's marketing lesson video",
+  daily_carousel: "Complete today's carousel",
 };
 
 const PERK_LINKS: Record<string, string> = {
@@ -204,6 +209,11 @@ function DailyLessonCard({ lesson, pillarLine, pending, onComplete }: {
           <Coins className="h-4 w-4" /> I watched it — count my lesson (+{lesson.reward})
         </button>
       )}
+      <div className="mt-3">
+        <ShareButton title={lesson.title}
+          text={lessonShareText(lesson.title, `The word: ${lesson.word}. ${lesson.detail}`)}
+          url={lessonShareUrl("vault", lesson.id)} />
+      </div>
       {VAULT_PRACTICE[lesson.id] && (
         <LessonPractice
           surface="vault"
@@ -528,6 +538,9 @@ export default function VaultHomePage() {
                 </div>
               </RevealSection>
             )}
+
+            {/* ── Today's Carousel: the daily Word + lesson deck ──── */}
+            <TodaysCarouselCard />
 
             {/* ── Cams Center: the Watch pillar's home ────────────── */}
             <CamsCenterCard />

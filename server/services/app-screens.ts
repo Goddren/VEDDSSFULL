@@ -16,6 +16,11 @@
  */
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
+
+// ESM: __dirname does not exist (live crash Dec 13, 2026: explainer job 5
+// died "__dirname is not defined" when a scene used a screen overlay).
+const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 export interface AppScreen {
   id: string;
@@ -61,8 +66,8 @@ export function screenImagePath(id: string): string | null {
     const candidates = [
       path.resolve(process.cwd(), 'dist/public/app-screens', screen.file),
       path.resolve(process.cwd(), 'client/public/app-screens', screen.file),
-      path.resolve(__dirname, '../public/app-screens', screen.file),
-      path.resolve(__dirname, '../../client/public/app-screens', screen.file),
+      path.resolve(MODULE_DIR, '../public/app-screens', screen.file),
+      path.resolve(MODULE_DIR, '../../client/public/app-screens', screen.file),
     ];
     found = candidates.find((c) => fs.existsSync(c)) ?? null;
     if (!found) console.warn(`[app-screens] ${screen.file} not found in any known location — scene will render without the screen overlay`);

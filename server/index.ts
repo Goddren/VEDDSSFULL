@@ -521,6 +521,15 @@ async function withRetry<T>(
     console.error(`[startup] ensureWorkforceCourseProgressTable import error (non-fatal):`, err?.message ?? err);
   }
 
+  // Ensure Today's Carousel table exists + the Dec 12 seed deck is in
+  // place (insert-if-absent; a published deck is never overwritten).
+  try {
+    const { ensureDailyCarouselsTable } = await import('./services/ensure-daily-carousels-table');
+    await ensureDailyCarouselsTable();
+  } catch (err: any) {
+    console.error(`[startup] ensureDailyCarouselsTable import error (non-fatal):`, err?.message ?? err);
+  }
+
   // Ensure Live Engine (FX SS AI Engine) durable config table exists, hydrate
   // propFirmMode/consistency-rule defaults from it so they survive this
   // restart, then resume any engine that was running when the process died.
@@ -1284,7 +1293,8 @@ async function withRetry<T>(
           ('training_module',        50,  1.0, 3, false, true, 'Completed an ambassador training module'),
           ('lesson_video_core',      50,  1.0, 1, false, true, 'Watched today''s Vault core lesson video'),
           ('lesson_video_marketing', 50,  1.0, 1, false, true, 'Watched today''s Vault marketing lesson video'),
-          ('devotional_streak_bonus',200, 1.0, 1, false, true, '5-day devotional streak bonus (weekly)')
+          ('devotional_streak_bonus',200, 1.0, 1, false, true, '5-day devotional streak bonus (weekly)'),
+          ('daily_carousel',          20, 1.0, 1, false, true, 'Completed today''s carousel deck')
         ON CONFLICT (action_type) DO UPDATE SET base_amount = EXCLUDED.base_amount
           WHERE vedd_reward_config.action_type IN ('devotional_solo','devotional_group')`);
       console.log('[startup] Devotional & daily-mission reward configs created/verified.');

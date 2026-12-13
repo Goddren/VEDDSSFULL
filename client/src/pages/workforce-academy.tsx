@@ -22,9 +22,13 @@ import { apiRequest } from "@/lib/queryClient";
 import { BUSINESS_LESSONS } from "@shared/lesson-videos";
 import { academyCardsFor, academyAudioFor } from "@shared/academy-visuals";
 import { ListenButton } from "@/components/listen-button";
+import { ShareButton } from "@/components/share-button";
+import { lessonShareText, lessonShareUrl } from "@shared/share-links";
 import { LessonPractice } from "@/components/lesson-practice";
 import { ACADEMY_PRACTICE } from "@shared/academy-practice";
 import { ZoomableCards } from "@/components/zoomable-cards";
+import { academyLessonVisualFor } from "@shared/academy-lesson-visuals";
+import { LessonVisualBlock } from "@/components/lesson-visual";
 
 // ─── Real Lesson Content ─────────────────────────────────────────────────────
 
@@ -1454,7 +1458,16 @@ function LessonPlayer({
               <h2 className="text-xl font-bold text-white">{lesson.title}</h2>
               <span className="text-xs text-gray-500 flex items-center gap-1"><Clock className="w-3 h-3" />{lesson.timeEstimate}</span>
               <ListenButton text={lessonListenText} audioUrl={academyAudioFor(courseId, lesson.number)} />
+              <ShareButton title={lesson.title}
+                text={lessonShareText(lesson.title, `${courseTitle} — Lesson ${lesson.number}. Read it or listen in G's voice.`)}
+                url={lessonShareUrl("academy", String(courseId), lesson.number)} />
             </div>
+            {academyLessonVisualFor(courseId, lesson.number) && (
+              <LessonVisualBlock
+                visual={academyLessonVisualFor(courseId, lesson.number)!}
+                lessonTitle={lesson.title}
+              />
+            )}
             {lessonVisuals && (
               <div className="mb-6">
                 {lessonVisuals.videoUrl && (
@@ -2048,6 +2061,19 @@ export default function WorkforceAcademyPage() {
   const [diffFilter, setDiffFilter] = useState("all");
   const [enrollments, setEnrollments] = useState<EnrolledCourse[]>([]);
   const [lessonOpen, setLessonOpen] = useState<{ courseId: number; lesson: number } | null>(null);
+
+  // Share deep link (/lesson/academy/:courseId/:lessonNumber lands here):
+  // auto-open the shared lesson so its Listen audio is one tap away.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const courseId = Number(params.get("course"));
+    const lesson = Number(params.get("lesson"));
+    if (Number.isInteger(courseId) && LESSON_CONTENT[courseId] &&
+        Number.isInteger(lesson) && lesson >= 1 &&
+        lesson <= LESSON_CONTENT[courseId].lessons.length) {
+      setLessonOpen({ courseId, lesson });
+    }
+  }, []);
 
   const isAdmin = !!(user as any)?.isAdmin;
   const name = (user as any)?.fullName || (user as any)?.username || "Learner";

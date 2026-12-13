@@ -67,6 +67,38 @@
 
 import type { GeneratedVideo, VideoQuality } from './video-generation';
 import { persistBuffer } from './content-asset-store';
+import { isProviderBenched, recordProviderOutcome } from './provider-credit';
+
+/** Why a render failed, in a shape callers can act on: 'filtered' means
+ *  the provider completed with no output / content-filtered the scene
+ *  (retry once with a simpler prompt, then an alternate model);
+ *  'credit' means top-up needed; 'error' is everything else. */
+export interface VideoFailure { kind: 'filtered' | 'credit' | 'error' | 'timeout'; message: string }
+export interface VideoResult { video: GeneratedVideo | null; failure?: VideoFailure }
+
+export function classifyVideoFailure(status: string, message: string): VideoFailure {
+  const m = String(message || '');
+  if (/no output|content.*(filter|policy|moderation)|filtered|safety|blocked by/i.test(m)) {
+    return { kind: 'filtered', message: m.slice(0, 300) || 'completed with no output (content may have been filtered)' };
+  }
+  if (/insufficient (credit|credits|balance)|402|payment required/i.test(m)) {
+    return { kind: 'credit', message: m.slice(0, 300) };
+  }
+  if (/timed out|timeout|poll budget/i.test(m)) return { kind: 'timeout', message: m.slice(0, 300) };
+  return { kind: 'error', message: (m || `video ended as "${status}"`).slice(0, 300) };
+}
+
+/** Simpler, filter-safer version of a scene prompt for the one retry
+ *  after a filtered/no-output completion: drops the quoted narration and
+ *  styling flourishes that most often trip Veo's filter, keeps the plain
+ *  action. Pure + exported for the check script. */
+export function sanitizeScenePrompt(prompt: string): string {
+  let p = String(prompt || '');
+  p = p.replace(/says:\s*"[^"]*"/gi, 'speaks to the camera');
+  p = p.replace(/gold chain|chains|fitted cap|hip-hop beat/gi, '');
+  p = p.replace(/\s+/g, ' ').trim();
+  return `A friendly presenter in a bright, clean setting speaks to the camera. ${p}`.slice(0, 1200);
+}
 
 export interface OpenRouterVideoOpts {
   durationSeconds: number;
@@ -219,7 +251,7 @@ async function runOpenRouterVideoJob(args: {
   maxPolls: number;
   quality: VideoQuality;
   logTag: string;
-}): Promise<GeneratedVideo | null> {
+}): Promise<VideoResult> {
   const { key, model } = args;
   const caps = await capsFor(model);
   const duration = nearestDuration(args.durationSeconds, caps.durations);
@@ -265,13 +297,14 @@ async function runOpenRouterVideoJob(args: {
     if (!submit.ok) {
       const body = await submit.text().catch(() => '');
       console.error('[openrouter-video] submit error:', submit.status, body.slice(0, 300));
-      return null;
+      recordProviderOutcome('openrouter', { ok: false, status: submit.status, message: body.slice(0, 300) });
+      return { video: null, failure: classifyVideoFailure(String(submit.status), body.slice(0, 300)) };
     }
     const queued = await submit.json() as any;
     const jobId = queued?.id;
     if (!jobId) {
       console.error('[openrouter-video] submit returned no job id');
-      return null;
+      return { video: null, failure: { kind: 'error', message: 'submit returned no job id' } };
     }
     const pollUrl = resolvePollUrl(queued?.polling_url, jobId);
 
@@ -300,9 +333,14 @@ async function runOpenRouterVideoJob(args: {
       if (pj?.error) lastError = String(pj.error);
     }
     if (status !== 'completed') {
+      const msg = lastError || (status === 'completed' ? '' : `video ended as "${status}" (poll budget exhausted or terminal failure)`);
       console.error(`[openrouter-video] video ended as "${status}"${lastError ? `: ${lastError.slice(0, 300)}` : ' (poll budget exhausted or terminal failure)'}`);
-      return null;
+      const failure = classifyVideoFailure(status, msg);
+      recordProviderOutcome('openrouter', { ok: false, message: msg });
+      return { video: null, failure };
     }
+    // Completed but no output = Veo filtered the scene (live Dec 13, 2026:
+    // "completed with no output (content may have been filtered)").
 
     // Download the bytes with auth (the content endpoint 401s without it),
     // then persist into the app's asset store so the rest of the pipeline
@@ -314,19 +352,21 @@ async function runOpenRouterVideoJob(args: {
     });
     if (!download.ok) {
       console.error('[openrouter-video] content download error:', download.status);
-      return null;
+      // A completed job whose content 404s/empty is the filtered shape.
+      return { video: null, failure: classifyVideoFailure('completed', download.status === 404 ? 'completed with no output (content may have been filtered)' : `content download HTTP ${download.status}`) };
     }
     const mimeType = download.headers.get('content-type') || 'video/mp4';
     const buf = Buffer.from(await download.arrayBuffer());
     const saved = await persistBuffer(buf, mimeType);
+    recordProviderOutcome('openrouter', { ok: true });
     if (saved) {
-      return { url: `${appBaseUrl()}${saved.url}`, provider: `openrouter:${model}`, quality: args.quality };
+      return { video: { url: `${appBaseUrl()}${saved.url}`, provider: `openrouter:${model}`, quality: args.quality } };
     }
     console.error('[openrouter-video] asset persistence failed — returning raw content URL (requires auth; last resort)');
-    return { url: contentUrl, provider: `openrouter:${model}`, quality: args.quality };
+    return { video: { url: contentUrl, provider: `openrouter:${model}`, quality: args.quality } };
   } catch (e: any) {
     console.error('[openrouter-video] error:', e.message);
-    return null;
+    return { video: null, failure: classifyVideoFailure('error', e.message) };
   }
 }
 
@@ -347,8 +387,9 @@ export async function generateOpenRouterVideo(
     console.error('[openrouter-video] OPENROUTER_API_KEY not set — cannot generate video');
     return null;
   }
+  if (isProviderBenched('openrouter')) return null;
   const model = opts.quality === 'high' ? HIGH_MODEL : FAST_MODEL;
-  return runOpenRouterVideoJob({
+  const r = await runOpenRouterVideoJob({
     key,
     model,
     prompt: styledPrompt,
@@ -362,6 +403,7 @@ export async function generateOpenRouterVideo(
     quality: opts.quality,
     logTag: `clip quality=${opts.quality}`,
   });
+  return r.video;
 }
 
 /**
@@ -386,36 +428,59 @@ export async function generateExplainerSceneViaOpenRouter(args: {
   negativePrompt?: string;
   maxWaitMs?: number;
 }): Promise<{ url: string; predictionId: string } | null> {
+  const r = await generateExplainerSceneDetailed(args);
+  return r.scene;
+}
+
+/** Detailed variant: filtered/no-output scenes retry ONCE with a
+ *  sanitized simpler prompt, then once on an alternate catalog model
+ *  (EXPLAINER_VIDEO_ALT_MODEL, default google/veo-3.1 when in catalog),
+ *  before giving up — instead of falling straight through to a
+ *  credit-out Replicate dead end (live Dec 13, 2026). */
+export async function generateExplainerSceneDetailed(args: {
+  prompt: string;
+  aspect: '9:16' | '16:9';
+  durationSeconds: number;
+  image?: string;
+  negativePrompt?: string;
+  maxWaitMs?: number;
+}): Promise<{ scene: { url: string; predictionId: string } | null; failure?: VideoFailure }> {
   const key = orKey();
   if (!key) throw new Error('OPENROUTER_API_KEY not set');
+  if (isProviderBenched('openrouter')) {
+    return { scene: null, failure: { kind: 'credit', message: 'OpenRouter is out of credit (benched) — top-up needed' } };
+  }
   const envModel = (process.env.EXPLAINER_VIDEO_MODEL || '').trim();
-  // EXPLAINER_VIDEO_MODEL defaults to the Replicate slug
-  // "google/veo-3.1-fast"; OpenRouter's catalog id for the same model is
-  // identical, so this is not theoretical — honor the env var only when
-  // it names a real catalog id (checked against the live catalog), else
-  // keep the OpenRouter default.
   let model = FAST_MODEL;
   if (envModel && envModel !== model) {
     if ((await fetchCatalog()).has(envModel)) model = envModel;
   }
   const maxPolls = Math.max(1, Math.floor((args.maxWaitMs ?? 8 * 60 * 1000) / POLL_INTERVAL_MS));
-  const video = await runOpenRouterVideoJob({
-    key,
-    model,
-    prompt: args.prompt,
+  const attempt = (prompt: string, m: string, image?: string) => runOpenRouterVideoJob({
+    key, model: m, prompt,
     durationSeconds: args.durationSeconds,
     resolution: '720p',
     aspect: args.aspect,
-    image: args.image,
+    image,
     withAudio: true,
     negativePrompt: args.negativePrompt,
     maxPolls,
     quality: 'high',
     logTag: 'explainer scene',
   });
-  if (!video) return null;
-  // The persisted URL is the durable app asset URL; the "prediction id"
-  // the explainer records for provenance carries the provider prefix the
-  // job meta derives the rendering provider from.
-  return { url: video.url, predictionId: `openrouter:${model}` };
+  let r = await attempt(args.prompt, model, args.image);
+  if (!r.video && r.failure?.kind === 'filtered') {
+    console.warn('[openrouter-video] scene filtered/no-output — retrying once with sanitized prompt');
+    r = await attempt(sanitizeScenePrompt(args.prompt), model, undefined);
+  }
+  if (!r.video && r.failure?.kind === 'filtered') {
+    const alt = (process.env.EXPLAINER_VIDEO_ALT_MODEL || 'google/veo-3.1').trim();
+    if (alt && alt !== model && (await fetchCatalog()).has(alt)) {
+      console.warn(`[openrouter-video] scene still filtered — trying alternate model ${alt}`);
+      r = await attempt(sanitizeScenePrompt(args.prompt), alt, undefined);
+      if (r.video) return { scene: { url: r.video.url, predictionId: `openrouter:${alt}` } };
+    }
+  }
+  if (!r.video) return { scene: null, failure: r.failure };
+  return { scene: { url: r.video.url, predictionId: `openrouter:${model}` } };
 }

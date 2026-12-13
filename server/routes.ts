@@ -430,6 +430,7 @@ function tlSignalGuard(params: {
 import veddTokenRouter from "./routes/vedd-token";
 import traderFeedRouter from "./routes/trader-feed";
 import camsCenterRouter from "./routes/cams-center";
+import carouselsRouter from "./routes/carousels";
 import agentCenterRouter from "./routes/agent-center";
 import tradovateRouter from "./routes/tradovate";
 import moomooRouter from "./routes/moomoo";
@@ -1271,6 +1272,7 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
   app.use('/api/vedd', veddTokenRouter);
   app.use('/api/trader-feed', traderFeedRouter);
   app.use('/api/cams-center', camsCenterRouter);
+  app.use('/api/carousels', carouselsRouter);
   app.use('/api/agent-center', agentCenterRouter);
   app.use('/api', tradovateRouter);
   app.use('/api', moomooRouter);
@@ -32875,12 +32877,46 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
       return res.status(403).json({ error: "Ambassador or admin only" });
     }
     try {
-      const { topic, slideCount, style } = req.body as { topic?: string; slideCount?: number; style?: 'explainer' | 'photo' };
+      const { topic, slideCount, style, source, dailyDeck } = req.body as { topic?: string; slideCount?: number; style?: 'explainer' | 'photo'; source?: string; dailyDeck?: boolean };
+      // One deck, every surface (Dec 12, 2026): when today's deck is
+      // asked for, return the daily_carousels deck (same one Vault
+      // Home shows) shaped for the ExplainerCarousel exporter. AI
+      // generation below is fallback only — no published deck, or an
+      // explicit custom topic from Content Studio.
+      if (source === 'daily' || source === 'today' || dailyDeck) {
+        const { ensureDailyCarouselsTable } = await import('./services/ensure-daily-carousels-table');
+        const { carouselToday, deckToExplainer } = await import('./services/daily-carousel-core');
+        const { pool } = await import('./db');
+        await ensureDailyCarouselsTable();
+        const r = await pool.query(
+          `SELECT carousel_date, lesson_number, word, principle, scripture, hook,
+                  sentiment, signals, slides, status
+             FROM daily_carousels
+            WHERE status = 'published' AND carousel_date <= $1::date
+            ORDER BY carousel_date DESC LIMIT 1`,
+          [carouselToday()],
+        );
+        if (r.rows[0]) {
+          const row = r.rows[0];
+          const deck = deckToExplainer({
+            date: row.carousel_date instanceof Date
+              ? row.carousel_date.toISOString().slice(0, 10)
+              : String(row.carousel_date).slice(0, 10),
+            lessonNumber: Number(row.lesson_number), word: row.word,
+            principle: row.principle, scripture: row.scripture, hook: row.hook,
+            sentiment: row.sentiment ?? {}, signals: row.signals ?? {},
+            slides: Array.isArray(row.slides) ? row.slides : [], status: 'published',
+          });
+          return res.json({ ...deck, style: 'explainer', deckDate: deck.date });
+        }
+        // No deck published yet — fall through to rules-bound AI.
+      }
       if (!topic) return res.status(400).json({ error: "topic is required" });
       const count = Math.min(Math.max(Math.round(slideCount ?? 6), 3), 8);
 
       const { generateSlideCarouselScript } = await import('./openai');
-      const script = await generateSlideCarouselScript(topic, count, u?.id);
+      const { CAROUSEL_RULES_PROMPT } = await import('./services/daily-carousel-core');
+      const script = await generateSlideCarouselScript(`${topic}\n\n${CAROUSEL_RULES_PROMPT}`, count, u?.id);
 
       // Sequential, not Promise.all: low-credit Replicate accounts are
       // throttled to a handful of requests/minute with a burst of 1, so
@@ -33223,6 +33259,26 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
       );
       const rows: any[] = Array.isArray(raw) ? raw : (raw as any).rows || [];
       res.json(rows);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // GET public devotional by date (social-share landing /devotional/:date;
+  // published only, no login, never generates, no token pay)
+  app.get("/api/devotionals/public/:date", async (req, res) => {
+    try {
+      const { date } = req.params;
+      if (date !== 'today' && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return res.status(400).json({ error: 'date must be YYYY-MM-DD or today' });
+      }
+      const raw = date === 'today'
+        ? await db.execute(sql`SELECT id, date, title, theme, scripture, scripture_text, reflection, prayer_points, affirmation, trading_tie_in, hero_image, minimum_minutes FROM devotionals WHERE is_published = true AND date <= CURRENT_DATE ORDER BY date DESC LIMIT 1`)
+        : await db.execute(sql`SELECT id, date, title, theme, scripture, scripture_text, reflection, prayer_points, affirmation, trading_tie_in, hero_image, minimum_minutes FROM devotionals WHERE is_published = true AND date = ${date} LIMIT 1`);
+      const rows: any[] = Array.isArray(raw) ? raw : (raw as any).rows || [];
+      if (!rows.length) return res.status(404).json({ error: 'No devotional for that date' });
+      const d = rows[0];
+      res.json({ ...d, date: d.date instanceof Date ? d.date.toISOString().slice(0, 10) : String(d.date).slice(0, 10) });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
