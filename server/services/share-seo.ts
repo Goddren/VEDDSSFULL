@@ -8,12 +8,12 @@
 // Copy: no profit promises, risk line in every description.
 
 import { pool } from '../db';
-import { SHARE_ORIGIN, SHARE_RISK_LINE, lessonAudioPath } from '@shared/share-links';
+import { SHARE_ORIGIN, SHARE_RISK_LINE, lessonAudioPath, devotionalAudioPath } from '@shared/share-links';
 
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-interface ShareOg { title: string; description: string; url: string; audio?: string }
+interface ShareOg { title: string; description: string; url: string; audio?: string; image?: string }
 
 function applyOg(html: string, og: ShareOg): string {
   const title = esc(og.title);
@@ -32,6 +32,12 @@ function applyOg(html: string, og: ShareOg): string {
   set(/<meta name="twitter:url" content=".*?"\s*\/>/, `<meta name="twitter:url" content="${url}" />`);
   set(/<meta name="twitter:title" content=".*?"\s*\/>/, `<meta name="twitter:title" content="${title}" />`);
   set(/<meta name="twitter:description" content=".*?"\s*\/>/, `<meta name="twitter:description" content="${description}" />`);
+  if (og.image) {
+    set(/<meta property="og:image" content=".*?"\s*\/>/,
+      `<meta property="og:image" content="${esc(og.image)}" />`);
+    set(/<meta name="twitter:image" content=".*?"\s*\/>/,
+      `<meta name="twitter:image" content="${esc(og.image)}" />`);
+  }
   if (og.audio) {
     set(/<meta property="og:audio" content=".*?"\s*\/>/,
       `<meta property="og:audio" content="${esc(og.audio)}" />\n<meta property="og:audio:type" content="audio/mpeg" />`);
@@ -63,6 +69,38 @@ export async function injectShareSeoMeta(html: string, url: string): Promise<str
             url: og.url,
           };
         }
+      }
+      return applyOg(html, og);
+    }
+
+
+    const devotional = url.match(/^\/devotional\/(\d{4}-\d{2}-\d{2}|today)(\?|$)/);
+    if (devotional) {
+      const date = devotional[1];
+      let og: ShareOg = {
+        title: "Today's Devotional | VEDD AI Trading Vault",
+        description: `Scripture, reflection, and trading wisdom — free daily at veddbuild.xyz. ${SHARE_RISK_LINE}`,
+        url: `${SHARE_ORIGIN}/devotional/${date}`,
+        image: `${SHARE_ORIGIN}/og-image.png`,
+      };
+      const r = await pool.query(
+        date === 'today'
+          ? `SELECT date, title, scripture, scripture_text, trading_tie_in, hero_image FROM devotionals
+              WHERE is_published = true AND date <= CURRENT_DATE ORDER BY date DESC LIMIT 1`
+          : `SELECT date, title, scripture, scripture_text, trading_tie_in, hero_image FROM devotionals
+              WHERE is_published = true AND date = $1::date LIMIT 1`,
+        date === 'today' ? [] : [date],
+      ).catch(() => null);
+      const row = r?.rows?.[0];
+      if (row) {
+        const rowDate = row.date instanceof Date ? row.date.toISOString().slice(0, 10) : String(row.date).slice(0, 10);
+        og = {
+          title: `${row.title} — ${row.scripture} | VEDD Daily Devotional`,
+          description: `"${row.scripture_text}" ${row.trading_tie_in ?? ''} Free at veddbuild.xyz. ${SHARE_RISK_LINE}`,
+          url: `${SHARE_ORIGIN}/devotional/${rowDate}`,
+          image: row.hero_image || og.image,
+          audio: `${SHARE_ORIGIN}${devotionalAudioPath(rowDate)}`,
+        };
       }
       return applyOg(html, og);
     }
