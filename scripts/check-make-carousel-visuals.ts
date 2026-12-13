@@ -64,7 +64,7 @@ check('C1 valid AI visual kept', (() => {
     type: 'anatomy', heading: 'Anatomy of a candle', caption: 'See the fight.',
     items: [{ label: 'High', note: 'Buyers best push' }, { label: 'Low', note: 'Sellers best drag' }],
   }, 'Candlesticks', 'One candle, whole fight', 'Open high low close.');
-  return v.type === 'anatomy' && v.items[0].label === 'High';
+  return v.type === 'anatomy' && v.imageId === 'candle-anatomy'; // real candle picture attached
 })());
 check('C2 garbage type falls back', isValidSlideVisual(normalizeSlideVisual(
   { type: 'sparkles', items: [{ label: 'x', note: 'y' }] }, 'Risk', 'No line', 'Stop loss first.')));
@@ -80,9 +80,9 @@ const exporter = readFileSync('client/src/components/content-studio/explainer-ca
 const core = readFileSync('server/services/daily-carousel-core.ts', 'utf8');
 check('D1 prompt requires visual per slide', openai.includes('VISUAL RULE (locked)') && openai.includes('No slide ships text-only'));
 check('D2 prompt lists diagram types', openai.includes('CAROUSEL_VISUAL_TYPES.join'));
-check('D3 generator ensures visual', openai.includes('ensureSlideVisual(s, topic, i)'));
+check('D3 generator ensures visual', openai.includes('ensureSlideVisual(s, topic, i, rawSlides.length)'));
 check('D4 endpoint passes visual through', routes.includes('visual: x.visual') && routes.includes('visual: slide.visual'));
-check('D5 exporter backfills + locked concept slide', exporter.includes('ensureSlideVisual(s, title, i)')
+check('D5 exporter backfills + locked concept slide', exporter.includes('ensureSlideVisual(s, title, i, slides.length)')
   && exporter.includes("variant: 'lesson-visual'"));
 check('D6 exporter draws guardrail/dials/gauge visuals', exporter.includes("type === 'guardrail'")
   && exporter.includes("type === 'dials'") && exporter.includes("type === 'gauge'"));

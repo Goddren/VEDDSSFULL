@@ -11384,12 +11384,12 @@ async function resolveToken(chainKey, token) {
   const c = DEFI_CHAINS[chainKey];
   const t = token.trim();
   if (/^0x[a-fA-F0-9]{40}$/i.test(t)) return "0x" + t.slice(2).toLowerCase();
-  const up = t.toUpperCase();
-  if (up === c.native || up === "ETH" || up === "NATIVE" || up === "POL" || up === "MATIC") return NATIVE_PSEUDO;
-  if (up === "USDC") return c.usdc;
-  if (up === "WETH") return c.weth;
+  const up2 = t.toUpperCase();
+  if (up2 === c.native || up2 === "ETH" || up2 === "NATIVE" || up2 === "POL" || up2 === "MATIC") return NATIVE_PSEUDO;
+  if (up2 === "USDC") return c.usdc;
+  if (up2 === "WETH") return c.weth;
   const idx = await loadTokenIndex(chainKey);
-  const candidates = SYMBOL_ALIASES[up] ?? [up];
+  const candidates = SYMBOL_ALIASES[up2] ?? [up2];
   for (const sym of candidates) {
     const addr = idx.get(sym);
     if (addr) return addr;
@@ -12142,6 +12142,763 @@ var init_defi_executor = __esm({
   }
 });
 
+// shared/subject-images.ts
+function subjectImageById(id) {
+  return SUBJECT_IMAGES.find((i) => i.id === id) ?? null;
+}
+function detectSubjectImage(text2) {
+  const hay = ` ${String(text2 || "").toLowerCase()} `;
+  for (const [re, id] of ALIASES) if (re.test(hay)) return subjectImageById(id);
+  return null;
+}
+function planSubjectImages(topic, count) {
+  const hay = String(topic || "").toLowerCase();
+  const family = FAMILIES.find((f) => f.re.test(hay));
+  if (family) {
+    return Array.from({ length: count }, (_, i) => subjectImageById(family.ids[i % family.ids.length]));
+  }
+  const single = detectSubjectImage(topic);
+  return Array.from({ length: count }, () => single);
+}
+function resolveSlideImage(topic, heading, body, index = 0, total = 1) {
+  const own = detectSubjectImage(`${heading} ${body}`);
+  if (own) return own;
+  const plan = planSubjectImages(topic, Math.max(total, index + 1));
+  return plan[index] ?? null;
+}
+var down, up, CANDLESTICK_PATTERNS, CHART_PATTERNS, seq, INDICATOR_IMAGES, LINES_IMAGES, SUBJECT_IMAGES, SUBJECT_IMAGE_IDS, ALIASES, FAMILIES;
+var init_subject_images = __esm({
+  "shared/subject-images.ts"() {
+    "use strict";
+    down = (n, from, step) => Array.from({ length: n }, (_, i) => {
+      const o = from - i * step;
+      return [o, o + 2, o - step - 2, o - step];
+    });
+    up = (n, from, step) => Array.from({ length: n }, (_, i) => {
+      const o = from + i * step;
+      return [o, o + step + 2, o - 2, o + step];
+    });
+    CANDLESTICK_PATTERNS = [
+      {
+        kind: "candlestick",
+        id: "candle-anatomy",
+        name: "Anatomy of one candle",
+        bias: "indecision",
+        signal: "One candle is the whole fight: open, high, low, close. Body = who won. Wicks = where price got rejected.",
+        candles: [[38, 88, 14, 72]],
+        highlight: [0],
+        labels: [
+          { text: "HIGH \u2014 buyers' best push", at: 0, anchor: "high" },
+          { text: "CLOSE \u2014 who won", at: 0, anchor: "close" },
+          { text: "OPEN \u2014 where it started", at: 0, anchor: "open" },
+          { text: "LOW \u2014 sellers' best drag", at: 0, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "doji",
+        name: "Doji",
+        bias: "indecision",
+        signal: "Open and close at the same spot \u2014 nobody won. After a run, a doji says the move is tired. Wait for confirmation.",
+        candles: [...up(3, 30, 11), [63, 78, 48, 63.5]],
+        highlight: [3],
+        labels: [
+          { text: "long upper wick \u2014 buyers rejected", at: 3, anchor: "high" },
+          { text: "open \u2248 close \u2014 a tie", at: 3, anchor: "close" },
+          { text: "long lower wick \u2014 sellers rejected", at: 3, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "hammer",
+        name: "Hammer",
+        bias: "bullish",
+        signal: "Sellers dragged it down, buyers snatched it back before the close. At the bottom of a drop, that's a reversal warning.",
+        candles: [...down(3, 78, 12), [42, 46, 14, 44]],
+        highlight: [3],
+        labels: [
+          { text: "small body up top", at: 3, anchor: "close" },
+          { text: "long lower wick \u2014 dip bought up", at: 3, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "inverted-hammer",
+        name: "Inverted Hammer",
+        bias: "bullish",
+        signal: "Buyers pushed it way up, sellers pulled it back \u2014 but buyers showed up at the bottom. Needs a green confirm next candle.",
+        candles: [...down(3, 80, 12), [42, 74, 39, 45]],
+        highlight: [3],
+        labels: [
+          { text: "long upper wick \u2014 buyers tested higher", at: 3, anchor: "high" },
+          { text: "small body down low", at: 3, anchor: "open" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "shooting-star",
+        name: "Shooting Star",
+        bias: "bearish",
+        signal: "Same shape as inverted hammer, but at the TOP of a run: buyers pushed, got rejected hard. Reversal warning down.",
+        candles: [...up(3, 28, 12), [64, 92, 61, 66]],
+        highlight: [3],
+        labels: [
+          { text: "long upper wick \u2014 push rejected", at: 3, anchor: "high" },
+          { text: "small body \u2014 closed near open", at: 3, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "hanging-man",
+        name: "Hanging Man",
+        bias: "bearish",
+        signal: "Hammer shape at the TOP of a run. Sellers showed they can drag it down \u2014 if the next candle confirms, get careful.",
+        candles: [...up(3, 26, 12), [62, 66, 34, 64]],
+        highlight: [3],
+        labels: [
+          { text: "small body at the top", at: 3, anchor: "close" },
+          { text: "long lower wick \u2014 sellers flexed", at: 3, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "bullish-engulfing",
+        name: "Bullish Engulfing",
+        bias: "bullish",
+        signal: "A big green body swallows the whole red candle before it. Buyers just took the wheel \u2014 classic bottom signal.",
+        candles: [...down(2, 80, 10), [58, 61, 44, 47], [45, 74, 43, 72]],
+        highlight: [2, 3],
+        labels: [
+          { text: "red candle \u2014 sellers in control", at: 2, anchor: "high" },
+          { text: "green body swallows it whole", at: 3, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "bearish-engulfing",
+        name: "Bearish Engulfing",
+        bias: "bearish",
+        signal: "A big red body swallows the whole green candle before it at the top. Sellers just took the wheel.",
+        candles: [...up(2, 26, 11), [50, 62, 47, 59], [61, 63, 34, 37]],
+        highlight: [2, 3],
+        labels: [
+          { text: "green candle \u2014 buyers in control", at: 2, anchor: "low" },
+          { text: "red body swallows it whole", at: 3, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "morning-star",
+        name: "Morning Star",
+        bias: "bullish",
+        signal: "Three acts: big red, tiny pause, big green closing back into the red. The night ends \u2014 bottom reversal.",
+        candles: [...down(2, 84, 8), [66, 68, 40, 43], [42, 48, 38, 45], [46, 76, 44, 73]],
+        highlight: [2, 3, 4],
+        labels: [
+          { text: "1 \xB7 big red \u2014 sellers push", at: 2, anchor: "high" },
+          { text: "2 \xB7 tiny star \u2014 pause", at: 3, anchor: "low" },
+          { text: "3 \xB7 big green \u2014 buyers answer", at: 4, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "evening-star",
+        name: "Evening Star",
+        bias: "bearish",
+        signal: "Big green, tiny pause at the top, big red closing back into the green. Day is over \u2014 top reversal.",
+        candles: [...up(2, 22, 9), [42, 68, 40, 65], [66, 72, 62, 68], [67, 69, 38, 41]],
+        highlight: [2, 3, 4],
+        labels: [
+          { text: "1 \xB7 big green \u2014 buyers push", at: 2, anchor: "low" },
+          { text: "2 \xB7 tiny star \u2014 pause", at: 3, anchor: "high" },
+          { text: "3 \xB7 big red \u2014 sellers answer", at: 4, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "harami",
+        name: "Harami",
+        bias: "indecision",
+        signal: "A small candle tucked inside the big one before it \u2014 momentum just stalled. The pause before a possible turn.",
+        candles: [...down(2, 84, 8), [66, 68, 36, 39], [52, 56, 46, 50]],
+        highlight: [2, 3],
+        labels: [
+          { text: "big mother candle", at: 2, anchor: "high" },
+          { text: "small candle inside her range", at: 3, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "marubozu",
+        name: "Marubozu",
+        bias: "bullish",
+        signal: "All body, no wicks \u2014 buyers owned it from open to close, no rejection anywhere. Pure conviction candle.",
+        candles: [...down(2, 62, 6), [44, 82, 44, 82]],
+        highlight: [2],
+        labels: [
+          { text: "close = high \u2014 no upper wick", at: 2, anchor: "high" },
+          { text: "open = low \u2014 no lower wick", at: 2, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "spinning-top",
+        name: "Spinning Top",
+        bias: "indecision",
+        signal: "Small body, wicks both ways \u2014 buyers and sellers both took shots, nobody landed. Indecision; wait for the next candle.",
+        candles: [...up(3, 30, 10), [58, 76, 42, 61]],
+        highlight: [3],
+        labels: [
+          { text: "wick up \u2014 buyers tried", at: 3, anchor: "high" },
+          { text: "tiny body \u2014 tie game", at: 3, anchor: "close" },
+          { text: "wick down \u2014 sellers tried", at: 3, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "three-white-soldiers",
+        name: "Three White Soldiers",
+        bias: "bullish",
+        signal: "Three strong green candles marching up, each closing higher. Buyers in formation \u2014 trend reversal with muscle.",
+        candles: [...down(2, 56, 6), [42, 60, 40, 58], [54, 72, 52, 70], [66, 84, 64, 82]],
+        highlight: [2, 3, 4],
+        labels: [
+          { text: "soldier 1 \u2014 buyers step in", at: 2, anchor: "low" },
+          { text: "soldier 3 \u2014 higher close again", at: 4, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "three-black-crows",
+        name: "Three Black Crows",
+        bias: "bearish",
+        signal: "Three strong red candles marching down, each closing lower. Sellers in formation \u2014 top reversal with muscle.",
+        candles: [...up(2, 40, 7), [60, 62, 42, 44], [48, 50, 30, 32], [36, 38, 18, 20]],
+        highlight: [2, 3, 4],
+        labels: [
+          { text: "crow 1 \u2014 sellers step in", at: 2, anchor: "high" },
+          { text: "crow 3 \u2014 lower close again", at: 4, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "piercing-line",
+        name: "Piercing Line",
+        bias: "bullish",
+        signal: "Red candle, then green opens lower but closes back above the red's halfway point. Buyers pierced the selling.",
+        candles: [...down(2, 82, 8), [64, 66, 42, 45], [40, 62, 38, 59]],
+        highlight: [2, 3],
+        labels: [
+          { text: "red body \u2014 sellers push", at: 2, anchor: "high" },
+          { text: "green closes past halfway up", at: 3, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "dark-cloud-cover",
+        name: "Dark Cloud Cover",
+        bias: "bearish",
+        signal: "Green candle, then red opens higher but closes back below the green's halfway point. A cloud over the rally.",
+        candles: [...up(2, 24, 9), [44, 66, 42, 63], [68, 70, 46, 50]],
+        highlight: [2, 3],
+        labels: [
+          { text: "green body \u2014 buyers push", at: 2, anchor: "low" },
+          { text: "red closes past halfway down", at: 3, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "tweezer-bottom",
+        name: "Tweezer Bottom",
+        bias: "bullish",
+        signal: "Two candles, same exact low \u2014 sellers hit that floor twice and couldn't break it. The floor is real.",
+        candles: [...down(2, 80, 12), [54, 57, 30, 36], [37, 58, 30, 55]],
+        highlight: [2, 3],
+        labels: [
+          { text: "first test of the floor", at: 2, anchor: "low" },
+          { text: "same low \u2014 floor holds", at: 3, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "tweezer-top",
+        name: "Tweezer Top",
+        bias: "bearish",
+        signal: "Two candles, same exact high \u2014 buyers hit that ceiling twice and couldn't break it. The ceiling is real.",
+        candles: [...up(2, 24, 12), [50, 76, 47, 70], [69, 76, 48, 53]],
+        highlight: [2, 3],
+        labels: [
+          { text: "first test of the ceiling", at: 2, anchor: "high" },
+          { text: "same high \u2014 ceiling holds", at: 3, anchor: "high" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "dragonfly-doji",
+        name: "Dragonfly Doji",
+        bias: "bullish",
+        signal: "Open, high, close all at the top, one long tail down \u2014 sellers got fully rejected. Bullish at a bottom.",
+        candles: [...down(3, 80, 12), [44, 46, 12, 45]],
+        highlight: [3],
+        labels: [
+          { text: "open \u2248 high \u2248 close", at: 3, anchor: "close" },
+          { text: "one long tail \u2014 dip rejected", at: 3, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "gravestone-doji",
+        name: "Gravestone Doji",
+        bias: "bearish",
+        signal: "Open, low, close all at the bottom, one long wick up \u2014 buyers got fully rejected. Bearish at a top.",
+        candles: [...up(3, 26, 12), [64, 92, 62, 65]],
+        highlight: [3],
+        labels: [
+          { text: "one long wick \u2014 rally rejected", at: 3, anchor: "high" },
+          { text: "open \u2248 low \u2248 close", at: 3, anchor: "open" }
+        ]
+      }
+    ];
+    CHART_PATTERNS = [
+      {
+        kind: "chart-pattern",
+        id: "head-and-shoulders",
+        name: "Head and Shoulders",
+        bias: "bearish",
+        signal: "Left shoulder, higher head, right shoulder \u2014 buyers ran out of strength. Break the neckline and the top is in.",
+        points: [[0, 34], [0.14, 62], [0.28, 44], [0.44, 84], [0.6, 44], [0.74, 62], [0.88, 42], [1, 24]],
+        neckline: 43,
+        labels: [
+          { text: "left shoulder", at: 0.14, anchor: "point", y: 62 },
+          { text: "HEAD \u2014 highest push", at: 0.44, anchor: "point", y: 84 },
+          { text: "right shoulder \u2014 weaker", at: 0.74, anchor: "point", y: 62 },
+          { text: "neckline breaks = confirmed", at: 0.9, anchor: "point", y: 43 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "inverse-head-and-shoulders",
+        name: "Inverse Head and Shoulders",
+        bias: "bullish",
+        signal: "The flip: shoulder, deeper head, shoulder at the bottom. Break up through the neckline and the bottom is in.",
+        points: [[0, 66], [0.14, 40], [0.28, 58], [0.44, 18], [0.6, 58], [0.74, 40], [0.88, 60], [1, 78]],
+        neckline: 59,
+        labels: [
+          { text: "left shoulder", at: 0.14, anchor: "point", y: 40 },
+          { text: "HEAD \u2014 deepest drop", at: 0.44, anchor: "point", y: 18 },
+          { text: "right shoulder \u2014 higher low", at: 0.74, anchor: "point", y: 40 },
+          { text: "neckline breaks = confirmed", at: 0.9, anchor: "point", y: 59 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "double-top",
+        name: "Double Top",
+        bias: "bearish",
+        signal: "Price hit the same ceiling twice and got turned away both times. Lose the middle valley and it's confirmed down.",
+        points: [[0, 30], [0.2, 78], [0.42, 52], [0.64, 78], [0.84, 50], [1, 30]],
+        neckline: 51,
+        labels: [
+          { text: "top 1 \u2014 ceiling", at: 0.2, anchor: "point", y: 78 },
+          { text: "top 2 \u2014 same ceiling, rejected", at: 0.64, anchor: "point", y: 78 },
+          { text: "valley breaks = confirmed", at: 0.85, anchor: "point", y: 51 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "double-bottom",
+        name: "Double Bottom",
+        bias: "bullish",
+        signal: "Price hit the same floor twice and bounced both times. Break the middle peak and it's confirmed up.",
+        points: [[0, 72], [0.2, 24], [0.42, 50], [0.64, 24], [0.84, 52], [1, 74]],
+        neckline: 51,
+        labels: [
+          { text: "bottom 1 \u2014 floor", at: 0.2, anchor: "point", y: 24 },
+          { text: "bottom 2 \u2014 same floor, held", at: 0.64, anchor: "point", y: 24 },
+          { text: "peak breaks = confirmed", at: 0.85, anchor: "point", y: 51 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "ascending-triangle",
+        name: "Ascending Triangle",
+        bias: "bullish",
+        signal: "Flat ceiling, rising floor \u2014 buyers keep paying more, squeezing price against resistance. Breakout usually goes up.",
+        points: [[0, 30], [0.16, 74], [0.34, 44], [0.5, 74], [0.66, 56], [0.8, 74], [0.9, 64], [1, 88]],
+        neckline: 74,
+        labels: [
+          { text: "flat resistance ceiling", at: 0.5, anchor: "point", y: 74 },
+          { text: "higher lows \u2014 buyers squeeze", at: 0.66, anchor: "point", y: 56 },
+          { text: "breakout", at: 0.97, anchor: "point", y: 88 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "descending-triangle",
+        name: "Descending Triangle",
+        bias: "bearish",
+        signal: "Flat floor, falling ceiling \u2014 sellers keep accepting less, squeezing price against support. Breakdown usually goes down.",
+        points: [[0, 72], [0.16, 28], [0.34, 58], [0.5, 28], [0.66, 46], [0.8, 28], [0.9, 38], [1, 14]],
+        neckline: 28,
+        labels: [
+          { text: "flat support floor", at: 0.5, anchor: "point", y: 28 },
+          { text: "lower highs \u2014 sellers squeeze", at: 0.66, anchor: "point", y: 46 },
+          { text: "breakdown", at: 0.97, anchor: "point", y: 14 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "bull-flag",
+        name: "Bull Flag",
+        bias: "bullish",
+        signal: "Sharp pole up, then a small slanted drift down \u2014 a breather, not a reversal. Break the flag top and the run continues.",
+        points: [[0, 18], [0.3, 80], [0.44, 66], [0.56, 74], [0.68, 60], [0.8, 68], [1, 92]],
+        labels: [
+          { text: "the pole \u2014 sharp run up", at: 0.18, anchor: "point", y: 52 },
+          { text: "the flag \u2014 small drift down", at: 0.62, anchor: "point", y: 74 },
+          { text: "continuation", at: 0.97, anchor: "point", y: 92 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "bear-flag",
+        name: "Bear Flag",
+        bias: "bearish",
+        signal: "Sharp pole down, small slanted drift up \u2014 a breather before more downside. Lose the flag bottom and it continues.",
+        points: [[0, 84], [0.3, 22], [0.44, 36], [0.56, 28], [0.68, 42], [0.8, 34], [1, 10]],
+        labels: [
+          { text: "the pole \u2014 sharp drop", at: 0.18, anchor: "point", y: 52 },
+          { text: "the flag \u2014 small drift up", at: 0.62, anchor: "point", y: 42 },
+          { text: "continuation", at: 0.97, anchor: "point", y: 10 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "rising-wedge",
+        name: "Rising Wedge",
+        bias: "bearish",
+        signal: "Price climbs but the range keeps narrowing \u2014 each push gains less. Wedges rising like this usually break DOWN.",
+        points: [[0, 22], [0.16, 52], [0.3, 36], [0.46, 64], [0.6, 50], [0.74, 72], [0.86, 62], [1, 34]],
+        labels: [
+          { text: "higher highs, barely", at: 0.74, anchor: "point", y: 72 },
+          { text: "range narrowing \u2014 momentum dying", at: 0.45, anchor: "point", y: 36 },
+          { text: "breaks down", at: 0.97, anchor: "point", y: 34 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "falling-wedge",
+        name: "Falling Wedge",
+        bias: "bullish",
+        signal: "Price slides but the range keeps narrowing \u2014 sellers running out of steam. Wedges falling like this usually break UP.",
+        points: [[0, 80], [0.16, 50], [0.3, 66], [0.46, 38], [0.6, 52], [0.74, 30], [0.86, 40], [1, 68]],
+        labels: [
+          { text: "lower lows, barely", at: 0.74, anchor: "point", y: 30 },
+          { text: "range narrowing \u2014 selling dying", at: 0.45, anchor: "point", y: 66 },
+          { text: "breaks up", at: 0.97, anchor: "point", y: 68 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "cup-and-handle",
+        name: "Cup and Handle",
+        bias: "bullish",
+        signal: "A rounded U recovery (the cup), a small dip (the handle), then breakout over the rim. Slow base, strong launch.",
+        points: [[0, 74], [0.12, 46], [0.26, 28], [0.42, 22], [0.58, 30], [0.7, 52], [0.78, 74], [0.86, 62], [0.93, 70], [1, 90]],
+        neckline: 74,
+        labels: [
+          { text: "the cup \u2014 rounded base", at: 0.42, anchor: "point", y: 22 },
+          { text: "the handle \u2014 small dip", at: 0.86, anchor: "point", y: 62 },
+          { text: "rim breaks = launch", at: 0.97, anchor: "point", y: 90 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "support-resistance",
+        name: "Support & Resistance",
+        bias: "either",
+        signal: "Support is the floor buyers defend, resistance the ceiling sellers defend. Trade the reaction at the line, not the middle.",
+        points: [[0, 58], [0.14, 76], [0.28, 40], [0.42, 76], [0.56, 40], [0.7, 76], [0.84, 44], [1, 62]],
+        labels: [
+          { text: "RESISTANCE \u2014 ceiling sellers defend", at: 0.42, anchor: "point", y: 76 },
+          { text: "SUPPORT \u2014 floor buyers defend", at: 0.56, anchor: "point", y: 40 }
+        ]
+      }
+    ];
+    seq = (n, f) => Array.from({ length: n }, (_, i) => Math.round(f(i) * 10) / 10);
+    INDICATOR_IMAGES = [
+      {
+        kind: "indicator",
+        id: "rsi",
+        name: "RSI \u2014 Relative Strength Index",
+        signal: "RSI runs 0\u2013100. Over 70 = stretched hot, under 30 = washed out. It's a speedometer, not a signal by itself.",
+        price: seq(24, (i) => 34 + i * 2.1 + Math.sin(i / 2.4) * 4),
+        panel: {
+          name: "RSI",
+          values: seq(24, (i) => 42 + i * 1.7 + Math.sin(i / 2.4) * 7),
+          guides: [[70, "70 \u2014 overbought"], [30, "30 \u2014 oversold"]]
+        },
+        labels: [
+          { text: "price climbing", at: 0.8, anchor: "point", y: 82 },
+          { text: "RSI pushing over 70 \u2014 stretched", at: 0.8, anchor: "point", y: 20 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "rsi-divergence",
+        name: "RSI Divergence",
+        signal: "Price makes a higher high but RSI makes a lower high \u2014 momentum is lying. That's bearish divergence: the run is tired.",
+        price: [40, 48, 58, 66, 60, 54, 58, 66, 74, 80, 76, 70],
+        panel: {
+          name: "RSI",
+          values: [46, 56, 68, 76, 68, 58, 60, 64, 67, 65, 58, 50],
+          guides: [[70, "70"], [30, "30"]]
+        },
+        labels: [
+          { text: "price: HIGHER high", at: 0.82, anchor: "point", y: 80 },
+          { text: "RSI: LOWER high \u2014 divergence", at: 0.82, anchor: "point", y: 18 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "macd",
+        name: "MACD",
+        signal: "Fast line crosses over the slow signal line = momentum shifting up. Histogram bars shrinking = the move is losing steam.",
+        price: seq(24, (i) => 40 + Math.sin(i / 3.4) * 12 + i * 1.1),
+        panel: {
+          name: "MACD",
+          zero: true,
+          values: seq(24, (i) => Math.sin(i / 3.4 - 0.5) * 26),
+          bars: true
+        },
+        labels: [
+          { text: "histogram bars grow \u2014 momentum builds", at: 0.72, anchor: "point", y: 18 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "moving-average-crossover",
+        name: "Moving Average Crossover",
+        signal: "Fast average crosses ABOVE the slow one (golden cross) = trend turning up. Below (death cross) = trend turning down.",
+        price: seq(26, (i) => 62 - i * 1.15 + Math.max(0, i - 13) * 2.6 + Math.sin(i / 2) * 2.5),
+        overlays: [
+          { name: "fast MA", values: seq(26, (i) => 62 - i * 1.05 + Math.max(0, i - 13) * 2.3) },
+          { name: "slow MA", values: seq(26, (i) => 58 - i * 0.45 + Math.max(0, i - 16) * 1.1), dashed: true }
+        ],
+        labels: [
+          { text: "fast MA crosses ABOVE slow MA", at: 0.62, anchor: "point", y: 62 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "bollinger-bands",
+        name: "Bollinger Bands",
+        signal: "Bands wrap price like a rubber band. Squeeze = quiet before a move. Riding the upper band = strong, not automatically a sell.",
+        price: seq(26, (i) => 50 + Math.sin(i / 2.6) * (4 + Math.max(0, i - 14) * 1.6) + Math.max(0, i - 15) * 1.8),
+        overlays: [
+          { name: "upper band", values: seq(26, (i) => 58 + Math.max(0, i - 15) * 2.6) },
+          { name: "middle (20 MA)", values: seq(26, (i) => 50 + Math.max(0, i - 15) * 1.8), dashed: true },
+          { name: "lower band", values: seq(26, (i) => 42 + Math.max(0, i - 15) * 1) }
+        ],
+        labels: [
+          { text: "the squeeze \u2014 bands pinch", at: 0.4, anchor: "point", y: 64 },
+          { text: "expansion \u2014 move releases", at: 0.85, anchor: "point", y: 84 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "vwap",
+        name: "VWAP",
+        signal: "VWAP is the average price weighted by volume \u2014 the day's fair price. Above it buyers are winning the day, below it sellers are.",
+        price: seq(24, (i) => 46 + Math.sin(i / 3) * 9 + i * 0.9),
+        overlays: [{ name: "VWAP", values: seq(24, (i) => 47 + i * 0.75), dashed: true }],
+        labels: [
+          { text: "price above VWAP \u2014 buyers winning", at: 0.78, anchor: "point", y: 80 },
+          { text: "VWAP \u2014 fair price line", at: 0.3, anchor: "point", y: 40 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "fibonacci",
+        name: "Fibonacci Retracement",
+        signal: "After a big move, price often pulls back to 38.2%, 50%, or 61.8% of it before continuing. Those are the watch levels.",
+        price: [24, 34, 46, 58, 70, 82, 76, 68, 62, 58, 64, 74, 84],
+        levels: [
+          { y: 82, label: "0% \u2014 swing high" },
+          { y: 60, label: "38.2%" },
+          { y: 53, label: "50%" },
+          { y: 46, label: "61.8% \u2014 golden pocket" },
+          { y: 24, label: "100% \u2014 swing low" }
+        ],
+        labels: [
+          { text: "pullback stalls near 61.8%", at: 0.72, anchor: "point", y: 58 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "volume",
+        name: "Volume",
+        signal: "Volume is conviction. Breakouts on big green bars are real; breakouts on tiny bars are usually fakeouts.",
+        price: [44, 46, 45, 47, 46, 48, 47, 49, 52, 58, 66, 74, 80],
+        panel: { name: "VOLUME", bars: true, values: [22, 18, 20, 17, 19, 16, 18, 21, 34, 52, 68, 80, 64] },
+        labels: [
+          { text: "quiet base \u2014 low volume", at: 0.25, anchor: "point", y: 18 },
+          { text: "breakout bars explode \u2014 conviction", at: 0.85, anchor: "point", y: 18 }
+        ]
+      }
+    ];
+    LINES_IMAGES = [
+      {
+        kind: "lines",
+        id: "options-payoff",
+        name: "Options Payoff \u2014 Call vs Put",
+        signal: "Call pays when price rises past the strike; put pays when it falls. Flat part = max loss is the premium you paid.",
+        xLabel: "stock price at expiry \u2192",
+        yLabel: "profit / loss",
+        series: [
+          { name: "CALL", points: [[0, 34], [0.5, 34], [1, 88]] },
+          { name: "PUT", points: [[0, 88], [0.5, 34], [1, 34]], dashed: true }
+        ],
+        labels: [
+          { text: "strike price", at: 0.5, anchor: "point", y: 26 },
+          { text: "flat = premium lost, capped", at: 0.22, anchor: "point", y: 44 }
+        ]
+      },
+      {
+        kind: "lines",
+        id: "leverage-margin",
+        name: "Leverage & Margin",
+        signal: "Leverage multiplies BOTH ways: 10x means a 1% move is 10% of your margin \u2014 and a 10% move against you wipes it. Liquidation is real.",
+        xLabel: "price move against you \u2192",
+        yLabel: "your margin left",
+        series: [
+          { name: "1x \u2014 no leverage", points: [[0, 88], [1, 78]] },
+          { name: "10x leverage", points: [[0, 88], [0.1, 8], [1, 8]] }
+        ],
+        labels: [
+          { text: "10% move = margin gone at 10x", at: 0.12, anchor: "point", y: 20 }
+        ]
+      },
+      {
+        kind: "lines",
+        id: "order-types",
+        name: "Order Types on a Chart",
+        signal: "Market = now at any price. Limit = only at your price or better. Stop = triggers when price hits your line. Know which one you're placing.",
+        xLabel: "time \u2192",
+        yLabel: "price",
+        series: [
+          { name: "price", points: [[0, 40], [0.2, 58], [0.4, 48], [0.6, 70], [0.8, 62], [1, 78]] },
+          { name: "limit buy", points: [[0, 34], [1, 34]], dashed: true },
+          { name: "stop loss", points: [[0, 22], [1, 22]], dashed: true }
+        ],
+        labels: [
+          { text: "LIMIT \u2014 buy only down here", at: 0.5, anchor: "point", y: 38 },
+          { text: "STOP \u2014 exit if it falls here", at: 0.5, anchor: "point", y: 14 }
+        ]
+      }
+    ];
+    SUBJECT_IMAGES = [
+      ...CANDLESTICK_PATTERNS,
+      ...CHART_PATTERNS,
+      ...INDICATOR_IMAGES,
+      ...LINES_IMAGES
+    ];
+    SUBJECT_IMAGE_IDS = SUBJECT_IMAGES.map((i) => i.id);
+    ALIASES = [
+      [/\binverted hammer\b/, "inverted-hammer"],
+      [/\bshooting star\b/, "shooting-star"],
+      [/\bhanging man\b/, "hanging-man"],
+      [/\bdragonfly\b/, "dragonfly-doji"],
+      [/\bgravestone\b/, "gravestone-doji"],
+      [/\bbullish engulfing\b/, "bullish-engulfing"],
+      [/\bbearish engulfing\b/, "bearish-engulfing"],
+      [/\bmorning star\b/, "morning-star"],
+      [/\bevening star\b/, "evening-star"],
+      [/\bthree white soldiers\b/, "three-white-soldiers"],
+      [/\bthree black crows\b/, "three-black-crows"],
+      [/\bpiercing line\b/, "piercing-line"],
+      [/\bdark cloud\b/, "dark-cloud-cover"],
+      [/\btweezer (bottom|low)s?\b/, "tweezer-bottom"],
+      [/\btweezer (top|high)s?\b/, "tweezer-top"],
+      [/\bspinning top\b/, "spinning-top"],
+      [/\bmarubozu\b/, "marubozu"],
+      [/\bharami\b/, "harami"],
+      [/\bdoji\b/, "doji"],
+      [/\bhammer\b/, "hammer"],
+      [/\bengulfing\b/, "bullish-engulfing"],
+      [/\bcandle anatomy\b|\banatomy of a candle\b|\bparts of a candle\b|\bohlc\b/, "candle-anatomy"],
+      [/\binverse head and shoulders\b|\binverted head and shoulders\b/, "inverse-head-and-shoulders"],
+      [/\bhead and shoulders\b/, "head-and-shoulders"],
+      [/\bdouble top\b/, "double-top"],
+      [/\bdouble bottom\b/, "double-bottom"],
+      [/\bascending triangle\b/, "ascending-triangle"],
+      [/\bdescending triangle\b/, "descending-triangle"],
+      [/\bbull flag\b/, "bull-flag"],
+      [/\bbear flag\b/, "bear-flag"],
+      [/\brising wedge\b/, "rising-wedge"],
+      [/\bfalling wedge\b/, "falling-wedge"],
+      [/\bcup and handle\b/, "cup-and-handle"],
+      [/\bsupport and resistance\b|\bsupport & resistance\b|\bs\/r\b/, "support-resistance"],
+      [/\brsi divergence\b|\bdivergence\b/, "rsi-divergence"],
+      [/\brsi\b|relative strength/, "rsi"],
+      [/\bmacd\b/, "macd"],
+      [/\bgolden cross\b|\bdeath cross\b|\bmoving average\b|\bema\b|\bsma\b/, "moving-average-crossover"],
+      [/\bbollinger\b/, "bollinger-bands"],
+      [/\bvwap\b/, "vwap"],
+      [/\bfibonacci\b|\bfib\b/, "fibonacci"],
+      [/\bvolume\b/, "volume"],
+      [/\boptions? (payoff|basics|explained)\b|\bcall vs put\b|\bcalls and puts\b/, "options-payoff"],
+      [/\bleverage\b|\bmargin call\b|\bliquidation\b/, "leverage-margin"],
+      [/\border types?\b|\blimit order\b|\bstop order\b|\bmarket order\b/, "order-types"]
+    ];
+    FAMILIES = [
+      {
+        re: /\bcandlesticks?\b|\bcandle (types|patterns|sticks)\b|\bcandles\b/,
+        ids: [
+          "candle-anatomy",
+          "doji",
+          "hammer",
+          "bullish-engulfing",
+          "shooting-star",
+          "morning-star",
+          "bearish-engulfing",
+          "spinning-top",
+          "three-white-soldiers",
+          "evening-star",
+          "marubozu",
+          "tweezer-bottom"
+        ]
+      },
+      {
+        re: /\bchart patterns?\b|\bprice patterns?\b/,
+        ids: [
+          "head-and-shoulders",
+          "double-bottom",
+          "ascending-triangle",
+          "bull-flag",
+          "double-top",
+          "cup-and-handle",
+          "falling-wedge",
+          "descending-triangle"
+        ]
+      },
+      {
+        re: /\bindicators?\b|\btechnical analysis\b/,
+        ids: [
+          "rsi",
+          "macd",
+          "moving-average-crossover",
+          "bollinger-bands",
+          "fibonacci",
+          "vwap",
+          "volume",
+          "rsi-divergence"
+        ]
+      }
+    ];
+  }
+});
+
 // shared/carousel-slide-visual.ts
 function clauses(text2) {
   return text2.split(/[.;:—–\n]+|,\s+(?=(?:and|then|so|but|while|before|after)\b)/i).map((c) => c.trim()).filter((c) => c.length >= 8);
@@ -12207,7 +12964,21 @@ function fallbackSlideVisual(topic, heading, body, index = 0) {
     center: rule.type === "cycle" || rule.type === "network" ? shortLabel(topic, 18).toUpperCase() : void 0
   };
 }
-function normalizeSlideVisual(raw, topic, heading, body, index = 0) {
+function withSubjectImage(visual, topic, heading, body, index, total, aiImageId) {
+  const img = resolveSlideImage(topic, heading, body, index, total) ?? subjectImageById(aiImageId);
+  if (!img) return visual;
+  const ownSection = resolveSlideImage("", heading, body, 0, 1)?.id === img.id;
+  return {
+    ...visual,
+    imageId: img.id,
+    // Family-plan slides teach the dealt pattern by name; a slide
+    // already about that subject keeps its own heading.
+    heading: ownSection ? visual.heading : `${img.name} \u2014 what it actually looks like`,
+    caption: img.signal,
+    items: img.labels.slice(0, 4).map((l) => ({ label: l.text, note: img.signal }))
+  };
+}
+function normalizeSlideVisual(raw, topic, heading, body, index = 0, total = 1) {
   const v = raw ?? {};
   const type = CAROUSEL_VISUAL_TYPES.includes(v.type) ? v.type : null;
   const rawItems = Array.isArray(v.items) ? v.items : [];
@@ -12216,25 +12987,26 @@ function normalizeSlideVisual(raw, topic, heading, body, index = 0) {
     note: clean(it?.note, 100),
     value: it?.value != null ? clean(it.value, 16) : void 0
   })).filter((it) => it.label && it.note).slice(0, 5);
-  if (!type || items.length < 2) return fallbackSlideVisual(topic, heading, body, index);
-  return {
+  const base = !type || items.length < 2 ? fallbackSlideVisual(topic, heading, body, index) : {
     type,
     heading: clean(v.heading, 80) || `See it: ${shortLabel(heading || topic, 48)}`,
     caption: clean(v.caption, 200) || clean(body, 180),
     items: shapeItems(type, items, topic, heading, body),
     center: v.center ? clean(v.center, 24) : void 0
   };
+  return withSubjectImage(base, topic, heading, body, index, total, v.imageId);
 }
-function ensureSlideVisual(slide, topic, index = 0) {
+function ensureSlideVisual(slide, topic, index = 0, total = 1) {
   return {
     ...slide,
-    visual: normalizeSlideVisual(slide.visual, topic, slide.heading ?? "", slide.body ?? "", index)
+    visual: normalizeSlideVisual(slide.visual, topic, slide.heading ?? "", slide.body ?? "", index, total)
   };
 }
 var CAROUSEL_VISUAL_TYPES, clean, RULES, ROTATION;
 var init_carousel_slide_visual = __esm({
   "shared/carousel-slide-visual.ts"() {
     "use strict";
+    init_subject_images();
     CAROUSEL_VISUAL_TYPES = [
       "flow",
       "cycle",
@@ -22575,7 +23347,7 @@ var init_tradelocker = __esm({
               }
               const strippedSym = sym.replace(/[._]?(PRO|ECN|STP|RAW|M|Z|A|B|C|R)\+?$/i, "");
               if (strippedSym !== sym) symVariants.push(strippedSym);
-              const ALIASES = {
+              const ALIASES2 = {
                 "XAUUSD": ["GOLD", "XAU/USD", "GOLD/USD", "XAUUSD.PRO", "XAUUSDPRO"],
                 "GOLD": ["XAUUSD", "XAU/USD"],
                 "XAGUSD": ["SILVER", "XAG/USD"],
@@ -22589,7 +23361,7 @@ var init_tradelocker = __esm({
                 "UK100": ["FTSE100", "UKX"],
                 "JP225": ["JPN225", "NIKKEI", "N225"]
               };
-              const knownAliases = ALIASES[canonicalIndexSymbol(sym)] || ALIASES[sym] || [];
+              const knownAliases = ALIASES2[canonicalIndexSymbol(sym)] || ALIASES2[sym] || [];
               for (const alias of knownAliases) {
                 symVariants.push(alias);
                 symVariants.push(alias.replace("/", ""));
@@ -39886,11 +40658,11 @@ function adx14(bars) {
   const dxs = [];
   for (let i = 1; i < bars.length; i++) {
     const h = bars[i].high, l = bars[i].low, pc = bars[i - 1].close;
-    const up = h - bars[i - 1].high, dn = bars[i - 1].low - l;
+    const up2 = h - bars[i - 1].high, dn = bars[i - 1].low - l;
     const t = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
     tr = tr - tr / 14 + t;
-    pdm = pdm - pdm / 14 + (up > dn && up > 0 ? up : 0);
-    mdm = mdm - mdm / 14 + (dn > up && dn > 0 ? dn : 0);
+    pdm = pdm - pdm / 14 + (up2 > dn && up2 > 0 ? up2 : 0);
+    mdm = mdm - mdm / 14 + (dn > up2 && dn > 0 ? dn : 0);
     if (i >= 14 && tr > 0) {
       const pdi = 100 * pdm / tr, mdi = 100 * mdm / tr;
       dxs.push(pdi + mdi > 0 ? 100 * Math.abs(pdi - mdi) / (pdi + mdi) : 0);
@@ -44378,6 +45150,7 @@ Return a JSON object with these exact fields:
       "body": "one short supporting line (max 100 chars) \u2014 sharpens or proves the heading, never repeats it",
       "imagePrompt": "a vivid, concrete visual scene description (1 sentence) for an AI image generator to render as this slide's dark, moody background. Dark/cinematic tones only. No text overlays, no logos, no UI screenshots. If the scene includes people, they should be Black, Brown, or Indigenous people of color in contemporary urban/hip-hop-inspired style (streetwear, sneakers, fitted caps), with smartphones and modern tech woven in naturally \u2014 this reflects VEDD's inner-city audience, not a generic stock-photo cast.",
       "visual": {
+        "imageId": "REQUIRED when this slide's subject is in the picture library \u2014 the ACTUAL picture of the subject (real candlestick pattern / chart pattern / indicator drawing), one of: ${SUBJECT_IMAGE_IDS.join(" | ")}. Omit only when no library picture matches the subject.",
         "type": "REQUIRED subject diagram type, one of: ${CAROUSEL_VISUAL_TYPES.join(" | ")}",
         "heading": "what the picture teaches, naming the EXACT subject of THIS slide (max 60 chars)",
         "caption": "street-language 'what to see' line explaining the diagram (max 140 chars)",
@@ -44390,7 +45163,7 @@ Return a JSON object with these exact fields:
   ]
 }
 
-VISUAL RULE (locked): EVERY slide must carry a "visual" \u2014 an image OF the subject, not just words explaining it. Pick the diagram type that matches the slide's subject (chart for levels/candles, guardrail for risk/discipline, dials for position size, flow for steps, contrast for vs/mistakes, cycle for journal/review loops, anatomy for parts of a thing, funnel for filtering/leads, layers for security, network for community, scale for supply/demand, split for budgets/allocations, gauge for sentiment/scores, timeline for stages over time). 2-5 items, every label a real part of THIS slide's subject \u2014 never generic filler, never the same diagram sequence repeated slide after slide. No slide ships text-only.
+VISUAL RULE (locked): EVERY slide must carry a "visual" \u2014 an image OF the subject, not just words explaining it. When the subject is in the picture library, set visual.imageId to that exact picture (a slide about the doji gets the actual doji candles; "candlestick types" means one DIFFERENT real pattern per slide \u2014 doji, hammer, engulfing, shooting star... \u2014 never the same chart repeated). Otherwise pick the diagram type that matches the slide's subject (chart for levels/candles, guardrail for risk/discipline, dials for position size, flow for steps, contrast for vs/mistakes, cycle for journal/review loops, anatomy for parts of a thing, funnel for filtering/leads, layers for security, network for community, scale for supply/demand, split for budgets/allocations, gauge for sentiment/scores, timeline for stages over time). 2-5 items, every label a real part of THIS slide's subject \u2014 never generic filler, never the same diagram sequence repeated slide after slide. No slide ships text-only.
 
 Write exactly ${slideCount} slides, in logical order (slide 1 is a hook that stops the scroll, the last slide is always a CTA to join VEDD).`;
   const response = await openai2.chat.completions.create({
@@ -44422,7 +45195,7 @@ ${context}` : ""}` }
     imagePrompt: s.imagePrompt || fallbackSlides[i]?.imagePrompt || "A clean, modern trading desk scene, warm natural light",
     visual: s.visual
   })) : fallbackSlides;
-  const slides = rawSlides.map((s, i) => ensureSlideVisual(s, topic, i));
+  const slides = rawSlides.map((s, i) => ensureSlideVisual(s, topic, i, rawSlides.length));
   return {
     title: data.title || `How ${topic} Works`,
     caption: data.caption || `Here's exactly how ${topic} works on VEDD \u2014 swipe through, then start free at veddbuild.xyz.`,
@@ -44701,6 +45474,7 @@ var init_openai = __esm({
   "server/openai.ts"() {
     "use strict";
     init_carousel_slide_visual();
+    init_subject_images();
     init_github_strategy_context();
     init_confirmation_learning();
     init_ai_usage();

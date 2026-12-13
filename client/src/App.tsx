@@ -130,6 +130,7 @@ import JoinPage from "@/pages/join";
 import TraderFeedPage from "@/pages/trader-feed";
 import CamsCenterPage from "@/pages/cams-center";
 import AgentCenterPage from "@/pages/agent-center";
+import SalesBrainPage from "@/pages/sales-brain";
 import TokenInvestmentsPage from "@/pages/token-investments";
 import MicroGrowthPage from "@/pages/micro-growth";
 import ActivityHubPage from "@/pages/activity-hub";
@@ -276,6 +277,7 @@ function AppLayout() {
             <ProtectedRoute path="/trader-feed" component={TraderFeedPage} />
             <ProtectedRoute path="/cams-center" component={CamsCenterPage} />
             <ProtectedRoute path="/agent-center" component={AgentCenterPage} />
+            <ProtectedRoute path="/sales-brain" component={SalesBrainPage} />
             <ProtectedRoute path="/ambassador/content-studio" component={ContentStudioPage} />
             <ProtectedRoute path="/lead-hunter" component={LeadHunterPage} />
             <ProtectedRoute path="/ambassador-prime" component={AmbassadorPrimePage} />

@@ -8612,8 +8612,8 @@ var init_storage = __esm({
         const questions = quiz.questions || [];
         const yesCount = answers.filter((a) => a.answer === "yes").length;
         const totalQ = questions.length || 1;
-        const leadScore = Math.round(yesCount / totalQ * 100);
-        const leadQuality = leadScore >= 70 ? "hot" : leadScore >= 40 ? "warm" : "cold";
+        const leadScore2 = Math.round(yesCount / totalQ * 100);
+        const leadQuality = leadScore2 >= 70 ? "hot" : leadScore2 >= 40 ? "warm" : "cold";
         const [lead] = await db.insert(quizLeads).values({
           quizId: quiz.id,
           ambassadorId: quiz.userId,
@@ -8622,7 +8622,7 @@ var init_storage = __esm({
           email: leadData.email || null,
           phone: leadData.phone || null,
           answers,
-          leadScore,
+          leadScore: leadScore2,
           leadQuality,
           status: "new",
           source: "landing_page"
@@ -8946,6 +8946,763 @@ var init_token_rewards = __esm({
   }
 });
 
+// shared/subject-images.ts
+function subjectImageById(id) {
+  return SUBJECT_IMAGES.find((i) => i.id === id) ?? null;
+}
+function detectSubjectImage(text3) {
+  const hay = ` ${String(text3 || "").toLowerCase()} `;
+  for (const [re, id] of ALIASES) if (re.test(hay)) return subjectImageById(id);
+  return null;
+}
+function planSubjectImages(topic, count) {
+  const hay = String(topic || "").toLowerCase();
+  const family = FAMILIES.find((f) => f.re.test(hay));
+  if (family) {
+    return Array.from({ length: count }, (_, i) => subjectImageById(family.ids[i % family.ids.length]));
+  }
+  const single = detectSubjectImage(topic);
+  return Array.from({ length: count }, () => single);
+}
+function resolveSlideImage(topic, heading, body, index = 0, total = 1) {
+  const own = detectSubjectImage(`${heading} ${body}`);
+  if (own) return own;
+  const plan = planSubjectImages(topic, Math.max(total, index + 1));
+  return plan[index] ?? null;
+}
+var down, up, CANDLESTICK_PATTERNS, CHART_PATTERNS, seq, INDICATOR_IMAGES, LINES_IMAGES, SUBJECT_IMAGES, SUBJECT_IMAGE_IDS, ALIASES, FAMILIES;
+var init_subject_images = __esm({
+  "shared/subject-images.ts"() {
+    "use strict";
+    down = (n, from, step) => Array.from({ length: n }, (_, i) => {
+      const o = from - i * step;
+      return [o, o + 2, o - step - 2, o - step];
+    });
+    up = (n, from, step) => Array.from({ length: n }, (_, i) => {
+      const o = from + i * step;
+      return [o, o + step + 2, o - 2, o + step];
+    });
+    CANDLESTICK_PATTERNS = [
+      {
+        kind: "candlestick",
+        id: "candle-anatomy",
+        name: "Anatomy of one candle",
+        bias: "indecision",
+        signal: "One candle is the whole fight: open, high, low, close. Body = who won. Wicks = where price got rejected.",
+        candles: [[38, 88, 14, 72]],
+        highlight: [0],
+        labels: [
+          { text: "HIGH \u2014 buyers' best push", at: 0, anchor: "high" },
+          { text: "CLOSE \u2014 who won", at: 0, anchor: "close" },
+          { text: "OPEN \u2014 where it started", at: 0, anchor: "open" },
+          { text: "LOW \u2014 sellers' best drag", at: 0, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "doji",
+        name: "Doji",
+        bias: "indecision",
+        signal: "Open and close at the same spot \u2014 nobody won. After a run, a doji says the move is tired. Wait for confirmation.",
+        candles: [...up(3, 30, 11), [63, 78, 48, 63.5]],
+        highlight: [3],
+        labels: [
+          { text: "long upper wick \u2014 buyers rejected", at: 3, anchor: "high" },
+          { text: "open \u2248 close \u2014 a tie", at: 3, anchor: "close" },
+          { text: "long lower wick \u2014 sellers rejected", at: 3, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "hammer",
+        name: "Hammer",
+        bias: "bullish",
+        signal: "Sellers dragged it down, buyers snatched it back before the close. At the bottom of a drop, that's a reversal warning.",
+        candles: [...down(3, 78, 12), [42, 46, 14, 44]],
+        highlight: [3],
+        labels: [
+          { text: "small body up top", at: 3, anchor: "close" },
+          { text: "long lower wick \u2014 dip bought up", at: 3, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "inverted-hammer",
+        name: "Inverted Hammer",
+        bias: "bullish",
+        signal: "Buyers pushed it way up, sellers pulled it back \u2014 but buyers showed up at the bottom. Needs a green confirm next candle.",
+        candles: [...down(3, 80, 12), [42, 74, 39, 45]],
+        highlight: [3],
+        labels: [
+          { text: "long upper wick \u2014 buyers tested higher", at: 3, anchor: "high" },
+          { text: "small body down low", at: 3, anchor: "open" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "shooting-star",
+        name: "Shooting Star",
+        bias: "bearish",
+        signal: "Same shape as inverted hammer, but at the TOP of a run: buyers pushed, got rejected hard. Reversal warning down.",
+        candles: [...up(3, 28, 12), [64, 92, 61, 66]],
+        highlight: [3],
+        labels: [
+          { text: "long upper wick \u2014 push rejected", at: 3, anchor: "high" },
+          { text: "small body \u2014 closed near open", at: 3, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "hanging-man",
+        name: "Hanging Man",
+        bias: "bearish",
+        signal: "Hammer shape at the TOP of a run. Sellers showed they can drag it down \u2014 if the next candle confirms, get careful.",
+        candles: [...up(3, 26, 12), [62, 66, 34, 64]],
+        highlight: [3],
+        labels: [
+          { text: "small body at the top", at: 3, anchor: "close" },
+          { text: "long lower wick \u2014 sellers flexed", at: 3, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "bullish-engulfing",
+        name: "Bullish Engulfing",
+        bias: "bullish",
+        signal: "A big green body swallows the whole red candle before it. Buyers just took the wheel \u2014 classic bottom signal.",
+        candles: [...down(2, 80, 10), [58, 61, 44, 47], [45, 74, 43, 72]],
+        highlight: [2, 3],
+        labels: [
+          { text: "red candle \u2014 sellers in control", at: 2, anchor: "high" },
+          { text: "green body swallows it whole", at: 3, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "bearish-engulfing",
+        name: "Bearish Engulfing",
+        bias: "bearish",
+        signal: "A big red body swallows the whole green candle before it at the top. Sellers just took the wheel.",
+        candles: [...up(2, 26, 11), [50, 62, 47, 59], [61, 63, 34, 37]],
+        highlight: [2, 3],
+        labels: [
+          { text: "green candle \u2014 buyers in control", at: 2, anchor: "low" },
+          { text: "red body swallows it whole", at: 3, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "morning-star",
+        name: "Morning Star",
+        bias: "bullish",
+        signal: "Three acts: big red, tiny pause, big green closing back into the red. The night ends \u2014 bottom reversal.",
+        candles: [...down(2, 84, 8), [66, 68, 40, 43], [42, 48, 38, 45], [46, 76, 44, 73]],
+        highlight: [2, 3, 4],
+        labels: [
+          { text: "1 \xB7 big red \u2014 sellers push", at: 2, anchor: "high" },
+          { text: "2 \xB7 tiny star \u2014 pause", at: 3, anchor: "low" },
+          { text: "3 \xB7 big green \u2014 buyers answer", at: 4, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "evening-star",
+        name: "Evening Star",
+        bias: "bearish",
+        signal: "Big green, tiny pause at the top, big red closing back into the green. Day is over \u2014 top reversal.",
+        candles: [...up(2, 22, 9), [42, 68, 40, 65], [66, 72, 62, 68], [67, 69, 38, 41]],
+        highlight: [2, 3, 4],
+        labels: [
+          { text: "1 \xB7 big green \u2014 buyers push", at: 2, anchor: "low" },
+          { text: "2 \xB7 tiny star \u2014 pause", at: 3, anchor: "high" },
+          { text: "3 \xB7 big red \u2014 sellers answer", at: 4, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "harami",
+        name: "Harami",
+        bias: "indecision",
+        signal: "A small candle tucked inside the big one before it \u2014 momentum just stalled. The pause before a possible turn.",
+        candles: [...down(2, 84, 8), [66, 68, 36, 39], [52, 56, 46, 50]],
+        highlight: [2, 3],
+        labels: [
+          { text: "big mother candle", at: 2, anchor: "high" },
+          { text: "small candle inside her range", at: 3, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "marubozu",
+        name: "Marubozu",
+        bias: "bullish",
+        signal: "All body, no wicks \u2014 buyers owned it from open to close, no rejection anywhere. Pure conviction candle.",
+        candles: [...down(2, 62, 6), [44, 82, 44, 82]],
+        highlight: [2],
+        labels: [
+          { text: "close = high \u2014 no upper wick", at: 2, anchor: "high" },
+          { text: "open = low \u2014 no lower wick", at: 2, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "spinning-top",
+        name: "Spinning Top",
+        bias: "indecision",
+        signal: "Small body, wicks both ways \u2014 buyers and sellers both took shots, nobody landed. Indecision; wait for the next candle.",
+        candles: [...up(3, 30, 10), [58, 76, 42, 61]],
+        highlight: [3],
+        labels: [
+          { text: "wick up \u2014 buyers tried", at: 3, anchor: "high" },
+          { text: "tiny body \u2014 tie game", at: 3, anchor: "close" },
+          { text: "wick down \u2014 sellers tried", at: 3, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "three-white-soldiers",
+        name: "Three White Soldiers",
+        bias: "bullish",
+        signal: "Three strong green candles marching up, each closing higher. Buyers in formation \u2014 trend reversal with muscle.",
+        candles: [...down(2, 56, 6), [42, 60, 40, 58], [54, 72, 52, 70], [66, 84, 64, 82]],
+        highlight: [2, 3, 4],
+        labels: [
+          { text: "soldier 1 \u2014 buyers step in", at: 2, anchor: "low" },
+          { text: "soldier 3 \u2014 higher close again", at: 4, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "three-black-crows",
+        name: "Three Black Crows",
+        bias: "bearish",
+        signal: "Three strong red candles marching down, each closing lower. Sellers in formation \u2014 top reversal with muscle.",
+        candles: [...up(2, 40, 7), [60, 62, 42, 44], [48, 50, 30, 32], [36, 38, 18, 20]],
+        highlight: [2, 3, 4],
+        labels: [
+          { text: "crow 1 \u2014 sellers step in", at: 2, anchor: "high" },
+          { text: "crow 3 \u2014 lower close again", at: 4, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "piercing-line",
+        name: "Piercing Line",
+        bias: "bullish",
+        signal: "Red candle, then green opens lower but closes back above the red's halfway point. Buyers pierced the selling.",
+        candles: [...down(2, 82, 8), [64, 66, 42, 45], [40, 62, 38, 59]],
+        highlight: [2, 3],
+        labels: [
+          { text: "red body \u2014 sellers push", at: 2, anchor: "high" },
+          { text: "green closes past halfway up", at: 3, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "dark-cloud-cover",
+        name: "Dark Cloud Cover",
+        bias: "bearish",
+        signal: "Green candle, then red opens higher but closes back below the green's halfway point. A cloud over the rally.",
+        candles: [...up(2, 24, 9), [44, 66, 42, 63], [68, 70, 46, 50]],
+        highlight: [2, 3],
+        labels: [
+          { text: "green body \u2014 buyers push", at: 2, anchor: "low" },
+          { text: "red closes past halfway down", at: 3, anchor: "close" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "tweezer-bottom",
+        name: "Tweezer Bottom",
+        bias: "bullish",
+        signal: "Two candles, same exact low \u2014 sellers hit that floor twice and couldn't break it. The floor is real.",
+        candles: [...down(2, 80, 12), [54, 57, 30, 36], [37, 58, 30, 55]],
+        highlight: [2, 3],
+        labels: [
+          { text: "first test of the floor", at: 2, anchor: "low" },
+          { text: "same low \u2014 floor holds", at: 3, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "tweezer-top",
+        name: "Tweezer Top",
+        bias: "bearish",
+        signal: "Two candles, same exact high \u2014 buyers hit that ceiling twice and couldn't break it. The ceiling is real.",
+        candles: [...up(2, 24, 12), [50, 76, 47, 70], [69, 76, 48, 53]],
+        highlight: [2, 3],
+        labels: [
+          { text: "first test of the ceiling", at: 2, anchor: "high" },
+          { text: "same high \u2014 ceiling holds", at: 3, anchor: "high" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "dragonfly-doji",
+        name: "Dragonfly Doji",
+        bias: "bullish",
+        signal: "Open, high, close all at the top, one long tail down \u2014 sellers got fully rejected. Bullish at a bottom.",
+        candles: [...down(3, 80, 12), [44, 46, 12, 45]],
+        highlight: [3],
+        labels: [
+          { text: "open \u2248 high \u2248 close", at: 3, anchor: "close" },
+          { text: "one long tail \u2014 dip rejected", at: 3, anchor: "low" }
+        ]
+      },
+      {
+        kind: "candlestick",
+        id: "gravestone-doji",
+        name: "Gravestone Doji",
+        bias: "bearish",
+        signal: "Open, low, close all at the bottom, one long wick up \u2014 buyers got fully rejected. Bearish at a top.",
+        candles: [...up(3, 26, 12), [64, 92, 62, 65]],
+        highlight: [3],
+        labels: [
+          { text: "one long wick \u2014 rally rejected", at: 3, anchor: "high" },
+          { text: "open \u2248 low \u2248 close", at: 3, anchor: "open" }
+        ]
+      }
+    ];
+    CHART_PATTERNS = [
+      {
+        kind: "chart-pattern",
+        id: "head-and-shoulders",
+        name: "Head and Shoulders",
+        bias: "bearish",
+        signal: "Left shoulder, higher head, right shoulder \u2014 buyers ran out of strength. Break the neckline and the top is in.",
+        points: [[0, 34], [0.14, 62], [0.28, 44], [0.44, 84], [0.6, 44], [0.74, 62], [0.88, 42], [1, 24]],
+        neckline: 43,
+        labels: [
+          { text: "left shoulder", at: 0.14, anchor: "point", y: 62 },
+          { text: "HEAD \u2014 highest push", at: 0.44, anchor: "point", y: 84 },
+          { text: "right shoulder \u2014 weaker", at: 0.74, anchor: "point", y: 62 },
+          { text: "neckline breaks = confirmed", at: 0.9, anchor: "point", y: 43 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "inverse-head-and-shoulders",
+        name: "Inverse Head and Shoulders",
+        bias: "bullish",
+        signal: "The flip: shoulder, deeper head, shoulder at the bottom. Break up through the neckline and the bottom is in.",
+        points: [[0, 66], [0.14, 40], [0.28, 58], [0.44, 18], [0.6, 58], [0.74, 40], [0.88, 60], [1, 78]],
+        neckline: 59,
+        labels: [
+          { text: "left shoulder", at: 0.14, anchor: "point", y: 40 },
+          { text: "HEAD \u2014 deepest drop", at: 0.44, anchor: "point", y: 18 },
+          { text: "right shoulder \u2014 higher low", at: 0.74, anchor: "point", y: 40 },
+          { text: "neckline breaks = confirmed", at: 0.9, anchor: "point", y: 59 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "double-top",
+        name: "Double Top",
+        bias: "bearish",
+        signal: "Price hit the same ceiling twice and got turned away both times. Lose the middle valley and it's confirmed down.",
+        points: [[0, 30], [0.2, 78], [0.42, 52], [0.64, 78], [0.84, 50], [1, 30]],
+        neckline: 51,
+        labels: [
+          { text: "top 1 \u2014 ceiling", at: 0.2, anchor: "point", y: 78 },
+          { text: "top 2 \u2014 same ceiling, rejected", at: 0.64, anchor: "point", y: 78 },
+          { text: "valley breaks = confirmed", at: 0.85, anchor: "point", y: 51 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "double-bottom",
+        name: "Double Bottom",
+        bias: "bullish",
+        signal: "Price hit the same floor twice and bounced both times. Break the middle peak and it's confirmed up.",
+        points: [[0, 72], [0.2, 24], [0.42, 50], [0.64, 24], [0.84, 52], [1, 74]],
+        neckline: 51,
+        labels: [
+          { text: "bottom 1 \u2014 floor", at: 0.2, anchor: "point", y: 24 },
+          { text: "bottom 2 \u2014 same floor, held", at: 0.64, anchor: "point", y: 24 },
+          { text: "peak breaks = confirmed", at: 0.85, anchor: "point", y: 51 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "ascending-triangle",
+        name: "Ascending Triangle",
+        bias: "bullish",
+        signal: "Flat ceiling, rising floor \u2014 buyers keep paying more, squeezing price against resistance. Breakout usually goes up.",
+        points: [[0, 30], [0.16, 74], [0.34, 44], [0.5, 74], [0.66, 56], [0.8, 74], [0.9, 64], [1, 88]],
+        neckline: 74,
+        labels: [
+          { text: "flat resistance ceiling", at: 0.5, anchor: "point", y: 74 },
+          { text: "higher lows \u2014 buyers squeeze", at: 0.66, anchor: "point", y: 56 },
+          { text: "breakout", at: 0.97, anchor: "point", y: 88 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "descending-triangle",
+        name: "Descending Triangle",
+        bias: "bearish",
+        signal: "Flat floor, falling ceiling \u2014 sellers keep accepting less, squeezing price against support. Breakdown usually goes down.",
+        points: [[0, 72], [0.16, 28], [0.34, 58], [0.5, 28], [0.66, 46], [0.8, 28], [0.9, 38], [1, 14]],
+        neckline: 28,
+        labels: [
+          { text: "flat support floor", at: 0.5, anchor: "point", y: 28 },
+          { text: "lower highs \u2014 sellers squeeze", at: 0.66, anchor: "point", y: 46 },
+          { text: "breakdown", at: 0.97, anchor: "point", y: 14 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "bull-flag",
+        name: "Bull Flag",
+        bias: "bullish",
+        signal: "Sharp pole up, then a small slanted drift down \u2014 a breather, not a reversal. Break the flag top and the run continues.",
+        points: [[0, 18], [0.3, 80], [0.44, 66], [0.56, 74], [0.68, 60], [0.8, 68], [1, 92]],
+        labels: [
+          { text: "the pole \u2014 sharp run up", at: 0.18, anchor: "point", y: 52 },
+          { text: "the flag \u2014 small drift down", at: 0.62, anchor: "point", y: 74 },
+          { text: "continuation", at: 0.97, anchor: "point", y: 92 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "bear-flag",
+        name: "Bear Flag",
+        bias: "bearish",
+        signal: "Sharp pole down, small slanted drift up \u2014 a breather before more downside. Lose the flag bottom and it continues.",
+        points: [[0, 84], [0.3, 22], [0.44, 36], [0.56, 28], [0.68, 42], [0.8, 34], [1, 10]],
+        labels: [
+          { text: "the pole \u2014 sharp drop", at: 0.18, anchor: "point", y: 52 },
+          { text: "the flag \u2014 small drift up", at: 0.62, anchor: "point", y: 42 },
+          { text: "continuation", at: 0.97, anchor: "point", y: 10 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "rising-wedge",
+        name: "Rising Wedge",
+        bias: "bearish",
+        signal: "Price climbs but the range keeps narrowing \u2014 each push gains less. Wedges rising like this usually break DOWN.",
+        points: [[0, 22], [0.16, 52], [0.3, 36], [0.46, 64], [0.6, 50], [0.74, 72], [0.86, 62], [1, 34]],
+        labels: [
+          { text: "higher highs, barely", at: 0.74, anchor: "point", y: 72 },
+          { text: "range narrowing \u2014 momentum dying", at: 0.45, anchor: "point", y: 36 },
+          { text: "breaks down", at: 0.97, anchor: "point", y: 34 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "falling-wedge",
+        name: "Falling Wedge",
+        bias: "bullish",
+        signal: "Price slides but the range keeps narrowing \u2014 sellers running out of steam. Wedges falling like this usually break UP.",
+        points: [[0, 80], [0.16, 50], [0.3, 66], [0.46, 38], [0.6, 52], [0.74, 30], [0.86, 40], [1, 68]],
+        labels: [
+          { text: "lower lows, barely", at: 0.74, anchor: "point", y: 30 },
+          { text: "range narrowing \u2014 selling dying", at: 0.45, anchor: "point", y: 66 },
+          { text: "breaks up", at: 0.97, anchor: "point", y: 68 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "cup-and-handle",
+        name: "Cup and Handle",
+        bias: "bullish",
+        signal: "A rounded U recovery (the cup), a small dip (the handle), then breakout over the rim. Slow base, strong launch.",
+        points: [[0, 74], [0.12, 46], [0.26, 28], [0.42, 22], [0.58, 30], [0.7, 52], [0.78, 74], [0.86, 62], [0.93, 70], [1, 90]],
+        neckline: 74,
+        labels: [
+          { text: "the cup \u2014 rounded base", at: 0.42, anchor: "point", y: 22 },
+          { text: "the handle \u2014 small dip", at: 0.86, anchor: "point", y: 62 },
+          { text: "rim breaks = launch", at: 0.97, anchor: "point", y: 90 }
+        ]
+      },
+      {
+        kind: "chart-pattern",
+        id: "support-resistance",
+        name: "Support & Resistance",
+        bias: "either",
+        signal: "Support is the floor buyers defend, resistance the ceiling sellers defend. Trade the reaction at the line, not the middle.",
+        points: [[0, 58], [0.14, 76], [0.28, 40], [0.42, 76], [0.56, 40], [0.7, 76], [0.84, 44], [1, 62]],
+        labels: [
+          { text: "RESISTANCE \u2014 ceiling sellers defend", at: 0.42, anchor: "point", y: 76 },
+          { text: "SUPPORT \u2014 floor buyers defend", at: 0.56, anchor: "point", y: 40 }
+        ]
+      }
+    ];
+    seq = (n, f) => Array.from({ length: n }, (_, i) => Math.round(f(i) * 10) / 10);
+    INDICATOR_IMAGES = [
+      {
+        kind: "indicator",
+        id: "rsi",
+        name: "RSI \u2014 Relative Strength Index",
+        signal: "RSI runs 0\u2013100. Over 70 = stretched hot, under 30 = washed out. It's a speedometer, not a signal by itself.",
+        price: seq(24, (i) => 34 + i * 2.1 + Math.sin(i / 2.4) * 4),
+        panel: {
+          name: "RSI",
+          values: seq(24, (i) => 42 + i * 1.7 + Math.sin(i / 2.4) * 7),
+          guides: [[70, "70 \u2014 overbought"], [30, "30 \u2014 oversold"]]
+        },
+        labels: [
+          { text: "price climbing", at: 0.8, anchor: "point", y: 82 },
+          { text: "RSI pushing over 70 \u2014 stretched", at: 0.8, anchor: "point", y: 20 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "rsi-divergence",
+        name: "RSI Divergence",
+        signal: "Price makes a higher high but RSI makes a lower high \u2014 momentum is lying. That's bearish divergence: the run is tired.",
+        price: [40, 48, 58, 66, 60, 54, 58, 66, 74, 80, 76, 70],
+        panel: {
+          name: "RSI",
+          values: [46, 56, 68, 76, 68, 58, 60, 64, 67, 65, 58, 50],
+          guides: [[70, "70"], [30, "30"]]
+        },
+        labels: [
+          { text: "price: HIGHER high", at: 0.82, anchor: "point", y: 80 },
+          { text: "RSI: LOWER high \u2014 divergence", at: 0.82, anchor: "point", y: 18 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "macd",
+        name: "MACD",
+        signal: "Fast line crosses over the slow signal line = momentum shifting up. Histogram bars shrinking = the move is losing steam.",
+        price: seq(24, (i) => 40 + Math.sin(i / 3.4) * 12 + i * 1.1),
+        panel: {
+          name: "MACD",
+          zero: true,
+          values: seq(24, (i) => Math.sin(i / 3.4 - 0.5) * 26),
+          bars: true
+        },
+        labels: [
+          { text: "histogram bars grow \u2014 momentum builds", at: 0.72, anchor: "point", y: 18 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "moving-average-crossover",
+        name: "Moving Average Crossover",
+        signal: "Fast average crosses ABOVE the slow one (golden cross) = trend turning up. Below (death cross) = trend turning down.",
+        price: seq(26, (i) => 62 - i * 1.15 + Math.max(0, i - 13) * 2.6 + Math.sin(i / 2) * 2.5),
+        overlays: [
+          { name: "fast MA", values: seq(26, (i) => 62 - i * 1.05 + Math.max(0, i - 13) * 2.3) },
+          { name: "slow MA", values: seq(26, (i) => 58 - i * 0.45 + Math.max(0, i - 16) * 1.1), dashed: true }
+        ],
+        labels: [
+          { text: "fast MA crosses ABOVE slow MA", at: 0.62, anchor: "point", y: 62 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "bollinger-bands",
+        name: "Bollinger Bands",
+        signal: "Bands wrap price like a rubber band. Squeeze = quiet before a move. Riding the upper band = strong, not automatically a sell.",
+        price: seq(26, (i) => 50 + Math.sin(i / 2.6) * (4 + Math.max(0, i - 14) * 1.6) + Math.max(0, i - 15) * 1.8),
+        overlays: [
+          { name: "upper band", values: seq(26, (i) => 58 + Math.max(0, i - 15) * 2.6) },
+          { name: "middle (20 MA)", values: seq(26, (i) => 50 + Math.max(0, i - 15) * 1.8), dashed: true },
+          { name: "lower band", values: seq(26, (i) => 42 + Math.max(0, i - 15) * 1) }
+        ],
+        labels: [
+          { text: "the squeeze \u2014 bands pinch", at: 0.4, anchor: "point", y: 64 },
+          { text: "expansion \u2014 move releases", at: 0.85, anchor: "point", y: 84 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "vwap",
+        name: "VWAP",
+        signal: "VWAP is the average price weighted by volume \u2014 the day's fair price. Above it buyers are winning the day, below it sellers are.",
+        price: seq(24, (i) => 46 + Math.sin(i / 3) * 9 + i * 0.9),
+        overlays: [{ name: "VWAP", values: seq(24, (i) => 47 + i * 0.75), dashed: true }],
+        labels: [
+          { text: "price above VWAP \u2014 buyers winning", at: 0.78, anchor: "point", y: 80 },
+          { text: "VWAP \u2014 fair price line", at: 0.3, anchor: "point", y: 40 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "fibonacci",
+        name: "Fibonacci Retracement",
+        signal: "After a big move, price often pulls back to 38.2%, 50%, or 61.8% of it before continuing. Those are the watch levels.",
+        price: [24, 34, 46, 58, 70, 82, 76, 68, 62, 58, 64, 74, 84],
+        levels: [
+          { y: 82, label: "0% \u2014 swing high" },
+          { y: 60, label: "38.2%" },
+          { y: 53, label: "50%" },
+          { y: 46, label: "61.8% \u2014 golden pocket" },
+          { y: 24, label: "100% \u2014 swing low" }
+        ],
+        labels: [
+          { text: "pullback stalls near 61.8%", at: 0.72, anchor: "point", y: 58 }
+        ]
+      },
+      {
+        kind: "indicator",
+        id: "volume",
+        name: "Volume",
+        signal: "Volume is conviction. Breakouts on big green bars are real; breakouts on tiny bars are usually fakeouts.",
+        price: [44, 46, 45, 47, 46, 48, 47, 49, 52, 58, 66, 74, 80],
+        panel: { name: "VOLUME", bars: true, values: [22, 18, 20, 17, 19, 16, 18, 21, 34, 52, 68, 80, 64] },
+        labels: [
+          { text: "quiet base \u2014 low volume", at: 0.25, anchor: "point", y: 18 },
+          { text: "breakout bars explode \u2014 conviction", at: 0.85, anchor: "point", y: 18 }
+        ]
+      }
+    ];
+    LINES_IMAGES = [
+      {
+        kind: "lines",
+        id: "options-payoff",
+        name: "Options Payoff \u2014 Call vs Put",
+        signal: "Call pays when price rises past the strike; put pays when it falls. Flat part = max loss is the premium you paid.",
+        xLabel: "stock price at expiry \u2192",
+        yLabel: "profit / loss",
+        series: [
+          { name: "CALL", points: [[0, 34], [0.5, 34], [1, 88]] },
+          { name: "PUT", points: [[0, 88], [0.5, 34], [1, 34]], dashed: true }
+        ],
+        labels: [
+          { text: "strike price", at: 0.5, anchor: "point", y: 26 },
+          { text: "flat = premium lost, capped", at: 0.22, anchor: "point", y: 44 }
+        ]
+      },
+      {
+        kind: "lines",
+        id: "leverage-margin",
+        name: "Leverage & Margin",
+        signal: "Leverage multiplies BOTH ways: 10x means a 1% move is 10% of your margin \u2014 and a 10% move against you wipes it. Liquidation is real.",
+        xLabel: "price move against you \u2192",
+        yLabel: "your margin left",
+        series: [
+          { name: "1x \u2014 no leverage", points: [[0, 88], [1, 78]] },
+          { name: "10x leverage", points: [[0, 88], [0.1, 8], [1, 8]] }
+        ],
+        labels: [
+          { text: "10% move = margin gone at 10x", at: 0.12, anchor: "point", y: 20 }
+        ]
+      },
+      {
+        kind: "lines",
+        id: "order-types",
+        name: "Order Types on a Chart",
+        signal: "Market = now at any price. Limit = only at your price or better. Stop = triggers when price hits your line. Know which one you're placing.",
+        xLabel: "time \u2192",
+        yLabel: "price",
+        series: [
+          { name: "price", points: [[0, 40], [0.2, 58], [0.4, 48], [0.6, 70], [0.8, 62], [1, 78]] },
+          { name: "limit buy", points: [[0, 34], [1, 34]], dashed: true },
+          { name: "stop loss", points: [[0, 22], [1, 22]], dashed: true }
+        ],
+        labels: [
+          { text: "LIMIT \u2014 buy only down here", at: 0.5, anchor: "point", y: 38 },
+          { text: "STOP \u2014 exit if it falls here", at: 0.5, anchor: "point", y: 14 }
+        ]
+      }
+    ];
+    SUBJECT_IMAGES = [
+      ...CANDLESTICK_PATTERNS,
+      ...CHART_PATTERNS,
+      ...INDICATOR_IMAGES,
+      ...LINES_IMAGES
+    ];
+    SUBJECT_IMAGE_IDS = SUBJECT_IMAGES.map((i) => i.id);
+    ALIASES = [
+      [/\binverted hammer\b/, "inverted-hammer"],
+      [/\bshooting star\b/, "shooting-star"],
+      [/\bhanging man\b/, "hanging-man"],
+      [/\bdragonfly\b/, "dragonfly-doji"],
+      [/\bgravestone\b/, "gravestone-doji"],
+      [/\bbullish engulfing\b/, "bullish-engulfing"],
+      [/\bbearish engulfing\b/, "bearish-engulfing"],
+      [/\bmorning star\b/, "morning-star"],
+      [/\bevening star\b/, "evening-star"],
+      [/\bthree white soldiers\b/, "three-white-soldiers"],
+      [/\bthree black crows\b/, "three-black-crows"],
+      [/\bpiercing line\b/, "piercing-line"],
+      [/\bdark cloud\b/, "dark-cloud-cover"],
+      [/\btweezer (bottom|low)s?\b/, "tweezer-bottom"],
+      [/\btweezer (top|high)s?\b/, "tweezer-top"],
+      [/\bspinning top\b/, "spinning-top"],
+      [/\bmarubozu\b/, "marubozu"],
+      [/\bharami\b/, "harami"],
+      [/\bdoji\b/, "doji"],
+      [/\bhammer\b/, "hammer"],
+      [/\bengulfing\b/, "bullish-engulfing"],
+      [/\bcandle anatomy\b|\banatomy of a candle\b|\bparts of a candle\b|\bohlc\b/, "candle-anatomy"],
+      [/\binverse head and shoulders\b|\binverted head and shoulders\b/, "inverse-head-and-shoulders"],
+      [/\bhead and shoulders\b/, "head-and-shoulders"],
+      [/\bdouble top\b/, "double-top"],
+      [/\bdouble bottom\b/, "double-bottom"],
+      [/\bascending triangle\b/, "ascending-triangle"],
+      [/\bdescending triangle\b/, "descending-triangle"],
+      [/\bbull flag\b/, "bull-flag"],
+      [/\bbear flag\b/, "bear-flag"],
+      [/\brising wedge\b/, "rising-wedge"],
+      [/\bfalling wedge\b/, "falling-wedge"],
+      [/\bcup and handle\b/, "cup-and-handle"],
+      [/\bsupport and resistance\b|\bsupport & resistance\b|\bs\/r\b/, "support-resistance"],
+      [/\brsi divergence\b|\bdivergence\b/, "rsi-divergence"],
+      [/\brsi\b|relative strength/, "rsi"],
+      [/\bmacd\b/, "macd"],
+      [/\bgolden cross\b|\bdeath cross\b|\bmoving average\b|\bema\b|\bsma\b/, "moving-average-crossover"],
+      [/\bbollinger\b/, "bollinger-bands"],
+      [/\bvwap\b/, "vwap"],
+      [/\bfibonacci\b|\bfib\b/, "fibonacci"],
+      [/\bvolume\b/, "volume"],
+      [/\boptions? (payoff|basics|explained)\b|\bcall vs put\b|\bcalls and puts\b/, "options-payoff"],
+      [/\bleverage\b|\bmargin call\b|\bliquidation\b/, "leverage-margin"],
+      [/\border types?\b|\blimit order\b|\bstop order\b|\bmarket order\b/, "order-types"]
+    ];
+    FAMILIES = [
+      {
+        re: /\bcandlesticks?\b|\bcandle (types|patterns|sticks)\b|\bcandles\b/,
+        ids: [
+          "candle-anatomy",
+          "doji",
+          "hammer",
+          "bullish-engulfing",
+          "shooting-star",
+          "morning-star",
+          "bearish-engulfing",
+          "spinning-top",
+          "three-white-soldiers",
+          "evening-star",
+          "marubozu",
+          "tweezer-bottom"
+        ]
+      },
+      {
+        re: /\bchart patterns?\b|\bprice patterns?\b/,
+        ids: [
+          "head-and-shoulders",
+          "double-bottom",
+          "ascending-triangle",
+          "bull-flag",
+          "double-top",
+          "cup-and-handle",
+          "falling-wedge",
+          "descending-triangle"
+        ]
+      },
+      {
+        re: /\bindicators?\b|\btechnical analysis\b/,
+        ids: [
+          "rsi",
+          "macd",
+          "moving-average-crossover",
+          "bollinger-bands",
+          "fibonacci",
+          "vwap",
+          "volume",
+          "rsi-divergence"
+        ]
+      }
+    ];
+  }
+});
+
 // shared/carousel-slide-visual.ts
 function clauses(text3) {
   return text3.split(/[.;:—–\n]+|,\s+(?=(?:and|then|so|but|while|before|after)\b)/i).map((c) => c.trim()).filter((c) => c.length >= 8);
@@ -9011,7 +9768,21 @@ function fallbackSlideVisual(topic, heading, body, index = 0) {
     center: rule.type === "cycle" || rule.type === "network" ? shortLabel(topic, 18).toUpperCase() : void 0
   };
 }
-function normalizeSlideVisual(raw, topic, heading, body, index = 0) {
+function withSubjectImage(visual, topic, heading, body, index, total, aiImageId) {
+  const img = resolveSlideImage(topic, heading, body, index, total) ?? subjectImageById(aiImageId);
+  if (!img) return visual;
+  const ownSection = resolveSlideImage("", heading, body, 0, 1)?.id === img.id;
+  return {
+    ...visual,
+    imageId: img.id,
+    // Family-plan slides teach the dealt pattern by name; a slide
+    // already about that subject keeps its own heading.
+    heading: ownSection ? visual.heading : `${img.name} \u2014 what it actually looks like`,
+    caption: img.signal,
+    items: img.labels.slice(0, 4).map((l) => ({ label: l.text, note: img.signal }))
+  };
+}
+function normalizeSlideVisual(raw, topic, heading, body, index = 0, total = 1) {
   const v = raw ?? {};
   const type = CAROUSEL_VISUAL_TYPES.includes(v.type) ? v.type : null;
   const rawItems = Array.isArray(v.items) ? v.items : [];
@@ -9020,25 +9791,26 @@ function normalizeSlideVisual(raw, topic, heading, body, index = 0) {
     note: clean(it?.note, 100),
     value: it?.value != null ? clean(it.value, 16) : void 0
   })).filter((it) => it.label && it.note).slice(0, 5);
-  if (!type || items.length < 2) return fallbackSlideVisual(topic, heading, body, index);
-  return {
+  const base = !type || items.length < 2 ? fallbackSlideVisual(topic, heading, body, index) : {
     type,
     heading: clean(v.heading, 80) || `See it: ${shortLabel(heading || topic, 48)}`,
     caption: clean(v.caption, 200) || clean(body, 180),
     items: shapeItems(type, items, topic, heading, body),
     center: v.center ? clean(v.center, 24) : void 0
   };
+  return withSubjectImage(base, topic, heading, body, index, total, v.imageId);
 }
-function ensureSlideVisual(slide, topic, index = 0) {
+function ensureSlideVisual(slide, topic, index = 0, total = 1) {
   return {
     ...slide,
-    visual: normalizeSlideVisual(slide.visual, topic, slide.heading ?? "", slide.body ?? "", index)
+    visual: normalizeSlideVisual(slide.visual, topic, slide.heading ?? "", slide.body ?? "", index, total)
   };
 }
 var CAROUSEL_VISUAL_TYPES, clean, RULES, ROTATION;
 var init_carousel_slide_visual = __esm({
   "shared/carousel-slide-visual.ts"() {
     "use strict";
+    init_subject_images();
     CAROUSEL_VISUAL_TYPES = [
       "flow",
       "cycle",
@@ -14171,11 +14943,11 @@ function favorMatchFor(favorBuckets, strategy, candidate) {
   return favorBuckets.some((b) => b.favor && b.strategy === strategy && candidate[b.dim] === b.bucket);
 }
 function gradeSetup(legs, active) {
-  const enabled = [legs.favor];
-  if (active.judge) enabled.push(legs.judge);
-  if (active.plan) enabled.push(legs.plan);
-  const trueCount = enabled.filter(Boolean).length;
-  if (legs.favor && trueCount === enabled.length) return "A";
+  const enabled2 = [legs.favor];
+  if (active.judge) enabled2.push(legs.judge);
+  if (active.plan) enabled2.push(legs.plan);
+  const trueCount = enabled2.filter(Boolean).length;
+  if (legs.favor && trueCount === enabled2.length) return "A";
   if (trueCount >= 1) return "B";
   return "C";
 }
@@ -16055,7 +16827,7 @@ async function runImprovementEvaluation(nowMs = Date.now()) {
   }
 }
 async function getImprovementLoopHealth() {
-  const enabled = improvementLoopOn();
+  const enabled2 = improvementLoopOn();
   let snap = _lastSnapshot;
   if (!snap) {
     const history = await loadSnapshots().catch(() => []);
@@ -16077,7 +16849,7 @@ async function getImprovementLoopHealth() {
   }
   const active = throttled.filter((e) => Date.now() < Date.parse(e.pausedUntil));
   return {
-    enabled,
+    enabled: enabled2,
     lastEvaluationAt: snap?.at ?? null,
     engines,
     throttled: active.map((e) => ({ userId: e.userId, engine: e.engine, strategy: e.strategy, pausedUntil: e.pausedUntil })),
@@ -23534,13 +24306,13 @@ async function getTLAccountValue(userId, conn) {
     const svc = await getOrCreateService(conn);
     const info2 = await svc.getAccountInfo();
     const bal = info2.balance || 0;
-    const eq22 = info2.equity || bal;
+    const eq23 = info2.equity || bal;
     if (bal > 0) {
       g.tlAccountBalances[userId][acctId] = bal;
-      g.tlAccountEquity[userId][acctId] = eq22;
+      g.tlAccountEquity[userId][acctId] = eq23;
       g.tlAccountValueAt[userId][acctId] = Date.now();
-      console.log(`[TL value] ${acctId}: balance=$${bal} equity=$${eq22} (live-fetched for sizing)`);
-      return { balance: bal, equity: eq22 };
+      console.log(`[TL value] ${acctId}: balance=$${bal} equity=$${eq23} (live-fetched for sizing)`);
+      return { balance: bal, equity: eq23 };
     }
   } catch (e) {
     console.warn(`[TL value] live-fetch failed for ${acctId}:`, e?.message ?? e);
@@ -24536,7 +25308,7 @@ var init_tradelocker = __esm({
               }
               const strippedSym = sym2.replace(/[._]?(PRO|ECN|STP|RAW|M|Z|A|B|C|R)\+?$/i, "");
               if (strippedSym !== sym2) symVariants.push(strippedSym);
-              const ALIASES = {
+              const ALIASES2 = {
                 "XAUUSD": ["GOLD", "XAU/USD", "GOLD/USD", "XAUUSD.PRO", "XAUUSDPRO"],
                 "GOLD": ["XAUUSD", "XAU/USD"],
                 "XAGUSD": ["SILVER", "XAG/USD"],
@@ -24550,7 +25322,7 @@ var init_tradelocker = __esm({
                 "UK100": ["FTSE100", "UKX"],
                 "JP225": ["JPN225", "NIKKEI", "N225"]
               };
-              const knownAliases = ALIASES[canonicalIndexSymbol(sym2)] || ALIASES[sym2] || [];
+              const knownAliases = ALIASES2[canonicalIndexSymbol(sym2)] || ALIASES2[sym2] || [];
               for (const alias of knownAliases) {
                 symVariants.push(alias);
                 symVariants.push(alias.replace("/", ""));
@@ -25539,9 +26311,9 @@ async function recordRealizedPnl(userId, connectionId, connectionType, realizedP
     console.error("[Consistency] Failed to record daily P&L (non-fatal):", err?.message ?? err);
   }
 }
-async function getConsistencyStatus(connectionId, connectionType, thresholdPct, enabled = true) {
+async function getConsistencyStatus(connectionId, connectionType, thresholdPct, enabled2 = true) {
   const threshold = typeof thresholdPct === "number" && thresholdPct > 0 ? thresholdPct : DEFAULT_CONSISTENCY_THRESHOLD_PCT;
-  if (!enabled) {
+  if (!enabled2) {
     return {
       connectionId,
       connectionType,
@@ -28466,10 +29238,10 @@ function btcTrailStop(p2) {
   return { stop: Math.round(want * 100) / 100, why };
 }
 function btcContextLine(crossAssets, fridayClose, price) {
-  const eq22 = crossAssets?.US30?.trend, usd = crossAssets?.USDI?.trend;
+  const eq23 = crossAssets?.US30?.trend, usd = crossAssets?.USDI?.trend;
   const dow = (/* @__PURE__ */ new Date()).getUTCDay();
   const gap = (dow === 0 || dow === 1) && fridayClose && price ? (price - fridayClose) / fridayClose * 100 : null;
-  return `BTCUSD CRYPTO CONTEXT: trades 24/7 but this engine only enters ${HOURS[0]}-${HOURS[1]} UTC. It is a TREND pair here (few large winners; longs far stronger than shorts; holds >4h won 10/12). US equities (US30) ${eq22 ?? "n/a"} \u2014 BTC usually moves WITH stocks; dollar (USDI) ${usd ?? "n/a"} \u2014 BTC usually moves AGAINST the dollar.` + (gap != null ? ` Weekend move vs Friday close: ${gap >= 0 ? "+" : ""}${gap.toFixed(2)}% (CME gap risk on Monday).` : "") + ` Prefer longs with H4 bullish; shorts only with H4 and daily bearish. Stops >= ${ATR_MULT}x H1 ATR, targets >= ${MIN_RR}R, let it run.`;
+  return `BTCUSD CRYPTO CONTEXT: trades 24/7 but this engine only enters ${HOURS[0]}-${HOURS[1]} UTC. It is a TREND pair here (few large winners; longs far stronger than shorts; holds >4h won 10/12). US equities (US30) ${eq23 ?? "n/a"} \u2014 BTC usually moves WITH stocks; dollar (USDI) ${usd ?? "n/a"} \u2014 BTC usually moves AGAINST the dollar.` + (gap != null ? ` Weekend move vs Friday close: ${gap >= 0 ? "+" : ""}${gap.toFixed(2)}% (CME gap risk on Monday).` : "") + ` Prefer longs with H4 bullish; shorts only with H4 and daily bearish. Stops >= ${ATR_MULT}x H1 ATR, targets >= ${MIN_RR}R, let it run.`;
 }
 var BTC_PROFILE_ON, HOURS, ATR_MULT, MIN_RR, WEEKEND_SIZE, h1Cache, d1Cache, lastEntryCandle;
 var init_btc_profile = __esm({
@@ -32710,8 +33482,8 @@ function gasUsdFromNative(gasNative, nativeUsdPrice2) {
   if (gasNative == null || !(gasNative >= 0) || nativeUsdPrice2 == null || !(nativeUsdPrice2 > 0)) return void 0;
   return gasNative * nativeUsdPrice2;
 }
-function realizedPnlAfterGas(grossPnl, entryGasUsd, exitGasUsd, enabled) {
-  if (!enabled) return grossPnl;
+function realizedPnlAfterGas(grossPnl, entryGasUsd, exitGasUsd, enabled2) {
+  if (!enabled2) return grossPnl;
   return grossPnl - (Number(entryGasUsd) || 0) - (Number(exitGasUsd) || 0);
 }
 function partialCloseSplit(quantity, soldQty) {
@@ -33187,12 +33959,12 @@ async function resolveToken(chainKey, token) {
   const c = DEFI_CHAINS[chainKey];
   const t = token.trim();
   if (/^0x[a-fA-F0-9]{40}$/i.test(t)) return "0x" + t.slice(2).toLowerCase();
-  const up = t.toUpperCase();
-  if (up === c.native || up === "ETH" || up === "NATIVE" || up === "POL" || up === "MATIC") return NATIVE_PSEUDO;
-  if (up === "USDC") return c.usdc;
-  if (up === "WETH") return c.weth;
+  const up2 = t.toUpperCase();
+  if (up2 === c.native || up2 === "ETH" || up2 === "NATIVE" || up2 === "POL" || up2 === "MATIC") return NATIVE_PSEUDO;
+  if (up2 === "USDC") return c.usdc;
+  if (up2 === "WETH") return c.weth;
   const idx = await loadTokenIndex(chainKey);
-  const candidates = SYMBOL_ALIASES[up] ?? [up];
+  const candidates = SYMBOL_ALIASES[up2] ?? [up2];
   for (const sym2 of candidates) {
     const addr = idx.get(sym2);
     if (addr) return addr;
@@ -36667,8 +37439,8 @@ async function computeOptionsBrain(userId) {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { optionsBrainOutcomes: optionsBrainOutcomes2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { and: and12, eq: eq22 } = await import("drizzle-orm");
-    const purchased = await db2.select().from(optionsBrainOutcomes2).where(and12(eq22(optionsBrainOutcomes2.userId, userId), eq22(optionsBrainOutcomes2.source, "purchased_brain")));
+    const { and: and12, eq: eq23 } = await import("drizzle-orm");
+    const purchased = await db2.select().from(optionsBrainOutcomes2).where(and12(eq23(optionsBrainOutcomes2.userId, userId), eq23(optionsBrainOutcomes2.source, "purchased_brain")));
     for (const r of purchased) {
       const pct3 = Number(r.returnPct ?? 0);
       closed.push({
@@ -38762,10 +39534,10 @@ function adxParts(bars, period) {
   if (n <= period * 2) return { adx, plus, minus };
   const trs = [0], pdm = [0], mdm = [0];
   for (let i = 1; i < n; i++) {
-    const up = bars[i].high - bars[i - 1].high;
+    const up2 = bars[i].high - bars[i - 1].high;
     const dn = bars[i - 1].low - bars[i].low;
-    pdm.push(up > dn && up > 0 ? up : 0);
-    mdm.push(dn > up && dn > 0 ? dn : 0);
+    pdm.push(up2 > dn && up2 > 0 ? up2 : 0);
+    mdm.push(dn > up2 && dn > 0 ? dn : 0);
     trs.push(Math.max(bars[i].high - bars[i].low, Math.abs(bars[i].high - bars[i - 1].close), Math.abs(bars[i].low - bars[i - 1].close)));
   }
   let sTr = 0, sP = 0, sM = 0;
@@ -38922,21 +39694,21 @@ function volumeProfileSeries(bars, lookback, vaPct) {
     }
     let pocBin = 0;
     for (let b = 1; b < BINS; b++) if (bins[b] > bins[pocBin]) pocBin = b;
-    let acc = bins[pocBin], up = pocBin, dn = pocBin;
+    let acc = bins[pocBin], up2 = pocBin, dn = pocBin;
     const target = total * (vaPct / 100);
-    while (acc < target && (up < BINS - 1 || dn > 0)) {
-      const upVol = up < BINS - 1 ? bins[up + 1] : -1;
+    while (acc < target && (up2 < BINS - 1 || dn > 0)) {
+      const upVol = up2 < BINS - 1 ? bins[up2 + 1] : -1;
       const dnVol = dn > 0 ? bins[dn - 1] : -1;
       if (upVol >= dnVol && upVol >= 0) {
-        up++;
-        acc += bins[up];
+        up2++;
+        acc += bins[up2];
       } else if (dnVol >= 0) {
         dn--;
         acc += bins[dn];
       } else break;
     }
     poc[i] = lo2 + (pocBin + 0.5) * width;
-    vah[i] = lo2 + (up + 1) * width;
+    vah[i] = lo2 + (up2 + 1) * width;
     val[i] = lo2 + dn * width;
   }
   return { poc, vah, val };
@@ -44551,8 +45323,8 @@ Generate signals for pairs with strong learned edge. Respect session win-rates. 
       try {
         const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
         const { userApiKeys: uak } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-        const { and: and12, eq: eq22 } = await import("drizzle-orm");
-        await db2.update(uak).set({ isValid: false, lastValidated: /* @__PURE__ */ new Date() }).where(and12(eq22(uak.userId, userId), eq22(uak.provider, openai2.provider)));
+        const { and: and12, eq: eq23 } = await import("drizzle-orm");
+        await db2.update(uak).set({ isValid: false, lastValidated: /* @__PURE__ */ new Date() }).where(and12(eq23(uak.userId, userId), eq23(uak.provider, openai2.provider)));
       } catch {
       }
       addActivity(userId, { type: "error", message: `${openai2.provider} API key invalid \u2014 auto-disabled. Brain engine will switch to your next active provider.` });
@@ -48245,8 +49017,8 @@ Keep it natural \u2014 not every sentence. Weave it in where it fits. ALL prices
       try {
         const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
         const { userApiKeys: uak } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-        const { and: and12, eq: eq22 } = await import("drizzle-orm");
-        await db2.update(uak).set({ isValid: false, lastValidated: /* @__PURE__ */ new Date() }).where(and12(eq22(uak.userId, userId), eq22(uak.provider, openai2.provider)));
+        const { and: and12, eq: eq23 } = await import("drizzle-orm");
+        await db2.update(uak).set({ isValid: false, lastValidated: /* @__PURE__ */ new Date() }).where(and12(eq23(uak.userId, userId), eq23(uak.provider, openai2.provider)));
       } catch {
       }
       addActivity(userId, { type: "error", message: `${openai2.provider} API key is invalid or expired \u2014 auto-disabled. Engine will switch to your next active provider on next scan.` });
@@ -51094,8 +51866,8 @@ async function _restoreFxEnginesNotRunningHere() {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { engineRunState: engineRunState2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12 } = await import("drizzle-orm");
-    const rows = await db2.select().from(engineRunState2).where(and12(eq22(engineRunState2.engine, "fx"), eq22(engineRunState2.isRunning, true)));
+    const { eq: eq23, and: and12 } = await import("drizzle-orm");
+    const rows = await db2.select().from(engineRunState2).where(and12(eq23(engineRunState2.engine, "fx"), eq23(engineRunState2.isRunning, true)));
     for (const row of rows) {
       if (engineStates[row.userId]?.status === "running") continue;
       try {
@@ -51113,8 +51885,8 @@ async function restoreFxEngineStateFromDb() {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { engineRunState: engineRunState2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12 } = await import("drizzle-orm");
-    const rows = await db2.select().from(engineRunState2).where(and12(eq22(engineRunState2.engine, "fx"), eq22(engineRunState2.isRunning, true)));
+    const { eq: eq23, and: and12 } = await import("drizzle-orm");
+    const rows = await db2.select().from(engineRunState2).where(and12(eq23(engineRunState2.engine, "fx"), eq23(engineRunState2.isRunning, true)));
     if (!rows.length) {
       console.log("[VEDD Live Engine] No FX engines were running before restart \u2014 nothing to restore.");
       return;
@@ -53955,11 +54727,11 @@ function adx14(bars) {
   const dxs = [];
   for (let i = 1; i < bars.length; i++) {
     const h = bars[i].high, l = bars[i].low, pc = bars[i - 1].close;
-    const up = h - bars[i - 1].high, dn = bars[i - 1].low - l;
+    const up2 = h - bars[i - 1].high, dn = bars[i - 1].low - l;
     const t = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
     tr = tr - tr / 14 + t;
-    pdm = pdm - pdm / 14 + (up > dn && up > 0 ? up : 0);
-    mdm = mdm - mdm / 14 + (dn > up && dn > 0 ? dn : 0);
+    pdm = pdm - pdm / 14 + (up2 > dn && up2 > 0 ? up2 : 0);
+    mdm = mdm - mdm / 14 + (dn > up2 && dn > 0 ? dn : 0);
     if (i >= 14 && tr > 0) {
       const pdi = 100 * pdm / tr, mdi = 100 * mdm / tr;
       dxs.push(pdi + mdi > 0 ? 100 * Math.abs(pdi - mdi) / (pdi + mdi) : 0);
@@ -54914,11 +55686,11 @@ function resolveVisionModel(modelId) {
   console.log(`[AI Model] ${modelId} is not vision-capable (${provider}) \u2014 switching to ${fallback} for chart confirmation`);
   return fallback;
 }
-function setAiVisionConfirmation(userId, enabled) {
-  aiVisionConfirmationEnabled.set(userId, enabled);
+function setAiVisionConfirmation(userId, enabled2) {
+  aiVisionConfirmationEnabled.set(userId, enabled2);
 }
-function hydrateAiVisionMap(userId, enabled) {
-  aiVisionConfirmationEnabled.set(userId, enabled);
+function hydrateAiVisionMap(userId, enabled2) {
+  aiVisionConfirmationEnabled.set(userId, enabled2);
 }
 function isAiVisionConfirmationEnabled(userId) {
   const val = aiVisionConfirmationEnabled.get(userId);
@@ -54943,8 +55715,8 @@ function noteConfidenceSample(value) {
     console.warn(`[AI-GATE] confidence has only ${uniq.size} distinct values across ${_recentConfidence.length} confirmations (${Array.from(uniq).join(", ")}) \u2014 suspiciously flat.`);
   }
 }
-function setICTStrategyEnabled(userId, enabled) {
-  ictStrategyEnabledMap.set(userId, enabled);
+function setICTStrategyEnabled(userId, enabled2) {
+  ictStrategyEnabledMap.set(userId, enabled2);
   persistFxToggles(userId);
 }
 function persistFxToggles(userId) {
@@ -54981,16 +55753,16 @@ function isICTStrategyEnabled(userId) {
   const val = ictStrategyEnabledMap.get(userId);
   return val === void 0 ? true : val;
 }
-function setSMCStrategyEnabled(userId, enabled) {
-  smcStrategyEnabledMap.set(userId, enabled);
+function setSMCStrategyEnabled(userId, enabled2) {
+  smcStrategyEnabledMap.set(userId, enabled2);
   persistFxToggles(userId);
 }
 function isSMCStrategyEnabled(userId) {
   const val = smcStrategyEnabledMap.get(userId);
   return val === void 0 ? true : val;
 }
-function setBreakoutModeEnabled(userId, enabled) {
-  if (enabled) {
+function setBreakoutModeEnabled(userId, enabled2) {
+  if (enabled2) {
     if (!breakoutModeEnabledMap.get(userId)) {
       breakoutModePriorState.set(userId, {
         ict: isICTStrategyEnabled(userId),
@@ -55016,27 +55788,27 @@ function setBreakoutModeEnabled(userId, enabled) {
       }
     }
   }
-  breakoutModeEnabledMap.set(userId, enabled);
+  breakoutModeEnabledMap.set(userId, enabled2);
   persistFxToggles(userId);
 }
-function hydrateBreakoutModeMap(userId, enabled) {
+function hydrateBreakoutModeMap(userId, enabled2) {
   if (!breakoutModeEnabledMap.has(userId)) {
-    breakoutModeEnabledMap.set(userId, enabled);
+    breakoutModeEnabledMap.set(userId, enabled2);
   }
 }
 function isBreakoutModeEnabled(userId) {
   return breakoutModeEnabledMap.get(userId) ?? false;
 }
-function setTrailingStopEnabled(userId, enabled) {
-  trailingStopEnabledMap.set(userId, enabled);
+function setTrailingStopEnabled(userId, enabled2) {
+  trailingStopEnabledMap.set(userId, enabled2);
   persistFxToggles(userId);
 }
 function isTrailingStopEnabled(userId) {
   const val = trailingStopEnabledMap.get(userId);
   return val === void 0 ? true : val;
 }
-function setPropFirmMode(userId, enabled) {
-  propFirmModeMap.set(userId, enabled);
+function setPropFirmMode(userId, enabled2) {
+  propFirmModeMap.set(userId, enabled2);
   persistFxToggles(userId);
 }
 function isPropFirmModeEnabled(userId) {
@@ -55398,14 +56170,14 @@ function detectMarketRegime(indicators) {
   if (adx < 20) return { regime: "RANGING", adx, reason: `ADX ${adx.toFixed(1)} < 20 \u2014 ranging/mean-reverting` };
   return { regime: "TRANSITIONAL", adx, reason: `ADX ${adx.toFixed(1)} in 20\u201325 \u2014 transitional` };
 }
-function setAdaptiveRegimeEnabled(userId, enabled) {
-  adaptiveRegimeEnabledMap.set(userId, enabled);
+function setAdaptiveRegimeEnabled(userId, enabled2) {
+  adaptiveRegimeEnabledMap.set(userId, enabled2);
 }
 function isAdaptiveRegimeEnabled(userId) {
   return adaptiveRegimeEnabledMap.get(userId) ?? false;
 }
-function hydrateAdaptiveRegimeMap(userId, enabled) {
-  adaptiveRegimeEnabledMap.set(userId, enabled);
+function hydrateAdaptiveRegimeMap(userId, enabled2) {
+  adaptiveRegimeEnabledMap.set(userId, enabled2);
 }
 function buildRegimeAdaptationSection(regime, adx, strategyMode) {
   const isSniperFamily = strategyMode === "sniper" || strategyMode === "prop_firm_sniper";
@@ -58447,6 +59219,7 @@ Return a JSON object with these exact fields:
       "body": "one short supporting line (max 100 chars) \u2014 sharpens or proves the heading, never repeats it",
       "imagePrompt": "a vivid, concrete visual scene description (1 sentence) for an AI image generator to render as this slide's dark, moody background. Dark/cinematic tones only. No text overlays, no logos, no UI screenshots. If the scene includes people, they should be Black, Brown, or Indigenous people of color in contemporary urban/hip-hop-inspired style (streetwear, sneakers, fitted caps), with smartphones and modern tech woven in naturally \u2014 this reflects VEDD's inner-city audience, not a generic stock-photo cast.",
       "visual": {
+        "imageId": "REQUIRED when this slide's subject is in the picture library \u2014 the ACTUAL picture of the subject (real candlestick pattern / chart pattern / indicator drawing), one of: ${SUBJECT_IMAGE_IDS.join(" | ")}. Omit only when no library picture matches the subject.",
         "type": "REQUIRED subject diagram type, one of: ${CAROUSEL_VISUAL_TYPES.join(" | ")}",
         "heading": "what the picture teaches, naming the EXACT subject of THIS slide (max 60 chars)",
         "caption": "street-language 'what to see' line explaining the diagram (max 140 chars)",
@@ -58459,7 +59232,7 @@ Return a JSON object with these exact fields:
   ]
 }
 
-VISUAL RULE (locked): EVERY slide must carry a "visual" \u2014 an image OF the subject, not just words explaining it. Pick the diagram type that matches the slide's subject (chart for levels/candles, guardrail for risk/discipline, dials for position size, flow for steps, contrast for vs/mistakes, cycle for journal/review loops, anatomy for parts of a thing, funnel for filtering/leads, layers for security, network for community, scale for supply/demand, split for budgets/allocations, gauge for sentiment/scores, timeline for stages over time). 2-5 items, every label a real part of THIS slide's subject \u2014 never generic filler, never the same diagram sequence repeated slide after slide. No slide ships text-only.
+VISUAL RULE (locked): EVERY slide must carry a "visual" \u2014 an image OF the subject, not just words explaining it. When the subject is in the picture library, set visual.imageId to that exact picture (a slide about the doji gets the actual doji candles; "candlestick types" means one DIFFERENT real pattern per slide \u2014 doji, hammer, engulfing, shooting star... \u2014 never the same chart repeated). Otherwise pick the diagram type that matches the slide's subject (chart for levels/candles, guardrail for risk/discipline, dials for position size, flow for steps, contrast for vs/mistakes, cycle for journal/review loops, anatomy for parts of a thing, funnel for filtering/leads, layers for security, network for community, scale for supply/demand, split for budgets/allocations, gauge for sentiment/scores, timeline for stages over time). 2-5 items, every label a real part of THIS slide's subject \u2014 never generic filler, never the same diagram sequence repeated slide after slide. No slide ships text-only.
 
 Write exactly ${slideCount} slides, in logical order (slide 1 is a hook that stops the scroll, the last slide is always a CTA to join VEDD).`;
   const response = await openai2.chat.completions.create({
@@ -58491,7 +59264,7 @@ ${context}` : ""}` }
     imagePrompt: s.imagePrompt || fallbackSlides[i]?.imagePrompt || "A clean, modern trading desk scene, warm natural light",
     visual: s.visual
   })) : fallbackSlides;
-  const slides = rawSlides.map((s, i) => ensureSlideVisual(s, topic, i));
+  const slides = rawSlides.map((s, i) => ensureSlideVisual(s, topic, i, rawSlides.length));
   return {
     title: data.title || `How ${topic} Works`,
     caption: data.caption || `Here's exactly how ${topic} works on VEDD \u2014 swipe through, then start free at veddbuild.xyz.`,
@@ -58770,6 +59543,7 @@ var init_openai = __esm({
   "server/openai.ts"() {
     "use strict";
     init_carousel_slide_visual();
+    init_subject_images();
     init_github_strategy_context();
     init_confirmation_learning();
     init_ai_usage();
@@ -64076,9 +64850,9 @@ function rsi2(c, n) {
   let g = 0, l = 0;
   for (let i = 1; i < c.length; i++) {
     const d = c[i] - c[i - 1];
-    const up = Math.max(d, 0), dn = Math.max(-d, 0);
+    const up2 = Math.max(d, 0), dn = Math.max(-d, 0);
     if (i <= n) {
-      g += up;
+      g += up2;
       l += dn;
       if (i === n) {
         g /= n;
@@ -64087,7 +64861,7 @@ function rsi2(c, n) {
       }
       continue;
     }
-    g = (g * (n - 1) + up) / n;
+    g = (g * (n - 1) + up2) / n;
     l = (l * (n - 1) + dn) / n;
     out[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
   }
@@ -64148,9 +64922,9 @@ function buildSignals(id, b, params) {
       const n = p(params, "lookback-period", 20), vt = p(params, "volume-threshold", 150);
       const t = params?.["breakout-type"] || "both";
       for (let i = n; i < b.length; i++) {
-        const H2 = hi(b, i - n, i - 1), L2 = lo(b, i - n, i - 1);
+        const H2 = hi(b, i - n, i - 1), L3 = lo(b, i - n, i - 1);
         if (t !== "bearish" && c[i] > H2 && volOk(i, vt)) sig[i] = "BUY";
-        else if (t !== "bullish" && c[i] < L2 && volOk(i, vt)) sig[i] = "SELL";
+        else if (t !== "bullish" && c[i] < L3 && volOk(i, vt)) sig[i] = "SELL";
       }
       break;
     }
@@ -64172,8 +64946,8 @@ function buildSignals(id, b, params) {
       const ob = p(params, "overbought", 80), os5 = p(params, "oversold", 20);
       const k2 = b.map((_, i) => {
         if (i < n - 1) return NaN;
-        const H2 = hi(b, i - n + 1, i), L2 = lo(b, i - n + 1, i);
-        return H2 === L2 ? 50 : (c[i] - L2) / (H2 - L2) * 100;
+        const H2 = hi(b, i - n + 1, i), L3 = lo(b, i - n + 1, i);
+        return H2 === L3 ? 50 : (c[i] - L3) / (H2 - L3) * 100;
       });
       const d = sma2(k2.map((x) => Number.isFinite(x) ? x : 50), p(params, "d-period", 3));
       for (let i = n + 3; i < b.length; i++) {
@@ -64189,19 +64963,19 @@ function buildSignals(id, b, params) {
         const prev = b[i - 1], cur = b[i];
         const pb = Math.abs(prev.c - prev.o), cb = Math.abs(cur.c - cur.o);
         if (pb === 0 || cb < pb * bodyX) continue;
-        const down = c[i - 1] < c[i - 1 - tl], up = c[i - 1] > c[i - 1 - tl];
-        if (down && prev.c < prev.o && cur.c > cur.o && cur.c >= prev.o && cur.o <= prev.c) sig[i] = "BUY";
-        else if (up && prev.c > prev.o && cur.c < cur.o && cur.c <= prev.o && cur.o >= prev.c) sig[i] = "SELL";
+        const down2 = c[i - 1] < c[i - 1 - tl], up2 = c[i - 1] > c[i - 1 - tl];
+        if (down2 && prev.c < prev.o && cur.c > cur.o && cur.c >= prev.o && cur.o <= prev.c) sig[i] = "BUY";
+        else if (up2 && prev.c > prev.o && cur.c < cur.o && cur.c <= prev.o && cur.o >= prev.c) sig[i] = "SELL";
       }
       break;
     }
     case "channel-trading": {
       const n = p(params, "lookback-periods", 50), edge = p(params, "entry-position", 20) / 100;
       for (let i = n; i < b.length; i++) {
-        const H2 = hi(b, i - n, i - 1), L2 = lo(b, i - n, i - 1);
-        const w = H2 - L2;
+        const H2 = hi(b, i - n, i - 1), L3 = lo(b, i - n, i - 1);
+        const w = H2 - L3;
         if (w <= 0) continue;
-        const pos = (c[i] - L2) / w;
+        const pos = (c[i] - L3) / w;
         if (pos <= edge && pos >= 0 && c[i] > b[i].o) sig[i] = "BUY";
         else if (pos >= 1 - edge && pos <= 1 && c[i] < b[i].o) sig[i] = "SELL";
       }
@@ -64215,8 +64989,8 @@ function buildSignals(id, b, params) {
           for (let k2 = i - n; k2 < i; k2++) if (Math.abs(b[k2].l - x) / x <= tol || Math.abs(b[k2].h - x) / x <= tol) t++;
           return t;
         };
-        const L2 = lo(b, i - 10, i - 1), H2 = hi(b, i - 10, i - 1);
-        if (Math.abs(b[i].l - L2) / L2 <= tol && c[i] > b[i].o && level(L2) >= touches) sig[i] = "BUY";
+        const L3 = lo(b, i - 10, i - 1), H2 = hi(b, i - 10, i - 1);
+        if (Math.abs(b[i].l - L3) / L3 <= tol && c[i] > b[i].o && level(L3) >= touches) sig[i] = "BUY";
         else if (Math.abs(b[i].h - H2) / H2 <= tol && c[i] < b[i].o && level(H2) >= touches) sig[i] = "SELL";
       }
       break;
@@ -64224,16 +64998,16 @@ function buildSignals(id, b, params) {
     case "head-and-shoulders": {
       const sym2 = p(params, "symmetry-tolerance", 15) / 100;
       pivotScan(b, 3, (i, P) => {
-        const H2 = P.filter((x) => x.hi).slice(-3), L2 = P.filter((x) => !x.hi).slice(-3);
+        const H2 = P.filter((x) => x.hi).slice(-3), L3 = P.filter((x) => !x.hi).slice(-3);
         if (H2.length === 3 && H2[1].p > H2[0].p && H2[1].p > H2[2].p) {
-          const neck = Math.min(...L2.filter((x) => x.i > H2[0].i && x.i < H2[2].i).map((x) => x.p));
+          const neck = Math.min(...L3.filter((x) => x.i > H2[0].i && x.i < H2[2].i).map((x) => x.p));
           const height = H2[1].p - Math.max(H2[0].p, H2[2].p);
           if (Number.isFinite(neck) && height > 0 && Math.abs(H2[0].p - H2[2].p) <= (H2[1].p - neck) * sym2 && i - H2[2].i < 30 && c[i] < neck && c[i - 1] >= neck) sig[i] = "SELL";
         }
-        if (L2.length === 3 && L2[1].p < L2[0].p && L2[1].p < L2[2].p) {
-          const neck = Math.max(...H2.filter((x) => x.i > L2[0].i && x.i < L2[2].i).map((x) => x.p));
-          const height = Math.min(L2[0].p, L2[2].p) - L2[1].p;
-          if (Number.isFinite(neck) && height > 0 && Math.abs(L2[0].p - L2[2].p) <= (neck - L2[1].p) * sym2 && i - L2[2].i < 30 && c[i] > neck && c[i - 1] <= neck) sig[i] = "BUY";
+        if (L3.length === 3 && L3[1].p < L3[0].p && L3[1].p < L3[2].p) {
+          const neck = Math.max(...H2.filter((x) => x.i > L3[0].i && x.i < L3[2].i).map((x) => x.p));
+          const height = Math.min(L3[0].p, L3[2].p) - L3[1].p;
+          if (Number.isFinite(neck) && height > 0 && Math.abs(L3[0].p - L3[2].p) <= (neck - L3[1].p) * sym2 && i - L3[2].i < 30 && c[i] > neck && c[i - 1] <= neck) sig[i] = "BUY";
         }
       });
       break;
@@ -64244,10 +65018,10 @@ function buildSignals(id, b, params) {
       const pole = Math.max(p(params, "pole-height", 5), 1) * 0.6;
       for (let i = m + 12; i < b.length; i++) {
         const s = i - m, move = c[s - 1] - c[s - 11];
-        const H2 = hi(b, s, i - 1), L2 = lo(b, s, i - 1);
-        if (!(a[s] > 0) || Math.abs(move) < pole * a[s] || H2 - L2 > Math.abs(move) * 0.6) continue;
+        const H2 = hi(b, s, i - 1), L3 = lo(b, s, i - 1);
+        if (!(a[s] > 0) || Math.abs(move) < pole * a[s] || H2 - L3 > Math.abs(move) * 0.6) continue;
         if (move > 0 && c[i] > H2) sig[i] = "BUY";
-        else if (move < 0 && c[i] < L2) sig[i] = "SELL";
+        else if (move < 0 && c[i] < L3) sig[i] = "SELL";
       }
       break;
     }
@@ -64270,7 +65044,7 @@ function buildSignals(id, b, params) {
       break;
     }
     case "three-drive-pattern": {
-      const eq22 = p(params, "drive-equality", 10) / 100;
+      const eq23 = p(params, "drive-equality", 10) / 100;
       let last2 = -1;
       pivotScan(b, 3, (i, P) => {
         for (const isHi of [true, false]) {
@@ -64278,7 +65052,7 @@ function buildSignals(id, b, params) {
           if (S.length < 3 || S[2].i === last2 || i - S[2].i > 3) continue;
           const d1 = S[1].p - S[0].p, d2 = S[2].p - S[1].p;
           const trending = isHi ? d1 > 0 && d2 > 0 : d1 < 0 && d2 < 0;
-          if (trending && Math.abs(d1 - d2) <= Math.abs(d1) * (eq22 * 3)) {
+          if (trending && Math.abs(d1 - d2) <= Math.abs(d1) * (eq23 * 3)) {
             sig[i] = isHi ? "SELL" : "BUY";
             last2 = S[2].i;
           }
@@ -64302,10 +65076,10 @@ function buildSignals(id, b, params) {
     case "wedge-patterns": {
       const t = params?.["wedge-type"] || "both";
       pivotScan(b, 3, (i, P) => {
-        const H2 = P.filter((x) => x.hi).slice(-3), L2 = P.filter((x) => !x.hi).slice(-3);
-        if (H2.length < 3 || L2.length < 3 || i - Math.max(H2[2].i, L2[2].i) > 20) return;
-        const sH = (H2[2].p - H2[0].p) / (H2[2].i - H2[0].i), sL = (L2[2].p - L2[0].p) / (L2[2].i - L2[0].i);
-        const upper = H2[2].p + sH * (i - H2[2].i), lower = L2[2].p + sL * (i - L2[2].i);
+        const H2 = P.filter((x) => x.hi).slice(-3), L3 = P.filter((x) => !x.hi).slice(-3);
+        if (H2.length < 3 || L3.length < 3 || i - Math.max(H2[2].i, L3[2].i) > 20) return;
+        const sH = (H2[2].p - H2[0].p) / (H2[2].i - H2[0].i), sL = (L3[2].p - L3[0].p) / (L3[2].i - L3[0].i);
+        const upper = H2[2].p + sH * (i - H2[2].i), lower = L3[2].p + sL * (i - L3[2].i);
         const upperPrev = upper - sH, lowerPrev = lower - sL;
         if (t !== "falling" && sH > 0 && sL > 0 && sL > sH && c[i] < lower && c[i - 1] >= lowerPrev) sig[i] = "SELL";
         else if (t !== "rising" && sH < 0 && sL < 0 && sH < sL && c[i] > upper && c[i - 1] <= upperPrev) sig[i] = "BUY";
@@ -64316,10 +65090,10 @@ function buildSignals(id, b, params) {
       const tol = p(params, "price-threshold", 3) / 1e3;
       const t = params?.["pattern-type"] || "both";
       for (let i = 40; i < b.length; i++) {
-        const H1 = hi(b, i - 40, i - 21), H2 = hi(b, i - 20, i - 1), L1 = lo(b, i - 40, i - 21), L2 = lo(b, i - 20, i - 1);
+        const H1 = hi(b, i - 40, i - 21), H2 = hi(b, i - 20, i - 1), L1 = lo(b, i - 40, i - 21), L22 = lo(b, i - 20, i - 1);
         const mid = lo(b, i - 25, i - 15), midH = hi(b, i - 25, i - 15);
         if (t !== "double-bottom" && Math.abs(H1 - H2) / H1 <= tol && c[i] < mid && c[i - 1] >= mid) sig[i] = "SELL";
-        else if (t !== "double-top" && Math.abs(L1 - L2) / L1 <= tol && c[i] > midH && c[i - 1] <= midH) sig[i] = "BUY";
+        else if (t !== "double-top" && Math.abs(L1 - L22) / L1 <= tol && c[i] > midH && c[i - 1] <= midH) sig[i] = "BUY";
       }
       break;
     }
@@ -64370,11 +65144,11 @@ function summarize(base) {
   const t = base.trades;
   const wins = t.filter((x) => x.r > 0), losses = t.filter((x) => x.r <= 0);
   const sum = (a) => a.reduce((s, x) => s + x.r, 0);
-  let eq22 = 0, peak = 0, dd = 0;
+  let eq23 = 0, peak = 0, dd = 0;
   for (const x of t) {
-    eq22 += x.r;
-    peak = Math.max(peak, eq22);
-    dd = Math.max(dd, peak - eq22);
+    eq23 += x.r;
+    peak = Math.max(peak, eq23);
+    dd = Math.max(dd, peak - eq23);
   }
   const mean = t.length ? sum(t) / t.length : 0;
   const sd = t.length > 1 ? Math.sqrt(t.reduce((s, x) => s + (x.r - mean) ** 2, 0) / (t.length - 1)) : 0;
@@ -71094,9 +71868,9 @@ function volumeProfileSignal(candles) {
   let included = vol[pocIdx];
   let loIdx = pocIdx, hiIdx = pocIdx;
   while (included < totalVol * 0.7 && (loIdx > 0 || hiIdx < bins - 1)) {
-    const down = loIdx > 0 ? vol[loIdx - 1] : -1;
-    const up = hiIdx < bins - 1 ? vol[hiIdx + 1] : -1;
-    if (up >= down) {
+    const down2 = loIdx > 0 ? vol[loIdx - 1] : -1;
+    const up2 = hiIdx < bins - 1 ? vol[hiIdx + 1] : -1;
+    if (up2 >= down2) {
       hiIdx++;
       included += vol[hiIdx];
     } else {
@@ -72077,8 +72851,8 @@ async function restoreKalshiEngineStateFromDb(userId) {
     await _restoreKalshiRealizedPnl(userId);
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { engineRunState: engineRunState2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12 } = await import("drizzle-orm");
-    const rows = await db2.select().from(engineRunState2).where(and12(eq22(engineRunState2.userId, userId), eq22(engineRunState2.engine, "kalshi")));
+    const { eq: eq23, and: and12 } = await import("drizzle-orm");
+    const rows = await db2.select().from(engineRunState2).where(and12(eq23(engineRunState2.userId, userId), eq23(engineRunState2.engine, "kalshi")));
     const row = rows[0];
     if (row?.isRunning) {
       console.log(`[Kalshi] Restoring engine for user ${userId}`);
@@ -72093,8 +72867,8 @@ async function _restoreKalshiRealizedPnl(userId) {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { aiTradeResults: aiTradeResults2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12, sql: sql19 } = await import("drizzle-orm");
-    const [row] = await db2.select({ total: sql19`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq22(aiTradeResults2.userId, userId), eq22(aiTradeResults2.source, "kalshi")));
+    const { eq: eq23, and: and12, sql: sql19 } = await import("drizzle-orm");
+    const [row] = await db2.select({ total: sql19`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq23(aiTradeResults2.userId, userId), eq23(aiTradeResults2.source, "kalshi")));
     const total = parseFloat(row?.total ?? "0") || 0;
     const s = getKalshiEngineState(userId);
     s.totalRealizedPnl = total;
@@ -72244,10 +73018,10 @@ async function ruinGuardStatus(userId, s) {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { aiTradeResults: aiTradeResults2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { and: and12, eq: eq22, gte: gte7, sql: sql19 } = await import("drizzle-orm");
+    const { and: and12, eq: eq23, gte: gte7, sql: sql19 } = await import("drizzle-orm");
     const [row] = await db2.select({ total: sql19`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(
-      eq22(aiTradeResults2.userId, userId),
-      eq22(aiTradeResults2.source, "kalshi"),
+      eq23(aiTradeResults2.userId, userId),
+      eq23(aiTradeResults2.source, "kalshi"),
       gte7(aiTradeResults2.closedAt, startOfDayUtc)
     ));
     dailyRealized = parseFloat(row?.total ?? "0") || 0;
@@ -75090,11 +75864,11 @@ async function sellClobPosition(privateKey, tokenId, priceFloat, shares) {
   const takerAmt = BigInt(Math.round(shares * priceFloat * 1e6));
   return _signAndSubmitClobOrder(privateKey, tokenId, "SELL", makerAmt, takerAmt);
 }
-function setPolymarketLiveMode(userId, enabled, privateKey) {
+function setPolymarketLiveMode(userId, enabled2, privateKey) {
   if (privateKey) _privateKeys.set(userId, privateKey);
   else _privateKeys.delete(userId);
   const s = getEngineState(userId);
-  s.isPaperMode = !enabled;
+  s.isPaperMode = !enabled2;
 }
 function getEngineState(userId) {
   if (!_states2.has(userId)) {
@@ -75154,8 +75928,8 @@ async function restoreEngineStateFromDb(userId) {
     await _restorePolymarketRealizedPnl(userId);
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { engineRunState: engineRunState2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12 } = await import("drizzle-orm");
-    const rows = await db2.select().from(engineRunState2).where(and12(eq22(engineRunState2.userId, userId), eq22(engineRunState2.engine, "polymarket")));
+    const { eq: eq23, and: and12 } = await import("drizzle-orm");
+    const rows = await db2.select().from(engineRunState2).where(and12(eq23(engineRunState2.userId, userId), eq23(engineRunState2.engine, "polymarket")));
     const row = rows[0];
     if (!row?.isRunning) return;
     console.log(`[Polymarket] Restoring engine for user ${userId}`);
@@ -75178,8 +75952,8 @@ async function _restorePolymarketRealizedPnl(userId) {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { aiTradeResults: aiTradeResults2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12, sql: sql19 } = await import("drizzle-orm");
-    const [row] = await db2.select({ total: sql19`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq22(aiTradeResults2.userId, userId), eq22(aiTradeResults2.source, "polymarket")));
+    const { eq: eq23, and: and12, sql: sql19 } = await import("drizzle-orm");
+    const [row] = await db2.select({ total: sql19`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq23(aiTradeResults2.userId, userId), eq23(aiTradeResults2.source, "polymarket")));
     const total = parseFloat(row?.total ?? "0") || 0;
     const s = getEngineState(userId);
     s.totalRealizedPnl = total;
@@ -75678,8 +76452,8 @@ async function restorePmUsEngineStateFromDb(userId) {
     await _restorePmUsRealizedPnl(userId);
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { engineRunState: engineRunState2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12 } = await import("drizzle-orm");
-    const rows = await db2.select().from(engineRunState2).where(and12(eq22(engineRunState2.userId, userId), eq22(engineRunState2.engine, "polymarket-us")));
+    const { eq: eq23, and: and12 } = await import("drizzle-orm");
+    const rows = await db2.select().from(engineRunState2).where(and12(eq23(engineRunState2.userId, userId), eq23(engineRunState2.engine, "polymarket-us")));
     const row = rows[0];
     if (row?.isRunning) {
       console.log(`[PolymarketUS] Restoring engine for user ${userId}`);
@@ -75693,8 +76467,8 @@ async function _restorePmUsRealizedPnl(userId) {
   try {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { aiTradeResults: aiTradeResults2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12, sql: sql19 } = await import("drizzle-orm");
-    const [row] = await db2.select({ total: sql19`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq22(aiTradeResults2.userId, userId), eq22(aiTradeResults2.source, "polymarket-us")));
+    const { eq: eq23, and: and12, sql: sql19 } = await import("drizzle-orm");
+    const [row] = await db2.select({ total: sql19`coalesce(sum(${aiTradeResults2.profitLoss}), 0)` }).from(aiTradeResults2).where(and12(eq23(aiTradeResults2.userId, userId), eq23(aiTradeResults2.source, "polymarket-us")));
     const total = parseFloat(row?.total ?? "0") || 0;
     const s = getPmUsEngineState(userId);
     s.totalRealizedPnl = total;
@@ -79043,6 +79817,30 @@ CREATE INDEX IF NOT EXISTS "daily_carousels_status_date_idx"
   }
 });
 
+// server/services/presenter-voice.ts
+function voiceForPresenterGender(gender) {
+  return PRESENTER_VOICES[gender === "female" ? "female" : "male"];
+}
+function presenterGenderOf(declared, presenterText) {
+  if (declared === "female" || declared === "male") return declared;
+  const t = ` ${String(presenterText ?? "").toLowerCase()} `;
+  if (/\b(woman|female|she|her|girl|lady|queen|sister)\b/.test(t)) return "female";
+  return "male";
+}
+function presenterVoiceDirection(gender) {
+  return gender === "female" ? "The presenter is a woman and speaks in her own warm, confident female voice \u2014 only she speaks, no male voiceover." : "The presenter is a man and speaks in his own deep, warm urban male voice \u2014 only he speaks, no female voiceover.";
+}
+var PRESENTER_VOICES;
+var init_presenter_voice = __esm({
+  "server/services/presenter-voice.ts"() {
+    "use strict";
+    PRESENTER_VOICES = {
+      male: { elevenLabs: "nJvj5shg2xu1GKGxqfkE", elevenLabsName: "Yusuf Hakeem Kiser (G, urban male)", openai: "onyx" },
+      female: { elevenLabs: "21m00Tcm4TlvDq8ikWAM", elevenLabsName: "Rachel (female)", openai: "nova" }
+    };
+  }
+});
+
 // server/services/futures-brain.ts
 var futures_brain_exports = {};
 __export(futures_brain_exports, {
@@ -79890,8 +80688,8 @@ __export(social_autopilot_exports, {
   startSocialAutopilot: () => startSocialAutopilot
 });
 function ensureSocialTables() {
-  if (!ensured10) {
-    ensured10 = pool.query(`
+  if (!ensured11) {
+    ensured11 = pool.query(`
       CREATE TABLE IF NOT EXISTS social_posts (
         id serial PRIMARY KEY,
         kind text NOT NULL,
@@ -79911,10 +80709,10 @@ function ensureSocialTables() {
       CREATE INDEX IF NOT EXISTS social_posts_status_idx ON social_posts (status, created_at);
     `).then(() => void 0).catch((e) => {
       console.error("[social] ensure failed:", e?.message || e);
-      ensured10 = null;
+      ensured11 = null;
     });
   }
-  return ensured10;
+  return ensured11;
 }
 async function renderCard(c) {
   const W = 1080, H2 = 1080, F = "DejaVu Sans, Arial, Helvetica, sans-serif";
@@ -79996,8 +80794,8 @@ async function mastery() {
 async function buildWeeklyRecap() {
   const w = await fxWeek();
   if (!w) return null;
-  const up = w.pct >= 0;
-  const hook = up ? pick2(["The AI engine closed the week green.", "Another week of the engine doing its thing.", "Week in the books \u2014 engine finished up."]) : pick2(["Red week for the engine \u2014 here\u2019s the honest breakdown.", "Not every week is green. Full transparency below."]);
+  const up2 = w.pct >= 0;
+  const hook = up2 ? pick2(["The AI engine closed the week green.", "Another week of the engine doing its thing.", "Week in the books \u2014 engine finished up."]) : pick2(["Red week for the engine \u2014 here\u2019s the honest breakdown.", "Not every week is green. Full transparency below."]);
   const lines = [
     `Week result: ${pct2(w.pct, 2)} of account`,
     `Signals: ${w.signals} \xB7 Win rate ${w.winRate.toFixed(0)}%`,
@@ -80010,7 +80808,7 @@ async function buildWeeklyRecap() {
       eyebrow: "Live \xB7 weekly recap",
       title: "AI FX engine \u2014 this week",
       big: pct2(w.pct, 2),
-      bigColor: up ? "#34d399" : "#f87171",
+      bigColor: up2 ? "#34d399" : "#f87171",
       sub: "of account, all live trades",
       series: w.series,
       rows: [["Signals traded", String(w.signals)], ["Win rate", `${w.winRate.toFixed(0)}%`], ...w.best ? [["Best pair", `${w.best.pair} ${pct2(w.best.pct, 2)}`]] : []]
@@ -80244,7 +81042,7 @@ async function buildDailyUpdate() {
   const f2 = fx.models.find((x) => x.model === "M2"), f1 = fx.models.find((x) => x.model === "M1");
   if (!d && !f2 && !f1) return null;
   const day = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  const up = (d?.pct ?? 0) >= 0;
+  const up2 = (d?.pct ?? 0) >= 0;
   const live = d ? `Last 24h (live): ${pct2(d.pct, 2)} of account \xB7 ${d.signals} signal${d.signals === 1 ? "" : "s"} \xB7 ${d.winRate.toFixed(0)}% win rate` : "Last 24h (live): no closed trades";
   const shadow = [f2 && `Trend model (shadow): ${f2.trades} ideas, ${(f2.winRate * 100).toFixed(0)}% (${lvl(f2.level)})`, f1 && `Range model (shadow): ${f1.trades} ideas, ${(f1.winRate * 100).toFixed(0)}% (${lvl(f1.level)})`].filter(Boolean);
   return {
@@ -80254,7 +81052,7 @@ async function buildDailyUpdate() {
       eyebrow: "Daily engine update",
       title: "AI FX engine \u2014 last 24h",
       big: d ? pct2(d.pct, 2) : "\u2014",
-      bigColor: d ? up ? "#34d399" : "#f87171" : "#94a3b8",
+      bigColor: d ? up2 ? "#34d399" : "#f87171" : "#94a3b8",
       sub: d ? "of account, live trades" : "no closed trades in the last 24h",
       series: d?.series,
       rows: [...d ? [["Signals", String(d.signals)], ["Win rate", `${d.winRate.toFixed(0)}%`]] : [], ...f2 ? [["Trend model", `${f2.trades} ideas \xB7 ${lvl(f2.level)}`]] : []]
@@ -80289,8 +81087,8 @@ async function readChallengeEquity() {
     const { getOrCreateService: getOrCreateService2 } = await Promise.resolve().then(() => (init_tradelocker(), tradelocker_exports));
     const svc = await getOrCreateService2(conn);
     const info2 = await svc.getAccountInfo();
-    const eq22 = Number(info2?.equity) > 0 ? Number(info2.equity) : Number(info2?.balance);
-    return eq22 > 0 ? eq22 : null;
+    const eq23 = Number(info2?.equity) > 0 ? Number(info2.equity) : Number(info2?.balance);
+    return eq23 > 0 ? eq23 : null;
   } catch {
     return null;
   }
@@ -80299,19 +81097,19 @@ async function snapshotChallengeEquity() {
   if (process.env.SOCIAL_CHALLENGE === "off") return;
   const day = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   if (await getState("challenge_equity", `${CH_CONN()}:${day}`)) return;
-  const eq22 = await readChallengeEquity();
-  if (!eq22) return;
+  const eq23 = await readChallengeEquity();
+  if (!eq23) return;
   const { rows } = await pool.query(
     `SELECT (value->>'equity')::float AS eq FROM runtime_state WHERE scope IN ('challenge_equity','tl_day_start') AND key LIKE $1 ORDER BY key DESC LIMIT 1`,
     [`${CH_CONN()}:%`]
   );
   const conn = await challengeConn();
   const ref = rows[0] ? Number(rows[0].eq) : Number(conn?.propFirmAccountSize) || 1e5;
-  if (Math.abs(eq22 - ref) / ref > 0.25) {
-    console.error(`[social] challenge snapshot ${eq22} vs ${ref} rejected as implausible`);
+  if (Math.abs(eq23 - ref) / ref > 0.25) {
+    console.error(`[social] challenge snapshot ${eq23} vs ${ref} rejected as implausible`);
     return;
   }
-  await setState("challenge_equity", `${CH_CONN()}:${day}`, { equity: eq22, at: Date.now() });
+  await setState("challenge_equity", `${CH_CONN()}:${day}`, { equity: eq23, at: Date.now() });
 }
 async function challengeSnap(day) {
   const v = await getState("challenge_equity", `${CH_CONN()}:${day}`);
@@ -80356,7 +81154,7 @@ async function buildChallengeDaily() {
   const trades = Number(tr.rows[0]?.n) || 0;
   const usd$ = (x) => `${x >= 0 ? "+" : "-"}$${Math.abs(x).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
   const bal$ = (x) => `$${x.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
-  const up = (dayUsd ?? 0) >= 0;
+  const up2 = (dayUsd ?? 0) >= 0;
   const title = `${firm} $${Math.round(size / 1e3)}K challenge${dayN ? ` \u2014 day ${dayN}` : ""}`;
   const dayLine = dayUsd != null ? `Yesterday: ${usd$(dayUsd)} (${pct2(dayPct, 2)}) \xB7 ${trades} trade${trades === 1 ? "" : "s"}` : `Yesterday: first tracked day`;
   const totLine = `Balance: ${bal$(nowEq)} \xB7 Total: ${usd$(totUsd)} (${pct2(totPct, 2)})`;
@@ -80368,11 +81166,11 @@ async function buildChallengeDaily() {
       eyebrow: "Live \xB7 prop firm challenge",
       title,
       big: dayUsd != null ? usd$(dayUsd) : bal$(nowEq),
-      bigColor: dayUsd == null ? "#f8fafc" : up ? "#34d399" : "#f87171",
+      bigColor: dayUsd == null ? "#f8fafc" : up2 ? "#34d399" : "#f87171",
       sub: dayUsd != null ? `yesterday (${pct2(dayPct, 2)}) \xB7 real account, real money` : "starting balance tracked from today",
       rows: [["Balance", bal$(nowEq)], ["Total since start", `${usd$(totUsd)} (${pct2(totPct, 2)})`], [`Target ${target}%`, `${progress2.toFixed(0)}% there`], ["Trades yesterday", String(trades)]]
     },
-    ig: `${up ? "\u{1F4C8}" : "\u{1F4C9}"} ${title}
+    ig: `${up2 ? "\u{1F4C8}" : "\u{1F4C9}"} ${title}
 
 ${dayLine}
 ${totLine}
@@ -80384,7 +81182,7 @@ ${RISK}
 
 #propfirm #fundedtrader #forex #aitrading #challenge #buildinpublic`,
     x: [
-      `${up ? "\u{1F4C8}" : "\u{1F4C9}"} ${title}
+      `${up2 ? "\u{1F4C8}" : "\u{1F4C9}"} ${title}
 
 ${dayLine}
 ${totLine}`,
@@ -80504,7 +81302,7 @@ async function previewKind(kind) {
   const d = kind === "challenge_daily" ? await buildChallengeDaily() : kind === "weekly_recap" ? await buildWeeklyRecap() : kind === "shadow_progress" ? await buildShadowProgress() : await buildEngineInsight();
   return { draft: d, png: d ? await renderCard(d.card) : void 0 };
 }
-var OWNER, SITE, RISK, TAGS_IG, ensured10, esc, pct2, lvl, pick2, CH_CONN;
+var OWNER, SITE, RISK, TAGS_IG, ensured11, esc, pct2, lvl, pick2, CH_CONN;
 var init_social_autopilot = __esm({
   "server/services/social-autopilot.ts"() {
     "use strict";
@@ -80514,7 +81312,7 @@ var init_social_autopilot = __esm({
     SITE = () => (process.env.PUBLIC_SITE_URL || "https://veddbuild.com").replace(/\/$/, "");
     RISK = "Not financial advice. Trading involves risk; past results don\u2019t guarantee future returns.";
     TAGS_IG = "#algotrading #forex #aitrading #tradingbot #buildinpublic #propfirm #tradingjourney";
-    ensured10 = null;
+    ensured11 = null;
     esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     pct2 = (x, d = 1) => `${x >= 0 ? "+" : ""}${x.toFixed(d)}%`;
     lvl = (l) => String(l || "").replace(/\s*\(negative\)/i, "");
@@ -80546,8 +81344,8 @@ function whopEnabled() {
   return !!process.env.WHOP_API_KEY && Object.keys(whopPlanMap()).length > 0;
 }
 function ensureWhopSchema() {
-  if (!ensured11) {
-    ensured11 = pool.query(`
+  if (!ensured12) {
+    ensured12 = pool.query(`
       ALTER TABLE users ADD COLUMN IF NOT EXISTS whop_membership_id text;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS whop_user_id text;
       CREATE TABLE IF NOT EXISTS whop_webhook_events (
@@ -80558,10 +81356,10 @@ function ensureWhopSchema() {
       );
     `).then(() => void 0).catch((e) => {
       console.error("[whop] schema ensure failed:", e?.message || e);
-      ensured11 = null;
+      ensured12 = null;
     });
   }
-  return ensured11;
+  return ensured12;
 }
 async function createWhopCheckout(userId, veddPlanId) {
   const key = process.env.WHOP_API_KEY;
@@ -80678,7 +81476,7 @@ async function handleWhopEvent(webhookId, evt) {
       return { handled: false, note: `unhandled ${type}` };
   }
 }
-var API_BASE, SITE2, NAMED, ensured11;
+var API_BASE, SITE2, NAMED, ensured12;
 var init_whop = __esm({
   "server/whop.ts"() {
     "use strict";
@@ -80686,7 +81484,7 @@ var init_whop = __esm({
     API_BASE = () => (process.env.WHOP_API_BASE || "https://api.whop.com/api/v1").replace(/\/$/, "");
     SITE2 = () => (process.env.PUBLIC_SITE_URL || "https://veddbuild.com").replace(/\/$/, "");
     NAMED = { 2: "STARTER", 3: "PREMIUM", 4: "YEARLY" };
-    ensured11 = null;
+    ensured12 = null;
   }
 });
 
@@ -81735,7 +82533,7 @@ __export(paper_trade_tracker_exports, {
   getPaperTradeStats: () => getPaperTradeStats,
   resolvePaperTrade: () => resolvePaperTrade
 });
-import { eq as eq15, desc as desc7, and as and9, sql as sql11 } from "drizzle-orm";
+import { eq as eq16, desc as desc7, and as and9, sql as sql11 } from "drizzle-orm";
 async function createPaperTrade(data) {
   try {
     const [trade] = await db.insert(paperTrades).values({
@@ -81751,7 +82549,7 @@ async function createPaperTrade(data) {
 }
 async function resolvePaperTrade(tradeId, currentPrice) {
   try {
-    const [trade] = await db.select().from(paperTrades).where(eq15(paperTrades.id, tradeId));
+    const [trade] = await db.select().from(paperTrades).where(eq16(paperTrades.id, tradeId));
     if (!trade || trade.outcome !== "pending") return;
     const now = /* @__PURE__ */ new Date();
     const ageHours = (now.getTime() - trade.createdAt.getTime()) / (1e3 * 60 * 60);
@@ -81781,7 +82579,7 @@ async function resolvePaperTrade(tradeId, currentPrice) {
       console.log(`[PaperTrade] Resolved #${tradeId} \u2014 ${trade.symbol} ${trade.direction}: ${outcome.toUpperCase()} (${pnlPips > 0 ? "+" : ""}${pnlPips} pips)`);
     }
     if (Object.keys(updates).length > 0) {
-      await db.update(paperTrades).set(updates).where(eq15(paperTrades.id, tradeId));
+      await db.update(paperTrades).set(updates).where(eq16(paperTrades.id, tradeId));
     }
   } catch (e) {
     console.error("[PaperTrade] Failed to resolve:", e);
@@ -81789,7 +82587,7 @@ async function resolvePaperTrade(tradeId, currentPrice) {
 }
 async function getAIAccuracyContext(userId, symbol) {
   try {
-    const conditions = [eq15(paperTrades.userId, userId)];
+    const conditions = [eq16(paperTrades.userId, userId)];
     if (symbol) {
       const cleanSymbol = symbol.replace(/[^A-Z0-9]/gi, "").toUpperCase();
       conditions.push(sql11`UPPER(REPLACE(${paperTrades.symbol}, '/', '')) = ${cleanSymbol}`);
@@ -81844,7 +82642,7 @@ Last ${last5.length} trades:
 }
 async function getPaperTradeStats(userId) {
   try {
-    const trades = await db.select().from(paperTrades).where(eq15(paperTrades.userId, userId)).orderBy(desc7(paperTrades.createdAt));
+    const trades = await db.select().from(paperTrades).where(eq16(paperTrades.userId, userId)).orderBy(desc7(paperTrades.createdAt));
     const resolved = trades.filter((t) => t.outcome !== "pending");
     const wins = resolved.filter((t) => t.outcome === "win");
     const losses = resolved.filter((t) => t.outcome === "loss");
@@ -82140,13 +82938,13 @@ __export(fx_models_replay_exports, {
   tsMs: () => tsMs
 });
 function ensureFxModelReplayTables() {
-  if (!ensured12) {
-    ensured12 = pool.query(DDL6).then(() => void 0).catch((e) => {
+  if (!ensured13) {
+    ensured13 = pool.query(DDL6).then(() => void 0).catch((e) => {
       console.error("[fx-models-replay] ensure tables failed (non-fatal):", e?.message || e);
-      ensured12 = null;
+      ensured13 = null;
     });
   }
-  return ensured12;
+  return ensured13;
 }
 function barsBefore(bars, asOfMs, lastN) {
   const out = (bars || []).filter((b) => tsMs(b) < asOfMs);
@@ -82622,7 +83420,7 @@ async function resumeFxModelReplayRuns() {
     console.error("[fx-models-replay] resume scan failed (non-fatal):", e?.message || e);
   }
 }
-var fxModelsReplayOn, HOUR_MS, DAY_MS2, DDL6, ensured12, tsMs, CACHE_PROVIDERS, lteMod, activeRuns, KNOWN_DIFFERENCES;
+var fxModelsReplayOn, HOUR_MS, DAY_MS2, DDL6, ensured13, tsMs, CACHE_PROVIDERS, lteMod, activeRuns, KNOWN_DIFFERENCES;
 var init_fx_models_replay = __esm({
   "server/services/fx-models-replay.ts"() {
     "use strict";
@@ -82685,7 +83483,7 @@ CREATE TABLE IF NOT EXISTS fx_model_replay_decisions (
 );
 CREATE INDEX IF NOT EXISTS fx_model_replay_decisions_run_idx ON fx_model_replay_decisions (run_id, id);
 `;
-    ensured12 = null;
+    ensured13 = null;
     tsMs = (b) => {
       const raw = Number(b?.timestamp);
       return raw < 1e12 ? raw * 1e3 : raw;
@@ -85907,27 +86705,27 @@ function rhsExpr(c, shift) {
   return valueExpr(c.compare.indicatorId, c.compare.field, shift);
 }
 function conditionExprAt(c, s) {
-  const L2 = (sh) => valueExpr(c.indicatorId, c.field, sh);
+  const L3 = (sh) => valueExpr(c.indicatorId, c.field, sh);
   const R = (sh) => rhsExpr(c, sh);
   const gap = c.minGapPips ? ` + ${c.minGapPips} * PipSize()` : "";
   const gapNeg = c.minGapPips ? ` - ${c.minGapPips} * PipSize()` : "";
   switch (c.operator) {
     case "above":
-      return `(${L2(s)} > ${R(s)}${gap})`;
+      return `(${L3(s)} > ${R(s)}${gap})`;
     case "below":
-      return `(${L2(s)} < ${R(s)}${gapNeg})`;
+      return `(${L3(s)} < ${R(s)}${gapNeg})`;
     case "crosses_above":
-      return `(${L2(s + 1)} <= ${R(s + 1)} && ${L2(s)} > ${R(s)}${gap})`;
+      return `(${L3(s + 1)} <= ${R(s + 1)} && ${L3(s)} > ${R(s)}${gap})`;
     case "crosses_below":
-      return `(${L2(s + 1)} >= ${R(s + 1)} && ${L2(s)} < ${R(s)}${gapNeg})`;
+      return `(${L3(s + 1)} >= ${R(s + 1)} && ${L3(s)} < ${R(s)}${gapNeg})`;
     case "rising":
-      return `(${L2(s)} > ${L2(s + 1)})`;
+      return `(${L3(s)} > ${L3(s + 1)})`;
     case "falling":
-      return `(${L2(s)} < ${L2(s + 1)})`;
+      return `(${L3(s)} < ${L3(s + 1)})`;
     case "turns_up":
-      return `(${L2(s + 1)} <= ${L2(s + 2)} && ${L2(s)} > ${L2(s + 1)})`;
+      return `(${L3(s + 1)} <= ${L3(s + 2)} && ${L3(s)} > ${L3(s + 1)})`;
     case "turns_down":
-      return `(${L2(s + 1)} >= ${L2(s + 2)} && ${L2(s)} < ${L2(s + 1)})`;
+      return `(${L3(s + 1)} >= ${L3(s + 2)} && ${L3(s)} < ${L3(s + 1)})`;
   }
 }
 function conditionExpr(c) {
@@ -86649,7 +87447,7 @@ __export(ruin_cone_exports, {
   FTUK_DEFAULTS: () => FTUK_DEFAULTS,
   runRuinConeSimulation: () => runRuinConeSimulation
 });
-import { and as and10, desc as desc8, eq as eq16, isNotNull } from "drizzle-orm";
+import { and as and10, desc as desc8, eq as eq17, isNotNull } from "drizzle-orm";
 function _cacheKey(userId, p2) {
   return `${userId}:${JSON.stringify(p2)}`;
 }
@@ -86690,8 +87488,8 @@ async function runRuinConeSimulation(userId, params = {}) {
     if (hit && hit.expires > Date.now()) return hit.result;
   }
   const rows = await db.select({ pnl: aiTradeResults.profitLoss, closedAt: aiTradeResults.closedAt }).from(aiTradeResults).where(and10(
-    eq16(aiTradeResults.userId, userId),
-    eq16(aiTradeResults.source, source),
+    eq17(aiTradeResults.userId, userId),
+    eq17(aiTradeResults.source, source),
     isNotNull(aiTradeResults.profitLoss),
     isNotNull(aiTradeResults.closedAt)
   )).orderBy(desc8(aiTradeResults.closedAt)).limit(sourceLimit);
@@ -89933,30 +90731,6 @@ var init_content_asset_store = __esm({
     "use strict";
     init_db();
     MAX_ASSET_BYTES = 25 * 1024 * 1024;
-  }
-});
-
-// server/services/presenter-voice.ts
-function voiceForPresenterGender(gender) {
-  return PRESENTER_VOICES[gender === "female" ? "female" : "male"];
-}
-function presenterGenderOf(declared, presenterText) {
-  if (declared === "female" || declared === "male") return declared;
-  const t = ` ${String(presenterText ?? "").toLowerCase()} `;
-  if (/\b(woman|female|she|her|girl|lady|queen|sister)\b/.test(t)) return "female";
-  return "male";
-}
-function presenterVoiceDirection(gender) {
-  return gender === "female" ? "The presenter is a woman and speaks in her own warm, confident female voice \u2014 only she speaks, no male voiceover." : "The presenter is a man and speaks in his own deep, warm urban male voice \u2014 only he speaks, no female voiceover.";
-}
-var PRESENTER_VOICES;
-var init_presenter_voice = __esm({
-  "server/services/presenter-voice.ts"() {
-    "use strict";
-    PRESENTER_VOICES = {
-      male: { elevenLabs: "nJvj5shg2xu1GKGxqfkE", elevenLabsName: "Yusuf Hakeem Kiser (G, urban male)", openai: "onyx" },
-      female: { elevenLabs: "21m00Tcm4TlvDq8ikWAM", elevenLabsName: "Rachel (female)", openai: "nova" }
-    };
   }
 });
 
@@ -94041,7 +94815,9 @@ __export(devotional_narration_exports, {
   chunkNarration: () => chunkNarration,
   devotionalNarrationPath: () => devotionalNarrationPath,
   devotionalNarrationText: () => devotionalNarrationText,
-  ensureDevotionalNarration: () => ensureDevotionalNarration
+  ensureDevotionalNarration: () => ensureDevotionalNarration,
+  ensureGVoiceNarration: () => ensureGVoiceNarration,
+  gVoiceText: () => gVoiceText
 });
 import { promises as fs19 } from "fs";
 import path20 from "path";
@@ -94068,22 +94844,35 @@ function chunkNarration(text3, max = 900) {
   if (cur) chunks.push(cur);
   return chunks;
 }
+function gVoiceText(raw) {
+  return String(raw || "").replace(/\[YOUR REFERRAL LINK\]/gi, "your referral link").replace(/\[Referrer's Name\]/gi, "your referrer").replace(/\[Name\]/gi, "friend").replace(/\[Your Name\]/gi, "your ambassador").replace(/https?:\/\/\S+/g, "").replace(/[\u2600-\u27BF\u2190-\u21FF\uFE0F]|\uD83C[\uDF00-\uDFFF]|\uD83D[\uDC00-\uDE4F\uDE80-\uDEFF]|\uD83E[\uDD00-\uDDFF]/g, " ").replace(/[*_~`#>]/g, "").replace(/\s+/g, " ").trim();
+}
+async function ensureGVoiceNarration(cacheKey, rawText) {
+  if (!/^[a-z0-9][a-z0-9-]{0,60}$/.test(cacheKey)) throw new Error("bad cache key");
+  const { createHash: createHash4 } = await import("crypto");
+  const text3 = gVoiceText(rawText).slice(0, 4e4);
+  const hash = createHash4("sha256").update(text3).digest("hex").slice(0, 10);
+  const dir = process.env.LESSON_MEDIA_DIR || "/opt/vedd-media";
+  const file = path20.join(dir, "audio", "g-voice", `${cacheKey}-${hash}.mp3`);
+  return ensureNarrationFile(cacheKey, file, text3);
+}
 async function ensureDevotionalNarration(date2, devotional) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date2)) throw new Error("bad date");
-  const file = devotionalNarrationPath(date2);
+  return ensureNarrationFile(date2, devotionalNarrationPath(date2), devotionalNarrationText(devotional));
+}
+async function ensureNarrationFile(key, file, text3) {
   try {
     const st = await fs19.stat(file);
     if (st.size > 1e3) return file;
   } catch {
   }
-  const existing = inFlight2.get(date2);
+  const existing = inFlight2.get(key);
   if (existing) return existing;
   const job = (async () => {
     if (process.env.DEVOTIONAL_NARRATION === "off") throw new Error("narration disabled");
     const orKey2 = process.env.OPENROUTER_API_KEY;
     if (!orKey2) throw new Error("no OpenRouter key configured for G-voice narration");
-    const text3 = devotionalNarrationText(devotional);
-    if (!text3) throw new Error("devotional has no speakable text");
+    if (!text3) throw new Error("no speakable text");
     const parts = [];
     for (const chunk of chunkNarration(text3)) {
       const ctrl = new AbortController();
@@ -94113,14 +94902,14 @@ async function ensureDevotionalNarration(date2, devotional) {
     const tmp = `${file}.tmp-${process.pid}`;
     await fs19.writeFile(tmp, Buffer.concat(parts));
     await fs19.rename(tmp, file);
-    console.log(`[devotional-narration] ${date2} G-voice mp3 cached (${parts.length} chunk(s))`);
+    console.log(`[g-voice-narration] ${key} mp3 cached (${parts.length} chunk(s))`);
     return file;
   })();
-  inFlight2.set(date2, job);
+  inFlight2.set(key, job);
   try {
     return await job;
   } finally {
-    inFlight2.delete(date2);
+    inFlight2.delete(key);
   }
 }
 var G_VOICE_ID, inFlight2;
@@ -94129,6 +94918,402 @@ var init_devotional_narration = __esm({
     "use strict";
     G_VOICE_ID = "nJvj5shg2xu1GKGxqfkE";
     inFlight2 = /* @__PURE__ */ new Map();
+  }
+});
+
+// shared/ambassador-sales-script.ts
+var ambassador_sales_script_exports = {};
+__export(ambassador_sales_script_exports, {
+  SALES_FEATURE_SECTIONS: () => SALES_FEATURE_SECTIONS,
+  SALES_SCRIPT_SECTIONS: () => SALES_SCRIPT_SECTIONS,
+  closingScripts: () => closingScripts,
+  demoPoints: () => demoPoints,
+  discoveryQuestions: () => discoveryQuestions,
+  followUps: () => followUps,
+  hooks: () => hooks,
+  objections: () => objections,
+  painSolutions: () => painSolutions,
+  pricingScripts: () => pricingScripts,
+  salesScriptSection: () => salesScriptSection
+});
+function salesScriptSection(id) {
+  return SALES_SCRIPT_SECTIONS.find((s) => s.id === id) ?? null;
+}
+var hooks, discoveryQuestions, painSolutions, demoPoints, pricingScripts, objections, closingScripts, followUps, join11, SALES_SCRIPT_SECTIONS, SALES_FEATURE_SECTIONS;
+var init_ambassador_sales_script = __esm({
+  "shared/ambassador-sales-script.ts"() {
+    "use strict";
+    hooks = [
+      {
+        label: "Cold Call",
+        text: `"Aye [Name], real talk \u2014 I'm reaching out 'cause I been putting people on to something that's been lowkey changing the game for traders. It's called VEDD AI and no cap, this thing does the whole chart analysis for you, drops the entry, the stop loss, the take profit \u2014 all of it \u2014 in like 30 seconds. Most people out here fumbling the bag 'cause they don't have the right tools. I think this could hit different for you. You got 5 minutes right now or nah?"`
+      },
+      {
+        label: "Warm Lead / DM",
+        text: `"Aye [Name] what's good! I saw you're into trading \u2014 bro/sis I had to put you on to VEDD AI. This thing is different, fr. AI does the chart breakdowns, runs live signals, builds EAs for your MT5, got a whole Solana scanner \u2014 it's giving full trading desk energy for one low monthly. No cap it's been a W for me and I think you'd vibe with it heavy. Let me show you real quick, you free for 10?"`
+      },
+      {
+        label: "Referral",
+        text: `"Hey [Name], [Referrer's Name] put me onto you \u2014 said you're the one I need to talk to! They been locked in with VEDD AI and told me you'd be the perfect fit. It's an AI trading platform \u2014 chart analysis, live signals, EA generator, Solana scanner, the whole bag. On God it's built for people who move serious in these markets. I don't wanna waste your time but I know once you see it you'll understand why [Referrer's Name] sent me. When can we connect for a quick 10?"`
+      },
+      {
+        label: "Social Media / IG/TikTok DM",
+        text: `"Hey [Name] \u{1F44B} I see you're out here in the trading space \u2014 I had to slide in your DMs because I feel like you're sleepin on something. It's called VEDD AI and it's lowkey the plug for traders rn. AI chart analysis, live trade signals, EA builder for MT5, Solana token scanner \u2014 all in one. Not gonna cap you, it's been bussin for me and I think you'd eat with this. Wanna see how it works? I can break it down no pressure \u{1F525}"`
+      },
+      {
+        label: "Community / In-Person",
+        text: `"Aye real quick \u2014 you trade? I gotta put you on to something. There's this AI platform called VEDD, and bro it's not like them other things out here. This one actually analyzes your charts, drops full trade setups, runs a live engine 24/7, and builds EAs for MetaTrader. I been using it and it's been moving different. They got a free plan too so there's no risk. Let me send you the link and you can see for yourself \u2014 secure the bag, you feel me?"`
+      }
+    ];
+    discoveryQuestions = [
+      {
+        q: "Aye so what you trading out here \u2014 you in forex, crypto, stocks, or you doing a lil bit of everything?",
+        tip: "Listen for: what they trade, how deep they are, what tools or apps they're already using. This tells you which VEDD features to push hardest."
+      },
+      {
+        q: "Real talk \u2014 how long you been at it and would you say you've been eating good off it or is it still a struggle?",
+        tip: "This is where the bag pain comes out. If they're losing or inconsistent, that's your whole pitch right there. Let them vent \u2014 don't interrupt."
+      },
+      {
+        q: "So how you moving right now \u2014 you doing your own analysis, following somebody's signals, or are you just out here winging it?",
+        tip: "If they're in a Telegram signal group or paying for another tool, VEDD replaces it at the same or lower cost with way more firepower. That's your angle."
+      },
+      {
+        q: "What's the one thing in your trading right now that's holding you back from really securing the bag?",
+        tip: "The golden question \u2014 just be quiet and let them talk. Whatever they say becomes your entire VEDD pitch. Use their exact words back at them."
+      },
+      {
+        q: "If you could fix one thing about how you trade in the next 30 days and level up for real \u2014 what would that look like for you?",
+        tip: "This gets them thinking about their future W. Connect that W directly to the VEDD feature that delivers it. Make it feel like it was made for their situation."
+      },
+      {
+        q: "You ever heard of VEDD before or is this the first time you're seeing it?",
+        tip: `If they've heard of it: "What's your impression so far?" If not: "Perfect \u2014 let me show you something different." Adjust your energy based on their familiarity.`
+      }
+    ];
+    painSolutions = [
+      {
+        pain: "Taking L's / no consistent system",
+        solution: `"Real talk \u2014 that's exactly what VEDD fixes. Most people out here are guessing. VEDD uses GPT-4o to analyze your chart in seconds and gives you the full breakdown \u2014 signal direction, entry point, stop loss, take profit, confidence score. No cap. No more vibing on bad setups and watching your bag shrink. Every trade you take is backed by AI, not feelings."`
+      },
+      {
+        pain: "Spending too much time on analysis / staring at charts",
+        solution: `"Bro you don't have to be glued to your screen no more. Upload any chart \u2014 or connect your MT5 \u2014 and VEDD's engine hits 12+ indicators simultaneously: RSI, MACD, Bollinger Bands, VWAP, volume, all of it \u2014 under 30 seconds and you get the full read. You could be doing other things and still be locked in. That's moving different."`
+      },
+      {
+        pain: "Trading emotional / getting FOMO / no discipline",
+        solution: `"That's the real bag killer right there \u2014 emotions. VEDD's Live Trading Engine runs 24/7 completely autonomous. It takes the trades, manages the positions, no hesitation, no FOMO, no panic selling. The AI doesn't have feelings. It just executes. That's the difference between retail traders and people who are actually eating off this."`
+      },
+      {
+        pain: "Paying for too many separate tools / overspending",
+        solution: `"You're out here subsidizing 5 different subscriptions when VEDD does all of it in one spot. TradingView, signal Telegram, EA builder, copy trade service, news sentiment tool \u2014 that's $200-300/month easy. VEDD starts at $49.95. Same features, one platform. That's not just a W \u2014 that's just facts."`
+      },
+      {
+        pain: "No coding knowledge / can't build EAs",
+        solution: `"You don't need to know how to code, period. VEDD's EA Generator has 18 built-in strategies \u2014 scalping, breakout, momentum, sniper. One click and it builds the full Expert Advisor for MT4 or MT5. Download it, drag it in, it runs. The coding barrier was the only thing keeping most people out. VEDD just unlocked the door."`
+      },
+      {
+        pain: "In a signal group that's not hitting / bad signals",
+        solution: `"On God \u2014 those Telegram signal groups are one person's opinion. Some random dude thinking he knows what the market's doing. VEDD runs 12+ indicators PLUS GPT-4o AI analysis PLUS live news sentiment all at the same time. It's not a comparison. Level up and stop paying for someone's guesses."`
+      },
+      {
+        pain: "Got my own strategy idea but can't code it / scared to test it with real money",
+        solution: `"That's literally what the Strategy Studio was built for. You build your idea yourself \u2014 volume profile, ICT, ORB, VWAP, session filters, breakeven rules \u2014 no code at all. Backtest it on history in minutes. Then run it in Shadow mode: live prices, virtual money, and it builds a real record of every decision. You find out if your idea is real BEFORE your money does. And if it proves out in Shadow, you can even list it in the Brain Marketplace and let other traders subscribe to it. Your idea stops being a theory and becomes a product."`
+      },
+      {
+        pain: "Want to get into crypto / Solana but don't know where to start",
+        solution: `"VEDD has a whole Solana token scanner that AI scans trending tokens, scores them on sentiment, tokenomics, whale activity \u2014 and you can paper trade first before putting real money in. It's literally built for people who want to move smart in crypto without getting rugged. No cap."`
+      }
+    ];
+    demoPoints = [
+      { step: "1. Chart Analysis \u2014 The Main Plug", detail: `"Aight watch this \u2014 take any chart you're looking at right now, upload it or type in the pair, and VEDD's AI gives you the full breakdown in like 30 seconds. Trend direction, entry zone, stop loss, take profit, confidence score \u2014 everything. This is what a professional analyst would charge you for, and the AI does it instantly. That's the whole bag right there."` },
+      { step: "2. Multi-Timeframe Analysis \u2014 See the Full Picture", detail: `"This is the one that hits different. You run your pair across 5 timeframes at once \u2014 1H, 4H, Daily, Weekly, whatever \u2014 and VEDD shows you where all of them agree. When the daily, the 4-hour, and the 1-hour are all saying the same thing? That's a high-confluence setup. That's how the smart money moves. Retail traders don't have access to this \u2014 you do."` },
+      { step: "3. Live Trading Engine \u2014 Set It and Secure the Bag", detail: `"The Live Engine is on another level, fr. It monitors 20+ pairs 24/7 \u2014 while you sleep, while you're at work, while you're living your life. It computes indicators, pulls live news sentiment, and executes trades automatically via TradeLocker. Also syncs signals straight to your MT5 via a free EA. You don't have to be locked to a screen. The AI stays on go for you."` },
+      { step: "4. EA Generator \u2014 No Code, No Cap", detail: '"This one is slept on. VEDD has 18 built-in trading strategies \u2014 scalping, breakout, momentum, sniper mode. You pick the one that fits your style, click generate, and it builds a full Expert Advisor for MT4 or MT5. Download it, drop it in MetaTrader, and it runs. No coding, no technical knowledge needed. Most people pay hundreds for custom EAs \u2014 VEDD does it with one click."' },
+      { step: "5. Solana Scanner \u2014 Crypto Bag Alert", detail: `"For my crypto people \u2014 VEDD has an AI scanner that goes through trending Solana tokens and scores them. Sentiment, tokenomics, whale activity, on-chain data \u2014 all analyzed. You can paper trade first before putting any real money in. It's built so you can move smart in crypto without getting caught in a rug pull. IYKYK."` },
+      { step: "6. Workforce Academy \u2014 Level Up Your Knowledge", detail: `"VEDD isn't just a tool \u2014 it's a whole education ecosystem. The Workforce Academy has 12 full courses: AI trading, Web3, financial literacy, credit building, entrepreneurship. You complete courses, earn certificates that stack for grant eligibility, and level up your knowledge while you level up your bag. It's built for communities that been slept on."` },
+      { step: "7. VEDD Token Rewards \u2014 Earn While You Learn", detail: `"Every analysis you run, every EA you build, every trade that executes \u2014 you're earning VEDD tokens. Those tokens are redeemable for subscription credits, exclusive features, and governance votes in the ecosystem. You're not just using a platform \u2014 you're building equity in it. That's the difference."` },
+      { step: "8. Strategy Studio & Shadow Mode \u2014 Build Your Own, Test It First", detail: `"Now this one is for the traders who got their OWN ideas. The Strategy Studio lets you build your own strategy \u2014 volume profile, ICT, opening range breakout, VWAP, Ichimoku, Supertrend, the serious blocks \u2014 no code, and there's 13 presets to start from. You backtest it on history first. Then you deploy it to Shadow mode: it trades live prices with VIRTUAL money and builds a real record \u2014 no real dollars at risk while you find out if your idea actually holds up. If the record proves out, you deploy it live on your own broker account \u2014 or you list it in the Brain Marketplace with the 'Proven in shadow' label and charge a one-time price or a monthly subscription, and other traders deploy it the same way. Build it, backtest it, prove it in Shadow, then trade it or sell it. And I'ma keep it real \u2014 Shadow is virtual money, so nobody's calling that earnings. It's proof of how the strategy behaves, and that proof is the whole point."` }
+    ];
+    pricingScripts = [
+      {
+        plan: "Free Plan \u2014 The Starter W",
+        price: "$0 \u2014 No credit card",
+        script: `"First off \u2014 there's a free plan. Zero dollars. No credit card. You can get in right now and see everything with your own eyes. Chart analysis, EA generator, the full platform. Most people who start on the free plan upgrade within the first week 'cause once you see what it does, it's lowkey hard to go back. Start there. I'll send you the link right now."`
+      },
+      {
+        plan: "Starter \u2014 $49.95/mo",
+        price: "$49.95/mo",
+        script: `"The Starter plan is $49.95 a month \u2014 and real talk, you probably spending more than that right now on tools that ain't moving the needle. Most people in Telegram signal groups are paying $50 just for someone's opinion. VEDD gives you AI chart analysis, the EA generator, live signals, multi-timeframe analysis, AND the Solana scanner for the same price. That's not 5 tools \u2014 that's one. Do the math on that."`
+      },
+      {
+        plan: "Premium \u2014 $149.99/mo",
+        price: "$149.99/mo",
+        script: `"Premium is where it gets real \u2014 $149.99 a month. You get the full Live Trading Engine running 24/7, priority AI models, unlimited analyses, everything unlocked. Break it down: that's less than $5 a day for a full AI trading system working for you around the clock while you're sleep, at work, living your life. If you're trying to make trading a real income stream \u2014 not a hobby \u2014 this is the move. And lowkey it pays for itself fast."`
+      },
+      {
+        plan: "Yearly \u2014 $999.99",
+        price: "$999.99 \u2014 Best value",
+        script: `"The yearly deal is $999.99 \u2014 one time, and you're locked in. No monthly fees ever again. Compare that to $149.99 times 12 \u2014 that's $1,800 a year on monthly. You're saving $800, basically getting 5 months free. If you're serious about this and you're not just kicking tires, the yearly is the bag move. Most people who are committed to their trading grab this one. Real ones know."`
+      }
+    ];
+    objections = [
+      {
+        objection: "It's too expensive / I'm on a budget.",
+        response: `"Facts, I hear you \u2014 and I respect that. But real talk, what are you paying right now? Signal groups, charting tools, EAs, all that? Most traders out here are dropping $150\u2013$300 a month spread across different stuff that still ain't consistent. VEDD puts all of that in one spot starting at $49.95. And there's a free plan with zero credit card \u2014 so there's literally no risk to getting in and seeing it with your own eyes first. Stop fumbling the bag on separate tools."`
+      },
+      {
+        objection: "I need to think about it / let me think on it.",
+        response: `"That's valid \u2014 and I'm not here to pressure you. But can I ask real quick: what specifically do you need to think through? Is it the price, whether it fits your style, something else? I just want to make sure I give you the right info so you're not going back and forth on something that has a free trial. Most people who say 'let me think' are really just one question away from understanding it. What's the thing that's making you hesitate?"`
+      },
+      {
+        objection: "I already got signals / I got a broker.",
+        response: `"On God \u2014 VEDD doesn't replace your broker, it works with it. It connects straight to MT5 and can push signals directly to your account. And your signal group? Lowkey respect the hustle, but that's one person's read on the market. VEDD runs 12+ indicators simultaneously PLUS GPT-4o AI analysis PLUS live news sentiment all at the same time and cross-references all of it. That's not the same thing. That's not even close to the same thing."`
+      },
+      {
+        objection: "I'm new to trading / I don't know enough yet.",
+        response: `"Bro/sis that's literally the best time to get on VEDD \u2014 no cap. The AI does the heavy lifting for you. It tells you the direction, the entry, the stop loss, the take profit, AND explains the reasoning behind it in plain language. VEDD even has a whole Workforce Academy built in \u2014 12 courses on trading, AI, financial literacy, crypto. You're not just getting a tool, you're getting an education. Start where you are and let VEDD level you up."`
+      },
+      {
+        objection: "I've been burned by trading platforms before.",
+        response: `"I respect that 100% \u2014 there's a lot of garbage out here, and I get why you're skeptical. VEDD moves different though. It's not promising you a guaranteed bag or some crazy return \u2014 it's a tool. Like having a professional analyst on call who explains their thinking every single time. And there's a free plan so you can test the whole thing before spending a dime. Give it a real test run. If it ain't for you after that, we cool. But don't let something that wasn't right before stop you from seeing something that actually is."`
+      },
+      {
+        objection: "I don't have time to learn a new platform.",
+        response: `"Nah that's what I'm saying \u2014 VEDD is built so you DON'T have to spend time. You upload a chart, you get the analysis in 30 seconds. Or you connect your MT5 and the Live Engine just runs on its own 24/7. You don't have to be locked to a screen. If anything, VEDD gives you TIME BACK that you'd be spending staring at candles. That's the whole point \u2014 the AI does the work, you live your life."`
+      },
+      {
+        objection: "Can I actually make real money with this?",
+        response: `"Real talk \u2014 VEDD is a tool, not a magic button. What I can tell you is it gives you better information, faster, than what most retail traders have access to. Hedge funds and institutions have been running AI and algorithmic trading tools for years while regular people been out here guessing. VEDD puts those same capabilities in your hands for under $50 a month. The results depend on how you use it \u2014 but the edge is real. A lot of people use it to refine their entries and exits and that alone changes the game."`
+      },
+      {
+        objection: "What if it doesn't work for me?",
+        response: `"That's why the free plan exists \u2014 literally zero risk. Get in, run a few chart analyses on pairs you're already watching, see how the signals line up with what happens in the market. You don't have to spend anything to know if it works for you. Most people who actually try it find it hits immediately. But if after a real test it genuinely ain't for you, no pressure. Just don't count it out before you try it \u2014 that's leaving a W on the table."`
+      },
+      {
+        objection: "I'm not technical / I'm not a tech person.",
+        response: `"You don't have to be \u2014 on God. The whole interface is built for people who are NOT technical. You type in a pair, or upload a chart screenshot, and the AI handles everything else. There's no code to write, no settings to configure, nothing complicated to set up. If you can use Instagram or TikTok, you can use VEDD. It's literally built to be that simple."`
+      },
+      {
+        objection: "I'll check the website later.",
+        response: `"For sure \u2014 I'll send you the link right now so you got it. But while I got you, can I show you one thing real quick? Takes 60 seconds and I think once you see the AI analyze a chart it'll all make sense when you visit the site. Most people who see it go from 'I'll check it later' to 'aight how do I get started' in under a minute. You got 60 seconds?"`
+      },
+      {
+        objection: "I want to trade my own strategy, not follow somebody else's signals.",
+        response: `"Say less \u2014 that's exactly who the Strategy Studio is for. You build YOUR strategy in the builder: volume profile, ICT, ORB, VWAP, higher-timeframe and session filters, breakeven rules \u2014 your rules, no code. Backtest it on history, then deploy it to Shadow mode so it trades live prices with virtual money and builds a real record. When the record proves your idea works, you deploy it live on your own broker account. And here's the part nobody else is doing: a strategy with a proven shadow record can be listed in the Brain Marketplace \u2014 labeled 'Proven in shadow' \u2014 at a one-time price or a monthly subscription YOU set. You're not following anybody. You're building something other traders pay to deploy."`
+      },
+      {
+        objection: "I don't trust AI for trading.",
+        response: `"That's a fair perspective \u2014 and the truth is VEDD isn't asking you to hand over control. The AI gives you the analysis and the recommendation, but YOU make the final call. Think of it like having a really smart analyst explain exactly what they see on the chart and why \u2014 then you decide. It's AI-assisted trading, not AI-controlled. The smart money has been using algorithmic tools for years. VEDD just makes that same firepower available to everyone."`
+      }
+    ];
+    closingScripts = [
+      {
+        title: "Assumptive Close \u2014 You Already Know",
+        text: `"Aight, it sounds like you're ready to lock in \u2014 let me send you the link right now and you'll be set up in under 5 minutes. Start on the free plan if you want zero risk, or go straight to Starter if you're serious. Either way I got you \u2014 I'll drop my number too so you can hit me directly once you're in if you have any questions. Let's get you in there."`
+      },
+      {
+        title: "Urgency Close \u2014 Don't Sleep On It",
+        text: `"Real talk \u2014 the pricing VEDD is at right now is not gonna stay here forever. This platform is scaling, they're adding features, and rates are going up. People who get in now are locking in the current price. If this is something you're gonna do eventually \u2014 and I think you know it is \u2014 doing it now is just the smarter move. Don't fumble the bag on timing."`
+      },
+      {
+        title: "Summary Close \u2014 Here's the Full Bag",
+        text: `"Aight let me break it down one more time \u2014 AI chart analysis, live trading engine running 24/7, EA generator with 18 strategies, Solana scanner, multi-timeframe analysis, Workforce Academy with 12 courses, VEDD token rewards \u2014 all of that for $49.95/month or free to start. You told me [their specific pain point] is the thing holding you back. VEDD directly solves that. So the real question is \u2014 are you gonna keep dealing with that, or are you ready to level up today?"`
+      },
+      {
+        title: "Soft Close \u2014 No Pressure, Just Facts",
+        text: `"Aye I'm not here to pressure you \u2014 I genuinely think this could be a W for you based on everything you told me. Here's what I'd say: start on the free plan, spend a week with it, run some analyses on charts you're already watching. See how it moves. If it's for you, upgrade. If not, no hard feelings. There's zero risk to that. Can I just send you the link right now and get you in the door?"`
+      },
+      {
+        title: "Community Close \u2014 Built for Us",
+        text: `"I'ma keep it a buck with you \u2014 VEDD was built for communities that have been slept on by traditional finance. People who don't have a hedge fund behind them. People trying to build generational wealth from nothing. The tools that used to be only for the rich? VEDD made them accessible. This is the plug. Are you gonna be one of the ones who got on early, or are you gonna watch from the sideline?"`
+      }
+    ];
+    followUps = [
+      {
+        title: "Text / WhatsApp \u2014 Same Day (After Call)",
+        text: `Aye [Name]! Good linking with you today fr \u{1F91D} Here's the VEDD link I was telling you about: [YOUR REFERRAL LINK]
+
+Start on the free plan \u2014 no credit card needed. Just upload any chart you're looking at and see what the AI drops. It's giving full analyst energy lol
+
+Hit me whenever if you got questions \u2014 I got you \u{1F680}`
+      },
+      {
+        title: "IG/TikTok DM \u2014 After Initial Conversation",
+        text: `Aye [Name] \u{1F44B} real good connecting! Here's that VEDD link \u2014 [YOUR REFERRAL LINK]
+
+Jump on the free plan and run one chart analysis. You'll see exactly what I was talking about no cap \u{1F525}
+
+Lmk what you think when you try it \u2014 I'm right here if anything doesn't make sense \u{1F4AA}`
+      },
+      {
+        title: "WhatsApp / Text \u2014 3 Day Follow-Up",
+        text: `Hey [Name] \u{1F44B} just checking in \u2014 did you get a chance to pull up VEDD yet? Even just running one chart analysis is enough to see what it's really doing.
+
+If you haven't jumped in yet no worries \u2014 I can walk you through it on a quick screen share anytime, literally 10 minutes. Just lmk \u{1F4F2}
+
+Don't sleep on it tho \u2014 you already know what it is \u{1F60E}`
+      },
+      {
+        title: "Email Follow-Up \u2014 Professional + Street",
+        text: `Subject: VEDD AI \u2014 Let's Get Your Access Set Up \u{1F525}
+
+Hey [Name],
+
+Just following up after our conversation \u2014 hope you've been able to check out VEDD!
+
+Here's where to start when you're ready:
+1. Run a chart analysis on any pair you're currently watching
+2. Try the Multi-Timeframe Analysis on your go-to pair
+3. Generate an EA \u2014 takes 1 click and you'll see what I mean
+
+Your link: [YOUR REFERRAL LINK]
+
+Real talk \u2014 most people who actually get in say the chart analysis alone was worth it in the first session.
+
+If you want to jump on a quick call or screen share, just reply and we'll set it up. I got time for you.
+
+Let's secure the bag \u{1F4AA}
+
+[Your Name]
+VEDD Ambassador`
+      },
+      {
+        title: "Re-engagement \u2014 1 Week Later (They Went Quiet)",
+        text: `Hey [Name] \u2014 no pressure at all, just wanted to swing back around \u{1F44B}
+
+VEDD just dropped [mention a new feature or update] and I thought about you when I saw it because you mentioned [their specific pain point].
+
+If the timing wasn't right before, it might be the move now. And if you got questions that were holding you back, I'm here \u2014 real talk no sales pressure.
+
+[YOUR REFERRAL LINK] \u2014 still got the free plan if you wanna just see it \u{1F3AF}`
+      },
+      {
+        title: "Community Group Message (Facebook/Discord/Group Chat)",
+        text: `Aye fam \u{1F44B} \u2014 I keep getting asked about the AI trading platform I've been using so let me just put y'all on.
+
+It's called VEDD AI and it's lowkey different from everything else out here. AI chart analysis, live trade signals, EA builder for MT5, Solana scanner, financial literacy courses \u2014 all in one spot. They got a free plan so you can try it with zero risk.
+
+Not here to spam \u2014 just putting the plug on the table for whoever's ready to level up their trading game \u{1F525}
+
+My link: [YOUR REFERRAL LINK]
+
+Drop a \u{1F64B}\u200D\u2642\uFE0F if you want me to walk you through it`
+      }
+    ];
+    join11 = (parts) => parts.filter(Boolean).join("\n\n");
+    SALES_SCRIPT_SECTIONS = [
+      { id: "opening", title: "Opening Hook", text: join11(hooks.map((h) => `${h.label}. ${h.text}`)) },
+      { id: "discovery", title: "Discovery", text: join11(discoveryQuestions.map((d) => `${d.q} ${d.tip}`)) },
+      { id: "pain-solution", title: "Pain to Solution", text: join11(painSolutions.map((p2) => `${p2.pain}. ${p2.solution}`)) },
+      { id: "demo", title: "Platform Demo", text: join11(demoPoints.map((d) => `${d.step}. ${d.detail}`)) },
+      { id: "pricing", title: "Pricing", text: join11(pricingScripts.map((p2) => `${p2.plan}. ${p2.script}`)) },
+      { id: "objections", title: "Objections", text: join11(objections.map((o) => `${o.objection} ${o.response}`)) },
+      { id: "closing", title: "Closing", text: join11(closingScripts.map((c) => `${c.title}. ${c.text}`)) },
+      { id: "follow-up", title: "Follow-Up", text: join11(followUps.map((f) => `${f.title}. ${f.text}`)) }
+    ];
+    SALES_SCRIPT_SECTIONS.push({
+      id: "full",
+      title: "Full Sales Script",
+      text: join11(SALES_SCRIPT_SECTIONS.map((s) => `${s.title}. ${s.text}`))
+    });
+    SALES_FEATURE_SECTIONS = [
+      {
+        id: "feature-engines",
+        title: "AI Trading Engines \u2014 FX, Kalshi, Crypto, Sol",
+        discovery: '"Real talk, which market got your attention right now \u2014 forex, Kalshi, crypto, or Solana? And are you trading live money or still watching from the sideline?"',
+        pain: `"Most people jump straight to live money and pay tuition to the market. That's backwards."`,
+        proof: `"VEDD runs engines for FX, Kalshi, crypto, and Sol \u2014 and every one starts paper or shadow first. Live prices, virtual money, real record. You watch how it actually behaves before a real dollar is on the line. No profit promises \u2014 proof first, that's the whole design."`,
+        ladder: `"Scale path: Free \u2014 watch the engines work on paper and learn the screens. Starter at $49.95 \u2014 deeper analysis and more engine access as you build your record. Premium at $149.99 \u2014 the full engine suite and priority models once your paper record says you're ready. You scale when the record says so, not when hype says so."`,
+        close: '"Start free, pick your market, and let the paper record talk. Which one we turning on first \u2014 FX, Kalshi, crypto, or Sol?"',
+        objection: `"If they say 'paper ain't real': paper at live prices with a graded record is how professionals test. The only thing fake about it is the money \u2014 and that's exactly the part you want fake while you learn."`
+      },
+      {
+        id: "feature-brain",
+        title: "The Brain \u2014 Self-Teaching, Win-Mind, Road to Profits",
+        discovery: '"You ever wish your system actually learned from every trade instead of making the same mistake on repeat?"',
+        pain: '"Most tools forget yesterday. Same bad entries, same blown weeks, no lesson kept."',
+        proof: `"VEDD's brain grades every setup it sees \u2014 Win-Mind scoring on regime, confluence, and expectancy \u2014 learns which setups earn and which ones to avoid, and the Brain Monitor shows your road to real profits: percent to live, timeframe at its real pace, and the last things needed before live money. A strategy only goes live after it masters on its real record and YOU tap. Then it can even be listed in the Brain Marketplace. No guarantees \u2014 a record you can read."`,
+        ladder: '"Free \u2014 watch the brain grade setups and read the monitor. Starter \u2014 deeper brain access as your strategies build records. Premium \u2014 full brain suite, and when a strategy masters, your live tap and Marketplace listing path. Ambassador \u2014 teach others to read their road to profits and earn on your team."',
+        close: `"Get in free and look at the Brain Monitor with your own eyes. When you see the percent-to-live bar, you'll get it."`,
+        objection: `"If they say 'AI trading sounds like a scam': that's why ours shows its homework \u2014 graded setups, shadow record, mastery bar, your tap before live. Judge the record, not the pitch."`
+      },
+      {
+        id: "feature-chart-ai",
+        title: "Chart Analysis AI",
+        discovery: '"When you look at a chart right now, how long before you actually know your entry, your stop, and your target?"',
+        pain: '"Staring at candles guessing is how accounts bleed slow. Feelings in, money out."',
+        proof: '"Upload a chart or pick a pair and Chart AI breaks it down in about 30 seconds \u2014 trend, entry zone, stop, target, confidence, and the reasoning in plain language. Forex, Kalshi, crypto. It teaches while it analyzes, so your eye gets sharper every time."',
+        ladder: '"Free \u2014 run analyses and see the breakdown quality yourself. Starter \u2014 more analyses and multi-timeframe confluence. Premium \u2014 priority models and unlimited analysis for daily traders. Ambassador \u2014 demo it live to prospects; it sells itself in 30 seconds."',
+        close: `"Pull up a chart you're watching right now and let's run it free. Thirty seconds, you'll see."`,
+        objection: `"If they say 'I do my own analysis': perfect \u2014 this is your second set of eyes. Run yours, run the AI's, compare. Where they agree is where conviction lives."`
+      },
+      {
+        id: "feature-academy",
+        title: "Workforce Academy \u2014 Lessons + Certification Path",
+        discovery: '"Be honest \u2014 is it the tools holding you back, or is it that nobody ever actually taught you this game right?"',
+        pain: '"YouTube University leaves gaps, and the market charges full price for every gap."',
+        proof: '"The Workforce Academy is 14 courses, 99 lessons \u2014 trading, AI, credit, business \u2014 every lesson with concept visuals, G-voice Listen, practice, and test-out. Finish courses, stack certificates, build a real record of skills. Education backed by the Word and Supreme Mathematics, in language that sounds like us."',
+        ladder: '"Free \u2014 start learning today, earn tokens as you complete lessons. Starter \u2014 full academy access with your trading tools in one home. Premium \u2014 everything unlocked plus the engines your lessons teach you to run. Ambassador \u2014 your students become your team; teach, certify, earn."',
+        close: `"Start free with Lesson 1 today. By the weekend you'll know more than most people paying for signal groups."`,
+        objection: `"If they say 'I don't have time for courses': lessons are phone-sized with Listen audio \u2014 learn on the drive, on break, wherever. Ten minutes a day compounds."`
+      },
+      {
+        id: "feature-vault",
+        title: "Vault Home \u2014 Token Earning & Ranks",
+        discovery: '"What if showing up every day to learn actually paid you back instead of just costing you time?"',
+        pain: '"Most platforms only take \u2014 subscription out, nothing back. Motivation dies by week two."',
+        proof: '"Vault Home is your home base: daily carousel lesson, devotional, and VEDD tokens you EARN for learning \u2014 daily posts, lessons, training modules. Tokens are earned only, never bought, no cash value \u2014 they redeem toward free Premium time. Ranks climb Young Gun to OG as your lifetime earning grows. Consistency becomes visible."',
+        ladder: '"Free \u2014 earn from day one and climb the ranks. Starter \u2014 earn faster with full training access. Premium \u2014 redeem earned tokens toward free months. Ambassador \u2014 your team earning under you builds your rank and your income together."',
+        close: `"Get in free, do today's carousel, earn your first tokens. That's the habit that builds everything else."`,
+        objection: `"If they ask 'can I cash tokens out': straight answer \u2014 no. Tokens have no cash value; they redeem for Premium time inside VEDD. Anybody promising cash for clicks is selling you something."`
+      },
+      {
+        id: "feature-trader-feed",
+        title: "Trader Feed & Cams Center",
+        discovery: '"You learn better watching real people move, or reading theory by yourself?"',
+        pain: '"Trading alone in the dark is lonely and slow. You never see how disciplined traders actually operate."',
+        proof: '"Trader Feed shows real past records before any mimic button \u2014 and mimic runs shadow-only until you arm it, so you learn from proven traders without copying blind. Cams Center is your monitoring wall: engines, accounts, and activity in one view. See everything, guess nothing."',
+        ladder: '"Free \u2014 watch the feed and learn what a real record looks like. Starter \u2014 shadow-mimic proven traders and build your own record. Premium \u2014 full monitoring wall across your engines. Ambassador \u2014 become the record others watch."',
+        close: `"Start free and just watch the feed for a week. You'll learn more than a month of guessing."`,
+        objection: `"If they say 'copy trading burned me': that's exactly why mimic is shadow-first with the record shown up front. Proof before money, every time."`
+      },
+      {
+        id: "feature-ambassador",
+        title: "Ambassador Income \u2014 30% Split",
+        discovery: '"You already put people on to things for free every day. What if that actually paid you?"',
+        pain: '"Your influence is real, but right now everybody eats off it except you."',
+        proof: `"Ambassadors earn a 30% profit split on the members they bring in, with training, scripts in G's voice, a sales team system, and a leaderboard. You're not selling hype \u2014 you're putting people on to education and tools with paper-first proof. Real product, real split, tracked automatically through your link."`,
+        ladder: '"Free \u2014 get your link and start sharing. Starter \u2014 use the platform yourself so your pitch is your own record. Premium \u2014 full access makes you the example. Ambassador \u2014 scale your team, train your people, and let the 30% compound as they grow."',
+        close: `"Grab your free link today and put one person on this week. That's how every big team started \u2014 one."`,
+        objection: `"If they say 'I'm not a salesperson': you don't sell, you share what you use. The script, the training, and the free plan do the heavy lifting."`
+      },
+      {
+        id: "feature-strategy-builder",
+        title: "Strategy Builder & Backtest",
+        discovery: `"You got your own strategy idea in your head that you've never been able to test properly?"`,
+        pain: '"Ideas die untested, or worse \u2014 tested with live money first. Both cost you."',
+        proof: '"Strategy Builder turns your rules into a real strategy, no code \u2014 then backtest it on history, run it in shadow at live prices, and let the Brain Monitor grade its road to live. Proven strategies can list in the Brain Marketplace at your price. Your idea becomes a product with a record."',
+        ladder: '"Free \u2014 build and backtest your first strategy. Starter \u2014 shadow-run it and build the record. Premium \u2014 mastery path, live tap, Marketplace listing. Ambassador \u2014 teach your team to build theirs and earn on the whole tree."',
+        close: '"Build your idea free today and backtest it before dinner. Let the numbers argue with you."',
+        objection: `"If they say 'backtests lie': agreed, that's why backtest is step one, shadow at live prices is step two, and live money only comes after mastery. Three gates, not one promise."`
+      }
+    ];
+    for (const f of SALES_FEATURE_SECTIONS) {
+      SALES_SCRIPT_SECTIONS.splice(SALES_SCRIPT_SECTIONS.length - 1, 0, {
+        id: f.id,
+        title: f.title,
+        text: join11([
+          `Discovery. ${f.discovery}`,
+          `The pain. ${f.pain}`,
+          `The proof. ${f.proof}`,
+          `Scale path. ${f.ladder}`,
+          `The close. ${f.close}`,
+          `Objection handle. ${f.objection}`
+        ])
+      });
+    }
+    SALES_SCRIPT_SECTIONS[SALES_SCRIPT_SECTIONS.length - 1].text = join11(SALES_SCRIPT_SECTIONS.slice(0, -1).map((s) => `${s.title}. ${s.text}`));
   }
 });
 
@@ -94320,7 +95505,7 @@ __export(copy_trade_execution_exports, {
   executeCopyTradeClose: () => executeCopyTradeClose,
   executeCopyTradeOpen: () => executeCopyTradeOpen
 });
-import { eq as eq17 } from "drizzle-orm";
+import { eq as eq18 } from "drizzle-orm";
 function validateSourceForRealMirror(source) {
   const isBuy = String(source.direction).toUpperCase() === "BUY";
   if (!(source.entryPrice > 0)) return "Leader trade has no valid entry price";
@@ -94365,7 +95550,7 @@ async function checkRealModeSafety(rel, mirrorLot) {
   }
   const today = /* @__PURE__ */ new Date();
   today.setHours(0, 0, 0, 0);
-  const todaysLogs = await db.select().from(copyTradeLogs).where(eq17(copyTradeLogs.relationshipId, rel.id));
+  const todaysLogs = await db.select().from(copyTradeLogs).where(eq18(copyTradeLogs.relationshipId, rel.id));
   const realizedToday = todaysLogs.filter((l) => l.status === "closed" && l.closedAt && l.closedAt >= today).reduce((sum, l) => sum + (l.pnl || 0), 0);
   const lossPct = realizedToday / tlCache.balance * 100;
   if (lossPct <= -DAILY_LOSS_BACKSTOP_PCT) {
@@ -94384,7 +95569,7 @@ async function executeCopyTradeOpen(rel, source, copyLogId) {
         executionStatus: "skipped",
         executionError: safety.reason,
         closedAt: /* @__PURE__ */ new Date()
-      }).where(eq17(copyTradeLogs.id, copyLogId));
+      }).where(eq18(copyTradeLogs.id, copyLogId));
       return;
     }
     try {
@@ -94402,12 +95587,12 @@ async function executeCopyTradeOpen(rel, source, copyLogId) {
         executionStatus: result.success ? "placed" : "failed",
         brokerOrderId: result.orderId,
         executionError: result.error
-      }).where(eq17(copyTradeLogs.id, copyLogId));
+      }).where(eq18(copyTradeLogs.id, copyLogId));
     } catch (e) {
       await db.update(copyTradeLogs).set({
         executionStatus: "failed",
         executionError: e.message
-      }).where(eq17(copyTradeLogs.id, copyLogId));
+      }).where(eq18(copyTradeLogs.id, copyLogId));
     }
     return;
   }
@@ -94427,12 +95612,12 @@ async function executeCopyTradeOpen(rel, source, copyLogId) {
     await db.update(copyTradeLogs).set({
       copierFxTradeId,
       executionStatus: "placed"
-    }).where(eq17(copyTradeLogs.id, copyLogId));
+    }).where(eq18(copyTradeLogs.id, copyLogId));
   } catch (e) {
     await db.update(copyTradeLogs).set({
       executionStatus: "failed",
       executionError: e.message
-    }).where(eq17(copyTradeLogs.id, copyLogId));
+    }).where(eq18(copyTradeLogs.id, copyLogId));
   }
 }
 async function executeCopyTradeClose(rel, log2, sourceExitPrice, sourcePnl, sourceLotSize, source) {
@@ -94473,7 +95658,7 @@ async function executeCopyTradeClose(rel, log2, sourceExitPrice, sourcePnl, sour
           await db.update(copyTradeLogs).set({
             executionStatus: "close_failed",
             executionError: String(e?.message || e).slice(0, 500)
-          }).where(eq17(copyTradeLogs.id, log2.id));
+          }).where(eq18(copyTradeLogs.id, log2.id));
         } catch {
         }
         return 0;
@@ -95277,7 +96462,7 @@ __export(ambassador_prime_exports, {
   startAmbassadorPrimeScheduler: () => startAmbassadorPrimeScheduler
 });
 import crypto17 from "crypto";
-import { eq as eq18, sql as drizzleSql } from "drizzle-orm";
+import { eq as eq19, sql as drizzleSql } from "drizzle-orm";
 import { OpenAI as OpenAI8 } from "openai";
 async function logStep(runDate, stepName, status, error) {
   try {
@@ -95573,7 +96758,7 @@ Return JSON: { "insights": ["insight 1", "insight 2", "insight 3"], "context": "
   }
 }
 async function aggregateWeeklyPairs() {
-  const activePlans = await db.select().from(weeklyStrategies).where(eq18(weeklyStrategies.isActive, true));
+  const activePlans = await db.select().from(weeklyStrategies).where(eq19(weeklyStrategies.isActive, true));
   const tally = {};
   for (const row of activePlans) {
     const weeklyPlan = row.plan?.weeklyPlan;
@@ -95636,13 +96821,13 @@ confidenceBoost is an integer 0-5: how much extra conviction this week's researc
   }
 }
 async function getOrCreateTodayDevotional(today) {
-  const [existing] = await db.select().from(devotionals).where(eq18(devotionals.date, today)).limit(1);
+  const [existing] = await db.select().from(devotionals).where(eq19(devotionals.date, today)).limit(1);
   if (existing) return existing;
   try {
     const { generateDailyDevotional: generateDailyDevotional2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
     const generated = await generateDailyDevotional2(today);
     await db.insert(devotionals).values({ date: today, ...generated }).onConflictDoNothing();
-    const [inserted] = await db.select().from(devotionals).where(eq18(devotionals.date, today)).limit(1);
+    const [inserted] = await db.select().from(devotionals).where(eq19(devotionals.date, today)).limit(1);
     return inserted ?? null;
   } catch (e) {
     console.error("[ambassador-prime] Devotional generation failed:", e.message);
@@ -96058,9 +97243,9 @@ ${REFERRAL_LINK2}`;
   }
   if (imageUrl) {
     try {
-      await db.update(ambassadorDailyContent).set({ imageUrl }).where(eq18(ambassadorDailyContent.runDate, runDate));
-      await db.update(ambassadorBonusContent).set({ imageUrl }).where(eq18(ambassadorBonusContent.runDate, runDate));
-      await db.update(ambassadorCommunityContent).set({ imageUrl }).where(eq18(ambassadorCommunityContent.runDate, runDate));
+      await db.update(ambassadorDailyContent).set({ imageUrl }).where(eq19(ambassadorDailyContent.runDate, runDate));
+      await db.update(ambassadorBonusContent).set({ imageUrl }).where(eq19(ambassadorBonusContent.runDate, runDate));
+      await db.update(ambassadorCommunityContent).set({ imageUrl }).where(eq19(ambassadorCommunityContent.runDate, runDate));
     } catch (e) {
       console.error("[ambassador-prime] Backfilling imageUrl onto content rows failed (non-fatal):", e.message);
     }
@@ -96149,7 +97334,7 @@ ${REFERRAL_LINK2}`;
     });
   }
   if (emailResult.success) {
-    await db.update(ambassadorRunSummary).set({ emailSent: true }).where(eq18(ambassadorRunSummary.runDate, runDate));
+    await db.update(ambassadorRunSummary).set({ emailSent: true }).where(eq19(ambassadorRunSummary.runDate, runDate));
     completedSteps.push("Email Report");
     await logStep(runDate, "Email Report", "completed");
   } else {
@@ -100267,9 +101452,9 @@ var paper_trade_resolver_loop_exports = {};
 __export(paper_trade_resolver_loop_exports, {
   startPaperTradeResolverLoop: () => startPaperTradeResolverLoop
 });
-import { eq as eq21 } from "drizzle-orm";
+import { eq as eq22 } from "drizzle-orm";
 async function pollOnce() {
-  const pending = await db.select().from(paperTrades).where(eq21(paperTrades.outcome, "pending"));
+  const pending = await db.select().from(paperTrades).where(eq22(paperTrades.outcome, "pending"));
   if (pending.length === 0) return;
   const uniqueSymbols = Array.from(new Set(pending.map((t) => t.symbol)));
   const priceBySymbol = /* @__PURE__ */ new Map();
@@ -101058,7 +102243,7 @@ init_openai();
 init_twilio();
 init_achievement_tracker();
 init_ea_generators();
-import { eq as eq19, and as and11, sql as sql13, desc as desc11 } from "drizzle-orm";
+import { eq as eq20, and as and11, sql as sql13, desc as desc11 } from "drizzle-orm";
 import { scrypt, randomBytes } from "crypto";
 import { promisify } from "util";
 import { z as z2 } from "zod";
@@ -101590,9 +102775,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "6584ba23-dirty";
+var BUILD_COMMIT = "1f5ed715-dirty";
 var BUILD_BRANCH = "feat/polymarket-parity";
-var BUILT_AT = "2026-12-13T17:40:58.008Z";
+var BUILT_AT = "2026-12-13T17:43:10.609Z";
 
 // server/stripe.ts
 init_db();
@@ -105422,11 +106607,627 @@ router5.post("/report", async (req, res2) => {
 });
 var agent_center_default = router5;
 
+// server/routes/sales-brain.ts
+init_db();
+init_schema();
+import { Router as Router6 } from "express";
+import { eq as eq13 } from "drizzle-orm";
+
+// shared/sales-brain.ts
+var SALES_DAILY_CAP = 20;
+var LEAD_KEYWORD = "VEDD";
+var WARM_TRIGGERS = [
+  "own_post_keyword",
+  "inbound_dm",
+  "story_reply",
+  "engaged_follower",
+  "ambassador_intro"
+];
+function isWarmTrigger(t) {
+  return typeof t === "string" && WARM_TRIGGERS.includes(t);
+}
+var OPT_OUT_RE = /\b(stop|unsubscribe|opt ?out|leave me alone|don'?t (message|dm|contact) me|no thanks?|not interested|remove me)\b/i;
+function isOptOut(text3) {
+  return typeof text3 === "string" && OPT_OUT_RE.test(text3);
+}
+function decideAutoSend(input) {
+  if (!isWarmTrigger(input.trigger)) {
+    return { allowed: false, mode: "blocked", reason: "Not a warm trigger \u2014 cold DMs and commenting on other posts are never automated (account protection)." };
+  }
+  if (input.optedOut) {
+    return { allowed: false, mode: "blocked", reason: "Opted out \u2014 stopped instantly, no last word." };
+  }
+  if (!input.scriptApproved) {
+    return { allowed: false, mode: "owner_send", reason: "Off-script \u2014 owner reviews and sends by hand." };
+  }
+  if ((input.sentToday ?? 0) >= SALES_DAILY_CAP) {
+    return { allowed: false, mode: "owner_send", reason: `Daily cap reached (${SALES_DAILY_CAP}/day/account) \u2014 queued for tomorrow or owner-send.` };
+  }
+  if (!input.channelSupportsAuto) {
+    return { allowed: true, mode: "owner_send", reason: "Warm trigger + approved script \u2014 drafted, owner tap-sends (no auto channel connected)." };
+  }
+  return { allowed: true, mode: "auto_queue", reason: "Warm trigger + approved script + under cap \u2014 cleared for comment-to-DM automation." };
+}
+var L2 = "https://veddbuild.xyz";
+var INTEREST_SECTIONS = [
+  {
+    id: "ai-trading",
+    label: "AI Trading Engines",
+    discovery: "You trading already, or you want the AI watching charts so you don't have to stare all day?",
+    dmScript: `Appreciate you tapping in. Real talk: VEDD's AI reads charts and the engine watches FX, Kalshi, crypto and Sol around the clock \u2014 with hard risk controls, because trading can lose money and controls beat promises. Start free, paper-watch it first, no card: ${L2} \u2014 want the 2-minute walkthrough?`,
+    voiceScript: "Quick question before anything: are you trading already, or starting from zero? Either way, the move is the same \u2014 start free, watch the AI read a chart in plain words, paper first. No card, no pressure. The controls are the point: hard stops, size limits, a brain that grades itself.",
+    followUps: [
+      { day: 1, text: `One thing to watch on the free side: open a chart read and see how the AI explains entry, stop and size in plain words. That's the whole game \u2014 ${L2}` },
+      { day: 3, text: "Lesson 2 \u2014 Wisdom: the risk rule. A line you set while calm, for the moment you won't be. Proverbs 4:7 backs it. It's free in the Academy whenever you're ready." },
+      { day: 7, text: "Door stays open. When you want the engine watching while you live your life, start free and paper-watch first. No rush, no guilt." }
+    ],
+    scalePath: "Free paper-watch \u2192 Starter $49.95 (live engines) \u2192 Premium $149.99 (everything + brain marketplace access).",
+    lesson: "Lesson 2 \u2014 Wisdom / Risk rule \xB7 Proverbs 4:7"
+  },
+  {
+    id: "brain",
+    label: "The Brain (self-teaching AI)",
+    discovery: "What matters more to you \u2014 a tool that trades, or a brain that keeps getting smarter from every trade?",
+    dmScript: `You picked the heart of it. The VEDD brain grades every setup, learns what wins, and shows you its road to real profits \u2014 percent to live, timeframe, last things needed. Nothing goes live until it masters on paper and YOU tap. See it free: ${L2}`,
+    voiceScript: "Here's what makes VEDD different: the brain practices on paper, grades itself honestly, and only earns the right to trade real money after it proves it. You watch the scoreboard \u2014 how close, how long, what's left. Your tap is the only switch.",
+    followUps: [
+      { day: 1, text: "Check the Brain Monitor on Vault Home \u2014 every engine shows percent-to-live and its timeframe. That honesty is the product." },
+      { day: 3, text: "Lesson 3 \u2014 Understanding: the trade journal. Feelings blur, receipts don't. The brain journals every trade so you don't have to repeat yours." },
+      { day: 7, text: "When a strategy masters, it can even be listed in the Brain Marketplace with its full real record. Start free and watch one climb." }
+    ],
+    scalePath: "Free monitor + paper \u2192 Starter (brain grading on your lanes) \u2192 Premium (live-switch + marketplace).",
+    lesson: "Lesson 3 \u2014 Understanding / Trade journal \xB7 Proverbs 16:22"
+  },
+  {
+    id: "chart-analysis",
+    label: "Chart Analysis AI",
+    discovery: "When you look at a chart, what trips you up \u2014 where to get in, where you're wrong, or how much to risk?",
+    dmScript: `That's exactly what Chart AI is for: drop a chart, get entry, stop and size explained in street-plain words \u2014 support, resistance, the risk line. Free to try, and the Academy teaches you to read it yourself too: ${L2}`,
+    voiceScript: "Send the chart, get the read: where buyers defended, where sellers defended, where your line sits if you're wrong. Plain words, no guru talk. And every read teaches you one thing, so you get sharper while the AI works.",
+    followUps: [
+      { day: 1, text: "Try one chart read free today \u2014 look for the three dials: entry, stop, size. If you can name all three, you have a trade. If not, you have a hope." },
+      { day: 3, text: "Lesson 1 \u2014 Knowledge: chart anatomy. Body, wick, open, close \u2014 knowledge before money. Hosea 4:6. Free in the Academy." },
+      { day: 7, text: "Still here when you want a second set of eyes on your charts. Start free, bring one chart." }
+    ],
+    scalePath: "Free chart reads \u2192 Starter (unlimited reads + engines) \u2192 Premium (brain-graded reads + marketplace).",
+    lesson: "Lesson 1 \u2014 Knowledge / Chart \xB7 Hosea 4:6"
+  },
+  {
+    id: "academy",
+    label: "Workforce Academy + Certification",
+    discovery: "You trying to learn a skill you can get paid for, or level up the trading side first?",
+    dmScript: `Respect \u2014 that's the builder lane. The Workforce Academy is free: 99 lessons with visuals, G-voice audio, practice and test-outs, all the way to certification-ready skills. Learn first, earn while you learn: ${L2}`,
+    voiceScript: "The Academy is free and it's built like a real school: lessons with pictures that teach the exact subject, listen in my voice, do the work, test out. Finish courses, build the record, get certification-ready \u2014 that paper opens doors.",
+    followUps: [
+      { day: 1, text: "Start with Course 1, lesson 1 \u2014 ten minutes. Every lesson pays VEDD tokens when you complete it, too." },
+      { day: 3, text: "Lesson 4 \u2014 Culture/Freedom: routine. Freedom is a schedule you keep. John 8:32. The Academy builds the routine with you." },
+      { day: 7, text: "Your pace, your certificate path. The door's open \u2014 start free and stack one lesson a day." }
+    ],
+    scalePath: "Free Academy \u2192 Premium (certification track + AI-for-business course) \u2192 Ambassador (teach + earn).",
+    lesson: "Lesson 4 \u2014 Culture/Freedom / Routine \xB7 John 8:32"
+  },
+  {
+    id: "vault-tokens",
+    label: "Vault Home + Token Earning",
+    discovery: "You like earning while you learn \u2014 tokens for lessons, posts and showing up daily?",
+    dmScript: `Then Vault Home is your spot: earn VEDD tokens for lessons, the daily carousel, training and showing up \u2014 rank up Young Gun to OG, and 2,000 tokens covers a free Premium month. Earned only, never bought. Start free: ${L2}`,
+    voiceScript: "Every day you show up, you stack: lesson done, carousel done, training done \u2014 tokens land in your wallet and your rank climbs. Two thousand covers a free month of Premium. It rewards the habit that makes traders.",
+    followUps: [
+      { day: 1, text: "Do today's carousel in the app \u2014 that's +20 tokens and one real lesson. Small stacks, daily." },
+      { day: 3, text: "Lesson 0 \u2014 Cipher: review. We build in a circle, nobody learns alone. Ecclesiastes 4:9. Your rank shows the circle you're in." },
+      { day: 7, text: "Your tokens and rank are waiting on Vault Home. One lesson today keeps the streak alive." }
+    ],
+    scalePath: "Free earning \u2192 token-covered Premium month \u2192 Ambassador ranks + profit split.",
+    lesson: "Lesson 0 \u2014 Cipher / Review \xB7 Ecclesiastes 4:9"
+  },
+  {
+    id: "ambassador",
+    label: "Ambassador Income",
+    discovery: "You already know people who trade or want a side income \u2014 you want to get paid for plugging them in?",
+    dmScript: `That's the ambassador lane: 30% profit split on people you bring in, your own link, scripts and coaching so you're never guessing what to say. Sign up free, start with your circle: ${L2} \u2014 want the playbook walkthrough?`,
+    voiceScript: "You bring the people, VEDD brings the product, the scripts and the training. Thirty percent profit split, tiers as you grow, and a sales brain that learns which words actually convert \u2014 so you get better every week.",
+    followUps: [
+      { day: 1, text: "Your first move as ambassador: post the Comment-VEDD carousel, let the keyword bring warm leads to you. No cold DMing, ever." },
+      { day: 3, text: "Lesson 8 \u2014 Build/Destroy: the guard. Build the list, destroy the spam habits. Ecclesiastes 3:3. Warm touches only \u2014 that's how accounts survive." },
+      { day: 7, text: "Your link and playbook are ready when you are. Start free, plug in one person, learn the loop." }
+    ],
+    scalePath: "Free ambassador \u2192 Bronze\u2192Platinum tiers \u2192 30% split + team overrides as you scale.",
+    lesson: "Lesson 8 \u2014 Build/Destroy / Guard \xB7 Ecclesiastes 3:3"
+  },
+  {
+    id: "strategy-builder",
+    label: "Strategy Builder + Backtest",
+    discovery: "You got your own strategy idea you want to test before real money touches it?",
+    dmScript: `Build it in the Strategy Studio, backtest it on real history, then let the brain paper-trade it and grade it. If it masters, your tap takes it live \u2014 and it can be listed in the Marketplace. Start free: ${L2}`,
+    voiceScript: "Your idea, tested honestly: build the rules, run the backtest, watch it paper-trade with grades. No hype \u2014 the record says if it's ready. That's how a strategy earns real money.",
+    followUps: [
+      { day: 1, text: "Build one simple strategy today and hit Run Backtest \u2014 entry, stop, size. Ten minutes to your first honest record." },
+      { day: 3, text: "Lesson 9 \u2014 Born: strategy. A plan born on paper before it's born in the market. Proverbs 21:5." },
+      { day: 7, text: "Your strategy's record is waiting to be built. Start free and test the idea properly." }
+    ],
+    scalePath: "Free builder + backtest \u2192 Starter (paper lanes) \u2192 Premium (live-switch + marketplace listing).",
+    lesson: "Lesson 9 \u2014 Born / Strategy \xB7 Proverbs 21:5"
+  }
+];
+function sectionById(id) {
+  return INTEREST_SECTIONS.find((s) => s.id === id) ?? null;
+}
+function detectInterest(text3) {
+  const t = String(text3 ?? "").toLowerCase();
+  if (/(ambassador|referral|commission|side income|earn.*(bring|recruit)|profit split)/.test(t)) return "ambassador";
+  if (/(certificate|certification|course|academy|learn.*skill|job skill|workforce)/.test(t)) return "academy";
+  if (/(token|vault|rank|earn.*lesson|daily.*earn)/.test(t)) return "vault-tokens";
+  if (/(backtest|my strategy|build.*strategy|strategy builder)/.test(t)) return "strategy-builder";
+  if (/(chart|support|resistance|candlestick|read.*chart|technical)/.test(t)) return "chart-analysis";
+  if (/(brain|learns|self.teach|marketplace|master)/.test(t)) return "brain";
+  return "ai-trading";
+}
+var OBJECTION_LIBRARY = [
+  { id: "scam", objection: "Is this a scam?", source: "approved", handle: "Fair question \u2014 that's why it starts free. No card. Watch the AI read charts and see the risk controls yourself before you decide anything." },
+  { id: "lose-money", objection: "Will I lose money?", source: "approved", handle: "Trading always has risk \u2014 anybody who tells you different is lying. VEDD's whole thing is controls: hard stops, size limits, paper first. Controls, not guarantees." },
+  { id: "dont-know", objection: "I don't know how to trade.", source: "approved", handle: "That's who it's built for. The AI reads charts in plain words and the free Academy teaches you as you go \u2014 knowledge before money." },
+  { id: "price", objection: "How much is it?", source: "approved", handle: "Free to start. Starter $49.95/mo, Premium $149.99/mo or $999.99/yr when you want everything. Start free first \u2014 earn tokens toward a free Premium month." },
+  { id: "no-time", objection: "I don't have time.", source: "approved", handle: "That's the point of the engine and the brain \u2014 they watch while you live your life. Ten minutes a day for the lesson keeps you in the loop." },
+  { id: "think-about-it", objection: "Let me think about it.", source: "approved", handle: "Take your time \u2014 no pressure here. The free side will be there when you're ready, and I'll check in once. What part do you want to sit with?" }
+];
+function scoreSections(touches) {
+  return INTEREST_SECTIONS.map((s) => {
+    const rows = touches.filter((t) => t.sectionId === s.id);
+    const replies = rows.filter((t) => ["replied", "objection", "signup", "paid"].includes(t.outcome)).length;
+    const signups = rows.filter((t) => t.outcome === "signup" || t.outcome === "paid").length;
+    const paid = rows.filter((t) => t.outcome === "paid").length;
+    const replyRate = rows.length ? replies / rows.length : 0;
+    const conversionRate = rows.length ? signups / rows.length : 0;
+    const verdict = rows.length < 10 ? "not_enough_data" : conversionRate >= 0.1 || replyRate >= 0.35 ? "winning" : replyRate < 0.1 ? "not_working" : "learning";
+    return { sectionId: s.id, touches: rows.length, replies, signups, paid, replyRate, conversionRate, verdict };
+  });
+}
+function suggestTweaks(touches) {
+  const out = [];
+  for (const score of scoreSections(touches)) {
+    const s = sectionById(score.sectionId);
+    if (score.verdict === "not_working") {
+      out.push({
+        id: `sug-${s.id}-opener`,
+        sectionId: s.id,
+        kind: "opener",
+        status: "pending_approval",
+        finding: `${s.label}: ${score.touches} touches, ${Math.round(score.replyRate * 100)}% reply rate \u2014 the opener is not landing.`,
+        suggestion: `Lead with the discovery question first ("${s.discovery}") and teach one Word before any link. Test for 20 touches.`
+      });
+    }
+    if (score.touches >= 10 && score.replies > 0 && score.signups === 0) {
+      out.push({
+        id: `sug-${s.id}-scale`,
+        sectionId: s.id,
+        kind: "scale",
+        status: "pending_approval",
+        finding: `${s.label}: people reply but nobody signs up \u2014 the next step is unclear.`,
+        suggestion: `Make the free first step the whole close: "${s.scalePath.split("\u2192")[0].trim()}" \u2014 one step, link, space.`
+      });
+    }
+  }
+  const byObjection = /* @__PURE__ */ new Map();
+  for (const t of touches) {
+    if (!t.objectionId) continue;
+    const cur = byObjection.get(t.objectionId) ?? { n: 0, converted: 0 };
+    cur.n++;
+    if (t.outcome === "signup" || t.outcome === "paid") cur.converted++;
+    byObjection.set(t.objectionId, cur);
+  }
+  for (const [id, v] of Array.from(byObjection.entries())) {
+    if (v.n >= 5 && v.converted === 0) {
+      out.push({
+        id: `sug-obj-${id}`,
+        sectionId: "ai-trading",
+        kind: "objection",
+        status: "pending_approval",
+        finding: `Objection "${id}" heard ${v.n} times, zero conversions after the current handle.`,
+        suggestion: "Acknowledge first, teach the matching Word/lesson, offer the free look \u2014 then stop talking. Draft a new handle for approval."
+      });
+    }
+  }
+  return out;
+}
+function scoreOpeners(touches) {
+  const map = /* @__PURE__ */ new Map();
+  for (const t of touches) {
+    if (!t.openerVariant) continue;
+    map.set(t.openerVariant, [...map.get(t.openerVariant) ?? [], t]);
+  }
+  return Array.from(map.entries()).map(([variant, rows]) => ({
+    variant,
+    n: rows.length,
+    replyRate: rows.filter((t) => ["replied", "objection", "signup", "paid"].includes(t.outcome)).length / rows.length,
+    conversionRate: rows.filter((t) => t.outcome === "signup" || t.outcome === "paid").length / rows.length
+  })).sort((a, b) => b.conversionRate - a.conversionRate || b.replyRate - a.replyRate);
+}
+function coachNotes(touches) {
+  const notes = [];
+  const scores = scoreSections(touches);
+  const winning = scores.filter((s) => s.verdict === "winning");
+  const dead = scores.filter((s) => s.verdict === "not_working");
+  if (!touches.length) return ["No touches logged yet \u2014 log every DM and voice outcome and the brain starts learning which words convert."];
+  if (winning.length) notes.push(`Lean into: ${winning.map((s) => sectionById(s.sectionId)?.label).join(", ")} \u2014 those sections earn replies. Post and pitch there first.`);
+  if (dead.length) notes.push(`Fix or rest: ${dead.map((s) => sectionById(s.sectionId)?.label).join(", ")} \u2014 openers are not landing. Suggestions are waiting for approval.`);
+  const openers = scoreOpeners(touches).filter((o) => o.n >= 5);
+  if (openers.length >= 2) notes.push(`Voice opener "${openers[0].variant}" is beating "${openers[openers.length - 1].variant}" \u2014 lead with the winner, keep testing one new variant at a time.`);
+  const optOuts = touches.filter((t) => t.outcome === "opt_out").length;
+  if (optOuts) notes.push(`${optOuts} opt-out(s) honored instantly. Respecting the no protects the account and the brand.`);
+  return notes;
+}
+function leadScore(input) {
+  let score = 0;
+  if (input.trigger === "own_post_keyword") score += 40;
+  else if (input.trigger === "inbound_dm") score += 45;
+  else if (input.trigger === "story_reply") score += 30;
+  else if (input.trigger === "ambassador_intro") score += 35;
+  else if (input.trigger === "engaged_follower") score += 20;
+  if (input.interestText && input.interestText.trim().length > 10) score += 15;
+  if (input.replied) score += 25;
+  if (input.clicked) score += 20;
+  return Math.min(100, score);
+}
+function dueFollowUps(input) {
+  if (["opted_out", "signup", "paid", "closed"].includes(input.status)) return [];
+  const days = Math.floor((Date.parse(input.now) - Date.parse(input.firstTouchAt)) / 864e5);
+  return [1, 3, 7].filter((d) => days >= d && !input.sentDays.includes(d));
+}
+var LEAD_TOUCH_POST = {
+  keyword: LEAD_KEYWORD,
+  title: "Comment VEDD \u2014 start free",
+  slides: [
+    { kicker: "VEDD / START FREE", heading: "The brain that trades while you sleep.", body: "AI chart reads. A self-teaching brain. Risk controls, not promises.", visual: "brain-monitor" },
+    { kicker: "LESSON 1 \u2014 KNOWLEDGE", heading: "Knowledge before money.", body: "Free Workforce Academy: lessons with visuals, G-voice audio, practice and test-outs.", visual: "candlestick-anatomy" },
+    { kicker: "LESSON 2 \u2014 WISDOM", heading: "No line, no trade.", body: "Entry, stop, size \u2014 set while calm, honored when it's loud. Paper first, always.", visual: "guardrail-dials" },
+    { kicker: "EARN WHILE YOU LEARN", heading: "Show up. Stack tokens. Rank up.", body: "Lessons and the daily carousel pay VEDD tokens. 2,000 covers a free Premium month.", visual: "rank-ladder" },
+    { kicker: "YOUR MOVE", heading: `Comment ${LEAD_KEYWORD} \u{1F447}`, body: "We'll DM you the free start link. No card. Paper first. Trading can lose money \u2014 controls, not guarantees.", visual: "comment-keyword" }
+  ],
+  caption: `The brain that trades while you sleep \u{1F9E0}
+
+AI chart reads in plain words. A brain that grades itself on paper before real money ever moves. A free Academy that teaches you while you earn tokens for showing up.
+
+Comment ${LEAD_KEYWORD} and we'll DM you the free start link \u{1F447}
+No card. Paper first. Controls, not guarantees.
+
+"Wisdom is the principal thing; therefore get wisdom." \u2014 Proverbs 4:7
+
+${L2}
+
+#VEDD #TradingEducation #LearnToTrade #PaperTrading #FaithAndFinance #SupremeMathematics
+
+Education only, not financial advice. Trading involves risk.`,
+  commentReply: `Got you \u2014 check your DMs \u{1F4E9} Start free, paper first: ${L2}`,
+  dmScript: `Appreciate you commenting ${LEAD_KEYWORD}. Quick question so I send the right thing: you here for the AI trading, the brain, chart reads, the free Academy/certification, earning tokens, or ambassador income? Start free either way, no card: ${L2}`
+};
+
+// server/routes/sales-brain.ts
+init_presenter_voice();
+var router6 = Router6();
+var enabled = () => process.env.SALES_BRAIN !== "off";
+var ensured10 = false;
+async function ensureTables2() {
+  if (ensured10) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS sales_leads (
+      id serial PRIMARY KEY,
+      owner_id integer NOT NULL,
+      name text NOT NULL DEFAULT '',
+      handle text NOT NULL DEFAULT '',
+      platform text NOT NULL DEFAULT 'instagram',
+      trigger text NOT NULL,
+      interest_section text NOT NULL DEFAULT 'ai-trading',
+      interest_text text NOT NULL DEFAULT '',
+      score integer NOT NULL DEFAULT 0,
+      status text NOT NULL DEFAULT 'new',
+      opted_out boolean NOT NULL DEFAULT false,
+      sent_days jsonb NOT NULL DEFAULT '[]'::jsonb,
+      first_touch_at timestamptz,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS sales_touches (
+      id serial PRIMARY KEY,
+      owner_id integer NOT NULL,
+      lead_id integer,
+      section_id text NOT NULL,
+      channel text NOT NULL DEFAULT 'dm',
+      outcome text NOT NULL DEFAULT 'sent',
+      objection_id text,
+      opener_variant text,
+      script_text text NOT NULL DEFAULT '',
+      decision jsonb NOT NULL DEFAULT '{}'::jsonb,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS sales_voice_sessions (
+      id serial PRIMARY KEY,
+      owner_id integer NOT NULL,
+      lead_id integer,
+      section_id text NOT NULL,
+      presenter_gender text NOT NULL DEFAULT 'male',
+      voice_name text NOT NULL DEFAULT '',
+      opener_variant text NOT NULL DEFAULT 'A',
+      outcome text NOT NULL DEFAULT 'sent',
+      objection_id text,
+      objection_text text NOT NULL DEFAULT '',
+      notes text NOT NULL DEFAULT '',
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS sales_script_suggestions (
+      id text PRIMARY KEY,
+      section_id text NOT NULL,
+      kind text NOT NULL,
+      finding text NOT NULL,
+      suggestion text NOT NULL,
+      status text NOT NULL DEFAULT 'pending_approval',
+      decided_by integer,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );`);
+  ensured10 = true;
+}
+async function requireAuth(req, res2, next) {
+  if (!enabled()) return res2.json({ enabled: false });
+  if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+  const userId = req.user.id;
+  const [user] = await db.select({ isAdmin: users.isAdmin }).from(users).where(eq13(users.id, userId)).limit(1);
+  req.salesUser = { id: userId, isAdmin: !!user?.isAdmin };
+  next();
+}
+async function loadTouches(ownerId, isAdmin) {
+  const { rows } = await pool.query(
+    `SELECT section_id, outcome, objection_id, opener_variant, channel FROM sales_touches
+      WHERE ($2 OR owner_id = $1) ORDER BY created_at DESC LIMIT 5000`,
+    [ownerId, isAdmin]
+  );
+  const voice = await pool.query(
+    `SELECT section_id, outcome, objection_id, opener_variant FROM sales_voice_sessions
+      WHERE ($2 OR owner_id = $1) ORDER BY created_at DESC LIMIT 5000`,
+    [ownerId, isAdmin]
+  );
+  return [
+    ...rows.map((r) => ({ sectionId: r.section_id, outcome: r.outcome, objectionId: r.objection_id, openerVariant: r.opener_variant, channel: r.channel })),
+    ...voice.rows.map((r) => ({ sectionId: r.section_id, outcome: r.outcome, objectionId: r.objection_id, openerVariant: r.opener_variant, channel: "voice" }))
+  ];
+}
+async function sentToday(ownerId) {
+  const { rows } = await pool.query(
+    `SELECT count(*)::int AS cnt FROM sales_touches
+      WHERE owner_id = $1 AND outcome = 'sent'
+        AND (created_at AT TIME ZONE 'America/Chicago')::date = (now() AT TIME ZONE 'America/Chicago')::date`,
+    [ownerId]
+  );
+  return Number(rows[0]?.cnt ?? 0);
+}
+router6.get("/overview", requireAuth, async (req, res2) => {
+  try {
+    if (!enabled()) return;
+    await ensureTables2();
+    const { id, isAdmin } = req.salesUser;
+    const touches = await loadTouches(id, isAdmin);
+    const suggestions = suggestTweaks(touches);
+    for (const s of suggestions) {
+      await pool.query(
+        `INSERT INTO sales_script_suggestions (id, section_id, kind, finding, suggestion)
+         VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING`,
+        [s.id, s.sectionId, s.kind, s.finding, s.suggestion]
+      );
+    }
+    const stored = await pool.query(
+      `SELECT id, section_id, kind, finding, suggestion, status FROM sales_script_suggestions
+        ORDER BY created_at DESC LIMIT 50`
+    );
+    const queue = await pool.query(
+      `SELECT status, count(*)::int AS cnt FROM sales_leads
+        WHERE ($2 OR owner_id = $1) GROUP BY status`,
+      [id, isAdmin]
+    );
+    res2.json({
+      enabled: true,
+      dailyCap: SALES_DAILY_CAP,
+      sentToday: await sentToday(id),
+      sections: INTEREST_SECTIONS.map((s) => ({ id: s.id, label: s.label, discovery: s.discovery, scalePath: s.scalePath, lesson: s.lesson })),
+      scores: scoreSections(touches),
+      openers: scoreOpeners(touches),
+      coachNotes: coachNotes(touches),
+      suggestions: stored.rows,
+      queue: queue.rows,
+      objections: OBJECTION_LIBRARY,
+      compliance: "Warm triggers only. No automated cold DMs, no automated commenting on other posts. Opt-out stops instantly."
+    });
+  } catch (err) {
+    console.error("[sales-brain overview]", err);
+    res2.status(500).json({ error: "Failed to load the Sales Brain" });
+  }
+});
+router6.post("/leads", requireAuth, async (req, res2) => {
+  try {
+    if (!enabled()) return;
+    await ensureTables2();
+    const { id } = req.salesUser;
+    const b = req.body || {};
+    if (!isWarmTrigger(b.trigger)) {
+      return res2.status(422).json({ error: "Only warm triggers enter the DM queue (own-post keyword, inbound DM, story reply, engaged follower, intro). Cold outreach is never automated." });
+    }
+    const interestText = String(b.interestText ?? b.commentText ?? "");
+    const sectionId = sectionById(b.sectionId)?.id ?? detectInterest(interestText);
+    const optedOut = isOptOut(interestText);
+    const score = leadScore({ trigger: b.trigger, interestText, replied: !!b.replied, clicked: !!b.clicked });
+    const { rows } = await pool.query(
+      `INSERT INTO sales_leads (owner_id, name, handle, platform, trigger, interest_section, interest_text, score, status, opted_out)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [
+        id,
+        String(b.name ?? ""),
+        String(b.handle ?? ""),
+        String(b.platform ?? "instagram"),
+        b.trigger,
+        sectionId,
+        interestText,
+        score,
+        optedOut ? "opted_out" : "new",
+        optedOut
+      ]
+    );
+    res2.json({ lead: rows[0], section: sectionById(sectionId) });
+  } catch (err) {
+    console.error("[sales-brain lead]", err);
+    res2.status(500).json({ error: "Failed to add the lead" });
+  }
+});
+router6.get("/leads", requireAuth, async (req, res2) => {
+  try {
+    if (!enabled()) return;
+    await ensureTables2();
+    const { id, isAdmin } = req.salesUser;
+    const { rows } = await pool.query(
+      `SELECT * FROM sales_leads WHERE ($2 OR owner_id = $1)
+        ORDER BY score DESC, created_at DESC LIMIT 200`,
+      [id, isAdmin]
+    );
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    res2.json({
+      leads: rows.map((r) => ({
+        ...r,
+        dueFollowUps: r.first_touch_at ? dueFollowUps({ firstTouchAt: new Date(r.first_touch_at).toISOString(), now, status: r.status, sentDays: r.sent_days ?? [] }) : [],
+        draft: sectionById(r.interest_section)?.dmScript ?? ""
+      }))
+    });
+  } catch (err) {
+    console.error("[sales-brain leads]", err);
+    res2.status(500).json({ error: "Failed to load the DM queue" });
+  }
+});
+router6.post("/leads/:leadId/touch", requireAuth, async (req, res2) => {
+  try {
+    if (!enabled()) return;
+    await ensureTables2();
+    const { id, isAdmin } = req.salesUser;
+    const leadId = Number(req.params.leadId);
+    const { rows } = await pool.query(
+      `SELECT * FROM sales_leads WHERE id = $1 AND ($3 OR owner_id = $2)`,
+      [leadId, id, isAdmin]
+    );
+    const lead = rows[0];
+    if (!lead) return res2.status(404).json({ error: "Lead not found" });
+    const b = req.body || {};
+    const section = sectionById(b.sectionId) ?? sectionById(lead.interest_section) ?? INTEREST_SECTIONS[0];
+    const outcome = String(b.outcome ?? "sent");
+    const replyText = String(b.replyText ?? "");
+    const optedOut = lead.opted_out || outcome === "opt_out" || isOptOut(replyText);
+    const scriptApproved = !b.scriptText || b.scriptText === section.dmScript || section.followUps.some((f) => f.text === b.scriptText);
+    const decision = decideAutoSend({
+      trigger: lead.trigger,
+      optedOut,
+      sentToday: await sentToday(id),
+      scriptApproved,
+      channelSupportsAuto: false
+      // no Meta auto channel connected — owner tap-sends the draft
+    });
+    const scriptText = String(b.scriptText ?? section.dmScript);
+    const ins = await pool.query(
+      `INSERT INTO sales_touches (owner_id, lead_id, section_id, channel, outcome, objection_id, opener_variant, script_text, decision)
+       VALUES ($1,$2,$3,'dm',$4,$5,$6,$7,$8) RETURNING *`,
+      [id, leadId, section.id, outcome, b.objectionId ?? null, b.openerVariant ?? null, scriptText, JSON.stringify(decision)]
+    );
+    const status = optedOut ? "opted_out" : outcome === "paid" ? "paid" : outcome === "signup" ? "signup" : outcome === "no" ? "closed" : outcome === "replied" || outcome === "objection" ? "engaged" : "touched";
+    const sentDays = Array.isArray(lead.sent_days) ? lead.sent_days : [];
+    if (b.followUpDay && !sentDays.includes(Number(b.followUpDay))) sentDays.push(Number(b.followUpDay));
+    await pool.query(
+      `UPDATE sales_leads SET status = $2, opted_out = $3, sent_days = $4,
+         first_touch_at = COALESCE(first_touch_at, now()), updated_at = now() WHERE id = $1`,
+      [leadId, status, optedOut, JSON.stringify(sentDays)]
+    );
+    res2.json({ touch: ins.rows[0], decision, draft: scriptText });
+  } catch (err) {
+    console.error("[sales-brain touch]", err);
+    res2.status(500).json({ error: "Failed to log the touch" });
+  }
+});
+router6.get("/voice-script", requireAuth, async (req, res2) => {
+  try {
+    if (!enabled()) return;
+    const section = sectionById(req.query.sectionId) ?? INTEREST_SECTIONS[0];
+    const gender = presenterGenderOf(req.query.gender);
+    const voice = voiceForPresenterGender(gender);
+    res2.json({
+      section: { id: section.id, label: section.label, discovery: section.discovery, scalePath: section.scalePath, lesson: section.lesson },
+      presenterGender: gender,
+      voiceName: voice.elevenLabsName,
+      openers: {
+        A: section.voiceScript,
+        B: `${section.discovery} ${section.voiceScript}`
+      },
+      objections: OBJECTION_LIBRARY,
+      telephony: "not_connected \u2014 in-app voice script + outcome learning; live phone provider not integrated yet"
+    });
+  } catch (err) {
+    console.error("[sales-brain voice-script]", err);
+    res2.status(500).json({ error: "Failed to load the voice script" });
+  }
+});
+router6.post("/voice-sessions", requireAuth, async (req, res2) => {
+  try {
+    if (!enabled()) return;
+    await ensureTables2();
+    const { id } = req.salesUser;
+    const b = req.body || {};
+    const section = sectionById(b.sectionId) ?? INTEREST_SECTIONS[0];
+    const gender = presenterGenderOf(b.presenterGender);
+    const voice = voiceForPresenterGender(gender);
+    const { rows } = await pool.query(
+      `INSERT INTO sales_voice_sessions
+         (owner_id, lead_id, section_id, presenter_gender, voice_name, opener_variant, outcome, objection_id, objection_text, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [
+        id,
+        b.leadId ?? null,
+        section.id,
+        gender,
+        voice.elevenLabsName,
+        String(b.openerVariant ?? "A"),
+        String(b.outcome ?? "sent"),
+        b.objectionId ?? null,
+        String(b.objectionText ?? ""),
+        String(b.notes ?? "")
+      ]
+    );
+    res2.json({ session: rows[0] });
+  } catch (err) {
+    console.error("[sales-brain voice-session]", err);
+    res2.status(500).json({ error: "Failed to log the voice session" });
+  }
+});
+router6.get("/lead-touch-post", requireAuth, async (_req, res2) => {
+  if (!enabled()) return;
+  res2.json({ post: LEAD_TOUCH_POST });
+});
+router6.post("/suggestions/:id/decide", requireAuth, async (req, res2) => {
+  try {
+    if (!enabled()) return;
+    await ensureTables2();
+    const { id, isAdmin } = req.salesUser;
+    if (!isAdmin) return res2.status(403).json({ error: "Script changes need admin approval" });
+    const status = req.body?.approve ? "approved" : "rejected";
+    const { rows } = await pool.query(
+      `UPDATE sales_script_suggestions SET status = $2, decided_by = $3, updated_at = now()
+        WHERE id = $1 RETURNING *`,
+      [req.params.id, status, id]
+    );
+    if (!rows[0]) return res2.status(404).json({ error: "Suggestion not found" });
+    res2.json({ suggestion: rows[0] });
+  } catch (err) {
+    console.error("[sales-brain suggestion]", err);
+    res2.status(500).json({ error: "Failed to decide the suggestion" });
+  }
+});
+var sales_brain_default = router6;
+
 // server/routes/tradovate.ts
 init_storage();
 init_tradovate();
 init_futures_instruments();
-import { Router as Router6 } from "express";
+import { Router as Router7 } from "express";
 
 // server/futures-prop-firms.ts
 var FUTURES_PROP_FIRM_PRESETS = {
@@ -105950,8 +107751,8 @@ namespace NinjaTrader.NinjaScript.Strategies
 
 // server/routes/tradovate.ts
 init_futures_scanner();
-var router6 = Router6();
-function requireAuth(req, res2) {
+var router7 = Router7();
+function requireAuth2(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
     return false;
@@ -105961,14 +107762,14 @@ function requireAuth(req, res2) {
 function getUserId(req) {
   return req.user.id;
 }
-router6.get("/tradovate/api-status", (_req, res2) => {
+router7.get("/tradovate/api-status", (_req, res2) => {
   const cid = process.env.TRADOVATE_CID;
   const sec = process.env.TRADOVATE_SEC;
   const configured = !!(cid && parseInt(cid, 10) > 0 && sec && sec.length > 0);
   res2.json({ configured, message: configured ? "Tradovate API ready" : "Tradovate API credentials not yet configured by admin" });
 });
-router6.get("/tradovate/connection", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/tradovate/connection", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   try {
     const connection2 = await storage.getUserTradovateConnection(getUserId(req));
     if (!connection2) return res2.json({ connected: false });
@@ -105978,8 +107779,8 @@ router6.get("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.post("/tradovate/connection", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.post("/tradovate/connection", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
     const existing = await storage.getUserTradovateConnection(userId);
@@ -106018,8 +107819,8 @@ router6.post("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.patch("/tradovate/connection", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.patch("/tradovate/connection", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
     const connection2 = await storage.getUserTradovateConnection(userId);
@@ -106036,8 +107837,8 @@ router6.patch("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.delete("/tradovate/connection", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.delete("/tradovate/connection", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
     const connection2 = await storage.getUserTradovateConnection(userId);
@@ -106048,8 +107849,8 @@ router6.delete("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.post("/tradovate/test", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.post("/tradovate/test", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
     const connection2 = await storage.getUserTradovateConnection(userId);
@@ -106088,8 +107889,8 @@ router6.post("/tradovate/test", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.get("/tradovate/account", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/tradovate/account", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
     const connection2 = await storage.getUserTradovateConnection(userId);
@@ -106127,8 +107928,8 @@ router6.get("/tradovate/account", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.get("/tradovate/positions", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/tradovate/positions", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
     const connection2 = await storage.getUserTradovateConnection(userId);
@@ -106148,8 +107949,8 @@ router6.get("/tradovate/positions", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.get("/tradovate/trades", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/tradovate/trades", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
     const logs = await storage.getTradovateTradeLogs(userId, 100);
@@ -106158,8 +107959,8 @@ router6.get("/tradovate/trades", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.post("/tradovate/execute", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.post("/tradovate/execute", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
     const connection2 = await storage.getUserTradovateConnection(userId);
@@ -106227,21 +108028,21 @@ router6.post("/tradovate/execute", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.get("/futures/instruments", (_req, res2) => {
+router7.get("/futures/instruments", (_req, res2) => {
   res2.json({ instruments: Object.values(FUTURES_INSTRUMENTS) });
 });
-router6.get("/futures/strategies/:symbol", (req, res2) => {
+router7.get("/futures/strategies/:symbol", (req, res2) => {
   const { symbol } = req.params;
   const strategies = getFuturesStrategiesForSymbol(symbol);
   res2.json({ symbol: symbol.toUpperCase(), strategies, total: FUTURES_PROVEN_STRATEGIES.length });
 });
-router6.get("/futures/strategies", (_req, res2) => {
+router7.get("/futures/strategies", (_req, res2) => {
   res2.json({ strategies: FUTURES_PROVEN_STRATEGIES });
 });
-router6.get("/futures/prop-firm-presets", (_req, res2) => {
+router7.get("/futures/prop-firm-presets", (_req, res2) => {
   res2.json({ presets: buildPresetsTableResponse() });
 });
-router6.post("/futures/contract-size", (req, res2) => {
+router7.post("/futures/contract-size", (req, res2) => {
   const { symbol, accountBalance, riskPercent, entryPrice, stopLossPrice } = req.body;
   if (!symbol || !accountBalance || !riskPercent) {
     return res2.status(400).json({ error: "symbol, accountBalance, riskPercent required" });
@@ -106258,8 +108059,8 @@ router6.post("/futures/contract-size", (req, res2) => {
   const maxContracts = Math.floor(accountBalance * riskPercent / 100 / dollarRiskPerContract);
   res2.json({ contracts: Math.max(1, maxContracts), dollarRisk: dollarRiskPerContract * Math.max(1, maxContracts), instrument: inst });
 });
-router6.post("/futures/generate-ninjatrader", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.post("/futures/generate-ninjatrader", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const { symbol, analyses, config } = req.body;
   if (!symbol) return res2.status(400).json({ error: "symbol required" });
   try {
@@ -106274,15 +108075,15 @@ router6.post("/futures/generate-ninjatrader", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.get("/futures-engine/config", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/futures-engine/config", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   let config = await storage.getUserFuturesEngineConfig(userId);
   if (!config) config = await storage.upsertFuturesEngineConfig(userId, {});
   res2.json(config);
 });
-router6.patch("/futures-engine/config", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.patch("/futures-engine/config", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const allowed = [
     "isActive",
@@ -106343,22 +108144,22 @@ router6.patch("/futures-engine/config", async (req, res2) => {
   const config = await storage.upsertFuturesEngineConfig(userId, updateData);
   res2.json(config);
 });
-router6.post("/futures-brain/learn", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.post("/futures-brain/learn", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const { runFuturesBrainLearning: runFuturesBrainLearning2 } = await Promise.resolve().then(() => (init_futures_brain(), futures_brain_exports));
   const brain = await runFuturesBrainLearning2(userId);
   res2.json({ learned: true, ...brain });
 });
-router6.get("/futures-brain/status", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/futures-brain/status", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const { getOrRefreshFuturesBrain: getOrRefreshFuturesBrain2 } = await Promise.resolve().then(() => (init_futures_brain(), futures_brain_exports));
   const brain = await getOrRefreshFuturesBrain2(userId);
   res2.json({ learned: !!brain, ...brain || {} });
 });
-router6.get("/futures-brain/summary", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/futures-brain/summary", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const trades = await storage.getUserFuturesEngineTrades(userId, 500);
   const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1e3;
@@ -106392,8 +108193,8 @@ router6.get("/futures-brain/summary", async (req, res2) => {
   })).sort((a, b) => b.winRate - a.winRate).slice(0, 15);
   res2.json({ sourceBreakdown, topSetups, totalClosedLast30d: closed.length });
 });
-router6.get("/futures-engine/consensus", (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/futures-engine/consensus", (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const consensus = global.futuresEngineConsensus?.[userId] || [];
   const summary = {
@@ -106404,8 +108205,8 @@ router6.get("/futures-engine/consensus", (req, res2) => {
   };
   res2.json({ consensus, summary, updatedAt: consensus[0]?.timestamp || null });
 });
-router6.post("/tradovate/scanner/start", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.post("/tradovate/scanner/start", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
     const connection2 = await storage.getUserTradovateConnection(userId);
@@ -106461,16 +108262,16 @@ router6.post("/tradovate/scanner/start", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.post("/tradovate/scanner/stop", async (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.post("/tradovate/scanner/stop", async (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   stopFuturesScanner(userId);
   await storage.upsertFuturesEngineConfig(userId, { isActive: false }).catch(() => {
   });
   res2.json({ success: true, status: "stopped" });
 });
-router6.get("/tradovate/scanner/status", (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/tradovate/scanner/status", (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const state = getFuturesScannerState(userId);
   if (!state) return res2.json({ status: "stopped", running: false });
@@ -106487,33 +108288,33 @@ router6.get("/tradovate/scanner/status", (req, res2) => {
     symbolPerformance: state.symbolPerformance
   });
 });
-router6.get("/tradovate/scanner/activities", (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/tradovate/scanner/activities", (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const limit = parseInt(req.query.limit || "50", 10);
   res2.json({ activities: getFuturesScannerActivities(userId, limit) });
 });
-router6.get("/tradovate/scanner/signals", (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.get("/tradovate/scanner/signals", (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const limit = parseInt(req.query.limit || "20", 10);
   res2.json({ signals: getFuturesScannerSignals(userId, limit) });
 });
-router6.post("/tradovate/scanner/outcome", (req, res2) => {
-  if (!requireAuth(req, res2)) return;
+router7.post("/tradovate/scanner/outcome", (req, res2) => {
+  if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const { symbol, won, rMultiple: rMultiple2 } = req.body;
   if (!symbol || typeof won !== "boolean") return res2.status(400).json({ error: "symbol and won required" });
   recordFuturesTradeOutcome(userId, symbol, won, rMultiple2 || 0);
   res2.json({ success: true });
 });
-var tradovate_default = router6;
+var tradovate_default = router7;
 
 // server/routes/moomoo.ts
 init_moomoo();
-import { Router as Router7 } from "express";
-var router7 = Router7();
-function requireAuth2(req, res2) {
+import { Router as Router8 } from "express";
+var router8 = Router8();
+function requireAuth3(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
     return false;
@@ -106523,8 +108324,8 @@ function requireAuth2(req, res2) {
 function getUserId2(req) {
   return req.user.id;
 }
-router7.get("/moomoo/status", (req, res2) => {
-  if (!requireAuth2(req, res2)) return;
+router8.get("/moomoo/status", (req, res2) => {
+  if (!requireAuth3(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc) return res2.json({ connected: false, isPaper: true, message: "Not connected" });
   res2.json({
@@ -106534,8 +108335,8 @@ router7.get("/moomoo/status", (req, res2) => {
     message: svc.isConnected() ? svc.isPaperMode() ? "Paper trading active" : "Live OpenD connection active" : "Connecting..."
   });
 });
-router7.post("/moomoo/connect", async (req, res2) => {
-  if (!requireAuth2(req, res2)) return;
+router8.post("/moomoo/connect", async (req, res2) => {
+  if (!requireAuth3(req, res2)) return;
   const userId = getUserId2(req);
   try {
     const {
@@ -106559,13 +108360,13 @@ router7.post("/moomoo/connect", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router7.delete("/moomoo/connection", (req, res2) => {
-  if (!requireAuth2(req, res2)) return;
+router8.delete("/moomoo/connection", (req, res2) => {
+  if (!requireAuth3(req, res2)) return;
   removeMoomooService(getUserId2(req));
   res2.json({ success: true, message: "Moomoo disconnected" });
 });
-router7.get("/moomoo/account", async (req, res2) => {
-  if (!requireAuth2(req, res2)) return;
+router8.get("/moomoo/account", async (req, res2) => {
+  if (!requireAuth3(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
   try {
@@ -106575,8 +108376,8 @@ router7.get("/moomoo/account", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router7.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
-  if (!requireAuth2(req, res2)) return;
+router8.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
+  if (!requireAuth3(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
   try {
@@ -106586,8 +108387,8 @@ router7.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router7.post("/moomoo/options-order", async (req, res2) => {
-  if (!requireAuth2(req, res2)) return;
+router8.post("/moomoo/options-order", async (req, res2) => {
+  if (!requireAuth3(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
   const { optionCode, direction, contracts, orderType, limitPrice } = req.body;
@@ -106601,15 +108402,15 @@ router7.post("/moomoo/options-order", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-var moomoo_default = router7;
+var moomoo_default = router8;
 
 // server/routes/bizBuilder.ts
 init_db();
 init_schema();
-import { Router as Router8 } from "express";
-import { eq as eq13, desc as desc5 } from "drizzle-orm";
-var router8 = Router8();
-function requireAuth3(req, res2) {
+import { Router as Router9 } from "express";
+import { eq as eq14, desc as desc5 } from "drizzle-orm";
+var router9 = Router9();
+function requireAuth4(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
     return false;
@@ -106660,8 +108461,8 @@ var BANK_URLS = {
   relay: process.env.RELAY_REF_URL || "https://relayfi.com",
   found: process.env.FOUND_REF_URL || "https://found.com"
 };
-router8.post("/biz-builder/create", async (req, res2) => {
-  if (!requireAuth3(req, res2)) return;
+router9.post("/biz-builder/create", async (req, res2) => {
+  if (!requireAuth4(req, res2)) return;
   const userId = getUserId3(req);
   try {
     const { businessIdea, entityType, state } = req.body;
@@ -106696,19 +108497,19 @@ Return JSON: {
     res2.status(500).json({ error: e.message });
   }
 });
-router8.get("/biz-builder/my-profile", async (req, res2) => {
-  if (!requireAuth3(req, res2)) return;
+router9.get("/biz-builder/my-profile", async (req, res2) => {
+  if (!requireAuth4(req, res2)) return;
   const userId = getUserId3(req);
   try {
-    const profiles = await db.select().from(bizProfiles).where(eq13(bizProfiles.userId, userId)).orderBy(desc5(bizProfiles.createdAt)).limit(1);
+    const profiles = await db.select().from(bizProfiles).where(eq14(bizProfiles.userId, userId)).orderBy(desc5(bizProfiles.createdAt)).limit(1);
     if (!profiles.length) return res2.json({ profile: null });
     const profile = profiles[0];
     const [nameChecks, formationLinks, bankLinks, creditTasks, fundingMatches] = await Promise.all([
-      db.select().from(bizNameChecks).where(eq13(bizNameChecks.bizProfileId, profile.id)),
-      db.select().from(bizFormationLinks).where(eq13(bizFormationLinks.bizProfileId, profile.id)),
-      db.select().from(bizBankLinks).where(eq13(bizBankLinks.bizProfileId, profile.id)),
-      db.select().from(bizCreditTasks).where(eq13(bizCreditTasks.bizProfileId, profile.id)),
-      db.select().from(bizFundingMatches).where(eq13(bizFundingMatches.bizProfileId, profile.id))
+      db.select().from(bizNameChecks).where(eq14(bizNameChecks.bizProfileId, profile.id)),
+      db.select().from(bizFormationLinks).where(eq14(bizFormationLinks.bizProfileId, profile.id)),
+      db.select().from(bizBankLinks).where(eq14(bizBankLinks.bizProfileId, profile.id)),
+      db.select().from(bizCreditTasks).where(eq14(bizCreditTasks.bizProfileId, profile.id)),
+      db.select().from(bizFundingMatches).where(eq14(bizFundingMatches.bizProfileId, profile.id))
     ]);
     res2.json({ profile, nameChecks, formationLinks, bankLinks, creditTasks, fundingMatches });
   } catch (e) {
@@ -106716,19 +108517,19 @@ router8.get("/biz-builder/my-profile", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router8.get("/biz-builder/:profileId", async (req, res2) => {
-  if (!requireAuth3(req, res2)) return;
+router9.get("/biz-builder/:profileId", async (req, res2) => {
+  if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
-    const profiles = await db.select().from(bizProfiles).where(eq13(bizProfiles.id, profileId)).limit(1);
+    const profiles = await db.select().from(bizProfiles).where(eq14(bizProfiles.id, profileId)).limit(1);
     if (!profiles.length) return res2.status(404).json({ error: "Profile not found" });
     const profile = profiles[0];
     const [nameChecks, formationLinks, bankLinks, creditTasks, fundingMatches] = await Promise.all([
-      db.select().from(bizNameChecks).where(eq13(bizNameChecks.bizProfileId, profile.id)),
-      db.select().from(bizFormationLinks).where(eq13(bizFormationLinks.bizProfileId, profile.id)),
-      db.select().from(bizBankLinks).where(eq13(bizBankLinks.bizProfileId, profile.id)),
-      db.select().from(bizCreditTasks).where(eq13(bizCreditTasks.bizProfileId, profile.id)),
-      db.select().from(bizFundingMatches).where(eq13(bizFundingMatches.bizProfileId, profile.id))
+      db.select().from(bizNameChecks).where(eq14(bizNameChecks.bizProfileId, profile.id)),
+      db.select().from(bizFormationLinks).where(eq14(bizFormationLinks.bizProfileId, profile.id)),
+      db.select().from(bizBankLinks).where(eq14(bizBankLinks.bizProfileId, profile.id)),
+      db.select().from(bizCreditTasks).where(eq14(bizCreditTasks.bizProfileId, profile.id)),
+      db.select().from(bizFundingMatches).where(eq14(bizFundingMatches.bizProfileId, profile.id))
     ]);
     res2.json({ profile, nameChecks, formationLinks, bankLinks, creditTasks, fundingMatches });
   } catch (e) {
@@ -106736,8 +108537,8 @@ router8.get("/biz-builder/:profileId", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router8.post("/biz-builder/:profileId/name-check", async (req, res2) => {
-  if (!requireAuth3(req, res2)) return;
+router9.post("/biz-builder/:profileId/name-check", async (req, res2) => {
+  if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
     const { name } = req.body;
@@ -106758,8 +108559,8 @@ router8.post("/biz-builder/:profileId/name-check", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router8.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
-  if (!requireAuth3(req, res2)) return;
+router9.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
+  if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
     const { provider } = req.body;
@@ -106768,15 +108569,15 @@ router8.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
     }
     const redirectUrl = FORMATION_URLS[provider];
     await db.insert(bizFormationLinks).values({ bizProfileId: profileId, provider, redirectUrl });
-    await db.update(bizProfiles).set({ status: "formation", updatedAt: /* @__PURE__ */ new Date() }).where(eq13(bizProfiles.id, profileId));
+    await db.update(bizProfiles).set({ status: "formation", updatedAt: /* @__PURE__ */ new Date() }).where(eq14(bizProfiles.id, profileId));
     res2.json({ provider, redirectUrl });
   } catch (e) {
     console.error("[BizBuilder] select-formation error:", e.message);
     res2.status(500).json({ error: e.message });
   }
 });
-router8.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
-  if (!requireAuth3(req, res2)) return;
+router9.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
+  if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
     const { provider } = req.body;
@@ -106785,18 +108586,18 @@ router8.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
     }
     const referralUrl = BANK_URLS[provider];
     await db.insert(bizBankLinks).values({ bizProfileId: profileId, provider, referralUrl });
-    await db.update(bizProfiles).set({ status: "banking", updatedAt: /* @__PURE__ */ new Date() }).where(eq13(bizProfiles.id, profileId));
+    await db.update(bizProfiles).set({ status: "banking", updatedAt: /* @__PURE__ */ new Date() }).where(eq14(bizProfiles.id, profileId));
     res2.json({ provider, referralUrl });
   } catch (e) {
     console.error("[BizBuilder] select-bank error:", e.message);
     res2.status(500).json({ error: e.message });
   }
 });
-router8.post("/biz-builder/:profileId/generate-credit-tasks", async (req, res2) => {
-  if (!requireAuth3(req, res2)) return;
+router9.post("/biz-builder/:profileId/generate-credit-tasks", async (req, res2) => {
+  if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
-    const profiles = await db.select().from(bizProfiles).where(eq13(bizProfiles.id, profileId)).limit(1);
+    const profiles = await db.select().from(bizProfiles).where(eq14(bizProfiles.id, profileId)).limit(1);
     if (!profiles.length) return res2.status(404).json({ error: "Profile not found" });
     const p2 = profiles[0];
     const today = /* @__PURE__ */ new Date();
@@ -106837,18 +108638,18 @@ Return a JSON array: [{ "task_name": "string", "task_type": "net30"|"credit_moni
         status: "pending"
       }))
     ).returning();
-    await db.update(bizProfiles).set({ status: "credit_building", updatedAt: /* @__PURE__ */ new Date() }).where(eq13(bizProfiles.id, profileId));
+    await db.update(bizProfiles).set({ status: "credit_building", updatedAt: /* @__PURE__ */ new Date() }).where(eq14(bizProfiles.id, profileId));
     res2.json({ tasks: inserted });
   } catch (e) {
     console.error("[BizBuilder] generate-credit-tasks error:", e.message);
     res2.status(500).json({ error: e.message });
   }
 });
-router8.post("/biz-builder/:profileId/generate-funding-matches", async (req, res2) => {
-  if (!requireAuth3(req, res2)) return;
+router9.post("/biz-builder/:profileId/generate-funding-matches", async (req, res2) => {
+  if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
-    const profiles = await db.select().from(bizProfiles).where(eq13(bizProfiles.id, profileId)).limit(1);
+    const profiles = await db.select().from(bizProfiles).where(eq14(bizProfiles.id, profileId)).limit(1);
     if (!profiles.length) return res2.status(404).json({ error: "Profile not found" });
     const p2 = profiles[0];
     const raw = await callClaude(
@@ -106870,32 +108671,32 @@ Return a JSON array: [{ "funder_name": "string", "funder_type": "grant"|"cdfi"|"
         notes: f.notes || null
       }))
     ).returning();
-    await db.update(bizProfiles).set({ status: "funded", updatedAt: /* @__PURE__ */ new Date() }).where(eq13(bizProfiles.id, profileId));
+    await db.update(bizProfiles).set({ status: "funded", updatedAt: /* @__PURE__ */ new Date() }).where(eq14(bizProfiles.id, profileId));
     res2.json({ matches: inserted });
   } catch (e) {
     console.error("[BizBuilder] generate-funding-matches error:", e.message);
     res2.status(500).json({ error: e.message });
   }
 });
-router8.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
-  if (!requireAuth3(req, res2)) return;
+router9.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
+  if (!requireAuth4(req, res2)) return;
   try {
     const taskId = parseInt(req.params.taskId);
-    const existing = await db.select().from(bizCreditTasks).where(eq13(bizCreditTasks.id, taskId)).limit(1);
+    const existing = await db.select().from(bizCreditTasks).where(eq14(bizCreditTasks.id, taskId)).limit(1);
     if (!existing.length) return res2.status(404).json({ error: "Task not found" });
     const isComplete = existing[0].status === "complete";
     const newStatus = isComplete ? "pending" : "complete";
     const [updated] = await db.update(bizCreditTasks).set({
       status: newStatus,
       completedAt: newStatus === "complete" ? /* @__PURE__ */ new Date() : null
-    }).where(eq13(bizCreditTasks.id, taskId)).returning();
+    }).where(eq14(bizCreditTasks.id, taskId)).returning();
     res2.json({ task: updated });
   } catch (e) {
     console.error("[BizBuilder] complete task error:", e.message);
     res2.status(500).json({ error: e.message });
   }
 });
-var bizBuilder_default = router8;
+var bizBuilder_default = router9;
 
 // server/routes.ts
 init_vedd_token_service();
@@ -108268,6 +110069,7 @@ async function registerRoutes(app2, existingServer) {
   app2.use("/api/cams-center", cams_center_default);
   app2.use("/api/carousels", carousels_default);
   app2.use("/api/agent-center", agent_center_default);
+  app2.use("/api/sales-brain", sales_brain_default);
   app2.use("/api", tradovate_default);
   app2.use("/api", moomoo_default);
   app2.use("/api", bizBuilder_default);
@@ -110114,7 +111916,7 @@ Respond ONLY in valid JSON format with these exact keys:
           await storage.markReferralSubscribed(userId);
           const refs = await storage.getReferrals(referrerId).catch(() => []);
           const completed = refs.filter((r) => r.status === "completed" || r.status === "credited").length;
-          const [plan] = await db.select({ price: subscriptionPlans.price }).from(subscriptionPlans).where(eq19(subscriptionPlans.id, planId)).limit(1);
+          const [plan] = await db.select({ price: subscriptionPlans.price }).from(subscriptionPlans).where(eq20(subscriptionPlans.id, planId)).limit(1);
           const planPriceCents = plan?.price ?? 0;
           const commission = tierCommissionCredits(completed, planPriceCents);
           const totalCredits = REFERRAL_SUBSCRIPTION_BASE_CREDITS + commission;
@@ -110264,11 +112066,11 @@ Respond ONLY in valid JSON format with these exact keys:
               subscriptionPlanId: planId,
               subscriptionStatus: "active",
               stripeSubscriptionId: session3.subscription
-            }).where(eq19(users.id, userId));
+            }).where(eq20(users.id, userId));
             console.log(`[Stripe] Activated plan ${planId} for user ${userId}`);
             try {
-              const [updatedUser] = await db.select().from(users).where(eq19(users.id, userId));
-              const [plan] = await db.select().from(subscriptionPlans).where(eq19(subscriptionPlans.id, planId));
+              const [updatedUser] = await db.select().from(users).where(eq20(users.id, userId));
+              const [plan] = await db.select().from(subscriptionPlans).where(eq20(subscriptionPlans.id, planId));
               if (updatedUser?.email && plan?.name) {
                 sendSubscriptionConfirmation(updatedUser.email, updatedUser.fullName || updatedUser.username, plan.name).catch(() => {
                 });
@@ -110289,7 +112091,7 @@ Respond ONLY in valid JSON format with these exact keys:
               stripeSubscriptionId: sub.id,
               subscriptionCurrentPeriodEnd: new Date(sub.current_period_end * 1e3),
               ...planId ? { subscriptionPlanId: planId } : {}
-            }).where(eq19(users.id, userId));
+            }).where(eq20(users.id, userId));
             console.log(`[Stripe] Subscription ${sub.status} for user ${userId}`);
           }
           break;
@@ -110298,7 +112100,7 @@ Respond ONLY in valid JSON format with these exact keys:
           const sub = event.data.object;
           const userId = sub.metadata?.userId ? parseInt(sub.metadata.userId) : null;
           if (userId) {
-            await db.update(users).set({ subscriptionStatus: "canceled" }).where(eq19(users.id, userId));
+            await db.update(users).set({ subscriptionStatus: "canceled" }).where(eq20(users.id, userId));
             console.log(`[Stripe] Subscription canceled for user ${userId}`);
           }
           break;
@@ -110306,7 +112108,7 @@ Respond ONLY in valid JSON format with these exact keys:
         case "invoice.payment_succeeded": {
           const invoice = event.data.object;
           if (invoice.subscription) {
-            await db.update(users).set({ subscriptionStatus: "active" }).where(eq19(users.stripeSubscriptionId, invoice.subscription));
+            await db.update(users).set({ subscriptionStatus: "active" }).where(eq20(users.stripeSubscriptionId, invoice.subscription));
             console.log(`[Stripe] Payment succeeded for subscription ${invoice.subscription}`);
           }
           break;
@@ -110314,7 +112116,7 @@ Respond ONLY in valid JSON format with these exact keys:
         case "invoice.payment_failed": {
           const invoice = event.data.object;
           if (invoice.subscription) {
-            await db.update(users).set({ subscriptionStatus: "past_due" }).where(eq19(users.stripeSubscriptionId, invoice.subscription));
+            await db.update(users).set({ subscriptionStatus: "past_due" }).where(eq20(users.stripeSubscriptionId, invoice.subscription));
             console.warn(`[Stripe] Payment failed for subscription ${invoice.subscription}`);
           }
           break;
@@ -110961,11 +112763,11 @@ data: ${JSON.stringify(data)}
           if (c1) {
             const o = c1.o || c1.open || (c2 ? c2.c || c2.close : 0) || 0, cl = c1.c || c1.close || 0, hi2 = c1.h || c1.high || 0, lo2 = c1.l || c1.low || 0;
             if (o && cl && hi2 && lo2) {
-              const bd = Math.abs(cl - o), rn = hi2 - lo2, up = hi2 - Math.max(o, cl), lw = Math.min(o, cl) - lo2;
+              const bd = Math.abs(cl - o), rn = hi2 - lo2, up2 = hi2 - Math.max(o, cl), lw = Math.min(o, cl) - lo2;
               if (rn > 0) {
                 if (bd / rn < 0.1) pat = "Doji";
-                else if (lw >= bd * 2 && up <= bd * 0.8) pat = "Hammer/Pin Bar";
-                else if (up >= bd * 2 && lw <= bd * 0.8) pat = "Shooting Star";
+                else if (lw >= bd * 2 && up2 <= bd * 0.8) pat = "Hammer/Pin Bar";
+                else if (up2 >= bd * 2 && lw <= bd * 0.8) pat = "Shooting Star";
                 else if (c2) {
                   const po = c2.o || c2.open || c2.c || c2.close || 0, pc = c2.c || c2.close || 0;
                   if (po && pc) {
@@ -119137,7 +120939,7 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
       const bd = data;
       const ageSeconds = Math.floor((now.getTime() - new Date(bd.updatedAt).getTime()) / 1e3);
       const pairKey = bd.symbol.toUpperCase().replace("/", "");
-      const enabled = perPairSettings[pairKey] !== false;
+      const enabled2 = perPairSettings[pairKey] !== false;
       const indResult = independentMonitor?.results?.[pairKey];
       const hasIndBreakout = indResult?.breakoutDetected && !bd.breakoutDetected;
       if (ageSeconds < 600) {
@@ -119149,15 +120951,15 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
           isBreakoutWindow: bd.isBreakoutWindow,
           session: bd.session,
           minutesSinceOpen: bd.minutesSinceOpen,
-          breakoutDetected: enabled ? bd.breakoutDetected || hasIndBreakout : false,
-          breakoutDirection: enabled ? hasIndBreakout ? indResult.breakoutDirection : bd.breakoutDirection : "NONE",
-          breakoutStrength: enabled ? hasIndBreakout ? indResult.breakoutStrength : bd.breakoutStrength : "NONE",
-          priceVsRange: enabled ? hasIndBreakout ? `${indResult.priceVsRange} (M15)` : bd.priceVsRange : "Breakout detection disabled",
-          breakoutDistance: enabled ? hasIndBreakout ? indResult.breakoutDistance : bd.breakoutDistance : 0,
-          volumeConfirmed: enabled ? bd.volumeConfirmed || hasIndBreakout && indResult.volumeConfirmed : false,
-          signal: enabled ? hasIndBreakout ? indResult.signal : bd.signal : "NEUTRAL",
+          breakoutDetected: enabled2 ? bd.breakoutDetected || hasIndBreakout : false,
+          breakoutDirection: enabled2 ? hasIndBreakout ? indResult.breakoutDirection : bd.breakoutDirection : "NONE",
+          breakoutStrength: enabled2 ? hasIndBreakout ? indResult.breakoutStrength : bd.breakoutStrength : "NONE",
+          priceVsRange: enabled2 ? hasIndBreakout ? `${indResult.priceVsRange} (M15)` : bd.priceVsRange : "Breakout detection disabled",
+          breakoutDistance: enabled2 ? hasIndBreakout ? indResult.breakoutDistance : bd.breakoutDistance : 0,
+          volumeConfirmed: enabled2 ? bd.volumeConfirmed || hasIndBreakout && indResult.volumeConfirmed : false,
+          signal: enabled2 ? hasIndBreakout ? indResult.signal : bd.signal : "NEUTRAL",
           preSessionRange: hasIndBreakout ? indResult.preSessionRange : bd.preSessionRange,
-          breakoutEnabled: enabled,
+          breakoutEnabled: enabled2,
           source: hasIndBreakout ? "independent_m15" : "ea_timeframe",
           approachingBreakout: bd.approachingBreakout || indResult?.approachingBreakout || false,
           approachingDirection: bd.approachingDirection || indResult?.approachingDirection || "NONE"
@@ -119166,7 +120968,7 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
       }
     }
     for (const sym2 of allPairSymbols) {
-      const enabled = perPairSettings[sym2] !== false;
+      const enabled2 = perPairSettings[sym2] !== false;
       const indResult = independentMonitor?.results?.[sym2];
       const hasIndData = indResult && indResult.isBreakoutWindow;
       pairStatuses.push({
@@ -119176,15 +120978,15 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
         ageSeconds: hasIndData ? Math.floor((now.getTime() - new Date(indResult.detectedAt).getTime()) / 1e3) : null,
         isBreakoutWindow: hasIndData ? indResult.isBreakoutWindow : false,
         session: hasIndData ? indResult.session : "NONE",
-        breakoutDetected: enabled && hasIndData ? indResult.breakoutDetected : false,
-        breakoutDirection: enabled && hasIndData ? indResult.breakoutDirection : "NONE",
-        breakoutStrength: enabled && hasIndData ? indResult.breakoutStrength : "NONE",
-        priceVsRange: !enabled ? "Breakout detection disabled" : hasIndData ? `${indResult.priceVsRange} (M15)` : "Awaiting data",
-        breakoutDistance: enabled && hasIndData ? indResult.breakoutDistance : 0,
-        volumeConfirmed: enabled && hasIndData ? indResult.volumeConfirmed : false,
-        signal: enabled && hasIndData ? indResult.signal : "NEUTRAL",
+        breakoutDetected: enabled2 && hasIndData ? indResult.breakoutDetected : false,
+        breakoutDirection: enabled2 && hasIndData ? indResult.breakoutDirection : "NONE",
+        breakoutStrength: enabled2 && hasIndData ? indResult.breakoutStrength : "NONE",
+        priceVsRange: !enabled2 ? "Breakout detection disabled" : hasIndData ? `${indResult.priceVsRange} (M15)` : "Awaiting data",
+        breakoutDistance: enabled2 && hasIndData ? indResult.breakoutDistance : 0,
+        volumeConfirmed: enabled2 && hasIndData ? indResult.volumeConfirmed : false,
+        signal: enabled2 && hasIndData ? indResult.signal : "NEUTRAL",
         preSessionRange: hasIndData ? indResult.preSessionRange : { high: 0, low: 0, range: 0 },
-        breakoutEnabled: enabled,
+        breakoutEnabled: enabled2,
         source: hasIndData ? "independent_m15" : "none",
         approachingBreakout: hasIndData ? indResult.approachingBreakout || false : false,
         approachingDirection: hasIndData ? indResult.approachingDirection || "NONE" : "NONE"
@@ -119212,22 +121014,22 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
     }
     const userId = req.user.id;
     global.mt5EaEnabled = global.mt5EaEnabled || {};
-    const enabled = global.mt5EaEnabled[userId] !== false;
-    res2.json({ enabled });
+    const enabled2 = global.mt5EaEnabled[userId] !== false;
+    res2.json({ enabled: enabled2 });
   });
   app2.post("/api/mt5/ea-enabled", async (req, res2) => {
     if (!req.isAuthenticated()) {
       return res2.status(401).json({ error: "Authentication required" });
     }
     const userId = req.user.id;
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") {
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") {
       return res2.status(400).json({ error: "enabled (boolean) required" });
     }
     global.mt5EaEnabled = global.mt5EaEnabled || {};
-    global.mt5EaEnabled[userId] = enabled;
-    console.log(`[EA Kill Switch] User ${userId} ${enabled ? "ENABLED" : "DISABLED"} EA remotely`);
-    res2.json({ enabled });
+    global.mt5EaEnabled[userId] = enabled2;
+    console.log(`[EA Kill Switch] User ${userId} ${enabled2 ? "ENABLED" : "DISABLED"} EA remotely`);
+    res2.json({ enabled: enabled2 });
   });
   app2.get("/api/mt5/breakout-settings", async (req, res2) => {
     if (!req.isAuthenticated()) {
@@ -119243,38 +121045,38 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
       return res2.status(401).json({ error: "Authentication required" });
     }
     const userId = req.user.id;
-    const { symbol, enabled } = req.body;
-    if (!symbol || typeof enabled !== "boolean") {
+    const { symbol, enabled: enabled2 } = req.body;
+    if (!symbol || typeof enabled2 !== "boolean") {
       return res2.status(400).json({ error: "symbol and enabled (boolean) required" });
     }
     global.mt5BreakoutSettings = global.mt5BreakoutSettings || {};
     if (!global.mt5BreakoutSettings[userId]) {
       global.mt5BreakoutSettings[userId] = {};
     }
-    global.mt5BreakoutSettings[userId][symbol.toUpperCase().replace("/", "")] = enabled;
-    res2.json({ symbol, enabled, settings: global.mt5BreakoutSettings[userId] });
+    global.mt5BreakoutSettings[userId][symbol.toUpperCase().replace("/", "")] = enabled2;
+    res2.json({ symbol, enabled: enabled2, settings: global.mt5BreakoutSettings[userId] });
   });
   app2.get("/api/mt5/breakout-global", async (req, res2) => {
     if (!req.isAuthenticated()) {
       return res2.status(401).json({ error: "Authentication required" });
     }
     const userId = req.user.id;
-    const enabled = global.mt5BreakoutGlobal?.[userId] !== false;
-    res2.json({ enabled });
+    const enabled2 = global.mt5BreakoutGlobal?.[userId] !== false;
+    res2.json({ enabled: enabled2 });
   });
   app2.post("/api/mt5/breakout-global", async (req, res2) => {
     if (!req.isAuthenticated()) {
       return res2.status(401).json({ error: "Authentication required" });
     }
     const userId = req.user.id;
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") {
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") {
       return res2.status(400).json({ error: "enabled (boolean) required" });
     }
     global.mt5BreakoutGlobal = global.mt5BreakoutGlobal || {};
-    global.mt5BreakoutGlobal[userId] = enabled;
-    console.log(`[BREAKOUT] Global breakout strategy ${enabled ? "ENABLED" : "DISABLED"} for user ${userId}`);
-    res2.json({ enabled, message: enabled ? "Breakout strategy activated" : "Breakout strategy deactivated" });
+    global.mt5BreakoutGlobal[userId] = enabled2;
+    console.log(`[BREAKOUT] Global breakout strategy ${enabled2 ? "ENABLED" : "DISABLED"} for user ${userId}`);
+    res2.json({ enabled: enabled2, message: enabled2 ? "Breakout strategy activated" : "Breakout strategy deactivated" });
   });
   app2.get("/api/mt5/learning-recommendations", async (req, res2) => {
     if (!req.isAuthenticated()) {
@@ -120036,9 +121838,9 @@ Respond with ONLY valid JSON:
   app2.post("/api/goal-pacing/set-ai-path", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     const userId = req.user.id;
-    const { pathType, pairs, lotSize, enabled } = req.body;
+    const { pathType, pairs, lotSize, enabled: enabled2 } = req.body;
     global.veddAiPathControl = global.veddAiPathControl || {};
-    if (!enabled) {
+    if (!enabled2) {
       global.veddAiPathControl[userId] = { enabled: false };
       try {
         const { updateLiveEngineConfig: updateLiveEngineConfig3 } = await Promise.resolve().then(() => (init_live_trading_engine(), live_trading_engine_exports));
@@ -120383,13 +122185,13 @@ Return this EXACT JSON (no markdown, no commentary):
   app2.post("/api/weekly-strategy/live-mode", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     const userId = req.user.id;
-    const { enabled } = req.body;
+    const { enabled: enabled2 } = req.body;
     const strategy = global.mt5WeeklyStrategies?.[userId];
     if (!strategy) {
       return res2.status(400).json({ error: "No active VEDD SS AI plan. Generate a plan first." });
     }
-    global.mt5VeddSSAILive[userId] = !!enabled;
-    if (!enabled) {
+    global.mt5VeddSSAILive[userId] = !!enabled2;
+    if (!enabled2) {
       global.veddSSAILotOverride = global.veddSSAILotOverride || {};
       for (const key of Object.keys(global.veddSSAILotOverride)) {
         if (key.startsWith(`${userId}_`)) delete global.veddSSAILotOverride[key];
@@ -120398,14 +122200,14 @@ Return this EXACT JSON (no markdown, no commentary):
     try {
       const _activeStrat = await storage.getActiveWeeklyStrategy(userId);
       if (_activeStrat) {
-        const _updatedPlan = { ..._activeStrat.plan, liveMode: !!enabled };
+        const _updatedPlan = { ..._activeStrat.plan, liveMode: !!enabled2 };
         await storage.saveWeeklyStrategyField(userId, { plan: _updatedPlan });
       }
     } catch (_persistErr) {
       console.warn("[VEDD SS AI] Could not persist live mode flag to DB:", _persistErr);
     }
-    console.log(`[VEDD SS AI] Live mode ${enabled ? "ACTIVATED" : "DEACTIVATED"} for user ${userId}`);
-    res2.json({ live: !!enabled, message: enabled ? "VEDD SS AI is now guiding your EA trades" : "VEDD SS AI live mode disabled" });
+    console.log(`[VEDD SS AI] Live mode ${enabled2 ? "ACTIVATED" : "DEACTIVATED"} for user ${userId}`);
+    res2.json({ live: !!enabled2, message: enabled2 ? "VEDD SS AI is now guiding your EA trades" : "VEDD SS AI live mode disabled" });
   });
   app2.delete("/api/weekly-strategy", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
@@ -122715,10 +124517,10 @@ Rules:
     const userId = req.user.id;
     try {
       const { savePaperSettings: savePaperSettings2 } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
-      const enabled = typeof req.body?.enabled === "boolean" ? req.body.enabled : void 0;
+      const enabled2 = typeof req.body?.enabled === "boolean" ? req.body.enabled : void 0;
       const wa = typeof req.body?.walletAddress === "string" && /^0x[a-fA-F0-9]{40}$/.test(req.body.walletAddress) ? req.body.walletAddress.toLowerCase() : void 0;
-      const settings = await savePaperSettings2(userId, { enabled, startBalance: Number(req.body?.startBalance) || void 0, walletAddress: wa });
-      if (enabled === true) {
+      const settings = await savePaperSettings2(userId, { enabled: enabled2, startBalance: Number(req.body?.startBalance) || void 0, walletAddress: wa });
+      if (enabled2 === true) {
         await storage.upsertCryptocomEngineConfig(userId, { isActive: true, executionVenue: "defi", defiChain: "base" });
       }
       res2.json({ settings });
@@ -127719,10 +129521,10 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
   app2.post("/api/polymarket-engine/live-mode", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     const userId = req.user.id;
-    const { enabled } = req.body;
+    const { enabled: enabled2 } = req.body;
     const map = _loadPolyKeys();
     const encKey = map[String(userId)];
-    if (enabled && !encKey) {
+    if (enabled2 && !encKey) {
       return res2.status(400).json({ error: "Save your Polygon private key before enabling live mode" });
     }
     let plainKey = null;
@@ -127734,8 +129536,8 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       }
     }
     const { setPolymarketLiveMode: setPolymarketLiveMode2, getEngineState: getEngineState2 } = await Promise.resolve().then(() => (init_polymarket_autonomous_engine(), polymarket_autonomous_engine_exports));
-    setPolymarketLiveMode2(userId, !!enabled, plainKey);
-    res2.json({ success: true, liveMode: !!enabled, state: getEngineState2(userId) });
+    setPolymarketLiveMode2(userId, !!enabled2, plainKey);
+    res2.json({ success: true, liveMode: !!enabled2, state: getEngineState2(userId) });
   });
   app2.post("/api/abba/generate-ea", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
@@ -128116,11 +129918,11 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       const mt5Acct = getFreshestMt5Account(userId);
       const isOnline = !!mt5Acct?.connected;
       const bal = mt5Acct?.balance ?? 0;
-      const eq22 = mt5Acct?.equity ?? bal;
+      const eq23 = mt5Acct?.equity ?? bal;
       const mt5Results = unified ? _allClosed.filter((t) => t.bucket === "mt5") : _allClosed.filter((t) => !_tlSources.has(t.source || "manual"));
       const dailyPnl = Math.round(mt5Results.filter((t) => new Date(t.closedAt) >= todayStart).reduce((s, t) => s + (t.profitLoss || 0), 0) * 100) / 100;
       const weeklyPnl = Math.round(mt5Results.filter((t) => new Date(t.closedAt) >= weekStart2).reduce((s, t) => s + (t.profitLoss || 0), 0) * 100) / 100;
-      mt5 = { balance: bal, equity: eq22, dailyPnl, weeklyPnl, isOnline };
+      mt5 = { balance: bal, equity: eq23, dailyPnl, weeklyPnl, isOnline };
     } catch {
       mt5 = { balance: 0, equity: 0, dailyPnl: 0, weeklyPnl: 0, isOnline: false };
     }
@@ -128373,7 +130175,7 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         } catch (e) {
           accountError = e.message;
         }
-        const closed = await db.select().from(optionsEngineTrades).where(and11(eq19(optionsEngineTrades.userId, userId), eq19(optionsEngineTrades.connectionId, connId), eq19(optionsEngineTrades.broker, type))).orderBy(desc11(optionsEngineTrades.closedAt)).then((rows) => rows.filter((t) => t.status === "closed" && t.closedAt)).catch(() => []);
+        const closed = await db.select().from(optionsEngineTrades).where(and11(eq20(optionsEngineTrades.userId, userId), eq20(optionsEngineTrades.connectionId, connId), eq20(optionsEngineTrades.broker, type))).orderBy(desc11(optionsEngineTrades.closedAt)).then((rows) => rows.filter((t) => t.status === "closed" && t.closedAt)).catch(() => []);
         const dailyPnl = Math.round(closed.filter((t) => new Date(t.closedAt) >= todayStart).reduce((s, t) => s + (t.realizedPnl || 0), 0) * 100) / 100;
         const weeklyPnl = Math.round(closed.filter((t) => new Date(t.closedAt) >= weekStart2).reduce((s, t) => s + (t.realizedPnl || 0), 0) * 100) / 100;
         const allTimePnl = Math.round(closed.reduce((s, t) => s + (t.realizedPnl || 0), 0) * 100) / 100;
@@ -128381,7 +130183,7 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         const winRate2 = closed.length > 0 ? Math.round(wins / closed.length * 100) : 0;
         const closedForCurve = closed.map((t) => ({ ...t, result: (t.realizedPnl || 0) > 0 ? "WIN" : "LOSS", profitLoss: t.realizedPnl }));
         const { dailyWins, dailyLosses, dailyWinAmount, dailyLossAmount, equityCurve } = computeDailyAndCurve(closedForCurve, todayStart);
-        const openCount = await db.select().from(optionsEngineTrades).where(and11(eq19(optionsEngineTrades.userId, userId), eq19(optionsEngineTrades.connectionId, connId), eq19(optionsEngineTrades.broker, type), eq19(optionsEngineTrades.status, "open"))).then((rows) => rows.length).catch(() => 0);
+        const openCount = await db.select().from(optionsEngineTrades).where(and11(eq20(optionsEngineTrades.userId, userId), eq20(optionsEngineTrades.connectionId, connId), eq20(optionsEngineTrades.broker, type), eq20(optionsEngineTrades.status, "open"))).then((rows) => rows.length).catch(() => 0);
         return res2.json({
           type,
           id: connId,
@@ -131926,7 +133728,7 @@ This request will not trigger a transaction or cost any fees.`;
           }
         }
         if (isValid !== null) {
-          await db.update(userApiKeys).set({ isValid, lastValidated: /* @__PURE__ */ new Date() }).where(and11(eq19(userApiKeys.userId, req.user.id), eq19(userApiKeys.provider, provider)));
+          await db.update(userApiKeys).set({ isValid, lastValidated: /* @__PURE__ */ new Date() }).where(and11(eq20(userApiKeys.userId, req.user.id), eq20(userApiKeys.provider, provider)));
         }
       } catch {
       }
@@ -131951,7 +133753,7 @@ This request will not trigger a transaction or cost any fees.`;
         noteProbeResult(req.user.id, provider, decryptedKey, outcome);
         const validNow = outcome.status !== "auth_failed" && outcome.status !== "unchecked";
         if (outcome.status !== "unchecked") {
-          await db.update(userApiKeys).set({ isValid: outcome.status === "auth_failed" ? false : true, lastValidated: /* @__PURE__ */ new Date() }).where(and11(eq19(userApiKeys.userId, req.user.id), eq19(userApiKeys.provider, provider)));
+          await db.update(userApiKeys).set({ isValid: outcome.status === "auth_failed" ? false : true, lastValidated: /* @__PURE__ */ new Date() }).where(and11(eq20(userApiKeys.userId, req.user.id), eq20(userApiKeys.provider, provider)));
         }
         return res2.json({ valid: validNow, provider, health: keyHealthView(req.user.id, provider, decryptedKey) });
       }
@@ -132001,7 +133803,7 @@ This request will not trigger a transaction or cost any fees.`;
       } catch (e) {
         isValid = false;
       }
-      await db.update(userApiKeys).set({ isValid, lastValidated: /* @__PURE__ */ new Date() }).where(and11(eq19(userApiKeys.userId, req.user.id), eq19(userApiKeys.provider, provider)));
+      await db.update(userApiKeys).set({ isValid, lastValidated: /* @__PURE__ */ new Date() }).where(and11(eq20(userApiKeys.userId, req.user.id), eq20(userApiKeys.provider, provider)));
       res2.json({ valid: isValid, provider });
     } catch (error) {
       res2.status(500).json({ message: error.message });
@@ -132013,7 +133815,7 @@ This request will not trigger a transaction or cost any fees.`;
       const { provider, isActive } = req.body;
       const key = await storage.getUserApiKey(req.user.id, provider);
       if (!key) return res2.status(404).json({ message: "Key not found" });
-      await db.update(userApiKeys).set({ isActive: !!isActive }).where(and11(eq19(userApiKeys.userId, req.user.id), eq19(userApiKeys.provider, provider)));
+      await db.update(userApiKeys).set({ isActive: !!isActive }).where(and11(eq20(userApiKeys.userId, req.user.id), eq20(userApiKeys.provider, provider)));
       res2.json({ success: true });
     } catch (error) {
       res2.status(500).json({ message: error.message });
@@ -132090,20 +133892,20 @@ This request will not trigger a transaction or cost any fees.`;
   });
   app2.post("/api/ai-vision-confirmation", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
-    const { enabled, aiMinConfidence } = req.body;
-    if (typeof enabled !== "boolean") {
+    const { enabled: enabled2, aiMinConfidence } = req.body;
+    if (typeof enabled2 !== "boolean") {
       return res2.status(400).json({ message: "enabled must be a boolean" });
     }
     const { setAiVisionConfirmation: setAiVisionConfirmation2, setAiMinConfidence: setAiMinConfidence2, getAiMinConfidence: getAiMinConfidence2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    setAiVisionConfirmation2(req.user.id, enabled);
+    setAiVisionConfirmation2(req.user.id, enabled2);
     try {
-      await storage.updateUser(req.user.id, { aiVisionEnabled: enabled });
+      await storage.updateUser(req.user.id, { aiVisionEnabled: enabled2 });
     } catch (_dbErr) {
     }
     if (typeof aiMinConfidence === "number") {
       setAiMinConfidence2(req.user.id, aiMinConfidence);
     }
-    res2.json({ success: true, enabled, aiMinConfidence: getAiMinConfidence2(req.user.id) });
+    res2.json({ success: true, enabled: enabled2, aiMinConfidence: getAiMinConfidence2(req.user.id) });
   });
   app2.get("/api/ai-confirmation-logs", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
@@ -132123,12 +133925,12 @@ This request will not trigger a transaction or cost any fees.`;
   });
   app2.post("/api/ict-strategy-setting", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") {
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") {
       return res2.status(400).json({ message: "enabled must be a boolean" });
     }
     const { setICTStrategyEnabled: setICTStrategyEnabled2, isICTStrategyEnabled: isICTStrategyEnabled2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    setICTStrategyEnabled2(req.user.id, enabled);
+    setICTStrategyEnabled2(req.user.id, enabled2);
     res2.json({ success: true, enabled: isICTStrategyEnabled2(req.user.id) });
   });
   app2.get("/api/smc-strategy-setting", async (req, res2) => {
@@ -132138,12 +133940,12 @@ This request will not trigger a transaction or cost any fees.`;
   });
   app2.post("/api/smc-strategy-setting", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") {
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") {
       return res2.status(400).json({ message: "enabled must be a boolean" });
     }
     const { setSMCStrategyEnabled: setSMCStrategyEnabled2, isSMCStrategyEnabled: isSMCStrategyEnabled2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    setSMCStrategyEnabled2(req.user.id, enabled);
+    setSMCStrategyEnabled2(req.user.id, enabled2);
     res2.json({ success: true, enabled: isSMCStrategyEnabled2(req.user.id) });
   });
   app2.get("/api/fx-brain", async (req, res2) => {
@@ -132171,12 +133973,12 @@ This request will not trigger a transaction or cost any fees.`;
   });
   app2.post("/api/prop-firm-mode", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") {
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") {
       return res2.status(400).json({ message: "enabled must be a boolean" });
     }
     const { setPropFirmMode: setPropFirmMode2, isPropFirmModeEnabled: isPropFirmModeEnabled2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    setPropFirmMode2(req.user.id, enabled);
+    setPropFirmMode2(req.user.id, enabled2);
     res2.json({ success: true, enabled: isPropFirmModeEnabled2(req.user.id) });
   });
   app2.get("/api/prop-firm-context", async (req, res2) => {
@@ -132484,12 +134286,12 @@ This request will not trigger a transaction or cost any fees.`;
   });
   app2.post("/api/breakout-mode", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
     const userId = req.user.id;
     const { setBreakoutModeEnabled: setBreakoutModeEnabled2, isBreakoutModeEnabled: isBreakoutModeEnabled2, isICTStrategyEnabled: isICTStrategyEnabled2, isSMCStrategyEnabled: isSMCStrategyEnabled2, isTrailingStopEnabled: isTrailingStopEnabled2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    setBreakoutModeEnabled2(userId, enabled);
-    await storage.updateUser(userId, { breakoutModeEnabled: enabled });
+    setBreakoutModeEnabled2(userId, enabled2);
+    await storage.updateUser(userId, { breakoutModeEnabled: enabled2 });
     res2.json({
       success: true,
       breakoutMode: isBreakoutModeEnabled2(userId),
@@ -132508,12 +134310,12 @@ This request will not trigger a transaction or cost any fees.`;
   });
   app2.post("/api/trailing-stop-setting", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
     const userId = req.user.id;
     const { setTrailingStopEnabled: setTrailingStopEnabled2, isTrailingStopEnabled: isTrailingStopEnabled2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    setTrailingStopEnabled2(userId, enabled);
-    await storage.updateUser(userId, { trailingStopEnabled: enabled });
+    setTrailingStopEnabled2(userId, enabled2);
+    await storage.updateUser(userId, { trailingStopEnabled: enabled2 });
     res2.json({ success: true, enabled: isTrailingStopEnabled2(userId) });
   });
   app2.get("/api/adaptive-regime-setting", async (req, res2) => {
@@ -132528,12 +134330,12 @@ This request will not trigger a transaction or cost any fees.`;
   });
   app2.post("/api/adaptive-regime-setting", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
     const userId = req.user.id;
     const { setAdaptiveRegimeEnabled: setAdaptiveRegimeEnabled2, isAdaptiveRegimeEnabled: isAdaptiveRegimeEnabled2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    setAdaptiveRegimeEnabled2(userId, enabled);
-    await storage.updateUser(userId, { adaptiveRegimeEnabled: enabled });
+    setAdaptiveRegimeEnabled2(userId, enabled2);
+    await storage.updateUser(userId, { adaptiveRegimeEnabled: enabled2 });
     res2.json({ success: true, enabled: isAdaptiveRegimeEnabled2(userId) });
   });
   app2.get("/api/user/breakout-mode", async (req, res2) => {
@@ -132546,12 +134348,12 @@ This request will not trigger a transaction or cost any fees.`;
   });
   app2.post("/api/user/breakout-mode", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
     const userId = req.user.id;
     const { setBreakoutModeEnabled: setBreakoutModeEnabled2, isBreakoutModeEnabled: isBreakoutModeEnabled2, isICTStrategyEnabled: isICTStrategyEnabled2, isSMCStrategyEnabled: isSMCStrategyEnabled2, isTrailingStopEnabled: isTrailingStopEnabled2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    setBreakoutModeEnabled2(userId, enabled);
-    await storage.updateUser(userId, { breakoutModeEnabled: enabled });
+    setBreakoutModeEnabled2(userId, enabled2);
+    await storage.updateUser(userId, { breakoutModeEnabled: enabled2 });
     res2.json({ success: true, breakoutMode: isBreakoutModeEnabled2(userId), ict: isICTStrategyEnabled2(userId), smc: isSMCStrategyEnabled2(userId), trailingStop: isTrailingStopEnabled2(userId) });
   });
   app2.get("/api/user/trailing-stop-setting", async (req, res2) => {
@@ -132564,12 +134366,12 @@ This request will not trigger a transaction or cost any fees.`;
   });
   app2.post("/api/user/trailing-stop-setting", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ message: "Not authenticated" });
-    const { enabled } = req.body;
-    if (typeof enabled !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
+    const { enabled: enabled2 } = req.body;
+    if (typeof enabled2 !== "boolean") return res2.status(400).json({ message: "enabled must be a boolean" });
     const userId = req.user.id;
     const { setTrailingStopEnabled: setTrailingStopEnabled2, isTrailingStopEnabled: isTrailingStopEnabled2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    setTrailingStopEnabled2(userId, enabled);
-    await storage.updateUser(userId, { trailingStopEnabled: enabled });
+    setTrailingStopEnabled2(userId, enabled2);
+    await storage.updateUser(userId, { trailingStopEnabled: enabled2 });
     res2.json({ success: true, enabled: isTrailingStopEnabled2(userId) });
   });
   app2.get("/api/ai-trading-models", async (req, res2) => {
@@ -132638,7 +134440,7 @@ This request will not trigger a transaction or cost any fees.`;
   });
   {
     const { wearToEarnClaims: wearToEarnClaims2, internalWallets: internalWallets2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12, sql: drizzleSql2 } = await import("drizzle-orm");
+    const { eq: eq23, and: and12, sql: drizzleSql2 } = await import("drizzle-orm");
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     app2.post("/api/wear-to-earn/claim", async (req, res2) => {
       if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
@@ -132651,7 +134453,7 @@ This request will not trigger a transaction or cost any fees.`;
         return res2.status(400).json({ error: "Product name required" });
       }
       const code = claimCode.trim().toUpperCase();
-      const existing = await db2.select().from(wearToEarnClaims2).where(and12(eq22(wearToEarnClaims2.userId, userId), eq22(wearToEarnClaims2.claimCode, code))).limit(1);
+      const existing = await db2.select().from(wearToEarnClaims2).where(and12(eq23(wearToEarnClaims2.userId, userId), eq23(wearToEarnClaims2.claimCode, code))).limit(1);
       if (existing.length > 0) {
         return res2.status(409).json({ error: "You have already claimed this code" });
       }
@@ -132678,7 +134480,7 @@ This request will not trigger a transaction or cost any fees.`;
         rewardAmount: wearToEarnClaims2.rewardAmount,
         submittedAt: wearToEarnClaims2.submittedAt,
         imageUrl: wearToEarnClaims2.imageUrl
-      }).from(wearToEarnClaims2).where(eq22(wearToEarnClaims2.userId, userId)).orderBy(drizzleSql2`${wearToEarnClaims2.submittedAt} DESC`);
+      }).from(wearToEarnClaims2).where(eq23(wearToEarnClaims2.userId, userId)).orderBy(drizzleSql2`${wearToEarnClaims2.submittedAt} DESC`);
       res2.json(claims);
     });
     app2.get("/api/wear-to-earn/stats", async (req, res2) => {
@@ -132687,7 +134489,7 @@ This request will not trigger a transaction or cost any fees.`;
       const claims = await db2.select({
         status: wearToEarnClaims2.status,
         rewardAmount: wearToEarnClaims2.rewardAmount
-      }).from(wearToEarnClaims2).where(eq22(wearToEarnClaims2.userId, userId));
+      }).from(wearToEarnClaims2).where(eq23(wearToEarnClaims2.userId, userId));
       const totalClaims = claims.length;
       const totalVeddEarned = claims.reduce((s, c) => s + (c.rewardAmount || 0), 0);
       const pendingClaims = claims.filter((c) => c.status === "pending").length;
@@ -132696,7 +134498,7 @@ This request will not trigger a transaction or cost any fees.`;
   }
   {
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
-    const { sql: drizzleSql2, eq: eq22, and: and12, desc: desc12 } = await import("drizzle-orm");
+    const { sql: drizzleSql2, eq: eq23, and: and12, desc: desc12 } = await import("drizzle-orm");
     const CHECKIN_REWARD = 10;
     const CHECKIN_STREAK_7 = 5;
     const CHECKIN_STREAK_30 = 15;
@@ -132926,7 +134728,7 @@ This request will not trigger a transaction or cost any fees.`;
   }
   {
     const { nfcActivations: nfcActivations2, nfcDailyTaps: nfcDailyTaps2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-    const { eq: eq22, and: and12, sql: drizzleSql2 } = await import("drizzle-orm");
+    const { eq: eq23, and: and12, sql: drizzleSql2 } = await import("drizzle-orm");
     const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const ACTIVATION_BONUS = 50;
     const DAILY_REWARD = 15;
@@ -132941,16 +134743,16 @@ This request will not trigger a transaction or cost any fees.`;
         garmentName: nfcActivations2.garmentName,
         activatedAt: nfcActivations2.activatedAt,
         ownedByMe: drizzleSql2`false`
-      }).from(nfcActivations2).where(eq22(nfcActivations2.chipUid, uid2)).limit(1);
+      }).from(nfcActivations2).where(eq23(nfcActivations2.chipUid, uid2)).limit(1);
       if (!row) return res2.json({ status: "unclaimed", chipUid: uid2 });
       return res2.json({ status: "claimed", garmentName: row.garmentName, activatedAt: row.activatedAt });
     });
     app2.get("/api/nfc/my-garments", async (req, res2) => {
       if (!req.isAuthenticated()) return res2.status(401).json({ error: "Auth required" });
       const userId = req.user.id;
-      const garments = await db2.select().from(nfcActivations2).where(eq22(nfcActivations2.userId, userId)).orderBy(drizzleSql2`${nfcActivations2.activatedAt} DESC`);
+      const garments = await db2.select().from(nfcActivations2).where(eq23(nfcActivations2.userId, userId)).orderBy(drizzleSql2`${nfcActivations2.activatedAt} DESC`);
       const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-      const tappedToday = await db2.select({ chipUid: nfcDailyTaps2.chipUid }).from(nfcDailyTaps2).where(and12(eq22(nfcDailyTaps2.userId, userId), eq22(nfcDailyTaps2.dayString, today)));
+      const tappedToday = await db2.select({ chipUid: nfcDailyTaps2.chipUid }).from(nfcDailyTaps2).where(and12(eq23(nfcDailyTaps2.userId, userId), eq23(nfcDailyTaps2.dayString, today)));
       const tappedSet = new Set(tappedToday.map((t) => t.chipUid));
       res2.json(garments.map((g) => ({ ...g, tappedToday: tappedSet.has(g.chipUid) })));
     });
@@ -132961,7 +134763,7 @@ This request will not trigger a transaction or cost any fees.`;
       const garmentName = (req.body?.garmentName || "VEDD Garment").toString().trim().slice(0, 80);
       const uid2 = normaliseUid(rawUid);
       if (uid2.length < 4) return res2.status(400).json({ error: "Invalid chip UID" });
-      const [existing] = await db2.select().from(nfcActivations2).where(eq22(nfcActivations2.chipUid, uid2)).limit(1);
+      const [existing] = await db2.select().from(nfcActivations2).where(eq23(nfcActivations2.chipUid, uid2)).limit(1);
       if (existing) {
         if (existing.userId === userId) {
           return res2.status(409).json({ error: "You already own this garment", alreadyOwned: true, garment: existing });
@@ -132994,13 +134796,13 @@ This request will not trigger a transaction or cost any fees.`;
       const rawUid = req.body?.chipUid || req.body?.uid || "";
       const uid2 = normaliseUid(rawUid);
       if (uid2.length < 4) return res2.status(400).json({ error: "Invalid chip UID" });
-      const [activation] = await db2.select().from(nfcActivations2).where(and12(eq22(nfcActivations2.chipUid, uid2), eq22(nfcActivations2.userId, userId))).limit(1);
+      const [activation] = await db2.select().from(nfcActivations2).where(and12(eq23(nfcActivations2.chipUid, uid2), eq23(nfcActivations2.userId, userId))).limit(1);
       if (!activation) return res2.status(403).json({ error: "Chip not registered to your account. Activate it first." });
       const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
       const [alreadyTapped] = await db2.select().from(nfcDailyTaps2).where(and12(
-        eq22(nfcDailyTaps2.userId, userId),
-        eq22(nfcDailyTaps2.chipUid, uid2),
-        eq22(nfcDailyTaps2.dayString, today)
+        eq23(nfcDailyTaps2.userId, userId),
+        eq23(nfcDailyTaps2.chipUid, uid2),
+        eq23(nfcDailyTaps2.dayString, today)
       )).limit(1);
       if (alreadyTapped) {
         return res2.status(429).json({ error: "Already tapped today \u2014 come back tomorrow!", alreadyTapped: true });
@@ -133027,7 +134829,7 @@ This request will not trigger a transaction or cost any fees.`;
         lastTapAt: /* @__PURE__ */ new Date(),
         currentStreak: newStreak,
         bestStreak: newBest
-      }).where(eq22(nfcActivations2.id, activation.id));
+      }).where(eq23(nfcActivations2.id, activation.id));
       const cap = await creditWalletWithCap(userId, reward, "nfc_tap", false);
       res2.json({
         success: true,
@@ -134978,6 +136780,22 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       res2.status(503).json({ error: "G-voice narration is warming up \u2014 try Listen again in a minute." });
     }
   });
+  app2.get("/api/ambassador/sales-script/narration/:section", async (req, res2) => {
+    try {
+      if (!req.isAuthenticated?.()) return res2.status(401).json({ error: "Authentication required" });
+      const { salesScriptSection: salesScriptSection2 } = await Promise.resolve().then(() => (init_ambassador_sales_script(), ambassador_sales_script_exports));
+      const section = salesScriptSection2(String(req.params.section || ""));
+      if (!section) return res2.status(404).json({ error: "No such script section" });
+      const { ensureGVoiceNarration: ensureGVoiceNarration2 } = await Promise.resolve().then(() => (init_devotional_narration(), devotional_narration_exports));
+      const file = await ensureGVoiceNarration2(`sales-script-${section.id}`, section.text);
+      res2.set({ "Content-Type": "audio/mpeg", "Cache-Control": "private, max-age=86400" });
+      const { createReadStream } = await import("fs");
+      createReadStream(file).pipe(res2);
+    } catch (err) {
+      console.warn("[sales-script-narration] failed:", err?.message);
+      res2.status(503).json({ error: "G's voice is warming up \u2014 try Listen again in a minute." });
+    }
+  });
   app2.post("/api/devotionals/generate", async (req, res2) => {
     if (!req.isAuthenticated() || !req.user?.isAdmin) {
       return res2.status(403).json({ error: "Admin only" });
@@ -136356,8 +138174,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     try {
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { paperTrades: paperTrades2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq22, desc: desc12 } = await import("drizzle-orm");
-      const trades = await db2.select().from(paperTrades2).where(eq22(paperTrades2.userId, req.user.id)).orderBy(desc12(paperTrades2.createdAt)).limit(100);
+      const { eq: eq23, desc: desc12 } = await import("drizzle-orm");
+      const trades = await db2.select().from(paperTrades2).where(eq23(paperTrades2.userId, req.user.id)).orderBy(desc12(paperTrades2.createdAt)).limit(100);
       res2.json(trades);
     } catch (err) {
       res2.status(500).json({ error: err.message });
@@ -136371,8 +138189,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       if (!["win", "loss", "breakeven"].includes(outcome)) return res2.status(400).json({ error: "Invalid outcome" });
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { paperTrades: paperTrades2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq22, and: and12 } = await import("drizzle-orm");
-      const [updated] = await db2.update(paperTrades2).set({ outcome, pnlPips, resolvedAt: /* @__PURE__ */ new Date() }).where(and12(eq22(paperTrades2.id, id), eq22(paperTrades2.userId, req.user.id))).returning();
+      const { eq: eq23, and: and12 } = await import("drizzle-orm");
+      const [updated] = await db2.update(paperTrades2).set({ outcome, pnlPips, resolvedAt: /* @__PURE__ */ new Date() }).where(and12(eq23(paperTrades2.id, id), eq23(paperTrades2.userId, req.user.id))).returning();
       if (!updated) return res2.status(404).json({ error: "Paper trade not found" });
       res2.json(updated);
     } catch (err) {
@@ -136916,8 +138734,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       } else if (category === "kalshi") {
         const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
         const { kalshiBrainOutcomes: kalshiBrainOutcomes2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-        const { and: and12, eq: eq22, ne, desc: desc12 } = await import("drizzle-orm");
-        rows = await db2.select().from(kalshiBrainOutcomes2).where(and12(eq22(kalshiBrainOutcomes2.userId, userId), ne(kalshiBrainOutcomes2.source, "purchased_brain"))).orderBy(desc12(kalshiBrainOutcomes2.closedAt)).limit(2e3);
+        const { and: and12, eq: eq23, ne, desc: desc12 } = await import("drizzle-orm");
+        rows = await db2.select().from(kalshiBrainOutcomes2).where(and12(eq23(kalshiBrainOutcomes2.userId, userId), ne(kalshiBrainOutcomes2.source, "purchased_brain"))).orderBy(desc12(kalshiBrainOutcomes2.closedAt)).limit(2e3);
         if (rows.length < MIN_TRADES_TO_LIST2) {
           return res2.status(400).json({ error: `Need at least ${MIN_TRADES_TO_LIST2} Kalshi trades to list (you have ${rows.length}).` });
         }
@@ -137041,8 +138859,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       if (category === "kalshi") {
         const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
         const { kalshiBrainOutcomes: kalshiBrainOutcomes2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-        const { and: and12, eq: eq22, ne, desc: desc12 } = await import("drizzle-orm");
-        const raw = await db2.select().from(kalshiBrainOutcomes2).where(and12(eq22(kalshiBrainOutcomes2.userId, userId), ne(kalshiBrainOutcomes2.source, "purchased_brain"))).orderBy(desc12(kalshiBrainOutcomes2.closedAt)).limit(2e3);
+        const { and: and12, eq: eq23, ne, desc: desc12 } = await import("drizzle-orm");
+        const raw = await db2.select().from(kalshiBrainOutcomes2).where(and12(eq23(kalshiBrainOutcomes2.userId, userId), ne(kalshiBrainOutcomes2.source, "purchased_brain"))).orderBy(desc12(kalshiBrainOutcomes2.closedAt)).limit(2e3);
         if (raw.length < MIN_TRADES_TO_LIST2) return res2.json({ eligible: false, tradeCount: raw.length, minTradesRequired: MIN_TRADES_TO_LIST2 });
         const stats2 = computeListingStats2(raw.map((r) => ({ symbol: r.coin, confirmedAt: r.closedAt, tradeOutcome: r.result })));
         return res2.json({ eligible: true, ...stats2 });
@@ -137739,8 +139557,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     try {
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { leads: leads2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq22 } = await import("drizzle-orm");
-      const [lead] = await db2.select().from(leads2).where(eq22(leads2.id, req.params.id)).limit(1);
+      const { eq: eq23 } = await import("drizzle-orm");
+      const [lead] = await db2.select().from(leads2).where(eq23(leads2.id, req.params.id)).limit(1);
       if (!lead) return res2.status(404).json({ error: "Lead not found" });
       const { outreachLead: outreachLead2 } = await Promise.resolve().then(() => (init_lead_hunter(), lead_hunter_exports));
       const result = await outreachLead2(lead);
@@ -137748,7 +139566,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
         status: "Contacted",
         autoEngaged: result.automated,
         engagementType: result.engagementType || (result.automated ? "auto" : "manual")
-      }).where(eq22(leads2.id, req.params.id));
+      }).where(eq23(leads2.id, req.params.id));
       res2.json(result);
     } catch (e) {
       res2.status(500).json({ error: e.message });
@@ -137759,15 +139577,15 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     try {
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { leads: leads2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq22, and: and12, gte: gte7, sql: dsql } = await import("drizzle-orm");
-      const rows = await db2.select().from(leads2).where(and12(eq22(leads2.status, "New"), gte7(leads2.intentScore, 7))).orderBy(dsql`intent_score DESC`).limit(25);
+      const { eq: eq23, and: and12, gte: gte7, sql: dsql } = await import("drizzle-orm");
+      const rows = await db2.select().from(leads2).where(and12(eq23(leads2.status, "New"), gte7(leads2.intentScore, 7))).orderBy(dsql`intent_score DESC`).limit(25);
       const { outreachLead: outreachLead2 } = await Promise.resolve().then(() => (init_lead_hunter(), lead_hunter_exports));
       let engaged = 0, manualNeeded = 0;
       for (const lead of rows) {
         const r = await outreachLead2(lead).catch(() => null);
         if (r?.automated) {
           engaged++;
-          await db2.update(leads2).set({ status: "Contacted", autoEngaged: true, engagementType: r.engagementType || "auto" }).where(eq22(leads2.id, lead.id));
+          await db2.update(leads2).set({ status: "Contacted", autoEngaged: true, engagementType: r.engagementType || "auto" }).where(eq23(leads2.id, lead.id));
           await new Promise((rs) => setTimeout(rs, 1500));
         } else {
           manualNeeded++;
@@ -137783,8 +139601,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     try {
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { leads: leads2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq22 } = await import("drizzle-orm");
-      await db2.update(leads2).set({ status: req.body.status }).where(eq22(leads2.id, req.params.id));
+      const { eq: eq23 } = await import("drizzle-orm");
+      await db2.update(leads2).set({ status: req.body.status }).where(eq23(leads2.id, req.params.id));
       res2.json({ ok: true });
     } catch (e) {
       res2.status(500).json({ error: e.message });
@@ -137828,9 +139646,9 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const { ambassadorRunSummary: ambassadorRunSummary2, ambassadorDailyContent: ambassadorDailyContent2, ambassadorDailyKpis: ambassadorDailyKpis2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
       const { desc: desc12 } = await import("drizzle-orm");
       const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-      const [summary] = await db.select().from(ambassadorRunSummary2).where(eq19(ambassadorRunSummary2.runDate, today)).limit(1);
-      const content = await db.select().from(ambassadorDailyContent2).where(eq19(ambassadorDailyContent2.runDate, today)).orderBy(desc12(ambassadorDailyContent2.createdAt));
-      const [kpis] = await db.select().from(ambassadorDailyKpis2).where(eq19(ambassadorDailyKpis2.runDate, today)).limit(1);
+      const [summary] = await db.select().from(ambassadorRunSummary2).where(eq20(ambassadorRunSummary2.runDate, today)).limit(1);
+      const content = await db.select().from(ambassadorDailyContent2).where(eq20(ambassadorDailyContent2.runDate, today)).orderBy(desc12(ambassadorDailyContent2.createdAt));
+      const [kpis] = await db.select().from(ambassadorDailyKpis2).where(eq20(ambassadorDailyKpis2.runDate, today)).limit(1);
       res2.json({ summary: summary ?? null, content, kpis: kpis ?? null, date: today });
     } catch (e) {
       res2.status(500).json({ error: e.message });
@@ -137851,15 +139669,15 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const { ambassadorDailyContent: ambassadorDailyContent2, ambassadorHookVariations: ambassadorHookVariations2, ambassadorBonusContent: ambassadorBonusContent2, ambassadorCommunityContent: ambassadorCommunityContent2, ambassadorRedditInsights: ambassadorRedditInsights2, ambassadorRunStepLog: ambassadorRunStepLog2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
       const { desc: desc12 } = await import("drizzle-orm");
       const { date: date2 } = req.params;
-      const [content, hooks, bonus, community, insights, steps] = await Promise.all([
-        db.select().from(ambassadorDailyContent2).where(eq19(ambassadorDailyContent2.runDate, date2)),
-        db.select().from(ambassadorHookVariations2).where(eq19(ambassadorHookVariations2.runDate, date2)),
-        db.select().from(ambassadorBonusContent2).where(eq19(ambassadorBonusContent2.runDate, date2)),
-        db.select().from(ambassadorCommunityContent2).where(eq19(ambassadorCommunityContent2.runDate, date2)),
-        db.select().from(ambassadorRedditInsights2).where(eq19(ambassadorRedditInsights2.runDate, date2)),
-        db.select().from(ambassadorRunStepLog2).where(eq19(ambassadorRunStepLog2.runDate, date2)).orderBy(desc12(ambassadorRunStepLog2.createdAt))
+      const [content, hooks2, bonus, community, insights, steps] = await Promise.all([
+        db.select().from(ambassadorDailyContent2).where(eq20(ambassadorDailyContent2.runDate, date2)),
+        db.select().from(ambassadorHookVariations2).where(eq20(ambassadorHookVariations2.runDate, date2)),
+        db.select().from(ambassadorBonusContent2).where(eq20(ambassadorBonusContent2.runDate, date2)),
+        db.select().from(ambassadorCommunityContent2).where(eq20(ambassadorCommunityContent2.runDate, date2)),
+        db.select().from(ambassadorRedditInsights2).where(eq20(ambassadorRedditInsights2.runDate, date2)),
+        db.select().from(ambassadorRunStepLog2).where(eq20(ambassadorRunStepLog2.runDate, date2)).orderBy(desc12(ambassadorRunStepLog2.createdAt))
       ]);
-      res2.json({ content, hooks, bonus, community, insights, steps });
+      res2.json({ content, hooks: hooks2, bonus, community, insights, steps });
     } catch (e) {
       res2.status(500).json({ error: e.message });
     }
@@ -138902,7 +140720,7 @@ var initialAchievements = [
 // server/seed.ts
 init_db();
 init_schema();
-import { eq as eq20 } from "drizzle-orm";
+import { eq as eq21 } from "drizzle-orm";
 import { scrypt as scrypt3, randomBytes as randomBytes4 } from "crypto";
 import { promisify as promisify3 } from "util";
 var scryptAsync3 = promisify3(scrypt3);
@@ -139039,7 +140857,7 @@ async function seedAchievements() {
 }
 async function seedAdminUser() {
   const adminUsername = "donchismkos@gmail.com";
-  const [yearlyPlan] = await db.select({ id: subscriptionPlans.id }).from(subscriptionPlans).where(eq20(subscriptionPlans.name, "Yearly")).limit(1);
+  const [yearlyPlan] = await db.select({ id: subscriptionPlans.id }).from(subscriptionPlans).where(eq21(subscriptionPlans.name, "Yearly")).limit(1);
   if (!yearlyPlan) {
     console.error("[seed] No Yearly plan found \u2014 skipping admin user seed");
     return;
@@ -139307,7 +141125,7 @@ init_db();
 import { execSync } from "child_process";
 import { sql as sql18 } from "drizzle-orm";
 (() => {
-  const ALIASES = [
+  const ALIASES2 = [
     "OPENROUTER_API_KEY",
     "OPENROUTER_KEY",
     "OPEN_ROUTER_API_KEY",
@@ -139321,7 +141139,7 @@ import { sql as sql18 } from "drizzle-orm";
   const clean2 = (v) => (v || "").trim().replace(/^["']|["']$/g, "");
   let found = clean2(process.env.OPENROUTER_API_KEY);
   if (!found) {
-    for (const name of ALIASES) {
+    for (const name of ALIASES2) {
       const v = clean2(process.env[name]);
       if (v) {
         found = v;
@@ -139463,8 +141281,8 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
     try {
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { engineRunState: engineRunState2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq22 } = await import("drizzle-orm");
-      const runningRows = await db2.select().from(engineRunState2).where(eq22(engineRunState2.isRunning, true));
+      const { eq: eq23 } = await import("drizzle-orm");
+      const runningRows = await db2.select().from(engineRunState2).where(eq23(engineRunState2.isRunning, true));
       if (runningRows.length > 0) {
         for (const row of runningRows) {
           if (process.env.ENABLE_POLYMARKET === "true" && row.engine === "polymarket") {
