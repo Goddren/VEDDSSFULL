@@ -3,8 +3,10 @@
 // every brain runs the full 4-stage pipeline — self-teaching → mastery →
 // switch live (his tap) → sell in the Brain Marketplace — with a monitor
 // over all engines). THIS module is stages 1-2 + the monitor read model.
-// Live-switch and Marketplace listing are the NEXT build; nothing here
-// places orders, lists anything, or touches live money / the $2/day cap.
+// Live-switch and Marketplace listing are stages 3-4 in
+// brain-stage34.ts (owner taps only); this module still places no
+// orders and touches no live money / the $2/day cap — it only merges
+// the stage flags into the monitor read model.
 //
 // Stage 1 — self-teaching:
 //  • EXPLORE QUOTA: a deterministic 1-in-10 slice of brain_avoid
@@ -249,6 +251,12 @@ export interface MasteryScore {
   gaps: string[];
   firstClosedAtMs: number | null; lastClosedAtMs: number | null;
   game: GameProgress;
+  /** Stage 3-4 flags (brain-stage34.ts), merged by the monitor report.
+   *  Null/absent = never switched live or listed. */
+  stageFlag?: {
+    liveEnabled: boolean; liveSince: string | null;
+    listingId: number | null; listedAt: string | null;
+  } | null;
 }
 
 export const MASTERY_BAR = { trades: 50, avgR: 0.2, winRate: 0.4, maxDrawdownPct: 10 };
@@ -302,7 +310,7 @@ export function computeGameProgress(input: {
     ? (input.lastClosedAtMs - input.firstClosedAtMs) / 86_400_000 : 0;
   const recordComplete = trades >= MASTERY_BAR.trades && spanDays >= 28;
   const listingReady = mastered && recordComplete;
-  const sellPct = Math.round((livePct / 100) * 60
+  const sellPct = input.listed ? 100 : Math.round((livePct / 100) * 60
     + (recordComplete ? 20 : 0) + (listingReady ? 20 : 0));
 
   // Pace: closes/day across the strategy's own observed window.
@@ -314,7 +322,10 @@ export function computeGameProgress(input: {
     || (maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct);
   let etaDays: number | null = null;
   let etaLabel: string;
-  if (mastered) {
+  if (input.live) {
+    etaDays = 0;
+    etaLabel = 'live — kill switch on this card';
+  } else if (mastered) {
     etaDays = 0;
     etaLabel = 'ready now — waiting on your tap';
   } else if (tradesPerDay == null) {
@@ -329,7 +340,9 @@ export function computeGameProgress(input: {
   }
 
   const needed: string[] = [];
-  if (!mastered) {
+  if (input.live) {
+    needed.push('live — kill switch on this card');
+  } else if (!mastered) {
     if (tradeGap > 0) needed.push(`${tradeGap} more trade${tradeGap === 1 ? '' : 's'}`);
     if (avgR == null || avgR < MASTERY_BAR.avgR)
       needed.push(`avg R needs +${(MASTERY_BAR.avgR - (avgR ?? 0)).toFixed(2)} to hit the bar`);
@@ -344,6 +357,16 @@ export function computeGameProgress(input: {
     needed.push('your live tap — nothing flips without it');
   }
   const sellNeeded: string[] = [];
+  if (input.listed) {
+    sellNeeded.push('listed in Marketplace — unlist from this card');
+    return {
+      stage: 'listed',
+      livePct: input.live ? 100 : livePct, sellPct, recordComplete, listingReady,
+      tradesPerDay, etaDays: 0,
+      etaLabel: 'listed in Marketplace',
+      needed, sellNeeded,
+    };
+  }
   if (!mastered) sellNeeded.push('master the bar first');
   if (!recordComplete)
     sellNeeded.push(trades < MASTERY_BAR.trades
@@ -458,7 +481,7 @@ export interface BrainMonitorLane {
 }
 export interface BrainMonitorReport {
   on: boolean; generatedAt: string;
-  switches: { explore: boolean; lessonDecay: boolean; autoPromote: boolean };
+  switches: { explore: boolean; lessonDecay: boolean; autoPromote: boolean; liveSwitch: boolean };
   lanes: BrainMonitorLane[];
   promotions: AutoPromotionRow[];
   /** Plain-language daily rundown lines (chat/email-ready payload). */
@@ -477,7 +500,10 @@ export function isStalled(lastOpenMs: number | null, blocks48h: number, nowMs: n
 export async function getBrainMonitorReport(userId: number): Promise<BrainMonitorReport> {
   const base: BrainMonitorReport = {
     on: brainMonitorOn(), generatedAt: new Date().toISOString(),
-    switches: { explore: brainExploreOn(), lessonDecay: brainLessonDecayOn(), autoPromote: brainAutoPromoteOn() },
+    switches: {
+      explore: brainExploreOn(), lessonDecay: brainLessonDecayOn(), autoPromote: brainAutoPromoteOn(),
+      liveSwitch: process.env.BRAIN_LIVE_SWITCH !== 'off',
+    },
     lanes: [], promotions: [], summary: [],
   };
   if (!base.on) return base;
@@ -498,8 +524,18 @@ export async function getBrainMonitorReport(userId: number): Promise<BrainMonito
   const blocks = new Map(blockRows.map((r: any) => [String(r.reason), { n24: Number(r.n24) || 0, n48: Number(r.n48) || 0 }]));
   const lastOpenMs = lastOpenRows[0]?.last_open ? new Date(lastOpenRows[0].last_open).getTime() : null;
 
+  // Stage 3-4 flags (brain-stage34.ts) merged at the report layer —
+  // dynamic import so no cycle forms; fail-soft to no flags, which
+  // means nothing claims live/listed on a read failure.
+  const stage34 = await import('./brain-stage34').catch(() => null);
+  const stageFlags = stage34 ? await stage34.listStageFlags(userId) : [];
+  const flagByKey = new Map(stageFlags.map((f) => [`${f.lane}|${f.strategy}`, f]));
+
   for (const lane of BRAIN_LANES) {
-    const mastery = await laneMastery(lane, userId).catch(() => [] as MasteryScore[]);
+    const rawMastery = await laneMastery(lane, userId).catch(() => [] as MasteryScore[]);
+    const mastery = stage34
+      ? rawMastery.map((m) => stage34.applyStageFlag(m, flagByKey.get(`${lane}|${m.strategy}`) ?? null))
+      : rawMastery;
     const isKalshi = lane === 'kalshi_perp';
     base.lanes.push({
       lane, label: LANE_LABELS[lane],
@@ -515,8 +551,8 @@ export async function getBrainMonitorReport(userId: number): Promise<BrainMonito
         for (const m of mastery) counts[m.game.stage]++;
         const best = mastery[0] ?? null;
         return {
-          livePct: best?.game.livePct ?? 0,
-          sellPct: best?.game.sellPct ?? 0,
+          livePct: mastery.reduce((a, m) => Math.max(a, m.game.livePct), 0),
+          sellPct: mastery.reduce((a, m) => Math.max(a, m.game.sellPct), 0),
           bestStrategy: best?.strategy ?? null,
           etaLabel: best?.game.etaLabel ?? 'not enough data yet — no closed shadow record',
           counts,
@@ -528,10 +564,13 @@ export async function getBrainMonitorReport(userId: number): Promise<BrainMonito
   base.summary = base.lanes.map((l) => {
     const mastered = l.mastery.filter((m) => m.stage === 'mastered').length;
     const proving = l.mastery.filter((m) => m.stage === 'proving').length;
+    const liveN = l.mastery.filter((m) => m.game.stage === 'live' || m.game.stage === 'listed').length;
+    const listedN = l.mastery.filter((m) => m.game.stage === 'listed').length;
     const top = l.mastery[0];
     return `${l.label}: ${l.game.livePct}% to live, ${l.game.sellPct}% to sell; ${l.grades24h} grades/24h`
       + (l.lane === 'kalshi_perp' ? `, ${l.blocks24h} blocked, ${l.warns24h} warned-through, ${l.explores24h} explore tests` : '')
       + ` — ${mastered} mastered, ${proving} proving`
+      + (liveN ? `, ${liveN} switched live` : '') + (listedN ? `, ${listedN} listed` : '')
       + (top ? `; closest: ${top.strategy} (${top.trades} trades, ${top.game.etaLabel}${top.game.needed.length ? '; still needs: ' + top.game.needed.join(', ') : ''})` : '; no closed shadow record yet')
       + (l.stalled ? ' ⚠️ STALLED: no opens in 48h while blocking' : '');
   });

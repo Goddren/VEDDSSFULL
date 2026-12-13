@@ -18521,6 +18521,62 @@ Rules:
       res.json(await getBrainMonitorReport((req.user as User).id));
     } catch (err: any) { res.status(500).json({ error: err.message }); }
   });
+  // Brain stages 3-4 (brain-stage34.ts): the owner's two taps.
+  // Stage 3 live switch — ON needs confirm:true + fresh mastery, wired
+  // through the EXISTING lane paths only (Kalshi arm, crypto toggle;
+  // Sol/FX intent-only with honest blockers; crypto auto switches are
+  // read/reported, never flipped). OFF is instant and unconditional.
+  // Kill switch BRAIN_LIVE_SWITCH=off refuses ON only.
+  app.post("/api/brain-monitor/live-switch", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const { setLiveSwitch, isBrainLane } = await import('./services/brain-stage34');
+      const lane = req.body?.lane;
+      const strategy = typeof req.body?.strategy === 'string' ? req.body.strategy.trim() : '';
+      if (!isBrainLane(lane)) return res.status(400).json({ error: "lane must be one of kalshi_perp, sol, crypto, fx" });
+      if (!strategy) return res.status(400).json({ error: "strategy is required" });
+      if (typeof req.body?.on !== 'boolean') return res.status(400).json({ error: "on (boolean) is required" });
+      const result = await setLiveSwitch({
+        userId: (req.user as User).id, lane, strategy,
+        on: req.body.on, confirm: req.body?.confirm === true,
+      });
+      res.status(result.status).json(result);
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
+  // Stage 4 Marketplace listing — a separate owner tap from going
+  // live. Requires mastered + complete record, re-verified fresh;
+  // freezes a strategy_mastery snapshot into brain_data_listings.
+  app.post("/api/brain-monitor/list-strategy", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const { listStrategy, isBrainLane } = await import('./services/brain-stage34');
+      const lane = req.body?.lane;
+      const strategy = typeof req.body?.strategy === 'string' ? req.body.strategy.trim() : '';
+      if (!isBrainLane(lane)) return res.status(400).json({ error: "lane must be one of kalshi_perp, sol, crypto, fx" });
+      if (!strategy) return res.status(400).json({ error: "strategy is required" });
+      const priceVedd = req.body?.priceVedd == null ? undefined : Number(req.body.priceVedd);
+      if (priceVedd !== undefined && !Number.isFinite(priceVedd)) return res.status(400).json({ error: "priceVedd must be a number" });
+      const priceVeddMonthly = req.body?.priceVeddMonthly == null ? null : Number(req.body.priceVeddMonthly);
+      if (priceVeddMonthly !== null && !Number.isFinite(priceVeddMonthly)) return res.status(400).json({ error: "priceVeddMonthly must be a number" });
+      const result = await listStrategy({
+        userId: (req.user as User).id, lane, strategy, priceVedd, priceVeddMonthly,
+        title: typeof req.body?.title === 'string' ? req.body.title : undefined,
+      });
+      res.status(result.status).json(result);
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
+  app.post("/api/brain-monitor/unlist-strategy", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const { unlistStrategy, isBrainLane } = await import('./services/brain-stage34');
+      const lane = req.body?.lane;
+      const strategy = typeof req.body?.strategy === 'string' ? req.body.strategy.trim() : '';
+      if (!isBrainLane(lane)) return res.status(400).json({ error: "lane must be one of kalshi_perp, sol, crypto, fx" });
+      if (!strategy) return res.status(400).json({ error: "strategy is required" });
+      const result = await unlistStrategy({ userId: (req.user as User).id, lane, strategy });
+      res.status(result.status).json(result);
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
   app.get("/api/win-side-lanes", async (req: Request, res: Response) => {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
     try {
@@ -35468,7 +35524,13 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
     const { snapshotData: _omit, ...safe } = listing || {};
     let marketplaceProof: any = null;
     try {
-      if (listing?.sourceCategory === 'fx_models' && Array.isArray(listing.snapshotData)) {
+      if (listing?.snapshotData && !Array.isArray(listing.snapshotData)
+          && listing.snapshotData.kind === 'strategy_mastery') {
+        // Stage-4 strategy listing (brain-stage34.ts): proof is the
+        // frozen mastery record itself.
+        const s34 = await import('./services/brain-stage34');
+        marketplaceProof = s34.strategyMasteryProof(listing.snapshotData);
+      } else if (listing?.sourceCategory === 'fx_models' && Array.isArray(listing.snapshotData)) {
         const fm = await import('./services/fx-models');
         marketplaceProof = fm.fxModelListingProof(listing.snapshotData);
       } else if (listing?.sourceCategory === 'wizard_strategy') {
@@ -35782,7 +35844,7 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
   // subscription's granted_at for subscriptions).
   async function grantBrainListingToBuyer(
     listing: any, buyerId: number, grantType: 'purchase' | 'subscription',
-  ): Promise<{ tradesImported: number; strategyClone: any; alreadyGranted: boolean }> {
+  ): Promise<{ tradesImported: number; strategyClone: any; alreadyGranted: boolean; strategyMastery?: any }> {
     if (listing.sourceCategory === 'kalshi') {
       // Merge into the buyer's Kalshi feature store (tagged purchased_brain so
       // it can't be resold), then relearn so their brain absorbs the edge.
@@ -35854,6 +35916,20 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
           shadowDeployable: cloned.shadowDeployable,
         },
         alreadyGranted: false,
+      };
+    }
+    if (listing.snapshotData && !Array.isArray(listing.snapshotData)
+        && listing.snapshotData.kind === 'strategy_mastery') {
+      // Stage-4 strategy-mastery listing: the buyer receives the
+      // frozen record + lessons snapshot (visible via marketplaceProof
+      // on their purchase/subscription) — NOT trade rows merged into
+      // their brain and NOT a deployable copy. Importing the object
+      // snapshot as outcome rows would corrupt the buyer's brain, so
+      // this branch must stay ahead of the generic import below.
+      const s34 = await import('./services/brain-stage34');
+      return {
+        tradesImported: 0, strategyClone: null, alreadyGranted: false,
+        strategyMastery: s34.strategyMasteryProof(listing.snapshotData),
       };
     }
     if (listing.sourceCategory === 'options') {
@@ -35941,7 +36017,7 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
       } as any);
       await storage.incrementBrainListingPurchaseCount(listingId);
 
-      res.json({ success: true, tradesImported, veddCharged: listing.priceVedd, ...(strategyClone ? { strategyClone } : {}) });
+      res.json({ success: true, tradesImported, veddCharged: listing.priceVedd, ...(strategyClone ? { strategyClone } : {}), ...(grant.strategyMastery ? { strategyMastery: grant.strategyMastery } : {}) });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
@@ -36030,7 +36106,7 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
       // Grant exactly what a buy grants — once per subscription
       // (granted_at). Reactivation after a lapse restores access to
       // the SAME grant; nothing is imported or cloned twice.
-      let grant: { tradesImported: number; strategyClone: any } | null = null;
+      let grant: { tradesImported: number; strategyClone: any; strategyMastery?: any } | null = null;
       if (!sub.grantedAt) {
         grant = await grantBrainListingToBuyer(listing, buyerId, 'subscription');
         await subsSvc.markSubscriptionGranted(sub, now);
@@ -36040,6 +36116,7 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
         success: true, subscription: sub, veddCharged: monthlyPrice,
         tradesImported: grant?.tradesImported ?? 0,
         ...(grant?.strategyClone ? { strategyClone: grant.strategyClone } : {}),
+        ...(grant?.strategyMastery ? { strategyMastery: grant.strategyMastery } : {}),
       });
     } catch (e: any) {
       res.status(500).json({ error: e.message });

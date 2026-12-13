@@ -1,11 +1,24 @@
-import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Brain } from "lucide-react";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter,
+  DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
 
-// Brain Monitor board (brain-self-teaching.ts): every brain, every
-// strategy, gamified like the Vault — % to LIVE, % to SELL, stage
-// ladder Learning → Proving → Mastered → Live → Listed, pace ETA, and
-// the "last things needed" checklist in plain words. Display only:
-// the live switch and the Marketplace listing stay Chris's taps.
+// Brain Monitor board (brain-self-teaching.ts + brain-stage34.ts):
+// every brain, every strategy, gamified like the Vault — % to LIVE,
+// % to SELL, stage ladder Learning → Proving → Mastered → Live →
+// Listed, pace ETA, and the "last things needed" checklist in plain
+// words. Stages 3-4 are the owner's taps on this card: "Switch live"
+// (confirm modal with the real record + lane sizing/blockers) and
+// "List in Marketplace" (price modal). Nothing flips itself — the
+// server re-verifies mastery fresh on every tap and refuses with the
+// gaps when the bar is not met.
 
 type GameStage = "learning" | "proving" | "mastered" | "live" | "listed";
 interface Game {
@@ -14,10 +27,15 @@ interface Game {
   tradesPerDay: number | null; etaDays: number | null; etaLabel: string;
   needed: string[]; sellNeeded: string[];
 }
+interface StageFlag {
+  liveEnabled: boolean; liveSince: string | null;
+  listingId: number | null; listedAt: string | null;
+}
 interface Mastery {
   strategy: string; trades: number; avgR: number | null; winRate: number | null;
   losingWeeks: number; maxDrawdownPct: number | null;
   stage: "learning" | "proving" | "mastered"; gaps: string[]; game: Game;
+  stageFlag?: StageFlag | null;
 }
 interface Lane {
   lane: string; label: string; grades24h: number; blocks24h: number;
@@ -30,7 +48,7 @@ interface Lane {
 }
 interface Monitor {
   on: boolean; generatedAt: string;
-  switches: { explore: boolean; lessonDecay: boolean; autoPromote: boolean };
+  switches: { explore: boolean; lessonDecay: boolean; autoPromote: boolean; liveSwitch?: boolean };
   lanes: Lane[];
   promotions: Array<{ lane: string; strategy: string; detail: string; sharedN: number | null; deltaR: number | null; appliedAt: string; revertedAt: string | null }>;
   summary: string[];
@@ -43,6 +61,19 @@ const LADDER: Array<{ key: GameStage; label: string }> = [
   { key: "live", label: "💸 Live" },
   { key: "listed", label: "🏪 Listed" },
 ];
+
+// What actually happens per lane when the live tap lands — said plain
+// before the confirm, never dressed up.
+const LANE_LIVE_NOTE: Record<string, string> = {
+  kalshi_perp:
+    "This arms the strategy on the existing Kalshi live lane. That lane re-checks the bar + margin every cycle before any order, and sizes small-account / survival style. If margin is off, it arms but won't trade — the result will tell you straight.",
+  crypto:
+    "This flips the strategy's live toggle for the DeFi hot wallet (its own go-live bar has to pass too). Heads up: the engine auto-execution switches stay OFF by your order — this switch never flips them. Strategy armed, engine won't execute until you flip those in engine settings yourself.",
+  sol:
+    "Real talk: Sol has no per-strategy live gate yet. This records your intent only — nothing starts trading live from this switch.",
+  fx:
+    "Real talk: FX runs through the MT5 signal path — there's no per-strategy live switch to flip. This records your intent only; nothing new starts trading.",
+};
 
 function Bar({ label, pct, tone }: { label: string; pct: number; tone: string }) {
   return (
@@ -80,20 +111,94 @@ function Ladder({ stage }: { stage: GameStage }) {
   );
 }
 
-function StrategyCard({ m }: { m: Mastery }) {
+function recordLine(m: Mastery): string {
+  return `${m.trades} shadow trades · ${m.avgR == null ? "—" : `${m.avgR >= 0 ? "+" : ""}${m.avgR.toFixed(2)}R avg`} · ${
+    m.winRate == null ? "—" : `${Math.round(m.winRate * 100)}% wins`
+  }${m.maxDrawdownPct != null ? ` · DD ${m.maxDrawdownPct}%` : ""} · ${m.losingWeeks} losing week${m.losingWeeks === 1 ? "" : "s"} in last 4`;
+}
+
+/** apiRequest throws "422: {json}" — pull the server's plain words out. */
+function serverError(e: any): string {
+  const raw = String(e?.message ?? e);
+  const jsonStart = raw.indexOf("{");
+  if (jsonStart >= 0) {
+    try {
+      const body = JSON.parse(raw.slice(jsonStart));
+      const parts = [body.error, ...(body.gaps ?? []), ...(body.checklist ?? [])].filter(Boolean);
+      if (parts.length) return parts.join(" · ");
+    } catch { /* fall through */ }
+  }
+  return raw;
+}
+
+function StrategyCard({ lane, laneLabel, m, liveSwitchOn }: {
+  lane: string; laneLabel: string; m: Mastery; liveSwitchOn: boolean;
+}) {
   const g = m.game;
+  const { toast } = useToast();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
+  const [price, setPrice] = useState("100");
+  const [monthly, setMonthly] = useState("");
+  const live = m.stageFlag?.liveEnabled === true;
+  const listed = m.stageFlag?.listingId != null;
+  const mastered = m.stage === "mastered";
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["/api/brain-monitor"] });
+  const onErr = (e: any) => toast({ title: "Not flipped", description: serverError(e), variant: "destructive" });
+
+  const liveMut = useMutation({
+    mutationFn: async (on: boolean) =>
+      (await apiRequest("POST", "/api/brain-monitor/live-switch", {
+        lane, strategy: m.strategy, on, ...(on ? { confirm: true } : {}),
+      })).json(),
+    onSuccess: (r: any) => {
+      setConfirmOpen(false);
+      refresh();
+      toast({
+        title: r.on ? (r.intentOnly ? "Intent recorded" : "Switched live") : "Kill switch hit — off",
+        description: (r.blockers ?? []).join(" ") || (r.on ? "Live. Kill switch is right on this card." : "Off, effective now."),
+      });
+    },
+    onError: onErr,
+  });
+  const listMut = useMutation({
+    mutationFn: async () =>
+      (await apiRequest("POST", "/api/brain-monitor/list-strategy", {
+        lane, strategy: m.strategy,
+        priceVedd: Number(price) || undefined,
+        priceVeddMonthly: monthly ? Number(monthly) : null,
+      })).json(),
+    onSuccess: (r: any) => {
+      setListOpen(false);
+      refresh();
+      toast({
+        title: "Listed in the Marketplace 🏪",
+        description: `${r.listing?.title ?? m.strategy} — ${r.listing?.priceVedd} VEDD${r.listing?.priceVeddMonthly ? ` or ${r.listing.priceVeddMonthly} VEDD/month` : ""}. Unlist anytime from this card.`,
+      });
+    },
+    onError: onErr,
+  });
+  const unlistMut = useMutation({
+    mutationFn: async () =>
+      (await apiRequest("POST", "/api/brain-monitor/unlist-strategy", { lane, strategy: m.strategy })).json(),
+    onSuccess: () => { refresh(); toast({ title: "Unlisted", description: "Off the Marketplace shelf." }); },
+    onError: onErr,
+  });
+  const busy = liveMut.isPending || listMut.isPending || unlistMut.isPending;
+
   return (
     <li className="rounded-lg border border-border/60 bg-background/40 p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <span className="break-all font-mono text-sm font-semibold">{m.strategy}</span>
-        <span className="text-xs text-muted-foreground">
-          {m.trades} trades · {m.avgR == null ? "—" : `${m.avgR >= 0 ? "+" : ""}${m.avgR.toFixed(2)}R`} ·{" "}
-          {m.winRate == null ? "—" : `${Math.round(m.winRate * 100)}% wins`}
-          {m.maxDrawdownPct != null ? ` · DD ${m.maxDrawdownPct}%` : ""}
-        </span>
+        <span className="text-xs text-muted-foreground">{recordLine(m)}</span>
       </div>
-      <div className="mt-2">
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <Ladder stage={g.stage} />
+        {live && (lane === "sol" || lane === "fx"
+          ? <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">📝 Live intent recorded — no per-strategy live path on this lane</span>
+          : <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">💸 LIVE</span>)}
+        {listed && <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[11px] font-semibold text-amber-300">🏪 Listed in Marketplace</span>}
       </div>
       <div className="mt-2 flex gap-3">
         <Bar label="To live" pct={g.livePct} tone="bg-emerald-400" />
@@ -120,6 +225,93 @@ function StrategyCard({ m }: { m: Mastery }) {
           </div>
         </div>
       )}
+
+      {/* Stage 3-4 taps. Locked buttons stay visible with the checklist
+          above saying why — no mystery grey. */}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {live ? (
+          <Button size="sm" variant="destructive" disabled={busy} onClick={() => liveMut.mutate(false)}>
+            🛑 Kill switch — turn live OFF
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            disabled={busy || !mastered || !liveSwitchOn}
+            title={!liveSwitchOn ? "Live switch is off (BRAIN_LIVE_SWITCH=off)" : !mastered ? "Master the bar first — checklist above" : undefined}
+            onClick={() => setConfirmOpen(true)}
+          >
+            💸 Switch live
+          </Button>
+        )}
+        {listed ? (
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => unlistMut.mutate()}>
+            Unlist from Marketplace
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy || !g.listingReady}
+            title={!g.listingReady ? "Needs mastered + a full 4-week record — checklist above" : undefined}
+            onClick={() => setListOpen(true)}
+          >
+            🏪 List in Marketplace
+          </Button>
+        )}
+      </div>
+      {!liveSwitchOn && !live && (
+        <p className="mt-1.5 text-[11px] text-muted-foreground">Live switch is off right now (BRAIN_LIVE_SWITCH=off) — going live is locked, the kill switch never is.</p>
+      )}
+
+      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Switch {m.strategy} live?</DialogTitle>
+            <DialogDescription>
+              {laneLabel} lane · the real record: {recordLine(m)}. It cleared the mastery bar —
+              50+ trades, +0.2R avg, 40%+ wins, no losing week in the last 4, drawdown under 10%.
+              Past shadow results don't guarantee future results; live money can lose.
+            </DialogDescription>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">{LANE_LIVE_NOTE[lane] ?? LANE_LIVE_NOTE.fx}</p>
+          <p className="text-sm">Nothing flips until you tap confirm. The kill switch lives on this card and works instantly, anytime.</p>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" disabled={busy} onClick={() => setConfirmOpen(false)}>Not yet</Button>
+            <Button disabled={busy} onClick={() => liveMut.mutate(true)}>
+              {liveMut.isPending ? "Flipping…" : "Confirm — switch it live"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={listOpen} onOpenChange={setListOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>List {m.strategy} in the Marketplace?</DialogTitle>
+            <DialogDescription>
+              {laneLabel} lane · {recordLine(m)}. Buyers get the frozen record, stage history, and
+              lessons snapshot — not a deployable copy, no trades merged into their brain, and no
+              profit promise in the listing. Listing is separate from going live.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium">Price (VEDD, 5–500)</span>
+              <Input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^0-9]/g, ""))} />
+            </label>
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium">Monthly subscription (VEDD/month, optional)</span>
+              <Input inputMode="numeric" placeholder="Leave blank for one-time only" value={monthly} onChange={(e) => setMonthly(e.target.value.replace(/[^0-9]/g, ""))} />
+            </label>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" disabled={busy} onClick={() => setListOpen(false)}>Not yet</Button>
+            <Button disabled={busy || !price} onClick={() => listMut.mutate()}>
+              {listMut.isPending ? "Publishing…" : "Publish listing"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </li>
   );
 }
@@ -127,6 +319,7 @@ function StrategyCard({ m }: { m: Mastery }) {
 export function BrainMonitorPanel({ className = "" }: { className?: string }) {
   const { data } = useQuery<Monitor>({ queryKey: ["/api/brain-monitor"] });
   if (!data?.on) return null;
+  const liveSwitchOn = data.switches.liveSwitch !== false;
   return (
     <section className={`rounded-xl border border-border bg-card p-4 ${className}`}>
       <h2 className="flex items-center gap-2 text-base font-semibold">
@@ -138,7 +331,7 @@ export function BrainMonitorPanel({ className = "" }: { className?: string }) {
         proven recipes promote themselves in shadow {data.switches.autoPromote ? "on" : "off"}.
         Mastered = 50+ trades, +0.2R avg, 40%+ wins, no losing week in the last 4, drawdown under 10%.
         Sellable = mastered + a full 4-week record + listing ready. ETAs are pace estimates, not promises.
-        Live switch and listing stay your taps — this board only keeps score.
+        Going live and listing are your taps on each card — nothing flips itself, and the kill switch is always instant.
       </p>
       <div className="mt-3 space-y-3">
         {data.lanes.map((l) => (
@@ -169,7 +362,7 @@ export function BrainMonitorPanel({ className = "" }: { className?: string }) {
             {l.mastery.length > 0 && (
               <ul className="mt-2 space-y-2">
                 {l.mastery.slice(0, 6).map((m) => (
-                  <StrategyCard key={m.strategy} m={m} />
+                  <StrategyCard key={m.strategy} lane={l.lane} laneLabel={l.label} m={m} liveSwitchOn={liveSwitchOn} />
                 ))}
               </ul>
             )}
