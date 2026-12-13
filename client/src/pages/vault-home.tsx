@@ -16,6 +16,8 @@ import { LessonPractice } from "@/components/lesson-practice";
 import { ShareButton } from "@/components/share-button";
 import { lessonShareText, lessonShareUrl } from "@shared/share-links";
 import { VAULT_PRACTICE } from "@shared/vault-practice";
+import { vaultLessonVisualFor } from "@shared/vault-lesson-visuals";
+import { LessonVisualBlock } from "@/components/lesson-visual";
 
 /* Vault Home — the YG → OG member rewards dashboard (Dec 4, 2026).
    Specs: VAULT-HOME-SPEC.md (v1), VEDDED-PATH-SPEC.md (v2),
@@ -180,6 +182,14 @@ function DailyLessonCard({ lesson, pillarLine, pending, onComplete }: {
       <p className="text-sm text-gray-400 mt-0.5">
         The word: <span className="text-gray-200 font-semibold">{lesson.word}</span> · {lesson.detail}
       </p>
+      {vaultLessonVisualFor(lesson.id) && (
+        <div className="mt-3">
+          <LessonVisualBlock
+            visual={vaultLessonVisualFor(lesson.id)!}
+            lessonTitle={lesson.title}
+          />
+        </div>
+      )}
       <video
         className="w-full max-w-[320px] mx-auto mt-3 rounded-xl border border-gray-800 bg-black block"
         style={{ aspectRatio: "9 / 16" }}
