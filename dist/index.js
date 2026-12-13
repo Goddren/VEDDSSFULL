@@ -8865,7 +8865,12 @@ var init_token_rewards = __esm({
       // rate — a watched lesson IS a completed module. Once per day each,
       // enforced by the vedd_reward_config rows (max_daily_rewards = 1).
       lesson_video_core: 50,
-      lesson_video_marketing: 50
+      lesson_video_marketing: 50,
+      // Today's Carousel (Dec 12, 2026): Chris picked 20 — same as blog_share,
+      // a daily learning habit. Once per Chicago day, enforced by the
+      // vedd_reward_config row (max_daily_rewards = 1) + the complete
+      // endpoint's Chicago-day idempotency check.
+      daily_carousel: 20
     };
     JOURNEY_FREE_MONTH_TOKENS = 2e3;
     EARNED_VEDD_PER_MONTH = 2e3;
@@ -42117,9 +42122,9 @@ async function getAiVisionConfirmation(candleData, indicators, proposedSignal, p
             const conf = coerceConfidence(firstParsed.confidence);
             if (isBorderlineVerdict(conf, firstParsed.smcVerdict, floor, cheapFirstPassBand())) {
               console.log(`[AI Vision Confirmation] Cheap first pass borderline for ${symbol} (confidence ${conf} vs floor ${floor}, smcVerdict ${firstParsed.smcVerdict ?? "null"}) \u2014 escalating to ${selectedModel}`);
-              const esc2 = await callOR(selectedModel);
-              content = esc2.content;
-              thinkingTrace = esc2.thinking;
+              const esc3 = await callOR(selectedModel);
+              content = esc3.content;
+              thinkingTrace = esc3.thinking;
               answeringModel = selectedModel;
               aiCallsBought = 1;
             } else {
@@ -44055,7 +44060,7 @@ Return a JSON object with these exact fields:
 {
   "hook": "one punchy opening line (max 100 chars) that stops the scroll",
   "script": ["3-5 short lines/beats after the hook, building to a CTA to join VEDD"],
-  "caption": "a social caption for the post (2-4 sentences, includes a CTA to veddbuild.com, no hashtags \u2014 those get added separately)",
+  "caption": "a social caption for the post (2-4 sentences, includes a CTA to veddbuild.xyz, no hashtags \u2014 those get added separately)",
   "videoPrompt": "a vivid, concrete visual SCENE (1-2 sentences) for an AI video generator, staying FAITHFUL to the topic above \u2014 describe the setting, subject and mood only. Do NOT describe film style, grain, color grade or camera settings (those are applied automatically). No text overlays, captions, signage, logos or readable words. If the scene includes people, they are young Black people in contemporary streetwear in an authentic inner-city/urban setting."
 }`;
   const FORMAT_INSTRUCTIONS = {
@@ -65824,6 +65829,19 @@ var init_perp_mimic = __esm({
 });
 
 // server/services/daily-carousel-core.ts
+var daily_carousel_core_exports = {};
+__export(daily_carousel_core_exports, {
+  CAROUSEL_CONCEPT_VARIANTS: () => CAROUSEL_CONCEPT_VARIANTS,
+  CAROUSEL_DISCLAIMER: () => CAROUSEL_DISCLAIMER,
+  CAROUSEL_REWARD_ACTION: () => CAROUSEL_REWARD_ACTION,
+  CAROUSEL_RULES_PROMPT: () => CAROUSEL_RULES_PROMPT,
+  CAROUSEL_SLIDE_TYPES: () => CAROUSEL_SLIDE_TYPES,
+  SEED_CAROUSEL_DEC12: () => SEED_CAROUSEL_DEC12,
+  carouselToday: () => carouselToday,
+  chicagoDayStart: () => chicagoDayStart,
+  deckToExplainer: () => deckToExplainer,
+  validateCarouselInput: () => validateCarouselInput
+});
 function carouselToday(now = /* @__PURE__ */ new Date()) {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Chicago",
@@ -65831,6 +65849,23 @@ function carouselToday(now = /* @__PURE__ */ new Date()) {
     month: "2-digit",
     day: "2-digit"
   }).format(now);
+}
+function chicagoDayStart(now = /* @__PURE__ */ new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Chicago",
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit"
+  }).formatToParts(now);
+  const get = (t) => Number(parts.find((p2) => p2.type === t)?.value || 0);
+  const asUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
+  const offsetMs = asUtc - Math.floor(now.getTime() / 1e3) * 1e3;
+  const chicagoMidnightAsUtc = Date.UTC(get("year"), get("month") - 1, get("day"));
+  return new Date(chicagoMidnightAsUtc - offsetMs);
 }
 function validateCarouselInput(body) {
   if (!isPlainObject(body)) return { ok: false, error: "A carousel object is required." };
@@ -65889,7 +65924,27 @@ function validateCarouselInput(body) {
     }
   };
 }
-var CAROUSEL_SLIDE_TYPES, CAROUSEL_CONCEPT_VARIANTS, CAROUSEL_DISCLAIMER, K, SEED_CAROUSEL_DEC12, isPlainObject, str;
+function deckToExplainer(deck) {
+  return {
+    title: `Lesson ${deck.lessonNumber} \u2014 ${deck.principle}: ${deck.word}`,
+    caption: `${deck.hook} ${deck.scripture} Free lesson at veddbuild.xyz. ${CAROUSEL_DISCLAIMER}`,
+    source: "daily_carousels",
+    date: deck.date,
+    lessonNumber: deck.lessonNumber,
+    word: deck.word,
+    principle: deck.principle,
+    scripture: deck.scripture,
+    slides: deck.slides.map((s) => ({
+      heading: s.title,
+      body: s.body,
+      type: s.type,
+      kicker: s.kicker,
+      payload: s.payload ?? {},
+      disclaimer: CAROUSEL_DISCLAIMER
+    }))
+  };
+}
+var CAROUSEL_SLIDE_TYPES, CAROUSEL_CONCEPT_VARIANTS, CAROUSEL_DISCLAIMER, K, SEED_CAROUSEL_DEC12, CAROUSEL_REWARD_ACTION, isPlainObject, str, CAROUSEL_RULES_PROMPT;
 var init_daily_carousel_core = __esm({
   "server/services/daily-carousel-core.ts"() {
     "use strict";
@@ -66089,8 +66144,20 @@ var init_daily_carousel_core = __esm({
         }
       ]
     };
+    CAROUSEL_REWARD_ACTION = "daily_carousel";
     isPlainObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
     str = (v, max) => typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
+    CAROUSEL_RULES_PROMPT = [
+      "VEDD DAILY CAROUSEL RULES (locked):",
+      "(1) Teach the EXACT subject of the day \u2014 every slide explains that one concept itself, never generic trading filler.",
+      "(2) Concept-first: describe the mechanism/diagram that teaches the subject (guardrail, dials, paths, gauge, levels) in the body copy.",
+      "(3) Hook to real current events with real numbers when provided; never invent prices, stats, or results.",
+      "(4) Include the daily market sentiment (Fear & Greed) and the shadow/paper signals being traded, labeled paper/shadow \u2014 never live trades to copy.",
+      "(5) One chart application with support/resistance + a risk line, labeled an example with approximate levels, not a signal.",
+      "(6) Carry the Word + Supreme Mathematics lesson + Scripture; Scripture backs the principle, never a profit promise.",
+      "(7) Plain street/urban language for first-time traders. No profit promises, no guaranteed returns, no win-rate claims.",
+      "(8) CTA to veddbuild.xyz (free Workforce Academy). Risk honesty: trading can lose money, controls are not guarantees."
+    ].join(" ");
   }
 });
 
@@ -66109,7 +66176,27 @@ async function ensureDailyCarouselsTable() {
          (carousel_date, lesson_number, word, principle, scripture, hook,
           sentiment, signals, slides, status, published_at)
        VALUES ($1::date, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10, now())
-       ON CONFLICT (carousel_date) DO NOTHING`,
+       ON CONFLICT (carousel_date) DO UPDATE SET
+         lesson_number = EXCLUDED.lesson_number,
+         word = EXCLUDED.word,
+         principle = EXCLUDED.principle,
+         scripture = EXCLUDED.scripture,
+         hook = EXCLUDED.hook,
+         sentiment = EXCLUDED.sentiment,
+         signals = EXCLUDED.signals,
+         slides = EXCLUDED.slides,
+         status = EXCLUDED.status,
+         published_at = COALESCE(daily_carousels.published_at, now()),
+         updated_at = now()
+       WHERE daily_carousels.lesson_number IS DISTINCT FROM EXCLUDED.lesson_number
+          OR daily_carousels.word IS DISTINCT FROM EXCLUDED.word
+          OR daily_carousels.principle IS DISTINCT FROM EXCLUDED.principle
+          OR daily_carousels.scripture IS DISTINCT FROM EXCLUDED.scripture
+          OR daily_carousels.hook IS DISTINCT FROM EXCLUDED.hook
+          OR daily_carousels.sentiment IS DISTINCT FROM EXCLUDED.sentiment
+          OR daily_carousels.signals IS DISTINCT FROM EXCLUDED.signals
+          OR daily_carousels.slides IS DISTINCT FROM EXCLUDED.slides
+          OR daily_carousels.status IS DISTINCT FROM EXCLUDED.status`,
       [
         seed.date,
         seed.lessonNumber,
@@ -67394,7 +67481,7 @@ async function sendMorningSocialEmail(force = false) {
     [force ? 0 : last2]
   );
   if (!rows.length) return { sent: false, count: 0, note: "nothing new to send" };
-  const esc2 = (t) => String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const esc22 = (t) => String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const byKind = /* @__PURE__ */ new Map();
   for (const r3 of rows) {
     const k2 = `${r3.kind}|${new Date(r3.created_at).toISOString().slice(0, 13)}`;
@@ -67406,17 +67493,17 @@ async function sendMorningSocialEmail(force = false) {
     const img = ig || x ? `${SITE()}/api/social/image/${(ig || x).id}.png` : "";
     const thread = Array.isArray(x?.thread) ? x.thread : x?.caption ? [x.caption] : [];
     return `<div style="border:1px solid #e5e7eb;border-radius:12px;padding:16px;margin:0 0 20px">
-      <h3 style="margin:0 0 8px;font:600 16px system-ui">${esc2(LABEL[g[0].kind] || g[0].kind)}</h3>
+      <h3 style="margin:0 0 8px;font:600 16px system-ui">${esc22(LABEL[g[0].kind] || g[0].kind)}</h3>
       ${img ? `<p style="margin:0 0 10px"><a href="${img}"><img src="${img}" width="320" style="border-radius:8px;display:block" alt="post card"></a><span style="font:12px system-ui;color:#6b7280">Image: <a href="${img}">${img}</a> (save &amp; upload)</span></p>` : ""}
-      ${ig ? `<p style="font:600 13px system-ui;margin:12px 0 4px">Instagram caption</p><pre style="white-space:pre-wrap;font:13px system-ui;background:#f9fafb;padding:10px;border-radius:8px;margin:0">${esc2(ig.caption)}</pre>` : ""}
-      ${thread.length ? `<p style="font:600 13px system-ui;margin:12px 0 4px">X thread (${thread.length} tweets)</p>${thread.map((t, i) => `<pre style="white-space:pre-wrap;font:13px system-ui;background:#f9fafb;padding:10px;border-radius:8px;margin:0 0 6px">${i + 1}/ ${esc2(t)}</pre>`).join("")}` : ""}
+      ${ig ? `<p style="font:600 13px system-ui;margin:12px 0 4px">Instagram caption</p><pre style="white-space:pre-wrap;font:13px system-ui;background:#f9fafb;padding:10px;border-radius:8px;margin:0">${esc22(ig.caption)}</pre>` : ""}
+      ${thread.length ? `<p style="font:600 13px system-ui;margin:12px 0 4px">X thread (${thread.length} tweets)</p>${thread.map((t, i) => `<pre style="white-space:pre-wrap;font:13px system-ui;background:#f9fafb;padding:10px;border-radius:8px;margin:0 0 6px">${i + 1}/ ${esc22(t)}</pre>`).join("")}` : ""}
     </div>`;
   }).join("");
   const html = `<div style="max-width:640px;margin:0 auto;font:14px system-ui;color:#111827">
     <h2 style="margin:0 0 4px">VEDD AI \u2014 today's post ideas</h2>
     <p style="margin:0 0 18px;color:#6b7280">Faceless Instagram + X, built from the engine's real numbers (percentages only). Copy, post, done. Manage drafts at <a href="${SITE()}/social-queue">${SITE()}/social-queue</a>.</p>
     ${blocks}
-    <p style="color:#9ca3af;font-size:12px">${esc2(RISK)}</p></div>`;
+    <p style="color:#9ca3af;font-size:12px">${esc22(RISK)}</p></div>`;
   const { sendPersonaContentEmail: sendPersonaContentEmail2 } = await Promise.resolve().then(() => (init_persona_content_engine(), persona_content_engine_exports));
   const r = await sendPersonaContentEmail2(`VEDD AI post ideas \u2014 ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)} (${byKind.size})`, html);
   if (r.success) await setState("social_email", "last_id", { id: Math.max(...rows.map((x) => Number(x.id))), at: Date.now() });
@@ -98253,9 +98340,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "f7370be9-dirty";
-var BUILD_BRANCH = "fix/strategy-backtest-dead-end";
-var BUILT_AT = "2026-12-13T05:33:55.279Z";
+var BUILD_COMMIT = "d1a857a2-dirty";
+var BUILD_BRANCH = "feat/todays-carousel";
+var BUILT_AT = "2026-12-13T05:49:05.601Z";
 
 // server/stripe.ts
 init_db();
@@ -99593,6 +99680,7 @@ router.get("/daily-missions", async (req, res2) => {
       { actionType: "analysis_view", label: "View AI Chart Analysis", veddReward: 10, maxCount: 1, category: "daily", icon: "chart", description: "Open an AI analysis on the analysis page" },
       { actionType: "live_monitor_check", label: "Check Live Trading Monitor", veddReward: 5, maxCount: 1, category: "daily", icon: "radio", description: "Visit the live monitor to check signals" },
       { actionType: "blog_share", label: "Share a Blog Article", veddReward: 20, maxCount: 1, category: "daily", icon: "share", description: "Share any blog article with your affiliate link" },
+      { actionType: "daily_carousel", label: "Complete Today's Carousel", veddReward: 20, maxCount: 1, category: "daily", icon: "layers", description: "Swipe through today's Word + lesson deck on Vault Home" },
       { actionType: "daily_comment", label: "Community Engagement", veddReward: 5, maxCount: 3, category: "daily", icon: "chat", description: "Comment or engage in the community (up to 3\xD7)" },
       // ── Weekly ──
       { actionType: "grant_apply", label: "Apply for a Grant", veddReward: 25, maxCount: 1, category: "weekly", icon: "dollar", description: "Start or submit a grant application" },
@@ -101502,6 +101590,8 @@ var cams_center_default = router3;
 init_db();
 init_ensure_daily_carousels_table();
 init_daily_carousel_core();
+init_vedd_token_service();
+init_token_rewards();
 import { Router as Router4 } from "express";
 var router4 = Router4();
 var disabled = () => process.env.TODAYS_CAROUSEL === "off";
@@ -101551,10 +101641,85 @@ router4.get("/today", async (req, res2) => {
     );
     if (!r.rows[0]) return res2.status(404).json({ enabled: true, error: "No carousel published yet." });
     const deck = deckOf(r.rows[0]);
-    res2.json({ enabled: true, today, isToday: deck.date === today, deck });
+    const userId = req.user.id;
+    const earned = await pool.query(
+      `SELECT COALESCE(SUM(total_reward),0) AS total FROM ambassador_action_rewards
+        WHERE user_id = $1 AND action_type = $2 AND created_at >= $3`,
+      [userId, CAROUSEL_REWARD_ACTION, chicagoDayStart().toISOString()]
+    ).catch(() => ({ rows: [{ total: 0 }] }));
+    const earnedToday = Number(earned.rows[0]?.total || 0);
+    res2.json({
+      enabled: true,
+      today,
+      isToday: deck.date === today,
+      deck,
+      reward: { action: CAROUSEL_REWARD_ACTION, amount: TOKEN_REWARDS.daily_carousel, earnedToday, completed: earnedToday > 0 }
+    });
   } catch (err) {
     console.error("[carousels today]", err);
     res2.status(500).json({ error: "Failed to load today's carousel" });
+  }
+});
+router4.post("/today/complete", async (req, res2) => {
+  const client3 = await pool.connect().catch(() => null);
+  try {
+    if (disabled()) return res2.status(404).json({ enabled: false, error: "Today's Carousel is turned off right now." });
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    const userId = req.user.id;
+    await ensureDailyCarouselsTable();
+    const today = carouselToday();
+    const r = await pool.query(
+      `SELECT id, carousel_date FROM daily_carousels
+        WHERE status = 'published' AND carousel_date <= $1::date
+        ORDER BY carousel_date DESC LIMIT 1`,
+      [today]
+    );
+    if (!r.rows[0]) return res2.status(404).json({ enabled: true, error: "No carousel published yet." });
+    const deckId = Number(r.rows[0].id);
+    if (client3) await client3.query(`SELECT pg_advisory_lock(hashtext($1))`, [`carousel-complete-${userId}`]);
+    try {
+      const already = await pool.query(
+        `SELECT COALESCE(SUM(total_reward),0) AS total FROM ambassador_action_rewards
+          WHERE user_id = $1 AND action_type = $2 AND created_at >= $3`,
+        [userId, CAROUSEL_REWARD_ACTION, chicagoDayStart().toISOString()]
+      );
+      const earnedToday = Number(already.rows[0]?.total || 0);
+      if (earnedToday > 0) {
+        return res2.json({ rewarded: false, alreadyEarned: true, amount: 0, earnedToday, message: "Already earned today \u2014 come back tomorrow for the next deck." });
+      }
+      const result = await veddTokenService.enqueueReward(userId, CAROUSEL_REWARD_ACTION, deckId);
+      if (!result) {
+        return res2.json({ rewarded: false, alreadyEarned: false, amount: 0, earnedToday: 0, message: "Token cap reached for now \u2014 deck still counts, tokens resume when the cap resets." });
+      }
+      return res2.json({ rewarded: true, alreadyEarned: false, amount: TOKEN_REWARDS.daily_carousel, earnedToday: TOKEN_REWARDS.daily_carousel, rewardId: result.rewardId });
+    } finally {
+      if (client3) await client3.query(`SELECT pg_advisory_unlock(hashtext($1))`, [`carousel-complete-${userId}`]).catch(() => {
+      });
+    }
+  } catch (err) {
+    console.error("[carousels complete]", err);
+    res2.status(500).json({ error: "Failed to record carousel completion" });
+  } finally {
+    client3?.release();
+  }
+});
+router4.get("/public/:date", async (req, res2) => {
+  try {
+    if (disabled()) return res2.status(404).json({ enabled: false, error: "Today's Carousel is turned off right now." });
+    const date2 = String(req.params.date || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date2)) return res2.status(400).json({ error: "date must be YYYY-MM-DD." });
+    await ensureDailyCarouselsTable();
+    const r = await pool.query(
+      `SELECT ${DECK_COLS} FROM daily_carousels
+        WHERE status = 'published' AND carousel_date = $1::date LIMIT 1`,
+      [date2]
+    );
+    if (!r.rows[0]) return res2.status(404).json({ enabled: true, error: "No carousel published for that date." });
+    res2.set("Cache-Control", "public, max-age=300");
+    res2.json({ enabled: true, deck: deckOf(r.rows[0]) });
+  } catch (err) {
+    console.error("[carousels public]", err);
+    res2.status(500).json({ error: "Failed to load the carousel" });
   }
 });
 router4.get("/", async (req, res2) => {
@@ -131137,11 +131302,44 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       return res2.status(403).json({ error: "Ambassador or admin only" });
     }
     try {
-      const { topic, slideCount, style } = req.body;
+      const { topic, slideCount, style, source, dailyDeck } = req.body;
+      if (source === "daily" || source === "today" || dailyDeck) {
+        const { ensureDailyCarouselsTable: ensureDailyCarouselsTable2 } = await Promise.resolve().then(() => (init_ensure_daily_carousels_table(), ensure_daily_carousels_table_exports));
+        const { carouselToday: carouselToday2, deckToExplainer: deckToExplainer2 } = await Promise.resolve().then(() => (init_daily_carousel_core(), daily_carousel_core_exports));
+        const { pool: pool2 } = await Promise.resolve().then(() => (init_db(), db_exports));
+        await ensureDailyCarouselsTable2();
+        const r = await pool2.query(
+          `SELECT carousel_date, lesson_number, word, principle, scripture, hook,
+                  sentiment, signals, slides, status
+             FROM daily_carousels
+            WHERE status = 'published' AND carousel_date <= $1::date
+            ORDER BY carousel_date DESC LIMIT 1`,
+          [carouselToday2()]
+        );
+        if (r.rows[0]) {
+          const row = r.rows[0];
+          const deck = deckToExplainer2({
+            date: row.carousel_date instanceof Date ? row.carousel_date.toISOString().slice(0, 10) : String(row.carousel_date).slice(0, 10),
+            lessonNumber: Number(row.lesson_number),
+            word: row.word,
+            principle: row.principle,
+            scripture: row.scripture,
+            hook: row.hook,
+            sentiment: row.sentiment ?? {},
+            signals: row.signals ?? {},
+            slides: Array.isArray(row.slides) ? row.slides : [],
+            status: "published"
+          });
+          return res2.json({ ...deck, style: "explainer", deckDate: deck.date });
+        }
+      }
       if (!topic) return res2.status(400).json({ error: "topic is required" });
       const count = Math.min(Math.max(Math.round(slideCount ?? 6), 3), 8);
       const { generateSlideCarouselScript: generateSlideCarouselScript2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-      const script = await generateSlideCarouselScript2(topic, count, u?.id);
+      const { CAROUSEL_RULES_PROMPT: CAROUSEL_RULES_PROMPT2 } = await Promise.resolve().then(() => (init_daily_carousel_core(), daily_carousel_core_exports));
+      const script = await generateSlideCarouselScript2(`${topic}
+
+${CAROUSEL_RULES_PROMPT2}`, count, u?.id);
       const { generateContentImage: generateContentImage2 } = await Promise.resolve().then(() => (init_image_generation(), image_generation_exports));
       const { persistRemoteAsset: persistRemoteAsset2 } = await Promise.resolve().then(() => (init_content_asset_store(), content_asset_store_exports));
       const slides = [];
@@ -134422,6 +134620,96 @@ async function injectBlogSeoMeta(html, url2) {
   return out;
 }
 
+// server/services/share-seo.ts
+init_db();
+
+// shared/share-links.ts
+var SHARE_ORIGIN = "https://veddbuild.xyz";
+var SHARE_RISK_LINE = "Not financial advice. Trading involves risk \u2014 controls are seatbelts, not guarantees.";
+function lessonAudioPath(source, id, lessonNumber) {
+  if (source === "academy") {
+    const courseId = Number(id);
+    if (!Number.isInteger(courseId) || courseId < 1 || courseId > 13) return void 0;
+    return `/lesson-media/audio/academy/course-${courseId}/lesson-${lessonNumber ?? 1}.mp3`;
+  }
+  if (source === "ambassador") return `/lesson-media/audio/ambassador/${encodeURIComponent(id)}.mp3`;
+  return void 0;
+}
+
+// server/services/share-seo.ts
+var esc2 = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+function applyOg(html, og) {
+  const title = esc2(og.title);
+  const description = esc2(og.description);
+  const url2 = esc2(og.url);
+  let out = html;
+  out = out.replace(/<title>.*?<\/title>/, `<title>${title}</title>`);
+  const set = (re, tag) => {
+    out = re.test(out) ? out.replace(re, tag) : out.replace("</head>", `${tag}
+</head>`);
+  };
+  set(/<meta name="description" content=".*?"\s*\/>/, `<meta name="description" content="${description}" />`);
+  set(/<link rel="canonical" href=".*?"\s*\/>/, `<link rel="canonical" href="${url2}" />`);
+  set(/<meta property="og:url" content=".*?"\s*\/>/, `<meta property="og:url" content="${url2}" />`);
+  set(/<meta property="og:title" content=".*?"\s*\/>/, `<meta property="og:title" content="${title}" />`);
+  set(/<meta property="og:description" content=".*?"\s*\/>/, `<meta property="og:description" content="${description}" />`);
+  set(/<meta name="twitter:url" content=".*?"\s*\/>/, `<meta name="twitter:url" content="${url2}" />`);
+  set(/<meta name="twitter:title" content=".*?"\s*\/>/, `<meta name="twitter:title" content="${title}" />`);
+  set(/<meta name="twitter:description" content=".*?"\s*\/>/, `<meta name="twitter:description" content="${description}" />`);
+  if (og.audio) {
+    set(
+      /<meta property="og:audio" content=".*?"\s*\/>/,
+      `<meta property="og:audio" content="${esc2(og.audio)}" />
+<meta property="og:audio:type" content="audio/mpeg" />`
+    );
+  }
+  return out;
+}
+async function injectShareSeoMeta(html, url2) {
+  try {
+    const carousel = url2.match(/^\/carousel\/(\d{4}-\d{2}-\d{2})(\?|$)/);
+    if (carousel) {
+      const date2 = carousel[1];
+      let og = {
+        title: "Today's Carousel \u2014 the daily Word + lesson | VEDD AI Trading Vault",
+        description: `The daily Word, Supreme Mathematics lesson, sentiment, and signals \u2014 free at veddbuild.xyz. ${SHARE_RISK_LINE}`,
+        url: `${SHARE_ORIGIN}/carousel/${date2}`
+      };
+      if (process.env.TODAYS_CAROUSEL !== "off") {
+        const r = await pool.query(
+          `SELECT lesson_number, word, principle, scripture, hook FROM daily_carousels
+            WHERE status = 'published' AND carousel_date = $1::date LIMIT 1`,
+          [date2]
+        ).catch(() => null);
+        const row = r?.rows?.[0];
+        if (row) {
+          og = {
+            title: `Lesson ${row.lesson_number} \u2014 ${row.principle}: ${row.word} | VEDD Today's Carousel`,
+            description: `${row.hook} ${row.scripture} Free at veddbuild.xyz. ${SHARE_RISK_LINE}`,
+            url: og.url
+          };
+        }
+      }
+      return applyOg(html, og);
+    }
+    const academy = url2.match(/^\/lesson\/academy\/(\d{1,2})\/(\d{1,3})(\?|$)/);
+    const ambassador = url2.match(/^\/lesson\/ambassador\/([\w-]+)(\?|$)/);
+    const vault = url2.match(/^\/lesson\/vault\/([\w-]+)(\?|$)/);
+    if (academy || ambassador || vault) {
+      const audioPath = academy ? lessonAudioPath("academy", academy[1], Number(academy[2])) : ambassador ? lessonAudioPath("ambassador", ambassador[1]) : void 0;
+      return applyOg(html, {
+        title: "Free VEDD lesson \u2014 read it or listen in G\u2019s voice | VEDD AI Trading Vault",
+        description: `A free Workforce Academy / Ambassador Training lesson with narrated audio. Learn the words before you risk a dollar, free at veddbuild.xyz. ${SHARE_RISK_LINE}`,
+        url: `${SHARE_ORIGIN}${url2.split("?")[0]}`,
+        audio: audioPath ? `${SHARE_ORIGIN}${audioPath}` : void 0
+      });
+    }
+  } catch (err) {
+    console.error("[share-seo]", err?.message ?? err);
+  }
+  return html;
+}
+
 // server/vite.ts
 var viteLogger = createLogger();
 var TEMPLATE_VERSION = nanoid();
@@ -134495,6 +134783,7 @@ async function setupVite(app2, server) {
       let page = await vite.transformIndexHtml(url2, template);
       page = await injectBlogSeoMeta(page, url2);
       page = injectJoinSeoMeta(page, url2);
+      page = await injectShareSeoMeta(page, url2);
       res2.status(200).set({
         "Content-Type": "text/html",
         "Cache-Control": "no-cache, no-store, must-revalidate",
@@ -134570,6 +134859,7 @@ function serveStatic(app2) {
       let html = await fs20.promises.readFile(indexPath, "utf-8");
       html = await injectBlogSeoMeta(html, req.originalUrl);
       html = injectJoinSeoMeta(html, req.originalUrl);
+      html = await injectShareSeoMeta(html, req.originalUrl);
       html = html.replace("<head>", "<head>" + versionScript);
       res2.send(html);
     } catch {
@@ -135471,7 +135761,8 @@ async function seedVeddRewardConfig() {
     { actionType: "training_module", baseAmount: 50, streakMultiplier: 1, maxDailyRewards: 3, requiresVerification: false, isActive: true, description: "Completed an ambassador training module" },
     { actionType: "lesson_video_core", baseAmount: 50, streakMultiplier: 1, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: "Watched today's Vault core lesson video" },
     { actionType: "lesson_video_marketing", baseAmount: 50, streakMultiplier: 1, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: "Watched today's Vault marketing lesson video" },
-    { actionType: "devotional_streak_bonus", baseAmount: 200, streakMultiplier: 1, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: "5-day devotional streak bonus" }
+    { actionType: "devotional_streak_bonus", baseAmount: 200, streakMultiplier: 1, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: "5-day devotional streak bonus" },
+    { actionType: "daily_carousel", baseAmount: 20, streakMultiplier: 1, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: "Completed today's carousel deck" }
   ];
   for (const config of configs) {
     await db.insert(veddRewardConfig).values(config);
@@ -136673,7 +136964,8 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
           ('training_module',        50,  1.0, 3, false, true, 'Completed an ambassador training module'),
           ('lesson_video_core',      50,  1.0, 1, false, true, 'Watched today''s Vault core lesson video'),
           ('lesson_video_marketing', 50,  1.0, 1, false, true, 'Watched today''s Vault marketing lesson video'),
-          ('devotional_streak_bonus',200, 1.0, 1, false, true, '5-day devotional streak bonus (weekly)')
+          ('devotional_streak_bonus',200, 1.0, 1, false, true, '5-day devotional streak bonus (weekly)'),
+          ('daily_carousel',          20, 1.0, 1, false, true, 'Completed today''s carousel deck')
         ON CONFLICT (action_type) DO UPDATE SET base_amount = EXCLUDED.base_amount
           WHERE vedd_reward_config.action_type IN ('devotional_solo','devotional_group')`);
       console.log("[startup] Devotional & daily-mission reward configs created/verified.");

@@ -6,6 +6,8 @@ import { useToast } from '@/hooks/use-toast';
 import type { AmbassadorCertification, AmbassadorTrainingProgress } from '@shared/schema';
 import { ambassadorCardsFor, ambassadorAudioFor } from '@shared/ambassador-visuals';
 import { ListenButton } from '@/components/listen-button';
+import { ShareButton } from '@/components/share-button';
+import { lessonShareText, lessonShareUrl } from '@shared/share-links';
 import { LessonPractice } from '@/components/lesson-practice';
 import { AMBASSADOR_PRACTICE } from '@shared/ambassador-practice';
 import { ZoomableCards } from '@/components/zoomable-cards';
@@ -3258,6 +3260,16 @@ export default function AmbassadorTrainingPage() {
         setActiveModule(moduleParam);
       }
     }
+    // Share deep link (/lesson/ambassador/:lessonId lands here):
+    // open the lesson's module and expand it so Listen is one tap away.
+    const lessonParam = urlParams.get('lesson');
+    if (lessonParam) {
+      const owner = trainingModules.find(m => m.lessons.some(l => l.id === lessonParam));
+      if (owner) {
+        setActiveModule(owner.id);
+        setExpandedLesson(lessonParam);
+      }
+    }
   }, []);
 
   const totalLessons = trainingModules.reduce((acc, m) => acc + m.lessons.length, 0);
@@ -4403,6 +4415,9 @@ export default function AmbassadorTrainingPage() {
                             <div className="space-y-4">
                               <div className="flex items-center gap-2">
                                 <ListenButton text={lessonListenText} audioUrl={ambassadorAudioFor(lesson.id)} />
+                                <ShareButton title={lesson.title}
+                                  text={lessonShareText(lesson.title, 'Ambassador Training — read it or listen in G\'s voice.')}
+                                  url={lessonShareUrl('ambassador', lesson.id)} />
                                 <span className="text-xs text-gray-500">Listen to this lesson instead of reading</span>
                               </div>
                               {lessonCards && (

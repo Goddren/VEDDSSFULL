@@ -1293,7 +1293,8 @@ async function withRetry<T>(
           ('training_module',        50,  1.0, 3, false, true, 'Completed an ambassador training module'),
           ('lesson_video_core',      50,  1.0, 1, false, true, 'Watched today''s Vault core lesson video'),
           ('lesson_video_marketing', 50,  1.0, 1, false, true, 'Watched today''s Vault marketing lesson video'),
-          ('devotional_streak_bonus',200, 1.0, 1, false, true, '5-day devotional streak bonus (weekly)')
+          ('devotional_streak_bonus',200, 1.0, 1, false, true, '5-day devotional streak bonus (weekly)'),
+          ('daily_carousel',          20, 1.0, 1, false, true, 'Completed today''s carousel deck')
         ON CONFLICT (action_type) DO UPDATE SET base_amount = EXCLUDED.base_amount
           WHERE vedd_reward_config.action_type IN ('devotional_solo','devotional_group')`);
       console.log('[startup] Devotional & daily-mission reward configs created/verified.');

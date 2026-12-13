@@ -106,6 +106,7 @@ router.get('/daily-missions', async (req: Request, res: Response) => {
       { actionType: 'analysis_view',     label: 'View AI Chart Analysis',           veddReward: 10,  maxCount: 1, category: 'daily',  icon: 'chart',    description: 'Open an AI analysis on the analysis page' },
       { actionType: 'live_monitor_check',label: 'Check Live Trading Monitor',       veddReward: 5,   maxCount: 1, category: 'daily',  icon: 'radio',    description: 'Visit the live monitor to check signals' },
       { actionType: 'blog_share',        label: 'Share a Blog Article',             veddReward: 20,  maxCount: 1, category: 'daily',  icon: 'share',    description: 'Share any blog article with your affiliate link' },
+      { actionType: 'daily_carousel',    label: 'Complete Today\'s Carousel',       veddReward: 20,  maxCount: 1, category: 'daily',  icon: 'layers',   description: 'Swipe through today\'s Word + lesson deck on Vault Home' },
       { actionType: 'daily_comment',     label: 'Community Engagement',             veddReward: 5,   maxCount: 3, category: 'daily',  icon: 'chat',     description: 'Comment or engage in the community (up to 3×)' },
       // ── Weekly ──
       { actionType: 'grant_apply',       label: 'Apply for a Grant',                veddReward: 25,  maxCount: 1, category: 'weekly', icon: 'dollar',   description: 'Start or submit a grant application' },

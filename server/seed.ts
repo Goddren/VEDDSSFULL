@@ -317,6 +317,7 @@ export async function seedVeddRewardConfig() {
     { actionType: 'lesson_video_core', baseAmount: 50, streakMultiplier: 1.0, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: 'Watched today\'s Vault core lesson video' },
     { actionType: 'lesson_video_marketing', baseAmount: 50, streakMultiplier: 1.0, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: 'Watched today\'s Vault marketing lesson video' },
     { actionType: 'devotional_streak_bonus', baseAmount: 200, streakMultiplier: 1.0, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: '5-day devotional streak bonus' },
+    { actionType: 'daily_carousel', baseAmount: 20, streakMultiplier: 1.0, maxDailyRewards: 1, requiresVerification: false, isActive: true, description: 'Completed today\'s carousel deck' },
   ];
 
   for (const config of configs) {

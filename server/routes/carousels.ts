@@ -2,8 +2,11 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { pool } from '../db';
 import { ensureDailyCarouselsTable } from '../services/ensure-daily-carousels-table';
 import {
-  CAROUSEL_DISCLAIMER, carouselToday, validateCarouselInput,
+  CAROUSEL_DISCLAIMER, CAROUSEL_REWARD_ACTION, carouselToday,
+  chicagoDayStart, validateCarouselInput,
 } from '../services/daily-carousel-core';
+import { veddTokenService } from '../services/vedd-token-service';
+import { TOKEN_REWARDS } from '@shared/token-rewards';
 
 /* ─── Today's Carousel (Dec 12, 2026) ────────────────────────────────────
    The daily deck on Vault Home: the Word + Supreme Mathematics lesson
@@ -15,8 +18,10 @@ import {
    Reads are member-authenticated; publishing is owner-only (the
    users.is_admin gate, same as the vedd-token router). Kill switch:
    TODAYS_CAROUSEL=off 404s the whole surface and the Vault Home card
-   hides itself. Read/publish only — no engine, brain, or token path
-   is touched. */
+   hides itself. Completing today's deck pays 20 VEDD once per
+   Chicago day (Chris, Dec 12, 2026) through the same reward service
+   as every other earn action — caps and ledger included. No engine
+   or brain path is touched. */
 
 const router = Router();
 
@@ -76,10 +81,95 @@ router.get('/today', async (req: Request, res: Response) => {
     );
     if (!r.rows[0]) return res.status(404).json({ enabled: true, error: 'No carousel published yet.' });
     const deck = deckOf(r.rows[0]);
-    res.json({ enabled: true, today, isToday: deck.date === today, deck });
+    const userId = (req.user as any).id;
+    const earned = await pool.query(
+      `SELECT COALESCE(SUM(total_reward),0) AS total FROM ambassador_action_rewards
+        WHERE user_id = $1 AND action_type = $2 AND created_at >= $3`,
+      [userId, CAROUSEL_REWARD_ACTION, chicagoDayStart().toISOString()],
+    ).catch(() => ({ rows: [{ total: 0 }] }));
+    const earnedToday = Number(earned.rows[0]?.total || 0);
+    res.json({
+      enabled: true, today, isToday: deck.date === today, deck,
+      reward: { action: CAROUSEL_REWARD_ACTION, amount: TOKEN_REWARDS.daily_carousel, earnedToday, completed: earnedToday > 0 },
+    });
   } catch (err: any) {
     console.error('[carousels today]', err);
     res.status(500).json({ error: 'Failed to load today\'s carousel' });
+  }
+});
+
+/* Complete today's deck → +20 VEDD, once per user per Chicago day.
+   Idempotent: the Chicago-day ledger check runs under a per-user
+   advisory lock so a double-tap / replay can't double-pay, and the
+   reward service re-enforces max_daily_rewards=1 plus the global
+   500/day + 2,000/week caps. Archive decks don't pay — only the
+   current deck (newest published on/before today). Kill switch
+   TODAYS_CAROUSEL=off stops pay with the rest of the surface. */
+router.post('/today/complete', async (req: Request, res: Response) => {
+  const client = await pool.connect().catch(() => null);
+  try {
+    if (disabled()) return res.status(404).json({ enabled: false, error: 'Today\'s Carousel is turned off right now.' });
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Not authenticated' });
+    const userId = (req.user as any).id;
+    await ensureDailyCarouselsTable();
+    const today = carouselToday();
+    const r = await pool.query(
+      `SELECT id, carousel_date FROM daily_carousels
+        WHERE status = 'published' AND carousel_date <= $1::date
+        ORDER BY carousel_date DESC LIMIT 1`,
+      [today],
+    );
+    if (!r.rows[0]) return res.status(404).json({ enabled: true, error: 'No carousel published yet.' });
+    const deckId = Number(r.rows[0].id);
+
+    // Serialize completions per user so check-then-pay is atomic.
+    if (client) await client.query(`SELECT pg_advisory_lock(hashtext($1))`, [`carousel-complete-${userId}`]);
+    try {
+      const already = await pool.query(
+        `SELECT COALESCE(SUM(total_reward),0) AS total FROM ambassador_action_rewards
+          WHERE user_id = $1 AND action_type = $2 AND created_at >= $3`,
+        [userId, CAROUSEL_REWARD_ACTION, chicagoDayStart().toISOString()],
+      );
+      const earnedToday = Number(already.rows[0]?.total || 0);
+      if (earnedToday > 0) {
+        return res.json({ rewarded: false, alreadyEarned: true, amount: 0, earnedToday, message: 'Already earned today — come back tomorrow for the next deck.' });
+      }
+      const result = await veddTokenService.enqueueReward(userId, CAROUSEL_REWARD_ACTION, deckId);
+      if (!result) {
+        return res.json({ rewarded: false, alreadyEarned: false, amount: 0, earnedToday: 0, message: 'Token cap reached for now — deck still counts, tokens resume when the cap resets.' });
+      }
+      return res.json({ rewarded: true, alreadyEarned: false, amount: TOKEN_REWARDS.daily_carousel, earnedToday: TOKEN_REWARDS.daily_carousel, rewardId: result.rewardId });
+    } finally {
+      if (client) await client.query(`SELECT pg_advisory_unlock(hashtext($1))`, [`carousel-complete-${userId}`]).catch(() => {});
+    }
+  } catch (err: any) {
+    console.error('[carousels complete]', err);
+    res.status(500).json({ error: 'Failed to record carousel completion' });
+  } finally {
+    client?.release();
+  }
+});
+
+/* Public deck by date (no auth) — the social-share landing
+   /carousel/:date reads this. Published decks only; kill switch
+   still 404s. Token pay stays behind auth on /today/complete. */
+router.get('/public/:date', async (req: Request, res: Response) => {
+  try {
+    if (disabled()) return res.status(404).json({ enabled: false, error: 'Today\'s Carousel is turned off right now.' });
+    const date = String(req.params.date || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'date must be YYYY-MM-DD.' });
+    await ensureDailyCarouselsTable();
+    const r = await pool.query(
+      `SELECT ${DECK_COLS} FROM daily_carousels
+        WHERE status = 'published' AND carousel_date = $1::date LIMIT 1`,
+      [date],
+    );
+    if (!r.rows[0]) return res.status(404).json({ enabled: true, error: 'No carousel published for that date.' });
+    res.set('Cache-Control', 'public, max-age=300');
+    res.json({ enabled: true, deck: deckOf(r.rows[0]) });
+  } catch (err: any) {
+    console.error('[carousels public]', err);
+    res.status(500).json({ error: 'Failed to load the carousel' });
   }
 });
 
