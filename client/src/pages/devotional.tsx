@@ -11,6 +11,8 @@ import {
 } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { ListenButton } from '@/components/listen-button';
+import { ShareButton } from '@/components/share-button';
+import { devotionalShareText, devotionalShareUrl } from '@shared/share-links';
 import { useAuth } from '@/hooks/use-auth';
 import { apiRequest } from '@/lib/queryClient';
 import {
@@ -21,7 +23,6 @@ import {
   Flame,
   Trophy,
   Heart,
-  Share2,
   Copy,
   Check,
   ChevronDown,
@@ -634,19 +635,12 @@ export default function DevotionalPage() {
                     <p className="text-xs text-red-400 font-semibold uppercase tracking-wider flex items-center gap-1.5">
                       <BookOpen className="h-3.5 w-3.5" /> Scripture
                     </p>
-                    <button
-                      onClick={async () => {
-                        const shareText = `📖 ${devotional.scripture}\n\n"${devotional.scripture_text}"\n\n💹 Trading wisdom: ${devotional.trading_tie_in ?? ''}\n\n#VEDDDevotional #FaithAndTrades`;
-                        if (navigator.share) {
-                          await navigator.share({ text: shareText }).catch(() => {});
-                        } else {
-                          await navigator.clipboard.writeText(shareText).catch(() => {});
-                        }
-                      }}
-                      className="flex items-center gap-1 text-[10px] text-gray-500 hover:text-red-400 transition-colors px-2 py-1 rounded-lg hover:bg-red-500/10"
-                    >
-                      <Share2 className="h-3 w-3" /> Share
-                    </button>
+                    <ShareButton
+                      label="Share"
+                      title={`${devotional.title} — ${devotional.scripture}`}
+                      text={devotionalShareText({ date: devotional.date, title: devotional.title, scripture: devotional.scripture, scriptureText: devotional.scripture_text, tradingTieIn: devotional.trading_tie_in })}
+                      url={devotionalShareUrl(devotional.date)}
+                    />
                   </div>
                   <blockquote className="text-gray-200 italic text-lg leading-relaxed">
                     "{devotional.scripture_text}"

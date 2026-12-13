@@ -70,6 +70,7 @@ import ContentFlowDay from "@/pages/content-flow-day";
 import ChallengeSession from "@/pages/challenge-session";
 import PublicEventPage from "@/pages/public-event";
 import PublicCarouselPage from "@/pages/public-carousel";
+import PublicDevotionalPage from "@/pages/public-devotional";
 import { Redirect, useParams } from "wouter";
 import StreakTrackerPage from "@/pages/streak-tracker";
 import WhatIfAnalysisPage from "@/pages/what-if-analysis";
@@ -291,6 +292,7 @@ function AppLayout() {
                 deep-link into the public Academy / Ambassador Training
                 pages, which auto-open the lesson (audio included). */}
             <Route path="/carousel/:date" component={PublicCarouselPage} />
+            <Route path="/devotional/:date" component={PublicDevotionalPage} />
             <Route path="/lesson/academy/:courseId/:lessonNumber">
               {() => <AcademyLessonRedirect />}
             </Route>

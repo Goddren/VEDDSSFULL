@@ -98537,9 +98537,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "2ebead39-dirty";
+var BUILD_COMMIT = "d4d32d6f-dirty";
 var BUILD_BRANCH = "fix/video-generation-bugs";
-var BUILT_AT = "2026-12-13T06:25:31.477Z";
+var BUILT_AT = "2026-12-13T06:27:51.145Z";
 
 // server/stripe.ts
 init_db();
@@ -131818,6 +131818,21 @@ ${CAROUSEL_RULES_PROMPT2}`, count, u?.id);
       res2.status(500).json({ error: err.message });
     }
   });
+  app2.get("/api/devotionals/public/:date", async (req, res2) => {
+    try {
+      const { date: date2 } = req.params;
+      if (date2 !== "today" && !/^\d{4}-\d{2}-\d{2}$/.test(date2)) {
+        return res2.status(400).json({ error: "date must be YYYY-MM-DD or today" });
+      }
+      const raw = date2 === "today" ? await db.execute(sql13`SELECT id, date, title, theme, scripture, scripture_text, reflection, prayer_points, affirmation, trading_tie_in, hero_image, minimum_minutes FROM devotionals WHERE is_published = true AND date <= CURRENT_DATE ORDER BY date DESC LIMIT 1`) : await db.execute(sql13`SELECT id, date, title, theme, scripture, scripture_text, reflection, prayer_points, affirmation, trading_tie_in, hero_image, minimum_minutes FROM devotionals WHERE is_published = true AND date = ${date2} LIMIT 1`);
+      const rows = Array.isArray(raw) ? raw : raw.rows || [];
+      if (!rows.length) return res2.status(404).json({ error: "No devotional for that date" });
+      const d = rows[0];
+      res2.json({ ...d, date: d.date instanceof Date ? d.date.toISOString().slice(0, 10) : String(d.date).slice(0, 10) });
+    } catch (err) {
+      res2.status(500).json({ error: err.message });
+    }
+  });
   app2.post("/api/devotionals/generate", async (req, res2) => {
     if (!req.isAuthenticated() || !req.user?.isAdmin) {
       return res2.status(403).json({ error: "Admin only" });
@@ -134832,6 +134847,9 @@ function lessonAudioPath(source, id, lessonNumber) {
   if (source === "ambassador") return `/lesson-media/audio/ambassador/${encodeURIComponent(id)}.mp3`;
   return void 0;
 }
+function devotionalAudioPath(date2) {
+  return `/lesson-media/audio/devotional/${date2}.mp3`;
+}
 
 // server/services/share-seo.ts
 var esc2 = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -134853,6 +134871,16 @@ function applyOg(html, og) {
   set(/<meta name="twitter:url" content=".*?"\s*\/>/, `<meta name="twitter:url" content="${url2}" />`);
   set(/<meta name="twitter:title" content=".*?"\s*\/>/, `<meta name="twitter:title" content="${title}" />`);
   set(/<meta name="twitter:description" content=".*?"\s*\/>/, `<meta name="twitter:description" content="${description}" />`);
+  if (og.image) {
+    set(
+      /<meta property="og:image" content=".*?"\s*\/>/,
+      `<meta property="og:image" content="${esc2(og.image)}" />`
+    );
+    set(
+      /<meta name="twitter:image" content=".*?"\s*\/>/,
+      `<meta name="twitter:image" content="${esc2(og.image)}" />`
+    );
+  }
   if (og.audio) {
     set(
       /<meta property="og:audio" content=".*?"\s*\/>/,
@@ -134886,6 +134914,34 @@ async function injectShareSeoMeta(html, url2) {
             url: og.url
           };
         }
+      }
+      return applyOg(html, og);
+    }
+    const devotional = url2.match(/^\/devotional\/(\d{4}-\d{2}-\d{2}|today)(\?|$)/);
+    if (devotional) {
+      const date2 = devotional[1];
+      let og = {
+        title: "Today's Devotional | VEDD AI Trading Vault",
+        description: `Scripture, reflection, and trading wisdom \u2014 free daily at veddbuild.xyz. ${SHARE_RISK_LINE}`,
+        url: `${SHARE_ORIGIN}/devotional/${date2}`,
+        image: `${SHARE_ORIGIN}/og-image.png`
+      };
+      const r = await pool.query(
+        date2 === "today" ? `SELECT date, title, scripture, scripture_text, trading_tie_in, hero_image FROM devotionals
+              WHERE is_published = true AND date <= CURRENT_DATE ORDER BY date DESC LIMIT 1` : `SELECT date, title, scripture, scripture_text, trading_tie_in, hero_image FROM devotionals
+              WHERE is_published = true AND date = $1::date LIMIT 1`,
+        date2 === "today" ? [] : [date2]
+      ).catch(() => null);
+      const row = r?.rows?.[0];
+      if (row) {
+        const rowDate = row.date instanceof Date ? row.date.toISOString().slice(0, 10) : String(row.date).slice(0, 10);
+        og = {
+          title: `${row.title} \u2014 ${row.scripture} | VEDD Daily Devotional`,
+          description: `"${row.scripture_text}" ${row.trading_tie_in ?? ""} Free at veddbuild.xyz. ${SHARE_RISK_LINE}`,
+          url: `${SHARE_ORIGIN}/devotional/${rowDate}`,
+          image: row.hero_image || og.image,
+          audio: `${SHARE_ORIGIN}${devotionalAudioPath(rowDate)}`
+        };
       }
       return applyOg(html, og);
     }
