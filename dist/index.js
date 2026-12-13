@@ -88320,6 +88320,7 @@ var init_chart_overlay = __esm({
 // server/services/app-screens.ts
 import fs14 from "fs";
 import path15 from "path";
+import { fileURLToPath as fileURLToPath2 } from "url";
 function screenCatalogForPrompt() {
   return APP_SCREENS.map((s) => `${s.id} \u2014 ${s.shows}`).join("\n");
 }
@@ -88332,8 +88333,8 @@ function screenImagePath(id) {
     const candidates = [
       path15.resolve(process.cwd(), "dist/public/app-screens", screen.file),
       path15.resolve(process.cwd(), "client/public/app-screens", screen.file),
-      path15.resolve(__dirname, "../public/app-screens", screen.file),
-      path15.resolve(__dirname, "../../client/public/app-screens", screen.file)
+      path15.resolve(MODULE_DIR, "../public/app-screens", screen.file),
+      path15.resolve(MODULE_DIR, "../../client/public/app-screens", screen.file)
     ];
     found = candidates.find((c) => fs14.existsSync(c)) ?? null;
     if (!found) console.warn(`[app-screens] ${screen.file} not found in any known location \u2014 scene will render without the screen overlay`);
@@ -88348,10 +88349,11 @@ function screenCardGeometry(W, H2) {
   const y = H2 - cardH - Math.round(H2 * 0.055);
   return { cardW, cardH, x, y, panelPad: Math.round(W * 0.016) };
 }
-var APP_SCREENS, APP_SCREEN_IDS, fileCache;
+var MODULE_DIR, APP_SCREENS, APP_SCREEN_IDS, fileCache;
 var init_app_screens = __esm({
   "server/services/app-screens.ts"() {
     "use strict";
+    MODULE_DIR = path15.dirname(fileURLToPath2(import.meta.url));
     APP_SCREENS = [
       { id: "home-hero", title: "Home \u2014 hero", shows: 'the veddbuild.com home page hero: "The brain that trades while you sleep", the Start free button and the live BTC/USD chart card', file: "home-hero.jpg" },
       { id: "how-it-works", title: "How it works", shows: 'the "How it works" section: set it up once and it runs itself \u2014 connect your account or drop in a chart, the brain reads structure, momentum and news and decides', file: "how-it-works.jpg" },
@@ -88364,6 +88366,56 @@ var init_app_screens = __esm({
     ];
     APP_SCREEN_IDS = APP_SCREENS.map((s) => s.id);
     fileCache = /* @__PURE__ */ new Map();
+  }
+});
+
+// server/services/provider-credit.ts
+function isCreditOut(status, message) {
+  if (status === 402) return true;
+  const m = String(message || "");
+  return /insufficient (credit|credits|quota|balance|funds)|out of credit|payment required|billing.*(hard limit|quota)/i.test(m);
+}
+function benchProvider(provider, reason, now = Date.now()) {
+  const rec = { until: now + CREDIT_BENCH_MS, reason: String(reason).slice(0, 200), at: now };
+  benches.set(provider, rec);
+  console.warn(`[provider-credit] ${provider} benched until ${new Date(rec.until).toISOString()} \u2014 ${rec.reason}`);
+  return rec;
+}
+function recordProviderOutcome(provider, outcome, now = Date.now()) {
+  if (outcome.ok) {
+    benches.delete(provider);
+    return;
+  }
+  if (isCreditOut(outcome.status, outcome.message)) {
+    benchProvider(provider, outcome.message || `${provider} ${outcome.status} insufficient credit`, now);
+  }
+}
+function isProviderBenched(provider, now = Date.now()) {
+  const rec = benches.get(provider);
+  if (!rec) return false;
+  if (rec.until <= now) {
+    benches.delete(provider);
+    return false;
+  }
+  return true;
+}
+function creditBenchSnapshot(now = Date.now()) {
+  const out = [];
+  for (const [provider, rec] of Array.from(benches.entries())) {
+    if (rec.until <= now) {
+      benches.delete(provider);
+      continue;
+    }
+    out.push({ provider, until: new Date(rec.until).toISOString(), reason: rec.reason });
+  }
+  return out;
+}
+var CREDIT_BENCH_MS, benches;
+var init_provider_credit = __esm({
+  "server/services/provider-credit.ts"() {
+    "use strict";
+    CREDIT_BENCH_MS = Number(process.env.MEDIA_CREDIT_BENCH_MS || 6 * 60 * 60 * 1e3);
+    benches = /* @__PURE__ */ new Map();
   }
 });
 
@@ -88524,10 +88576,31 @@ var init_fal_video = __esm({
 // server/services/openrouter-video.ts
 var openrouter_video_exports = {};
 __export(openrouter_video_exports, {
+  classifyVideoFailure: () => classifyVideoFailure,
+  generateExplainerSceneDetailed: () => generateExplainerSceneDetailed,
   generateExplainerSceneViaOpenRouter: () => generateExplainerSceneViaOpenRouter,
   generateOpenRouterVideo: () => generateOpenRouterVideo,
-  openrouterConfigured: () => openrouterConfigured
+  openrouterConfigured: () => openrouterConfigured,
+  sanitizeScenePrompt: () => sanitizeScenePrompt
 });
+function classifyVideoFailure(status, message) {
+  const m = String(message || "");
+  if (/no output|content.*(filter|policy|moderation)|filtered|safety|blocked by/i.test(m)) {
+    return { kind: "filtered", message: m.slice(0, 300) || "completed with no output (content may have been filtered)" };
+  }
+  if (/insufficient (credit|credits|balance)|402|payment required/i.test(m)) {
+    return { kind: "credit", message: m.slice(0, 300) };
+  }
+  if (/timed out|timeout|poll budget/i.test(m)) return { kind: "timeout", message: m.slice(0, 300) };
+  return { kind: "error", message: (m || `video ended as "${status}"`).slice(0, 300) };
+}
+function sanitizeScenePrompt(prompt) {
+  let p2 = String(prompt || "");
+  p2 = p2.replace(/says:\s*"[^"]*"/gi, "speaks to the camera");
+  p2 = p2.replace(/gold chain|chains|fitted cap|hip-hop beat/gi, "");
+  p2 = p2.replace(/\s+/g, " ").trim();
+  return `A friendly presenter in a bright, clean setting speaks to the camera. ${p2}`.slice(0, 1200);
+}
 function openrouterConfigured() {
   return !!process.env.OPENROUTER_API_KEY;
 }
@@ -88637,13 +88710,14 @@ async function runOpenRouterVideoJob(args) {
     if (!submit.ok) {
       const body = await submit.text().catch(() => "");
       console.error("[openrouter-video] submit error:", submit.status, body.slice(0, 300));
-      return null;
+      recordProviderOutcome("openrouter", { ok: false, status: submit.status, message: body.slice(0, 300) });
+      return { video: null, failure: classifyVideoFailure(String(submit.status), body.slice(0, 300)) };
     }
     const queued = await submit.json();
     const jobId = queued?.id;
     if (!jobId) {
       console.error("[openrouter-video] submit returned no job id");
-      return null;
+      return { video: null, failure: { kind: "error", message: "submit returned no job id" } };
     }
     const pollUrl = resolvePollUrl(queued?.polling_url, jobId);
     const TERMINAL_FAILURES = ["failed", "error", "cancelled", "canceled", "expired"];
@@ -88664,8 +88738,11 @@ async function runOpenRouterVideoJob(args) {
       if (pj?.error) lastError = String(pj.error);
     }
     if (status !== "completed") {
+      const msg = lastError || (status === "completed" ? "" : `video ended as "${status}" (poll budget exhausted or terminal failure)`);
       console.error(`[openrouter-video] video ended as "${status}"${lastError ? `: ${lastError.slice(0, 300)}` : " (poll budget exhausted or terminal failure)"}`);
-      return null;
+      const failure = classifyVideoFailure(status, msg);
+      recordProviderOutcome("openrouter", { ok: false, message: msg });
+      return { video: null, failure };
     }
     const contentUrl = `${API_BASE2}/videos/${jobId}/content?index=0`;
     const download = await fetch(contentUrl, {
@@ -88674,19 +88751,20 @@ async function runOpenRouterVideoJob(args) {
     });
     if (!download.ok) {
       console.error("[openrouter-video] content download error:", download.status);
-      return null;
+      return { video: null, failure: classifyVideoFailure("completed", download.status === 404 ? "completed with no output (content may have been filtered)" : `content download HTTP ${download.status}`) };
     }
     const mimeType = download.headers.get("content-type") || "video/mp4";
     const buf = Buffer.from(await download.arrayBuffer());
     const saved = await persistBuffer(buf, mimeType);
+    recordProviderOutcome("openrouter", { ok: true });
     if (saved) {
-      return { url: `${appBaseUrl()}${saved.url}`, provider: `openrouter:${model}`, quality: args.quality };
+      return { video: { url: `${appBaseUrl()}${saved.url}`, provider: `openrouter:${model}`, quality: args.quality } };
     }
     console.error("[openrouter-video] asset persistence failed \u2014 returning raw content URL (requires auth; last resort)");
-    return { url: contentUrl, provider: `openrouter:${model}`, quality: args.quality };
+    return { video: { url: contentUrl, provider: `openrouter:${model}`, quality: args.quality } };
   } catch (e) {
     console.error("[openrouter-video] error:", e.message);
-    return null;
+    return { video: null, failure: classifyVideoFailure("error", e.message) };
   }
 }
 async function generateOpenRouterVideo(styledPrompt, opts) {
@@ -88695,8 +88773,9 @@ async function generateOpenRouterVideo(styledPrompt, opts) {
     console.error("[openrouter-video] OPENROUTER_API_KEY not set \u2014 cannot generate video");
     return null;
   }
+  if (isProviderBenched("openrouter")) return null;
   const model = opts.quality === "high" ? HIGH_MODEL2 : FAST_MODEL2;
-  return runOpenRouterVideoJob({
+  const r = await runOpenRouterVideoJob({
     key,
     model,
     prompt: styledPrompt,
@@ -88710,38 +88789,60 @@ async function generateOpenRouterVideo(styledPrompt, opts) {
     quality: opts.quality,
     logTag: `clip quality=${opts.quality}`
   });
+  return r.video;
 }
 async function generateExplainerSceneViaOpenRouter(args) {
+  const r = await generateExplainerSceneDetailed(args);
+  return r.scene;
+}
+async function generateExplainerSceneDetailed(args) {
   const key = orKey();
   if (!key) throw new Error("OPENROUTER_API_KEY not set");
+  if (isProviderBenched("openrouter")) {
+    return { scene: null, failure: { kind: "credit", message: "OpenRouter is out of credit (benched) \u2014 top-up needed" } };
+  }
   const envModel = (process.env.EXPLAINER_VIDEO_MODEL || "").trim();
   let model = FAST_MODEL2;
   if (envModel && envModel !== model) {
     if ((await fetchCatalog()).has(envModel)) model = envModel;
   }
   const maxPolls = Math.max(1, Math.floor((args.maxWaitMs ?? 8 * 60 * 1e3) / POLL_INTERVAL_MS2));
-  const video = await runOpenRouterVideoJob({
+  const attempt = (prompt, m, image) => runOpenRouterVideoJob({
     key,
-    model,
-    prompt: args.prompt,
+    model: m,
+    prompt,
     durationSeconds: args.durationSeconds,
     resolution: "720p",
     aspect: args.aspect,
-    image: args.image,
+    image,
     withAudio: true,
     negativePrompt: args.negativePrompt,
     maxPolls,
     quality: "high",
     logTag: "explainer scene"
   });
-  if (!video) return null;
-  return { url: video.url, predictionId: `openrouter:${model}` };
+  let r = await attempt(args.prompt, model, args.image);
+  if (!r.video && r.failure?.kind === "filtered") {
+    console.warn("[openrouter-video] scene filtered/no-output \u2014 retrying once with sanitized prompt");
+    r = await attempt(sanitizeScenePrompt(args.prompt), model, void 0);
+  }
+  if (!r.video && r.failure?.kind === "filtered") {
+    const alt = (process.env.EXPLAINER_VIDEO_ALT_MODEL || "google/veo-3.1").trim();
+    if (alt && alt !== model && (await fetchCatalog()).has(alt)) {
+      console.warn(`[openrouter-video] scene still filtered \u2014 trying alternate model ${alt}`);
+      r = await attempt(sanitizeScenePrompt(args.prompt), alt, void 0);
+      if (r.video) return { scene: { url: r.video.url, predictionId: `openrouter:${alt}` } };
+    }
+  }
+  if (!r.video) return { scene: null, failure: r.failure };
+  return { scene: { url: r.video.url, predictionId: `openrouter:${model}` } };
 }
 var FAST_MODEL2, HIGH_MODEL2, API_BASE2, POLL_INTERVAL_MS2, MAX_POLLS2, catalogPromise, RES_RANK;
 var init_openrouter_video = __esm({
   "server/services/openrouter-video.ts"() {
     "use strict";
     init_content_asset_store();
+    init_provider_credit();
     FAST_MODEL2 = process.env.OPENROUTER_VIDEO_MODEL || "google/veo-3.1-fast";
     HIGH_MODEL2 = process.env.OPENROUTER_VIDEO_HIGH_MODEL || FAST_MODEL2;
     API_BASE2 = "https://openrouter.ai/api/v1";
@@ -88800,6 +88901,10 @@ async function generateContentVideo(prompt, opts) {
       console.log(`[video-generation] ${attempt.name} not configured \u2014 skipping`);
       continue;
     }
+    if (isProviderBenched(attempt.name)) {
+      console.log(`[video-generation] ${attempt.name} benched (out of credit) \u2014 skipping, top-up needed`);
+      continue;
+    }
     anyConfigured = true;
     const video = await attempt.run();
     if (video) return video;
@@ -88842,6 +88947,7 @@ async function generateViaReplicate(styledPrompt, opts) {
     }
     if (!res2.ok) {
       const body = await res2.text().catch(() => "");
+      recordProviderOutcome("replicate", { ok: false, status: res2.status, message: body.slice(0, 300) });
       console.error("[video-generation] Replicate error:", res2.status, body.slice(0, 300));
       return null;
     }
@@ -88863,6 +88969,7 @@ async function generateViaReplicate(styledPrompt, opts) {
     const output = data?.output;
     const url2 = Array.isArray(output) ? output[0] : output;
     if (!url2) return null;
+    recordProviderOutcome("replicate", { ok: true });
     return { url: url2, provider: `replicate:${model}`, quality };
   } catch (e) {
     console.error("[video-generation] Replicate error:", e.message);
@@ -88874,6 +88981,7 @@ var init_video_generation = __esm({
   "server/services/video-generation.ts"() {
     "use strict";
     init_fal_video();
+    init_provider_credit();
     init_openrouter_video();
     VEDD_STYLE_LOCK = ". Shot as a grainy 35mm cinematic film still: heavy analog film grain, desaturated moody color grade with one warm gold light source, shallow depth of field, photorealistic. Slow, subtle ambient motion only \u2014 no fast or shaky camera movement.";
     NO_TEXT_SUFFIX = " No on-screen text, captions, subtitles, signage, logos or readable words anywhere in the frame \u2014 pure visual scene only.";
@@ -89361,7 +89469,9 @@ async function startExplainerJob(userId, input, aspect, opts = {}) {
 function friendlyError2(e) {
   const m = String(e?.message || e);
   if (/REPLICATE_API_TOKEN|OPENROUTER_API_KEY/.test(m) && /not set/.test(m)) return "Video service is not configured.";
-  if (/Replicate 402/.test(m)) return "The video service is out of credit. Ask VEDD to top it up.";
+  if (/Replicate 402|replicate.*out of credit/i.test(m)) return "Replicate is out of credit \u2014 top-up needed. OpenRouter scenes were already tried first.";
+  if (/filtered|no output/i.test(m)) return "A scene was blocked by the video model's content filter, even after a simpler retry. Try rewording the subject.";
+  if (/openrouter.*out of credit|insufficient credit/i.test(m)) return "The video service is out of credit \u2014 top-up needed.";
   if (/Replicate 429/.test(m)) return "The video service is busy right now. Please try again in a few minutes.";
   if (/timed out/i.test(m)) return "The video took too long to make. Please try again.";
   return "The video could not be made right now. Please try again in a few minutes.";
@@ -89374,13 +89484,27 @@ async function runJob(id, userId, input, aspect, opts, resume = {}) {
   let done = 0;
   const predictions = [];
   const sceneProviders = [];
+  const sceneErrors = script.scenes.map(() => null);
   const queue = script.scenes.map((s, i) => async () => {
     if (!urls[i]) {
-      const r = await renderScene(s, script, aspect, opts.presenterImage);
-      urls[i] = r.url;
-      predictions.push(r.predictionId);
-      sceneProviders.push(r.predictionId.split(":")[0]);
-      await update(id, { meta: { sceneUrls: urls } });
+      let lastErr = null;
+      for (let attempt = 0; attempt < 3 && !urls[i]; attempt++) {
+        try {
+          const r = await renderScene(s, script, aspect, opts.presenterImage);
+          urls[i] = r.url;
+          predictions.push(r.predictionId);
+          sceneProviders.push(r.predictionId.split(":")[0]);
+          sceneErrors[i] = null;
+        } catch (e) {
+          lastErr = e;
+          sceneErrors[i] = String(e?.message || e).slice(0, 300);
+          await update(id, { meta: { sceneUrls: urls, sceneErrors, creditBench: creditBenchSnapshot() } }).catch(() => {
+          });
+          if (attempt < 2) await new Promise((r) => setTimeout(r, (attempt + 1) * 15e3));
+        }
+      }
+      if (!urls[i]) throw lastErr || new Error(`scene ${i + 1} failed`);
+      await update(id, { meta: { sceneUrls: urls, sceneErrors } });
     }
     done++;
     await update(id, { progress: 10 + Math.round(done / script.scenes.length * 70), step: `Filmed ${done} of ${script.scenes.length} scenes` });
@@ -89567,9 +89691,10 @@ async function renderScene(scene, script, aspect, presenterImage) {
   const framing = scene.chart || scene.screen ? "Medium shot with the presenter in the upper half of the frame, pointing down toward the lower half, which is a plain darker area of the scene." : "Medium close-up, presenter talking straight to camera.";
   const prompt = presenterImage ? `The person in the starting image is the presenter \u2014 keep their exact face, hair and appearance in every frame. Setting: ${script.setting}. ${scene.visual} ${framing} Authentic urban street style, cinematic 35mm look, natural skin tones, warm gold light, shallow depth of field, handheld-smooth camera. The presenter speaks directly to the camera and says: "${scene.narration.replace(/"/g, "'")}" Light hip-hop beat under the voice. No subtitles, no on-screen text, no logos.` : `Presenter: ${script.presenter}. Setting: ${script.setting}. ${scene.visual} ${framing} Authentic urban street style, cinematic 35mm look, natural skin tones, warm gold light, shallow depth of field, handheld-smooth camera. The presenter speaks directly to the camera and says: "${scene.narration.replace(/"/g, "'")}" Light hip-hop beat under the voice. No subtitles, no on-screen text, no logos.`;
   const orAspect = aspect === "16:9" ? "16:9" : "9:16";
-  const { generateExplainerSceneViaOpenRouter: generateExplainerSceneViaOpenRouter2, openrouterConfigured: openrouterConfigured2 } = await Promise.resolve().then(() => (init_openrouter_video(), openrouter_video_exports));
+  const { generateExplainerSceneDetailed: generateExplainerSceneDetailed2, openrouterConfigured: openrouterConfigured2 } = await Promise.resolve().then(() => (init_openrouter_video(), openrouter_video_exports));
+  let orFailure = "";
   if (openrouterConfigured2()) {
-    const tryOr = (image) => generateExplainerSceneViaOpenRouter2({
+    const tryOr = (image) => generateExplainerSceneDetailed2({
       prompt,
       aspect: orAspect,
       durationSeconds: CLIP_SECONDS,
@@ -89578,12 +89703,16 @@ async function renderScene(scene, script, aspect, presenterImage) {
       maxWaitMs: MAX_WAIT_MS
     });
     let or = await tryOr(presenterImage);
-    if (!or && presenterImage) {
+    if (!or.scene && presenterImage && or.failure?.kind !== "credit") {
       console.warn("[explainer] OpenRouter scene failed with presenter image \u2014 retrying without it");
       or = await tryOr(void 0);
     }
-    if (or) return or;
-    console.warn("[explainer] OpenRouter scene render failed \u2014 falling back to Replicate");
+    if (or.scene) return or.scene;
+    orFailure = or.failure ? `${or.failure.kind}: ${or.failure.message}` : "unknown";
+    console.warn(`[explainer] OpenRouter scene render failed (${orFailure}) \u2014 falling back to Replicate`);
+  }
+  if (isProviderBenched("replicate")) {
+    throw new Error(`scene failed (${orFailure || "no OpenRouter"}); Replicate is out of credit (benched) \u2014 top-up needed`);
   }
   return renderSceneViaReplicate(scene, script, aspect, presenterImage, prompt);
 }
@@ -89618,7 +89747,11 @@ async function renderSceneViaReplicate(scene, script, aspect, presenterImage, pr
     console.warn("[explainer] scene create failed with presenter image \u2014 retrying without it");
     res2 = await createWithRetry(false);
   }
-  if (!res2.ok) throw new Error(`Replicate ${res2.status}: ${(await res2.text().catch(() => "")).slice(0, 200)}`);
+  if (!res2.ok) {
+    const body = (await res2.text().catch(() => "")).slice(0, 200);
+    recordProviderOutcome("replicate", { ok: false, status: res2.status, message: body });
+    throw new Error(`Replicate ${res2.status}: ${body}`);
+  }
   let data = await res2.json();
   const started10 = Date.now();
   while ((data.status === "starting" || data.status === "processing") && Date.now() - started10 < MAX_WAIT_MS) {
@@ -89628,8 +89761,9 @@ async function renderSceneViaReplicate(scene, script, aspect, presenterImage, pr
   }
   if (data.status !== "succeeded") throw new Error(data.status === "failed" ? `scene failed: ${String(data.error).slice(0, 200)}` : "scene timed out");
   const url2 = Array.isArray(data.output) ? data.output[0] : data.output;
-  if (!url2) throw new Error("scene returned no video");
-  return { url: url2, predictionId: data.id };
+  if (!url2) throw new Error("scene returned no video (completed with no output \u2014 content may have been filtered)");
+  recordProviderOutcome("replicate", { ok: true });
+  return { url: url2, predictionId: `replicate:${data.id}` };
 }
 function sceneAudioPlan(hasAudio, muteScenes) {
   return hasAudio.map((h) => muteScenes ? false : h);
@@ -89752,6 +89886,7 @@ var init_explainer_video = __esm({
     init_video_audio();
     init_chart_overlay();
     init_app_screens();
+    init_provider_credit();
     FRAME = { "9:16": [720, 1280], "4:5": [864, 1080], "1:1": [720, 720], "16:9": [1280, 720] };
     MODEL = () => process.env.EXPLAINER_VIDEO_MODEL || "google/veo-3.1-fast";
     CLIP_SECONDS = 8;
@@ -90145,35 +90280,89 @@ var image_generation_exports = {};
 __export(image_generation_exports, {
   BRAND_STYLE_SUFFIX: () => BRAND_STYLE_SUFFIX,
   HUMAN_STYLE_SUFFIX: () => HUMAN_STYLE_SUFFIX2,
+  OPENAI_IMAGE_MODEL: () => OPENAI_IMAGE_MODEL,
+  OPENROUTER_IMAGE_MODEL: () => OPENROUTER_IMAGE_MODEL,
   generateContentImage: () => generateContentImage
 });
 import { OpenAI as OpenAI6 } from "openai";
-async function generateDalleImage(prompt) {
+async function generateOpenRouterImage(prompt) {
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  if (!apiKey || isProviderBenched("openrouter")) return null;
+  try {
+    const res2 = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://veddbuild.com",
+        "X-Title": "VEDDBuild"
+      },
+      body: JSON.stringify({
+        model: OPENROUTER_IMAGE_MODEL,
+        messages: [{ role: "user", content: prompt }],
+        modalities: ["image", "text"]
+      }),
+      signal: AbortSignal.timeout(9e4)
+    });
+    if (!res2.ok) {
+      const body = await res2.text().catch(() => "");
+      recordProviderOutcome("openrouter", { ok: false, status: res2.status, message: body.slice(0, 300) });
+      console.error("[image-generation] OpenRouter image error:", res2.status, body.slice(0, 300));
+      return null;
+    }
+    const data = await res2.json();
+    const msg = data?.choices?.[0]?.message;
+    const imgUrl = msg?.images?.[0]?.image_url?.url || msg?.images?.[0]?.url || (Array.isArray(msg?.content) ? msg.content.find((c) => c?.type === "image_url")?.image_url?.url : void 0);
+    if (!imgUrl) {
+      console.error("[image-generation] OpenRouter image returned no image");
+      return null;
+    }
+    recordProviderOutcome("openrouter", { ok: true });
+    if (imgUrl.startsWith("data:")) {
+      const m = imgUrl.match(/^data:([^;]+);base64,(.*)$/s);
+      if (m) {
+        const saved = await persistBuffer(Buffer.from(m[2], "base64"), m[1]).catch(() => null);
+        if (saved) return saved.url;
+      }
+    }
+    return imgUrl;
+  } catch (e) {
+    recordProviderOutcome("openrouter", { ok: false, message: e?.message });
+    console.error("[image-generation] OpenRouter image error:", e.message);
+    return null;
+  }
+}
+async function generateOpenAiImage(prompt) {
   const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return null;
+  if (!apiKey || isProviderBenched("openai")) return null;
   try {
     const openai2 = new OpenAI6({ apiKey, maxRetries: 2, timeout: 6e4 });
     const res2 = await openai2.images.generate({
-      model: "dall-e-3",
+      model: OPENAI_IMAGE_MODEL,
       prompt,
       n: 1,
       size: "1024x1024",
-      quality: "standard"
+      ...OPENAI_IMAGE_MODEL.startsWith("gpt-image") ? {} : { quality: "standard" }
     });
-    return res2.data?.[0]?.url ?? null;
+    const item = res2.data?.[0];
+    recordProviderOutcome("openai", { ok: true });
+    if (item?.url) return item.url;
+    if (item?.b64_json) {
+      const saved = await persistBuffer(Buffer.from(item.b64_json, "base64"), "image/png").catch(() => null);
+      if (saved) return saved.url;
+      return `data:image/png;base64,${item.b64_json}`;
+    }
+    return null;
   } catch (e) {
     const status = e?.status ?? e?.statusCode;
-    if (status === 429 || /quota|insufficient_quota/i.test(e?.message || "")) {
-      console.error("[image-generation] DALL-E quota exceeded \u2014 check OpenAI billing/plan:", e.message);
-    } else {
-      console.error("[image-generation] DALL-E error:", e.message);
-    }
+    recordProviderOutcome("openai", { ok: false, status, message: e?.message });
+    console.error("[image-generation] OpenAI image error:", status ?? "", e.message);
     return null;
   }
 }
 async function generateFluxImage(prompt, retriesLeft = 2) {
   const apiKey = process.env.REPLICATE_API_TOKEN;
-  if (!apiKey) return null;
+  if (!apiKey || isProviderBenched("replicate")) return null;
   try {
     const res2 = await fetch("https://api.replicate.com/v1/models/black-forest-labs/flux-schnell/predictions", {
       method: "POST",
@@ -90203,6 +90392,7 @@ async function generateFluxImage(prompt, retriesLeft = 2) {
     }
     if (!res2.ok) {
       const body = await res2.text().catch(() => "");
+      recordProviderOutcome("replicate", { ok: false, status: res2.status, message: body.slice(0, 300) });
       console.error("[image-generation] Replicate FLUX error:", res2.status, body.slice(0, 300));
       return null;
     }
@@ -90223,6 +90413,7 @@ async function generateFluxImage(prompt, retriesLeft = 2) {
     }
     const output = data?.output;
     const url2 = Array.isArray(output) ? output[0] : output;
+    if (url2) recordProviderOutcome("replicate", { ok: true });
     return url2 ?? null;
   } catch (e) {
     console.error("[image-generation] Replicate FLUX error:", e.message);
@@ -90232,16 +90423,21 @@ async function generateFluxImage(prompt, retriesLeft = 2) {
 async function generateContentImage(prompt, template) {
   const styleSuffix = template ? TEMPLATE_BACKGROUND_SUFFIX[template] : BRAND_STYLE_SUFFIX;
   const brandedPrompt = `${prompt}${styleSuffix}${HUMAN_STYLE_SUFFIX2}`;
-  const dalleUrl = await generateDalleImage(brandedPrompt);
-  if (dalleUrl) return { url: dalleUrl, provider: "dall-e-3" };
+  const orUrl = await generateOpenRouterImage(brandedPrompt);
+  if (orUrl) return { url: orUrl, provider: "openrouter-image" };
+  const openAiUrl = await generateOpenAiImage(brandedPrompt);
+  if (openAiUrl) return { url: openAiUrl, provider: "openai-image" };
   const fluxUrl = await generateFluxImage(brandedPrompt);
   if (fluxUrl) return { url: fluxUrl, provider: "replicate-flux-schnell" };
   return null;
 }
-var BRAND_STYLE_SUFFIX, TEMPLATE_BACKGROUND_SUFFIX, HUMAN_STYLE_SUFFIX2;
+var OPENAI_IMAGE_MODEL, BRAND_STYLE_SUFFIX, TEMPLATE_BACKGROUND_SUFFIX, HUMAN_STYLE_SUFFIX2, OPENROUTER_IMAGE_MODEL;
 var init_image_generation = __esm({
   "server/services/image-generation.ts"() {
     "use strict";
+    init_provider_credit();
+    init_content_asset_store();
+    OPENAI_IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || "gpt-image-1";
     BRAND_STYLE_SUFFIX = ", in the visual style of a modern fintech trading platform: deep navy and charcoal background, vivid orange-red accent highlights, clean sharp UI elements, professional dark-mode dashboard aesthetic, high contrast, no clutter";
     TEMPLATE_BACKGROUND_SUFFIX = {
       "dark-minimal": ", background only: near-black (#0A0A0B) with a subtle fine film-grain/noise texture, moody and minimal, no text, no logos, no words, no letters anywhere in the frame",
@@ -90250,6 +90446,7 @@ var init_image_generation = __esm({
       "blog-cover": ", a photographic scene with a soft dark gradient overlay suitable for a news/article cover, cinematic depth of field, no text, no logos, no words, no letters anywhere in the frame"
     };
     HUMAN_STYLE_SUFFIX2 = ". If depicting people: they are Black, Brown, or Indigenous people of color with natural skin tones, styled in contemporary urban/hip-hop-inspired fashion (streetwear, fresh sneakers, gold chains, fitted caps), shown with smartphones and modern tech, in authentic inner-city settings \u2014 no generic stock-photo corporate look.";
+    OPENROUTER_IMAGE_MODEL = process.env.OPENROUTER_IMAGE_MODEL || "google/gemini-2.5-flash-image";
   }
 });
 
@@ -98340,9 +98537,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "2ebead39-dirty";
-var BUILD_BRANCH = "feat/devotional-social-share";
-var BUILT_AT = "2026-12-13T06:05:49.304Z";
+var BUILD_COMMIT = "d4d32d6f-dirty";
+var BUILD_BRANCH = "fix/video-generation-bugs";
+var BUILT_AT = "2026-12-13T06:27:51.145Z";
 
 // server/stripe.ts
 init_db();
