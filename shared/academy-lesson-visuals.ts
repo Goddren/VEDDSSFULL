@@ -18,6 +18,10 @@ export interface LessonVisual {
   caption: string;   // street-language "what to see"
   items: LessonVisualItem[];
   center?: string;   // cycle/network hub label
+  /** Real subject picture (shared/subject-images.ts) — actual
+   *  candlestick pattern / chart pattern / indicator drawing.
+   *  When set, renderers draw THIS picture, not a generic diagram. */
+  imageId?: string;
 }
 
 const v = (

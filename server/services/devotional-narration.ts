@@ -43,6 +43,35 @@ export function chunkNarration(text: string, max = 900): string[] {
 
 const inFlight = new Map<string, Promise<string>>();
 
+/** Speakable cleanup shared by every G-voice narration. */
+export function gVoiceText(raw: string): string {
+  return String(raw || '')
+    .replace(/\[YOUR REFERRAL LINK\]/gi, 'your referral link')
+    .replace(/\[Referrer's Name\]/gi, 'your referrer')
+    .replace(/\[Name\]/gi, 'friend')
+    .replace(/\[Your Name\]/gi, 'your ambassador')
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/[\u2600-\u27BF\u2190-\u21FF\uFE0F]|\uD83C[\uDF00-\uDFFF]|\uD83D[\uDC00-\uDE4F\uDE80-\uDEFF]|\uD83E[\uDD00-\uDDFF]/g, ' ')
+    .replace(/[*_~`#>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Ensure a cached G-voice mp3 for arbitrary canonical text exists
+ *  (devotional, ambassador sales script sections). Cache key is a
+ *  safe slug; text hash in the filename busts stale script edits. */
+export async function ensureGVoiceNarration(
+  cacheKey: string, rawText: string,
+): Promise<string> {
+  if (!/^[a-z0-9][a-z0-9-]{0,60}$/.test(cacheKey)) throw new Error('bad cache key');
+  const { createHash } = await import('crypto');
+  const text = gVoiceText(rawText).slice(0, 40000);
+  const hash = createHash('sha256').update(text).digest('hex').slice(0, 10);
+  const dir = process.env.LESSON_MEDIA_DIR || '/opt/vedd-media';
+  const file = path.join(dir, 'audio', 'g-voice', `${cacheKey}-${hash}.mp3`);
+  return ensureNarrationFile(cacheKey, file, text);
+}
+
 /** Ensure the cached G-voice mp3 exists; generate it if missing.
  *  Returns the file path. Throws with an honest reason on failure —
  *  callers surface it, never substitute a robotic voice. */
@@ -50,19 +79,23 @@ export async function ensureDevotionalNarration(
   date: string, devotional: Record<string, any>,
 ): Promise<string> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('bad date');
-  const file = devotionalNarrationPath(date);
+  return ensureNarrationFile(date, devotionalNarrationPath(date), devotionalNarrationText(devotional));
+}
+
+async function ensureNarrationFile(
+  key: string, file: string, text: string,
+): Promise<string> {
   try {
     const st = await fs.stat(file);
     if (st.size > 1000) return file;
   } catch { /* generate below */ }
-  const existing = inFlight.get(date);
+  const existing = inFlight.get(key);
   if (existing) return existing;
   const job = (async () => {
     if (process.env.DEVOTIONAL_NARRATION === 'off') throw new Error('narration disabled');
     const orKey = process.env.OPENROUTER_API_KEY;
     if (!orKey) throw new Error('no OpenRouter key configured for G-voice narration');
-    const text = devotionalNarrationText(devotional);
-    if (!text) throw new Error('devotional has no speakable text');
+    if (!text) throw new Error('no speakable text');
     const parts: Buffer[] = [];
     for (const chunk of chunkNarration(text)) {
       const ctrl = new AbortController();
@@ -87,9 +120,9 @@ export async function ensureDevotionalNarration(
     const tmp = `${file}.tmp-${process.pid}`;
     await fs.writeFile(tmp, Buffer.concat(parts));
     await fs.rename(tmp, file);
-    console.log(`[devotional-narration] ${date} G-voice mp3 cached (${parts.length} chunk(s))`);
+    console.log(`[g-voice-narration] ${key} mp3 cached (${parts.length} chunk(s))`);
     return file;
   })();
-  inFlight.set(date, job);
-  try { return await job; } finally { inFlight.delete(date); }
+  inFlight.set(key, job);
+  try { return await job; } finally { inFlight.delete(key); }
 }
