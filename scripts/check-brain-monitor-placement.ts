@@ -52,7 +52,7 @@ check('estimate labeled, no promise', panel.includes('not a promise'));
 check('no profit guarantee copy', !/guaranteed profit|will make you|promise of profit/i.test(panel));
 
 console.log('E. SW');
-check('SW bumped v355', sw.includes("CACHE_VERSION = 'vedd-v355'"));
+check('SW bumped v355', sw.includes("CACHE_VERSION = 'vedd-v360'"));
 
 console.log(`\n${pass}/${pass + fail} passed`);
 if (fail) process.exit(1);
