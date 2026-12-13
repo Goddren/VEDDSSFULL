@@ -17,7 +17,17 @@ const ok = (name: string, cond: boolean) => {
 
 // A. Explore determinism + slice size
 const base = { userId: 1, lane: 'kalshi_perp', strategy: 'structure', ticker: 'KXBTCPERP', direction: 'long', nowMs: Date.UTC(2026, 11, 13, 12) };
-ok('explore deterministic same day', exploreSelected(base) === exploreSelected({ ...base, nowMs: base.nowMs + 3_600_000 }));
+ok('explore deterministic same hour', exploreSelected(base) === exploreSelected({ ...base, nowMs: base.nowMs + 1_800_000 }));
+// Dec 13 stall audit: day-keyed hash drew 0/30 live combos. Hourly
+// rotation must re-roll within the day (some combo flips across hours).
+let flips = 0;
+for (let i = 0; i < 50; i++) {
+  const a = exploreSelected({ ...base, ticker: `KXF${i}PERP` });
+  for (let h = 1; h < 12; h++) {
+    if (exploreSelected({ ...base, ticker: `KXF${i}PERP`, nowMs: base.nowMs + h * 3_600_000 }) !== a) { flips++; break; }
+  }
+}
+ok(`explore rotates hourly (flips ${flips}/50)`, flips > 10);
 let picked = 0;
 for (let i = 0; i < 1000; i++) {
   if (exploreSelected({ ...base, ticker: `KXT${i}PERP` })) picked++;
@@ -116,6 +126,11 @@ ok('few-trades game below proving', few.game.livePct < 100 && few.game.needed.in
 const lane = readFileSync('server/services/kalshi-stock-shadow.ts', 'utf8');
 ok('explore wired at gate', lane.includes('exploreAllowed({') && lane.includes("reason: 'brain_explore'"));
 ok('explore tagged', lane.includes("tags.push('explore')"));
+// Dec 13 stall audit pins: plan skips audit-logged, starvation fallback
+// capped + kill-switchable, shadow-only.
+ok('plan skip audit-logged', lane.includes("'plan_skip'") && lane.includes("'plan_starved'"));
+ok('stall fallback tagged + capped', lane.includes("tags.push('plan_starved_fallback')") && lane.includes('planStallFallbacksThisCycle < 2'));
+ok('stall kill switch', lane.includes('KALSHI_PLAN_STALL_FALLBACK'));
 const fx = readFileSync('server/services/brain-shadow.ts', 'utf8');
 ok('FX win-mind stamp wired', fx.includes("lane: 'fx'") && fx.includes('stampWinMind'));
 const routes = readFileSync('server/routes.ts', 'utf8');
