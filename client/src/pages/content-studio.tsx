@@ -1375,7 +1375,7 @@ export default function ContentStudioPage() {
   const [carouselSlideCount, setCarouselSlideCount] = useState(6);
   const [generatingCarousel, setGeneratingCarousel] = useState(false);
   const [carouselError, setCarouselError] = useState<string | null>(null);
-  const [generatedCarousel, setGeneratedCarousel] = useState<{ title: string; caption: string; slides: { heading: string; body: string; imageUrl: string | null }[] } | null>(null);
+  const [generatedCarousel, setGeneratedCarousel] = useState<{ title: string; caption: string; slides: { heading: string; body: string; imageUrl: string | null; visual?: any }[] } | null>(null);
 
   const generateCarousel = async () => {
     if (!carouselTopic.trim() || generatingCarousel) return;

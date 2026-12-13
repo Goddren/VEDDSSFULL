@@ -32972,7 +32972,7 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
 
       const { generateSlideCarouselScript } = await import('./openai');
       const { CAROUSEL_RULES_PROMPT } = await import('./services/daily-carousel-core');
-      const script = await generateSlideCarouselScript(`${topic}\n\n${CAROUSEL_RULES_PROMPT}`, count, u?.id);
+      const script = await generateSlideCarouselScript(topic, count, u?.id, CAROUSEL_RULES_PROMPT);
 
       // Sequential, not Promise.all: low-credit Replicate accounts are
       // throttled to a handful of requests/minute with a burst of 1, so
@@ -32982,7 +32982,7 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
       // triggering the throttle in the first place.
       const { generateContentImage } = await import('./services/image-generation');
       const { persistRemoteAsset } = await import('./services/content-asset-store');
-      const slides: { heading: string; body: string; imageUrl: string | null; persisted: boolean }[] = [];
+      const slides: { heading: string; body: string; imageUrl: string | null; persisted: boolean; visual: unknown }[] = [];
       // Explainer style (default): designed slides drawn in the browser
       // (explainer-carousel.tsx), so no AI photos: fast, free, no timeouts.
       for (const slide of style === 'photo' ? script.slides : []) {
@@ -32996,17 +32996,17 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
           if (persisted) { imageUrl = persisted.url; persistedOk = true; }
           else console.error(`[content-studio] generate-carousel: slide "${slide.heading}" image failed to persist after retries — using temporary URL, will expire`);
         }
-        slides.push({ heading: slide.heading, body: slide.body, imageUrl, persisted: persistedOk });
+        slides.push({ heading: slide.heading, body: slide.body, imageUrl, persisted: persistedOk, visual: slide.visual });
       }
 
       await storage.createContentStudioGeneration({
         userId: u.id, contentType: 'carousel', prompt: topic, title: script.title, caption: script.caption,
-        metadata: { slides: style === 'photo' ? slides : script.slides.map((x: any) => ({ heading: x.heading, body: x.body, imageUrl: null })), style: style === 'photo' ? 'photo' : 'explainer' },
+        metadata: { slides: style === 'photo' ? slides : script.slides.map((x: any) => ({ heading: x.heading, body: x.body, imageUrl: null, visual: x.visual })), style: style === 'photo' ? 'photo' : 'explainer' },
       }).catch((e: any) => console.error('[content-studio] failed to save generation record:', e.message));
 
       res.json({
         title: script.title, caption: script.caption, style: style === 'photo' ? 'photo' : 'explainer',
-        slides: style === 'photo' ? slides : script.slides.map((x: any) => ({ heading: x.heading, body: x.body, imageUrl: null, persisted: false })),
+        slides: style === 'photo' ? slides : script.slides.map((x: any) => ({ heading: x.heading, body: x.body, imageUrl: null, persisted: false, visual: x.visual })),
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message });

@@ -344,7 +344,7 @@ export function validateCarouselInput(body: any): CarouselValidation {
 export const CAROUSEL_RULES_PROMPT = [
   'VEDD DAILY CAROUSEL RULES (locked):',
   '(1) Teach the EXACT subject of the day — every slide explains that one concept itself, never generic trading filler.',
-  '(2) Concept-first: describe the mechanism/diagram that teaches the subject (guardrail, dials, paths, gauge, levels) in the body copy.',
+  '(2) Concept-first: every slide carries a visual — an image OF the exact subject (diagram type + labels naming its real parts), not just words explaining it. No text-only slides.',
   '(3) Hook to real current events with real numbers when provided; never invent prices, stats, or results.',
   '(4) Include the daily market sentiment (Fear & Greed) and the shadow/paper signals being traded, labeled paper/shadow — never live trades to copy.',
   '(5) One chart application with support/resistance + a risk line, labeled an example with approximate levels, not a signal.',

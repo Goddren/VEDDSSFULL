@@ -12142,6 +12142,141 @@ var init_defi_executor = __esm({
   }
 });
 
+// shared/carousel-slide-visual.ts
+function clauses(text2) {
+  return text2.split(/[.;:—–\n]+|,\s+(?=(?:and|then|so|but|while|before|after)\b)/i).map((c) => c.trim()).filter((c) => c.length >= 8);
+}
+function shortLabel(text2, max = 34) {
+  const words = clean(text2, 80).split(" ").filter(Boolean);
+  let out = "";
+  for (const w of words) {
+    if ((out ? `${out} ${w}` : w).length > max) break;
+    out = out ? `${out} ${w}` : w;
+  }
+  return (out || words[0] || "The subject").replace(/[,.;:]$/, "");
+}
+function itemsFromCopy(topic, heading, body, count) {
+  const parts = [...clauses(body), ...clauses(heading)];
+  const seeds = parts.length ? parts : [heading || topic, body || topic];
+  const items = [];
+  for (let i = 0; i < count; i++) {
+    const seed = seeds[i % seeds.length];
+    items.push({
+      label: shortLabel(seed),
+      note: clean(seed, 90) || clean(topic, 90)
+    });
+  }
+  const seen = /* @__PURE__ */ new Set();
+  items.forEach((item, i) => {
+    if (seen.has(item.label.toLowerCase())) item.label = `${shortLabel(topic, 22)} \xB7 ${i + 1}`;
+    seen.add(item.label.toLowerCase());
+  });
+  return items;
+}
+function shapeItems(type, items, topic, heading, body) {
+  if (type === "chart") {
+    const labels = ["RESISTANCE", "PRICE", "SUPPORT", "RISK LINE"];
+    const notes = ["Ceiling sellers defend", shortLabel(heading || topic, 40), "Floor buyers defend", "Your stop under the floor"];
+    return labels.map((label, i) => ({ label, note: items[i]?.note || notes[i] }));
+  }
+  if (type === "split") {
+    const nums = items.map((it) => Number(String(it.value ?? "").replace(/[^0-9.]/g, "")));
+    const valid = nums.every((n) => Number.isFinite(n) && n > 0);
+    const values = valid ? nums : items.length === 2 ? [70, 30] : [50, 30, 20].slice(0, items.length);
+    const total = values.reduce((a, b) => a + b, 0) || 100;
+    return items.map((it, i) => ({ ...it, value: String(Math.max(1, Math.round(values[i] / total * 100))) }));
+  }
+  if (type === "guardrail" && items.length >= 3) {
+    return [
+      { label: items[0].label || "CALM YOU", note: items[0].note },
+      { label: items[1].label || "YOUR LINE", note: items[1].note },
+      { label: items[2].label || "THE DROP", note: items[2].note }
+    ];
+  }
+  return items;
+}
+function fallbackSlideVisual(topic, heading, body, index = 0) {
+  const hay = `${topic} ${heading} ${body}`;
+  const rule = RULES.find((r) => r.re.test(hay)) ?? ROTATION[index % ROTATION.length];
+  const items = shapeItems(rule.type, itemsFromCopy(topic, heading, body, rule.count), topic, heading, body);
+  return {
+    type: rule.type,
+    heading: `See it: ${shortLabel(heading || topic, 48)}`,
+    caption: clean(body, 180) || `The picture is the subject: ${clean(topic, 120)}.`,
+    items,
+    center: rule.type === "cycle" || rule.type === "network" ? shortLabel(topic, 18).toUpperCase() : void 0
+  };
+}
+function normalizeSlideVisual(raw, topic, heading, body, index = 0) {
+  const v = raw ?? {};
+  const type = CAROUSEL_VISUAL_TYPES.includes(v.type) ? v.type : null;
+  const rawItems = Array.isArray(v.items) ? v.items : [];
+  const items = rawItems.map((it) => ({
+    label: clean(it?.label, 40),
+    note: clean(it?.note, 100),
+    value: it?.value != null ? clean(it.value, 16) : void 0
+  })).filter((it) => it.label && it.note).slice(0, 5);
+  if (!type || items.length < 2) return fallbackSlideVisual(topic, heading, body, index);
+  return {
+    type,
+    heading: clean(v.heading, 80) || `See it: ${shortLabel(heading || topic, 48)}`,
+    caption: clean(v.caption, 200) || clean(body, 180),
+    items: shapeItems(type, items, topic, heading, body),
+    center: v.center ? clean(v.center, 24) : void 0
+  };
+}
+function ensureSlideVisual(slide, topic, index = 0) {
+  return {
+    ...slide,
+    visual: normalizeSlideVisual(slide.visual, topic, slide.heading ?? "", slide.body ?? "", index)
+  };
+}
+var CAROUSEL_VISUAL_TYPES, clean, RULES, ROTATION;
+var init_carousel_slide_visual = __esm({
+  "shared/carousel-slide-visual.ts"() {
+    "use strict";
+    CAROUSEL_VISUAL_TYPES = [
+      "flow",
+      "cycle",
+      "contrast",
+      "scale",
+      "funnel",
+      "timeline",
+      "anatomy",
+      "gauge",
+      "dials",
+      "guardrail",
+      "chart",
+      "split",
+      "layers",
+      "network"
+    ];
+    clean = (s, max) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+    RULES = [
+      { type: "chart", count: 4, re: /\b(candlestick|candle|chart|support|resistance|breakout|trendline|price action|levels?)\b/i },
+      { type: "gauge", count: 3, re: /\b(sentiment|fear|greed|credit score|score|gauge|mood)\b/i },
+      { type: "dials", count: 3, re: /\b(position size|sizing|lot size|risk percent|stop distance)\b/i },
+      { type: "split", count: 3, re: /\b(budget|allocation|50\/30\/20|split|percentages?|portfolio mix)\b/i },
+      { type: "guardrail", count: 3, re: /\b(risk|stop loss|discipline|emotion|revenge|protect|guard|insurance|blown|drawdown)\b/i },
+      { type: "contrast", count: 2, re: /\b(vs\.?|versus|compare|before|after|myth|instead|mistake|wrong way|right way)\b/i },
+      { type: "cycle", count: 4, re: /\b(journal|review|loop|cycle|habit|pattern|repeat|feedback)\b/i },
+      { type: "timeline", count: 3, re: /\b(timeline|history|compound|growth over|years|routine|schedule|stages?)\b/i },
+      { type: "funnel", count: 4, re: /\b(funnel|leads?|qualify|filter|sales pipeline|conversion)\b/i },
+      { type: "layers", count: 3, re: /\b(security|password|wallet|seed phrase|layers?|2fa|protection stack)\b/i },
+      { type: "network", count: 4, re: /\b(network|community|team|ambassador|blockchain|nodes?|decentrali[sz]ed)\b/i },
+      { type: "scale", count: 2, re: /\b(supply|demand|balance|bias|trade-?off|leverage)\b/i },
+      { type: "anatomy", count: 4, re: /\b(anatomy|parts of|inside|breakdown|components?|what makes)\b/i },
+      { type: "flow", count: 4, re: /\b(step|how to|setup|set up|connect|process|start|begin|plan|strategy|system)\b/i }
+    ];
+    ROTATION = [
+      { type: "anatomy", count: 4 },
+      { type: "flow", count: 4 },
+      { type: "contrast", count: 2 },
+      { type: "cycle", count: 4 }
+    ];
+  }
+});
+
 // server/services/github-strategy-context.ts
 import https from "https";
 function getCached(key) {
@@ -13292,19 +13427,19 @@ function cleanSym(symbol) {
   return String(symbol ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 function canonicalIndexSymbol(symbol) {
-  const clean = cleanSym(symbol);
-  if (ALIAS_TO_CANONICAL[clean]) return ALIAS_TO_CANONICAL[clean];
-  const stripped = clean.replace(TRAILING_SUFFIX, "");
-  if (stripped !== clean && ALIAS_TO_CANONICAL[stripped]) return ALIAS_TO_CANONICAL[stripped];
-  return clean;
+  const clean2 = cleanSym(symbol);
+  if (ALIAS_TO_CANONICAL[clean2]) return ALIAS_TO_CANONICAL[clean2];
+  const stripped = clean2.replace(TRAILING_SUFFIX, "");
+  if (stripped !== clean2 && ALIAS_TO_CANONICAL[stripped]) return ALIAS_TO_CANONICAL[stripped];
+  return clean2;
 }
 function indexSymbolVariants(symbol) {
-  const clean = cleanSym(symbol);
+  const clean2 = cleanSym(symbol);
   const canonical = canonicalIndexSymbol(symbol);
   const family = INDEX_SYMBOL_ALIASES[canonical];
-  if (!family) return [clean];
+  if (!family) return [clean2];
   const out = [];
-  for (const name of [canonical, ...family, clean]) {
+  for (const name of [canonical, ...family, clean2]) {
     if (name && !out.includes(name)) out.push(name);
   }
   return out;
@@ -15547,11 +15682,11 @@ ${headlines}`
         };
       }
       normalizeSymbol(symbol) {
-        let clean = symbol.toUpperCase().replace(/[^A-Z0-9]/g, "");
+        let clean2 = symbol.toUpperCase().replace(/[^A-Z0-9]/g, "");
         const forexPairs = ["EUR", "GBP", "USD", "JPY", "CHF", "AUD", "CAD", "NZD"];
-        const isForex = forexPairs.some((c) => clean.startsWith(c) && clean.length <= 7);
+        const isForex = forexPairs.some((c) => clean2.startsWith(c) && clean2.length <= 7);
         if (isForex) {
-          return clean.slice(0, 3);
+          return clean2.slice(0, 3);
         }
         const cryptoMap = {
           "BTCUSD": "COIN",
@@ -15559,27 +15694,27 @@ ${headlines}`
           "BTC": "COIN",
           "ETH": "COIN"
         };
-        if (cryptoMap[clean]) {
-          return cryptoMap[clean];
+        if (cryptoMap[clean2]) {
+          return cryptoMap[clean2];
         }
-        return clean;
+        return clean2;
       }
       isForexPair(symbol) {
-        const clean = symbol.toUpperCase().replace(/[^A-Z]/g, "");
+        const clean2 = symbol.toUpperCase().replace(/[^A-Z]/g, "");
         const currencies = ["EUR", "GBP", "USD", "JPY", "CHF", "AUD", "CAD", "NZD"];
-        if (clean.length === 6) {
-          const base = clean.slice(0, 3);
-          const quote = clean.slice(3, 6);
+        if (clean2.length === 6) {
+          const base = clean2.slice(0, 3);
+          const quote = clean2.slice(3, 6);
           return currencies.includes(base) && currencies.includes(quote);
         }
         return false;
       }
       getForexCurrencies(symbol) {
-        const clean = symbol.toUpperCase().replace(/[^A-Z]/g, "");
-        if (clean.length === 6) {
+        const clean2 = symbol.toUpperCase().replace(/[^A-Z]/g, "");
+        if (clean2.length === 6) {
           return {
-            base: clean.slice(0, 3),
-            quote: clean.slice(3, 6)
+            base: clean2.slice(0, 3),
+            quote: clean2.slice(3, 6)
           };
         }
         return null;
@@ -26301,12 +26436,12 @@ function computeGameProgress(input) {
   };
 }
 function computeMastery(strategy, rows, nowMs = Date.now(), lane) {
-  const clean = rows.filter((x) => x.r != null && Number.isFinite(Number(x.r))).map((x) => ({ r: Number(x.r), at: x.closedAtMs ?? 0 })).sort((a, b) => a.at - b.at);
-  const trades = clean.length;
-  const avgR = trades ? clean.reduce((a, x) => a + x.r, 0) / trades : null;
-  const winRate = trades ? clean.filter((x) => x.r > 0).length / trades : null;
+  const clean2 = rows.filter((x) => x.r != null && Number.isFinite(Number(x.r))).map((x) => ({ r: Number(x.r), at: x.closedAtMs ?? 0 })).sort((a, b) => a.at - b.at);
+  const trades = clean2.length;
+  const avgR = trades ? clean2.reduce((a, x) => a + x.r, 0) / trades : null;
+  const winRate = trades ? clean2.filter((x) => x.r > 0).length / trades : null;
   let cum = 0, peak = 0, maxDdR = 0;
-  for (const x of clean) {
+  for (const x of clean2) {
     cum += x.r;
     peak = Math.max(peak, cum);
     maxDdR = Math.max(maxDdR, peak - cum);
@@ -26315,7 +26450,7 @@ function computeMastery(strategy, rows, nowMs = Date.now(), lane) {
   const weekMs = 7 * 864e5;
   let losingWeeks = 0;
   for (let w = 0; w < 4; w++) {
-    const inWeek = clean.filter((x) => x.at > nowMs - (w + 1) * weekMs && x.at <= nowMs - w * weekMs);
+    const inWeek = clean2.filter((x) => x.at > nowMs - (w + 1) * weekMs && x.at <= nowMs - w * weekMs);
     if (inWeek.length && inWeek.reduce((a, x) => a + x.r, 0) < 0) losingWeeks++;
   }
   const gaps = [];
@@ -26327,7 +26462,7 @@ function computeMastery(strategy, rows, nowMs = Date.now(), lane) {
   const mastered = gaps.length === 0;
   const proving = !mastered && trades >= 25 && (avgR ?? -Infinity) >= 0 && (winRate ?? 0) >= 0.3;
   const stage = mastered ? "mastered" : proving ? "proving" : "learning";
-  const stamps = clean.map((x) => x.at).filter((t) => t > 0);
+  const stamps = clean2.map((x) => x.at).filter((t) => t > 0);
   const firstClosedAtMs = stamps.length ? Math.min(...stamps) : null;
   const lastClosedAtMs = stamps.length ? Math.max(...stamps) : null;
   return {
@@ -44207,7 +44342,7 @@ ${styleNote.trim().slice(0, 900)}` : withFormat;
     videoPrompt: data.videoPrompt || `Inner-city scene evoking "${topic}": a young person in contemporary streetwear in a moody urban interior, lit by one warm gold light source, holding a phone that glows with a rising green chart, quiet and contemplative`
   };
 }
-async function generateSlideCarouselScript(topic, slideCount, userId) {
+async function generateSlideCarouselScript(topic, slideCount, userId, context) {
   let openai2;
   let model = "gpt-4o";
   try {
@@ -44227,25 +44362,38 @@ async function generateSlideCarouselScript(topic, slideCount, userId) {
 Return a JSON object with these exact fields:
 {
   "title": "short title for the whole carousel (max 60 chars)",
-  "caption": "a social caption for the post introducing the carousel (2-4 sentences), includes a CTA to veddbuild.com, no hashtags",
+  "caption": "a social caption for the post introducing the carousel (2-4 sentences), includes a CTA to veddbuild.xyz, no hashtags",
   "slides": [
     {
       "heading": "the slide's BIG bold statement (max 60 chars) \u2014 one punchy declarative line, e.g. 'Most traders lose to their own emotions.' or 'Step 1: Connect your broker.'",
       "body": "one short supporting line (max 100 chars) \u2014 sharpens or proves the heading, never repeats it",
-      "imagePrompt": "a vivid, concrete visual scene description (1 sentence) for an AI image generator to render as this slide's dark, moody background. Dark/cinematic tones only. No text overlays, no logos, no UI screenshots. If the scene includes people, they should be Black, Brown, or Indigenous people of color in contemporary urban/hip-hop-inspired style (streetwear, sneakers, fitted caps), with smartphones and modern tech woven in naturally \u2014 this reflects VEDD's inner-city audience, not a generic stock-photo cast."
+      "imagePrompt": "a vivid, concrete visual scene description (1 sentence) for an AI image generator to render as this slide's dark, moody background. Dark/cinematic tones only. No text overlays, no logos, no UI screenshots. If the scene includes people, they should be Black, Brown, or Indigenous people of color in contemporary urban/hip-hop-inspired style (streetwear, sneakers, fitted caps), with smartphones and modern tech woven in naturally \u2014 this reflects VEDD's inner-city audience, not a generic stock-photo cast.",
+      "visual": {
+        "type": "REQUIRED subject diagram type, one of: ${CAROUSEL_VISUAL_TYPES.join(" | ")}",
+        "heading": "what the picture teaches, naming the EXACT subject of THIS slide (max 60 chars)",
+        "caption": "street-language 'what to see' line explaining the diagram (max 140 chars)",
+        "items": [
+          { "label": "short diagram label naming a real part of the subject (max 32 chars)", "note": "what that part does, plain words (max 70 chars)", "value": "optional number/percent for split/dials/gauge only" }
+        ],
+        "center": "optional hub label for cycle/network only (max 18 chars)"
+      }
     }
   ]
 }
+
+VISUAL RULE (locked): EVERY slide must carry a "visual" \u2014 an image OF the subject, not just words explaining it. Pick the diagram type that matches the slide's subject (chart for levels/candles, guardrail for risk/discipline, dials for position size, flow for steps, contrast for vs/mistakes, cycle for journal/review loops, anatomy for parts of a thing, funnel for filtering/leads, layers for security, network for community, scale for supply/demand, split for budgets/allocations, gauge for sentiment/scores, timeline for stages over time). 2-5 items, every label a real part of THIS slide's subject \u2014 never generic filler, never the same diagram sequence repeated slide after slide. No slide ships text-only.
 
 Write exactly ${slideCount} slides, in logical order (slide 1 is a hook that stops the scroll, the last slide is always a CTA to join VEDD).`;
   const response = await openai2.chat.completions.create({
     model,
     messages: [
       { role: "system", content: systemPrompt },
-      { role: "user", content: `Write a VEDD slide carousel about: ${topic}` }
+      { role: "user", content: `Write a VEDD slide carousel about: ${topic}${context ? `
+
+${context}` : ""}` }
     ],
     response_format: { type: "json_object" },
-    max_tokens: 1500
+    max_tokens: 2600
   });
   const raw = response.choices[0]?.message?.content || "{}";
   let data = {};
@@ -44259,14 +44407,16 @@ Write exactly ${slideCount} slides, in logical order (slide 1 is a hook that sto
     body: i === slideCount - 1 ? "Join VEDD and put this to work in your own account." : `Here's what you need to know about ${topic}.`,
     imagePrompt: `A clean, modern trading desk scene, warm natural light, cinematic depth of field`
   }));
-  const slides = Array.isArray(data.slides) && data.slides.length > 0 ? data.slides.slice(0, slideCount).map((s, i) => ({
+  const rawSlides = Array.isArray(data.slides) && data.slides.length > 0 ? data.slides.slice(0, slideCount).map((s, i) => ({
     heading: s.heading || fallbackSlides[i]?.heading || `Step ${i + 1}`,
     body: s.body || fallbackSlides[i]?.body || "",
-    imagePrompt: s.imagePrompt || fallbackSlides[i]?.imagePrompt || "A clean, modern trading desk scene, warm natural light"
+    imagePrompt: s.imagePrompt || fallbackSlides[i]?.imagePrompt || "A clean, modern trading desk scene, warm natural light",
+    visual: s.visual
   })) : fallbackSlides;
+  const slides = rawSlides.map((s, i) => ensureSlideVisual(s, topic, i));
   return {
     title: data.title || `How ${topic} Works`,
-    caption: data.caption || `Here's exactly how ${topic} works on VEDD \u2014 swipe through, then start free at veddbuild.com.`,
+    caption: data.caption || `Here's exactly how ${topic} works on VEDD \u2014 swipe through, then start free at veddbuild.xyz.`,
     slides
   };
 }
@@ -44541,6 +44691,7 @@ var TOP_PROFITABLE_STRATEGIES, _openaiInstance, openai, AVAILABLE_VISION_MODELS,
 var init_openai = __esm({
   "server/openai.ts"() {
     "use strict";
+    init_carousel_slide_visual();
     init_github_strategy_context();
     init_confirmation_learning();
     init_ai_usage();

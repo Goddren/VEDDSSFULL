@@ -1,5 +1,7 @@
 import OpenAI from "openai";
 import { ChartAnalysisResponse, TrendCell } from "@shared/types";
+import { CAROUSEL_VISUAL_TYPES, ensureSlideVisual } from "@shared/carousel-slide-visual";
+import type { LessonVisual } from "@shared/academy-lesson-visuals";
 import fs from "fs";
 import { getStrategyContext, formatStrategyContextForPrompt } from "./services/github-strategy-context";
 type PerformanceStats = Record<string, unknown>;
@@ -5361,10 +5363,10 @@ Return a JSON object with these exact fields:
 // up your MT5 connection", "how the AI signal engine works") — one short
 // heading + body per slide, plus a scene prompt per slide for the shared
 // image-generation service to render as that slide's background.
-export async function generateSlideCarouselScript(topic: string, slideCount: number, userId?: number): Promise<{
+export async function generateSlideCarouselScript(topic: string, slideCount: number, userId?: number, context?: string): Promise<{
   title: string;
   caption: string;
-  slides: { heading: string; body: string; imagePrompt: string }[];
+  slides: { heading: string; body: string; imagePrompt: string; visual: LessonVisual }[];
 }> {
   let openai: any;
   let model = 'gpt-4o';
@@ -5385,15 +5387,26 @@ export async function generateSlideCarouselScript(topic: string, slideCount: num
 Return a JSON object with these exact fields:
 {
   "title": "short title for the whole carousel (max 60 chars)",
-  "caption": "a social caption for the post introducing the carousel (2-4 sentences), includes a CTA to veddbuild.com, no hashtags",
+  "caption": "a social caption for the post introducing the carousel (2-4 sentences), includes a CTA to veddbuild.xyz, no hashtags",
   "slides": [
     {
       "heading": "the slide's BIG bold statement (max 60 chars) — one punchy declarative line, e.g. 'Most traders lose to their own emotions.' or 'Step 1: Connect your broker.'",
       "body": "one short supporting line (max 100 chars) — sharpens or proves the heading, never repeats it",
-      "imagePrompt": "a vivid, concrete visual scene description (1 sentence) for an AI image generator to render as this slide's dark, moody background. Dark/cinematic tones only. No text overlays, no logos, no UI screenshots. If the scene includes people, they should be Black, Brown, or Indigenous people of color in contemporary urban/hip-hop-inspired style (streetwear, sneakers, fitted caps), with smartphones and modern tech woven in naturally — this reflects VEDD's inner-city audience, not a generic stock-photo cast."
+      "imagePrompt": "a vivid, concrete visual scene description (1 sentence) for an AI image generator to render as this slide's dark, moody background. Dark/cinematic tones only. No text overlays, no logos, no UI screenshots. If the scene includes people, they should be Black, Brown, or Indigenous people of color in contemporary urban/hip-hop-inspired style (streetwear, sneakers, fitted caps), with smartphones and modern tech woven in naturally — this reflects VEDD's inner-city audience, not a generic stock-photo cast.",
+      "visual": {
+        "type": "REQUIRED subject diagram type, one of: ${CAROUSEL_VISUAL_TYPES.join(' | ')}",
+        "heading": "what the picture teaches, naming the EXACT subject of THIS slide (max 60 chars)",
+        "caption": "street-language 'what to see' line explaining the diagram (max 140 chars)",
+        "items": [
+          { "label": "short diagram label naming a real part of the subject (max 32 chars)", "note": "what that part does, plain words (max 70 chars)", "value": "optional number/percent for split/dials/gauge only" }
+        ],
+        "center": "optional hub label for cycle/network only (max 18 chars)"
+      }
     }
   ]
 }
+
+VISUAL RULE (locked): EVERY slide must carry a "visual" — an image OF the subject, not just words explaining it. Pick the diagram type that matches the slide's subject (chart for levels/candles, guardrail for risk/discipline, dials for position size, flow for steps, contrast for vs/mistakes, cycle for journal/review loops, anatomy for parts of a thing, funnel for filtering/leads, layers for security, network for community, scale for supply/demand, split for budgets/allocations, gauge for sentiment/scores, timeline for stages over time). 2-5 items, every label a real part of THIS slide's subject — never generic filler, never the same diagram sequence repeated slide after slide. No slide ships text-only.
 
 Write exactly ${slideCount} slides, in logical order (slide 1 is a hook that stops the scroll, the last slide is always a CTA to join VEDD).`;
 
@@ -5401,14 +5414,14 @@ Write exactly ${slideCount} slides, in logical order (slide 1 is a hook that sto
     model,
     messages: [
       { role: "system", content: systemPrompt },
-      { role: "user", content: `Write a VEDD slide carousel about: ${topic}` },
+      { role: "user", content: `Write a VEDD slide carousel about: ${topic}${context ? `\n\n${context}` : ''}` },
     ],
     response_format: { type: "json_object" },
-    max_tokens: 1500,
+    max_tokens: 2600,
   });
 
   const raw = response.choices[0]?.message?.content || '{}';
-  let data: { title?: string; caption?: string; slides?: { heading?: string; body?: string; imagePrompt?: string }[] } = {};
+  let data: { title?: string; caption?: string; slides?: { heading?: string; body?: string; imagePrompt?: string; visual?: unknown }[] } = {};
   try {
     data = JSON.parse(raw);
   } catch {
@@ -5421,17 +5434,21 @@ Write exactly ${slideCount} slides, in logical order (slide 1 is a hook that sto
     imagePrompt: `A clean, modern trading desk scene, warm natural light, cinematic depth of field`,
   }));
 
-  const slides = Array.isArray(data.slides) && data.slides.length > 0
+  const rawSlides = Array.isArray(data.slides) && data.slides.length > 0
     ? data.slides.slice(0, slideCount).map((s, i) => ({
         heading: s.heading || fallbackSlides[i]?.heading || `Step ${i + 1}`,
         body: s.body || fallbackSlides[i]?.body || '',
         imagePrompt: s.imagePrompt || fallbackSlides[i]?.imagePrompt || 'A clean, modern trading desk scene, warm natural light',
+        visual: s.visual,
       }))
     : fallbackSlides;
+  // No text-only slides: AI visual validated, else keyword-mapped
+  // subject diagram derived from the slide's own copy.
+  const slides = rawSlides.map((s, i) => ensureSlideVisual(s, topic, i));
 
   return {
     title: data.title || `How ${topic} Works`,
-    caption: data.caption || `Here's exactly how ${topic} works on VEDD — swipe through, then start free at veddbuild.com.`,
+    caption: data.caption || `Here's exactly how ${topic} works on VEDD — swipe through, then start free at veddbuild.xyz.`,
     slides,
   };
 }
