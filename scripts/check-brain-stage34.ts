@@ -169,13 +169,13 @@ ok('proof branch in enrich', routes.includes('strategyMasteryProof(listing.snaps
 ok('panel: confirm modal + kill switch + price modal',
   panel.includes('Confirm — switch it live') && panel.includes('Kill switch')
   && panel.includes('Publish listing') && panel.includes('confirm: true'));
-ok('panel: sol/fx intent honesty + crypto auto-off warning',
-  panel.includes('no per-strategy live gate') && panel.includes('MT5 signal path')
+ok('panel: sol/fx real-gate honesty + crypto auto-off warning',
+  panel.includes('Sol per-strategy live gate') && panel.includes('FX per-strategy live gate')
   && panel.includes('auto-execution switches stay OFF'));
 const monitor = readFileSync('server/services/brain-self-teaching.ts', 'utf8');
 ok('monitor merges flags', monitor.includes('applyStageFlag') && monitor.includes('listStageFlags'));
 const sw = readFileSync('client/public/sw.js', 'utf8');
-ok('SW bumped v347', sw.includes("CACHE_VERSION = 'vedd-v347'"));
+ok('SW bumped v351', sw.includes("CACHE_VERSION = 'vedd-v351'"));
 
 console.log(`check-brain-stage34: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

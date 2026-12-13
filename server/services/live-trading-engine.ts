@@ -7076,6 +7076,38 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
       console.error(`[Paper Mode] Check failed for user ${userId} (non-critical, falling through to live path):`, (_paperErr as Error)?.message);
     }
 
+    // ── Per-strategy live gate (sol-fx-live-gates.ts, Dec 13) ─────────
+    // Everything below this point is a LIVE entry (shield MT5 signal,
+    // MT5 broadcast, TradeLocker/DXtrade fan-out); paper mode returned
+    // above and is never gated. The decision's strategy (or its origin
+    // family — 'ai' / 'trend', the keys FX mastery records under) must
+    // be mastered + owner-tapped live on the Brain Monitor; default
+    // OFF for all. Sizing below is untouched. Dynamic import (house
+    // pattern) so no cycle with the brain modules forms. Fail-closed:
+    // a consult error blocks the live entry, never guesses.
+    {
+      const _gateKeys = await import('./sol-fx-live-gates')
+        .then((m) => m.fxGateKeys(decision))
+        .catch(() => [String(decision.strategy || 'auto').toLowerCase()]);
+      const _liveGate = await import('./sol-fx-live-gates')
+        .then((m) => m.consultSolFxLiveGate({
+          userId, lane: 'fx', keys: _gateKeys, symbol: decision.symbol,
+        }))
+        .catch((e: any) => ({
+          allowed: false, matchedKey: null,
+          reason: `live gate consult failed (${e?.message ?? e}) — live entry blocked rather than guessed`,
+        }));
+      if (!_liveGate.allowed) {
+        addActivity(userId, {
+          type: 'info',
+          symbol: decision.symbol,
+          message: `🚦 LIVE entry BLOCKED (per-strategy gate): ${decision.direction} ${decision.symbol} [${(decision.strategy || 'auto').toUpperCase()}] — ${_liveGate.reason}. Paper/shadow keep learning.`,
+        });
+        state.signalsGenerated++;
+        return;
+      }
+    }
+
     // ── Drawdown Shield Lot Override ──────────────────────────────────
     if (state.drawdownShieldActive && config.accountBalance > 0) {
       const shieldLot = Math.max(0.01, Math.round(config.accountBalance * 0.0025 / 1000 * 100) / 100);
