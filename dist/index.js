@@ -248,9 +248,9 @@ async function processErrorsHealth() {
   let persistedLastError = null;
   try {
     const { getRuntimeStateStrict: getRuntimeStateStrict2 } = await Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports));
-    const v = await getRuntimeStateStrict2("process_errors", "latest");
-    if (v && typeof v === "object" && typeof v.at === "string" && typeof v.message === "string") {
-      persistedLastError = v;
+    const v2 = await getRuntimeStateStrict2("process_errors", "latest");
+    if (v2 && typeof v2 === "object" && typeof v2.at === "string" && typeof v2.message === "string") {
+      persistedLastError = v2;
     }
   } catch {
   }
@@ -334,23 +334,23 @@ function startMemoryTrail() {
     previousBootCapture = (async () => {
       try {
         const { getRuntimeStateStrict: getRuntimeStateStrict2 } = await Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports));
-        const v = await getRuntimeStateStrict2("process_memory", "latest");
-        if (v && typeof v === "object" && typeof v.bootedAt === "string" && v.bootedAt !== PROCESS_BOOTED_AT && Array.isArray(v.samples)) {
+        const v2 = await getRuntimeStateStrict2("process_memory", "latest");
+        if (v2 && typeof v2 === "object" && typeof v2.bootedAt === "string" && v2.bootedAt !== PROCESS_BOOTED_AT && Array.isArray(v2.samples)) {
           previousBootRecord = {
-            bootedAt: v.bootedAt,
-            pid: typeof v.pid === "number" ? v.pid : 0,
-            samples: v.samples,
-            peakRssMB: typeof v.peakRssMB === "number" ? v.peakRssMB : 0,
-            lastSampleAt: typeof v.lastSampleAt === "string" ? v.lastSampleAt : null
+            bootedAt: v2.bootedAt,
+            pid: typeof v2.pid === "number" ? v2.pid : 0,
+            samples: v2.samples,
+            peakRssMB: typeof v2.peakRssMB === "number" ? v2.peakRssMB : 0,
+            lastSampleAt: typeof v2.lastSampleAt === "string" ? v2.lastSampleAt : null
           };
         }
       } catch {
       }
     })();
     sampleMemoryNow();
-    const timer2 = setInterval(sampleMemoryNow, MEMORY_SAMPLE_MS);
+    const timer3 = setInterval(sampleMemoryNow, MEMORY_SAMPLE_MS);
     try {
-      timer2.unref();
+      timer3.unref();
     } catch {
     }
   } catch {
@@ -477,18 +477,18 @@ function workerFilePath() {
   }
   return path.join(tmpdir(), "vedd-crash-heartbeat-worker.json");
 }
-function isWorkerRecord(v) {
-  return !!v && typeof v === "object" && typeof v.workerAt === "string";
+function isWorkerRecord(v2) {
+  return !!v2 && typeof v2 === "object" && typeof v2.workerAt === "string";
 }
 function readWorkerHeartbeat() {
   try {
     const raw = readFileSync(workerFilePath(), "utf8");
-    const v = JSON.parse(raw);
-    if (isWorkerRecord(v)) {
+    const v2 = JSON.parse(raw);
+    if (isWorkerRecord(v2)) {
       return {
-        workerAt: v.workerAt,
-        workerUptimeSeconds: typeof v.workerUptimeSeconds === "number" ? v.workerUptimeSeconds : 0,
-        lastMainMessageAt: typeof v.lastMainMessageAt === "string" ? v.lastMainMessageAt : null
+        workerAt: v2.workerAt,
+        workerUptimeSeconds: typeof v2.workerUptimeSeconds === "number" ? v2.workerUptimeSeconds : 0,
+        lastMainMessageAt: typeof v2.lastMainMessageAt === "string" ? v2.lastMainMessageAt : null
       };
     }
   } catch {
@@ -522,16 +522,16 @@ function stallCaptureEnabled() {
 }
 function stallThresholdMs() {
   try {
-    const v = parseInt(process.env.CRASH_STALL_THRESHOLD_MS ?? "", 10);
-    if (Number.isFinite(v) && v >= 500) return v;
+    const v2 = parseInt(process.env.CRASH_STALL_THRESHOLD_MS ?? "", 10);
+    if (Number.isFinite(v2) && v2 >= 500) return v2;
   } catch {
   }
   return STALL_THRESHOLD_MS;
 }
 function stallCaptureMs() {
   try {
-    const v = parseInt(process.env.CRASH_STALL_CAPTURE_MS ?? "", 10);
-    if (Number.isFinite(v) && v >= 500) return v;
+    const v2 = parseInt(process.env.CRASH_STALL_CAPTURE_MS ?? "", 10);
+    if (Number.isFinite(v2) && v2 >= 500) return v2;
   } catch {
   }
   return STALL_CAPTURE_MS;
@@ -592,24 +592,24 @@ function recordLagSpike(lagMs) {
   } catch {
   }
 }
-function sanitizeStallRecord(v) {
+function sanitizeStallRecord(v2) {
   try {
-    if (!v || typeof v !== "object") return null;
-    if (typeof v.bootId !== "string" || typeof v.stallStartedAt !== "string" || typeof v.detectedAt !== "string") return null;
-    const topFunctions = Array.isArray(v.topFunctions) ? v.topFunctions.filter((f) => !!f && typeof f === "object").slice(0, STALL_TOP_LIMIT).map((f) => ({
+    if (!v2 || typeof v2 !== "object") return null;
+    if (typeof v2.bootId !== "string" || typeof v2.stallStartedAt !== "string" || typeof v2.detectedAt !== "string") return null;
+    const topFunctions = Array.isArray(v2.topFunctions) ? v2.topFunctions.filter((f) => !!f && typeof f === "object").slice(0, STALL_TOP_LIMIT).map((f) => ({
       function: typeof f.function === "string" ? f.function : "(anonymous)",
       file: typeof f.file === "string" ? f.file : "",
       line: typeof f.line === "number" ? f.line : 0,
       samples: typeof f.samples === "number" ? f.samples : 0
     })) : [];
     return {
-      bootId: v.bootId,
-      stallStartedAt: v.stallStartedAt,
-      detectedAt: v.detectedAt,
-      capturedAt: typeof v.capturedAt === "string" ? v.capturedAt : null,
-      resumedAt: typeof v.resumedAt === "string" ? v.resumedAt : null,
-      durationSeconds: typeof v.durationSeconds === "number" ? v.durationSeconds : null,
-      captureMethod: v.captureMethod === "profiler" || v.captureMethod === "debugger" ? v.captureMethod : "none",
+      bootId: v2.bootId,
+      stallStartedAt: v2.stallStartedAt,
+      detectedAt: v2.detectedAt,
+      capturedAt: typeof v2.capturedAt === "string" ? v2.capturedAt : null,
+      resumedAt: typeof v2.resumedAt === "string" ? v2.resumedAt : null,
+      durationSeconds: typeof v2.durationSeconds === "number" ? v2.durationSeconds : null,
+      captureMethod: v2.captureMethod === "profiler" || v2.captureMethod === "debugger" ? v2.captureMethod : "none",
       topFunctions
     };
   } catch {
@@ -680,7 +680,7 @@ function startLagMonitor() {
     if (lagMonitorStarted) return;
     lagMonitorStarted = true;
     let last2 = Date.now();
-    const timer2 = setInterval(() => {
+    const timer3 = setInterval(() => {
       try {
         const now = Date.now();
         const lag = now - last2 - LAG_CHECK_MS;
@@ -691,7 +691,7 @@ function startLagMonitor() {
       }
     }, LAG_CHECK_MS);
     try {
-      timer2.unref();
+      timer3.unref();
     } catch {
     }
   } catch {
@@ -742,8 +742,8 @@ function pingWitness() {
   } catch {
   }
 }
-function isSnapshot(v) {
-  return !!v && typeof v === "object" && typeof v.bootId === "string" && typeof v.at === "string";
+function isSnapshot(v2) {
+  return !!v2 && typeof v2 === "object" && typeof v2.bootId === "string" && typeof v2.at === "string";
 }
 function persistSnapshot() {
   try {
@@ -792,9 +792,9 @@ function startCrashHeartbeat() {
     previousBootCapture2 = (async () => {
       try {
         const { getRuntimeStateStrict: getRuntimeStateStrict2 } = await Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports));
-        const v = await getRuntimeStateStrict2("crash_heartbeat", "latest");
-        if (isSnapshot(v) && v.bootId !== PROCESS_BOOTED_AT) {
-          previousBootMain = v;
+        const v2 = await getRuntimeStateStrict2("crash_heartbeat", "latest");
+        if (isSnapshot(v2) && v2.bootId !== PROCESS_BOOTED_AT) {
+          previousBootMain = v2;
         }
       } catch {
       }
@@ -803,9 +803,9 @@ function startCrashHeartbeat() {
     startWitnessWorker();
     if (stallCaptureEnabled()) startLagMonitor();
     heartbeatCycle();
-    const timer2 = setInterval(heartbeatCycle, HEARTBEAT_MS);
+    const timer3 = setInterval(heartbeatCycle, HEARTBEAT_MS);
     try {
-      timer2.unref();
+      timer3.unref();
     } catch {
     }
     try {
@@ -1184,8 +1184,8 @@ __export(pair_filter_exports, {
   pairFilterConfig: () => pairFilterConfig,
   pairFilterVerdict: () => pairFilterVerdict
 });
-function parseList(v) {
-  return (v ?? "").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
+function parseList(v2) {
+  return (v2 ?? "").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
 }
 function listFromEnv(name, fallback) {
   const raw = process.env[name];
@@ -5596,8 +5596,8 @@ var init_sol_learned_rules = __esm({
   "server/services/sol-learned-rules.ts"() {
     "use strict";
     num = (n, d) => {
-      const v = Number(process.env[n]);
-      return Number.isFinite(v) && v >= 0 ? v : d;
+      const v2 = Number(process.env[n]);
+      return Number.isFinite(v2) && v2 >= 0 ? v2 : d;
     };
     SOL_LR = {
       get maxSlPct() {
@@ -5775,7 +5775,7 @@ var init_trail_study = __esm({
     "use strict";
     init_db();
     init_sol_learned_rules();
-    r2 = (v) => v == null || isNaN(Number(v)) ? null : Math.round(Number(v) * 100) / 100;
+    r2 = (v2) => v2 == null || isNaN(Number(v2)) ? null : Math.round(Number(v2) * 100) / 100;
     FINAL_R = `
   CASE WHEN t.stop_loss IS NULL OR t.exit_price IS NULL THEN NULL
        WHEN lower(t.direction) IN ('long','buy') AND t.entry_price > t.stop_loss
@@ -5812,8 +5812,8 @@ async function getTrailGuards(userId) {
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.guards;
   let guards = [];
   try {
-    const v = await getRuntimeStateStrict(SCOPE2, String(userId));
-    if (Array.isArray(v)) guards = v;
+    const v2 = await getRuntimeStateStrict(SCOPE2, String(userId));
+    if (Array.isArray(v2)) guards = v2;
   } catch {
   }
   _cache.set(userId, { at: Date.now(), guards });
@@ -6451,11 +6451,11 @@ var init_storage = __esm({
         if (!code) return { totalClicks: 0, signedUp: 0, subscribed: 0, notSubscribed: 0, pendingReminder: 0 };
         const visits = await db.select().from(referralVisits).where(eq(referralVisits.referralCode, code));
         const totalClicks = visits.length;
-        const signedUpVisits = visits.filter((v) => v.signedUp);
+        const signedUpVisits = visits.filter((v2) => v2.signedUp);
         const signedUp = signedUpVisits.length;
-        const subscribed = signedUpVisits.filter((v) => v.subscribed).length;
+        const subscribed = signedUpVisits.filter((v2) => v2.subscribed).length;
         const notSubscribed = signedUp - subscribed;
-        const pendingReminder = signedUpVisits.filter((v) => !v.subscribed && !v.reminderSent).length;
+        const pendingReminder = signedUpVisits.filter((v2) => !v2.subscribed && !v2.reminderSent).length;
         return { totalClicks, signedUp, subscribed, notSubscribed, pendingReminder };
       }
       async markReferralSignup(referralCode, visitorId) {
@@ -6469,7 +6469,7 @@ var init_storage = __esm({
         const code = user?.referralCode;
         if (!code) return 0;
         const unreminded = await db.select().from(referralVisits).where(eq(referralVisits.referralCode, code));
-        const targets = unreminded.filter((v) => v.signedUp && !v.subscribed && !v.reminderSent && v.visitorId);
+        const targets = unreminded.filter((v2) => v2.signedUp && !v2.subscribed && !v2.reminderSent && v2.visitorId);
         for (const visit of targets) {
           if (visit.visitorId) {
             await db.update(referralVisits).set({ reminderSent: true, reminderSentAt: /* @__PURE__ */ new Date() }).where(eq(referralVisits.id, visit.id));
@@ -7810,25 +7810,25 @@ var init_storage = __esm({
       async getAmbassadorContentProgress(userId) {
         return await db.select().from(ambassadorContentProgress).where(eq(ambassadorContentProgress.userId, userId)).orderBy(ambassadorContentProgress.dayNumber);
       }
-      async getAmbassadorDayProgress(userId, dayNumber) {
+      async getAmbassadorDayProgress(userId, dayNumber2) {
         const [result] = await db.select().from(ambassadorContentProgress).where(and(
           eq(ambassadorContentProgress.userId, userId),
-          eq(ambassadorContentProgress.dayNumber, dayNumber)
+          eq(ambassadorContentProgress.dayNumber, dayNumber2)
         ));
         return result;
       }
-      async upsertAmbassadorDayProgress(userId, dayNumber, data) {
-        const existing = await this.getAmbassadorDayProgress(userId, dayNumber);
+      async upsertAmbassadorDayProgress(userId, dayNumber2, data) {
+        const existing = await this.getAmbassadorDayProgress(userId, dayNumber2);
         if (existing) {
           const [result] = await db.update(ambassadorContentProgress).set({ ...data, updatedAt: /* @__PURE__ */ new Date() }).where(and(
             eq(ambassadorContentProgress.userId, userId),
-            eq(ambassadorContentProgress.dayNumber, dayNumber)
+            eq(ambassadorContentProgress.dayNumber, dayNumber2)
           )).returning();
           return result;
         } else {
           const [result] = await db.insert(ambassadorContentProgress).values({
             userId,
-            dayNumber,
+            dayNumber: dayNumber2,
             status: data.status || "available",
             ...data
           }).returning();
@@ -7840,8 +7840,8 @@ var init_storage = __esm({
         return result;
       }
       // Community Features implementations
-      async getSocialDirectionsForDay(dayNumber) {
-        return await db.select().from(ambassadorSocialDirections).where(eq(ambassadorSocialDirections.dayNumber, dayNumber));
+      async getSocialDirectionsForDay(dayNumber2) {
+        return await db.select().from(ambassadorSocialDirections).where(eq(ambassadorSocialDirections.dayNumber, dayNumber2));
       }
       async createSocialDirection(data) {
         const [result] = await db.insert(ambassadorSocialDirections).values(data).returning();
@@ -8870,7 +8870,10 @@ var init_token_rewards = __esm({
       // a daily learning habit. Once per Chicago day, enforced by the
       // vedd_reward_config row (max_daily_rewards = 1) + the complete
       // endpoint's Chicago-day idempotency check.
-      daily_carousel: 20
+      daily_carousel: 20,
+      // Daily AI Engineer Training Drop (Dec 13, 2026): same 20 as the
+      // daily carousel — a daily learning habit, once per Chicago day.
+      daily_training_drop: 20
     };
     JOURNEY_FREE_MONTH_TOKENS = 2e3;
     EARNED_VEDD_PER_MONTH = 2e3;
@@ -9783,9 +9786,9 @@ function withSubjectImage(visual, topic, heading, body, index, total, aiImageId)
   };
 }
 function normalizeSlideVisual(raw, topic, heading, body, index = 0, total = 1) {
-  const v = raw ?? {};
-  const type = CAROUSEL_VISUAL_TYPES.includes(v.type) ? v.type : null;
-  const rawItems = Array.isArray(v.items) ? v.items : [];
+  const v2 = raw ?? {};
+  const type = CAROUSEL_VISUAL_TYPES.includes(v2.type) ? v2.type : null;
+  const rawItems = Array.isArray(v2.items) ? v2.items : [];
   const items = rawItems.map((it) => ({
     label: clean(it?.label, 40),
     note: clean(it?.note, 100),
@@ -9793,12 +9796,12 @@ function normalizeSlideVisual(raw, topic, heading, body, index = 0, total = 1) {
   })).filter((it) => it.label && it.note).slice(0, 5);
   const base = !type || items.length < 2 ? fallbackSlideVisual(topic, heading, body, index) : {
     type,
-    heading: clean(v.heading, 80) || `See it: ${shortLabel(heading || topic, 48)}`,
-    caption: clean(v.caption, 200) || clean(body, 180),
+    heading: clean(v2.heading, 80) || `See it: ${shortLabel(heading || topic, 48)}`,
+    caption: clean(v2.caption, 200) || clean(body, 180),
     items: shapeItems(type, items, topic, heading, body),
-    center: v.center ? clean(v.center, 24) : void 0
+    center: v2.center ? clean(v2.center, 24) : void 0
   };
-  return withSubjectImage(base, topic, heading, body, index, total, v.imageId);
+  return withSubjectImage(base, topic, heading, body, index, total, v2.imageId);
 }
 function ensureSlideVisual(slide, topic, index = 0, total = 1) {
   return {
@@ -10358,17 +10361,17 @@ __export(profit_split_exports, {
 async function isProfitSplitEnrolled(userId) {
   const hit = _enrolledCache.get(userId);
   if (hit && Date.now() - hit.at < ENROLL_TTL_MS) return hit.v;
-  let v = false;
+  let v2 = false;
   try {
     const r = await pool.query(
       `SELECT 1 FROM profit_split_enrollments WHERE user_id = $1 AND status = 'active' LIMIT 1`,
       [userId]
     );
-    v = (r.rowCount ?? 0) > 0;
+    v2 = (r.rowCount ?? 0) > 0;
   } catch {
   }
-  _enrolledCache.set(userId, { v, at: Date.now() });
-  return v;
+  _enrolledCache.set(userId, { v: v2, at: Date.now() });
+  return v2;
 }
 function _invalidate(userId) {
   _enrolledCache.delete(userId);
@@ -10665,20 +10668,20 @@ async function isUnderPlatformKeyCostCap(userId, opts) {
 }
 async function openRouterCredits() {
   if (_orCache && Date.now() - _orCache.at < 5 * 6e4) return _orCache.v;
-  let v = null;
+  let v2 = null;
   try {
     const key = process.env.OPENROUTER_API_KEY;
     if (key) {
       const r = await fetch("https://openrouter.ai/api/v1/credits", { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(8e3) });
       if (r.ok) {
         const j = await r.json();
-        v = { total: Number(j?.data?.total_credits) || 0, usage: Number(j?.data?.total_usage) || 0 };
+        v2 = { total: Number(j?.data?.total_credits) || 0, usage: Number(j?.data?.total_usage) || 0 };
       }
     }
   } catch {
   }
-  _orCache = { at: Date.now(), v };
-  return v;
+  _orCache = { at: Date.now(), v: v2 };
+  return v2;
 }
 async function getAiGasMeter(userId) {
   const [usedCents, capCents, callsToday, admin] = await Promise.all([
@@ -11980,8 +11983,8 @@ __export(signal_groups_exports, {
   collapseToSignals: () => collapseToSignals,
   normSymbol: () => normSymbol
 });
-function normSymbol(v) {
-  return String(v ?? "").split(".")[0].toUpperCase().replace(/[^A-Z0-9]/g, "");
+function normSymbol(v2) {
+  return String(v2 ?? "").split(".")[0].toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 function collapseToSignals(fills) {
   const sorted = [...fills].sort((a, b) => a.entryMs - b.entryMs);
@@ -12146,7 +12149,7 @@ async function pairDayStopHistory(userId, symbol, lookbackDays = 180) {
     if (stopped) cur.stopped += 1;
     perDow.set(dow, cur);
   }
-  return Array.from(perDow.entries()).map(([dayOfWeek, v]) => ({ dayOfWeek, daysActive: v.active, daysStopped: v.stopped })).sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+  return Array.from(perDow.entries()).map(([dayOfWeek, v2]) => ({ dayOfWeek, daysActive: v2.active, daysStopped: v2.stopped })).sort((a, b) => a.dayOfWeek - b.dayOfWeek);
 }
 async function pairDailyStopTable(userId) {
   let stats;
@@ -12185,20 +12188,20 @@ __export(fx_brain_exports, {
   getFxBrain: () => getFxBrain,
   learnFxBrain: () => learnFxBrain
 });
-function adxBucket(v) {
-  if (v == null || !isFinite(v) || v <= 0) return null;
-  if (v < 20) return "ADX <20 (ranging)";
-  if (v < 30) return "ADX 20-29";
-  if (v < 40) return "ADX 30-39";
+function adxBucket(v2) {
+  if (v2 == null || !isFinite(v2) || v2 <= 0) return null;
+  if (v2 < 20) return "ADX <20 (ranging)";
+  if (v2 < 30) return "ADX 20-29";
+  if (v2 < 40) return "ADX 30-39";
   return "ADX 40+ (strong)";
 }
-function dowLabel(v) {
-  if (v == null || !Number.isInteger(Number(v)) || Number(v) < 0 || Number(v) > 6) return null;
-  return DOW_NAMES[Number(v)];
+function dowLabel(v2) {
+  if (v2 == null || !Number.isInteger(Number(v2)) || Number(v2) < 0 || Number(v2) > 6) return null;
+  return DOW_NAMES[Number(v2)];
 }
-function holdRegimeLabel(v) {
-  if (!v) return null;
-  const s = String(v).toLowerCase();
+function holdRegimeLabel(v2) {
+  if (!v2) return null;
+  const s = String(v2).toLowerCase();
   if (s === "trending") return "Trending hold";
   if (s === "ranging") return "Ranging hold";
   if (s === "volatile") return "Volatile/choppy hold";
@@ -12223,8 +12226,8 @@ async function learnFxBrain(userId) {
     pnl: Number(r.profit_loss || 0),
     entryMs: new Date(r.closed_at).getTime() - (Number(r.holding_minutes) || 0) * 6e4
   }))).map((g) => ({ ...g, profit_loss: g.pnl }));
-  const normSymbol2 = (v) => {
-    const base = String(v ?? "").split(".")[0].toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const normSymbol2 = (v2) => {
+    const base = String(v2 ?? "").split(".")[0].toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (!base || /^[0-9]+$/.test(base)) return null;
     return base;
   };
@@ -12457,9 +12460,9 @@ function calcVWAP(candles) {
   let cumPV = 0, cumV = 0;
   for (const c of candles) {
     const tp = (c.h + c.l + c.c) / 3;
-    const v = c.v || 1;
-    cumPV += tp * v;
-    cumV += v;
+    const v2 = c.v || 1;
+    cumPV += tp * v2;
+    cumV += v2;
   }
   return cumV > 0 ? cumPV / cumV : 0;
 }
@@ -12761,9 +12764,9 @@ function aiGrayZoneEnabled() {
   return process.env.AI_GRAY_ZONE !== "off";
 }
 function coerceEaConfidence(raw) {
-  let v = Number(raw) || 0;
-  if (v > 0 && v <= 1) v *= 100;
-  return v;
+  let v2 = Number(raw) || 0;
+  if (v2 > 0 && v2 <= 1) v2 *= 100;
+  return v2;
 }
 function isDecisiveReject(eaConfidenceCoerced, confluenceGrade) {
   return eaConfidenceCoerced < GRAY_ZONE_EA_GATE && !GRAY_ZONE_OVERRIDE_GRADES.includes(String(confluenceGrade).toUpperCase());
@@ -13762,7 +13765,7 @@ function buildTransitionMatrix(symbol, candles, threshold) {
   }
   const prob = emptyCountMatrix();
   for (const from of MARKOV_STATES) {
-    const rowTotal = Object.values(counts[from]).reduce((s, v) => s + v, 0);
+    const rowTotal = Object.values(counts[from]).reduce((s, v2) => s + v2, 0);
     const smoothedTotal = rowTotal + MARKOV_STATES.length;
     for (const to of MARKOV_STATES) {
       prob[from][to] = (counts[from][to] + 1) / smoothedTotal;
@@ -13943,8 +13946,8 @@ var init_paper_costs = __esm({
   "server/services/paper-costs.ts"() {
     "use strict";
     num2 = (name, dflt) => {
-      const v = Number(process.env[name]);
-      return Number.isFinite(v) && v >= 0 ? v : dflt;
+      const v2 = Number(process.env[name]);
+      return Number.isFinite(v2) && v2 >= 0 ? v2 : dflt;
     };
   }
 });
@@ -13979,8 +13982,8 @@ function callBudget() {
 }
 function parsePoolFlow(a) {
   const n = (x) => {
-    const v = Number(x);
-    return Number.isFinite(v) ? v : null;
+    const v2 = Number(x);
+    return Number.isFinite(v2) ? v2 : null;
   };
   const tx = (w) => ({ buys: Number(w?.buys) || 0, sells: Number(w?.sells) || 0, buyers: n(w?.buyers), sellers: n(w?.sellers) });
   return {
@@ -14368,8 +14371,8 @@ function ensurePaperTable() {
 async function getPaperSettings(userId) {
   try {
     const { getRuntimeStateStrict: getRuntimeStateStrict2 } = await Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports));
-    const v = await getRuntimeStateStrict2("crypto_paper", String(userId));
-    return { ...DEFAULTS, ...v || {} };
+    const v2 = await getRuntimeStateStrict2("crypto_paper", String(userId));
+    return { ...DEFAULTS, ...v2 || {} };
   } catch {
     return { ...DEFAULTS };
   }
@@ -14755,12 +14758,12 @@ function withCloseCheckpoint(pathR, finalR) {
   if (pathR == null || finalR == null || !Number.isFinite(finalR)) return pathR;
   return { ...pathR, close: finalR };
 }
-function parsePathR(v) {
-  if (v == null) return null;
-  let o = v;
-  if (typeof v === "string") {
+function parsePathR(v2) {
+  if (v2 == null) return null;
+  let o = v2;
+  if (typeof v2 === "string") {
     try {
-      o = JSON.parse(v);
+      o = JSON.parse(v2);
     } catch {
       return null;
     }
@@ -14924,18 +14927,18 @@ function aggregateFavorBuckets(rows) {
       (g.get(k2) ?? g.set(k2, []).get(k2)).push(r.rMultiple);
     }
   }
-  return Array.from(g.entries()).map(([k2, v]) => {
+  return Array.from(g.entries()).map(([k2, v2]) => {
     const [strategy, dim, bucket] = k2.split("|");
-    const avgR = v.reduce((a, b) => a + b, 0) / v.length;
-    const winRate2 = v.filter((x) => x > 0).length / v.length;
+    const avgR = v2.reduce((a, b) => a + b, 0) / v2.length;
+    const winRate2 = v2.filter((x) => x > 0).length / v2.length;
     return {
       strategy,
       dim,
       bucket,
-      n: v.length,
+      n: v2.length,
       avgR,
       winRate: winRate2,
-      favor: v.length >= FAVOR_MIN_N && avgR >= FAVOR_MIN_AVG_R && winRate2 >= FAVOR_MIN_WIN_RATE
+      favor: v2.length >= FAVOR_MIN_N && avgR >= FAVOR_MIN_AVG_R && winRate2 >= FAVOR_MIN_WIN_RATE
     };
   }).sort((a, b) => b.avgR - a.avgR || b.n - a.n);
 }
@@ -14959,10 +14962,10 @@ function gradeSizeMultiplier(grade) {
 }
 async function getRecipeDefaults(userId) {
   try {
-    const v = await getRuntimeStateStrict(DEFAULTS_SCOPE, defaultsKey(userId));
-    if (v && typeof v === "object" && !Array.isArray(v)) {
+    const v2 = await getRuntimeStateStrict(DEFAULTS_SCOPE, defaultsKey(userId));
+    if (v2 && typeof v2 === "object" && !Array.isArray(v2)) {
       const out = {};
-      for (const [k2, val] of Object.entries(v)) {
+      for (const [k2, val] of Object.entries(v2)) {
         if (RECIPE_IDS.includes(val) && val !== "R0") out[k2] = val;
       }
       return out;
@@ -15249,18 +15252,18 @@ function aggregateLaneFavorBuckets(rows) {
       (g.get(k2) ?? g.set(k2, []).get(k2)).push(r.rMultiple);
     }
   }
-  return Array.from(g.entries()).map(([k2, v]) => {
+  return Array.from(g.entries()).map(([k2, v2]) => {
     const [strategy, dim, bucket] = k2.split("|");
-    const avgR = v.reduce((a, b) => a + b, 0) / v.length;
-    const winRate2 = v.filter((x) => x > 0).length / v.length;
+    const avgR = v2.reduce((a, b) => a + b, 0) / v2.length;
+    const winRate2 = v2.filter((x) => x > 0).length / v2.length;
     return {
       strategy,
       dim,
       bucket,
-      n: v.length,
+      n: v2.length,
       avgR,
       winRate: winRate2,
-      favor: v.length >= FAVOR_MIN_N && avgR >= FAVOR_MIN_AVG_R && winRate2 >= FAVOR_MIN_WIN_RATE
+      favor: v2.length >= FAVOR_MIN_N && avgR >= FAVOR_MIN_AVG_R && winRate2 >= FAVOR_MIN_WIN_RATE
     };
   }).sort((a, b) => b.avgR - a.avgR || b.n - a.n);
 }
@@ -15459,10 +15462,10 @@ async function computeLaneGradeProof(lane, userId, days = 60) {
 }
 async function getLaneRecipeDefaults(lane, userId) {
   try {
-    const v = await getRuntimeStateStrict(DEFAULTS_SCOPE2, laneDefaultsKey(lane, userId));
-    if (v && typeof v === "object" && !Array.isArray(v)) {
+    const v2 = await getRuntimeStateStrict(DEFAULTS_SCOPE2, laneDefaultsKey(lane, userId));
+    if (v2 && typeof v2 === "object" && !Array.isArray(v2)) {
       const out = {};
-      for (const [k2, val] of Object.entries(v)) {
+      for (const [k2, val] of Object.entries(v2)) {
         if (["R0", "R1", "R2", "R3", "R4"].includes(val) && val !== "R0") out[k2] = val;
       }
       return out;
@@ -15564,8 +15567,8 @@ var init_win_side_lanes = __esm({
     init_runtime_state();
     init_win_side_brain();
     WIN_SIDE_LANES = ["sol", "crypto", "fx"];
-    isWinSideLane = (v) => v === "sol" || v === "crypto" || v === "fx";
-    numOrNull = (v) => v == null ? null : Number.isFinite(Number(v)) ? Number(v) : null;
+    isWinSideLane = (v2) => v2 === "sol" || v2 === "crypto" || v2 === "fx";
+    numOrNull = (v2) => v2 == null ? null : Number.isFinite(Number(v2)) ? Number(v2) : null;
     _favorCache2 = /* @__PURE__ */ new Map();
     DEFAULTS_SCOPE2 = "win_side_brain";
     laneDefaultsKey = (lane, userId) => `recipe_defaults:${lane}:${userId}`;
@@ -15615,11 +15618,11 @@ __export(entry_variants_exports, {
   variantLifecycle: () => variantLifecycle,
   variantResolvedCount: () => variantResolvedCount
 });
-function validateVariantKnobs(v) {
-  if (v == null || typeof v !== "object" || Array.isArray(v)) return false;
-  if (Object.keys(v).length !== KNOB_KEYS.length) return false;
-  for (const k2 of KNOB_KEYS) if (!(k2 in v)) return false;
-  return TRIGGER_STYLES.includes(v.trigger_style) && CONFIRM_BARS.includes(v.confirm_bars) && MIN_STRENGTHS.includes(v.min_strength) && CONTEXT_FILTERS.includes(v.context_filter) && ENTRY_DELAYS.includes(v.entry_delay_min);
+function validateVariantKnobs(v2) {
+  if (v2 == null || typeof v2 !== "object" || Array.isArray(v2)) return false;
+  if (Object.keys(v2).length !== KNOB_KEYS.length) return false;
+  for (const k2 of KNOB_KEYS) if (!(k2 in v2)) return false;
+  return TRIGGER_STYLES.includes(v2.trigger_style) && CONFIRM_BARS.includes(v2.confirm_bars) && MIN_STRENGTHS.includes(v2.min_strength) && CONTEXT_FILTERS.includes(v2.context_filter) && ENTRY_DELAYS.includes(v2.entry_delay_min);
 }
 function parseVariantKnobs(raw) {
   return validateVariantKnobs(raw) ? { ...raw } : null;
@@ -15650,8 +15653,8 @@ function variantLifecycle(resolved, createdAtMs, nowMs = Date.now()) {
 }
 async function loadActiveSets(userId) {
   try {
-    const v = await getRuntimeStateStrict(SCOPE3, activeKey(userId));
-    if (v && typeof v === "object" && !Array.isArray(v)) return v;
+    const v2 = await getRuntimeStateStrict(SCOPE3, activeKey(userId));
+    if (v2 && typeof v2 === "object" && !Array.isArray(v2)) return v2;
   } catch {
   }
   return {};
@@ -15698,10 +15701,10 @@ async function rotateVariantSlots(userId, resolvedByVariant, strategies) {
 }
 async function getVariantDefaults(userId) {
   try {
-    const v = await getRuntimeStateStrict(SCOPE3, defaultsKey2(userId));
-    if (v && typeof v === "object" && !Array.isArray(v)) {
+    const v2 = await getRuntimeStateStrict(SCOPE3, defaultsKey2(userId));
+    if (v2 && typeof v2 === "object" && !Array.isArray(v2)) {
       const out = {};
-      for (const [k2, val] of Object.entries(v)) {
+      for (const [k2, val] of Object.entries(v2)) {
         if (typeof val === "string" && val !== "V0") out[k2] = val;
       }
       return out;
@@ -15791,11 +15794,11 @@ async function storeProposedVariants(userId, strategy, proposals) {
   return ids;
 }
 async function knownVariants(userId, strategy) {
-  const starter = STARTER_MENU.map((v) => ({
-    id: v.id,
+  const starter = STARTER_MENU.map((v2) => ({
+    id: v2.id,
     strategy,
-    knobs: v.knobs,
-    class: variantClass(v.knobs),
+    knobs: v2.knobs,
+    class: variantClass(v2.knobs),
     source: "starter",
     hypothesis: null,
     createdAtMs: 0
@@ -15804,7 +15807,7 @@ async function knownVariants(userId, strategy) {
   return [...starter, ...proposed];
 }
 function findVariant(variants, variantId) {
-  return variants.find((v) => v.id === variantId);
+  return variants.find((v2) => v2.id === variantId);
 }
 function filterAccepts(knobs, c, ctx, strategy) {
   if (knobs.min_strength > 1) {
@@ -15832,9 +15835,9 @@ function bestSessionOf(trades) {
     (g.get(t.session) ?? g.set(t.session, []).get(t.session)).push(t.rMultiple);
   }
   let best = null, bestAvg = -Infinity;
-  for (const [s, v] of Array.from(g.entries())) {
-    if (v.length < 10) continue;
-    const avg = v.reduce((a, b) => a + b, 0) / v.length;
+  for (const [s, v2] of Array.from(g.entries())) {
+    if (v2.length < 10) continue;
+    const avg = v2.reduce((a, b) => a + b, 0) / v2.length;
     if (avg > bestAvg) {
       bestAvg = avg;
       best = s;
@@ -16037,28 +16040,28 @@ async function computeVariantReports(userId, days = 60, parentThreshold = 70) {
     const variants = await knownVariants(userId, strategy).catch(() => []);
     const active = await getActiveVariants(userId, strategy).catch(() => ({ active: [...INITIAL_ACTIVE_VARIANTS], queued: [...INITIAL_QUEUED_VARIANTS] }));
     const reports = [];
-    for (const v of variants) {
-      if (v.id === "V0") continue;
-      const cls = v.class;
+    for (const v2 of variants) {
+      if (v2.id === "V0") continue;
+      const cls = v2.class;
       let variantRs;
       if (cls === "F") {
         const ctx = { parentThreshold, favorBuckets, bestSession };
-        variantRs = parent.filter((t) => filterAccepts(v.knobs, { score: t.score, htfAligned: t.htfAligned, session: t.session, buckets: t.buckets }, ctx, strategy)).map((t) => t.rMultiple).filter((r) => r != null && Number.isFinite(r));
+        variantRs = parent.filter((t) => filterAccepts(v2.knobs, { score: t.score, htfAligned: t.htfAligned, session: t.session, buckets: t.buckets }, ctx, strategy)).map((t) => t.rMultiple).filter((r) => r != null && Number.isFinite(r));
       } else {
-        variantRs = await loadVariantTrades(userId, strategy, v.id, days);
+        variantRs = await loadVariantTrades(userId, strategy, v2.id, days);
       }
-      const standing = gradeVariantStanding(v.id, cls, variantRs, parentRs);
-      const resolved = cls === "F" ? variantRs.length : await resolvedCount(userId, strategy, v.id);
-      const life = variantLifecycle(resolved, v.createdAtMs || Date.now());
-      const status = life === "retired" ? "retired" : life === "starved" ? "starved" : active.active.includes(v.id) ? "active" : "queued";
+      const standing = gradeVariantStanding(v2.id, cls, variantRs, parentRs);
+      const resolved = cls === "F" ? variantRs.length : await resolvedCount(userId, strategy, v2.id);
+      const life = variantLifecycle(resolved, v2.createdAtMs || Date.now());
+      const status = life === "retired" ? "retired" : life === "starved" ? "starved" : active.active.includes(v2.id) ? "active" : "queued";
       reports.push({
-        variantId: v.id,
+        variantId: v2.id,
         strategy,
         class: cls,
-        source: v.source,
-        hypothesis: v.hypothesis,
-        blurb: STARTER_MENU.find((m) => m.id === v.id)?.blurb ?? describeKnobs(v.knobs),
-        knobs: v.knobs,
+        source: v2.source,
+        hypothesis: v2.hypothesis,
+        blurb: STARTER_MENU.find((m) => m.id === v2.id)?.blurb ?? describeKnobs(v2.knobs),
+        knobs: v2.knobs,
         status,
         standing
       });
@@ -16098,7 +16101,7 @@ async function buildEntryVariantLoopSection(userId) {
   try {
     const reports = await computeVariantReports(userId);
     return {
-      leaders: reports.filter((r) => r.leader != null).map((r) => ({ strategy: r.strategy, variantId: r.leader, deltaR: r.leaderDeltaR, n: r.variants.find((v) => v.variantId === r.leader)?.standing.n ?? 0 })),
+      leaders: reports.filter((r) => r.leader != null).map((r) => ({ strategy: r.strategy, variantId: r.leader, deltaR: r.leaderDeltaR, n: r.variants.find((v2) => v2.variantId === r.leader)?.standing.n ?? 0 })),
       proposals: reports.reduce((a, r) => a + r.proposals.length, 0),
       flatStrategies: reports.filter((r) => r.allFlat).map((r) => r.strategy)
     };
@@ -16134,7 +16137,7 @@ var init_entry_variants = __esm({
       { id: "V3", knobs: { ...CONTROL_KNOBS, trigger_style: "pullback" }, blurb: "Pullback \u2014 enters after a 0.3\xD7ATR retrace" },
       { id: "V4", knobs: { ...CONTROL_KNOBS, context_filter: "htf_aligned" }, blurb: "Aligned \u2014 only with the higher-timeframe trend" }
     ];
-    STARTER_VARIANT_IDS = STARTER_MENU.map((v) => v.id);
+    STARTER_VARIANT_IDS = STARTER_MENU.map((v2) => v2.id);
     MAX_ACTIVE_VARIANTS_PER_STRATEGY = 3;
     INITIAL_ACTIVE_VARIANTS = ["V1", "V2", "V4"];
     INITIAL_QUEUED_VARIANTS = ["V3"];
@@ -16176,11 +16179,11 @@ function summarizeStrategyRows(rows) {
     const label = `${String(s).padStart(2, "0")}-${String(s + 4).padStart(2, "0")}ET`;
     (hourGroups.get(label) ?? hourGroups.set(label, []).get(label)).push(r.rMultiple);
   }
-  const hourStats = Array.from(hourGroups.entries()).filter(([, v]) => v.length >= 3).map(([label, v]) => ({
+  const hourStats = Array.from(hourGroups.entries()).filter(([, v2]) => v2.length >= 3).map(([label, v2]) => ({
     label,
-    n: v.length,
-    losses: v.filter((r) => r < 0).length,
-    avgR: v.reduce((a, b) => a + b, 0) / v.length
+    n: v2.length,
+    losses: v2.filter((r) => r < 0).length,
+    avgR: v2.reduce((a, b) => a + b, 0) / v2.length
   })).sort((a, b) => a.avgR - b.avgR);
   const worstHourWindow = hourStats.length ? hourStats[0] : null;
   const bestHourWindow = hourStats.length ? hourStats[hourStats.length - 1] : null;
@@ -16190,13 +16193,13 @@ function summarizeStrategyRows(rows) {
     if (r.sessionEt == null || r.rMultiple == null || !Number.isFinite(r.rMultiple)) continue;
     (sessionGroups.get(r.sessionEt) ?? sessionGroups.set(r.sessionEt, []).get(r.sessionEt)).push(r.rMultiple);
   }
-  const sessionStats = Array.from(sessionGroups.entries()).filter(([, v]) => v.length >= 5).map(([session3, v]) => ({ session: session3, n: v.length, avgR: v.reduce((a, b) => a + b, 0) / v.length })).sort((a, b) => a.avgR - b.avgR);
+  const sessionStats = Array.from(sessionGroups.entries()).filter(([, v2]) => v2.length >= 5).map(([session3, v2]) => ({ session: session3, n: v2.length, avgR: v2.reduce((a, b) => a + b, 0) / v2.length })).sort((a, b) => a.avgR - b.avgR);
   const worstSession = sessionStats.length ? sessionStats[0] : null;
   const bestSession = sessionStats.length ? sessionStats[sessionStats.length - 1] : null;
   const split = (aligned) => {
-    const v = rows.filter((r) => r.htfAligned === aligned && r.rMultiple != null && Number.isFinite(r.rMultiple)).map((r) => r.rMultiple);
-    if (v.length < 5) return null;
-    return { n: v.length, avgR: avgOf(v), winRate: v.filter((r) => r > 0).length / v.length };
+    const v2 = rows.filter((r) => r.htfAligned === aligned && r.rMultiple != null && Number.isFinite(r.rMultiple)).map((r) => r.rMultiple);
+    if (v2.length < 5) return null;
+    return { n: v2.length, avgR: avgOf(v2), winRate: v2.filter((r) => r > 0).length / v2.length };
   };
   return {
     n: rs.length,
@@ -16238,13 +16241,13 @@ async function loadStrategyAggregateRows(userId, strategy) {
   }));
 }
 async function readProposalClock(userId, strategy) {
-  const v = await getRuntimeStateStrict(SCOPE4, proposalClockKey(userId, strategy));
-  if (v == null) return null;
-  if (typeof v === "number" && Number.isFinite(v)) return v;
-  if (typeof v === "string") {
-    const asNum = Number(v);
-    if (Number.isFinite(asNum) && v.trim() !== "") return asNum;
-    const asDate = Date.parse(v);
+  const v2 = await getRuntimeStateStrict(SCOPE4, proposalClockKey(userId, strategy));
+  if (v2 == null) return null;
+  if (typeof v2 === "number" && Number.isFinite(v2)) return v2;
+  if (typeof v2 === "string") {
+    const asNum = Number(v2);
+    if (Number.isFinite(asNum) && v2.trim() !== "") return asNum;
+    const asDate = Date.parse(v2);
     if (Number.isFinite(asDate)) return asDate;
   }
   return null;
@@ -16362,7 +16365,7 @@ async function maybeProposeEntryVariants(userId, strategy) {
     const favorBuckets = await computeWinSideFavorBuckets(userId).catch(() => []);
     const reports = await computeVariantReports(userId).catch(() => []);
     const report = reports.find((r) => r.strategy === strategy);
-    const racingLines = (report?.variants ?? []).filter((v) => v.status === "active" || v.status === "queued").map((v) => `${v.variantId} (${describeKnobs(v.knobs)}; n=${v.standing.n}, \u0394R ${fmtR(v.standing.deltaR)})`);
+    const racingLines = (report?.variants ?? []).filter((v2) => v2.status === "active" || v2.status === "queued").map((v2) => `${v2.variantId} (${describeKnobs(v2.knobs)}; n=${v2.standing.n}, \u0394R ${fmtR(v2.standing.deltaR)})`);
     if (!await aiKeyConfigured(userId)) return { proposed: [], skipped: "no-key" };
     stampProposalClock(userId, strategy);
     const prompt = buildProposalPrompt({ strategy, aggregates, favorBuckets, racingLines });
@@ -16373,7 +16376,7 @@ async function maybeProposeEntryVariants(userId, strategy) {
     for (const c of candidates) {
       if (accepted.length >= PROPOSAL_MAX_VARIANTS) break;
       if (knobsEqual(c.knobs, CONTROL_KNOBS)) continue;
-      if (known.some((v) => knobsEqual(v.knobs, c.knobs))) continue;
+      if (known.some((v2) => knobsEqual(v2.knobs, c.knobs))) continue;
       if (accepted.some((a) => knobsEqual(a.knobs, c.knobs))) continue;
       accepted.push(c);
     }
@@ -16532,7 +16535,7 @@ function nextThrottleState(existing, trends, nowMs, pauseDays, windowDays = 14) 
     if (!t.throttleLane || t.classification !== "degrading") continue;
     const k2 = throttleKey(t.userId, t.engine, t.strategy);
     if (kept.has(k2)) continue;
-    const fmt4 = (v, u) => v == null ? "?" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}${u}`;
+    const fmt4 = (v2, u) => v2 == null ? "?" : `${v2 >= 0 ? "+" : ""}${v2.toFixed(2)}${u}`;
     const entry = {
       userId: t.userId,
       engine: t.engine,
@@ -16567,16 +16570,16 @@ function buildSnapshot2(atMs, bounds, trends, throttled, winSide, winSideLanes, 
 }
 async function loadSnapshots() {
   try {
-    const v = await getRuntimeStateStrict(SNAPSHOT_SCOPE, STORE_KEY);
-    return Array.isArray(v) ? v : [];
+    const v2 = await getRuntimeStateStrict(SNAPSHOT_SCOPE, STORE_KEY);
+    return Array.isArray(v2) ? v2 : [];
   } catch {
     return [];
   }
 }
 async function loadThrottleEntries() {
   try {
-    const v = await getRuntimeStateStrict(THROTTLE_SCOPE, STORE_KEY);
-    if (v && typeof v === "object" && Array.isArray(v.entries)) return v.entries;
+    const v2 = await getRuntimeStateStrict(THROTTLE_SCOPE, STORE_KEY);
+    if (v2 && typeof v2 === "object" && Array.isArray(v2.entries)) return v2.entries;
     return [];
   } catch {
     return [];
@@ -17073,7 +17076,7 @@ function adjustTrailBrainParams(engine, params, ev) {
   if (ev.brainTrades < min || ev.brainAvgFinal == null) {
     return { action: "none", reason: `watching \u2014 ${ev.brainTrades}/${min} brain-guided closes so far` };
   }
-  const fmt4 = (v) => `${v >= 0 ? "+" : ""}${v.toFixed(unit === "R" ? 2 : 1)}${unit === "R" ? "R" : "%"}`;
+  const fmt4 = (v2) => `${v2 >= 0 ? "+" : ""}${v2.toFixed(unit === "R" ? 2 : 1)}${unit === "R" ? "R" : "%"}`;
   const hasBase = ev.baseTrades >= MIN_BASELINE && ev.baseAvgFinal != null;
   if (hasBase && ev.brainAvgFinal <= ev.baseAvgFinal - c.harmDelta) {
     const loosest = params.trailDist >= c.trailDist[1] - 1e-9 && params.activation >= c.activation[1] - 1e-9;
@@ -17111,8 +17114,8 @@ async function loadTrailBrainStore(userId) {
   let store4 = { groups: {} };
   let ok = true;
   try {
-    const v = await getRuntimeStateStrict(STORE_SCOPE, String(userId));
-    if (v && typeof v === "object" && v.groups && typeof v.groups === "object") store4 = v;
+    const v2 = await getRuntimeStateStrict(STORE_SCOPE, String(userId));
+    if (v2 && typeof v2 === "object" && v2.groups && typeof v2.groups === "object") store4 = v2;
   } catch {
     ok = false;
   }
@@ -17129,8 +17132,8 @@ async function saveTrailBrainStore(userId, store4) {
 }
 async function getTrailBrainSettings(userId) {
   try {
-    const v = await getRuntimeStateStrict(SETTINGS_SCOPE, String(userId));
-    if (v && typeof v === "object" && v.engines) return v;
+    const v2 = await getRuntimeStateStrict(SETTINGS_SCOPE, String(userId));
+    if (v2 && typeof v2 === "object" && v2.engines) return v2;
   } catch {
   }
   return { engines: {} };
@@ -17243,8 +17246,8 @@ function logTrailBrainDecision(userId, entry) {
 }
 async function getTrailBrainLog(userId) {
   try {
-    const v = await getRuntimeStateStrict(LOG_SCOPE, String(userId));
-    const stored = Array.isArray(v) ? v : [];
+    const v2 = await getRuntimeStateStrict(LOG_SCOPE, String(userId));
+    const stored = Array.isArray(v2) ? v2 : [];
     const pending = _logBuffer.get(userId)?.entries ?? [];
     return [...stored, ...pending].slice(-40).reverse();
   } catch {
@@ -17270,7 +17273,7 @@ function takeTrailBrainFxAttribution(userId, symbol, direction) {
 }
 function trailBrainParamsSummary(engine, p2) {
   const u = trailBrainUnit(engine) === "R" ? "R" : "%";
-  const f = (v) => `${v}${u}`;
+  const f = (v2) => `${v2}${u}`;
   const locks = p2.lockSteps.map((s) => `locks ${f(s.lock)} at ${f(s.atPeak)}`).join(", ");
   return `arms at ${f(p2.activation)}, trails ${f(p2.trailDist)} behind the peak, gives back at most ${f(p2.giveBackCap)}${locks ? `, ${locks}` : ""}`;
 }
@@ -17310,10 +17313,10 @@ var init_trail_brain = __esm({
       sol: "TRAIL_BRAIN_SOL",
       kalshi: "TRAIL_BRAIN_KALSHI"
     };
-    clampNum = (v, [lo2, hi2], fallback) => Number.isFinite(v) ? Math.min(hi2, Math.max(lo2, v)) : fallback;
-    rEnv = (v, dflt, lo2, hi2) => {
-      const n = Number(v);
-      return Number.isFinite(n) && v != null && v !== "" ? Math.min(hi2, Math.max(lo2, n)) : dflt;
+    clampNum = (v2, [lo2, hi2], fallback) => Number.isFinite(v2) ? Math.min(hi2, Math.max(lo2, v2)) : fallback;
+    rEnv = (v2, dflt, lo2, hi2) => {
+      const n = Number(v2);
+      return Number.isFinite(n) && v2 != null && v2 !== "" ? Math.min(hi2, Math.max(lo2, n)) : dflt;
     };
     TRAIL_BRAIN_MIN_EVIDENCE = () => Math.max(3, Math.floor(Number(process.env.TRAIL_BRAIN_MIN_TRADES ?? 10) || 10));
     MIN_BASELINE = 5;
@@ -18293,8 +18296,8 @@ function utcDayOf(nowMs) {
 }
 function numOrNull2(x) {
   if (x == null) return null;
-  const v = Number(x);
-  return Number.isFinite(v) ? v : null;
+  const v2 = Number(x);
+  return Number.isFinite(v2) ? v2 : null;
 }
 function isTodayUtc(time, nowMs) {
   const s = String(time ?? "").trim();
@@ -18451,8 +18454,8 @@ async function fetchCalendarReal() {
   const events = await newsService.fetchEconomicCalendar(1);
   return events || [];
 }
-function isBriefShape(v) {
-  return !!v && typeof v === "object" && typeof v.computedAt === "string" && typeof v.utcDay === "string" && typeof v.crashFlag === "boolean";
+function isBriefShape(v2) {
+  return !!v2 && typeof v2 === "object" && typeof v2.computedAt === "string" && typeof v2.utcDay === "string" && typeof v2.crashFlag === "boolean";
 }
 function createSentimentBriefService(deps = {}) {
   const sources = deps.sources ?? defaultSources;
@@ -18546,8 +18549,8 @@ var init_sentiment_brief = __esm({
     runtimeStateStore = {
       read: async () => {
         try {
-          const v = await getRuntimeStateStrict(BRIEF_SCOPE, BRIEF_KEY);
-          return isBriefShape(v) ? v : null;
+          const v2 = await getRuntimeStateStrict(BRIEF_SCOPE, BRIEF_KEY);
+          return isBriefShape(v2) ? v2 : null;
         } catch {
           return null;
         }
@@ -18603,7 +18606,7 @@ function validateWatchPlan(raw, ctx) {
     if (p2.status !== "watching" && p2.status !== "triggered") return null;
     const px = ctx.currentPrice;
     if (!isPos(px)) return null;
-    const band = (v) => Math.abs(v - px) / px <= PLAN_PRICE_SANITY_PCT;
+    const band = (v2) => Math.abs(v2 - px) / px <= PLAN_PRICE_SANITY_PCT;
     if (![p2.entryZone.low, p2.entryZone.high, p2.trigger.level, p2.stopLoss, p2.takeProfit, p2.invalidation].every(band)) return null;
     if (p2.direction === "BUY") {
       if (!(p2.stopLoss < p2.entryZone.low)) return null;
@@ -18696,8 +18699,8 @@ function buildWatchPlanPrompt(input) {
   const csv = candles.map((k2) => `${fmt(k2.o)},${fmt(k2.h)},${fmt(k2.l)},${fmt(k2.c)}`).join("\n");
   const ind = input.indicators || {};
   const indBits = [];
-  const pick3 = (label, v) => {
-    const n = Number(v);
+  const pick3 = (label, v2) => {
+    const n = Number(v2);
     if (Number.isFinite(n)) indBits.push(`${label}=${fmt(n)}`);
   };
   pick3("RSI", ind.rsi ?? ind.rsi14);
@@ -19084,7 +19087,7 @@ function validateCryptoWatchPlan(raw, ctx) {
     if (p2.status !== "watching" && p2.status !== "triggered") return null;
     const px = ctx.currentPrice;
     if (!isPos2(px)) return null;
-    const band = (v) => Math.abs(v - px) / px <= CRYPTO_PLAN_PRICE_SANITY_PCT;
+    const band = (v2) => Math.abs(v2 - px) / px <= CRYPTO_PLAN_PRICE_SANITY_PCT;
     if (![p2.entryZone.low, p2.entryZone.high, p2.trigger.level, p2.stopLoss, p2.takeProfit, p2.invalidation].every(band)) return null;
     const long = p2.direction === "long";
     if (long) {
@@ -19560,14 +19563,14 @@ function buyShare(w) {
 function runnerEnabled(id) {
   return process.env[`CRYPTO_RUNNER_${id.toUpperCase()}`] !== "off";
 }
-function emaSeries(v, n) {
+function emaSeries(v2, n) {
   const out = [];
-  if (v.length < n) return out;
+  if (v2.length < n) return out;
   const k2 = 2 / (n + 1);
-  let e = v.slice(0, n).reduce((a, b) => a + b, 0) / n;
+  let e = v2.slice(0, n).reduce((a, b) => a + b, 0) / n;
   out[n - 1] = e;
-  for (let i = n; i < v.length; i++) {
-    e = v[i] * k2 + e * (1 - k2);
+  for (let i = n; i < v2.length; i++) {
+    e = v2[i] * k2 + e * (1 - k2);
     out[i] = e;
   }
   return out;
@@ -19638,7 +19641,7 @@ function makePortRunners(fetchBars2, entryOf = () => void 0) {
     };
     const n = Object.values(checks).filter(Boolean).length;
     const h4 = bias(to4h(h1).map((b) => b.c), 5, 10);
-    const why = `${n}/5 (${Object.entries(checks).filter(([, v]) => v).map(([k2]) => k2).join(", ")}), 4h bias ${h4 ?? "n/a"}`;
+    const why = `${n}/5 (${Object.entries(checks).filter(([, v2]) => v2).map(([k2]) => k2).join(", ")}), 4h bias ${h4 ?? "n/a"}`;
     if (n >= 4 && h4 === dir) return res(S, "signal", `${symbol}: sniper ${dir} \u2014 ${why}`, price, 60 + n * 7, dir);
     return res(S, "watching", `${symbol}: sniper ${dir} \u2014 ${why}`, price, 40 + n * 5);
   };
@@ -19884,11 +19887,11 @@ function createConfirmationCache(opts = {}) {
     if (now - last2 < FLOOR_MS) {
       let best = null;
       const prefix = `${userId}:${symbol}:${timeframe}:${direction}${discriminator ? `:${discriminator}` : ""}:`;
-      for (const [ck, v] of Array.from(cache14.entries())) {
+      for (const [ck, v2] of Array.from(cache14.entries())) {
         if (!ck.startsWith(prefix)) continue;
         if (!/^\d+$/.test(ck.slice(prefix.length))) continue;
-        if (now - v.at > STALE_USABLE_MS) continue;
-        if (!best || v.at > best.at) best = v;
+        if (now - v2.at > STALE_USABLE_MS) continue;
+        if (!best || v2.at > best.at) best = v2;
       }
       if (best) {
         throttled++;
@@ -19905,7 +19908,7 @@ function createConfirmationCache(opts = {}) {
     cache14.set(bandKey(userId, symbol, timeframe, direction, eaConfidence, price, discriminator), { verdict, at: now, eaConfidence, price, barCloseAt });
     lastCallAt2.set(symbolKey(userId, symbol, timeframe), now);
     if (cache14.size > 500) {
-      for (const [k2, v] of Array.from(cache14.entries())) if (now - v.at > STALE_USABLE_MS) cache14.delete(k2);
+      for (const [k2, v2] of Array.from(cache14.entries())) if (now - v2.at > STALE_USABLE_MS) cache14.delete(k2);
     }
   }
   function stats() {
@@ -20379,17 +20382,17 @@ function quantile(s, q) {
 function aggregate(rows) {
   const g = /* @__PURE__ */ new Map();
   for (const r of rows) {
-    const v = Number(r.net_pct);
-    if (!Number.isFinite(v)) continue;
+    const v2 = Number(r.net_pct);
+    if (!Number.isFinite(v2)) continue;
     for (const [dim, bucket] of Object.entries({ ...bucketsOf(r), all: "all" })) {
       const k2 = `${r.strategy}|${dim}|${bucket}`;
-      (g.get(k2) ?? g.set(k2, []).get(k2)).push(v);
+      (g.get(k2) ?? g.set(k2, []).get(k2)).push(v2);
     }
   }
   const minN = num4("CRYPTO_SHADOW_STATS_MIN_N", 15), fav = num4("CRYPTO_SHADOW_FAVOR_MEDIAN_PCT", 0.5), avd = num4("CRYPTO_SHADOW_AVOID_MEDIAN_PCT", 1);
-  return Array.from(g.entries()).map(([k2, v]) => {
+  return Array.from(g.entries()).map(([k2, v2]) => {
     const [strategy, dim, bucket] = k2.split("|");
-    const s = v.slice().sort((a, b) => a - b);
+    const s = v2.slice().sort((a, b) => a - b);
     const med = quantile(s, 0.5);
     const verdict = s.length >= minN ? med > fav ? "favor" : med < -avd ? "avoid" : "learning" : "learning";
     return { strategy, dim, bucket, n: s.length, medianNet: med, winRate: s.filter((x) => x > 0).length / s.length, verdict };
@@ -20446,7 +20449,7 @@ function judgeStampFromConfirmation(conf, proposed) {
 async function judgeCryptoShadowEntry(args, confirmFn) {
   if (!cryptoShadowAiJudgeOn()) return NO_VERDICT("judge_off");
   const TIMEOUT = Symbol("judge-timeout");
-  let timer2;
+  let timer3;
   try {
     const fn = confirmFn ?? (await Promise.resolve().then(() => (init_crypto_ai_confirmation(), crypto_ai_confirmation_exports))).getCryptoAiConfirmation;
     const conf = await Promise.race([
@@ -20464,8 +20467,8 @@ async function judgeCryptoShadowEntry(args, confirmFn) {
         evidence: args.evidence
       }),
       new Promise((resolve) => {
-        timer2 = setTimeout(() => resolve(TIMEOUT), JUDGE_TIMEOUT_MS());
-        timer2.unref?.();
+        timer3 = setTimeout(() => resolve(TIMEOUT), JUDGE_TIMEOUT_MS());
+        timer3.unref?.();
       })
     ]);
     if (conf === TIMEOUT) return NO_VERDICT("timeout");
@@ -20473,18 +20476,18 @@ async function judgeCryptoShadowEntry(args, confirmFn) {
   } catch {
     return NO_VERDICT("exception");
   } finally {
-    if (timer2) clearTimeout(timer2);
+    if (timer3) clearTimeout(timer3);
   }
 }
 function aggregateAiJudge(rows) {
   const g = /* @__PURE__ */ new Map();
   for (const r of rows) {
-    const v = String(r.judge_verdict || "");
-    if (v !== "confirmed" && v !== "not_confirmed" && v !== "no_verdict") continue;
+    const v2 = String(r.judge_verdict || "");
+    if (v2 !== "confirmed" && v2 !== "not_confirmed" && v2 !== "no_verdict") continue;
     if (r.net_pct == null) continue;
     const net = Number(r.net_pct);
     if (!Number.isFinite(net)) continue;
-    const k2 = `${r.direction === "short" ? "short" : "long"}|${v}`;
+    const k2 = `${r.direction === "short" ? "short" : "long"}|${v2}`;
     const e = g.get(k2) ?? g.set(k2, { nets: [], rs: [] }).get(k2);
     e.nets.push(net);
     const rv = r.r_multiple == null ? NaN : Number(r.r_multiple);
@@ -21055,8 +21058,8 @@ var init_crypto_shadow = __esm({
     init_win_side_brain();
     init_win_side_lanes();
     num4 = (n, d) => {
-      const v = Number(process.env[n]);
-      return Number.isFinite(v) && v > 0 ? v : d;
+      const v2 = Number(process.env[n]);
+      return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
     shadowAllEnabled = () => process.env.CRYPTO_SHADOW_ALL !== "off";
     MAX_OPEN = () => Math.floor(num4("CRYPTO_SHADOW_MAX_OPEN", 30));
@@ -21302,9 +21305,9 @@ function decodeBase58(s) {
   if (!s || typeof s !== "string") return null;
   const le = [0];
   for (const ch of s) {
-    const v = B58_MAP.get(ch);
-    if (v === void 0) return null;
-    let carry = v;
+    const v2 = B58_MAP.get(ch);
+    if (v2 === void 0) return null;
+    let carry = v2;
     for (let i = 0; i < le.length; i++) {
       const x = le[i] * 58 + carry;
       le[i] = x & 255;
@@ -21836,15 +21839,15 @@ async function getSolFollowerReport(userId) {
     }
     const lags = mine.map((c) => c.entry_lag_sec).filter((x) => x != null).map(Number);
     const stats = { trades, wins, avgNetPct, avgR, weeklyNetPct: Array.from(weeks.values()) };
-    const v = walletVerdict(stats);
+    const v2 = walletVerdict(stats);
     return {
       ...stats,
       wallet: w.wallet,
       label: w.label,
       openCount: open2.filter((o) => o.leader_wallet === w.wallet).length,
       avgEntryLagSec: lags.length ? lags.reduce((a, b) => a + b, 0) / lags.length : null,
-      verdict: v.verdict,
-      verdictLine: v.line
+      verdict: v2.verdict,
+      verdictLine: v2.line
     };
   });
   return {
@@ -21866,12 +21869,12 @@ var init_sol_follower = __esm({
     init_paper_costs();
     init_trail_brain();
     _envInt = (n, d) => {
-      const v = Number(process.env[n]);
-      return Number.isFinite(v) && v > 0 ? Math.floor(v) : d;
+      const v2 = Number(process.env[n]);
+      return Number.isFinite(v2) && v2 > 0 ? Math.floor(v2) : d;
     };
     _envNum = (n, d) => {
-      const v = Number(process.env[n]);
-      return Number.isFinite(v) && v > 0 ? v : d;
+      const v2 = Number(process.env[n]);
+      return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
     solFollowerShadowOn = () => process.env.SOL_FOLLOWER_SHADOW !== "off";
     FOLLOWER_POLL_MS = _envInt("SOL_FOLLOWER_POLL_MS", 3e4);
@@ -22859,7 +22862,7 @@ function aggregateSlices(taken, blocked) {
     s.rrSub12SumR = Math.round(s.rrSub12SumR * 1e3) / 1e3;
     finishBands(s.bands);
     finishBands(s.rrSub12Bands);
-    s.guardYields = Array.from(s._guards.entries()).map(([guard, v]) => ({ guard, n: v.n, sumR: Math.round(v.sumR * 1e3) / 1e3, avgR: v.n > 0 ? Math.round(v.sumR / v.n * 1e3) / 1e3 : null })).sort((a, b2) => b2.n - a.n);
+    s.guardYields = Array.from(s._guards.entries()).map(([guard, v2]) => ({ guard, n: v2.n, sumR: Math.round(v2.sumR * 1e3) / 1e3, avgR: v2.n > 0 ? Math.round(v2.sumR / v2.n * 1e3) / 1e3 : null })).sort((a, b2) => b2.n - a.n);
     const { _guards, ...pub } = s;
     out.push(pub);
   }
@@ -22940,9 +22943,9 @@ async function loadOverrides(userId) {
   if (hit && Date.now() - hit.at < OVR_CACHE_MS) return hit.state;
   let state = { slices: {}, history: [] };
   try {
-    const v = await getRuntimeStateStrict(OVR_SCOPE, String(userId));
-    if (v && typeof v === "object" && v.slices && typeof v.slices === "object") {
-      state = { slices: v.slices, history: Array.isArray(v.history) ? v.history : [] };
+    const v2 = await getRuntimeStateStrict(OVR_SCOPE, String(userId));
+    if (v2 && typeof v2 === "object" && v2.slices && typeof v2.slices === "object") {
+      state = { slices: v2.slices, history: Array.isArray(v2.history) ? v2.history : [] };
     }
   } catch {
   }
@@ -23026,7 +23029,7 @@ async function computeGateCalibration(userId) {
       windowDays: GC_WINDOW_DAYS,
       slices: slices.map((s) => ({ ...s, recommendation: recommendForSlice(s) })),
       thinSlices: 0,
-      guardYields: Array.from(byGuard.entries()).map(([guard, v]) => ({ guard, n: v.n, sumR: Math.round(v.sumR * 1e3) / 1e3, avgR: v.n > 0 ? Math.round(v.sumR / v.n * 1e3) / 1e3 : null })).sort((a, b) => b.n - a.n),
+      guardYields: Array.from(byGuard.entries()).map(([guard, v2]) => ({ guard, n: v2.n, sumR: Math.round(v2.sumR * 1e3) / 1e3, avgR: v2.n > 0 ? Math.round(v2.sumR / v2.n * 1e3) / 1e3 : null })).sort((a, b) => b.n - a.n),
       overrides: {}
     };
     payload2.thinSlices = payload2.slices.filter((s) => s.takenN < 10 && s.blockedN < 10).length;
@@ -23047,8 +23050,8 @@ async function getGateCalibrationPanel(userId) {
   }
   let stored = null;
   try {
-    const v = await getRuntimeStateStrict(CAL_SCOPE, String(userId));
-    if (v && typeof v === "object" && Array.isArray(v.slices)) stored = v;
+    const v2 = await getRuntimeStateStrict(CAL_SCOPE, String(userId));
+    if (v2 && typeof v2 === "object" && Array.isArray(v2.slices)) stored = v2;
   } catch {
   }
   const stale = !stored?.computedAt || Date.now() - new Date(stored.computedAt).getTime() > COMPUTE_TTL_MS;
@@ -23140,7 +23143,7 @@ var init_gate_calibration = __esm({
       { key: "88-95", lo: 88, hi: 95, edge: 88 },
       { key: "95+", lo: 95, hi: null, edge: 95 }
     ];
-    clamp = (v, [lo2, hi2]) => Math.max(lo2, Math.min(hi2, v));
+    clamp = (v2, [lo2, hi2]) => Math.max(lo2, Math.min(hi2, v2));
     _ovrCache = /* @__PURE__ */ new Map();
     OVR_CACHE_MS = 3e4;
   }
@@ -23194,7 +23197,7 @@ function confluenceScore(input) {
     htf: input.htfAligned == null ? null : !!input.htfAligned,
     funding: fundingLeg
   };
-  const score = Object.values(legs).filter((v) => v === true).length;
+  const score = Object.values(legs).filter((v2) => v2 === true).length;
   return { score, legs };
 }
 function spreadFlag(input) {
@@ -23568,10 +23571,10 @@ function getShadowSessionStat(userId, symbol, session3) {
   refreshStats();
   const sym2 = norm3(symbol);
   let hit = null;
-  _stats.forEach((v, k2) => {
+  _stats.forEach((v2, k2) => {
     const [u, s, sess] = k2.split("|");
     if (Number(u) === userId && s === sym2 && sameSession(sess, session3)) {
-      hit = hit ? { wins: hit.wins + v.wins, losses: hit.losses + v.losses } : { ...v };
+      hit = hit ? { wins: hit.wins + v2.wins, losses: hit.losses + v2.losses } : { ...v2 };
     }
   });
   return hit;
@@ -23737,8 +23740,8 @@ async function getAiLevel(userId) {
 async function refresh(userId) {
   try {
     const { getRuntimeStateStrict: getRuntimeStateStrict2 } = await Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports));
-    const v = await getRuntimeStateStrict2("ai_level", String(userId));
-    const level = v?.level === "eco" || v?.level === "turbo" ? v.level : "balanced";
+    const v2 = await getRuntimeStateStrict2("ai_level", String(userId));
+    const level = v2?.level === "eco" || v2?.level === "turbo" ? v2.level : "balanced";
     cache6.set(userId, { at: Date.now(), level });
     return level;
   } catch {
@@ -23934,10 +23937,10 @@ var init_mt5_risk_sizing = __esm({
 // server/utils/candleNormalize.ts
 function pick(src, keys) {
   for (const k2 of keys) {
-    const v = src?.[k2];
-    if (typeof v === "number" && isFinite(v)) return v;
-    if (typeof v === "string" && v.trim() !== "") {
-      const n = Number(v);
+    const v2 = src?.[k2];
+    if (typeof v2 === "number" && isFinite(v2)) return v2;
+    if (typeof v2 === "string" && v2.trim() !== "") {
+      const n = Number(v2);
       if (isFinite(n)) return n;
     }
   }
@@ -23967,8 +23970,8 @@ function normalizeCandle(raw) {
   if (h !== void 0) out.h = h;
   if (l !== void 0) out.l = l;
   if (c !== void 0) out.c = c;
-  const v = pick(raw, V);
-  if (v !== void 0) out.v = v;
+  const v2 = pick(raw, V);
+  if (v2 !== void 0) out.v = v2;
   const tRaw = raw.t ?? raw.time ?? raw.Time ?? raw.timestamp ?? raw.T;
   if (tRaw !== void 0) out.t = coerceEpochSeconds(tRaw);
   return out;
@@ -24053,10 +24056,10 @@ function priceDecimals(symbol) {
   if (/JPY/.test(s)) return 3;
   return 5;
 }
-function roundToTick(symbol, v) {
-  if (!Number.isFinite(v)) return v;
+function roundToTick(symbol, v2) {
+  if (!Number.isFinite(v2)) return v2;
   const d = priceDecimals(symbol);
-  return Number(v.toFixed(d));
+  return Number(v2.toFixed(d));
 }
 function isOnAuth429Cooldown(key) {
   const until = authCooldownUntil.get(key) || 0;
@@ -25331,9 +25334,9 @@ var init_tradelocker = __esm({
                 if (!knownAliases.includes(alias)) symVariants.push(alias);
               }
               const seen = /* @__PURE__ */ new Set();
-              const uniqueVariants = symVariants.filter((v) => {
-                if (seen.has(v)) return false;
-                seen.add(v);
+              const uniqueVariants = symVariants.filter((v2) => {
+                if (seen.has(v2)) return false;
+                seen.add(v2);
                 return true;
               });
               console.log("[TradeLocker] Trying symbol variants:", uniqueVariants.slice(0, 10));
@@ -25342,8 +25345,8 @@ var init_tradelocker = __esm({
                 const found = instruments.find((inst) => {
                   const instName = (inst.name || inst.symbol || "").toUpperCase().replace(/\s/g, "");
                   const instDesc = (inst.description || inst.fullName || "").toUpperCase().replace(/\s/g, "");
-                  const v = variant.toUpperCase().replace(/\s/g, "");
-                  return instName === v || instDesc === v;
+                  const v2 = variant.toUpperCase().replace(/\s/g, "");
+                  return instName === v2 || instDesc === v2;
                 });
                 if (found) {
                   matchedInstrument = found;
@@ -25395,7 +25398,7 @@ var init_tradelocker = __esm({
             price: 0
             // Required field - 0 for market orders
           };
-          const px = (v) => roundToTick(order.symbol, v);
+          const px = (v2) => roundToTick(order.symbol, v2);
           if ((order.type === "limit" || order.type === "stop") && order.price) {
             orderPayload.price = px(order.price);
           }
@@ -25554,8 +25557,8 @@ var init_tradelocker = __esm({
           const sym2 = symbol.toUpperCase();
           const variants = tlCandleVariants(sym2);
           let matched = null;
-          for (const v of variants) {
-            matched = instruments.find((i) => (i.name || i.symbol || "").toUpperCase().replace(/\s/g, "") === v.replace(/\s/g, ""));
+          for (const v2 of variants) {
+            matched = instruments.find((i) => (i.name || i.symbol || "").toUpperCase().replace(/\s/g, "") === v2.replace(/\s/g, ""));
             if (matched) break;
           }
           if (!matched) throw new Error(`Instrument not found in TradeLocker: ${symbol}`);
@@ -25929,18 +25932,18 @@ var init_tradelocker = __esm({
           }
         } catch {
         }
-        const norm5 = (v) => parseFloat(v) || 0;
-        const toIsoDate = (v) => {
-          if (v == null || v === "") return void 0;
-          const n = typeof v === "number" ? v : /^\d+(\.\d+)?$/.test(String(v).trim()) ? Number(v) : NaN;
-          const ms = Number.isFinite(n) ? n < 1e12 ? n * 1e3 : n : new Date(String(v)).getTime();
+        const norm5 = (v2) => parseFloat(v2) || 0;
+        const toIsoDate = (v2) => {
+          if (v2 == null || v2 === "") return void 0;
+          const n = typeof v2 === "number" ? v2 : /^\d+(\.\d+)?$/.test(String(v2).trim()) ? Number(v2) : NaN;
+          const ms = Number.isFinite(n) ? n < 1e12 ? n * 1e3 : n : new Date(String(v2)).getTime();
           return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : void 0;
         };
-        const sanePrice = (v, ref) => {
-          if (!(v > 0)) return void 0;
-          if (!(ref > 0)) return v < 1e7 ? v : void 0;
-          const ratio = v / ref;
-          return ratio > 0.2 && ratio < 5 ? v : void 0;
+        const sanePrice = (v2, ref) => {
+          if (!(v2 > 0)) return void 0;
+          if (!(ref > 0)) return v2 < 1e7 ? v2 : void 0;
+          const ratio = v2 / ref;
+          return ratio > 0.2 && ratio < 5 ? v2 : void 0;
         };
         if (!Array.isArray(raw[0])) {
           return raw.map((p2) => ({
@@ -26918,7 +26921,7 @@ function calculateMACD(candles, fast = 12, slow = 26, signalPeriod = 9) {
   const closes = [...candles].reverse().map((c) => c.c);
   const emaFast = calcEMA(closes, fast);
   const emaSlow = calcEMA(closes, slow);
-  const macdLine = emaFast.map((v, i) => v - emaSlow[i]).slice(slow - 1);
+  const macdLine = emaFast.map((v2, i) => v2 - emaSlow[i]).slice(slow - 1);
   const signalLine = calcEMA(macdLine, signalPeriod);
   const lastIdx = signalLine.length - 1;
   const macdVal = Math.round(macdLine[macdLine.length - 1] * 1e6) / 1e6;
@@ -27109,7 +27112,7 @@ function computeKeltnerChannels(candles, emaPeriod = 20, atrPeriod = 10, multipl
     trValues.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
   }
   const atrSlice = trValues.slice(-atrPeriod);
-  const atr3 = atrSlice.length > 0 ? atrSlice.reduce((s, v) => s + v, 0) / atrSlice.length : 0;
+  const atr3 = atrSlice.length > 0 ? atrSlice.reduce((s, v2) => s + v2, 0) / atrSlice.length : 0;
   if (atr3 === 0) return void 0;
   const upper = ema7 + multiplier * atr3;
   const lower = ema7 - multiplier * atr3;
@@ -27123,13 +27126,13 @@ function computeKeltnerChannels(candles, emaPeriod = 20, atrPeriod = 10, multipl
     const bw = (prevEma + multiplier * tr - (prevEma - multiplier * tr)) / prevEma * 100;
     prevBandwidths.push(bw);
   }
-  const avgPrevBW = prevBandwidths.length > 0 ? prevBandwidths.slice(-10).reduce((s, v) => s + v, 0) / Math.min(10, prevBandwidths.length) : bandwidth;
+  const avgPrevBW = prevBandwidths.length > 0 ? prevBandwidths.slice(-10).reduce((s, v2) => s + v2, 0) / Math.min(10, prevBandwidths.length) : bandwidth;
   let squeeze = false;
   if (candles.length >= 20) {
     const bbPeriod = 20;
     const recentCloses = chronological.slice(-bbPeriod).map((c) => c.c);
-    const bbMid = recentCloses.reduce((s, v) => s + v, 0) / bbPeriod;
-    const std = Math.sqrt(recentCloses.reduce((s, v) => s + (v - bbMid) ** 2, 0) / bbPeriod);
+    const bbMid = recentCloses.reduce((s, v2) => s + v2, 0) / bbPeriod;
+    const std = Math.sqrt(recentCloses.reduce((s, v2) => s + (v2 - bbMid) ** 2, 0) / bbPeriod);
     const bbUpper = bbMid + 2 * std;
     const bbLower = bbMid - 2 * std;
     squeeze = bbUpper < upper && bbLower > lower;
@@ -28154,7 +28157,7 @@ function logDecisionShadow(r) {
     _seen.set(k2, Date.now());
     if (_seen.size > 5e3) _seen.clear();
   }
-  const num22 = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
+  const num22 = (v2) => typeof v2 === "number" && Number.isFinite(v2) ? v2 : null;
   void ensureDecisionShadowTable().then(() => pool.query(
     `INSERT INTO fx_decision_shadow (user_id, scan_id, symbol, session, hour_utc, lane, mode, acted, picked, ai_status,
        direction, score, terms, entry, sl, tp, gate_result)
@@ -28534,20 +28537,20 @@ function extractBalance(metrics) {
   for (const n of nodes) {
     if (Array.isArray(n)) {
       for (const el of n) {
-        const v2 = pickNum(el, keys);
-        if (v2 != null) return v2;
+        const v3 = pickNum(el, keys);
+        if (v3 != null) return v3;
       }
     }
-    const v = pickNum(n, keys);
-    if (v != null) return v;
+    const v2 = pickNum(n, keys);
+    if (v2 != null) return v2;
   }
   return null;
 }
 function pickNum(obj, keys) {
   if (!obj || typeof obj !== "object") return null;
   for (const k2 of keys) {
-    const v = Number(obj[k2]);
-    if (Number.isFinite(v) && v > 0) return v;
+    const v2 = Number(obj[k2]);
+    if (Number.isFinite(v2) && v2 > 0) return v2;
   }
   return null;
 }
@@ -29015,8 +29018,8 @@ var init_dxtrade = __esm({
         const arr2 = p0?.positions ?? p0?.openPositions ?? (Array.isArray(pf) ? pf : []) ?? [];
         if (!Array.isArray(arr2)) return [];
         const posNum = (...vals) => {
-          for (const v of vals) {
-            const n = Number(v);
+          for (const v2 of vals) {
+            const n = Number(v2);
             if (Number.isFinite(n) && n > 0) return n;
           }
           return void 0;
@@ -29030,14 +29033,14 @@ var init_dxtrade = __esm({
           sl: posNum(p2.stopLoss, p2.sl, p2.stopPrice, p2.stopLossPrice),
           tp: posNum(p2.takeProfit, p2.tp, p2.takeProfitPrice, p2.limitPrice),
           unrealizedPnl: (() => {
-            const v = p2.unrealizedPnl ?? p2.unrealizedPnL ?? p2.profit ?? p2.pnl ?? p2.floatingPnl;
-            const n = Number(v);
-            return v != null && Number.isFinite(n) ? n : void 0;
+            const v2 = p2.unrealizedPnl ?? p2.unrealizedPnL ?? p2.profit ?? p2.pnl ?? p2.floatingPnl;
+            const n = Number(v2);
+            return v2 != null && Number.isFinite(n) ? n : void 0;
           })(),
           openTime: (() => {
-            const v = p2.openTime ?? p2.openDate ?? p2.createdAt ?? p2.creationTime ?? p2.timestamp;
-            if (v == null) return void 0;
-            const vn = typeof v === "string" && /^\d+(\.\d+)?$/.test(v.trim()) ? Number(v) : v;
+            const v2 = p2.openTime ?? p2.openDate ?? p2.createdAt ?? p2.creationTime ?? p2.timestamp;
+            if (v2 == null) return void 0;
+            const vn = typeof v2 === "string" && /^\d+(\.\d+)?$/.test(v2.trim()) ? Number(v2) : v2;
             const t = typeof vn === "number" ? vn > 1e12 ? vn : vn * 1e3 : new Date(vn).getTime();
             return Number.isFinite(t) ? Math.floor(t / 1e3) : void 0;
           })(),
@@ -29144,9 +29147,9 @@ async function btcH1(symbol) {
     if (bars.length < 20) return null;
     const trs = bars.slice(1).map((b, i) => Math.max(b.high - b.low, Math.abs(b.high - bars[i].close), Math.abs(b.low - bars[i].close)));
     const atr3 = trs.slice(-14).reduce((a, c) => a + c, 0) / 14;
-    const v = { at: Date.now(), bars, atr: atr3 };
-    h1Cache.set(symbol, v);
-    return v;
+    const v2 = { at: Date.now(), bars, atr: atr3 };
+    h1Cache.set(symbol, v2);
+    return v2;
   } catch {
     return null;
   }
@@ -29382,13 +29385,13 @@ function computeOrderFlow(candles, lookback = 20) {
   const cvd = cvdSeries(recent);
   const currentCVD = cvd[cvd.length - 1];
   const half = Math.floor(recent.length / 2);
-  const cvdEarlyAvg = cvd.slice(0, half).reduce((s, v) => s + v, 0) / half;
-  const cvdLateAvg = cvd.slice(half).reduce((s, v) => s + v, 0) / (cvd.length - half);
+  const cvdEarlyAvg = cvd.slice(0, half).reduce((s, v2) => s + v2, 0) / half;
+  const cvdLateAvg = cvd.slice(half).reduce((s, v2) => s + v2, 0) / (cvd.length - half);
   const cvdTrend = cvdLateAvg > cvdEarlyAvg * 1.03 ? "rising" : cvdLateAvg < cvdEarlyAvg * 0.97 ? "falling" : "flat";
   const pricesEarly = recent.slice(0, half).map((c) => c.c);
   const pricesLate = recent.slice(half).map((c) => c.c);
-  const priceEarlyAvg = pricesEarly.reduce((s, v) => s + v, 0) / pricesEarly.length;
-  const priceLateAvg = pricesLate.reduce((s, v) => s + v, 0) / pricesLate.length;
+  const priceEarlyAvg = pricesEarly.reduce((s, v2) => s + v2, 0) / pricesEarly.length;
+  const priceLateAvg = pricesLate.reduce((s, v2) => s + v2, 0) / pricesLate.length;
   const priceTrend = priceLateAvg > priceEarlyAvg * 1.0008 ? "rising" : priceLateAvg < priceEarlyAvg * 0.9992 ? "falling" : "flat";
   let divergence = false;
   let divergenceType = null;
@@ -29923,8 +29926,8 @@ async function getPromotedRules(userId) {
   if (hit && Date.now() - hit.at < CACHE_MS3) return hit.rules;
   let rules = [];
   try {
-    const v = await getRuntimeStateStrict(SCOPE5, String(userId));
-    if (Array.isArray(v)) rules = v;
+    const v2 = await getRuntimeStateStrict(SCOPE5, String(userId));
+    if (Array.isArray(v2)) rules = v2;
   } catch {
   }
   _cache4.set(userId, { at: Date.now(), rules });
@@ -30649,10 +30652,10 @@ async function getPerpRiskParams() {
   const data = await getJson("/margin/risk_parameters");
   const map = /* @__PURE__ */ new Map();
   const src = data?.risk_parameters ?? data ?? {};
-  for (const [ticker, v] of Object.entries(src)) {
+  for (const [ticker, v2] of Object.entries(src)) {
     map.set(ticker, {
-      initialMarginMultiplier: v?.initial_margin_multiplier != null ? num5(v.initial_margin_multiplier) : null,
-      liquidationThreshold: v?.liquidation_margin_ratio_threshold != null ? num5(v.liquidation_margin_ratio_threshold) : null
+      initialMarginMultiplier: v2?.initial_margin_multiplier != null ? num5(v2.initial_margin_multiplier) : null,
+      liquidationThreshold: v2?.liquidation_margin_ratio_threshold != null ? num5(v2.liquidation_margin_ratio_threshold) : null
     });
   }
   _riskCache = { at: Date.now(), map };
@@ -30798,8 +30801,8 @@ var init_kalshi_perps = __esm({
     "use strict";
     PROD_HOST = "https://external-api.kalshi.com/trade-api/v2";
     DEMO_HOST = "https://external-api.demo.kalshi.co/trade-api/v2";
-    num5 = (v) => {
-      const n = typeof v === "string" ? parseFloat(v) : Number(v);
+    num5 = (v2) => {
+      const n = typeof v2 === "string" ? parseFloat(v2) : Number(v2);
       return Number.isFinite(n) ? n : 0;
     };
     sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -30884,8 +30887,8 @@ var init_cred_store = __esm({
 });
 
 // server/services/kalshi-perp-costs.ts
-function feeValueToBps(v) {
-  const n = typeof v === "string" ? parseFloat(v) : Number(v);
+function feeValueToBps(v2) {
+  const n = typeof v2 === "string" ? parseFloat(v2) : Number(v2);
   if (!Number.isFinite(n) || n < 0) return null;
   const bps = n <= 0.1 ? n * 1e4 : n;
   return saneBps(bps) ? Math.round(bps * 1e4) / 1e4 : null;
@@ -31001,7 +31004,7 @@ var init_kalshi_perp_costs = __esm({
       makerBps: PERP_FEE_MAKER_BPS,
       source: "published"
     };
-    saneBps = (v) => Number.isFinite(v) && v >= 0 && v <= 100;
+    saneBps = (v2) => Number.isFinite(v2) && v2 >= 0 && v2 <= 100;
     TAKER_KEYS = ["taker_fee_bps", "taker_bps", "taker_fee", "takerFeeBps", "taker"];
     MAKER_KEYS = ["maker_fee_bps", "maker_bps", "maker_fee", "makerFeeBps", "maker"];
     FUNDING_DEADBAND = 1e-4;
@@ -31028,8 +31031,8 @@ function perpSaMaxOpen(mode) {
 }
 function floorToIncrement(x, increment = SA_MIN_INCREMENT()) {
   if (!(x > 0) || !(increment > 0)) return 0;
-  const v = Math.floor((x + 1e-9) / increment) * increment;
-  return Math.round(v * 1e6) / 1e6;
+  const v2 = Math.floor((x + 1e-9) / increment) * increment;
+  return Math.round(v2 * 1e6) / 1e6;
 }
 function formatPerpCount(count) {
   const c = floorToIncrement(count);
@@ -31081,15 +31084,15 @@ function formatPerpAccountContext(ctx) {
   const mode = ctx.mode ? `small-account mode ${ctx.mode.toUpperCase()}${perpSaRiskPct(ctx.mode) != null ? ` (risk ${perpSaRiskPct(ctx.mode)}% of equity per trade)` : ""}` : "small-account mode n/a";
   return `ACCOUNT: this lane grows a SMALL Kalshi account \u2014 ${real2} \xB7 ${virt} \xB7 ${mode}. Survival and steady compounding outrank trade count: a setup that risks the account's growth is a bad setup at this size, however good the chart looks.`;
 }
-function parseShadowWallet(v) {
-  if (!v || typeof v !== "object") return null;
-  const equity = Number(v.equityUsd);
+function parseShadowWallet(v2) {
+  if (!v2 || typeof v2 !== "object") return null;
+  const equity = Number(v2.equityUsd);
   if (!Number.isFinite(equity) || equity < 0) return null;
   return {
     equityUsd: equity,
-    seededFromUsd: Number.isFinite(Number(v.seededFromUsd)) ? Number(v.seededFromUsd) : equity,
-    seedSource: v.seedSource === "margin_balance" ? "margin_balance" : "default",
-    updatedAt: typeof v.updatedAt === "string" ? v.updatedAt : (/* @__PURE__ */ new Date(0)).toISOString()
+    seededFromUsd: Number.isFinite(Number(v2.seededFromUsd)) ? Number(v2.seededFromUsd) : equity,
+    seedSource: v2.seedSource === "margin_balance" ? "margin_balance" : "default",
+    updatedAt: typeof v2.updatedAt === "string" ? v2.updatedAt : (/* @__PURE__ */ new Date(0)).toISOString()
   };
 }
 async function loadPerpShadowWallet(userId) {
@@ -31136,8 +31139,8 @@ var init_kalshi_perp_small_account = __esm({
     "use strict";
     init_runtime_state();
     num6 = (n, d) => {
-      const v = Number(process.env[n]);
-      return Number.isFinite(v) && v > 0 ? v : d;
+      const v2 = Number(process.env[n]);
+      return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
     smallAccountEnabled = () => process.env.KALSHI_PERP_SMALL_ACCOUNT !== "off";
     SA_SURVIVAL_MAX_USD = () => num6("KALSHI_PERP_SA_SURVIVAL_MAX_USD", 100);
@@ -31434,8 +31437,8 @@ async function getKalshiMarginEnabled(userId) {
 function pickFp(obj, keys) {
   if (!obj || typeof obj !== "object") return null;
   for (const k2 of keys) {
-    const v = fpNum(obj[k2]);
-    if (v != null) return v;
+    const v2 = fpNum(obj[k2]);
+    if (v2 != null) return v2;
   }
   return null;
 }
@@ -31461,9 +31464,9 @@ function parseKalshiMarginBalanceCurrent(data) {
       if (!s || typeof s !== "object" || Array.isArray(s)) return { balance: nullMarginBalance(), breakdown: null };
       const vals = {};
       for (const f of MARGIN_SUBACCOUNT_FIELDS) {
-        const v = fpNum(s[f]);
-        if (v == null) return { balance: nullMarginBalance(), breakdown: null };
-        vals[f] = v;
+        const v2 = fpNum(s[f]);
+        if (v2 == null) return { balance: nullMarginBalance(), breakdown: null };
+        vals[f] = v2;
       }
       subsSeen = true;
       equitySum += vals.account_equity;
@@ -31752,9 +31755,9 @@ async function getKalshiMarginFundingHistoryUsd(userId, ticker, fromMs, toMs) {
     let sum = 0;
     let parsed = 0;
     for (const e of list) {
-      const v = fpNum(e?.funding_amount ?? e?.amount ?? e?.payment_amount);
-      if (v != null) {
-        sum += v;
+      const v2 = fpNum(e?.funding_amount ?? e?.amount ?? e?.payment_amount);
+      if (v2 != null) {
+        sum += v2;
         parsed++;
       }
     }
@@ -31789,9 +31792,9 @@ var init_kalshi_trading = __esm({
     KALSHI_PATH_PREFIX = "/trade-api/v2";
     CREDS_FILE = path4.join(process.cwd(), "data", "kalshi_credentials.json");
     _sessions = /* @__PURE__ */ new Map();
-    fpNum = (v) => {
-      if (v == null || v === "") return null;
-      const n = typeof v === "string" ? parseFloat(v) : Number(v);
+    fpNum = (v2) => {
+      if (v2 == null || v2 === "") return null;
+      const n = typeof v2 === "string" ? parseFloat(v2) : Number(v2);
       return Number.isFinite(n) ? n : null;
     };
     MARGIN_SUBACCOUNT_FIELDS = ["account_equity", "available_balance", "position_value", "initial_margin", "maintenance_margin", "resting_orders_margin"];
@@ -32122,8 +32125,8 @@ var init_kalshi_earnings_calendar = __esm({
     init_runtime_state();
     perpEarningsEnabled = () => process.env.KALSHI_PERP_EARNINGS !== "off";
     num7 = (n, d) => {
-      const v = Number(process.env[n]);
-      return Number.isFinite(v) && v > 0 ? v : d;
+      const v2 = Number(process.env[n]);
+      return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
     earningsWindowH = () => num7("KALSHI_PERP_EARNINGS_WINDOW_H", 48);
     FETCH_DAYS = 4;
@@ -32172,7 +32175,7 @@ function fundingQuantile(sortedAsc, q) {
 }
 function decideFundingFade(currentRate, distribution, scope, minHistory = fundingFadeMinHistory()) {
   if (currentRate == null || !Number.isFinite(currentRate) || currentRate === 0) return null;
-  const dist2 = (distribution || []).filter((v) => Number.isFinite(v));
+  const dist2 = (distribution || []).filter((v2) => Number.isFinite(v2));
   if (dist2.length < Math.max(1, minHistory)) return null;
   const sorted = dist2.slice().sort((a, b) => a - b);
   const p90 = fundingQuantile(sorted, 0.9);
@@ -32224,8 +32227,8 @@ var init_kalshi_funding_fade = __esm({
     init_kalshi_perps();
     fundingFadeEnabled = () => process.env.KALSHI_FUNDING_FADE !== "off";
     num8 = (n, d) => {
-      const v = Number(process.env[n]);
-      return Number.isFinite(v) && v > 0 ? v : d;
+      const v2 = Number(process.env[n]);
+      return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
     fundingFadeMinHistory = () => Math.floor(num8("KALSHI_FUNDING_FADE_MIN_HISTORY", 30));
     fundingFadeWindowDays = () => num8("KALSHI_FUNDING_FADE_WINDOW_DAYS", 90);
@@ -32271,7 +32274,7 @@ function strategyRecordFromRows(rows, nowMs) {
   };
 }
 function bucketEvidenceFor(stats, strategy, buckets, cap = 8) {
-  const rank = (v) => v === "avoid" ? 0 : v === "favor" ? 1 : 2;
+  const rank = (v2) => v2 === "avoid" ? 0 : v2 === "favor" ? 1 : 2;
   return (stats || []).filter((s) => s.strategy === strategy && buckets[s.dim] === s.bucket).map((s) => ({ dim: s.dim, bucket: s.bucket, verdict: s.verdict, n: s.n, medianNet: s.medianNet })).sort((a, b) => rank(a.verdict) - rank(b.verdict) || b.n - a.n).slice(0, Math.max(1, cap));
 }
 function classifyJudgeFailure(e) {
@@ -32385,8 +32388,8 @@ async function judgeKalshiPerpCandidate(c, deps = {}) {
   _judged.set(key, { at: Date.now(), result });
   if (_judged.size > 500) {
     const cutoff = Date.now() - DEDUPE_TTL_MS;
-    _judged.forEach((v, k2) => {
-      if (v.at < cutoff) _judged.delete(k2);
+    _judged.forEach((v2, k2) => {
+      if (v2.at < cutoff) _judged.delete(k2);
     });
   }
   return result;
@@ -32398,7 +32401,7 @@ function aggregateAiJudgeScoreboard(rows) {
     unsure: { ...emptyBucket(), rSum: 0, rN: 0, pctSum: 0 },
     noVerdict: { ...emptyBucket(), rSum: 0, rN: 0, pctSum: 0 }
   };
-  const pick3 = (v) => v === "approve" ? acc.approve : v === "reject" ? acc.reject : v === "unsure" ? acc.unsure : acc.noVerdict;
+  const pick3 = (v2) => v2 === "approve" ? acc.approve : v2 === "reject" ? acc.reject : v2 === "unsure" ? acc.unsure : acc.noVerdict;
   let judgedCloses = 0;
   for (const r of rows) {
     const pct3 = Number(r.returnPct);
@@ -32505,7 +32508,7 @@ function validatePerpWatchPlan(raw, ctx) {
     if (p2.status !== "watching" && p2.status !== "triggered") return null;
     const px = ctx.currentPrice;
     if (!isPos3(px)) return null;
-    const band = (v) => Math.abs(v - px) / px <= PERP_PLAN_PRICE_SANITY_PCT;
+    const band = (v2) => Math.abs(v2 - px) / px <= PERP_PLAN_PRICE_SANITY_PCT;
     if (![p2.entryZone.low, p2.entryZone.high, p2.trigger.level, p2.stopLoss, p2.takeProfit, p2.invalidation].every(band)) return null;
     const long = p2.direction === "long";
     if (long) {
@@ -32980,8 +32983,8 @@ async function krakenTicker(sym2) {
     const d = await r.json();
     const first = Object.values(d?.result || {})[0];
     const p2 = parseFloat(first?.c?.[0]);
-    const v = parseFloat(first?.v?.[1]);
-    return { venue: "kraken", symbol: sym2, price: isFinite(p2) ? p2 : null, volume24h: isFinite(v) ? v : null, error: d?.error?.length ? d.error.join(",") : void 0 };
+    const v2 = parseFloat(first?.v?.[1]);
+    return { venue: "kraken", symbol: sym2, price: isFinite(p2) ? p2 : null, volume24h: isFinite(v2) ? v2 : null, error: d?.error?.length ? d.error.join(",") : void 0 };
   } catch (e) {
     return { venue: "kraken", symbol: sym2, price: null, error: e.message };
   }
@@ -32992,8 +32995,8 @@ async function geminiTicker(sym2) {
     if (!r.ok) return { venue: "gemini", symbol: sym2, price: null, error: `HTTP ${r.status}` };
     const d = await r.json();
     const p2 = parseFloat(d?.last);
-    const v = parseFloat(d?.volume?.[sym2.toUpperCase()]);
-    return { venue: "gemini", symbol: sym2, price: isFinite(p2) ? p2 : null, volume24h: isFinite(v) ? v : null };
+    const v2 = parseFloat(d?.volume?.[sym2.toUpperCase()]);
+    return { venue: "gemini", symbol: sym2, price: isFinite(p2) ? p2 : null, volume24h: isFinite(v2) ? v2 : null };
   } catch (e) {
     return { venue: "gemini", symbol: sym2, price: null, error: e.message };
   }
@@ -33006,8 +33009,8 @@ async function cryptocomTicker(sym2) {
     const t = d?.result?.data;
     const row = Array.isArray(t) ? t[0] : t;
     const p2 = parseFloat(row?.a ?? row?.k);
-    const v = parseFloat(row?.v);
-    return { venue: "cryptocom", symbol: sym2, price: isFinite(p2) ? p2 : null, volume24h: isFinite(v) ? v : null };
+    const v2 = parseFloat(row?.v);
+    return { venue: "cryptocom", symbol: sym2, price: isFinite(p2) ? p2 : null, volume24h: isFinite(v2) ? v2 : null };
   } catch (e) {
     return { venue: "cryptocom", symbol: sym2, price: null, error: e.message };
   }
@@ -33017,7 +33020,7 @@ async function getAggregatedQuote(symbol) {
   const hit = _cache5.get(sym2);
   if (hit && Date.now() - hit.ts < TTL_MS6) return hit.q;
   const venues = await Promise.all([coinbaseSpot(sym2), krakenTicker(sym2), geminiTicker(sym2), cryptocomTicker(sym2)]);
-  const priced = venues.filter((v) => typeof v.price === "number" && v.price > 0);
+  const priced = venues.filter((v2) => typeof v2.price === "number" && v2.price > 0);
   let best = null;
   let spreadPct = null;
   if (priced.length) {
@@ -33578,8 +33581,8 @@ async function getMeta(testnet) {
 async function getMid(testnet, coin) {
   const j = await info(testnet, { type: "allMids" }).catch(() => null);
   const asset = (await getMeta(testnet).catch(() => null))?.get(coin.toUpperCase());
-  const v = Number(j?.[asset?.name ?? coin]);
-  return v > 0 ? v : null;
+  const v2 = Number(j?.[asset?.name ?? coin]);
+  return v2 > 0 ? v2 : null;
 }
 async function getCandles(coin, timeframe, count, testnet = false) {
   const interval = HL_INTERVAL_MS[timeframe] ? timeframe : "5m";
@@ -33642,34 +33645,34 @@ function roundSize(sz, szDecimals) {
   const f = 10 ** szDecimals;
   return Math.floor(sz * f + 1e-9) / f;
 }
-function packInto(out, v) {
-  if (v === null || v === void 0) {
+function packInto(out, v2) {
+  if (v2 === null || v2 === void 0) {
     out.push(192);
     return;
   }
-  if (v === true) {
+  if (v2 === true) {
     out.push(195);
     return;
   }
-  if (v === false) {
+  if (v2 === false) {
     out.push(194);
     return;
   }
-  if (typeof v === "number") {
-    if (!Number.isInteger(v) || v < 0) throw new Error(`msgpack: unsupported number ${v}`);
-    if (v < 128) out.push(v);
-    else if (v < 256) out.push(204, v);
-    else if (v < 65536) out.push(205, v >> 8, v & 255);
-    else if (v < 4294967296) out.push(206, v >>> 24 & 255, v >>> 16 & 255, v >>> 8 & 255, v & 255);
+  if (typeof v2 === "number") {
+    if (!Number.isInteger(v2) || v2 < 0) throw new Error(`msgpack: unsupported number ${v2}`);
+    if (v2 < 128) out.push(v2);
+    else if (v2 < 256) out.push(204, v2);
+    else if (v2 < 65536) out.push(205, v2 >> 8, v2 & 255);
+    else if (v2 < 4294967296) out.push(206, v2 >>> 24 & 255, v2 >>> 16 & 255, v2 >>> 8 & 255, v2 & 255);
     else {
-      const b = BigInt(v);
+      const b = BigInt(v2);
       out.push(207);
       for (let i = 7; i >= 0; i--) out.push(Number(b >> BigInt(i * 8) & BigInt(255)));
     }
     return;
   }
-  if (typeof v === "string") {
-    const bytes = Array.from(new TextEncoder().encode(v));
+  if (typeof v2 === "string") {
+    const bytes = Array.from(new TextEncoder().encode(v2));
     const n = bytes.length;
     if (n < 32) out.push(160 | n);
     else if (n < 256) out.push(217, n);
@@ -33677,27 +33680,27 @@ function packInto(out, v) {
     out.push(...bytes);
     return;
   }
-  if (Array.isArray(v)) {
-    if (v.length < 16) out.push(144 | v.length);
-    else out.push(220, v.length >> 8, v.length & 255);
-    for (const x of v) packInto(out, x);
+  if (Array.isArray(v2)) {
+    if (v2.length < 16) out.push(144 | v2.length);
+    else out.push(220, v2.length >> 8, v2.length & 255);
+    for (const x of v2) packInto(out, x);
     return;
   }
-  if (typeof v === "object") {
-    const keys = Object.keys(v).filter((k2) => v[k2] !== void 0);
+  if (typeof v2 === "object") {
+    const keys = Object.keys(v2).filter((k2) => v2[k2] !== void 0);
     if (keys.length < 16) out.push(128 | keys.length);
     else out.push(222, keys.length >> 8, keys.length & 255);
     for (const k2 of keys) {
       packInto(out, k2);
-      packInto(out, v[k2]);
+      packInto(out, v2[k2]);
     }
     return;
   }
-  throw new Error(`msgpack: unsupported type ${typeof v}`);
+  throw new Error(`msgpack: unsupported type ${typeof v2}`);
 }
-function msgpack(v) {
+function msgpack(v2) {
   const out = [];
-  packInto(out, v);
+  packInto(out, v2);
   return Uint8Array.from(out);
 }
 function actionHash(action, vaultAddress, nonce) {
@@ -33813,7 +33816,7 @@ function assessPriceAnomaly(bars, opts = {}) {
   const movePct = (ratio - 1) * 100;
   if (Math.abs(movePct) < moveThreshold) return none;
   const hist = bars.slice(Math.max(0, bars.length - 1 - lookback), bars.length - 1);
-  const vols = hist.map((b) => b.v ?? 0).filter((v) => v > 0);
+  const vols = hist.map((b) => b.v ?? 0).filter((v2) => v2 > 0);
   const avgVol = vols.length ? vols.reduce((a, b) => a + b, 0) / vols.length : 0;
   const lastVol = last2.v ?? 0;
   const volumeRatio = avgVol > 0 ? lastVol / avgVol : 0;
@@ -34245,8 +34248,8 @@ async function readState(key) {
     return null;
   }
 }
-function writeState(key, v) {
-  void Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports)).then((m) => m.saveRuntimeState("crypto_gas", key, v)).catch(() => {
+function writeState(key, v2) {
+  void Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports)).then((m) => m.saveRuntimeState("crypto_gas", key, v2)).catch(() => {
   });
 }
 async function manageGas(userId, chainKey, openPositions) {
@@ -34802,8 +34805,8 @@ async function getCryptoPromotions(userId) {
   if (hit && Date.now() - hit.at < CACHE_MS4) return hit.promotions;
   let promotions = [];
   try {
-    const v = await getRuntimeStateStrict(SCOPE6, String(userId));
-    if (Array.isArray(v)) promotions = v;
+    const v2 = await getRuntimeStateStrict(SCOPE6, String(userId));
+    if (Array.isArray(v2)) promotions = v2;
   } catch {
   }
   _cache6.set(userId, { at: Date.now(), promotions });
@@ -34933,7 +34936,7 @@ function getDefiUniverseEntry(symbol, chain) {
 }
 function topDefiUniverse(chain, n) {
   const pre = `${chain.toLowerCase()}::`;
-  return Array.from(defiUniverse.entries()).filter(([k2]) => k2.startsWith(pre)).sort((a, b) => (b[1].liquidityUsd || 0) - (a[1].liquidityUsd || 0)).slice(0, n).map(([k2, v]) => ({ symbol: k2.slice(pre.length), poolAddress: v.poolAddress, address: v.address, liquidityUsd: v.liquidityUsd || 0 }));
+  return Array.from(defiUniverse.entries()).filter(([k2]) => k2.startsWith(pre)).sort((a, b) => (b[1].liquidityUsd || 0) - (a[1].liquidityUsd || 0)).slice(0, n).map(([k2, v2]) => ({ symbol: k2.slice(pre.length), poolAddress: v2.poolAddress, address: v2.address, liquidityUsd: v2.liquidityUsd || 0 }));
 }
 async function fetchBars(symbol, timeframe, count, chain) {
   if (symbol.toUpperCase().startsWith("KALSHI:")) {
@@ -35238,8 +35241,8 @@ async function runDivergence(symbol, cfg) {
     const slice = candles.slice(0, endIdx + 1);
     if (slice.length < 20) return null;
     const r = calculateRSI2(slice, 14);
-    const v = typeof r === "number" ? r : r && r.value;
-    return Number.isFinite(v) ? Number(v) : null;
+    const v2 = typeof r === "number" ? r : r && r.value;
+    return Number.isFinite(v2) ? Number(v2) : null;
   };
   const n = candles.length;
   const recent = n - 1;
@@ -35844,7 +35847,7 @@ async function checkSafetyGates(userId, cfg, equity) {
       const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
       history[today] = todayPnl;
       if (cfg.maxDailyProfitPctOfTotal > 0) {
-        const totalProfitAllTime = Object.values(history).reduce((s, v) => s + Math.max(0, v ?? 0), 0);
+        const totalProfitAllTime = Object.values(history).reduce((s, v2) => s + Math.max(0, v2 ?? 0), 0);
         const todayProfit = Math.max(0, todayPnl);
         if (totalProfitAllTime > 0 && todayProfit > 0) {
           const todayPctOfTotal = todayProfit / totalProfitAllTime * 100;
@@ -36006,9 +36009,9 @@ async function executeSignal(service, connection2, userId, symbol, result, cfg) 
   if (cfg.cefiAutoTradeEnabled) {
     try {
       const { pool: pool2 } = await Promise.resolve().then(() => (init_db(), db_exports));
-      for (const [tbl, v] of [["coinbase_connections", "coinbase"], ["kraken_connections", "kraken"], ["gemini_connections", "gemini"]]) {
+      for (const [tbl, v2] of [["coinbase_connections", "coinbase"], ["kraken_connections", "kraken"], ["gemini_connections", "gemini"]]) {
         const r = await pool2.query(`SELECT 1 FROM ${tbl} WHERE user_id=$1 AND is_active=true LIMIT 1`, [userId]).catch(() => null);
-        if (r && r.rows.length) arms.push({ venue: v, label: v });
+        if (r && r.rows.length) arms.push({ venue: v2, label: v2 });
       }
     } catch {
     }
@@ -36688,12 +36691,12 @@ async function runUserBounded(key, budgetMs, fn) {
   }
   userInFlight.add(key);
   const work = fn().catch((e) => console.error(`[cryptocom-scanner] ${key} failed:`, e?.message ?? e)).finally(() => userInFlight.delete(key));
-  let timer2;
+  let timer3;
   const timedOut = new Promise((r) => {
-    timer2 = setTimeout(() => r("timeout"), budgetMs);
+    timer3 = setTimeout(() => r("timeout"), budgetMs);
   });
   const outcome = await Promise.race([work.then(() => "done"), timedOut]);
-  if (timer2) clearTimeout(timer2);
+  if (timer3) clearTimeout(timer3);
   if (outcome === "timeout") {
     console.error(`[cryptocom-scanner] ${key} exceeded ${budgetMs / 1e3}s \u2014 moving on to the next user (it keeps running in the background)`);
   }
@@ -37365,7 +37368,7 @@ function buildContractKnowledge(trades) {
     byHour[hour].total++;
     if ((t.realizedPnl ?? 0) > 0) byHour[hour].wins++;
   }
-  const hourStats = Object.entries(byHour).filter(([, v]) => v.total >= 2).map(([hour, v]) => ({ hour: Number(hour), winRate: Math.round(v.wins / v.total * 100), total: v.total }));
+  const hourStats = Object.entries(byHour).filter(([, v2]) => v2.total >= 2).map(([hour, v2]) => ({ hour: Number(hour), winRate: Math.round(v2.wins / v2.total * 100), total: v2.total }));
   const topHours = [...hourStats].sort((a, b) => b.winRate - a.winRate).slice(0, 3);
   const worstHours = [...hourStats].sort((a, b) => a.winRate - b.winRate).slice(0, 2);
   const byStrategy = {};
@@ -37374,10 +37377,10 @@ function buildContractKnowledge(trades) {
     byStrategy[t.strategy].total++;
     if ((t.realizedPnl ?? 0) > 0) byStrategy[t.strategy].wins++;
   }
-  const bestStrategies = Object.entries(byStrategy).filter(([, v]) => v.total >= 2).sort((a, b) => b[1].wins / b[1].total - a[1].wins / a[1].total).slice(0, 2).map(([s]) => s);
+  const bestStrategies = Object.entries(byStrategy).filter(([, v2]) => v2.total >= 2).sort((a, b) => b[1].wins / b[1].total - a[1].wins / a[1].total).slice(0, 2).map(([s]) => s);
   const strategyWinRates = {};
-  for (const [s, v] of Object.entries(byStrategy)) {
-    strategyWinRates[s] = { winRate: Math.round(v.wins / v.total * 100), total: v.total };
+  for (const [s, v2] of Object.entries(byStrategy)) {
+    strategyWinRates[s] = { winRate: Math.round(v2.wins / v2.total * 100), total: v2.total };
   }
   const chrono = [...closed].sort((a, b) => new Date(a.closedAt ?? a.createdAt).getTime() - new Date(b.closedAt ?? b.createdAt).getTime());
   let maxWinStreak = 0, maxLossStreak = 0, curWin = 0, curLoss = 0;
@@ -37576,7 +37579,7 @@ async function getIvRank(underlyingSymbol, currentIv) {
   } catch (err) {
     console.error("[IV Rank] getIvRank read failed (defaulting to no-data):", err?.message ?? err);
   }
-  const vals = rows.map((r) => typeof r.iv === "number" ? r.iv : parseFloat(r.iv)).filter((v) => isFinite(v) && v > 0);
+  const vals = rows.map((r) => typeof r.iv === "number" ? r.iv : parseFloat(r.iv)).filter((v2) => isFinite(v2) && v2 > 0);
   if (isFinite(currentIv) && currentIv > 0) vals.push(currentIv);
   if (vals.length < MIN_IV_SAMPLES) {
     return { ivRank: null, samples: vals.length, min: null, max: null, currentIv };
@@ -37720,16 +37723,16 @@ async function runVolumeProfile2(service, symbol, cfg) {
     const idx = Math.min(binCount - 1, Math.max(0, Math.floor((mid - lo2) / binSize)));
     volumeByBin[idx] += b.v;
   }
-  const totalVolume = volumeByBin.reduce((s, v) => s + v, 0);
+  const totalVolume = volumeByBin.reduce((s, v2) => s + v2, 0);
   let pocIdx = 0;
   for (let i = 1; i < binCount; i++) if (volumeByBin[i] > volumeByBin[pocIdx]) pocIdx = i;
   const pocPrice = lo2 + (pocIdx + 0.5) * binSize;
-  let sorted = volumeByBin.map((v, i) => ({ i, v })).sort((a, b) => b.v - a.v);
+  let sorted = volumeByBin.map((v2, i) => ({ i, v: v2 })).sort((a, b) => b.v - a.v);
   let acc = 0;
   const valueAreaIdx = /* @__PURE__ */ new Set();
-  for (const { i, v } of sorted) {
+  for (const { i, v: v2 } of sorted) {
     valueAreaIdx.add(i);
-    acc += v;
+    acc += v2;
     if (acc >= totalVolume * 0.7) break;
   }
   const valueAreaIdxArr = Array.from(valueAreaIdx);
@@ -38221,7 +38224,7 @@ async function checkSafetyGates2(userId, cfg, equity, connectionId, connectionTy
         riskMultiplier = Math.min(riskMultiplier, 0.5);
       }
       if (cfg.maxDailyProfitPctOfTotal > 0) {
-        const totalProfitAllTime = Object.values(history).reduce((s, v) => s + Math.max(0, v ?? 0), 0);
+        const totalProfitAllTime = Object.values(history).reduce((s, v2) => s + Math.max(0, v2 ?? 0), 0);
         const todayProfit = Math.max(0, todayPnl);
         if (totalProfitAllTime > 0 && todayProfit > 0) {
           const todayPctOfTotal = todayProfit / totalProfitAllTime * 100;
@@ -38971,14 +38974,14 @@ async function runOptionsEngineScan() {
       }
       optionsUserInFlight.add(uid2);
       const work = scanOneUser2(uid2).catch((e) => console.error(`[options-scanner] user ${uid2} scan failed:`, e.message)).finally(() => optionsUserInFlight.delete(uid2));
-      let timer2;
+      let timer3;
       const outcome = await Promise.race([
         work.then(() => "done"),
         new Promise((r) => {
-          timer2 = setTimeout(() => r("timeout"), OPTIONS_USER_BUDGET_MS);
+          timer3 = setTimeout(() => r("timeout"), OPTIONS_USER_BUDGET_MS);
         })
       ]);
-      if (timer2) clearTimeout(timer2);
+      if (timer3) clearTimeout(timer3);
       if (outcome === "timeout") console.error(`[options-scanner] user ${uid2} exceeded ${OPTIONS_USER_BUDGET_MS / 1e3}s \u2014 moving on (it keeps running in the background)`);
     }
   } catch (err) {
@@ -39519,9 +39522,9 @@ function vwapSeries(bars) {
       cumV = 0;
     }
     const tp = (bars[i].high + bars[i].low + bars[i].close) / 3;
-    const v = bars[i].volume || 0;
-    cumPV += tp * v;
-    cumV += v;
+    const v2 = bars[i].volume || 0;
+    cumPV += tp * v2;
+    cumV += v2;
     out[i] = cumV > 0 ? cumPV / cumV : null;
   }
   return out;
@@ -39878,9 +39881,9 @@ function buildSeries(spec, bars) {
         if (ind.sourceId) {
           const src = map.get(`${ind.sourceId}:value`);
           if (!src) return;
-          const nums = src.map((v) => v ?? NaN);
+          const nums = src.map((v2) => v2 ?? NaN);
           const raw = ind.kind === "EMA" ? ema2(nums, ind.period ?? 21) : sma(nums, ind.period ?? 50);
-          map.set(key("value"), raw.map((v, i) => src[i] == null || v == null || Number.isNaN(v) ? null : v));
+          map.set(key("value"), raw.map((v2, i) => src[i] == null || v2 == null || Number.isNaN(v2) ? null : v2));
           return;
         }
         map.set(key("value"), ind.kind === "EMA" ? ema2(closes, ind.period ?? 21) : sma(closes, ind.period ?? 50));
@@ -39896,13 +39899,13 @@ function buildSeries(spec, bars) {
         const fast = ema2(closes, ind.fastPeriod ?? 12);
         const slow = ema2(closes, ind.slowPeriod ?? 26);
         const macd2 = closes.map((_, i) => fast[i] != null && slow[i] != null ? fast[i] - slow[i] : null);
-        const macdNums = macd2.map((v) => v ?? 0);
-        const firstValid = macd2.findIndex((v) => v != null);
+        const macdNums = macd2.map((v2) => v2 ?? 0);
+        const firstValid = macd2.findIndex((v2) => v2 != null);
         const sigRaw = ema2(macdNums, ind.signalPeriod ?? 9);
-        const signal = macd2.map((v, i) => v == null || i < firstValid + (ind.signalPeriod ?? 9) - 1 ? null : sigRaw[i]);
+        const signal = macd2.map((v2, i) => v2 == null || i < firstValid + (ind.signalPeriod ?? 9) - 1 ? null : sigRaw[i]);
         map.set(key("value"), macd2);
         map.set(key("signal"), signal);
-        map.set(key("histogram"), macd2.map((v, i) => v != null && signal[i] != null ? v - signal[i] : null));
+        map.set(key("histogram"), macd2.map((v2, i) => v2 != null && signal[i] != null ? v2 - signal[i] : null));
         break;
       }
       case "STOCHASTIC": {
@@ -39916,11 +39919,11 @@ function buildSeries(spec, bars) {
           }
           kSeries[i] = hh === ll ? 50 : (bars[i].close - ll) / (hh - ll) * 100;
         }
-        const kNums = kSeries.map((v) => v ?? 50);
+        const kNums = kSeries.map((v2) => v2 ?? 50);
         const dRaw = sma(kNums, ind.signalPeriod ?? 3);
         map.set(key("k"), kSeries);
         map.set(key("value"), kSeries);
-        map.set(key("d"), kSeries.map((v, i) => v == null ? null : dRaw[i]));
+        map.set(key("d"), kSeries.map((v2, i) => v2 == null ? null : dRaw[i]));
         break;
       }
       case "BOLLINGER": {
@@ -40147,8 +40150,8 @@ function evaluateSpecSignals(spec, barsIn) {
   for (const ind of spec.indicators) {
     if (ind.kind === "ATR") {
       const s = series.get(`${ind.id}:value`);
-      const v = s ? s[i] : null;
-      if (typeof v === "number" && isFinite(v)) atr3 = v;
+      const v2 = s ? s[i] : null;
+      if (typeof v2 === "number" && isFinite(v2)) atr3 = v2;
     }
   }
   const ctx = buildFilterCtx(spec, bars);
@@ -40365,8 +40368,8 @@ __export(kalshi_stock_shadow_exports, {
 function stockShadowCadence() {
   return { tickMs: TICK_MS, entryEveryMs: EVERY_MS2(), maxOpen: MAX_OPEN2(), maxPerStrategy: MAX_PER_STRAT2(), cooldownMs: COOLDOWN_MS2() };
 }
-function isValidShadowReturnPct(v) {
-  const n = typeof v === "number" ? v : Number(v);
+function isValidShadowReturnPct(v2) {
+  const n = typeof v2 === "number" ? v2 : Number(v2);
   return Number.isFinite(n) && Math.abs(n) <= maxValidReturnPct();
 }
 function maxValidNotionalUsd(entryPrice, targetNotionalUsd) {
@@ -40491,19 +40494,19 @@ function quantile2(s, q) {
 function aggregateKalshiStats(rows, nowMs = Date.now()) {
   const g = /* @__PURE__ */ new Map();
   for (const r of rows) {
-    const v = Number(r.net_pct);
-    if (!isValidShadowReturnPct(v)) continue;
+    const v2 = Number(r.net_pct);
+    if (!isValidShadowReturnPct(v2)) continue;
     const at = r.closed_at ? new Date(r.closed_at).getTime() : null;
     for (const [dim, bucket] of Object.entries({ ...kalshiBucketsOf(r), all: "all" })) {
       const k2 = `${r.strategy}|${dim}|${bucket}`;
-      (g.get(k2) ?? g.set(k2, []).get(k2)).push({ v, at });
+      (g.get(k2) ?? g.set(k2, []).get(k2)).push({ v: v2, at });
     }
   }
   const minN = num9("KALSHI_STOCK_SHADOW_STATS_MIN_N", 15), fav = num9("KALSHI_STOCK_SHADOW_FAVOR_MEDIAN_PCT", 0.5), avd = num9("KALSHI_STOCK_SHADOW_AVOID_MEDIAN_PCT", 1);
   return Array.from(g.entries()).map(([k2, entries]) => {
     const [strategy, dim, bucket] = k2.split("|");
-    const v = entries.map((e) => e.v);
-    const s = v.slice().sort((a, b) => a - b);
+    const v2 = entries.map((e) => e.v);
+    const s = v2.slice().sort((a, b) => a - b);
     const med = quantile2(s, 0.5);
     let verdict = s.length >= minN ? med > fav ? "favor" : med < -avd ? "avoid" : "learning" : "learning";
     if (verdict !== "learning" && entries.some((e) => e.at != null)) {
@@ -41303,9 +41306,9 @@ async function rotateEntryVariantSlots(userId) {
   if (!strategies.length) return;
   await rotateVariantSlots(userId, async (strategy, variantId) => {
     const variants = await knownVariants(userId, strategy).catch(() => []);
-    const v = findVariant(variants, variantId);
-    if (!v) return { resolved: 0, createdAtMs: Date.now() };
-    return variantResolvedCount(userId, strategy, v);
+    const v2 = findVariant(variants, variantId);
+    if (!v2) return { resolved: 0, createdAtMs: Date.now() };
+    return variantResolvedCount(userId, strategy, v2);
   }, strategies).catch(() => {
   });
 }
@@ -41986,8 +41989,8 @@ async function runKalshiStockShadowCycle(userId) {
         const evActive = await getActiveVariants(userId, sig.strategy).catch(() => ({ active: [], queued: [] }));
         const evKnown = await knownVariants(userId, sig.strategy).catch(() => []);
         for (const vid of evActive.active) {
-          const v = findVariant(evKnown, vid);
-          if (!v || variantClass(v.knobs) !== "T") continue;
+          const v2 = findVariant(evKnown, vid);
+          if (!v2 || variantClass(v2.knobs) !== "T") continue;
           await createEntryVariantPending(userId, {
             variantId: vid,
             strategy: sig.strategy,
@@ -42005,7 +42008,7 @@ async function runKalshiStockShadowCycle(userId) {
             costModel,
             fundingModel: exactEra ? COST_MODEL_EXACT : "legacy",
             maxHours: paperMaxHoursFor2(sig.strategy),
-            knobs: v.knobs,
+            knobs: v2.knobs,
             contextJson: {
               spread_bps: spreadBps,
               volume_24h_usd: mkt.volume24hNotionalUsd,
@@ -42119,8 +42122,8 @@ var init_kalshi_stock_shadow = __esm({
     init_ai_budget_degrade();
     stockOrbEnabled = () => process.env.KALSHI_STOCK_ORB !== "off";
     num9 = (n, d) => {
-      const v = Number(process.env[n]);
-      return Number.isFinite(v) && v > 0 ? v : d;
+      const v2 = Number(process.env[n]);
+      return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
     stockShadowEnabled = () => process.env.KALSHI_STOCK_SHADOW !== "off";
     accountSimEnabled = () => process.env.KALSHI_ACCOUNT_SIM !== "off";
@@ -42145,9 +42148,9 @@ var init_kalshi_stock_shadow = __esm({
     OPTIONS_PORTS = ["orb", "volume_profile", "breakout", "momentum", "order_flow"];
     etFmt = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour12: false, hour: "2-digit", minute: "2-digit", weekday: "short" });
     _statsCache2 = /* @__PURE__ */ new Map();
-    toIso = (v) => {
-      if (v == null) return null;
-      const d = v instanceof Date ? v : new Date(String(v));
+    toIso = (v2) => {
+      if (v2 == null) return null;
+      const d = v2 instanceof Date ? v2 : new Date(String(v2));
       return Number.isFinite(d.getTime()) ? d.toISOString() : null;
     };
     emaTrend = (fast, slow) => [
@@ -42156,10 +42159,10 @@ var init_kalshi_stock_shadow = __esm({
     ];
     crossUp = { indicatorId: "emaFast", field: "value", operator: "crosses_above", compare: { kind: "indicator", indicatorId: "emaSlow", field: "value" } };
     crossDown = { indicatorId: "emaFast", field: "value", operator: "crosses_below", compare: { kind: "indicator", indicatorId: "emaSlow", field: "value" } };
-    rsiAbove = (v) => ({ indicatorId: "rsi", field: "value", operator: "above", compare: { kind: "value", value: v } });
-    rsiBelow = (v) => ({ indicatorId: "rsi", field: "value", operator: "below", compare: { kind: "value", value: v } });
-    rsiCrossUp = (v) => ({ indicatorId: "rsi", field: "value", operator: "crosses_above", compare: { kind: "value", value: v } });
-    rsiCrossDown = (v) => ({ indicatorId: "rsi", field: "value", operator: "crosses_below", compare: { kind: "value", value: v } });
+    rsiAbove = (v2) => ({ indicatorId: "rsi", field: "value", operator: "above", compare: { kind: "value", value: v2 } });
+    rsiBelow = (v2) => ({ indicatorId: "rsi", field: "value", operator: "below", compare: { kind: "value", value: v2 } });
+    rsiCrossUp = (v2) => ({ indicatorId: "rsi", field: "value", operator: "crosses_above", compare: { kind: "value", value: v2 } });
+    rsiCrossDown = (v2) => ({ indicatorId: "rsi", field: "value", operator: "crosses_below", compare: { kind: "value", value: v2 } });
     emaAbove = { indicatorId: "emaFast", field: "value", operator: "above", compare: { kind: "indicator", indicatorId: "emaSlow", field: "value" } };
     emaBelow = { indicatorId: "emaFast", field: "value", operator: "below", compare: { kind: "indicator", indicatorId: "emaSlow", field: "value" } };
     FX_PORTS = [
@@ -42306,22 +42309,22 @@ function scanExitTrigger(candles, direction, stop, target) {
   }
   return null;
 }
-function parseArmedStrategies(v) {
+function parseArmedStrategies(v2) {
   const out = /* @__PURE__ */ new Set();
   const add = (s) => {
     if (typeof s === "string" && s.trim()) out.add(s.trim());
   };
-  if (Array.isArray(v)) v.forEach(add);
-  else if (v && typeof v === "object") {
-    if (Array.isArray(v.strategies)) v.strategies.forEach(add);
-    if (Array.isArray(v.armed)) v.armed.forEach(add);
-    else if (v.armed && typeof v.armed === "object") {
-      for (const [k2, on] of Object.entries(v.armed)) if (on) add(k2);
+  if (Array.isArray(v2)) v2.forEach(add);
+  else if (v2 && typeof v2 === "object") {
+    if (Array.isArray(v2.strategies)) v2.strategies.forEach(add);
+    if (Array.isArray(v2.armed)) v2.armed.forEach(add);
+    else if (v2.armed && typeof v2.armed === "object") {
+      for (const [k2, on] of Object.entries(v2.armed)) if (on) add(k2);
     }
-    if (v.armedStrategies && typeof v.armedStrategies === "object") {
-      for (const [k2, on] of Object.entries(v.armedStrategies)) if (on) add(k2);
+    if (v2.armedStrategies && typeof v2.armedStrategies === "object") {
+      for (const [k2, on] of Object.entries(v2.armedStrategies)) if (on) add(k2);
     }
-    for (const [k2, val] of Object.entries(v)) {
+    for (const [k2, val] of Object.entries(v2)) {
       if (k2 === "strategies" || k2 === "armed" || k2 === "armedStrategies") continue;
       if (val === true) add(k2);
       else if (val && typeof val === "object" && val.armed === true) add(k2);
@@ -42331,21 +42334,21 @@ function parseArmedStrategies(v) {
 }
 async function getArmedPerpStrategies(userId) {
   for (const scope of ARM_SCOPES) {
-    let v = null;
+    let v2 = null;
     try {
-      v = await getRuntimeStateStrict(scope, String(userId));
+      v2 = await getRuntimeStateStrict(scope, String(userId));
     } catch {
       return /* @__PURE__ */ new Set();
     }
-    const parsed = parseArmedStrategies(v);
+    const parsed = parseArmedStrategies(v2);
     if (parsed.size) return parsed;
   }
   return /* @__PURE__ */ new Set();
 }
 async function loadPerpLiveState(userId) {
   try {
-    const v = await getRuntimeStateStrict(STATE_SCOPE2, String(userId));
-    if (v && typeof v === "object") return { ...defaultState(), ...v };
+    const v2 = await getRuntimeStateStrict(STATE_SCOPE2, String(userId));
+    if (v2 && typeof v2 === "object") return { ...defaultState(), ...v2 };
   } catch {
   }
   return defaultState();
@@ -43059,9 +43062,9 @@ async function getKalshiPerpLiveReport(userId) {
   await Promise.all(Array.from(new Set(openRes.rows.map((p2) => String(p2.ticker)))).map(async (ticker) => {
     touches.set(ticker, await getPerpTouch(ticker).catch(() => null));
   }));
-  const toIso2 = (v) => {
-    if (v == null) return null;
-    const d = v instanceof Date ? v : new Date(String(v));
+  const toIso2 = (v2) => {
+    if (v2 == null) return null;
+    const d = v2 instanceof Date ? v2 : new Date(String(v2));
     return Number.isFinite(d.getTime()) ? d.toISOString() : null;
   };
   return {
@@ -43183,8 +43186,8 @@ var init_kalshi_perp_live = __esm({
     init_kalshi_perp_costs();
     init_kalshi_perp_small_account();
     num10 = (n, d) => {
-      const v = Number(process.env[n]);
-      return Number.isFinite(v) && v > 0 ? v : d;
+      const v2 = Number(process.env[n]);
+      return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
     perpLiveEnabled = () => process.env.KALSHI_PERP_LIVE !== "off";
     NOTIONAL3 = () => num10("KALSHI_PERP_LIVE_NOTIONAL_USD", 250);
@@ -43301,10 +43304,10 @@ function lastTwoWeeks(closes, pick3, now) {
   for (const c of closes) {
     const t = new Date(c.closedAt).getTime();
     if (!Number.isFinite(t) || t < windowStart) continue;
-    const v = pick3(c);
-    if (v == null || !Number.isFinite(v)) continue;
+    const v2 = pick3(c);
+    if (v2 == null || !Number.isFinite(v2)) continue;
     const wk = weekStartUtc(new Date(t));
-    byWeek.set(wk, (byWeek.get(wk) ?? 0) + v);
+    byWeek.set(wk, (byWeek.get(wk) ?? 0) + v2);
   }
   const weeks = Array.from(byWeek.entries()).sort((a, b) => a[0] - b[0]).map(([wk, sum]) => ({ weekStart: new Date(wk).toISOString(), sum }));
   return { losingWeek: weeks.some((w) => w.sum < 0), weeks };
@@ -43320,11 +43323,11 @@ function maxDrawdownPctFromReturns(pcts) {
   return maxDd;
 }
 function summarizeCloses(closes, now, weekUnit) {
-  const pcts = closes.map((c) => c.returnPct).filter((v) => Number.isFinite(v));
+  const pcts = closes.map((c) => c.returnPct).filter((v2) => Number.isFinite(v2));
   const trades = pcts.length;
   const meanNetPct = trades ? pcts.reduce((a, b) => a + b, 0) / trades : null;
-  const winRate2 = trades ? pcts.filter((v) => v > 0).length / trades : null;
-  const rs = closes.map((c) => c.rMultiple).filter((v) => v != null && Number.isFinite(v));
+  const winRate2 = trades ? pcts.filter((v2) => v2 > 0).length / trades : null;
+  const rs = closes.map((c) => c.rMultiple).filter((v2) => v2 != null && Number.isFinite(v2));
   const avgR = rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : null;
   const { losingWeek, weeks } = lastTwoWeeks(closes, weekUnit === "r" ? (c) => c.rMultiple ?? null : (c) => c.returnPct, now);
   return { trades, meanNetPct, avgR, winRate: winRate2, maxDrawdownPct: maxDrawdownPctFromReturns(pcts), losingWeek, weeks };
@@ -43360,8 +43363,8 @@ async function getCryptoLiveToggles(userId) {
   let toggles = {};
   try {
     const { getRuntimeStateStrict: getRuntimeStateStrict2 } = await Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports));
-    const v = await getRuntimeStateStrict2(CRYPTO_SCOPE, String(userId));
-    if (v && typeof v === "object") toggles = v;
+    const v2 = await getRuntimeStateStrict2(CRYPTO_SCOPE, String(userId));
+    if (v2 && typeof v2 === "object") toggles = v2;
   } catch {
   }
   _cryptoCache.set(userId, { at: Date.now(), toggles });
@@ -43470,8 +43473,8 @@ async function getKalshiPerpArms(userId) {
   let arms = {};
   try {
     const { getRuntimeStateStrict: getRuntimeStateStrict2 } = await Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports));
-    const v = await getRuntimeStateStrict2(KALSHI_SCOPE, String(userId));
-    if (v && typeof v === "object") arms = v;
+    const v2 = await getRuntimeStateStrict2(KALSHI_SCOPE, String(userId));
+    if (v2 && typeof v2 === "object") arms = v2;
   } catch {
   }
   _kalshiCache.set(userId, { at: Date.now(), arms });
@@ -43562,9 +43565,9 @@ var init_shadow_live_toggles = __esm({
     init_crypto_shadow();
     init_ensure_kalshi_perp_shadow_tables();
     _auditEnsured = null;
-    pct1 = (v) => `${v.toFixed(1)}%`;
-    signedPct = (v) => `${v >= 0 ? "+" : "\u2212"}${pct1(Math.abs(v))}`;
-    wrPct = (v) => `${Math.round(v * 100)}%`;
+    pct1 = (v2) => `${v2.toFixed(1)}%`;
+    signedPct = (v2) => `${v2 >= 0 ? "+" : "\u2212"}${pct1(Math.abs(v2))}`;
+    wrPct = (v2) => `${Math.round(v2 * 100)}%`;
     CRYPTO_LIVE_BAR = { minTrades: 50, minWinRate: 0.4, maxDrawdownPct: 10, windowDays: 90 };
     CRYPTO_LIVE_STRATEGIES = [
       "trend_following",
@@ -44071,7 +44074,7 @@ var init_brain_stage34 = __esm({
     init_brain_self_teaching();
     init_brain_marketplace();
     brainLiveSwitchOn = () => process.env.BRAIN_LIVE_SWITCH !== "off";
-    isBrainLane = (v) => typeof v === "string" && BRAIN_LANES.includes(v);
+    isBrainLane = (v2) => typeof v2 === "string" && BRAIN_LANES.includes(v2);
     STRATEGY_MASTERY_KIND = "strategy_mastery";
     LISTING_DISCLAIMER = "Past shadow performance does not guarantee future results. This is a frozen record of practice (shadow) trades, not a promise of profit. Trading involves risk of loss \u2014 only risk what you can afford to lose.";
     _ensured14 = null;
@@ -44397,7 +44400,7 @@ async function laneTradeRows(lane, userId) {
       return [];
     }
   };
-  const ms = (v) => v ? new Date(v).getTime() : null;
+  const ms = (v2) => v2 ? new Date(v2).getTime() : null;
   if (lane === "kalshi_perp") {
     const rows2 = await q(`SELECT strategy, r_multiple AS r, closed_at FROM kalshi_perp_shadow_trades
       WHERE user_id=$1 AND status='closed' AND exclude_from_stats IS NOT TRUE AND r_multiple IS NOT NULL LIMIT 5000`);
@@ -44543,8 +44546,8 @@ var init_brain_self_teaching = __esm({
     "use strict";
     init_db();
     num11 = (key, dflt, lo2, hi2) => {
-      const v = Number(process.env[key]);
-      return Number.isFinite(v) ? Math.max(lo2, Math.min(hi2, v)) : dflt;
+      const v2 = Number(process.env[key]);
+      return Number.isFinite(v2) ? Math.max(lo2, Math.min(hi2, v2)) : dflt;
     };
     brainExploreOn = () => process.env.BRAIN_EXPLORE !== "off";
     brainLessonDecayOn = () => process.env.BRAIN_LESSON_DECAY !== "off";
@@ -44557,7 +44560,7 @@ var init_brain_self_teaching = __esm({
     PROMOTE_MIN_DELTA_R = 0.15;
     _promoEnsured = null;
     MASTERY_BAR = { trades: 50, avgR: 0.2, winRate: 0.4, maxDrawdownPct: 10 };
-    clamp01 = (v) => Math.max(0, Math.min(1, v));
+    clamp01 = (v2) => Math.max(0, Math.min(1, v2));
     BRAIN_LANES = ["kalshi_perp", "sol", "crypto", "fx", "polymarket"];
     LANE_LABELS = {
       kalshi_perp: "Kalshi perps",
@@ -44744,7 +44747,7 @@ var init_sol_fx_live_gates = __esm({
     init_db();
     init_brain_self_teaching();
     solFxLiveGatesOn = () => process.env.BRAIN_SOL_FX_LIVE_GATES !== "off";
-    normalizeGateKey = (v) => String(v ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    normalizeGateKey = (v2) => String(v2 ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
     _masteryCache = /* @__PURE__ */ new Map();
     MASTERY_CACHE_MS = 6e4;
     _blockAuditAt = /* @__PURE__ */ new Map();
@@ -44892,9 +44895,9 @@ function computeVolumeMetrics(bars) {
   const currentVolume = volumes[volumes.length - 1] || 0;
   const avgVolume = volumes.reduce((a, b) => a + b, 0) / volumes.length;
   const relativeVolume = avgVolume > 0 ? Math.round(currentVolume / avgVolume * 100) / 100 : 1;
-  const stdDev = Math.sqrt(volumes.reduce((sum, v) => sum + Math.pow(v - avgVolume, 2), 0) / volumes.length);
+  const stdDev = Math.sqrt(volumes.reduce((sum, v2) => sum + Math.pow(v2 - avgVolume, 2), 0) / volumes.length);
   const spikeThreshold = avgVolume + 2 * stdDev;
-  const volumeSpikes = volumes.filter((v) => v > spikeThreshold).length;
+  const volumeSpikes = volumes.filter((v2) => v2 > spikeThreshold).length;
   const recentAvg = volumes.slice(-5).reduce((a, b) => a + b, 0) / 5;
   const olderAvg = volumes.slice(0, -5).reduce((a, b) => a + b, 0) / Math.max(volumes.length - 5, 1);
   const volumeRatio = olderAvg > 0 ? recentAvg / olderAvg : 1;
@@ -45832,7 +45835,7 @@ function recordTradeResult(userId, result) {
     });
   }
   const brainForUser = global.veddAIBrain?.[userId];
-  const _normSym = (v) => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const _normSym = (v2) => String(v2 || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (brainForUser?.pairKnowledge && result.symbol) {
     const _want = _normSym(result.symbol);
     const _key = Object.keys(brainForUser.pairKnowledge).find((k2) => _normSym(k2) === _want) ?? Object.keys(brainForUser.pairKnowledge).find((k2) => {
@@ -45977,7 +45980,7 @@ async function scanMarkets(userId) {
     delete state._consistencyRiskOverride;
   }
   if (state.config.propFirmMode) {
-    const totalProfitAllTime = Object.values(state.challengeDailyPnL).reduce((s, v) => s + Math.max(0, v ?? 0), 0);
+    const totalProfitAllTime = Object.values(state.challengeDailyPnL).reduce((s, v2) => s + Math.max(0, v2 ?? 0), 0);
     const todayProfit = Math.max(0, state.pnlToday);
     if ((state.config.maxDailyProfitPctOfTotal ?? 0) > 0 && totalProfitAllTime > 0 && todayProfit > 0) {
       const todayPctOfTotal = todayProfit / totalProfitAllTime * 100;
@@ -45992,7 +45995,7 @@ async function scanMarkets(userId) {
     }
     if ((state.config.weeklyProfitTarget ?? 0) > 0 && consistencyRiskMultiplier === 1) {
       const _weekCutoff = new Date(Date.now() - 7 * 864e5).toISOString().split("T")[0];
-      const weekProfit = Object.entries(state.challengeDailyPnL).filter(([d]) => d >= _weekCutoff).reduce((s, [, v]) => s + Math.max(0, v ?? 0), 0);
+      const weekProfit = Object.entries(state.challengeDailyPnL).filter(([d]) => d >= _weekCutoff).reduce((s, [, v2]) => s + Math.max(0, v2 ?? 0), 0);
       const pctOfTarget = weekProfit / state.config.weeklyProfitTarget * 100;
       if (pctOfTarget >= 80) {
         consistencyRiskMultiplier = 0.5;
@@ -46520,8 +46523,8 @@ function computeSteppedFixedTrailSL(position, fixedPips, stepPips, trailState) {
   }
 }
 function adxOrNull(src) {
-  const v = src?.adx?.adx ?? src?.adx?.value ?? (typeof src?.adx === "number" ? src.adx : void 0);
-  const n = Number(v);
+  const v2 = src?.adx?.adx ?? src?.adx?.value ?? (typeof src?.adx === "number" ? src.adx : void 0);
+  const n = Number(v2);
   return isFinite(n) && n > 0 ? n : null;
 }
 function getAccountSafetySnapshot(userId, state, only) {
@@ -46720,8 +46723,8 @@ async function tlKnownStops(userId, positionId) {
 }
 function stopHoldUntilR(userId) {
   const c = userId != null ? engineStates[userId]?.config?.stopHoldUntilR : void 0;
-  const v = Number(c ?? process.env.STOP_HOLD_UNTIL_R ?? 1);
-  return Number.isFinite(v) && v > 0 ? v : 0;
+  const v2 = Number(c ?? process.env.STOP_HOLD_UNTIL_R ?? 1);
+  return Number.isFinite(v2) && v2 > 0 ? v2 : 0;
 }
 function stopHoldActive(isBuy, entry, stop, price, userId) {
   const need = stopHoldUntilR(userId);
@@ -46798,8 +46801,8 @@ async function profitLockDx(userId, pos, marketAnalysis, dxConns) {
       const stored = await getRuntimeStateStrict2("fx_initial_stop", key);
       if (Number(stored?.sl) > 0) dxLockInitial.set(key, Number(stored.sl));
       else {
-        const v = await insertRuntimeStateIfAbsent2("fx_initial_stop", key, { sl: brokerSl, entry });
-        dxLockInitial.set(key, Number(v?.sl) || brokerSl);
+        const v2 = await insertRuntimeStateIfAbsent2("fx_initial_stop", key, { sl: brokerSl, entry });
+        dxLockInitial.set(key, Number(v2?.sl) || brokerSl);
       }
     } catch {
       return;
@@ -46851,8 +46854,8 @@ async function manageBtcTrail(userId, openPositions, marketAnalysis) {
         const stored = await getRuntimeStateStrict2("btc_initial_stop", key);
         if (Number(stored?.sl) > 0) btcInitialStop.set(key, Number(stored.sl));
         else if (brokerSl > 0) {
-          const v = await insertRuntimeStateIfAbsent2("btc_initial_stop", key, { sl: brokerSl, entry });
-          btcInitialStop.set(key, Number(v?.sl) || brokerSl);
+          const v2 = await insertRuntimeStateIfAbsent2("btc_initial_stop", key, { sl: brokerSl, entry });
+          btcInitialStop.set(key, Number(v2?.sl) || brokerSl);
         }
       } catch {
       }
@@ -47680,7 +47683,7 @@ async function buildRulesPicks(userId, marketAnalysis, htfMarketData, newsContex
           symbol,
           direction: rs.direction,
           confidence: rs.score,
-          reason: `Rules lane ${rs.score}/99 \u2014 ${Object.entries(rs.terms).filter(([k2, v]) => k2 !== "base" && v !== 0).map(([k2, v]) => `${k2}${v > 0 ? "+" : ""}${Math.round(v)}`).join(" ")}`,
+          reason: `Rules lane ${rs.score}/99 \u2014 ${Object.entries(rs.terms).filter(([k2, v2]) => k2 !== "base" && v2 !== 0).map(([k2, v2]) => `${k2}${v2 > 0 ? "+" : ""}${Math.round(v2)}`).join(" ")}`,
           confluences: [`${Math.max(bull, bear)}/7 indicator votes`, `H1 ${h1?.trend ?? "n/a"} / H4 ${h4?.trend ?? "n/a"}`, `day ${dayType ?? "n/a"}`],
           entryPrice: price,
           stopLoss: isBuy ? price - slDist : price + slDist,
@@ -47758,8 +47761,8 @@ function logAiShadow(userId, scanId, mode, status, decisions, gate) {
       logDecisionShadow2({ userId, scanId, lane: "ai", mode, aiStatus: status, session: session3, hourUtc: hour });
       return;
     }
-    const n = (v) => {
-      const x = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(/[^0-9.\-]/g, ""));
+    const n = (v2) => {
+      const x = typeof v2 === "number" ? v2 : parseFloat(String(v2 ?? "").replace(/[^0-9.\-]/g, ""));
       return Number.isFinite(x) ? x : null;
     };
     for (const { d, i } of opens) {
@@ -48376,8 +48379,8 @@ INSTRUCTION: Entries that align with this macro bias get +5% confidence. Entries
     }
     let weightsSection = "";
     if (state.strategyPerformanceWeights && Object.keys(state.strategyPerformanceWeights).length > 0) {
-      const wEntries = Object.entries(state.strategyPerformanceWeights).sort(([, a], [, b]) => b - a).map(([k2, v]) => {
-        const vn = v;
+      const wEntries = Object.entries(state.strategyPerformanceWeights).sort(([, a], [, b]) => b - a).map(([k2, v2]) => {
+        const vn = v2;
         const tag = vn >= 1.5 ? "\u{1F525}HOT" : vn >= 1.2 ? "\u2705WARM" : vn <= 0.3 ? "\u274CCOLD" : vn <= 0.6 ? "\u26A0\uFE0FCOOL" : "\u25FB\uFE0FOK";
         return `${k2}=${vn.toFixed(2)}${tag}`;
       }).join(", ");
@@ -48458,7 +48461,7 @@ INSTRUCTION: This scan was triggered by real-time indicator events above. Priori
     let codeGateSection = "";
     {
       if (!state.pairDirectionLock) state.pairDirectionLock = {};
-      const activeLocks = Object.entries(state.pairDirectionLock).filter(([, v]) => Date.now() < v.lockedUntil).map(([sym2, v]) => `${sym2}:${v.direction}(${Math.ceil((v.lockedUntil - Date.now()) / 6e4)}min,${v.lossCount}L)`);
+      const activeLocks = Object.entries(state.pairDirectionLock).filter(([, v2]) => Date.now() < v2.lockedUntil).map(([sym2, v2]) => `${sym2}:${v2.direction}(${Math.ceil((v2.lockedUntil - Date.now()) / 6e4)}min,${v2.lossCount}L)`);
       if (activeLocks.length > 0) {
         codeGateSection = `
 CODE-LEVEL DIRECTION LOCKS (engine auto-rejects these regardless of your signal):
@@ -48473,7 +48476,7 @@ These pairs had recent losses. Same-direction entries are code-blocked for 45-90
       if (mind && mind.sessionWins + mind.sessionLosses > 0) {
         const total = mind.sessionWins + mind.sessionLosses;
         const blockedStrats = mind.blockedStrategies ? [...mind.blockedStrategies] : [];
-        const softBlocked = Object.entries(mind.softBlockedPairs || {}).filter(([, v]) => v.until > Date.now()).map(([sym2]) => sym2);
+        const softBlocked = Object.entries(mind.softBlockedPairs || {}).filter(([, v2]) => v2.until > Date.now()).map(([sym2]) => sym2);
         const bestHour = Object.entries(mind.hourlyPnL || {}).sort(([, a], [, b]) => b - a)[0];
         const worstHour = Object.entries(mind.hourlyPnL || {}).sort(([, a], [, b]) => a - b)[0];
         mindSection = `
@@ -49031,10 +49034,10 @@ async function processDecision(userId, decision, newsCtx) {
   const state = engineStates[userId];
   if (!state) return;
   const config = state.config;
-  const parseNum = (v) => {
-    if (typeof v === "number") return v;
-    if (typeof v === "string") {
-      const n = parseFloat(v.replace(/[^0-9.\-]/g, ""));
+  const parseNum = (v2) => {
+    if (typeof v2 === "number") return v2;
+    if (typeof v2 === "string") {
+      const n = parseFloat(v2.replace(/[^0-9.\-]/g, ""));
       return isNaN(n) ? void 0 : n;
     }
     return void 0;
@@ -50367,8 +50370,8 @@ async function processDecision(userId, decision, newsCtx) {
       }
       const _posAgg = _mergedPositionsForGates;
       const _openLots = _posAgg.reduce((s, p2) => {
-        const v = p2.lots || p2.volume || p2.size || 0;
-        return s + (p2.source === "dx" ? v / 1e5 : v);
+        const v2 = p2.lots || p2.volume || p2.size || 0;
+        return s + (p2.source === "dx" ? v2 / 1e5 : v2);
       }, 0);
       const _aggCap = safeMaxLot * (config.maxOpenTrades || 3) * 1.5;
       if (_openLots + lotSize > _aggCap) {
@@ -52871,8 +52874,8 @@ function strategyShadowDeployability(spec) {
   if (spec.source === "engine") {
     return { ok: false, reason: "Engine strategies execute through the FX engine \u2014 there is no per-strategy spec for the shadow runner to evaluate." };
   }
-  const v = validateStrategySpec(spec);
-  if (!v.ok) return { ok: false, reason: v.error };
+  const v2 = validateStrategySpec(spec);
+  if (!v2.ok) return { ok: false, reason: v2.error };
   if (!spec.entryLong?.conditions?.length && !spec.entryShort?.conditions?.length) {
     return { ok: false, reason: "This strategy has no mechanical entry rules to run." };
   }
@@ -53051,7 +53054,7 @@ function ensureMarketplaceSubscriptionTables() {
   });
 }
 function rowToSubscription(r) {
-  const d = (v) => v == null ? null : v instanceof Date ? v : new Date(v);
+  const d = (v2) => v2 == null ? null : v2 instanceof Date ? v2 : new Date(v2);
   return {
     id: Number(r.id),
     listingId: Number(r.listing_id),
@@ -53669,7 +53672,7 @@ function aggregateDailyBars(h1Bars) {
       cur.volume = (cur.volume || 0) + (Number(b.volume) || 0);
     }
   }
-  return Array.from(byDay.entries()).sort((x, y) => x[0] - y[0]).map(([, v]) => v);
+  return Array.from(byDay.entries()).sort((x, y) => x[0] - y[0]).map(([, v2]) => v2);
 }
 function d1Summary(daily, price, nowMs = Date.now()) {
   const todayKey = Math.floor(nowMs / 864e5);
@@ -53993,9 +53996,9 @@ function namedStrategySignals(ctx, engine = "fx") {
       else if (e && typeof e === "object") push(e.strategy ?? e.name ?? e.id ?? e.type, String(e.strategy ?? e.name ?? e.id ?? e.type ?? "signal"), e.reason ?? e.description ?? "attached engine strategy signal", e.direction ?? null);
     }
   } else if (attached && typeof attached === "object") {
-    for (const [k2, v] of Object.entries(attached)) {
-      if (v === true) push(k2, k2, "attached engine strategy signal");
-      else if (v && typeof v === "object") push(v.strategy ?? v.name ?? k2, String(v.strategy ?? v.name ?? k2), v.reason ?? v.description ?? "attached engine strategy signal", v.direction ?? null);
+    for (const [k2, v2] of Object.entries(attached)) {
+      if (v2 === true) push(k2, k2, "attached engine strategy signal");
+      else if (v2 && typeof v2 === "object") push(v2.strategy ?? v2.name ?? k2, String(v2.strategy ?? v2.name ?? k2), v2.reason ?? v2.description ?? "attached engine strategy signal", v2.direction ?? null);
     }
   }
   return out;
@@ -54130,9 +54133,9 @@ async function decideModelIdeas(userId, session3, pairs, engine, deps) {
   const aiRegime = modelsAiRegimeOn();
   const voteByPair = /* @__PURE__ */ new Map();
   if (aiRegime && Array.isArray(parsed?.regimeVotes)) {
-    for (const v of parsed.regimeVotes) {
-      const sym2 = String(v?.symbol || "").toUpperCase().replace("/", "");
-      if (sym2) voteByPair.set(sym2, v);
+    for (const v2 of parsed.regimeVotes) {
+      const sym2 = String(v2?.symbol || "").toUpperCase().replace("/", "");
+      if (sym2) voteByPair.set(sym2, v2);
     }
   }
   const resolutionByPair = /* @__PURE__ */ new Map();
@@ -54541,8 +54544,8 @@ async function importFxModelSnapshot(buyerId, snapshot, provenance) {
 async function getFxModelSettings(userId) {
   try {
     const { getRuntimeStateStrict: getRuntimeStateStrict2 } = await Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports));
-    const v = await getRuntimeStateStrict2("fx_models", String(userId));
-    return { ...DEFAULT_SETTINGS, ...v || {} };
+    const v2 = await getRuntimeStateStrict2("fx_models", String(userId));
+    return { ...DEFAULT_SETTINGS, ...v2 || {} };
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
@@ -55720,15 +55723,15 @@ function setICTStrategyEnabled(userId, enabled2) {
   persistFxToggles(userId);
 }
 function persistFxToggles(userId) {
-  const v = {};
-  if (ictStrategyEnabledMap.has(userId)) v.ict = !!ictStrategyEnabledMap.get(userId);
-  if (smcStrategyEnabledMap.has(userId)) v.smc = !!smcStrategyEnabledMap.get(userId);
-  if (trailingStopEnabledMap.has(userId)) v.trail = !!trailingStopEnabledMap.get(userId);
-  if (propFirmModeMap.has(userId)) v.propFirm = !!propFirmModeMap.get(userId);
-  const snap = JSON.stringify(v);
+  const v2 = {};
+  if (ictStrategyEnabledMap.has(userId)) v2.ict = !!ictStrategyEnabledMap.get(userId);
+  if (smcStrategyEnabledMap.has(userId)) v2.smc = !!smcStrategyEnabledMap.get(userId);
+  if (trailingStopEnabledMap.has(userId)) v2.trail = !!trailingStopEnabledMap.get(userId);
+  if (propFirmModeMap.has(userId)) v2.propFirm = !!propFirmModeMap.get(userId);
+  const snap = JSON.stringify(v2);
   if (_lastSavedToggles.get(userId) === snap) return;
   _lastSavedToggles.set(userId, snap);
-  void Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports)).then((m) => m.saveRuntimeState("fx_toggles", String(userId), v)).catch(() => {
+  void Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports)).then((m) => m.saveRuntimeState("fx_toggles", String(userId), v2)).catch(() => {
   });
 }
 async function hydrateFxTogglesFromDb() {
@@ -55737,12 +55740,12 @@ async function hydrateFxTogglesFromDb() {
     const rows = await loadRuntimeState2("fx_toggles");
     for (const r of rows) {
       const uid2 = Number(r.key);
-      const v = r.value || {};
+      const v2 = r.value || {};
       if (!Number.isFinite(uid2)) continue;
-      if (typeof v.ict === "boolean" && !ictStrategyEnabledMap.has(uid2)) ictStrategyEnabledMap.set(uid2, v.ict);
-      if (typeof v.smc === "boolean" && !smcStrategyEnabledMap.has(uid2)) smcStrategyEnabledMap.set(uid2, v.smc);
-      if (typeof v.trail === "boolean" && !trailingStopEnabledMap.has(uid2)) trailingStopEnabledMap.set(uid2, v.trail);
-      if (typeof v.propFirm === "boolean" && !propFirmModeMap.has(uid2)) propFirmModeMap.set(uid2, v.propFirm);
+      if (typeof v2.ict === "boolean" && !ictStrategyEnabledMap.has(uid2)) ictStrategyEnabledMap.set(uid2, v2.ict);
+      if (typeof v2.smc === "boolean" && !smcStrategyEnabledMap.has(uid2)) smcStrategyEnabledMap.set(uid2, v2.smc);
+      if (typeof v2.trail === "boolean" && !trailingStopEnabledMap.has(uid2)) trailingStopEnabledMap.set(uid2, v2.trail);
+      if (typeof v2.propFirm === "boolean" && !propFirmModeMap.has(uid2)) propFirmModeMap.set(uid2, v2.propFirm);
     }
     if (rows.length) console.log(`[startup] restored strategy toggles for ${rows.length} user(s).`);
   } catch (err) {
@@ -56404,17 +56407,17 @@ This is the most conservative filter. Reject anything that isn't a near-perfect 
 Apply the rules appropriate for this strategy when evaluating the trade. Prioritize setups that align with the ${strategyMode} methodology.
 \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550`;
 }
-function promptNum(v) {
-  if (typeof v !== "number" || !Number.isFinite(v) || Number.isInteger(v)) return v;
-  const a = Math.abs(v);
+function promptNum(v2) {
+  if (typeof v2 !== "number" || !Number.isFinite(v2) || Number.isInteger(v2)) return v2;
+  const a = Math.abs(v2);
   const d = a >= 100 ? 3 : a >= 1 ? 5 : 6;
-  return Number(v.toFixed(d));
+  return Number(v2.toFixed(d));
 }
 function slimPromptJson(value) {
-  return JSON.stringify(value, function(_key, v) {
-    if (typeof v === "number") return promptNum(v);
-    if (v === null && !Array.isArray(this)) return void 0;
-    return v;
+  return JSON.stringify(value, function(_key, v2) {
+    if (typeof v2 === "number") return promptNum(v2);
+    if (v2 === null && !Array.isArray(this)) return void 0;
+    return v2;
   });
 }
 async function buildConfirmationPrompt(candleData, indicators, proposedSignal, proposedConfidence, tradePlan, symbol, timeframe, newsContext, ictContext, smcContext, htfLevels, propFirmContext, performanceStats, learnedInsights, userId, strategyMode) {
@@ -56654,7 +56657,7 @@ ${ictLines.join("\n")}`;
         const pdConflicts = !pdResult.aligns && pdResult.zone !== "EQUILIBRIUM";
         const aligns = bosAligns && !pdConflicts;
         const recentCloses = level.candles.slice(0, 10).map((c) => c.c);
-        const sma4 = recentCloses.reduce((s, v) => s + v, 0) / recentCloses.length;
+        const sma4 = recentCloses.reduce((s, v2) => s + v2, 0) / recentCloses.length;
         const trendDirection = recentCloses[0] > sma4 * 1.001 ? "BULLISH" : recentCloses[0] < sma4 * 0.999 ? "BEARISH" : "NEUTRAL";
         levelResults.push({ label: role, tf: tfLabel, trendDirection, aligns, bosCHOCH: bosResult, pd: pdResult, wyckoff: wyckoffResult });
       }
@@ -60126,8 +60129,8 @@ function generateMT5EACode(symbol, timeframes, config) {
       takeProfit = `${adjustedTP.toFixed(getDecimalPlacesForSymbol(symbol))} (${volatilityAdj.takeProfitMultiplier}x adjusted for ${assetConfig.assetType})`;
     }
   }
-  const detectedPatterns = sortedTimeframes.flatMap((tf) => tf.analysis.patterns || []).map((p2) => typeof p2 === "string" ? p2 : p2 && typeof p2.name === "string" ? p2.name : null).filter((p2) => typeof p2 === "string" && p2.length > 0).filter((v, i, a) => a.indexOf(v) === i).join(", ");
-  const detectedIndicators = sortedTimeframes.flatMap((tf) => tf.analysis.indicators || []).map((ind) => typeof ind === "string" ? ind : ind && typeof ind.name === "string" ? ind.name : null).filter((ind) => typeof ind === "string" && ind.length > 0).filter((v, i, a) => a.indexOf(v) === i).join(", ");
+  const detectedPatterns = sortedTimeframes.flatMap((tf) => tf.analysis.patterns || []).map((p2) => typeof p2 === "string" ? p2 : p2 && typeof p2.name === "string" ? p2.name : null).filter((p2) => typeof p2 === "string" && p2.length > 0).filter((v2, i, a) => a.indexOf(v2) === i).join(", ");
+  const detectedIndicators = sortedTimeframes.flatMap((tf) => tf.analysis.indicators || []).map((ind) => typeof ind === "string" ? ind : ind && typeof ind.name === "string" ? ind.name : null).filter((ind) => typeof ind === "string" && ind.length > 0).filter((v2, i, a) => a.indexOf(v2) === i).join(", ");
   const candlestickSignificance = primaryTF.analysis.candlestickSignificance;
   const candlestickSignal = candlestickSignificance?.overallSignal || "Neutral";
   const candlestickReliability = candlestickSignificance?.reliability || "Medium";
@@ -63748,8 +63751,8 @@ function generateTradingViewCode(symbol, timeframes, config) {
     "swing_trading": "Swing Trading Strategy",
     "position_trading": "Position Trading Strategy"
   }[strategyType] || "Multi-Timeframe Strategy";
-  const detectedPatterns = sortedTimeframes.flatMap((tf) => tf.analysis.patterns || []).map((p2) => typeof p2 === "string" ? p2 : p2 && typeof p2.name === "string" ? p2.name : null).filter((p2) => typeof p2 === "string" && p2.length > 0).filter((v, i, a) => a.indexOf(v) === i).join(", ");
-  const detectedIndicators = sortedTimeframes.flatMap((tf) => tf.analysis.indicators || []).map((ind) => typeof ind === "string" ? ind : ind && typeof ind.name === "string" ? ind.name : null).filter((ind) => typeof ind === "string" && ind.length > 0).filter((v, i, a) => a.indexOf(v) === i).join(", ");
+  const detectedPatterns = sortedTimeframes.flatMap((tf) => tf.analysis.patterns || []).map((p2) => typeof p2 === "string" ? p2 : p2 && typeof p2.name === "string" ? p2.name : null).filter((p2) => typeof p2 === "string" && p2.length > 0).filter((v2, i, a) => a.indexOf(v2) === i).join(", ");
+  const detectedIndicators = sortedTimeframes.flatMap((tf) => tf.analysis.indicators || []).map((ind) => typeof ind === "string" ? ind : ind && typeof ind.name === "string" ? ind.name : null).filter((ind) => typeof ind === "string" && ind.length > 0).filter((v2, i, a) => a.indexOf(v2) === i).join(", ");
   const tvCandlestickSignificance = primaryTF.analysis.candlestickSignificance;
   const tvCandlestickSignal = tvCandlestickSignificance?.overallSignal || "Neutral";
   const tvCandlestickReliability = tvCandlestickSignificance?.reliability || "Medium";
@@ -64032,7 +64035,7 @@ function generateTradeLockerCode(symbol, timeframes, config) {
   }
   const rawConfidence = sortedTimeframes.length > 0 ? Math.max(buyCount, sellCount) / sortedTimeframes.length * 100 : 50;
   const consensusConfidence = isNaN(rawConfidence) ? 50 : rawConfidence;
-  const detectedPatterns = sortedTimeframes.flatMap((tf) => tf.analysis.patterns || []).map((p2) => typeof p2 === "string" ? p2 : p2 && typeof p2.name === "string" ? p2.name : null).filter((p2) => typeof p2 === "string" && p2.length > 0).filter((v, i, a) => a.indexOf(v) === i).join(", ");
+  const detectedPatterns = sortedTimeframes.flatMap((tf) => tf.analysis.patterns || []).map((p2) => typeof p2 === "string" ? p2 : p2 && typeof p2.name === "string" ? p2.name : null).filter((p2) => typeof p2 === "string" && p2.length > 0).filter((v2, i, a) => a.indexOf(v2) === i).join(", ");
   const tlCandlestickSignificance = primaryTF.analysis.candlestickSignificance;
   const tlCandlestickSignal = tlCandlestickSignificance?.overallSignal || "Neutral";
   const tlCandlestickReliability = tlCandlestickSignificance?.reliability || "Medium";
@@ -64626,7 +64629,7 @@ CREATE INDEX IF NOT EXISTS user_brain_ideas_user_idx ON user_brain_ideas (user_i
 }
 function sanitizeRule(r) {
   if (!r || typeof r !== "object") return null;
-  const arr2 = (v) => Array.isArray(v) ? v : v ? [v] : [];
+  const arr2 = (v2) => Array.isArray(v2) ? v2 : v2 ? [v2] : [];
   const rule = {
     action: r.action === "only" ? "only" : "block",
     symbols: arr2(r.symbols).map(norm4).filter((s) => s.length >= 3 && s.length <= 12).slice(0, 20),
@@ -64889,10 +64892,10 @@ function pivotScan(b, k2, cb) {
 }
 function buildSignals(id, b, params) {
   const c = b.map((x) => x.c);
-  const v = b.map((x) => x.v);
-  const hasVol = v.some((x) => x > 0);
-  const vAvg = sma2(v, 20);
-  const volOk = (i, pct3) => !hasVol || !(vAvg[i] > 0) || v[i] >= vAvg[i] * pct3 / 100;
+  const v2 = b.map((x) => x.v);
+  const hasVol = v2.some((x) => x > 0);
+  const vAvg = sma2(v2, 20);
+  const volOk = (i, pct3) => !hasVol || !(vAvg[i] > 0) || v2[i] >= vAvg[i] * pct3 / 100;
   const sig = new Array(b.length).fill(null);
   const cross = (a, s, i) => a[i - 1] <= s[i - 1] && a[i] > s[i] ? "BUY" : a[i - 1] >= s[i - 1] && a[i] < s[i] ? "SELL" : null;
   switch (id) {
@@ -65326,8 +65329,8 @@ async function promoteToBrain(userId, id) {
   if (!row) throw new Error("Strategy not found.");
   if (row.idea_id) throw new Error("This strategy is already in your brain.");
   const pt = await paperTest(row);
-  const v = paperVerdict(pt);
-  if (!v.ready || !pt) throw new Error(v.label);
+  const v2 = paperVerdict(pt);
+  if (!v2.ready || !pt) throw new Error(v2.label);
   const bt = row.backtest;
   const good = (a, b, key) => a.filter((x) => x.r > 0 && x.trades >= 2 && (b.find((y) => key(y) === key(x))?.r ?? 0) >= 0).map(key);
   const sessions = ["M5", "M15", "M30", "H1"].includes(row.timeframe) ? good(pt.bySession, bt?.bySession || [], (x) => x.session) : [];
@@ -66463,9 +66466,9 @@ function aggregate2(rows) {
     }
   }
   const out = [];
-  for (const [k2, v] of Array.from(groups.entries())) {
+  for (const [k2, v2] of Array.from(groups.entries())) {
     const [strategy, dim, bucket] = k2.split("|");
-    const s = v.slice().sort((a, b) => a - b);
+    const s = v2.slice().sort((a, b) => a - b);
     const med = quantile3(s, 0.5);
     const verdict = s.length >= MIN_N() ? med > FAVOR_PCT() ? "favor" : med < -AVOID_PCT() ? "avoid" : "learning" : "learning";
     out.push({ strategy, dim, bucket, n: s.length, medianNet: med, p25: quantile3(s, 0.25), p75: quantile3(s, 0.75), winRate: s.filter((x) => x > 0).length / s.length, verdict });
@@ -66606,8 +66609,8 @@ var init_sol_shadow_stats = __esm({
     init_db();
     init_sentiment_brief();
     num13 = (name, dflt) => {
-      const v = Number(process.env[name]);
-      return Number.isFinite(v) && v > 0 ? v : dflt;
+      const v2 = Number(process.env[name]);
+      return Number.isFinite(v2) && v2 > 0 ? v2 : dflt;
     };
     MIN_N = () => num13("SOL_SHADOW_STATS_MIN_N", 15);
     FAVOR_PCT = () => num13("SOL_SHADOW_FAVOR_MEDIAN_PCT", 1);
@@ -69590,8 +69593,8 @@ var init_sol_engine = __esm({
     PUMP_SCALP_MIN_BUY_RATIO = Number(process.env.PUMP_SCALP_MIN_BUY_RATIO ?? 0.55);
     PAPER_DEFAULT_PORTFOLIO_SOL = 10;
     _envInt2 = (n, d) => {
-      const v = Number(process.env[n]);
-      return Number.isFinite(v) && v > 0 ? Math.floor(v) : d;
+      const v2 = Number(process.env[n]);
+      return Number.isFinite(v2) && v2 > 0 ? Math.floor(v2) : d;
     };
     SHADOW_MAX_OPEN = _envInt2("SOL_SHADOW_MAX_OPEN", 20);
     SHADOW_MAX_PER_STRATEGY = _envInt2("SOL_SHADOW_MAX_PER_STRATEGY", 3);
@@ -69616,7 +69619,7 @@ function sanitizeProposal(p2) {
   if (wt) out.weeklyTarget = Math.round(wt);
   if (p2.fx && typeof p2.fx === "object") {
     const f = p2.fx;
-    const pdo = f.pairDirectionOverrides && typeof f.pairDirectionOverrides === "object" ? Object.fromEntries(Object.entries(f.pairDirectionOverrides).map(([k2, v]) => [sym(k2), v]).filter(([k2, v]) => k2 && DIRS.includes(v))) : void 0;
+    const pdo = f.pairDirectionOverrides && typeof f.pairDirectionOverrides === "object" ? Object.fromEntries(Object.entries(f.pairDirectionOverrides).map(([k2, v2]) => [sym(k2), v2]).filter(([k2, v2]) => k2 && DIRS.includes(v2))) : void 0;
     out.fx = {
       run: f.run !== false,
       pairs: Array.isArray(f.pairs) ? f.pairs.map(sym).filter((s) => s.length >= 3 && s.length <= 12).slice(0, 15) : void 0,
@@ -69845,14 +69848,14 @@ var init_abba_setup = __esm({
     init_fx_models();
     init_ai_budget_guard();
     init_weekly_review();
-    clamp3 = (v, lo2, hi2) => {
-      const n = Number(v);
+    clamp3 = (v2, lo2, hi2) => {
+      const n = Number(v2);
       return Number.isFinite(n) ? Math.min(hi2, Math.max(lo2, n)) : void 0;
     };
     sym = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9-]/g, "");
     DIRS = ["buy_only", "sell_only", "both"];
     MAX_RISK_PCT = 2;
-    show = (v) => v == null ? "\u2014" : Array.isArray(v) ? v.join(", ") : typeof v === "object" ? Object.entries(v).map(([k2, x]) => `${k2}:${x}`).join(", ") || "\u2014" : String(v);
+    show = (v2) => v2 == null ? "\u2014" : Array.isArray(v2) ? v2.join(", ") : typeof v2 === "object" ? Object.entries(v2).map(([k2, x]) => `${k2}:${x}`).join(", ") || "\u2014" : String(v2);
   }
 });
 
@@ -70010,9 +70013,9 @@ function shapeAbbaStrategyDraft(raw) {
   if (r.stopLossPips == null && r.stopLossAtrMult == null && r.takeProfitPips == null && r.takeProfitAtrMult == null) {
     missing.push("a stop loss or take profit \u2014 how a trade gets out when it goes wrong");
   }
-  const v = validateStrategySpec(spec);
-  const validation = v.ok ? { ok: true, error: null, plain: null } : { ok: false, error: v.error, plain: explainValidationError(v.error) };
-  const finalSpec = v.ok ? v.spec : spec;
+  const v2 = validateStrategySpec(spec);
+  const validation = v2.ok ? { ok: true, error: null, plain: null } : { ok: false, error: v2.error, plain: explainValidationError(v2.error) };
+  const finalSpec = v2.ok ? v2.spec : spec;
   return {
     spec: finalSpec,
     defaultsApplied,
@@ -70559,8 +70562,8 @@ function ageOf(iso2) {
   if (!Number.isFinite(t)) return null;
   return Math.max(0, Math.floor((Date.now() - t) / 1e3));
 }
-function maskTail(v) {
-  const s = String(v ?? "");
+function maskTail(v2) {
+  const s = String(v2 ?? "");
   if (s.length <= 4) return s;
   return `\u2026${s.slice(-4)}`;
 }
@@ -71016,7 +71019,7 @@ async function getCryptoEngineHealth() {
     artifactAt = rows[0]?.last_at ? new Date(rows[0].last_at) : null;
   } catch {
   }
-  const iso2 = (v) => v ? new Date(v).toISOString() : null;
+  const iso2 = (v2) => v2 ? new Date(v2).toISOString() : null;
   let lastRunAt = null;
   let lastRunState = null;
   let runner = null;
@@ -71601,7 +71604,7 @@ function rsi3(closes, period = 14) {
 function macd(closes) {
   const ema12 = ema5(closes, 12);
   const ema26 = ema5(closes, 26);
-  const macdLine = ema12.map((v, i) => v - ema26[i]);
+  const macdLine = ema12.map((v2, i) => v2 - ema26[i]);
   const signalLine = ema5(macdLine, 9);
   const last2 = closes.length - 1;
   return {
@@ -72518,8 +72521,8 @@ async function fetchEnsembleDailyMax(city, targetLocalDate) {
     const arr2 = hourly[key];
     let mx = -Infinity;
     for (const i of dayIdx) {
-      const v = arr2[i];
-      if (typeof v === "number" && v > mx) mx = v;
+      const v2 = arr2[i];
+      if (typeof v2 === "number" && v2 > mx) mx = v2;
     }
     if (mx > -Infinity) members.push(mx);
   }
@@ -74552,7 +74555,7 @@ async function checkFuturesSafetyGates(userId, cfg, equity, symbol, unrealizedPn
       if (mustWinRemaining > 0 && daysRemaining <= mustWinRemaining + 1) riskMultiplier = Math.min(riskMultiplier, 0.25);
       else if (mustWinRemaining > 0 && daysRemaining <= mustWinRemaining + 3) riskMultiplier = Math.min(riskMultiplier, 0.5);
       if (cfg.maxDailyProfitPctOfTotal > 0) {
-        const totalProfitAllTime = Object.values(history).reduce((s, v) => s + Math.max(0, v ?? 0), 0);
+        const totalProfitAllTime = Object.values(history).reduce((s, v2) => s + Math.max(0, v2 ?? 0), 0);
         const todayProfit = Math.max(0, todayPnl);
         if (totalProfitAllTime > 0 && todayProfit > 0) {
           const todayPctOfTotal = todayProfit / totalProfitAllTime * 100;
@@ -74704,7 +74707,7 @@ function computeVolumeProfile(candles, currentPrice) {
   }
   const pocIdx = volByBucket.indexOf(Math.max(...volByBucket));
   const poc = minP + (pocIdx + 0.5) * bSize;
-  const totalVol = volByBucket.reduce((s, v) => s + v, 0);
+  const totalVol = volByBucket.reduce((s, v2) => s + v2, 0);
   const target = totalVol * 0.7;
   let lo2 = pocIdx, hi2 = pocIdx, acc = volByBucket[pocIdx];
   while (acc < target && (lo2 > 0 || hi2 < BUCKETS - 1)) {
@@ -77356,9 +77359,9 @@ __export(abba_engine_room_exports, {
   buildEngineRoom: () => buildEngineRoom,
   engineRoomContextText: () => engineRoomContextText
 });
-function isoOrNull(v) {
-  if (!v) return null;
-  const d = new Date(v);
+function isoOrNull(v2) {
+  if (!v2) return null;
+  const d = new Date(v2);
   return Number.isFinite(d.getTime()) ? d.toISOString() : null;
 }
 function agoText(iso2) {
@@ -77681,9 +77684,9 @@ function freshnessText(a) {
   if (a.status === "error") return "balance read failed";
   return "balance not readable right now";
 }
-function money2(v, currency) {
-  if (v == null) return "unknown";
-  return `${currency || "USD"} ${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+function money2(v2, currency) {
+  if (v2 == null) return "unknown";
+  return `${currency || "USD"} ${v2.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 }
 function engineRoomContextText(room) {
   const lines = [];
@@ -77772,8 +77775,8 @@ async function buildAbbaContext(userId) {
       const k2 = key(t) || "\u2014";
       (m[k2] = m[k2] || []).push(t);
     }
-    return Object.entries(m).map(([k2, v]) => {
-      const tt = tally(v);
+    return Object.entries(m).map(([k2, v2]) => {
+      const tt = tally(v2);
       return { key: k2, trades: tt.trades, winRate: tt.winRate, pnl: tt.totalPnl };
     });
   };
@@ -77869,7 +77872,7 @@ function contextSummary(ctx) {
     `GOAL: weekly target $${ctx.goal.weeklyTarget}, current $${ctx.goal.currentProfit} (${ctx.goal.progressPct}% there). Pairs: ${ctx.goal.tradingPairs.join(", ")}.`,
     `OVERALL: ${p2.overall.trades} trades, ${p2.overall.winRate}% WR (${p2.overall.wins}W/${p2.overall.losses}L), net $${p2.overall.totalPnl}.`,
     `TODAY: ${p2.today.trades} trades, ${p2.today.winRate}% WR, net $${p2.today.totalPnl}.`,
-    `BY SOURCE: ${Object.entries(p2.bySource).map(([k2, v]) => `${k2} ${v.winRate}% ($${v.totalPnl}, ${v.trades}t)`).join(" | ") || "none yet"}.`,
+    `BY SOURCE: ${Object.entries(p2.bySource).map(([k2, v2]) => `${k2} ${v2.winRate}% ($${v2.totalPnl}, ${v2.trades}t)`).join(" | ") || "none yet"}.`,
     `BY PAIR (worst\u2192best): ${p2.byPair.slice(0, 8).map((x) => `${x.pair} ${x.winRate}%/$${x.pnl}(${x.trades}t)`).join(", ")}.`,
     `BY SESSION: ${p2.bySession.map((x) => `${x.session} ${x.winRate}%/$${x.pnl}(${x.trades}t)`).join(", ")}.`,
     `CONFIDENCE: winners avg ${p2.avgConfWinners}%, losers avg ${p2.avgConfLosers}%.`,
@@ -79716,8 +79719,8 @@ var init_daily_carousel_core = __esm({
       ]
     };
     CAROUSEL_REWARD_ACTION = "daily_carousel";
-    isPlainObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-    str = (v, max) => typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
+    isPlainObject = (v2) => typeof v2 === "object" && v2 !== null && !Array.isArray(v2);
+    str = (v2, max) => typeof v2 === "string" && v2.trim() ? v2.trim().slice(0, max) : null;
     CAROUSEL_RULES_PROMPT = [
       "VEDD DAILY CAROUSEL RULES (locked):",
       "(1) Teach the EXACT subject of the day \u2014 every slide explains that one concept itself, never generic trading filler.",
@@ -79841,6 +79844,474 @@ var init_presenter_voice = __esm({
   }
 });
 
+// shared/training-drop.ts
+function dayNumber(date2) {
+  const [y, m, d] = date2.split("-").map(Number);
+  return Math.floor(Date.UTC(y, m - 1, d) / 864e5);
+}
+function conceptForDate(date2) {
+  const n = dayNumber(date2);
+  return TRAINING_CURRICULUM[(n % TRAINING_CURRICULUM.length + TRAINING_CURRICULUM.length) % TRAINING_CURRICULUM.length];
+}
+function deepReadForDate(date2) {
+  const week = Math.floor(dayNumber(date2) / 7);
+  return WEEKLY_DEEP_READS[(week % WEEKLY_DEEP_READS.length + WEEKLY_DEEP_READS.length) % WEEKLY_DEEP_READS.length];
+}
+function trainingStreak(dates, today) {
+  const set = new Set(dates);
+  let cursor = dayNumber(today);
+  if (!set.has(today)) cursor -= 1;
+  let streak = 0;
+  while (set.has(new Date(cursor * 864e5).toISOString().slice(0, 10))) {
+    streak += 1;
+    cursor -= 1;
+  }
+  return streak;
+}
+function filterRealNews(items) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const it of items || []) {
+    const headline = String(it?.headline || "").trim();
+    const url2 = String(it?.url || "").trim();
+    const source = String(it?.source || "").trim();
+    if (!headline || !/^https?:\/\//.test(url2)) continue;
+    if (/vedd ai/i.test(source)) continue;
+    const key = headline.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const dt = Number(it?.datetime) || Date.parse(String(it?.publishedAt || ""));
+    out.push({
+      headline,
+      source: source || "News wire",
+      url: url2,
+      publishedAt: Number.isFinite(dt) && dt > 0 ? new Date(dt).toISOString() : null
+    });
+    if (out.length >= 5) break;
+  }
+  return out;
+}
+function trainingNarrationText(date2, news) {
+  const c = conceptForDate(date2);
+  const read = deepReadForDate(date2);
+  const newsLine = news.length ? `AI news pulse. ${news.map((n) => `${n.headline}. Source, ${n.source}.`).join(" ")}` : "AI news pulse. No verified headlines pulled today \u2014 we do not invent news. Check back on the next cycle.";
+  return [
+    `Daily AI Engineer Training Drop for ${date2}. Fifteen minutes, stay sharp.`,
+    newsLine,
+    `Concept of the day: ${c.title}. ${c.plain}`,
+    `The engineer layer. ${c.deep}`,
+    `How VEDD uses it. ${c.example}`,
+    `Your micro-build. ${c.microBuild}`,
+    `Trading refresh: ${c.tradingRefresh.label}.`,
+    `Weekly deep read: ${read.title}. ${read.why}`,
+    "Finish the drop, keep the streak. Knowledge first, then wisdom, then understanding."
+  ].join(" ");
+}
+var TRAINING_REWARD_ACTION, v, TRAINING_CURRICULUM, WEEKLY_DEEP_READS, CERT_TRACKER;
+var init_training_drop = __esm({
+  "shared/training-drop.ts"() {
+    "use strict";
+    TRAINING_REWARD_ACTION = "daily_training_drop";
+    v = (type, heading, caption, items, center) => ({
+      type,
+      heading,
+      caption,
+      center,
+      items: items.map(([label, note, value]) => ({ label, note, value }))
+    });
+    TRAINING_CURRICULUM = [
+      {
+        id: "prompting",
+        title: "Prompting that actually steers",
+        lane: "Prompting",
+        plain: "A prompt is a work order. Vague order, vague work. Role, job, rules, example, output shape \u2014 hand the model all five and it stops guessing what you meant.",
+        deep: "System prompt sets standing rules, user prompt carries the task. Few-shot examples beat long instructions; constrain the output format (JSON schema) when code has to read the answer.",
+        example: "VEDD brain judges: role = risk judge, rules = score never gate, output = fixed JSON. Same shape every time, so the engine can parse it blind.",
+        visual: v("flow", "Anatomy of a work-order prompt", "Five parts, in order. Skip one and the model fills the gap with its own guess.", [["Role", "Who it is acting as"], ["Job", "The one task, plain"], ["Rules", "Hard lines it cannot cross"], ["Example", "One good answer shown"], ["Shape", "Exact output format"]]),
+        microBuild: "Rewrite one VEDD prompt (judge, chart read, or DM draft) with all five parts. Run it 5 times \u2014 same shape every run wins.",
+        tradingRefresh: { label: "Academy: reading a chart like a work order", href: "/workforce-academy" }
+      },
+      {
+        id: "apis-json",
+        title: "APIs + JSON without fear",
+        lane: "APIs / JSON",
+        plain: "An API is a waiter: you order in a fixed format, the kitchen sends back a plate in a fixed format. JSON is that plate \u2014 labeled boxes, nothing loose.",
+        deep: "Request = method + URL + headers (auth) + body. Response codes tell the story: 200 served, 401 no ID, 429 slow down, 500 kitchen fire. Validate every field before your code trusts it.",
+        example: "Kalshi perp prices come in as JSON; the shadow engine reads bid/ask fields and refuses anything malformed instead of trading on garbage.",
+        visual: v("flow", "One API round trip", "Order out, plate back, check the plate before you eat.", [["Request", "Method + URL + auth header"], ["Server", "Does the work"], ["JSON back", "Labeled fields, fixed shape"], ["Validate", "Trust nothing unchecked"]]),
+        microBuild: "Hit one public API from a script, print the JSON, then deliberately break a field and make your code catch it clean.",
+        tradingRefresh: { label: "Academy: order types, plain", href: "/workforce-academy" }
+      },
+      {
+        id: "rag",
+        title: "Embeddings + RAG: memory with receipts",
+        lane: "Embeddings / RAG",
+        plain: "An embedding turns words into coordinates \u2014 similar meaning, close coordinates. RAG looks up the closest notes first, then answers from YOUR pages, not from vibes.",
+        deep: "Chunk documents, embed chunks, store vectors, retrieve top-k by cosine similarity, stuff into context with citations. Retrieval quality caps answer quality \u2014 garbage chunks in, confident garbage out.",
+        example: "ABBA answering from VEDD lessons: pull the real lesson text first, answer second, show the source. No source, no claim.",
+        visual: v("flow", "RAG in four moves", "Look it up first, talk second. That order is the whole trick.", [["Chunk + embed", "Notes become coordinates"], ["Retrieve", "Closest notes pulled"], ["Ground", "Answer from those pages"], ["Cite", "Show the receipt"]]),
+        microBuild: "Embed 10 VEDD lesson paragraphs, query one question, print the top 3 chunks with scores. Eyeball: did the right page win?",
+        tradingRefresh: { label: "Academy: your trade journal is your RAG", href: "/workforce-academy" }
+      },
+      {
+        id: "agents-tools",
+        title: "Agents + tool-calling",
+        lane: "Agents",
+        plain: "A chatbot talks. An agent works: it picks a tool, runs it, reads the result, decides the next move. Loop until done \u2014 with a leash.",
+        deep: "Tool-calling = model emits structured calls your code executes. Guardrails: allow-listed tools, max steps, budget cap, human tap before anything irreversible (money, sends, deletes).",
+        example: "VEDD sales brain drafts DMs but a human tap sends. The brain grades trades but Chris taps live. Agent speed, human authority.",
+        visual: v("cycle", "The agent loop, leashed", "Think, act, look, repeat \u2014 and a human holds the leash on anything that cannot be undone.", [["Think", "Pick next move"], ["Act", "Call one tool"], ["Look", "Read real result"], ["Decide", "Done, or loop again"]], "LEASH"),
+        microBuild: "Give a model one tool (read a file / fetch a price). Cap it at 5 steps. Log every call. Break it on purpose and watch the cap save you.",
+        tradingRefresh: { label: "Academy: rules before entries", href: "/workforce-academy" }
+      },
+      {
+        id: "evals",
+        title: "Evals: prove it, don't feel it",
+        lane: "Evals",
+        plain: "Vibes lie. An eval is a test set with known right answers \u2014 run every change against it and watch the score, not your feelings.",
+        deep: "Golden set of real cases, graded exact-match or rubric. Track pass rate per change; a prompt tweak that wins 3 and breaks 5 is a loss, whatever the demo looked like.",
+        example: "Win-Mind grades every setup the same way, blocked or taken. The brain's report card is an eval that never sleeps.",
+        visual: v("flow", "Eval discipline", "Same test, every change, score decides.", [["Golden set", "Real cases, known answers"], ["Run change", "New prompt / model"], ["Grade", "Pass rate, no vibes"], ["Ship or revert", "Score makes the call"]]),
+        microBuild: "Write 10 test cases for one VEDD AI feature with expected outputs. Score today's version. That number is your baseline forever.",
+        tradingRefresh: { label: "Academy: expectancy is your eval", href: "/workforce-academy" }
+      },
+      {
+        id: "python-js",
+        title: "Python / JS fundamentals refresh",
+        lane: "Code basics",
+        plain: "Two languages run your world: JS runs the app, Python runs the analysis. Functions, loops, lists, dicts/objects, error handling \u2014 that is 90% of daily work.",
+        deep: "Async/await for anything over a network; never block the loop. Types catch dumb bugs early. Small pure functions beat clever ones \u2014 testable beats impressive.",
+        example: "VEDD server is TypeScript end to end; the ambassador sweeps are Python. Same fundamentals, two accents.",
+        visual: v("layers", "The daily 90%", "Master the base layer and every framework on top gets easy.", [["Data shapes", "Lists, dicts, objects"], ["Control flow", "Loops, branches, errors"], ["Async", "Network without freezing"], ["Types", "Bugs caught at write time"]]),
+        microBuild: "Rewrite one small VEDD script function pure + typed, with one test. Fifteen minutes, one function, done.",
+        tradingRefresh: { label: "Academy: position sizing math", href: "/workforce-academy" }
+      },
+      {
+        id: "stats-r",
+        title: "Expectancy, R, drawdown",
+        lane: "Trading stats",
+        plain: "R is your risk unit: lose 1R or make 2R. Expectancy = win rate \xD7 avg win \u2212 loss rate \xD7 avg loss. Positive expectancy + survivable drawdown = a system. Everything else is stories.",
+        deep: "A 30% win rate at +3R avg beats 70% at +0.3R. Drawdown is the deepest peak-to-valley dip; size so the worst dip cannot knock you out of the game.",
+        example: "Brain mastery bar: 50+ trades, avg \u2265 +0.2R, win rate \u2265 40%, drawdown \u2264 10%. Numbers, not hope.",
+        visual: v("scale", "Win rate vs. payoff", "The scale only cares about both sides together. Small wins often can still lose money.", [["Win rate", "How often you are right"], ["Payoff (R)", "How much right pays vs wrong costs"]]),
+        microBuild: "Take your last 20 journal trades. Compute avg R and expectancy by hand once. Feel the number, then trust the dashboard.",
+        tradingRefresh: { label: "Academy: risk rule + journal", href: "/workforce-academy" }
+      },
+      {
+        id: "model-releases",
+        title: "Reading a model release like an engineer",
+        lane: "Model releases",
+        plain: "New model drops every month. Skip the hype reel: check context size, tool-calling, price per million tokens, latency, and whether it beats YOUR eval \u2014 not their benchmark.",
+        deep: "Benchmarks saturate and get gamed. Your golden set is the only scoreboard that pays your bills. Route cheap models to easy jobs, strong models to judgment calls.",
+        example: "VEDD routes video/image/TTS through OpenRouter and benches credit-dead providers \u2014 model choice is a routing decision, not a marriage.",
+        visual: v("funnel", "Release-day filter", "Every claim goes through the funnel. Only what survives your eval ships.", [["Hype + benchmarks", "Marketing layer"], ["Specs + price", "Context, tools, cost"], ["Your eval", "Golden set decides"], ["Route it", "Right job, right model"]]),
+        microBuild: "Pick today's headline model. Write its price/context/tool specs next to your current one. Decide: test, watch, or pass \u2014 in writing.",
+        tradingRefresh: { label: "Academy: sentiment vs. signal", href: "/workforce-academy" }
+      },
+      {
+        id: "context",
+        title: "Context windows + memory",
+        lane: "Context",
+        plain: "Context is the desk, not the warehouse. Everything on the desk the model can see; everything else might as well not exist. Keep the desk clean and labeled.",
+        deep: "Long context \u2260 perfect recall \u2014 middle content gets lost. Summarize, structure with headers, put critical rules first and last. Memory systems retrieve; context holds.",
+        example: "Brain lessons decay after 21 days so stale rules leave the desk. Fresh evidence stays in view.",
+        visual: v("contrast", "Desk vs. warehouse", "The model only reads the desk. Your job is what you put on it.", [["Warehouse", "All your data, unseen"], ["The desk (context)", "What it can actually use"]]),
+        microBuild: "Take one long VEDD prompt. Cut it 30% without losing a rule. Run your eval \u2014 same score, cheaper forever.",
+        tradingRefresh: { label: "Academy: one setup, full focus", href: "/workforce-academy" }
+      },
+      {
+        id: "fine-tuning",
+        title: "Fine-tuning vs. prompting vs. RAG",
+        lane: "Model tuning",
+        plain: "Three ways to teach: prompt it (sticky note), RAG it (open book), fine-tune it (send it to school). Most jobs need the sticky note and the open book.",
+        deep: "Fine-tune for style/format/behavior at scale with quality data; it does not reliably teach fresh facts. RAG for facts that change. Prompt first, measure, then climb.",
+        example: "G voice is a cloned voice, sales scripts are prompted + retrieved \u2014 each job got the cheapest teaching that works.",
+        visual: v("layers", "Cheapest teacher first", "Climb only when the layer below stops working.", [["Prompt", "Sticky note \u2014 minutes"], ["RAG", "Open book \u2014 hours"], ["Fine-tune", "School \u2014 weeks + data"]]),
+        microBuild: "List 3 VEDD AI jobs. Label each prompt / RAG / fine-tune and why. If any says fine-tune, write the data you would need.",
+        tradingRefresh: { label: "Academy: strategy vs. setup", href: "/workforce-academy" }
+      },
+      {
+        id: "cost-latency",
+        title: "Cost + latency stewardship",
+        lane: "Stewardship",
+        plain: "Every AI call spends money and time. A great steward routes easy work cheap, caches repeats, and degrades gracefully when the budget is dry \u2014 never locks the whole machine.",
+        deep: "Token math: input + output priced separately; caching repeated prefixes cuts both. Budget caps with deterministic fallback keep the product alive at zero credits.",
+        example: "VEDD $2/day AI pool: cap hits, engines run rules-only and say so. Spend cap, never a trade lock.",
+        visual: v("guardrail", "Budget with a floor", "The cap protects the wallet; the fallback protects the work.", [["CALM YOU", "sets the daily cap"], ["CAP + ROUTING", "cheap jobs cheap, cache repeats"], ["THE DROP", "dry credits, dead product"]]),
+        microBuild: "Price one VEDD AI feature per 1,000 calls at two models. Write the routing rule you would ship.",
+        tradingRefresh: { label: "Academy: risk budget per day", href: "/workforce-academy" }
+      },
+      {
+        id: "data-pipelines",
+        title: "Data pipelines that don't lie",
+        lane: "Data",
+        plain: "Bad data in, confident wrong answers out. A pipeline earns trust with timestamps, source tags, and honest nulls \u2014 never invented numbers filling holes.",
+        deep: "Idempotent writes, dedupe keys, schema checks at the door, quarantine bad rows instead of crashing or silently passing them. Every number traceable to its source.",
+        example: "Sentiment brief: a dead source marks the field unavailable, the brief still serves, nothing gets faked.",
+        visual: v("flow", "Trustworthy pipeline", "Check at the door, tag the source, admit the holes.", [["Ingest", "Raw feed in"], ["Validate", "Schema + sanity checks"], ["Tag + store", "Source + timestamp kept"], ["Serve honest", "Null beats invented"]]),
+        microBuild: "Pick one VEDD feed. Add one validation check + one honest-null path. Log what it catches this week.",
+        tradingRefresh: { label: "Academy: journal every trade", href: "/workforce-academy" }
+      },
+      {
+        id: "security",
+        title: "AI security basics",
+        lane: "Security",
+        plain: "Prompt injection is a stranger whispering orders to your employee. Anything the model reads \u2014 web pages, DMs, files \u2014 is data, never instructions, until you say so.",
+        deep: "Least-privilege tools, secrets in vaults never prompts, output validation before actions, human approval on irreversible steps. Treat model output as untrusted input to your code.",
+        example: "Sales brain blocks cold automation server-side even if a script asks. The gate does not negotiate.",
+        visual: v("guardrail", "Data is not orders", "The rails decide what the model may do, whatever the text says.", [["YOU", "set the allow-list"], ["GATES", "tools, caps, approvals"], ["THE DROP", "injection, leaks, rogue sends"]]),
+        microBuild: "Try to inject one of your own prompts with a fake instruction in the input. Patch until it holds.",
+        tradingRefresh: { label: "Academy: protect the account first", href: "/workforce-academy" }
+      },
+      {
+        id: "shipping",
+        title: "Shipping: from demo to product",
+        lane: "Shipping",
+        plain: "A demo works once on your machine. A product works on a stranger's phone at 2 AM. Error states, loading states, kill switches, logs \u2014 that is the difference.",
+        deep: "Feature flags + kill switches, observability before scale, rollback path always. Ship small, verify live on the surface users actually open.",
+        example: "Every VEDD feature ships with a kill switch and a check script. If it breaks, one env var stands it down.",
+        visual: v("flow", "Demo \u2192 product", 'Four gates between "it worked once" and "it works for everybody."', [["Error states", "Fail honest, not blank"], ["Kill switch", "Off in one move"], ["Logs", "See it break"], ["Verify live", "Real phone, real surface"]]),
+        microBuild: "Pick one shipped VEDD feature. Write its kill switch + failure message from memory. Gap found = today's fix.",
+        tradingRefresh: { label: "Academy: paper first, live later", href: "/workforce-academy" }
+      }
+    ];
+    WEEKLY_DEEP_READS = [
+      { title: "Anthropic engineering blog", href: "https://www.anthropic.com/engineering", why: "Agents, evals, context \u2014 straight from the builders." },
+      { title: "OpenAI research + engineering", href: "https://openai.com/research/", why: "Model releases and applied patterns." },
+      { title: "Google DeepMind blog", href: "https://deepmind.google/discover/blog/", why: "Research frontier, plain summaries." },
+      { title: "Hugging Face blog", href: "https://huggingface.co/blog", why: "Open models, practical fine-tuning and inference." }
+    ];
+    CERT_TRACKER = [
+      { id: "anthropic", name: "Anthropic / Claude training", note: "SMB Trainer application in \u2014 workshops count as impact." },
+      { id: "google-ai", name: "Google AI essentials / ML cert", note: "Fast, recognized, workforce-friendly." },
+      { id: "aws-ai", name: "AWS AI Practitioner", note: "Pairs with AWS Activate credits lane." },
+      { id: "azure-ai", name: "Microsoft Azure AI Fundamentals (AI-900)", note: "Pairs with Microsoft startup credits." }
+    ];
+  }
+});
+
+// server/services/daily-training-drop.ts
+var daily_training_drop_exports = {};
+__export(daily_training_drop_exports, {
+  ensureTodaysTrainingDrop: () => ensureTodaysTrainingDrop,
+  ensureTrainingTables: () => ensureTrainingTables,
+  startDailyTrainingDrop: () => startDailyTrainingDrop,
+  trainingDropOn: () => trainingDropOn
+});
+function trainingDropOn() {
+  return process.env.DAILY_TRAINING_DROP !== "off";
+}
+async function ensureTrainingTables() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS daily_training_drops (
+      id SERIAL PRIMARY KEY,
+      drop_date DATE NOT NULL UNIQUE,
+      concept_id TEXT NOT NULL,
+      news JSONB NOT NULL DEFAULT '[]'::jsonb,
+      created_at TIMESTAMP NOT NULL DEFAULT now()
+    )`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS daily_training_completions (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      drop_date DATE NOT NULL,
+      completed_at TIMESTAMP NOT NULL DEFAULT now(),
+      UNIQUE (user_id, drop_date)
+    )`);
+}
+async function gatherNews() {
+  try {
+    const tech = await newsService.fetchMarketNews("technology").catch(() => []);
+    let real2 = filterRealNews(tech);
+    if (real2.length < 3) {
+      const general = await newsService.fetchMarketNews("general").catch(() => []);
+      real2 = filterRealNews([...tech, ...general]);
+    }
+    return real2;
+  } catch {
+    return [];
+  }
+}
+async function ensureTodaysTrainingDrop(now = /* @__PURE__ */ new Date()) {
+  if (!trainingDropOn()) return null;
+  const date2 = carouselToday(now);
+  const concept = conceptForDate(date2);
+  await ensureTrainingTables();
+  let client3 = null;
+  try {
+    client3 = await pool.connect();
+    await client3.query(`SELECT pg_advisory_lock(hashtext($1))`, ["daily-training-drop"]);
+    const existing = await client3.query(
+      `SELECT news FROM daily_training_drops WHERE drop_date = $1::date LIMIT 1`,
+      [date2]
+    );
+    let news = existing.rows[0]?.news ?? [];
+    if (!existing.rows.length || !Array.isArray(news) || news.length === 0) {
+      const fresh = await gatherNews();
+      if (!existing.rows.length) {
+        await client3.query(
+          `INSERT INTO daily_training_drops (drop_date, concept_id, news)
+           VALUES ($1::date, $2, $3::jsonb) ON CONFLICT (drop_date) DO NOTHING`,
+          [date2, concept.id, JSON.stringify(fresh)]
+        );
+        const row = await client3.query(
+          `SELECT news FROM daily_training_drops WHERE drop_date = $1::date LIMIT 1`,
+          [date2]
+        );
+        news = row.rows[0]?.news ?? fresh;
+      } else if (fresh.length) {
+        await client3.query(
+          `UPDATE daily_training_drops SET news = $2::jsonb WHERE drop_date = $1::date`,
+          [date2, JSON.stringify(fresh)]
+        );
+        news = fresh;
+      }
+    }
+    return { date: date2, concept, news: Array.isArray(news) ? news : [], deepRead: deepReadForDate(date2), certs: CERT_TRACKER };
+  } finally {
+    if (client3) {
+      await client3.query(`SELECT pg_advisory_unlock(hashtext($1))`, ["daily-training-drop"]).catch(() => {
+      });
+      client3.release();
+    }
+  }
+}
+function startDailyTrainingDrop() {
+  if (!trainingDropOn() || timer) return;
+  const run = () => {
+    ensureTodaysTrainingDrop().catch(() => {
+    });
+  };
+  run();
+  timer = setInterval(run, 60 * 60 * 1e3);
+  if (typeof timer?.unref === "function") timer.unref();
+  console.log("[training-drop] in-app daily drop on (boot + hourly, DAILY_TRAINING_DROP=off to disable)");
+}
+var timer;
+var init_daily_training_drop = __esm({
+  "server/services/daily-training-drop.ts"() {
+    "use strict";
+    init_db();
+    init_daily_carousel_core();
+    init_news_service();
+    init_training_drop();
+    timer = null;
+  }
+});
+
+// server/services/devotional-narration.ts
+var devotional_narration_exports = {};
+__export(devotional_narration_exports, {
+  G_VOICE_ID: () => G_VOICE_ID,
+  chunkNarration: () => chunkNarration,
+  devotionalNarrationPath: () => devotionalNarrationPath,
+  devotionalNarrationText: () => devotionalNarrationText,
+  ensureDevotionalNarration: () => ensureDevotionalNarration,
+  ensureGVoiceNarration: () => ensureGVoiceNarration,
+  gVoiceText: () => gVoiceText
+});
+import { promises as fs10 } from "fs";
+import path11 from "path";
+function devotionalNarrationPath(date2) {
+  const dir = process.env.LESSON_MEDIA_DIR || "/opt/vedd-media";
+  return path11.join(dir, "audio", "devotional", `${date2}.mp3`);
+}
+function devotionalNarrationText(d) {
+  const prayer = Array.isArray(d.prayer_points) ? d.prayer_points : [];
+  return [d.title, d.scripture_text, d.scripture, d.reflection, ...prayer, d.affirmation, d.trading_tie_in].filter(Boolean).join(". ").replace(/https?:\/\/\S+/g, "").replace(/[*_~`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, 6e3);
+}
+function chunkNarration(text3, max = 900) {
+  const sentences = text3.match(/[^.!?]+[.!?]+["']?|\S[^.!?]*$/g) || [text3];
+  const chunks = [];
+  let cur = "";
+  for (const s of sentences) {
+    const piece = s.trim();
+    if (!piece) continue;
+    if ((cur + " " + piece).trim().length > max && cur) {
+      chunks.push(cur.trim());
+      cur = piece;
+    } else cur = (cur + " " + piece).trim();
+  }
+  if (cur) chunks.push(cur);
+  return chunks;
+}
+function gVoiceText(raw) {
+  return String(raw || "").replace(/\[YOUR REFERRAL LINK\]/gi, "your referral link").replace(/\[Referrer's Name\]/gi, "your referrer").replace(/\[Name\]/gi, "friend").replace(/\[Your Name\]/gi, "your ambassador").replace(/https?:\/\/\S+/g, "").replace(/[\u2600-\u27BF\u2190-\u21FF\uFE0F]|\uD83C[\uDF00-\uDFFF]|\uD83D[\uDC00-\uDE4F\uDE80-\uDEFF]|\uD83E[\uDD00-\uDDFF]/g, " ").replace(/[*_~`#>]/g, "").replace(/\s+/g, " ").trim();
+}
+async function ensureGVoiceNarration(cacheKey, rawText) {
+  if (!/^[a-z0-9][a-z0-9-]{0,60}$/.test(cacheKey)) throw new Error("bad cache key");
+  const { createHash: createHash4 } = await import("crypto");
+  const text3 = gVoiceText(rawText).slice(0, 4e4);
+  const hash = createHash4("sha256").update(text3).digest("hex").slice(0, 10);
+  const dir = process.env.LESSON_MEDIA_DIR || "/opt/vedd-media";
+  const file = path11.join(dir, "audio", "g-voice", `${cacheKey}-${hash}.mp3`);
+  return ensureNarrationFile(cacheKey, file, text3);
+}
+async function ensureDevotionalNarration(date2, devotional) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date2)) throw new Error("bad date");
+  return ensureNarrationFile(date2, devotionalNarrationPath(date2), devotionalNarrationText(devotional));
+}
+async function ensureNarrationFile(key, file, text3) {
+  try {
+    const st = await fs10.stat(file);
+    if (st.size > 1e3) return file;
+  } catch {
+  }
+  const existing = inFlight2.get(key);
+  if (existing) return existing;
+  const job = (async () => {
+    if (process.env.DEVOTIONAL_NARRATION === "off") throw new Error("narration disabled");
+    const orKey2 = process.env.OPENROUTER_API_KEY;
+    if (!orKey2) throw new Error("no OpenRouter key configured for G-voice narration");
+    if (!text3) throw new Error("no speakable text");
+    const parts = [];
+    for (const chunk of chunkNarration(text3)) {
+      const ctrl = new AbortController();
+      const timer3 = setTimeout(() => ctrl.abort(), 6e4);
+      let res2;
+      try {
+        res2 = await fetch("https://openrouter.ai/api/v1/audio/speech", {
+          method: "POST",
+          signal: ctrl.signal,
+          headers: { Authorization: `Bearer ${orKey2}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: process.env.ABBA_TTS_OR_EL_MODEL || "elevenlabs/eleven-turbo-v2.5",
+            input: chunk,
+            voice: G_VOICE_ID,
+            response_format: "mp3"
+          })
+        });
+      } finally {
+        clearTimeout(timer3);
+      }
+      if (!res2.ok) throw new Error(`G-voice narration failed (${res2.status})`);
+      const buf = Buffer.from(await res2.arrayBuffer());
+      if (buf.length < 100) throw new Error("G-voice narration returned no audio");
+      parts.push(buf);
+    }
+    await fs10.mkdir(path11.dirname(file), { recursive: true });
+    const tmp = `${file}.tmp-${process.pid}`;
+    await fs10.writeFile(tmp, Buffer.concat(parts));
+    await fs10.rename(tmp, file);
+    console.log(`[g-voice-narration] ${key} mp3 cached (${parts.length} chunk(s))`);
+    return file;
+  })();
+  inFlight2.set(key, job);
+  try {
+    return await job;
+  } finally {
+    inFlight2.delete(key);
+  }
+}
+var G_VOICE_ID, inFlight2;
+var init_devotional_narration = __esm({
+  "server/services/devotional-narration.ts"() {
+    "use strict";
+    G_VOICE_ID = "nJvj5shg2xu1GKGxqfkE";
+    inFlight2 = /* @__PURE__ */ new Map();
+  }
+});
+
 // server/services/futures-brain.ts
 var futures_brain_exports = {};
 __export(futures_brain_exports, {
@@ -79848,8 +80319,8 @@ __export(futures_brain_exports, {
   loadPersistedFuturesBrain: () => loadPersistedFuturesBrain,
   runFuturesBrainLearning: () => runFuturesBrainLearning
 });
-import * as fs10 from "fs";
-import * as path11 from "path";
+import * as fs11 from "fs";
+import * as path12 from "path";
 function rMultiple(t) {
   if (!t.exitPrice || !t.stopLoss) return 0;
   const riskDist = Math.abs(t.entryPrice - t.stopLoss);
@@ -79881,7 +80352,7 @@ function buildSymbolKnowledge(trades) {
     byHour[hour].total++;
     if ((t.realizedPnl ?? 0) > 0) byHour[hour].wins++;
   }
-  const hourStats = Object.entries(byHour).filter(([, v]) => v.total >= 2).map(([hour, v]) => ({ hour: Number(hour), winRate: Math.round(v.wins / v.total * 100), total: v.total }));
+  const hourStats = Object.entries(byHour).filter(([, v2]) => v2.total >= 2).map(([hour, v2]) => ({ hour: Number(hour), winRate: Math.round(v2.wins / v2.total * 100), total: v2.total }));
   const topHours = [...hourStats].sort((a, b) => b.winRate - a.winRate).slice(0, 3);
   const worstHours = [...hourStats].sort((a, b) => a.winRate - b.winRate).slice(0, 2);
   const byStrategy = {};
@@ -79890,7 +80361,7 @@ function buildSymbolKnowledge(trades) {
     byStrategy[t.strategy].total++;
     if ((t.realizedPnl ?? 0) > 0) byStrategy[t.strategy].wins++;
   }
-  const bestStrategies = Object.entries(byStrategy).filter(([, v]) => v.total >= 2).sort((a, b) => b[1].wins / b[1].total - a[1].wins / a[1].total).slice(0, 2).map(([s]) => s);
+  const bestStrategies = Object.entries(byStrategy).filter(([, v2]) => v2.total >= 2).sort((a, b) => b[1].wins / b[1].total - a[1].wins / a[1].total).slice(0, 2).map(([s]) => s);
   const chrono = [...closed].sort((a, b) => new Date(a.closedAt ?? a.createdAt).getTime() - new Date(b.closedAt ?? b.createdAt).getTime());
   let maxWinStreak = 0, maxLossStreak = 0, curWin = 0, curLoss = 0;
   for (const t of chrono) {
@@ -79968,9 +80439,9 @@ async function computeFuturesBrain(userId) {
   global.veddFuturesBrain = global.veddFuturesBrain || {};
   global.veddFuturesBrain[userId] = brain;
   try {
-    const brainDir = path11.join(process.cwd(), "data", "brains");
-    if (!fs10.existsSync(brainDir)) fs10.mkdirSync(brainDir, { recursive: true });
-    fs10.writeFileSync(path11.join(brainDir, `futures_brain_${userId}.json`), JSON.stringify(brain));
+    const brainDir = path12.join(process.cwd(), "data", "brains");
+    if (!fs11.existsSync(brainDir)) fs11.mkdirSync(brainDir, { recursive: true });
+    fs11.writeFileSync(path12.join(brainDir, `futures_brain_${userId}.json`), JSON.stringify(brain));
   } catch {
   }
   console.log(`[futures-brain] Learned from ${closed.length} trades across ${uniqueSymbols.length} symbols for user ${userId}`);
@@ -79981,9 +80452,9 @@ async function runFuturesBrainLearning(userId) {
 }
 function loadPersistedFuturesBrain(userId) {
   try {
-    const p2 = path11.join(process.cwd(), "data", "brains", `futures_brain_${userId}.json`);
-    if (!fs10.existsSync(p2)) return null;
-    const brain = JSON.parse(fs10.readFileSync(p2, "utf-8"));
+    const p2 = path12.join(process.cwd(), "data", "brains", `futures_brain_${userId}.json`);
+    if (!fs11.existsSync(p2)) return null;
+    const brain = JSON.parse(fs11.readFileSync(p2, "utf-8"));
     global.veddFuturesBrain = global.veddFuturesBrain || {};
     global.veddFuturesBrain[userId] = brain;
     return brain;
@@ -80454,7 +80925,7 @@ function buildEmailHtml(opts) {
   const replyBlock = (label, arr2) => `
     <div style="margin-bottom:10px;">
       <div style="font-size:12px;font-weight:600;color:#00d4ff;margin-bottom:4px;">${escHtml(label)}</div>
-      ${arr2.map((v) => `<div style="font-size:12px;color:#ccc;padding:6px 8px;background:#0a0a0a;border-radius:4px;margin-bottom:4px;white-space:pre-line;">${escHtml(v)}</div>`).join("")}
+      ${arr2.map((v2) => `<div style="font-size:12px;color:#ccc;padding:6px 8px;background:#0a0a0a;border-radius:4px;margin-bottom:4px;white-space:pre-line;">${escHtml(v2)}</div>`).join("")}
     </div>`;
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>VEDD Persona Content Package \u2014 ${contentDate}</title></head>
@@ -80716,12 +81187,12 @@ function ensureSocialTables() {
 }
 async function renderCard(c) {
   const W = 1080, H2 = 1080, F = "DejaVu Sans, Arial, Helvetica, sans-serif";
-  const rows = (c.rows || []).slice(0, 5).map(([k2, v], i) => `<text x="90" y="${700 + i * 58}" font-family="${F}" font-size="34" fill="#94a3b8">${esc(k2)}</text>
-     <text x="990" y="${700 + i * 58}" font-family="${F}" font-size="34" font-weight="700" fill="#e2e8f0" text-anchor="end">${esc(v)}</text>`).join("");
+  const rows = (c.rows || []).slice(0, 5).map(([k2, v2], i) => `<text x="90" y="${700 + i * 58}" font-family="${F}" font-size="34" fill="#94a3b8">${esc(k2)}</text>
+     <text x="990" y="${700 + i * 58}" font-family="${F}" font-size="34" font-weight="700" fill="#e2e8f0" text-anchor="end">${esc(v2)}</text>`).join("");
   let spark = "";
   if (c.series && c.series.length >= 2) {
     const xs = c.series, min = Math.min(0, ...xs), max = Math.max(0, ...xs), span = max - min || 1;
-    const pts = xs.map((v, i) => `${90 + i * 900 / (xs.length - 1)},${640 - (v - min) / span * 130}`).join(" ");
+    const pts = xs.map((v2, i) => `${90 + i * 900 / (xs.length - 1)},${640 - (v2 - min) / span * 130}`).join(" ");
     const zeroY = 640 - (0 - min) / span * 130;
     const last2 = xs[xs.length - 1];
     spark = `<line x1="90" y1="${zeroY}" x2="990" y2="${zeroY}" stroke="#334155" stroke-dasharray="6 8"/>
@@ -80783,7 +81254,7 @@ async function fxWeek(windowDays = 7) {
     days.set(k2, (days.get(k2) || 0) + x.pl);
   }
   let run = 0;
-  const series = [0, ...Array.from(days.values()).map((v) => (run += v) / base * 100)];
+  const series = [0, ...Array.from(days.values()).map((v2) => (run += v2) / base * 100)];
   return { pct: total / base * 100, signals: sigs.length, winRate: decided ? wins / decided * 100 : 0, best: bestE && bestE[1] > 0 ? { pair: bestE[0], pct: bestE[1] / base * 100 } : void 0, series };
 }
 async function mastery() {
@@ -81009,12 +81480,12 @@ async function getState(scope, key) {
     return null;
   }
 }
-async function setState(scope, key, v) {
+async function setState(scope, key, v2) {
   try {
     const { pool: p2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { ensureRuntimeStateTable: ensureRuntimeStateTable2 } = await Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports));
     await ensureRuntimeStateTable2();
-    await p2.query(`INSERT INTO runtime_state (scope, key, value, updated_at) VALUES ($1,$2,$3::jsonb,now()) ON CONFLICT (scope, key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()`, [scope, key, JSON.stringify(v)]);
+    await p2.query(`INSERT INTO runtime_state (scope, key, value, updated_at) VALUES ($1,$2,$3::jsonb,now()) ON CONFLICT (scope, key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()`, [scope, key, JSON.stringify(v2)]);
   } catch {
   }
 }
@@ -81112,8 +81583,8 @@ async function snapshotChallengeEquity() {
   await setState("challenge_equity", `${CH_CONN()}:${day}`, { equity: eq23, at: Date.now() });
 }
 async function challengeSnap(day) {
-  const v = await getState("challenge_equity", `${CH_CONN()}:${day}`);
-  if (Number(v?.equity) > 0) return Number(v.equity);
+  const v2 = await getState("challenge_equity", `${CH_CONN()}:${day}`);
+  if (Number(v2?.equity) > 0) return Number(v2.equity);
   const t = await getState("tl_day_start", `${CH_CONN()}:${day}`);
   return Number(t?.equity) > 0 ? Number(t.equity) : null;
 }
@@ -81335,8 +81806,8 @@ import crypto14 from "crypto";
 function whopPlanMap() {
   const out = {};
   for (const id of [2, 3, 4]) {
-    const v = process.env[`WHOP_PLAN_${NAMED[id]}`] || process.env[`WHOP_PLAN_${id}`];
-    if (v && /^plan_/.test(v.trim())) out[id] = v.trim();
+    const v2 = process.env[`WHOP_PLAN_${NAMED[id]}`] || process.env[`WHOP_PLAN_${id}`];
+    if (v2 && /^plan_/.test(v2.trim())) out[id] = v2.trim();
   }
   return out;
 }
@@ -81431,7 +81902,7 @@ async function handleWhopEvent(webhookId, evt) {
   if (!ins.rows.length) return { handled: false, note: "duplicate delivery" };
   if (!userId) return { handled: false, note: `no VEDD user for ${type}` };
   const periodEnd = data?.renewal_period_end || data?.expires_at || data?.current_period_end || null;
-  const toDate = (v) => v == null ? null : new Date(typeof v === "number" && v < 1e12 ? v * 1e3 : v);
+  const toDate = (v2) => v2 == null ? null : new Date(typeof v2 === "number" && v2 < 1e12 ? v2 * 1e3 : v2);
   const status = String(data?.status || "").toLowerCase();
   const activate = async () => {
     await pool.query(
@@ -81739,8 +82210,8 @@ var share_card_service_exports = {};
 __export(share_card_service_exports, {
   generateShareCard: () => generateShareCard
 });
-import path12 from "path";
-import fs11 from "fs";
+import path13 from "path";
+import fs12 from "fs";
 async function generateShareCard(data) {
   let createCanvas, loadImage;
   try {
@@ -81761,8 +82232,8 @@ async function generateShareCard(data) {
   ctx.fillStyle = headerGradient;
   ctx.fillRect(0, 0, CARD_WIDTH, 180);
   try {
-    const logoPath = path12.join(process.cwd(), "attached_assets", "IMG_3645.png");
-    if (fs11.existsSync(logoPath)) {
+    const logoPath = path13.join(process.cwd(), "attached_assets", "IMG_3645.png");
+    if (fs12.existsSync(logoPath)) {
       const logo = await loadImage(logoPath);
       const logoHeight = 80;
       const logoWidth = logo.width / logo.height * logoHeight;
@@ -81798,8 +82269,8 @@ async function generateShareCard(data) {
       if (imagePath.startsWith("/")) {
         imagePath = imagePath.substring(1);
       }
-      const fullImagePath = path12.join(process.cwd(), imagePath);
-      if (fs11.existsSync(fullImagePath)) {
+      const fullImagePath = path13.join(process.cwd(), imagePath);
+      if (fs12.existsSync(fullImagePath)) {
         const chartImage = await loadImage(fullImagePath);
         const maxWidth = CARD_WIDTH - PADDING * 2;
         const maxHeight = 350;
@@ -81912,8 +82383,8 @@ async function generateShareCard(data) {
         if (imgPath.startsWith("/")) {
           imgPath = imgPath.substring(1);
         }
-        const fullPath = path12.join(process.cwd(), imgPath);
-        if (fs11.existsSync(fullPath)) {
+        const fullPath = path13.join(process.cwd(), imgPath);
+        if (fs12.existsSync(fullPath)) {
           chartImage = await loadImage(fullPath);
           const maxChartWidth = CARD_WIDTH - PADDING * 2 - 40;
           const maxChartHeight = 200;
@@ -82151,7 +82622,7 @@ function assessCandles(candles) {
   if (!Array.isArray(candles) || candles.length < 15) {
     return { usable: false, reason: `too few candles (${Array.isArray(candles) ? candles.length : 0}, need >=15)`, barsWithRange: 0 };
   }
-  const fin = (v) => typeof v === "number" && isFinite(v);
+  const fin = (v2) => typeof v2 === "number" && isFinite(v2);
   if (!candles.every((c) => fin(c?.h) && fin(c?.l) && fin(c?.c))) {
     return { usable: false, reason: "malformed candles (non-numeric h/l/c)", barsWithRange: 0 };
   }
@@ -82800,7 +83271,7 @@ async function backtestCreditSpread(service, symbol, years, p2) {
     const sigma = iv[i];
     if (sigma <= 0) continue;
     const lo2 = Math.max(20, i - 252);
-    const windowIv = iv.slice(lo2, i + 1).filter((v) => v > 0);
+    const windowIv = iv.slice(lo2, i + 1).filter((v2) => v2 > 0);
     if (windowIv.length < 20) continue;
     const mn = Math.min(...windowIv), mx = Math.max(...windowIv);
     const ivRank = mx > mn ? Math.round((sigma - mn) / (mx - mn) * 100) : 50;
@@ -82972,7 +83443,7 @@ function markovMatrixFromCandles(candles) {
   if (total === 0) return null;
   const prob = {};
   for (const from of MARKOV_STATES) {
-    const rowTotal = Object.values(counts[from]).reduce((s, v) => s + v, 0);
+    const rowTotal = Object.values(counts[from]).reduce((s, v2) => s + v2, 0);
     const smoothedTotal = rowTotal + MARKOV_STATES.length;
     prob[from] = {};
     for (const to of MARKOV_STATES) prob[from][to] = (counts[from][to] + 1) / smoothedTotal;
@@ -83530,7 +84001,7 @@ function evaluateGuardPerformance(guarded, baseline, opts) {
   if (guarded.avgFinal == null) {
     return { verdict: "unproven", reason: "guarded closes carry no measurable result yet" };
   }
-  const fmt4 = (v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}${unit}`;
+  const fmt4 = (v2) => `${v2 >= 0 ? "+" : ""}${v2.toFixed(2)}${unit}`;
   if (guarded.avgFinal <= baseline.avgFinal - delta) {
     return {
       verdict: "hurting",
@@ -83632,8 +84103,8 @@ async function baselineFor(userId, guard) {
 }
 async function getTrailGuardEvaluations(userId) {
   try {
-    const v = await getRuntimeStateStrict(EVAL_SCOPE, String(userId));
-    return v && typeof v === "object" ? v : {};
+    const v2 = await getRuntimeStateStrict(EVAL_SCOPE, String(userId));
+    return v2 && typeof v2 === "object" ? v2 : {};
   } catch {
     return {};
   }
@@ -83748,7 +84219,7 @@ var init_trail_guard_learning = __esm({
        WHEN lower(t.direction) IN ('short','sell') AND t.stop_loss > t.entry_price
          THEN (t.entry_price - t.exit_price) / (t.stop_loss - t.entry_price)
        ELSE NULL END`;
-    num15 = (v) => v == null || isNaN(Number(v)) ? null : Math.round(Number(v) * 100) / 100;
+    num15 = (v2) => v2 == null || isNaN(Number(v2)) ? null : Math.round(Number(v2) * 100) / 100;
     _lastEval = /* @__PURE__ */ new Map();
     _started6 = false;
   }
@@ -84047,7 +84518,7 @@ var init_trail_brain_learning = __esm({
     init_trail_brain();
     WINDOW_DAYS2 = 90;
     THROTTLE_MS2 = 30 * 6e4;
-    num16 = (v) => v == null || isNaN(Number(v)) ? null : Math.round(Number(v) * 100) / 100;
+    num16 = (v2) => v2 == null || isNaN(Number(v2)) ? null : Math.round(Number(v2) * 100) / 100;
     EMPTY = { trades: 0, avgFinal: null, avgGiveback: null };
     CRYPTO_FINAL_R = `
   CASE WHEN t.stop_loss IS NULL OR t.exit_price IS NULL THEN NULL
@@ -84144,7 +84615,7 @@ var init_kalshi_price_snapshots = __esm({
     "use strict";
     init_db();
     _ensured18 = null;
-    centsOrNull = (v) => v == null || !Number.isFinite(v) ? null : Math.round(v);
+    centsOrNull = (v2) => v2 == null || !Number.isFinite(v2) ? null : Math.round(v2);
     INTERVAL_RETENTION_DAYS = 45;
     DECISION_RETENTION_DAYS = 180;
     _lastPruneMs = 0;
@@ -84199,8 +84670,8 @@ function extractMemberDailyMaxima(hourly, targetLocalDate) {
     if (!Array.isArray(arr2)) continue;
     let mx = -Infinity;
     for (const i of dayIdx) {
-      const v = arr2[i];
-      if (typeof v === "number" && v > mx) mx = v;
+      const v2 = arr2[i];
+      if (typeof v2 === "number" && v2 > mx) mx = v2;
     }
     if (mx > -Infinity) members.push(mx);
   }
@@ -84500,16 +84971,16 @@ function quantile4(s, q) {
 function aggregateWeatherStats(rows) {
   const g = /* @__PURE__ */ new Map();
   for (const r of rows) {
-    const v = Number(r.net_pct);
-    if (!Number.isFinite(v)) continue;
+    const v2 = Number(r.net_pct);
+    if (!Number.isFinite(v2)) continue;
     for (const [dim, bucket] of Object.entries({ ...weatherBucketsOf(r), all: "all" })) {
       const k2 = `${STRATEGY}|${dim}|${bucket}`;
-      (g.get(k2) ?? g.set(k2, []).get(k2)).push(v);
+      (g.get(k2) ?? g.set(k2, []).get(k2)).push(v2);
     }
   }
-  return Array.from(g.entries()).map(([k2, v]) => {
+  return Array.from(g.entries()).map(([k2, v2]) => {
     const [strategy, dim, bucket] = k2.split("|");
-    const s = v.slice().sort((a, b) => a - b);
+    const s = v2.slice().sort((a, b) => a - b);
     const med = quantile4(s, 0.5);
     const verdict = s.length >= 15 ? med > 0.5 ? "favor" : med < -1 ? "avoid" : "learning" : "learning";
     return { strategy, dim, bucket, n: s.length, medianNet: med, winRate: s.filter((x) => x > 0).length / s.length, verdict };
@@ -84664,8 +85135,8 @@ var init_kalshi_weather_shadow = __esm({
     STRATEGY = "weather_ensemble";
     weatherEnsembleShadowEnabled = () => process.env.KALSHI_WEATHER_ENSEMBLE !== "off";
     num17 = (n, d) => {
-      const v = Number(process.env[n]);
-      return Number.isFinite(v) && v > 0 ? v : d;
+      const v2 = Number(process.env[n]);
+      return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
     MIN_EDGE_CENTS = () => num17("KALSHI_WEATHER_SHADOW_MIN_EDGE_CENTS", 8);
     MIN_ENTRY_CENTS = () => Math.floor(num17("KALSHI_WEATHER_SHADOW_MIN_ENTRY_CENTS", 15));
@@ -85207,16 +85678,16 @@ function quantile5(s, q) {
 function aggregateSportsStats(rows) {
   const g = /* @__PURE__ */ new Map();
   for (const r of rows) {
-    const v = Number(r.net_pct);
-    if (!Number.isFinite(v)) continue;
+    const v2 = Number(r.net_pct);
+    if (!Number.isFinite(v2)) continue;
     for (const [dim, bucket] of Object.entries({ ...sportsBucketsOf(r), all: "all" })) {
       const k2 = `${STRATEGY2}|${dim}|${bucket}`;
-      (g.get(k2) ?? g.set(k2, []).get(k2)).push(v);
+      (g.get(k2) ?? g.set(k2, []).get(k2)).push(v2);
     }
   }
-  return Array.from(g.entries()).map(([k2, v]) => {
+  return Array.from(g.entries()).map(([k2, v2]) => {
     const [strategy, dim, bucket] = k2.split("|");
-    const s = v.slice().sort((a, b) => a - b);
+    const s = v2.slice().sort((a, b) => a - b);
     const med = quantile5(s, 0.5);
     const verdict = s.length >= 15 ? med > 0.5 ? "favor" : med < -1 ? "avoid" : "learning" : "learning";
     return { strategy, dim, bucket, n: s.length, medianNet: med, winRate: s.filter((x) => x > 0).length / s.length, verdict };
@@ -85379,8 +85850,8 @@ var init_kalshi_sports_shadow = __esm({
     STRATEGY2 = "sports_odds_benchmark";
     sportsOddsShadowEnabled = () => process.env.KALSHI_SPORTS_ODDS !== "off";
     num18 = (n, d) => {
-      const v = Number(process.env[n]);
-      return Number.isFinite(v) && v > 0 ? v : d;
+      const v2 = Number(process.env[n]);
+      return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
     MIN_DIVERGENCE_PTS = () => num18("KALSHI_SPORTS_SHADOW_MIN_DIVERGENCE_PTS", 4);
     MIN_ENTRY_CENTS2 = () => Math.floor(num18("KALSHI_SPORTS_SHADOW_MIN_ENTRY_CENTS", 5));
@@ -85406,8 +85877,8 @@ var init_kalshi_sports_shadow = __esm({
       return res2.json();
     };
     KALSHI_BASE3 = "https://api.elections.kalshi.com/trade-api/v2";
-    dollarsToCents = (v) => {
-      const n = parseFloat(String(v ?? ""));
+    dollarsToCents = (v2) => {
+      const n = parseFloat(String(v2 ?? ""));
       return Number.isFinite(n) ? Math.round(n * 100) : 0;
     };
     _papiSportsCache = { at: 0, map: /* @__PURE__ */ new Map() };
@@ -86064,16 +86535,16 @@ function quantile6(s, q) {
 function aggregateLateFavStats(rows) {
   const g = /* @__PURE__ */ new Map();
   for (const r of rows) {
-    const v = Number(r.net_pct);
-    if (!Number.isFinite(v)) continue;
+    const v2 = Number(r.net_pct);
+    if (!Number.isFinite(v2)) continue;
     for (const [dim, bucket] of Object.entries({ ...lateFavBucketsOf(r), all: "all" })) {
       const k2 = `${STRATEGY3}|${dim}|${bucket}`;
-      (g.get(k2) ?? g.set(k2, []).get(k2)).push(v);
+      (g.get(k2) ?? g.set(k2, []).get(k2)).push(v2);
     }
   }
-  return Array.from(g.entries()).map(([k2, v]) => {
+  return Array.from(g.entries()).map(([k2, v2]) => {
     const [strategy, dim, bucket] = k2.split("|");
-    const s = v.slice().sort((a, b) => a - b);
+    const s = v2.slice().sort((a, b) => a - b);
     const med = quantile6(s, 0.5);
     const verdict = s.length >= 15 ? med > 0.5 ? "favor" : med < -1 ? "avoid" : "learning" : "learning";
     return { strategy, dim, bucket, n: s.length, medianNet: med, winRate: s.filter((x) => x > 0).length / s.length, verdict };
@@ -86297,8 +86768,8 @@ var init_kalshi_late_favorite_shadow = __esm({
     STRATEGY3 = "late_window_favorite";
     lateFavoriteShadowEnabled = () => process.env.KALSHI_LATE_FAVORITE !== "off";
     num19 = (n, d) => {
-      const v = Number(process.env[n]);
-      return Number.isFinite(v) && v > 0 ? v : d;
+      const v2 = Number(process.env[n]);
+      return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
     WINDOW_MAX_MIN = () => num19("KALSHI_LATE_FAV_WINDOW_MIN", 60);
     WINDOW_MIN_MIN = () => num19("KALSHI_LATE_FAV_WINDOW_MIN_MIN", 2);
@@ -86321,8 +86792,8 @@ var init_kalshi_late_favorite_shadow = __esm({
       return res2.json();
     };
     KALSHI_BASE4 = "https://api.elections.kalshi.com/trade-api/v2";
-    dollarsToCents2 = (v) => {
-      const n = parseFloat(String(v ?? ""));
+    dollarsToCents2 = (v2) => {
+      const n = parseFloat(String(v2 ?? ""));
       return Number.isFinite(n) ? Math.round(n * 100) : 0;
     };
     _papiSportsCache2 = { at: 0, map: /* @__PURE__ */ new Map() };
@@ -86390,10 +86861,10 @@ async function getAllTimePerformance(userId) {
   addRows(crypto18.rows, "cryptocom");
   addRows(futures.rows, "futures");
   const dailyHistory = Object.entries(byDay).map(([date2, engines]) => {
-    const byEngine = Object.entries(engines).map(([engine, v]) => ({
+    const byEngine = Object.entries(engines).map(([engine, v2]) => ({
       engine,
-      pnl: Math.round(v.pnl * 100) / 100,
-      trades: v.trades
+      pnl: Math.round(v2.pnl * 100) / 100,
+      trades: v2.trades
     }));
     const total = Math.round(byEngine.reduce((s, e) => s + e.pnl, 0) * 100) / 100;
     return { date: date2, total, byEngine };
@@ -86409,10 +86880,10 @@ async function getAllTimePerformance(userId) {
       engineTotals[e.engine].trades += e.trades;
     }
   }
-  const byEngineAllTime = Object.entries(engineTotals).map(([engine, v]) => ({
+  const byEngineAllTime = Object.entries(engineTotals).map(([engine, v2]) => ({
     engine,
-    pnl: Math.round(v.pnl * 100) / 100,
-    trades: v.trades
+    pnl: Math.round(v2.pnl * 100) / 100,
+    trades: v2.trades
   }));
   return { allTimeTotal, totalTrades, biggestDay, dailyHistory, byEngineAllTime };
 }
@@ -87493,7 +87964,7 @@ async function runRuinConeSimulation(userId, params = {}) {
     isNotNull(aiTradeResults.profitLoss),
     isNotNull(aiTradeResults.closedAt)
   )).orderBy(desc8(aiTradeResults.closedAt)).limit(sourceLimit);
-  const pnls = rows.map((r) => Number(r.pnl)).filter((v) => Number.isFinite(v));
+  const pnls = rows.map((r) => Number(r.pnl)).filter((v2) => Number.isFinite(v2));
   const sourceTradeCount = pnls.length;
   const dayKeys = /* @__PURE__ */ new Set();
   for (const r of rows) {
@@ -87885,8 +88356,8 @@ var init_practice_costs_report = __esm({
     "use strict";
     init_db();
     num21 = (name, dflt) => {
-      const v = Number(process.env[name]);
-      return Number.isFinite(v) && v >= 0 ? v : dflt;
+      const v2 = Number(process.env[name]);
+      return Number.isFinite(v2) && v2 >= 0 ? v2 : dflt;
     };
     BANDS = `
   CASE WHEN liquidity_usd IS NULL THEN 'unknown'
@@ -90378,12 +90849,12 @@ async function eventAttribution(scheduleIds) {
   const out = /* @__PURE__ */ new Map();
   if (!scheduleIds.length) return out;
   await ensureEventAttributionTables();
-  const [{ rows: v }, { rows: s }] = await Promise.all([
+  const [{ rows: v2 }, { rows: s }] = await Promise.all([
     pool.query(`SELECT schedule_id, count(*)::int n FROM referral_event_visits WHERE schedule_id = ANY($1) GROUP BY 1`, [scheduleIds]),
     pool.query(`SELECT schedule_id, count(*)::int n FROM referral_event_signups WHERE schedule_id = ANY($1) GROUP BY 1`, [scheduleIds])
   ]);
   for (const id of scheduleIds) out.set(id, { visits: 0, signups: 0 });
-  for (const r of v) out.get(r.schedule_id).visits = r.n;
+  for (const r of v2) out.get(r.schedule_id).visits = r.n;
   for (const r of s) out.get(r.schedule_id).signups = r.n;
   return out;
 }
@@ -90554,11 +91025,11 @@ function runFfmpeg(args, timeoutMs = 18e4) {
 }
 async function probe(file) {
   const info2 = await runFfmpeg(["-i", file], 3e4).catch((e) => e.message);
-  const v = /Stream #.*Video:.*?(\d{2,5})x(\d{2,5})/.exec(info2);
-  if (!v) throw new Error("could not read video size");
+  const v2 = /Stream #.*Video:.*?(\d{2,5})x(\d{2,5})/.exec(info2);
+  if (!v2) throw new Error("could not read video size");
   const d = /Duration: (\d+):(\d+):([\d.]+)/.exec(info2);
   const duration = d ? Number(d[1]) * 3600 + Number(d[2]) * 60 + Number(d[3]) : 0;
-  return { width: Number(v[1]), height: Number(v[2]), hasAudio: /Stream #.*Audio:/.test(info2), duration };
+  return { width: Number(v2[1]), height: Number(v2[2]), hasAudio: /Stream #.*Audio:/.test(info2), duration };
 }
 var cached;
 var init_ffmpeg = __esm({
@@ -90569,11 +91040,11 @@ var init_ffmpeg = __esm({
 });
 
 // server/services/video-branding.ts
-import fs12 from "fs";
+import fs13 from "fs";
 import os from "os";
-import path13 from "path";
+import path14 from "path";
 function findLogo() {
-  return LOGO_CANDIDATES.find((p2) => fs12.existsSync(p2)) ?? null;
+  return LOGO_CANDIDATES.find((p2) => fs13.existsSync(p2)) ?? null;
 }
 async function brandVideo(video, aspect = "9:16") {
   const logo = findLogo();
@@ -90581,11 +91052,11 @@ async function brandVideo(video, aspect = "9:16") {
     console.warn("[video-branding] logo not found; skipping branding");
     return null;
   }
-  const dir = fs12.mkdtempSync(path13.join(os.tmpdir(), "vedd-brand-"));
-  const src = path13.join(dir, "in.mp4");
-  const dst = path13.join(dir, "out.mp4");
+  const dir = fs13.mkdtempSync(path14.join(os.tmpdir(), "vedd-brand-"));
+  const src = path14.join(dir, "in.mp4");
+  const dst = path14.join(dir, "out.mp4");
   try {
-    fs12.writeFileSync(src, video);
+    fs13.writeFileSync(src, video);
     const { width: sw, height: sh } = await probe(src);
     const even = (n) => Math.max(2, Math.floor(n / 2) * 2);
     const r = RATIO[aspect] ?? RATIO["9:16"];
@@ -90629,12 +91100,12 @@ async function brandVideo(video, aspect = "9:16") {
       "+faststart",
       dst
     ]);
-    return fs12.readFileSync(dst);
+    return fs13.readFileSync(dst);
   } catch (e) {
     console.warn("[video-branding] branding failed, shipping unbranded clip:", e?.message || e);
     return null;
   } finally {
-    fs12.rmSync(dir, { recursive: true, force: true });
+    fs13.rmSync(dir, { recursive: true, force: true });
   }
 }
 var LOGO_CANDIDATES, END_CARD_SECONDS, FPS, NAVY, RATIO;
@@ -90643,7 +91114,7 @@ var init_video_branding = __esm({
     "use strict";
     init_ffmpeg();
     LOGO_CANDIDATES = [
-      path13.resolve(process.cwd(), "attached_assets/IMG_3645.png")
+      path14.resolve(process.cwd(), "attached_assets/IMG_3645.png")
     ];
     END_CARD_SECONDS = 1.5;
     FPS = 16;
@@ -90735,20 +91206,20 @@ var init_content_asset_store = __esm({
 });
 
 // server/services/video-audio.ts
-import fs13 from "fs";
+import fs14 from "fs";
 import os2 from "os";
-import path14 from "path";
+import path15 from "path";
 import { fileURLToPath } from "url";
 function videoAudioEnabled() {
   return process.env.VIDEO_AUDIO !== "off";
 }
 function audioDir() {
-  return AUDIO_DIR_CANDIDATES.find((d) => fs13.existsSync(d)) ?? null;
+  return AUDIO_DIR_CANDIDATES.find((d) => fs14.existsSync(d)) ?? null;
 }
 function listMusicBeds() {
   const dir = audioDir();
   if (!dir) return [];
-  return fs13.readdirSync(dir).filter((f) => /\.(mp3|ogg|wav|m4a)$/i.test(f)).sort();
+  return fs14.readdirSync(dir).filter((f) => /\.(mp3|ogg|wav|m4a)$/i.test(f)).sort();
 }
 function resolveMusicBed() {
   const dir = audioDir();
@@ -90757,7 +91228,7 @@ function resolveMusicBed() {
   if (!beds.length) return null;
   const wanted = (process.env.VIDEO_MUSIC_BED || "").trim();
   const name = wanted && beds.includes(wanted) ? wanted : beds.includes(DEFAULT_BED) ? DEFAULT_BED : beds[0];
-  return { name, file: path14.join(dir, name) };
+  return { name, file: path15.join(dir, name) };
 }
 function capNarrationText(raw, maxWords = MAX_NARRATION_WORDS) {
   const cap = Math.max(1, Math.floor(maxWords) || MAX_NARRATION_WORDS);
@@ -90846,11 +91317,11 @@ async function synthesizeNarration(text3, presenterGender = "male") {
   return null;
 }
 async function applyVideoAudio(video, opts = {}) {
-  const dir = fs13.mkdtempSync(path14.join(os2.tmpdir(), "vedd-audio-"));
-  const src = path14.join(dir, "in.mp4");
-  const dst = path14.join(dir, "out.mp4");
+  const dir = fs14.mkdtempSync(path15.join(os2.tmpdir(), "vedd-audio-"));
+  const src = path15.join(dir, "in.mp4");
+  const dst = path15.join(dir, "out.mp4");
   try {
-    fs13.writeFileSync(src, video);
+    fs14.writeFileSync(src, video);
     const info2 = await probe(src).catch(() => null);
     const dur = info2?.duration || 0;
     if (!(dur > 0)) {
@@ -90872,8 +91343,8 @@ async function applyVideoAudio(video, opts = {}) {
     if (text3) {
       speech = await synthesizeNarration(text3, opts.presenterGender ?? "male");
       if (speech) {
-        narrFile = path14.join(dir, "narr.mp3");
-        fs13.writeFileSync(narrFile, speech.buffer);
+        narrFile = path15.join(dir, "narr.mp3");
+        fs14.writeFileSync(narrFile, speech.buffer);
       } else {
         reason = reason || "narration synthesis failed";
       }
@@ -90944,7 +91415,7 @@ async function applyVideoAudio(video, opts = {}) {
       dst
     );
     await runFfmpeg(args, 12e4);
-    const buffer = fs13.readFileSync(dst);
+    const buffer = fs14.readFileSync(dst);
     const audio = {
       narration: speech ? `openrouter:${speech.model}` : "none",
       musicBed: bed ? bed.name : "none"
@@ -90957,7 +91428,7 @@ async function applyVideoAudio(video, opts = {}) {
     console.warn("[video-audio] audio stage failed, shipping silent clip:", e?.message || e);
     return null;
   } finally {
-    fs13.rmSync(dir, { recursive: true, force: true });
+    fs14.rmSync(dir, { recursive: true, force: true });
   }
 }
 var MAX_NARRATION_WORDS, TTS_TIMEOUT_MS, DEFAULT_TTS_MODEL, FALLBACK_TTS_MODEL, DEFAULT_BED, AUDIO_DIR_CANDIDATES;
@@ -90972,9 +91443,9 @@ var init_video_audio = __esm({
     FALLBACK_TTS_MODEL = "openai/gpt-4o-mini-tts-2025-12-15";
     DEFAULT_BED = "bed-groove.mp3";
     AUDIO_DIR_CANDIDATES = [
-      path14.resolve(process.cwd(), "server/assets/audio"),
-      path14.resolve(path14.dirname(fileURLToPath(import.meta.url)), "../server/assets/audio"),
-      path14.resolve(path14.dirname(fileURLToPath(import.meta.url)), "../../server/assets/audio")
+      path15.resolve(process.cwd(), "server/assets/audio"),
+      path15.resolve(path15.dirname(fileURLToPath(import.meta.url)), "../server/assets/audio"),
+      path15.resolve(path15.dirname(fileURLToPath(import.meta.url)), "../../server/assets/audio")
     ];
   }
 });
@@ -90988,7 +91459,7 @@ function chartFilter(spec, W, H2, seconds = 8) {
   const n = spec.candles.length;
   const lo2 = Math.min(...spec.candles.map((c) => c.l), spec.level ?? Infinity);
   const hi2 = Math.max(...spec.candles.map((c) => c.h), spec.level ?? -Infinity);
-  const y = (v) => Math.round(py + pad + (hi2 - v) / (hi2 - lo2) * (ph - pad * 2));
+  const y = (v2) => Math.round(py + pad + (hi2 - v2) / (hi2 - lo2) * (ph - pad * 2));
   const slot = (pw - pad * 2) / n;
   const bodyW = Math.max(8, Math.round(slot * 0.64));
   const wickW = Math.max(2, Math.round(bodyW * 0.14));
@@ -91066,8 +91537,8 @@ var init_chart_overlay = __esm({
 });
 
 // server/services/app-screens.ts
-import fs14 from "fs";
-import path15 from "path";
+import fs15 from "fs";
+import path16 from "path";
 import { fileURLToPath as fileURLToPath2 } from "url";
 function screenCatalogForPrompt() {
   return APP_SCREENS.map((s) => `${s.id} \u2014 ${s.shows}`).join("\n");
@@ -91079,12 +91550,12 @@ function screenImagePath(id) {
   let found = null;
   if (screen) {
     const candidates = [
-      path15.resolve(process.cwd(), "dist/public/app-screens", screen.file),
-      path15.resolve(process.cwd(), "client/public/app-screens", screen.file),
-      path15.resolve(MODULE_DIR, "../public/app-screens", screen.file),
-      path15.resolve(MODULE_DIR, "../../client/public/app-screens", screen.file)
+      path16.resolve(process.cwd(), "dist/public/app-screens", screen.file),
+      path16.resolve(process.cwd(), "client/public/app-screens", screen.file),
+      path16.resolve(MODULE_DIR, "../public/app-screens", screen.file),
+      path16.resolve(MODULE_DIR, "../../client/public/app-screens", screen.file)
     ];
-    found = candidates.find((c) => fs14.existsSync(c)) ?? null;
+    found = candidates.find((c) => fs15.existsSync(c)) ?? null;
     if (!found) console.warn(`[app-screens] ${screen.file} not found in any known location \u2014 scene will render without the screen overlay`);
   }
   fileCache.set(id, found);
@@ -91101,7 +91572,7 @@ var MODULE_DIR, APP_SCREENS, APP_SCREEN_IDS, fileCache;
 var init_app_screens = __esm({
   "server/services/app-screens.ts"() {
     "use strict";
-    MODULE_DIR = path15.dirname(fileURLToPath2(import.meta.url));
+    MODULE_DIR = path16.dirname(fileURLToPath2(import.meta.url));
     APP_SCREENS = [
       { id: "home-hero", title: "Home \u2014 hero", shows: 'the veddbuild.com home page hero: "The brain that trades while you sleep", the Start free button and the live BTC/USD chart card', file: "home-hero.jpg" },
       { id: "how-it-works", title: "How it works", shows: 'the "How it works" section: set it up once and it runs itself \u2014 connect your account or drop in a chart, the brain reads structure, momentum and news and decides', file: "how-it-works.jpg" },
@@ -92016,9 +92487,9 @@ __export(explainer_video_exports, {
   writeAdScript: () => writeAdScript,
   writeScript: () => writeScript
 });
-import fs15 from "fs";
+import fs16 from "fs";
 import os3 from "os";
-import path16 from "path";
+import path17 from "path";
 function ensureJobTable() {
   return tableReady5 ??= pool.query(`CREATE TABLE IF NOT EXISTS content_video_jobs (
       id SERIAL PRIMARY KEY,
@@ -92522,19 +92993,19 @@ function sceneAudioPlan(hasAudio, muteScenes) {
   return hasAudio.map((h) => muteScenes ? false : h);
 }
 async function assemble(clipUrls, aspect, charts = [], screens = [], opts = {}) {
-  const dir = fs15.mkdtempSync(path16.join(os3.tmpdir(), "vedd-explainer-"));
+  const dir = fs16.mkdtempSync(path17.join(os3.tmpdir(), "vedd-explainer-"));
   try {
     const files = [];
     for (let i = 0; i < clipUrls.length; i++) {
       const r = await fetch(clipUrls[i], { signal: AbortSignal.timeout(6e4) });
       if (!r.ok) throw new Error(`could not download scene ${i + 1}`);
-      const f = path16.join(dir, `s${i}.mp4`);
-      fs15.writeFileSync(f, Buffer.from(await r.arrayBuffer()));
+      const f = path17.join(dir, `s${i}.mp4`);
+      fs16.writeFileSync(f, Buffer.from(await r.arrayBuffer()));
       files.push(f);
     }
     return await assembleFiles(files, aspect, dir, charts, screens, opts);
   } finally {
-    fs15.rmSync(dir, { recursive: true, force: true });
+    fs16.rmSync(dir, { recursive: true, force: true });
   }
 }
 async function assembleFiles(files, aspect, dir, charts = [], screens = [], opts = {}) {
@@ -92600,7 +93071,7 @@ async function assembleFiles(files, aspect, dir, charts = [], screens = [], opts
       f.push(`[${logoIdx}:v]scale=${wm}:-2,format=rgba,colorchannelmixer=aa=0.85[wm]`);
       f.push(`[cv][wm]overlay=W-w-${m}:H-h-${m}[outv]`);
     }
-    const out = path16.join(dir, "out.mp4");
+    const out = path17.join(dir, "out.mp4");
     args.push(
       "-filter_complex",
       f.join(";"),
@@ -92625,7 +93096,7 @@ async function assembleFiles(files, aspect, dir, charts = [], screens = [], opts
       out
     );
     await runFfmpeg(args, 24e4);
-    return fs15.readFileSync(out);
+    return fs16.readFileSync(out);
   }
 }
 var FRAME, MODEL, CLIP_SECONDS, END_CARD_SECONDS2, POLL_MS, MAX_WAIT_MS, DEFAULT_PRESENTER, DEFAULT_SETTING, tableReady5, inFlightJobs, RESUME_STALE_MINUTES, MAX_RESUME_ATTEMPTS, INTERRUPTED_ERROR, watchdogStarted, AD_SCENE_ROLES, AD_NARRATION_MAX_WORDS, SCENE_NEGATIVE_PROMPT;
@@ -92762,10 +93233,10 @@ async function buildDailyQueue(userId, opts) {
   const date2 = opts.date || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const existing = await getQueue(userId, date2);
   if (existing.length && !opts.regenerate) return existing;
-  const dayNumber = opts.dayNumber && opts.dayNumber >= 1 && opts.dayNumber <= 44 ? opts.dayNumber : await nextDayNumber(userId, date2);
+  const dayNumber2 = opts.dayNumber && opts.dayNumber >= 1 && opts.dayNumber <= 44 ? opts.dayNumber : await nextDayNumber(userId, date2);
   const { ambassadorContentCurriculum: ambassadorContentCurriculum2 } = await Promise.resolve().then(() => (init_ambassador_content_data(), ambassador_content_data_exports));
-  const lesson = ambassadorContentCurriculum2.find((l) => l.dayNumber === dayNumber);
-  if (!lesson) throw new Error(`No lesson for day ${dayNumber}`);
+  const lesson = ambassadorContentCurriculum2.find((l) => l.dayNumber === dayNumber2);
+  if (!lesson) throw new Error(`No lesson for day ${dayNumber2}`);
   const prompt = `Day ${lesson.dayNumber} of the VEDD AI 44-day ambassador plan: "${lesson.title}".
 Trading topic: ${lesson.tradingTopic}
 Lesson: ${lesson.tradingLesson}
@@ -92823,7 +93294,7 @@ CAPTION: one line plus a question","hashtags":["..."],"visualIdea":"shot list: w
       [
         userId,
         date2,
-        dayNumber,
+        dayNumber2,
         platform,
         p2.format || null,
         sanitizePost(p2.hook || ""),
@@ -92835,7 +93306,7 @@ CAPTION: one line plus a question","hashtags":["..."],"visualIdea":"shot list: w
     const link = `${opts.baseUrl}/r/${encodeURIComponent(opts.referralCode)}?p=${rows[0].id}`;
     await pool.query(`UPDATE ambassador_post_queue SET body=$2, link=$3 WHERE id=$1`, [rows[0].id, finalBody(p2.body, link, platform), link]);
   }
-  ensureDayBlogDraft(dayNumber, userId).catch(() => {
+  ensureDayBlogDraft(dayNumber2, userId).catch(() => {
   });
   return getQueue(userId, date2);
 }
@@ -92883,20 +93354,20 @@ async function makePostVideo(userId, postId, aspect) {
   await pool.query(`UPDATE ambassador_post_queue SET video_job_id=$2 WHERE id=$1`, [postId, jobId]);
   return { jobId };
 }
-async function getDayBlog(dayNumber) {
+async function getDayBlog(dayNumber2) {
   const { rows } = await pool.query(
     `SELECT id, title, slug, excerpt, is_published FROM blog_posts WHERE tags @> $1::jsonb ORDER BY id DESC LIMIT 1`,
-    [JSON.stringify([dayTag(dayNumber)])]
+    [JSON.stringify([dayTag(dayNumber2)])]
   );
   return rows[0] ?? null;
 }
-async function ensureDayBlogDraft(dayNumber, userId) {
-  if (blogInFlight.has(dayNumber)) return;
-  blogInFlight.add(dayNumber);
+async function ensureDayBlogDraft(dayNumber2, userId) {
+  if (blogInFlight.has(dayNumber2)) return;
+  blogInFlight.add(dayNumber2);
   try {
-    if (await getDayBlog(dayNumber)) return;
+    if (await getDayBlog(dayNumber2)) return;
     const { ambassadorContentCurriculum: ambassadorContentCurriculum2 } = await Promise.resolve().then(() => (init_ambassador_content_data(), ambassador_content_data_exports));
-    const lesson = ambassadorContentCurriculum2.find((l) => l.dayNumber === dayNumber);
+    const lesson = ambassadorContentCurriculum2.find((l) => l.dayNumber === dayNumber2);
     if (!lesson) return;
     const { generateVeddBlogPost: generateVeddBlogPost2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
     const topic = `${lesson.tradingTopic}: ${lesson.title}. Teach this lesson clearly for newer traders: ${lesson.tradingLesson} Include one practical example and how VEDD AI helps with it. No income or profit promises; include a short risk note.`;
@@ -92904,17 +93375,17 @@ async function ensureDayBlogDraft(dayNumber, userId) {
     const { storage: storage2 } = await Promise.resolve().then(() => (init_storage(), storage_exports));
     await storage2.createBlogPost({
       ...g,
-      slug: `${g.slug}-day-${dayNumber}`.slice(0, 120),
-      tags: [...g.tags || [], dayTag(dayNumber), "44-day-plan"],
+      slug: `${g.slug}-day-${dayNumber2}`.slice(0, 120),
+      tags: [...g.tags || [], dayTag(dayNumber2), "44-day-plan"],
       isPublished: false,
       isFeatured: false,
       aiGenerated: true
     });
-    console.log(`[post-queue] Day ${dayNumber} blog draft saved for review: "${g.title}"`);
+    console.log(`[post-queue] Day ${dayNumber2} blog draft saved for review: "${g.title}"`);
   } catch (e) {
-    console.error(`[post-queue] Day ${dayNumber} blog draft failed:`, e?.message || e);
+    console.error(`[post-queue] Day ${dayNumber2} blog draft failed:`, e?.message || e);
   } finally {
-    blogInFlight.delete(dayNumber);
+    blogInFlight.delete(dayNumber2);
   }
 }
 var PLATFORMS2, DISCLOSURE, RISK_LINE, _ready, BANNED, VIDEO_ASPECT, dayTag, blogInFlight;
@@ -94108,8 +94579,8 @@ var init_clipper_core = __esm({
     };
     YT_ID = /^[A-Za-z0-9_-]{11}$/;
     clampScore = (n) => {
-      const v = Number(n);
-      return Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : 0;
+      const v2 = Number(n);
+      return Number.isFinite(v2) ? Math.max(0, Math.min(100, Math.round(v2))) : 0;
     };
     round24 = (n) => Math.round(n * 100) / 100;
     has = (env, ...keys) => keys.every((k2) => !!(env[k2] || "").trim());
@@ -94143,18 +94614,18 @@ var init_clipper_core = __esm({
 // server/services/ytdlp.ts
 import { spawn as spawn4 } from "child_process";
 import crypto16 from "crypto";
-import fs16 from "fs";
-import path17 from "path";
+import fs17 from "fs";
+import path18 from "path";
 function resolveYtdlpBin() {
   if (process.env.CLIPPER_YTDLP_PATH) return process.env.CLIPPER_YTDLP_PATH;
-  const bundled = path17.join(
+  const bundled = path18.join(
     process.cwd(),
     "server",
     "assets",
     "bin",
     process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp"
   );
-  if (fs16.existsSync(bundled)) return bundled;
+  if (fs17.existsSync(bundled)) return bundled;
   return "yt-dlp";
 }
 function noCheckCerts() {
@@ -94176,14 +94647,14 @@ function youtubeCookiesConfigured() {
 function writeYouTubeCookiesFile(dir) {
   const parsed = loadYouTubeCookies();
   if (!parsed.ok) return null;
-  const file = path17.join(dir, `.yt-cookies-${crypto16.randomBytes(6).toString("hex")}.txt`);
-  fs16.writeFileSync(file, parsed.content, { mode: 384 });
+  const file = path18.join(dir, `.yt-cookies-${crypto16.randomBytes(6).toString("hex")}.txt`);
+  fs17.writeFileSync(file, parsed.content, { mode: 384 });
   return file;
 }
 function removeYouTubeCookiesFile(file) {
   if (!file) return;
   try {
-    fs16.unlinkSync(file);
+    fs17.unlinkSync(file);
   } catch {
   }
 }
@@ -94248,7 +94719,7 @@ async function downloadYouTubeVideo(url2, destDir, opts) {
       throw new Error(`Video too long: exceeds the ${opts.maxMinutes} minute limit`);
     }
     const clients = ytdlpClientChain(process.env.CLIPPER_YTDLP_CLIENTS);
-    const outputTemplate = path17.join(destDir, "source.%(ext)s");
+    const outputTemplate = path18.join(destDir, "source.%(ext)s");
     await runYtdlp(
       buildYtdlpDownloadArgs(url2, {
         outputTemplate,
@@ -94261,10 +94732,10 @@ async function downloadYouTubeVideo(url2, destDir, opts) {
       9e5,
       [cookiesFile]
     );
-    const produced = fs16.readdirSync(destDir).filter((f) => /^source\.(mp4|webm|mov|m4v|mkv)$/i.test(f)).sort((a, b) => (a.endsWith(".mp4") ? 0 : 1) - (b.endsWith(".mp4") ? 0 : 1));
+    const produced = fs17.readdirSync(destDir).filter((f) => /^source\.(mp4|webm|mov|m4v|mkv)$/i.test(f)).sort((a, b) => (a.endsWith(".mp4") ? 0 : 1) - (b.endsWith(".mp4") ? 0 : 1));
     if (!produced.length) throw new YtdlpError("unknown", "yt-dlp finished but produced no video file");
-    const file = path17.join(destDir, produced[0]);
-    const size = fs16.statSync(file).size;
+    const file = path18.join(destDir, produced[0]);
+    const size = fs17.statSync(file).size;
     if (size > opts.maxBytes) throw new Error("Video file too large to process");
     return { file, title: info2.title, lengthSec: info2.lengthSec };
   } finally {
@@ -94294,9 +94765,9 @@ var clipper_exports = {};
 __export(clipper_exports, {
   startClipperJob: () => startClipperJob
 });
-import fs17 from "fs";
+import fs18 from "fs";
 import os4 from "os";
-import path18 from "path";
+import path19 from "path";
 import { Readable, Transform } from "stream";
 import { pipeline } from "stream/promises";
 async function insertJob2(userId, payload2) {
@@ -94356,7 +94827,7 @@ async function downloadDirect(url2, dest) {
     }
   });
   try {
-    await pipeline(body, counter, fs17.createWriteStream(dest));
+    await pipeline(body, counter, fs18.createWriteStream(dest));
   } catch (e) {
     if (e?.message === "too large") throw new Error("Video file too large to process");
     throw e;
@@ -94366,8 +94837,8 @@ async function materializeUpload(assetId, workDir) {
   const asset = await getPersistedAsset(assetId);
   if (!asset) throw new Error("That uploaded file could not be found \u2014 please upload it again.");
   const ext = asset.mimeType.includes("webm") ? "webm" : asset.mimeType.includes("quicktime") ? "mov" : asset.mimeType.includes("matroska") ? "mkv" : "mp4";
-  const dest = path18.join(workDir, `source.${ext}`);
-  await fs17.promises.writeFile(dest, asset.data);
+  const dest = path19.join(workDir, `source.${ext}`);
+  await fs18.promises.writeFile(dest, asset.data);
   return dest;
 }
 function synthesizeWords(segments) {
@@ -94398,7 +94869,7 @@ function parseTranscriptResponse(resp, offset, chunkDur) {
 }
 async function transcribeChunkWhisper(file, offset, chunkDur) {
   const { toFile } = await import("openai/uploads");
-  const buffer = await fs17.promises.readFile(file);
+  const buffer = await fs18.promises.readFile(file);
   const client3 = getPlatformOpenAIClient();
   const upload2 = await toFile(buffer, "chunk.mp3", { type: "audio/mpeg" });
   const resp = await client3.audio.transcriptions.create(
@@ -94415,7 +94886,7 @@ async function transcribeChunkWhisper(file, offset, chunkDur) {
 async function transcribeChunkOpenRouter(file, offset, chunkDur) {
   const key = process.env.OPENROUTER_API_KEY || "";
   if (!key) throw new Error("transcription fallback not configured");
-  const buffer = await fs17.promises.readFile(file);
+  const buffer = await fs18.promises.readFile(file);
   const res2 = await fetch("https://openrouter.ai/api/v1/audio/transcriptions", {
     method: "POST",
     signal: AbortSignal.timeout(24e4),
@@ -94431,19 +94902,19 @@ async function transcribeChunkOpenRouter(file, offset, chunkDur) {
   return parseTranscriptResponse(resp, offset, chunkDur);
 }
 async function transcribe(workDir, srcFile, durationSec) {
-  const audioFile = path18.join(workDir, "audio.mp3");
+  const audioFile = path19.join(workDir, "audio.mp3");
   await runFfmpeg(["-i", srcFile, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", "-y", audioFile], 3e5);
   const silences = await runFfmpeg(["-i", audioFile, "-af", "silencedetect=noise=-35dB:d=0.4", "-f", "null", "-"], 3e5).then((stderr) => parseSilenceDetect(stderr)).catch(() => []);
-  const chunkPattern = path18.join(workDir, "chunk-%03d.mp3");
+  const chunkPattern = path19.join(workDir, "chunk-%03d.mp3");
   await runFfmpeg(["-i", audioFile, "-f", "segment", "-segment_time", String(CHUNK_SEC), "-reset_timestamps", "1", "-c", "copy", "-y", chunkPattern], 12e4);
-  const chunkFiles = fs17.readdirSync(workDir).filter((f) => /^chunk-\d+\.mp3$/.test(f)).sort();
+  const chunkFiles = fs18.readdirSync(workDir).filter((f) => /^chunk-\d+\.mp3$/.test(f)).sort();
   if (!chunkFiles.length) throw new Error("transcription produced no audio");
   const words = [];
   const segments = [];
   const texts = [];
   let source = "whisper";
   for (let i = 0; i < chunkFiles.length; i++) {
-    const file = path18.join(workDir, chunkFiles[i]);
+    const file = path19.join(workDir, chunkFiles[i]);
     const offset = i * CHUNK_SEC;
     const chunkDur = Math.max(1, Math.min(CHUNK_SEC, durationSec - offset));
     let part;
@@ -94541,11 +95012,11 @@ async function renderClip(workDir, srcFile, moment, words, settings, srcW, srcH)
   const localWords = words.filter((w) => w.end > moment.startSec && w.start < moment.endSec).map((w) => ({ word: w.word, start: Math.max(0, w.start - moment.startSec), end: Math.min(moment.durationSec, w.end - moment.startSec) })).filter((w) => w.end > w.start);
   const cues = buildCaptionCues(localWords, settings.captionStyle);
   const ass = buildAssDocument(cues, settings.captionStyle, { width: frame.w, height: frame.h, hookTitle: moment.hook });
-  const assPath = path18.join(workDir, `caps-${moment.rank}.ass`);
-  await fs17.promises.writeFile(assPath, ass, "utf8");
-  const fontsDir = path18.join(process.cwd(), "server", "assets", "fonts");
+  const assPath = path19.join(workDir, `caps-${moment.rank}.ass`);
+  await fs18.promises.writeFile(assPath, ass, "utf8");
+  const fontsDir = path19.join(process.cwd(), "server", "assets", "fonts");
   const reframe = buildReframeFilter(srcW, srcH, settings.aspect);
-  const out = path18.join(workDir, `clip-${moment.rank}.mp4`);
+  const out = path19.join(workDir, `clip-${moment.rank}.mp4`);
   const render = async (crf) => {
     await runFfmpeg([
       "-ss",
@@ -94571,7 +95042,7 @@ async function renderClip(workDir, srcFile, moment, words, settings, srcW, srcH)
       "-y",
       out
     ], 3e5);
-    return fs17.promises.readFile(out);
+    return fs18.promises.readFile(out);
   };
   let buffer = await render(23);
   if (buffer.length > 24 * 1024 * 1024) buffer = await render(29);
@@ -94587,7 +95058,7 @@ async function runClipperJob(jobId, userId, payload2) {
   const isUpload = !!payload2.uploadAssetId;
   const cls = isUpload ? { kind: "upload" } : classifySourceUrl(payload2.url || "");
   if (cls.kind === "unsupported") throw new Error(`unsupported: ${cls.reason}`);
-  const workDir = fs17.mkdtempSync(path18.join(os4.tmpdir(), "vedd-clipper-"));
+  const workDir = fs18.mkdtempSync(path19.join(os4.tmpdir(), "vedd-clipper-"));
   try {
     await setStep(jobId, 0);
     let srcFile;
@@ -94600,7 +95071,7 @@ async function runClipperJob(jobId, userId, payload2) {
       srcFile = dl.file;
       sourceTitle = dl.title;
     } else {
-      srcFile = path18.join(workDir, "source.mp4");
+      srcFile = path19.join(workDir, "source.mp4");
       await downloadDirect(payload2.url, srcFile);
     }
     const meta = await probe(srcFile);
@@ -94693,7 +95164,7 @@ async function runClipperJob(jobId, userId, payload2) {
       }
     });
   } finally {
-    fs17.rmSync(workDir, { recursive: true, force: true });
+    fs18.rmSync(workDir, { recursive: true, force: true });
   }
 }
 var MAX_MINUTES, MAX_SOURCE_BYTES, CHUNK_SEC;
@@ -94720,8 +95191,8 @@ __export(slide_flattener_exports, {
   flattenSlideImage: () => flattenSlideImage
 });
 import sharp from "sharp";
-import * as path19 from "path";
-import * as fs18 from "fs";
+import * as path20 from "path";
+import * as fs19 from "fs";
 function escapeXml(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
@@ -94786,7 +95257,7 @@ async function flattenSlideImage(opts) {
   const composites = [
     { input: Buffer.from(overlaySvg), top: 0, left: 0 }
   ];
-  if (opts.includeLogo && fs18.existsSync(LOGO_PATH)) {
+  if (opts.includeLogo && fs19.existsSync(LOGO_PATH)) {
     const logoWidth = Math.round(CANVAS_SIZE * 0.22);
     const logoBuffer = await sharp(LOGO_PATH).resize(logoWidth, null, { fit: "inside" }).ensureAlpha().png().toBuffer();
     const logoMeta = await sharp(logoBuffer).metadata();
@@ -94804,120 +95275,7 @@ var init_slide_flattener = __esm({
   "server/services/slide-flattener.ts"() {
     "use strict";
     CANVAS_SIZE = 1080;
-    LOGO_PATH = path19.join(process.cwd(), "attached_assets", "IMG_3645.png");
-  }
-});
-
-// server/services/devotional-narration.ts
-var devotional_narration_exports = {};
-__export(devotional_narration_exports, {
-  G_VOICE_ID: () => G_VOICE_ID,
-  chunkNarration: () => chunkNarration,
-  devotionalNarrationPath: () => devotionalNarrationPath,
-  devotionalNarrationText: () => devotionalNarrationText,
-  ensureDevotionalNarration: () => ensureDevotionalNarration,
-  ensureGVoiceNarration: () => ensureGVoiceNarration,
-  gVoiceText: () => gVoiceText
-});
-import { promises as fs19 } from "fs";
-import path20 from "path";
-function devotionalNarrationPath(date2) {
-  const dir = process.env.LESSON_MEDIA_DIR || "/opt/vedd-media";
-  return path20.join(dir, "audio", "devotional", `${date2}.mp3`);
-}
-function devotionalNarrationText(d) {
-  const prayer = Array.isArray(d.prayer_points) ? d.prayer_points : [];
-  return [d.title, d.scripture_text, d.scripture, d.reflection, ...prayer, d.affirmation, d.trading_tie_in].filter(Boolean).join(". ").replace(/https?:\/\/\S+/g, "").replace(/[*_~`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, 6e3);
-}
-function chunkNarration(text3, max = 900) {
-  const sentences = text3.match(/[^.!?]+[.!?]+["']?|\S[^.!?]*$/g) || [text3];
-  const chunks = [];
-  let cur = "";
-  for (const s of sentences) {
-    const piece = s.trim();
-    if (!piece) continue;
-    if ((cur + " " + piece).trim().length > max && cur) {
-      chunks.push(cur.trim());
-      cur = piece;
-    } else cur = (cur + " " + piece).trim();
-  }
-  if (cur) chunks.push(cur);
-  return chunks;
-}
-function gVoiceText(raw) {
-  return String(raw || "").replace(/\[YOUR REFERRAL LINK\]/gi, "your referral link").replace(/\[Referrer's Name\]/gi, "your referrer").replace(/\[Name\]/gi, "friend").replace(/\[Your Name\]/gi, "your ambassador").replace(/https?:\/\/\S+/g, "").replace(/[\u2600-\u27BF\u2190-\u21FF\uFE0F]|\uD83C[\uDF00-\uDFFF]|\uD83D[\uDC00-\uDE4F\uDE80-\uDEFF]|\uD83E[\uDD00-\uDDFF]/g, " ").replace(/[*_~`#>]/g, "").replace(/\s+/g, " ").trim();
-}
-async function ensureGVoiceNarration(cacheKey, rawText) {
-  if (!/^[a-z0-9][a-z0-9-]{0,60}$/.test(cacheKey)) throw new Error("bad cache key");
-  const { createHash: createHash4 } = await import("crypto");
-  const text3 = gVoiceText(rawText).slice(0, 4e4);
-  const hash = createHash4("sha256").update(text3).digest("hex").slice(0, 10);
-  const dir = process.env.LESSON_MEDIA_DIR || "/opt/vedd-media";
-  const file = path20.join(dir, "audio", "g-voice", `${cacheKey}-${hash}.mp3`);
-  return ensureNarrationFile(cacheKey, file, text3);
-}
-async function ensureDevotionalNarration(date2, devotional) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date2)) throw new Error("bad date");
-  return ensureNarrationFile(date2, devotionalNarrationPath(date2), devotionalNarrationText(devotional));
-}
-async function ensureNarrationFile(key, file, text3) {
-  try {
-    const st = await fs19.stat(file);
-    if (st.size > 1e3) return file;
-  } catch {
-  }
-  const existing = inFlight2.get(key);
-  if (existing) return existing;
-  const job = (async () => {
-    if (process.env.DEVOTIONAL_NARRATION === "off") throw new Error("narration disabled");
-    const orKey2 = process.env.OPENROUTER_API_KEY;
-    if (!orKey2) throw new Error("no OpenRouter key configured for G-voice narration");
-    if (!text3) throw new Error("no speakable text");
-    const parts = [];
-    for (const chunk of chunkNarration(text3)) {
-      const ctrl = new AbortController();
-      const timer2 = setTimeout(() => ctrl.abort(), 6e4);
-      let res2;
-      try {
-        res2 = await fetch("https://openrouter.ai/api/v1/audio/speech", {
-          method: "POST",
-          signal: ctrl.signal,
-          headers: { Authorization: `Bearer ${orKey2}`, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model: process.env.ABBA_TTS_OR_EL_MODEL || "elevenlabs/eleven-turbo-v2.5",
-            input: chunk,
-            voice: G_VOICE_ID,
-            response_format: "mp3"
-          })
-        });
-      } finally {
-        clearTimeout(timer2);
-      }
-      if (!res2.ok) throw new Error(`G-voice narration failed (${res2.status})`);
-      const buf = Buffer.from(await res2.arrayBuffer());
-      if (buf.length < 100) throw new Error("G-voice narration returned no audio");
-      parts.push(buf);
-    }
-    await fs19.mkdir(path20.dirname(file), { recursive: true });
-    const tmp = `${file}.tmp-${process.pid}`;
-    await fs19.writeFile(tmp, Buffer.concat(parts));
-    await fs19.rename(tmp, file);
-    console.log(`[g-voice-narration] ${key} mp3 cached (${parts.length} chunk(s))`);
-    return file;
-  })();
-  inFlight2.set(key, job);
-  try {
-    return await job;
-  } finally {
-    inFlight2.delete(key);
-  }
-}
-var G_VOICE_ID, inFlight2;
-var init_devotional_narration = __esm({
-  "server/services/devotional-narration.ts"() {
-    "use strict";
-    G_VOICE_ID = "nJvj5shg2xu1GKGxqfkE";
-    inFlight2 = /* @__PURE__ */ new Map();
+    LOGO_PATH = path20.join(process.cwd(), "attached_assets", "IMG_3645.png");
   }
 });
 
@@ -97133,12 +97491,12 @@ ${REFERRAL_LINK2}`;
   }
   if (batch1) {
     try {
-      for (const [v, hook, cta] of [
+      for (const [v2, hook, cta] of [
         ["A", batch1.hookA, ""],
         ["B", batch1.hookB, ""],
         ["C", batch1.hookC, ""]
       ]) {
-        await db.insert(ambassadorHookVariations).values({ runDate, variation: v, hookText: hook, ctaText: cta });
+        await db.insert(ambassadorHookVariations).values({ runDate, variation: v2, hookText: hook, ctaText: cta });
       }
       await db.insert(ambassadorDailyContent).values({
         runDate,
@@ -97291,7 +97649,7 @@ ${REFERRAL_LINK2}`;
   }
   const hasTwitterKeys = !!(process.env.TWITTER_API_KEY && process.env.TWITTER_ACCESS_TOKEN);
   const hasLinkedInKey = !!process.env.LINKEDIN_ACCESS_TOKEN;
-  const _txt = (v) => typeof v === "string" ? v.trim() : "";
+  const _txt = (v2) => typeof v2 === "string" ? v2.trim() : "";
   const hasContent = !!(batch1?.tweets?.length || _txt(batch2?.linkedinPost1) || _txt(batch2?.linkedinPost2) || _txt(batch2?.igCaption1) || _txt(batch2?.igCaption2) || _txt(batch2?.igCaption3) || _txt(batch1?.reelScript) || _txt(batch1?.storyIdea) || _txt(batch1?.communityPrompt) || _txt(batch2?.bonusContent) || _txt(devotionalPost) || _txt(knowledgePost) || _txt(resultsPost) || _txt(updatePost));
   let emailResult;
   if (!hasContent) {
@@ -97441,7 +97799,7 @@ async function sendAmbassadorPrimeReport(data) {
   <!-- Hook Variations -->
   <div style="background:#111;border:1px solid #222;border-radius:8px;padding:16px;margin-bottom:16px;">
     <div style="font-size:13px;font-weight:600;color:#fff;margin-bottom:12px;">\u{1F3A3} Hook Variations (A/B/C Test)</div>
-    ${["A", "B", "C"].map((v) => `<div style="margin-bottom:8px;padding:8px;background:#0a0a0a;border-left:3px solid #00d4ff;border-radius:4px;font-size:13px;"><strong style="color:#00d4ff;">${v}:</strong> ${escHtml2(data.hooks[v])}</div>`).join("")}
+    ${["A", "B", "C"].map((v2) => `<div style="margin-bottom:8px;padding:8px;background:#0a0a0a;border-left:3px solid #00d4ff;border-radius:4px;font-size:13px;"><strong style="color:#00d4ff;">${v2}:</strong> ${escHtml2(data.hooks[v2])}</div>`).join("")}
   </div>
 
   <!-- Reel + Story -->
@@ -100150,9 +100508,9 @@ var init_daily_carousel_auto_core = __esm({
       }
     };
     CAROUSEL_ROTATION = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
-    fmtUsd = (v) => {
-      if (v == null || !Number.isFinite(v) || v <= 0) return null;
-      return v >= 1e3 ? `$${Math.round(v).toLocaleString("en-US")}` : `$${v.toFixed(v >= 100 ? 0 : 2)}`;
+    fmtUsd = (v2) => {
+      if (v2 == null || !Number.isFinite(v2) || v2 <= 0) return null;
+      return v2 >= 1e3 ? `$${Math.round(v2).toLocaleString("en-US")}` : `$${v2.toFixed(v2 >= 100 ? 0 : 2)}`;
     };
   }
 });
@@ -100268,17 +100626,17 @@ async function ensureTodaysCarousel(now = /* @__PURE__ */ new Date()) {
   }
 }
 function startDailyCarouselAuto() {
-  if (!dailyCarouselAutoOn() || timer) return;
+  if (!dailyCarouselAutoOn() || timer2) return;
   const run = () => {
     ensureTodaysCarousel().catch(() => {
     });
   };
   run();
-  timer = setInterval(run, 60 * 60 * 1e3);
-  if (typeof timer?.unref === "function") timer.unref();
+  timer2 = setInterval(run, 60 * 60 * 1e3);
+  if (typeof timer2?.unref === "function") timer2.unref();
   console.log("[daily-carousel] in-app auto-generation on (boot + hourly, DAILY_CAROUSEL_AUTO=off to disable)");
 }
-var timer;
+var timer2;
 var init_daily_carousel_auto = __esm({
   "server/services/daily-carousel-auto.ts"() {
     "use strict";
@@ -100287,7 +100645,7 @@ var init_daily_carousel_auto = __esm({
     init_daily_carousel_auto_core();
     init_ensure_daily_carousels_table();
     init_sentiment_brief();
-    timer = null;
+    timer2 = null;
   }
 });
 
@@ -101782,15 +102140,15 @@ function parseGoldSignal(raw) {
   if (entry !== null && (entry === stopLoss || targets.includes(entry))) entry = null;
   if (entry === null) {
     for (const m of upper.matchAll(new RegExp(PRICE, "g"))) {
-      const v = parseFloat(m[1]);
-      if (v > 1e3 && v < 8e3 && v !== stopLoss && !targets.includes(v)) {
-        entry = v;
+      const v2 = parseFloat(m[1]);
+      if (v2 > 1e3 && v2 < 8e3 && v2 !== stopLoss && !targets.includes(v2)) {
+        entry = v2;
         break;
       }
     }
   }
   if (entry === null || entry < 1e3 || entry > 8e3) return null;
-  const sane = (v) => v !== null && Math.abs(v - entry) <= 300 ? v : null;
+  const sane = (v2) => v2 !== null && Math.abs(v2 - entry) <= 300 ? v2 : null;
   return {
     pair: "XAUUSD",
     direction,
@@ -102775,9 +103133,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "1f5ed715-dirty";
-var BUILD_BRANCH = "feat/polymarket-parity";
-var BUILT_AT = "2026-12-13T17:43:10.609Z";
+var BUILD_COMMIT = "37b0c8e6-dirty";
+var BUILD_BRANCH = "feat/daily-ai-training-drop";
+var BUILT_AT = "2026-12-13T18:40:58.440Z";
 
 // server/stripe.ts
 init_db();
@@ -105467,15 +105825,15 @@ function laneStatusLabel(status, lastActivityAt) {
   return lastActivityAt ? "Off \u2014 nothing recent" : "No activity yet";
 }
 function resultOf(returnPct, rMultiple2) {
-  const v = rMultiple2 ?? returnPct;
-  if (v == null || !Number.isFinite(v) || v === 0) return "flat";
-  return v > 0 ? "win" : "loss";
+  const v2 = rMultiple2 ?? returnPct;
+  if (v2 == null || !Number.isFinite(v2) || v2 === 0) return "flat";
+  return v2 > 0 ? "win" : "loss";
 }
 function summarizeResolved(rows, openCount) {
   const resolved = rows.length;
   const wins = rows.filter((r) => resultOf(r.returnPct, r.rMultiple) === "win").length;
-  const rs = rows.map((r) => r.rMultiple).filter((v) => v != null && Number.isFinite(v));
-  const ps = rows.map((r) => r.returnPct).filter((v) => v != null && Number.isFinite(v));
+  const rs = rows.map((r) => r.rMultiple).filter((v2) => v2 != null && Number.isFinite(v2));
+  const ps = rows.map((r) => r.returnPct).filter((v2) => v2 != null && Number.isFinite(v2));
   return {
     open: openCount,
     resolved,
@@ -105518,8 +105876,8 @@ function unavailablePanel(base) {
 
 // server/routes/cams-center.ts
 var router3 = Router3();
-var iso = (v) => v ? new Date(v).toISOString() : null;
-var num14 = (v) => v == null || !Number.isFinite(Number(v)) ? null : Number(v);
+var iso = (v2) => v2 ? new Date(v2).toISOString() : null;
+var num14 = (v2) => v2 == null || !Number.isFinite(Number(v2)) ? null : Number(v2);
 function resolvedRow(r, symbolKey = "symbol") {
   const returnPct = num14(r.return_pct ?? r.net_pct);
   const rMultiple2 = num14(r.r_multiple);
@@ -106278,22 +106636,22 @@ function isReportDate(s) {
   const d = /* @__PURE__ */ new Date(`${s}T12:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 }
-function numOrNull3(v, field) {
-  if (v === null || v === void 0) return null;
-  if (typeof v !== "number" || !Number.isFinite(v) || v < 0) {
+function numOrNull3(v2, field) {
+  if (v2 === null || v2 === void 0) return null;
+  if (typeof v2 !== "number" || !Number.isFinite(v2) || v2 < 0) {
     throw new Error(`${field} must be a non-negative number or null`);
   }
-  return v;
+  return v2;
 }
-function metricOrEmpty(v, field) {
-  if (v === null || v === void 0) return { value: null, goal: null };
-  if (typeof v !== "object") throw new Error(`${field} must be an object`);
-  const o = v;
+function metricOrEmpty(v2, field) {
+  if (v2 === null || v2 === void 0) return { value: null, goal: null };
+  if (typeof v2 !== "object") throw new Error(`${field} must be an object`);
+  const o = v2;
   return { value: numOrNull3(o.value, `${field}.value`), goal: numOrNull3(o.goal, `${field}.goal`) };
 }
-function strOr(v, fallback, max) {
-  if (typeof v !== "string") return fallback;
-  return v.slice(0, max);
+function strOr(v2, fallback, max) {
+  if (typeof v2 !== "string") return fallback;
+  return v2.slice(0, max);
 }
 function validateSnapshotInput(body, now = /* @__PURE__ */ new Date()) {
   try {
@@ -106465,9 +106823,9 @@ async function requireAgentCenterAccess(req, res2, next) {
   next();
 }
 function rowToSnapshot(r) {
-  const j = (v, fallback) => {
-    if (v == null) return fallback;
-    return typeof v === "string" ? JSON.parse(v) : v;
+  const j = (v2, fallback) => {
+    if (v2 == null) return fallback;
+    return typeof v2 === "string" ? JSON.parse(v2) : v2;
   };
   const raw = {
     reportDate: typeof r.report_date === "string" ? r.report_date : new Date(r.report_date).toISOString().slice(0, 10),
@@ -106815,14 +107173,14 @@ function suggestTweaks(touches) {
     if (t.outcome === "signup" || t.outcome === "paid") cur.converted++;
     byObjection.set(t.objectionId, cur);
   }
-  for (const [id, v] of Array.from(byObjection.entries())) {
-    if (v.n >= 5 && v.converted === 0) {
+  for (const [id, v2] of Array.from(byObjection.entries())) {
+    if (v2.n >= 5 && v2.converted === 0) {
       out.push({
         id: `sug-obj-${id}`,
         sectionId: "ai-trading",
         kind: "objection",
         status: "pending_approval",
-        finding: `Objection "${id}" heard ${v.n} times, zero conversions after the current handle.`,
+        finding: `Objection "${id}" heard ${v2.n} times, zero conversions after the current handle.`,
         suggestion: "Acknowledge first, teach the matching Word/lesson, offer the free look \u2014 then stop talking. Draft a new handle for approval."
       });
     }
@@ -107223,11 +107581,109 @@ router6.post("/suggestions/:id/decide", requireAuth, async (req, res2) => {
 });
 var sales_brain_default = router6;
 
+// server/routes/training-drop.ts
+init_db();
+init_daily_carousel_core();
+init_daily_training_drop();
+init_vedd_token_service();
+init_token_rewards();
+init_training_drop();
+import { Router as Router7 } from "express";
+var router7 = Router7();
+var disabled2 = () => !trainingDropOn();
+async function userState(userId, today) {
+  await ensureTrainingTables();
+  const r = await pool.query(
+    `SELECT drop_date FROM daily_training_completions
+      WHERE user_id = $1 ORDER BY drop_date DESC LIMIT 120`,
+    [userId]
+  ).catch(() => ({ rows: [] }));
+  const dates = r.rows.map((x) => x.drop_date instanceof Date ? x.drop_date.toISOString().slice(0, 10) : String(x.drop_date).slice(0, 10));
+  return {
+    completedToday: dates.includes(today),
+    streak: trainingStreak(dates, today),
+    totalCompleted: dates.length
+  };
+}
+router7.get("/today", async (req, res2) => {
+  try {
+    if (disabled2()) return res2.status(404).json({ enabled: false, error: "Training drop is turned off right now." });
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    const drop = await ensureTodaysTrainingDrop();
+    if (!drop) return res2.status(404).json({ enabled: false, error: "Training drop is turned off right now." });
+    const state = await userState(req.user.id, drop.date);
+    res2.json({
+      enabled: true,
+      ...drop,
+      ...state,
+      reward: { action: TRAINING_REWARD_ACTION, amount: TOKEN_REWARDS.daily_training_drop },
+      minutes: 15
+    });
+  } catch (err) {
+    console.error("[training-drop today]", err);
+    res2.status(500).json({ error: "Failed to load today's training drop" });
+  }
+});
+router7.post("/today/complete", async (req, res2) => {
+  try {
+    if (disabled2()) return res2.status(404).json({ enabled: false, error: "Training drop is turned off right now." });
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    const userId = req.user.id;
+    const today = carouselToday();
+    await ensureTrainingTables();
+    const inserted = await pool.query(
+      `INSERT INTO daily_training_completions (user_id, drop_date)
+       VALUES ($1, $2::date) ON CONFLICT (user_id, drop_date) DO NOTHING RETURNING id`,
+      [userId, today]
+    );
+    const state = await userState(userId, today);
+    if (!inserted.rows.length) {
+      return res2.json({ rewarded: false, alreadyCompleted: true, amount: 0, ...state, message: "Already done today \u2014 streak protected. Next drop at Chicago midnight." });
+    }
+    const earned = await pool.query(
+      `SELECT COALESCE(SUM(total_reward),0) AS total FROM ambassador_action_rewards
+        WHERE user_id = $1 AND action_type = $2 AND created_at >= $3`,
+      [userId, TRAINING_REWARD_ACTION, chicagoDayStart().toISOString()]
+    ).catch(() => ({ rows: [{ total: 0 }] }));
+    if (Number(earned.rows[0]?.total || 0) > 0) {
+      return res2.json({ rewarded: false, alreadyCompleted: false, amount: 0, ...state, message: "Drop counted \u2014 today's tokens already earned." });
+    }
+    const result = await veddTokenService.enqueueReward(userId, TRAINING_REWARD_ACTION, Number(inserted.rows[0].id));
+    if (!result) {
+      return res2.json({ rewarded: false, alreadyCompleted: false, amount: 0, ...state, message: "Drop counted \u2014 token cap reached for now, tokens resume when the cap resets." });
+    }
+    return res2.json({ rewarded: true, alreadyCompleted: false, amount: TOKEN_REWARDS.daily_training_drop, rewardId: result.rewardId, ...state });
+  } catch (err) {
+    console.error("[training-drop complete]", err);
+    res2.status(500).json({ error: "Failed to record training completion" });
+  }
+});
+router7.get("/today/narration", async (req, res2) => {
+  try {
+    if (disabled2()) return res2.status(404).json({ enabled: false, error: "Training drop is turned off right now." });
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    const drop = await ensureTodaysTrainingDrop();
+    if (!drop) return res2.status(404).json({ enabled: false, error: "Training drop is turned off right now." });
+    const { ensureGVoiceNarration: ensureGVoiceNarration2 } = await Promise.resolve().then(() => (init_devotional_narration(), devotional_narration_exports));
+    const file = await ensureGVoiceNarration2(
+      `training-drop-${drop.date}`,
+      trainingNarrationText(drop.date, drop.news)
+    );
+    res2.set({ "Content-Type": "audio/mpeg", "Cache-Control": "private, max-age=86400" });
+    const { createReadStream } = await import("fs");
+    createReadStream(file).pipe(res2);
+  } catch (err) {
+    console.warn("[training-drop-narration] failed:", err?.message);
+    res2.status(503).json({ error: "G's voice is warming up \u2014 try Listen again in a minute." });
+  }
+});
+var training_drop_default = router7;
+
 // server/routes/tradovate.ts
 init_storage();
 init_tradovate();
 init_futures_instruments();
-import { Router as Router7 } from "express";
+import { Router as Router8 } from "express";
 
 // server/futures-prop-firms.ts
 var FUTURES_PROP_FIRM_PRESETS = {
@@ -107751,7 +108207,7 @@ namespace NinjaTrader.NinjaScript.Strategies
 
 // server/routes/tradovate.ts
 init_futures_scanner();
-var router7 = Router7();
+var router8 = Router8();
 function requireAuth2(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
@@ -107762,13 +108218,13 @@ function requireAuth2(req, res2) {
 function getUserId(req) {
   return req.user.id;
 }
-router7.get("/tradovate/api-status", (_req, res2) => {
+router8.get("/tradovate/api-status", (_req, res2) => {
   const cid = process.env.TRADOVATE_CID;
   const sec = process.env.TRADOVATE_SEC;
   const configured = !!(cid && parseInt(cid, 10) > 0 && sec && sec.length > 0);
   res2.json({ configured, message: configured ? "Tradovate API ready" : "Tradovate API credentials not yet configured by admin" });
 });
-router7.get("/tradovate/connection", async (req, res2) => {
+router8.get("/tradovate/connection", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   try {
     const connection2 = await storage.getUserTradovateConnection(getUserId(req));
@@ -107779,7 +108235,7 @@ router7.get("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router7.post("/tradovate/connection", async (req, res2) => {
+router8.post("/tradovate/connection", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -107819,7 +108275,7 @@ router7.post("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router7.patch("/tradovate/connection", async (req, res2) => {
+router8.patch("/tradovate/connection", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -107837,7 +108293,7 @@ router7.patch("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router7.delete("/tradovate/connection", async (req, res2) => {
+router8.delete("/tradovate/connection", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -107849,7 +108305,7 @@ router7.delete("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router7.post("/tradovate/test", async (req, res2) => {
+router8.post("/tradovate/test", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -107889,7 +108345,7 @@ router7.post("/tradovate/test", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router7.get("/tradovate/account", async (req, res2) => {
+router8.get("/tradovate/account", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -107928,7 +108384,7 @@ router7.get("/tradovate/account", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router7.get("/tradovate/positions", async (req, res2) => {
+router8.get("/tradovate/positions", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -107949,7 +108405,7 @@ router7.get("/tradovate/positions", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router7.get("/tradovate/trades", async (req, res2) => {
+router8.get("/tradovate/trades", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -107959,7 +108415,7 @@ router7.get("/tradovate/trades", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router7.post("/tradovate/execute", async (req, res2) => {
+router8.post("/tradovate/execute", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -108028,21 +108484,21 @@ router7.post("/tradovate/execute", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router7.get("/futures/instruments", (_req, res2) => {
+router8.get("/futures/instruments", (_req, res2) => {
   res2.json({ instruments: Object.values(FUTURES_INSTRUMENTS) });
 });
-router7.get("/futures/strategies/:symbol", (req, res2) => {
+router8.get("/futures/strategies/:symbol", (req, res2) => {
   const { symbol } = req.params;
   const strategies = getFuturesStrategiesForSymbol(symbol);
   res2.json({ symbol: symbol.toUpperCase(), strategies, total: FUTURES_PROVEN_STRATEGIES.length });
 });
-router7.get("/futures/strategies", (_req, res2) => {
+router8.get("/futures/strategies", (_req, res2) => {
   res2.json({ strategies: FUTURES_PROVEN_STRATEGIES });
 });
-router7.get("/futures/prop-firm-presets", (_req, res2) => {
+router8.get("/futures/prop-firm-presets", (_req, res2) => {
   res2.json({ presets: buildPresetsTableResponse() });
 });
-router7.post("/futures/contract-size", (req, res2) => {
+router8.post("/futures/contract-size", (req, res2) => {
   const { symbol, accountBalance, riskPercent, entryPrice, stopLossPrice } = req.body;
   if (!symbol || !accountBalance || !riskPercent) {
     return res2.status(400).json({ error: "symbol, accountBalance, riskPercent required" });
@@ -108059,7 +108515,7 @@ router7.post("/futures/contract-size", (req, res2) => {
   const maxContracts = Math.floor(accountBalance * riskPercent / 100 / dollarRiskPerContract);
   res2.json({ contracts: Math.max(1, maxContracts), dollarRisk: dollarRiskPerContract * Math.max(1, maxContracts), instrument: inst });
 });
-router7.post("/futures/generate-ninjatrader", async (req, res2) => {
+router8.post("/futures/generate-ninjatrader", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const { symbol, analyses, config } = req.body;
   if (!symbol) return res2.status(400).json({ error: "symbol required" });
@@ -108075,14 +108531,14 @@ router7.post("/futures/generate-ninjatrader", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router7.get("/futures-engine/config", async (req, res2) => {
+router8.get("/futures-engine/config", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   let config = await storage.getUserFuturesEngineConfig(userId);
   if (!config) config = await storage.upsertFuturesEngineConfig(userId, {});
   res2.json(config);
 });
-router7.patch("/futures-engine/config", async (req, res2) => {
+router8.patch("/futures-engine/config", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const allowed = [
@@ -108144,21 +108600,21 @@ router7.patch("/futures-engine/config", async (req, res2) => {
   const config = await storage.upsertFuturesEngineConfig(userId, updateData);
   res2.json(config);
 });
-router7.post("/futures-brain/learn", async (req, res2) => {
+router8.post("/futures-brain/learn", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const { runFuturesBrainLearning: runFuturesBrainLearning2 } = await Promise.resolve().then(() => (init_futures_brain(), futures_brain_exports));
   const brain = await runFuturesBrainLearning2(userId);
   res2.json({ learned: true, ...brain });
 });
-router7.get("/futures-brain/status", async (req, res2) => {
+router8.get("/futures-brain/status", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const { getOrRefreshFuturesBrain: getOrRefreshFuturesBrain2 } = await Promise.resolve().then(() => (init_futures_brain(), futures_brain_exports));
   const brain = await getOrRefreshFuturesBrain2(userId);
   res2.json({ learned: !!brain, ...brain || {} });
 });
-router7.get("/futures-brain/summary", async (req, res2) => {
+router8.get("/futures-brain/summary", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const trades = await storage.getUserFuturesEngineTrades(userId, 500);
@@ -108179,21 +108635,21 @@ router7.get("/futures-brain/summary", async (req, res2) => {
     if (won) bySymbol[key].wins++;
     bySymbol[key].totalR += rMultiple2;
   }
-  const sourceBreakdown = Object.entries(byStrategy).map(([strategy, v]) => ({
+  const sourceBreakdown = Object.entries(byStrategy).map(([strategy, v2]) => ({
     strategy,
-    trades: v.trades,
-    winRate: v.trades > 0 ? Math.round(v.wins / v.trades * 100) : 0
+    trades: v2.trades,
+    winRate: v2.trades > 0 ? Math.round(v2.wins / v2.trades * 100) : 0
   }));
-  const topSetups = Object.entries(bySymbol).map(([key, v]) => ({
+  const topSetups = Object.entries(bySymbol).map(([key, v2]) => ({
     symbol: key.split("|")[0],
-    strategy: v.strategy,
-    trades: v.trades,
-    winRate: v.trades > 0 ? Math.round(v.wins / v.trades * 100) : 0,
-    avgR: v.trades > 0 ? v.totalR / v.trades : 0
+    strategy: v2.strategy,
+    trades: v2.trades,
+    winRate: v2.trades > 0 ? Math.round(v2.wins / v2.trades * 100) : 0,
+    avgR: v2.trades > 0 ? v2.totalR / v2.trades : 0
   })).sort((a, b) => b.winRate - a.winRate).slice(0, 15);
   res2.json({ sourceBreakdown, topSetups, totalClosedLast30d: closed.length });
 });
-router7.get("/futures-engine/consensus", (req, res2) => {
+router8.get("/futures-engine/consensus", (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const consensus = global.futuresEngineConsensus?.[userId] || [];
@@ -108205,7 +108661,7 @@ router7.get("/futures-engine/consensus", (req, res2) => {
   };
   res2.json({ consensus, summary, updatedAt: consensus[0]?.timestamp || null });
 });
-router7.post("/tradovate/scanner/start", async (req, res2) => {
+router8.post("/tradovate/scanner/start", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -108262,7 +108718,7 @@ router7.post("/tradovate/scanner/start", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router7.post("/tradovate/scanner/stop", async (req, res2) => {
+router8.post("/tradovate/scanner/stop", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   stopFuturesScanner(userId);
@@ -108270,7 +108726,7 @@ router7.post("/tradovate/scanner/stop", async (req, res2) => {
   });
   res2.json({ success: true, status: "stopped" });
 });
-router7.get("/tradovate/scanner/status", (req, res2) => {
+router8.get("/tradovate/scanner/status", (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const state = getFuturesScannerState(userId);
@@ -108288,19 +108744,19 @@ router7.get("/tradovate/scanner/status", (req, res2) => {
     symbolPerformance: state.symbolPerformance
   });
 });
-router7.get("/tradovate/scanner/activities", (req, res2) => {
+router8.get("/tradovate/scanner/activities", (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const limit = parseInt(req.query.limit || "50", 10);
   res2.json({ activities: getFuturesScannerActivities(userId, limit) });
 });
-router7.get("/tradovate/scanner/signals", (req, res2) => {
+router8.get("/tradovate/scanner/signals", (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const limit = parseInt(req.query.limit || "20", 10);
   res2.json({ signals: getFuturesScannerSignals(userId, limit) });
 });
-router7.post("/tradovate/scanner/outcome", (req, res2) => {
+router8.post("/tradovate/scanner/outcome", (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const { symbol, won, rMultiple: rMultiple2 } = req.body;
@@ -108308,12 +108764,12 @@ router7.post("/tradovate/scanner/outcome", (req, res2) => {
   recordFuturesTradeOutcome(userId, symbol, won, rMultiple2 || 0);
   res2.json({ success: true });
 });
-var tradovate_default = router7;
+var tradovate_default = router8;
 
 // server/routes/moomoo.ts
 init_moomoo();
-import { Router as Router8 } from "express";
-var router8 = Router8();
+import { Router as Router9 } from "express";
+var router9 = Router9();
 function requireAuth3(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
@@ -108324,7 +108780,7 @@ function requireAuth3(req, res2) {
 function getUserId2(req) {
   return req.user.id;
 }
-router8.get("/moomoo/status", (req, res2) => {
+router9.get("/moomoo/status", (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc) return res2.json({ connected: false, isPaper: true, message: "Not connected" });
@@ -108335,7 +108791,7 @@ router8.get("/moomoo/status", (req, res2) => {
     message: svc.isConnected() ? svc.isPaperMode() ? "Paper trading active" : "Live OpenD connection active" : "Connecting..."
   });
 });
-router8.post("/moomoo/connect", async (req, res2) => {
+router9.post("/moomoo/connect", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   const userId = getUserId2(req);
   try {
@@ -108360,12 +108816,12 @@ router8.post("/moomoo/connect", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router8.delete("/moomoo/connection", (req, res2) => {
+router9.delete("/moomoo/connection", (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   removeMoomooService(getUserId2(req));
   res2.json({ success: true, message: "Moomoo disconnected" });
 });
-router8.get("/moomoo/account", async (req, res2) => {
+router9.get("/moomoo/account", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
@@ -108376,7 +108832,7 @@ router8.get("/moomoo/account", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router8.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
+router9.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
@@ -108387,7 +108843,7 @@ router8.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router8.post("/moomoo/options-order", async (req, res2) => {
+router9.post("/moomoo/options-order", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
@@ -108402,14 +108858,14 @@ router8.post("/moomoo/options-order", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-var moomoo_default = router8;
+var moomoo_default = router9;
 
 // server/routes/bizBuilder.ts
 init_db();
 init_schema();
-import { Router as Router9 } from "express";
+import { Router as Router10 } from "express";
 import { eq as eq14, desc as desc5 } from "drizzle-orm";
-var router9 = Router9();
+var router10 = Router10();
 function requireAuth4(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
@@ -108461,7 +108917,7 @@ var BANK_URLS = {
   relay: process.env.RELAY_REF_URL || "https://relayfi.com",
   found: process.env.FOUND_REF_URL || "https://found.com"
 };
-router9.post("/biz-builder/create", async (req, res2) => {
+router10.post("/biz-builder/create", async (req, res2) => {
   if (!requireAuth4(req, res2)) return;
   const userId = getUserId3(req);
   try {
@@ -108497,7 +108953,7 @@ Return JSON: {
     res2.status(500).json({ error: e.message });
   }
 });
-router9.get("/biz-builder/my-profile", async (req, res2) => {
+router10.get("/biz-builder/my-profile", async (req, res2) => {
   if (!requireAuth4(req, res2)) return;
   const userId = getUserId3(req);
   try {
@@ -108517,7 +108973,7 @@ router9.get("/biz-builder/my-profile", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router9.get("/biz-builder/:profileId", async (req, res2) => {
+router10.get("/biz-builder/:profileId", async (req, res2) => {
   if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -108537,7 +108993,7 @@ router9.get("/biz-builder/:profileId", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router9.post("/biz-builder/:profileId/name-check", async (req, res2) => {
+router10.post("/biz-builder/:profileId/name-check", async (req, res2) => {
   if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -108559,7 +109015,7 @@ router9.post("/biz-builder/:profileId/name-check", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router9.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
+router10.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
   if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -108576,7 +109032,7 @@ router9.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router9.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
+router10.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
   if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -108593,7 +109049,7 @@ router9.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router9.post("/biz-builder/:profileId/generate-credit-tasks", async (req, res2) => {
+router10.post("/biz-builder/:profileId/generate-credit-tasks", async (req, res2) => {
   if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -108645,7 +109101,7 @@ Return a JSON array: [{ "task_name": "string", "task_type": "net30"|"credit_moni
     res2.status(500).json({ error: e.message });
   }
 });
-router9.post("/biz-builder/:profileId/generate-funding-matches", async (req, res2) => {
+router10.post("/biz-builder/:profileId/generate-funding-matches", async (req, res2) => {
   if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -108678,7 +109134,7 @@ Return a JSON array: [{ "funder_name": "string", "funder_type": "grant"|"cdfi"|"
     res2.status(500).json({ error: e.message });
   }
 });
-router9.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
+router10.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
   if (!requireAuth4(req, res2)) return;
   try {
     const taskId = parseInt(req.params.taskId);
@@ -108696,7 +109152,7 @@ router9.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-var bizBuilder_default = router9;
+var bizBuilder_default = router10;
 
 // server/routes.ts
 init_vedd_token_service();
@@ -110070,6 +110526,7 @@ async function registerRoutes(app2, existingServer) {
   app2.use("/api/carousels", carousels_default);
   app2.use("/api/agent-center", agent_center_default);
   app2.use("/api/sales-brain", sales_brain_default);
+  app2.use("/api/training-drop", training_drop_default);
   app2.use("/api", tradovate_default);
   app2.use("/api", moomoo_default);
   app2.use("/api", bizBuilder_default);
@@ -112652,13 +113109,13 @@ Respond ONLY in valid JSON format with these exact keys:
       if (!strategyCreateEnabled2()) return res2.status(404).json({ error: "Strategy creation by chat is off right now. The Strategy Studio builder still works." });
       if (req.body?.confirm !== true) return res2.status(400).json({ error: "Confirm required" });
       const { validateStrategySpec: validateStrategySpec2 } = await Promise.resolve().then(() => (init_strategy_spec(), strategy_spec_exports));
-      const v = validateStrategySpec2(req.body?.spec);
-      if (!v.ok) return res2.status(400).json({ error: v.error });
-      if (v.spec.source === "engine") {
+      const v2 = validateStrategySpec2(req.body?.spec);
+      if (!v2.ok) return res2.status(400).json({ error: v2.error });
+      if (v2.spec.source === "engine") {
         return res2.status(400).json({ error: "Engine strategies run on the FX engine's AI and can't be saved from chat \u2014 ABBA builds fixed-rule (builder) strategies." });
       }
       const { createWizardStrategy: createWizardStrategy2 } = await Promise.resolve().then(() => (init_wizard_spec_strategies(), wizard_spec_strategies_exports));
-      const created = await createWizardStrategy2(req.user.id, stampAbbaProvenance2(v.spec));
+      const created = await createWizardStrategy2(req.user.id, stampAbbaProvenance2(v2.spec));
       return res2.status(201).json({ strategy: created });
     } catch (e) {
       res2.status(500).json({ error: e.message });
@@ -112726,7 +113183,7 @@ data: ${JSON.stringify(data)}
       const openSummary = openPositions.map((p2) => `${(p2.symbol || "").toUpperCase()} ${p2.direction} ${p2.lots || 0}L P&L:$${Math.round((p2.profit || 0) * 100) / 100}`).join(" | ");
       const mt5ChartCacheStream = global.mt5ChartDataCache || {};
       const orbStreamContext = [];
-      const streamSymbols = Object.keys(mt5ChartCacheStream).filter((k2) => k2.startsWith(`mt5_chart_${userId}_`)).map((k2) => k2.replace(`mt5_chart_${userId}_`, "").replace(/_[A-Z0-9]+$/, "")).filter((v, i, a) => a.indexOf(v) === i).slice(0, 4);
+      const streamSymbols = Object.keys(mt5ChartCacheStream).filter((k2) => k2.startsWith(`mt5_chart_${userId}_`)).map((k2) => k2.replace(`mt5_chart_${userId}_`, "").replace(/_[A-Z0-9]+$/, "")).filter((v2, i, a) => a.indexOf(v2) === i).slice(0, 4);
       for (const sym2 of streamSymbols) {
         for (const tf of ["M6", "M5", "M1", "M15"]) {
           const ce = mt5ChartCacheStream[`mt5_chart_${userId}_${sym2}_${tf}`];
@@ -113383,7 +113840,7 @@ IMPORTANT:
         }
         try {
           const ctrl = new AbortController();
-          const timer2 = setTimeout(() => ctrl.abort(), 2e4);
+          const timer3 = setTimeout(() => ctrl.abort(), 2e4);
           let orRes;
           try {
             orRes = await fetch("https://openrouter.ai/api/v1/audio/speech", {
@@ -113396,7 +113853,7 @@ IMPORTANT:
               body: JSON.stringify({ model, input: clean2, voice, response_format: "mp3" })
             });
           } finally {
-            clearTimeout(timer2);
+            clearTimeout(timer3);
           }
           if (!orRes.ok) {
             const errText = await orRes.text().catch(() => "");
@@ -113516,7 +113973,7 @@ IMPORTANT:
         pairMap[t.symbol].pnl += t.pnl;
         pairMap[t.symbol].trades++;
       }
-      const pairList = Object.entries(pairMap).map(([pair, v]) => ({ pair, ...v })).sort((a, b) => b.pnl - a.pnl);
+      const pairList = Object.entries(pairMap).map(([pair, v2]) => ({ pair, ...v2 })).sort((a, b) => b.pnl - a.pnl);
       res2.json({
         date: (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
         balance,
@@ -115631,8 +116088,8 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
       const action = String(_actionRaw ?? "").toUpperCase();
       const _dirUp = String(_directionRaw ?? "").toUpperCase();
       const direction = _dirUp === "LONG" ? "BUY" : _dirUp === "SHORT" ? "SELL" : _dirUp;
-      const _num = (v) => {
-        const n = Number(v);
+      const _num = (v2) => {
+        const n = Number(v2);
         return Number.isFinite(n) && n > 0 ? n : null;
       };
       const stopLoss = _num(req.body.stopLoss) ?? _num(req.body.sl) ?? _num(req.body.stop_loss);
@@ -115666,7 +116123,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
         const ticketStr = ticket.toString();
         const closePnl = typeof profit === "number" ? profit : parseFloat(profit || "0") || 0;
         const closeExit = exitPrice || closePrice || 0;
-        const closeEntry = [entryPrice, req.body.openPrice, req.body.open_price, req.body.entry, req.body.entryPrice].map((v) => Number(v)).find((n) => Number.isFinite(n) && n > 0) ?? 0;
+        const closeEntry = [entryPrice, req.body.openPrice, req.body.open_price, req.body.entry, req.body.entryPrice].map((v2) => Number(v2)).find((n) => Number.isFinite(n) && n > 0) ?? 0;
         const closeResult = closePnl > 0 ? "WIN" : closePnl < 0 ? "LOSS" : "BREAKEVEN";
         try {
           const existingResult = await storage.getAiTradeResultByTicket(token.userId, ticketStr);
@@ -116224,9 +116681,9 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
       if (Array.isArray(closedTrades)) {
         for (const t of closedTrades) {
           for (const k2 of ["closeTime", "timestamp", "openTime"]) {
-            const v = t?.[k2];
-            if (typeof v === "number" && v > 0 && v < 1e11) t[k2] = v * 1e3;
-            else if (typeof v === "string" && /^[0-9]{9,10}$/.test(v)) t[k2] = Number(v) * 1e3;
+            const v2 = t?.[k2];
+            if (typeof v2 === "number" && v2 > 0 && v2 < 1e11) t[k2] = v2 * 1e3;
+            else if (typeof v2 === "string" && /^[0-9]{9,10}$/.test(v2)) t[k2] = Number(v2) * 1e3;
           }
         }
       }
@@ -116624,7 +117081,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
           }
           try {
             const _n = Array.isArray(candles) ? candles.length : -1;
-            const _fin = (v) => typeof v === "number" && isFinite(v);
+            const _fin = (v2) => typeof v2 === "number" && isFinite(v2);
             const _wellFormed = Array.isArray(candles) && candles.every((c) => _fin(c?.h) && _fin(c?.l) && _fin(c?.c));
             let _trSum = 0, _distinctHL = 0;
             if (Array.isArray(candles) && candles.length > 1) {
@@ -116684,7 +117141,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
           }
           {
             const _eaMacd = analysis.indicators.macd;
-            const _fin = (v) => typeof v === "number" && isFinite(v);
+            const _fin = (v2) => typeof v2 === "number" && isFinite(v2);
             const _eaUsable = !!_eaMacd && _fin(_eaMacd.histogram) && !(Number(_eaMacd.main) === 0 && Number(_eaMacd.signal) === 0);
             if (!_eaUsable && advanced.macd && _fin(advanced.macd.histogram)) {
               const _h = advanced.macd.histogram;
@@ -118162,7 +118619,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                       console.log(`[HTF] Fetched ${mapped.length} ${stack[idx]} (${roles[idx]}) candles for bias injection`);
                       if (roles[idx] === "MACRO" && mapped.length >= 20) {
                         const closes = mapped.map((c) => c.c);
-                        const sma4 = closes.slice(-20).reduce((s, v) => s + v, 0) / 20;
+                        const sma4 = closes.slice(-20).reduce((s, v2) => s + v2, 0) / 20;
                         const last2 = closes[closes.length - 1];
                         const first20Ago = closes[closes.length - 20];
                         if (last2 > sma4 && last2 > first20Ago) _htfMacroTrend = "BULL";
@@ -118626,13 +119083,13 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                 const _sess = _utcH < 7 ? "Asian" : _utcH < 13 ? "London" : "NY";
                 const _ind = analysis.indicators || {};
                 const _macdHist = _ind.macd?.histogram ?? _ind.macdHistogram ?? null;
-                const _num = (v) => {
-                  if (typeof v === "number" && isFinite(v)) return v;
-                  if (v && typeof v === "object") {
-                    const inner = v.value ?? v.current ?? v.val ?? v.close;
+                const _num = (v2) => {
+                  if (typeof v2 === "number" && isFinite(v2)) return v2;
+                  if (v2 && typeof v2 === "object") {
+                    const inner = v2.value ?? v2.current ?? v2.val ?? v2.close;
                     return typeof inner === "number" && isFinite(inner) ? inner : null;
                   }
-                  const n = Number(v);
+                  const n = Number(v2);
                   return isFinite(n) ? n : null;
                 };
                 await storage.createConfirmationOutcome({
@@ -118832,13 +119289,13 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                 const ind = analysis.indicators || {};
                 const macdHist3 = ind.macd?.histogram ?? ind.macdHistogram ?? null;
                 const macdDir = macdHist3 === null ? "NEUTRAL" : macdHist3 > 0 ? "BULLISH" : macdHist3 < 0 ? "BEARISH" : "NEUTRAL";
-                const _n = (v) => {
-                  if (typeof v === "number" && isFinite(v)) return v;
-                  if (v && typeof v === "object") {
-                    const i = v.value ?? v.current ?? v.val ?? v.close;
+                const _n = (v2) => {
+                  if (typeof v2 === "number" && isFinite(v2)) return v2;
+                  if (v2 && typeof v2 === "object") {
+                    const i = v2.value ?? v2.current ?? v2.val ?? v2.close;
                     return typeof i === "number" && isFinite(i) ? i : null;
                   }
-                  const n = Number(v);
+                  const n = Number(v2);
                   return isFinite(n) ? n : null;
                 };
                 const htfAlignedFlag = htfLevels.length > 0 ? htfLevels.every((tf) => {
@@ -121296,7 +121753,7 @@ DEEP PAIR KNOWLEDGE (from brain learning):
 ${brainKnowledge}
 
 TRADER'S REAL-TIME PERFORMANCE DATA:
-${JSON.stringify(Object.fromEntries(Object.entries(pairStats).map(([k2, v]) => [k2, { wr: v.winRate, trades: v.totalTrades, buyWR: v.buyWinRate, sellWR: v.sellWinRate, sig: v.lastSignal }])))}
+${JSON.stringify(Object.fromEntries(Object.entries(pairStats).map(([k2, v2]) => [k2, { wr: v2.winRate, trades: v2.totalTrades, buyWR: v2.buyWinRate, sellWR: v2.sellWinRate, sig: v2.lastSignal }])))}
 
 ${livePlanRulesText()}
 
@@ -122707,7 +123164,7 @@ Rules:
       if (mt5Cache.lastUpdated && typeof mt5Cache.lastUpdated === "string") {
         processAccount(mt5Cache, "default");
       } else {
-        for (const [k2, v] of Object.entries(mt5Cache)) processAccount(v, k2);
+        for (const [k2, v2] of Object.entries(mt5Cache)) processAccount(v2, k2);
       }
     }
     try {
@@ -123652,17 +124109,17 @@ Rules:
       if (won) bySymbol[key].wins++;
       bySymbol[key].totalReturn += retPct;
     }
-    const sourceBreakdown = Object.entries(byStrategy).map(([strategy, v]) => ({
+    const sourceBreakdown = Object.entries(byStrategy).map(([strategy, v2]) => ({
       strategy,
-      trades: v.trades,
-      winRate: v.trades > 0 ? Math.round(v.wins / v.trades * 100) : 0
+      trades: v2.trades,
+      winRate: v2.trades > 0 ? Math.round(v2.wins / v2.trades * 100) : 0
     }));
-    const topSetups = Object.entries(bySymbol).map(([key, v]) => ({
+    const topSetups = Object.entries(bySymbol).map(([key, v2]) => ({
       symbol: key.split("|")[0],
-      strategy: v.strategy,
-      trades: v.trades,
-      winRate: v.trades > 0 ? Math.round(v.wins / v.trades * 100) : 0,
-      avgReturnPct: v.trades > 0 ? v.totalReturn / v.trades : 0
+      strategy: v2.strategy,
+      trades: v2.trades,
+      winRate: v2.trades > 0 ? Math.round(v2.wins / v2.trades * 100) : 0,
+      avgReturnPct: v2.trades > 0 ? v2.totalReturn / v2.trades : 0
     })).sort((a, b) => b.winRate - a.winRate).slice(0, 15);
     res2.json({ sourceBreakdown, topSetups, totalClosedLast30d: closed.length });
   });
@@ -124357,7 +124814,7 @@ Rules:
       if (!variant) return res2.status(400).json({ error: "variant is required" });
       if (variant !== "V0") {
         const known = await knownVariants2(req.user.id, strategy);
-        if (!known.some((v) => v.id === variant)) return res2.status(400).json({ error: `unknown variant ${variant} for strategy ${strategy}` });
+        if (!known.some((v2) => v2.id === variant)) return res2.status(400).json({ error: `unknown variant ${variant} for strategy ${strategy}` });
       }
       const defaults = await setVariantDefault2(req.user.id, strategy, variant);
       res2.json({ ok: true, defaults });
@@ -126086,7 +126543,7 @@ Format each recommendation as a clear, concise action item.`;
           if (t.result === "WIN") m[k2].w++;
           else if (t.result === "LOSS") m[k2].l++;
         }
-        return Object.entries(m).map(([k2, v]) => ({ key: k2, ...v, pnl: Math.round(v.pnl * 100) / 100 }));
+        return Object.entries(m).map(([k2, v2]) => ({ key: k2, ...v2, pnl: Math.round(v2.pnl * 100) / 100 }));
       };
       const sessionOf3 = (t) => {
         const h = new Date(t.closedAt).getUTCHours();
@@ -126253,7 +126710,7 @@ RULES: 1) Only trade instruments where ORB High/Low is in the ORB DATA section. 
       };
       const mt5ChartCacheBrain = global.mt5ChartDataCache || {};
       const orbContextLines = [];
-      const trackedSymsBrain = Object.keys(mt5ChartCacheBrain).filter((k2) => k2.startsWith(`mt5_chart_${userId}_`)).map((k2) => k2.replace(`mt5_chart_${userId}_`, "").replace(/_[A-Z0-9]+$/, "")).filter((v, i, a) => a.indexOf(v) === i);
+      const trackedSymsBrain = Object.keys(mt5ChartCacheBrain).filter((k2) => k2.startsWith(`mt5_chart_${userId}_`)).map((k2) => k2.replace(`mt5_chart_${userId}_`, "").replace(/_[A-Z0-9]+$/, "")).filter((v2, i, a) => a.indexOf(v2) === i);
       for (const sym2 of trackedSymsBrain.slice(0, 8)) {
         for (const tf of ["M6", "M5", "M1", "M15"]) {
           const entry = mt5ChartCacheBrain[`mt5_chart_${userId}_${sym2}_${tf}`];
@@ -126482,10 +126939,10 @@ Respond with ONLY valid JSON:
         }
         if (activeTlConns.length > 0) {
           console.log(`[VEDD Brain AutoExec] Executing ${signals.signals.length} signals on ${activeTlConns.length} account(s) | minConf=${userMinConfidence}% (per-pair calibrated) R:R\u22652.0 session-filtered | accounts: ${activeTlConns.map((c) => c.accountId).join(", ")}`);
-          const parseNum = (v) => {
-            if (typeof v === "number") return v;
-            if (typeof v === "string") {
-              const n = parseFloat(v.replace(/[^0-9.\-]/g, ""));
+          const parseNum = (v2) => {
+            if (typeof v2 === "number") return v2;
+            if (typeof v2 === "string") {
+              const n = parseFloat(v2.replace(/[^0-9.\-]/g, ""));
               return isNaN(n) ? void 0 : n;
             }
             return void 0;
@@ -127067,9 +127524,9 @@ Respond with ONLY valid JSON:
     const userId = req.user.id;
     try {
       const { validateStrategySpec: validateStrategySpec2 } = await Promise.resolve().then(() => (init_strategy_spec(), strategy_spec_exports));
-      const v = validateStrategySpec2(req.body?.spec);
-      if (!v.ok) return res2.status(400).json({ error: v.error });
-      const spec = v.spec;
+      const v2 = validateStrategySpec2(req.body?.spec);
+      if (!v2.ok) return res2.status(400).json({ error: v2.error });
+      const spec = v2.spec;
       if (spec.entryLong.conditions.length + spec.entryShort.conditions.length === 0) {
         return res2.status(400).json({ error: "This is an engine-native strategy \u2014 it runs on the FX engine's AI analysis and has no mechanical rules to replay. Backtest a template, a builder strategy, or an engine strategy with a mechanical approximation instead." });
       }
@@ -127155,9 +127612,9 @@ Respond with ONLY valid JSON:
       const { studioCopilotEnabled: studioCopilotEnabled2, reviewStrategyDraft: reviewStrategyDraft2 } = await Promise.resolve().then(() => (init_studio_copilot(), studio_copilot_exports));
       if (!studioCopilotEnabled2()) return res2.status(404).json({ error: "The Studio co-pilot is off right now. The builder still works as before." });
       const { validateStrategySpec: validateStrategySpec2 } = await Promise.resolve().then(() => (init_strategy_spec(), strategy_spec_exports));
-      const v = validateStrategySpec2(req.body?.spec);
-      if (!v.ok) return res2.status(400).json({ error: v.error });
-      if (v.spec.entryLong.conditions.length + v.spec.entryShort.conditions.length === 0) {
+      const v2 = validateStrategySpec2(req.body?.spec);
+      if (!v2.ok) return res2.status(400).json({ error: v2.error });
+      if (v2.spec.entryLong.conditions.length + v2.spec.entryShort.conditions.length === 0) {
         return res2.status(400).json({ error: "This draft has no mechanical rules for ABBA to review yet \u2014 add an entry rule first." });
       }
       const findings = Array.isArray(req.body?.findings) ? req.body.findings.map((f) => String(f ?? "").slice(0, 400)).filter(Boolean).slice(0, 12) : [];
@@ -127169,7 +127626,7 @@ Respond with ONLY valid JSON:
       const client3 = await getUniversalAIClientForUser2(userId).catch(() => null);
       if (!client3) return res2.status(400).json({ error: "No AI key configured. Add one in AI API Keys to enable the co-pilot." });
       const ai = { client: client3, model: client3.defaultModel || "gpt-4o" };
-      const suggestions = await reviewStrategyDraft2(ai, v.spec, findings);
+      const suggestions = await reviewStrategyDraft2(ai, v2.spec, findings);
       return res2.json({ suggestions });
     } catch (err) {
       console.error("[studio-copilot] review failed:", err);
@@ -127189,15 +127646,15 @@ Respond with ONLY valid JSON:
         if (!saved) return res2.status(404).json({ error: "Strategy not found" });
         specRaw = saved.spec;
       }
-      const v = validateStrategySpec2(specRaw);
-      if (!v.ok) return res2.status(400).json({ error: v.error });
-      if (v.spec.entryLong.conditions.length + v.spec.entryShort.conditions.length === 0) {
+      const v2 = validateStrategySpec2(specRaw);
+      if (!v2.ok) return res2.status(400).json({ error: v2.error });
+      if (v2.spec.entryLong.conditions.length + v2.spec.entryShort.conditions.length === 0) {
         return res2.status(400).json({ error: "Engine-native strategies run on the FX engine's AI analysis \u2014 there are no fixed rules to compile into an EA. Pick a template, a builder strategy, or an engine strategy with a mechanical approximation." });
       }
       const { generateSpecMT5EA: generateSpecMT5EA2, eaCompileCheck: eaCompileCheck2 } = await Promise.resolve().then(() => (init_spec_ea_generator(), spec_ea_generator_exports));
-      const unsupported = eaCompileCheck2(v.spec);
+      const unsupported = eaCompileCheck2(v2.spec);
       if (unsupported) return res2.status(400).json({ error: unsupported });
-      const { code, filename, magicNumber } = generateSpecMT5EA2(v.spec);
+      const { code, filename, magicNumber } = generateSpecMT5EA2(v2.spec);
       if (strategyId > 0) {
         const { recordWizardEa: recordWizardEa2 } = await Promise.resolve().then(() => (init_wizard_spec_strategies(), wizard_spec_strategies_exports));
         await recordWizardEa2(userId, strategyId, code).catch(() => false);
@@ -127427,10 +127884,10 @@ Respond with ONLY valid JSON:
   app2.post("/api/strategy-wizard/spec-strategies", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     const { validateStrategySpec: validateStrategySpec2 } = await Promise.resolve().then(() => (init_strategy_spec(), strategy_spec_exports));
-    const v = validateStrategySpec2(req.body?.spec);
-    if (!v.ok) return res2.status(400).json({ error: v.error });
+    const v2 = validateStrategySpec2(req.body?.spec);
+    if (!v2.ok) return res2.status(400).json({ error: v2.error });
     const { createWizardStrategy: createWizardStrategy2 } = await Promise.resolve().then(() => (init_wizard_spec_strategies(), wizard_spec_strategies_exports));
-    const created = await createWizardStrategy2(req.user.id, v.spec);
+    const created = await createWizardStrategy2(req.user.id, v2.spec);
     return res2.status(201).json({ strategy: created });
   });
   app2.get("/api/strategy-wizard/spec-strategies/:id", async (req, res2) => {
@@ -127443,10 +127900,10 @@ Respond with ONLY valid JSON:
   app2.put("/api/strategy-wizard/spec-strategies/:id", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     const { validateStrategySpec: validateStrategySpec2 } = await Promise.resolve().then(() => (init_strategy_spec(), strategy_spec_exports));
-    const v = validateStrategySpec2(req.body?.spec);
-    if (!v.ok) return res2.status(400).json({ error: v.error });
+    const v2 = validateStrategySpec2(req.body?.spec);
+    if (!v2.ok) return res2.status(400).json({ error: v2.error });
     const { updateWizardStrategySpec: updateWizardStrategySpec2 } = await Promise.resolve().then(() => (init_wizard_spec_strategies(), wizard_spec_strategies_exports));
-    const updated = await updateWizardStrategySpec2(req.user.id, Number(req.params.id), v.spec);
+    const updated = await updateWizardStrategySpec2(req.user.id, Number(req.params.id), v2.spec);
     if (!updated) return res2.status(404).json({ error: "Strategy not found" });
     return res2.json({ strategy: updated });
   });
@@ -127618,16 +128075,16 @@ Respond with ONLY valid JSON:
       const lossPnls = tradeLog.filter((t) => t.result === "LOSS").map((t) => t.pnlPct);
       const totalPnlPct = tradeLog.reduce((sum, t) => sum + t.pnlPct, 0);
       const totalPnlUsd = ab * totalPnlPct / 100;
-      const grossWins = winPnls.reduce((s, v) => s + v, 0);
-      const grossLosses = Math.abs(lossPnls.reduce((s, v) => s + v, 0));
+      const grossWins = winPnls.reduce((s, v2) => s + v2, 0);
+      const grossLosses = Math.abs(lossPnls.reduce((s, v2) => s + v2, 0));
       const profitFactor = grossLosses > 0 ? grossWins / grossLosses : grossWins > 0 ? 999 : 0;
       const avgWinPct = winPnls.length > 0 ? grossWins / winPnls.length : 0;
       const avgLossPct = lossPnls.length > 0 ? grossLosses / lossPnls.length : 0;
       const allPnls = tradeLog.map((t) => t.pnlPct);
       let sharpeRatio = 0;
       if (allPnls.length > 1) {
-        const mean = allPnls.reduce((s, v) => s + v, 0) / allPnls.length;
-        const variance = allPnls.reduce((s, v) => s + (v - mean) ** 2, 0) / allPnls.length;
+        const mean = allPnls.reduce((s, v2) => s + v2, 0) / allPnls.length;
+        const variance = allPnls.reduce((s, v2) => s + (v2 - mean) ** 2, 0) / allPnls.length;
         const stdDev = Math.sqrt(variance);
         sharpeRatio = stdDev > 0 ? mean / stdDev * Math.sqrt(252 / pd) : 0;
       }
@@ -127705,7 +128162,7 @@ Respond with ONLY valid JSON:
         breakevenBufferPips: breakevenBufferPips !== void 0 ? Math.min(20, Math.max(0, Number(breakevenBufferPips))) : void 0,
         directionFilter: ["buy_only", "sell_only", "both"].includes(directionFilter) ? directionFilter : void 0,
         pairDirectionOverrides: pairDirectionOverrides && typeof pairDirectionOverrides === "object" ? Object.fromEntries(
-          Object.entries(pairDirectionOverrides).filter(([, v]) => ["buy_only", "sell_only", "both"].includes(v))
+          Object.entries(pairDirectionOverrides).filter(([, v2]) => ["buy_only", "sell_only", "both"].includes(v2))
         ) : void 0,
         trailMethod: ["staged_volume", "chandelier", "r_multiple", "swing_structure", "parabolic_sar", "none", "fixed_pip", "profit_lock", "stepped_fixed"].includes(trailMethod) ? trailMethod : void 0,
         trailFixedPips: trailFixedPips !== void 0 ? Number(trailFixedPips) : void 0,
@@ -127721,7 +128178,7 @@ Respond with ONLY valid JSON:
         compositeMinEdgeScore: compositeMinEdgeScore !== void 0 ? Math.min(100, Math.max(50, Number(compositeMinEdgeScore))) : void 0,
         copyMode: ["proportional", "multiplier"].includes(copyMode) ? copyMode : void 0,
         volatileCapMode: ["risk_scaled", "user_only"].includes(volatileCapMode) ? volatileCapMode : void 0,
-        pairLotOverrides: pairLotOverrides && typeof pairLotOverrides === "object" ? Object.fromEntries(Object.entries(pairLotOverrides).map(([k2, v]) => [k2, Number(v)]).filter(([, v]) => !isNaN(v))) : void 0
+        pairLotOverrides: pairLotOverrides && typeof pairLotOverrides === "object" ? Object.fromEntries(Object.entries(pairLotOverrides).map(([k2, v2]) => [k2, Number(v2)]).filter(([, v2]) => !isNaN(v2))) : void 0
       });
       res2.json({ success: true, state });
     } catch (err) {
@@ -127853,7 +128310,7 @@ Respond with ONLY valid JSON:
         bearishProbability: Math.round(bearP * 100),
         neutralProbability: Math.round((row["NEUTRAL"] ?? 0) * 100),
         nextStateProbabilities: Object.fromEntries(
-          Object.entries(row).map(([k2, v]) => [k2, Math.round(v * 100)])
+          Object.entries(row).map(([k2, v2]) => [k2, Math.round(v2 * 100)])
         ),
         matrix: displayMatrix,
         counts: tm.counts,
@@ -128500,8 +128957,8 @@ Respond with ONLY valid JSON:
     const b = req.body || {};
     const sets = [];
     const vals = [];
-    const add = (col, v) => {
-      vals.push(v);
+    const add = (col, v2) => {
+      vals.push(v2);
       sets.push(`${col}=$${vals.length + 1}`);
     };
     if (typeof b.autoTradeEnabled === "boolean") add("auto_trade_enabled", b.autoTradeEnabled);
@@ -129146,7 +129603,7 @@ Respond with ONLY valid JSON:
     try {
       const { runRuinConeSimulation: runRuinConeSimulation2 } = await Promise.resolve().then(() => (init_ruin_cone(), ruin_cone_exports));
       const q = req.query;
-      const num22 = (v) => v != null && v !== "" ? Number(v) : void 0;
+      const num22 = (v2) => v2 != null && v2 !== "" ? Number(v2) : void 0;
       const result = await runRuinConeSimulation2(userId, {
         numSimulations: num22(q.numSimulations),
         numTrades: num22(q.numTrades),
@@ -130555,20 +131012,20 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       return res2.status(401).json({ error: "Not authenticated" });
     }
     try {
-      const dayNumber = parseInt(req.params.dayNumber);
+      const dayNumber2 = parseInt(req.params.dayNumber);
       const userId = req.user.id;
-      if (isNaN(dayNumber) || dayNumber < 1 || dayNumber > 44) {
+      if (isNaN(dayNumber2) || dayNumber2 < 1 || dayNumber2 > 44) {
         return res2.status(400).json({ error: "Invalid day number (1-44)" });
       }
       const { ambassadorContentCurriculum: ambassadorContentCurriculum2 } = await Promise.resolve().then(() => (init_ambassador_content_data(), ambassador_content_data_exports));
-      const lesson = ambassadorContentCurriculum2.find((l) => l.dayNumber === dayNumber);
+      const lesson = ambassadorContentCurriculum2.find((l) => l.dayNumber === dayNumber2);
       if (!lesson) {
         return res2.status(404).json({ error: "Lesson not found" });
       }
-      const userProgress = await storage.getAmbassadorDayProgress(userId, dayNumber);
+      const userProgress = await storage.getAmbassadorDayProgress(userId, dayNumber2);
       const stats = await storage.getAmbassadorContentStats(userId);
       const currentDay = stats?.currentDay || 1;
-      const isUnlocked = dayNumber === 1 || dayNumber <= currentDay;
+      const isUnlocked = dayNumber2 === 1 || dayNumber2 <= currentDay;
       res2.json({
         lesson,
         progress: userProgress || { status: isUnlocked ? "available" : "locked" },
@@ -130583,9 +131040,9 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       return res2.status(401).json({ error: "Not authenticated" });
     }
     try {
-      const dayNumber = parseInt(req.params.dayNumber);
+      const dayNumber2 = parseInt(req.params.dayNumber);
       const userId = req.user.id;
-      if (isNaN(dayNumber) || dayNumber < 1 || dayNumber > 44) {
+      if (isNaN(dayNumber2) || dayNumber2 < 1 || dayNumber2 > 44) {
         return res2.status(400).json({ error: "Invalid day number (1-44)" });
       }
       let stats = await storage.getAmbassadorContentStats(userId);
@@ -130601,10 +131058,10 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
           journeyStartedAt: /* @__PURE__ */ new Date()
         });
       }
-      if (dayNumber > stats.currentDay) {
+      if (dayNumber2 > stats.currentDay) {
         return res2.status(403).json({ error: "Day not yet unlocked" });
       }
-      const progress2 = await storage.upsertAmbassadorDayProgress(userId, dayNumber, {
+      const progress2 = await storage.upsertAmbassadorDayProgress(userId, dayNumber2, {
         status: "in_progress",
         startedAt: /* @__PURE__ */ new Date()
       });
@@ -130618,14 +131075,14 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       return res2.status(401).json({ error: "Not authenticated" });
     }
     try {
-      const dayNumber = parseInt(req.params.dayNumber);
+      const dayNumber2 = parseInt(req.params.dayNumber);
       const userId = req.user.id;
       const { customContext } = req.body;
-      if (isNaN(dayNumber) || dayNumber < 1 || dayNumber > 44) {
+      if (isNaN(dayNumber2) || dayNumber2 < 1 || dayNumber2 > 44) {
         return res2.status(400).json({ error: "Invalid day number (1-44)" });
       }
       const { ambassadorContentCurriculum: ambassadorContentCurriculum2 } = await Promise.resolve().then(() => (init_ambassador_content_data(), ambassador_content_data_exports));
-      const lesson = ambassadorContentCurriculum2.find((l) => l.dayNumber === dayNumber);
+      const lesson = ambassadorContentCurriculum2.find((l) => l.dayNumber === dayNumber2);
       if (!lesson) {
         return res2.status(404).json({ error: "Lesson not found" });
       }
@@ -130701,7 +131158,7 @@ Format your response as JSON with exactly these keys:
       }
       const clean2 = rawContent.replace(/^```[a-z]*\n?/i, "").replace(/\n?```$/i, "").trim();
       const generatedContent = JSON.parse(clean2 || "{}");
-      const progress2 = await storage.upsertAmbassadorDayProgress(userId, dayNumber, {
+      const progress2 = await storage.upsertAmbassadorDayProgress(userId, dayNumber2, {
         aiGeneratedContent: JSON.stringify(generatedContent),
         status: "in_progress"
       });
@@ -130720,14 +131177,14 @@ Format your response as JSON with exactly these keys:
       return res2.status(401).json({ error: "Not authenticated" });
     }
     try {
-      const dayNumber = parseInt(req.params.dayNumber);
+      const dayNumber2 = parseInt(req.params.dayNumber);
       const userId = req.user.id;
       const { customContent } = req.body;
-      if (isNaN(dayNumber) || dayNumber < 1 || dayNumber > 44) {
+      if (isNaN(dayNumber2) || dayNumber2 < 1 || dayNumber2 > 44) {
         return res2.status(400).json({ error: "Invalid day number (1-44)" });
       }
       const { ambassadorContentCurriculum: ambassadorContentCurriculum2 } = await Promise.resolve().then(() => (init_ambassador_content_data(), ambassador_content_data_exports));
-      const lesson = ambassadorContentCurriculum2.find((l) => l.dayNumber === dayNumber);
+      const lesson = ambassadorContentCurriculum2.find((l) => l.dayNumber === dayNumber2);
       if (!lesson) {
         return res2.status(404).json({ error: "Lesson not found" });
       }
@@ -130744,10 +131201,10 @@ Format your response as JSON with exactly these keys:
           journeyStartedAt: /* @__PURE__ */ new Date()
         });
       }
-      if (dayNumber > stats.currentDay) {
+      if (dayNumber2 > stats.currentDay) {
         return res2.status(403).json({ error: "Day not yet unlocked" });
       }
-      const existingProgress = await storage.getAmbassadorDayProgress(userId, dayNumber);
+      const existingProgress = await storage.getAmbassadorDayProgress(userId, dayNumber2);
       if (existingProgress?.status === "completed") {
         return res2.status(400).json({
           error: "Day already completed",
@@ -130760,7 +131217,7 @@ Format your response as JSON with exactly these keys:
       if (req.file && req.file.buffer) {
         const fs22 = await import("fs/promises");
         const path25 = await import("path");
-        const filename = `content-${userId}-day${dayNumber}-${Date.now()}${path25.extname(req.file.originalname)}`;
+        const filename = `content-${userId}-day${dayNumber2}-${Date.now()}${path25.extname(req.file.originalname)}`;
         const uploadPath = path25.join(process.cwd(), "uploads", filename);
         await fs22.writeFile(uploadPath, req.file.buffer);
         mediaUrl = `/uploads/${filename}`;
@@ -130770,7 +131227,7 @@ Format your response as JSON with exactly these keys:
       if (mediaUrl) {
         tokensEarned += lesson.bonusTokens;
       }
-      const progress2 = await storage.upsertAmbassadorDayProgress(userId, dayNumber, {
+      const progress2 = await storage.upsertAmbassadorDayProgress(userId, dayNumber2, {
         status: "completed",
         completedAt: /* @__PURE__ */ new Date(),
         userMediaUrl: mediaUrl,
@@ -130781,7 +131238,7 @@ Format your response as JSON with exactly these keys:
       const isConsecutive = stats.lastCompletedAt ? (/* @__PURE__ */ new Date()).getTime() - new Date(stats.lastCompletedAt).getTime() < 48 * 60 * 60 * 1e3 : true;
       const newStreak = isConsecutive ? stats.currentStreak + 1 : 1;
       const newLongestStreak = Math.max(newStreak, stats.longestStreak);
-      const newCurrentDay = dayNumber === stats.currentDay ? Math.min(dayNumber + 1, 44) : Math.max(stats.currentDay, dayNumber + 1);
+      const newCurrentDay = dayNumber2 === stats.currentDay ? Math.min(dayNumber2 + 1, 44) : Math.max(stats.currentDay, dayNumber2 + 1);
       const updatedStats = await storage.updateAmbassadorContentStats(userId, {
         currentDay: newCurrentDay,
         completedDays: stats.completedDays + 1,
@@ -130789,7 +131246,7 @@ Format your response as JSON with exactly these keys:
         currentStreak: newStreak,
         longestStreak: newLongestStreak,
         lastCompletedAt: /* @__PURE__ */ new Date(),
-        journeyCompletedAt: dayNumber === 44 ? /* @__PURE__ */ new Date() : null
+        journeyCompletedAt: dayNumber2 === 44 ? /* @__PURE__ */ new Date() : null
       });
       const userStreak = await storage.getUserStreak(userId);
       if (userStreak) {
@@ -130804,7 +131261,7 @@ Format your response as JSON with exactly these keys:
         newStreak,
         progress: progress2,
         stats: updatedStats,
-        isJourneyComplete: dayNumber === 44
+        isJourneyComplete: dayNumber2 === 44
       });
     } catch (err) {
       res2.status(500).json({ error: err instanceof Error ? err.message : "Unknown error" });
@@ -130812,14 +131269,14 @@ Format your response as JSON with exactly these keys:
   });
   app2.get("/api/ambassador/community/social-directions/:dayNumber", async (req, res2) => {
     try {
-      const dayNumber = parseInt(req.params.dayNumber);
-      if (isNaN(dayNumber) || dayNumber < 1 || dayNumber > 44) {
+      const dayNumber2 = parseInt(req.params.dayNumber);
+      if (isNaN(dayNumber2) || dayNumber2 < 1 || dayNumber2 > 44) {
         return res2.status(400).json({ error: "Invalid day number" });
       }
-      let directions = await storage.getSocialDirectionsForDay(dayNumber);
+      let directions = await storage.getSocialDirectionsForDay(dayNumber2);
       if (directions.length === 0) {
         const { ambassadorContentCurriculum: ambassadorContentCurriculum2 } = await Promise.resolve().then(() => (init_ambassador_content_data(), ambassador_content_data_exports));
-        const lesson = ambassadorContentCurriculum2.find((l) => l.dayNumber === dayNumber);
+        const lesson = ambassadorContentCurriculum2.find((l) => l.dayNumber === dayNumber2);
         if (!lesson) {
           return res2.status(404).json({ error: "Lesson not found" });
         }
@@ -130836,7 +131293,7 @@ Format your response as JSON with exactly these keys:
               },
               {
                 role: "user",
-                content: `Create a social media post strategy for Day ${dayNumber} of the ambassador journey.
+                content: `Create a social media post strategy for Day ${dayNumber2} of the ambassador journey.
                 
 Topic: ${lesson.tradingTopic}
 Lesson: ${lesson.tradingLesson}
@@ -130858,7 +131315,7 @@ Generate a JSON object with these fields:
           });
           const content = JSON.parse(completion.choices[0].message.content || "{}");
           await storage.createSocialDirection({
-            dayNumber,
+            dayNumber: dayNumber2,
             platform,
             contentType: content.contentType || "post",
             postIdea: content.postIdea || "",
@@ -130871,7 +131328,7 @@ Generate a JSON object with these fields:
             aiGenerated: true
           });
         }
-        directions = await storage.getSocialDirectionsForDay(dayNumber);
+        directions = await storage.getSocialDirectionsForDay(dayNumber2);
       }
       res2.json({ directions });
     } catch (err) {
@@ -131774,18 +132231,18 @@ Generate a JSON object with:
   app2.get("/api/ambassador/community/hub", async (req, res2) => {
     try {
       const { day, week, generate } = req.query;
-      const dayNumber = day ? parseInt(day) : 1;
-      const weekNumber = week ? parseInt(week) : Math.ceil(dayNumber / 7);
+      const dayNumber2 = day ? parseInt(day) : 1;
+      const weekNumber = week ? parseInt(week) : Math.ceil(dayNumber2 / 7);
       const shouldGenerate = generate === "true";
       let [socialDirections, challenges, events] = await Promise.all([
-        storage.getSocialDirectionsForDay(dayNumber),
+        storage.getSocialDirectionsForDay(dayNumber2),
         storage.getChallengesByWeek(weekNumber),
         storage.getEventsByWeek(weekNumber)
       ]);
       if (shouldGenerate) {
         if (socialDirections.length === 0) {
           const { ambassadorContentCurriculum: ambassadorContentCurriculum2 } = await Promise.resolve().then(() => (init_ambassador_content_data(), ambassador_content_data_exports));
-          const lesson = ambassadorContentCurriculum2.find((l) => l.dayNumber === dayNumber);
+          const lesson = ambassadorContentCurriculum2.find((l) => l.dayNumber === dayNumber2);
           if (lesson) {
             const OpenAI9 = (await import("openai")).default;
             const openai2 = getPlatformOpenAIClient();
@@ -131808,7 +132265,7 @@ Generate a JSON object with:
                 });
                 const content = JSON.parse(completion.choices[0].message.content || "{}");
                 await storage.createSocialDirection({
-                  dayNumber,
+                  dayNumber: dayNumber2,
                   platform,
                   contentType: content.contentType || "post",
                   postIdea: content.postIdea || "",
@@ -131824,7 +132281,7 @@ Generate a JSON object with:
                 console.error(`Failed to generate ${platform} content:`, e);
               }
             }
-            socialDirections = await storage.getSocialDirectionsForDay(dayNumber);
+            socialDirections = await storage.getSocialDirectionsForDay(dayNumber2);
           }
         }
         if (challenges.length === 0) {
@@ -131837,7 +132294,7 @@ Generate a JSON object with:
         }
       }
       res2.json({
-        dayNumber,
+        dayNumber: dayNumber2,
         weekNumber,
         socialDirections,
         challenges,
@@ -133202,7 +133659,7 @@ This request will not trigger a transaction or cost any fees.`;
     if (!hit || now >= hit.resetAt) {
       solanaPublicHits.set(ip, { count: 1, resetAt: now + SOLANA_PUBLIC_RL_WINDOW_MS });
       if (solanaPublicHits.size > 1e3) {
-        for (const [k2, v] of Array.from(solanaPublicHits.entries())) if (now >= v.resetAt) solanaPublicHits.delete(k2);
+        for (const [k2, v2] of Array.from(solanaPublicHits.entries())) if (now >= v2.resetAt) solanaPublicHits.delete(k2);
       }
       return false;
     }
@@ -134216,7 +134673,7 @@ This request will not trigger a transaction or cost any fees.`;
         coolOffRemainingMin: mind.coolOffUntil > Date.now() ? Math.ceil((mind.coolOffUntil - Date.now()) / 6e4) : 0,
         adaptedConfidenceFloor: mind.adaptedConfidenceFloor,
         configuredConfidenceFloor: state.config.minConfidence,
-        softBlockedPairs: Object.entries(mind.softBlockedPairs || {}).filter(([, v]) => v.until > Date.now()).map(([sym2, v]) => ({ sym: sym2, reason: v.reason, remainingMin: Math.ceil((v.until - Date.now()) / 6e4) })),
+        softBlockedPairs: Object.entries(mind.softBlockedPairs || {}).filter(([, v2]) => v2.until > Date.now()).map(([sym2, v2]) => ({ sym: sym2, reason: v2.reason, remainingMin: Math.ceil((v2.until - Date.now()) / 6e4) })),
         blockedStrategies: mind.blockedStrategies ? [...mind.blockedStrategies] : [],
         pairSessionWins: mind.pairSessionWins,
         pairSessionLosses: mind.pairSessionLosses,
@@ -136324,8 +136781,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const { classifySourceUrl: classifySourceUrl2, validateClipperSettings: validateClipperSettings2 } = await Promise.resolve().then(() => (init_clipper_core(), clipper_core_exports));
       const cls = classifySourceUrl2(String(req.body?.url || ""));
       if (cls.kind === "unsupported") return res2.status(400).json({ message: cls.reason });
-      const v = validateClipperSettings2(req.body?.settings || {});
-      if (!v.ok) return res2.status(400).json({ message: v.error });
+      const v2 = validateClipperSettings2(req.body?.settings || {});
+      if (!v2.ok) return res2.status(400).json({ message: v2.error });
       if (!u.isAdmin) {
         const { jobsToday: jobsToday2 } = await Promise.resolve().then(() => (init_explainer_video(), explainer_video_exports));
         const limit = Number(process.env.CLIPPER_DAILY_LIMIT || 3) || 3;
@@ -136334,7 +136791,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
         }
       }
       const { startClipperJob: startClipperJob2 } = await Promise.resolve().then(() => (init_clipper(), clipper_exports));
-      const jobId = await startClipperJob2(u.id, { url: String(req.body.url), settings: v.settings });
+      const jobId = await startClipperJob2(u.id, { url: String(req.body.url), settings: v2.settings });
       res2.json({ jobId, kind: "viral-clip" });
     } catch (e) {
       console.error("[content-studio] clipper error:", e?.message || e);
@@ -136368,8 +136825,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
         } catch {
           return res2.status(400).json({ message: "Clip settings were not readable \u2014 please try again." });
         }
-        const v = validateClipperSettings2(settingsRaw);
-        if (!v.ok) return res2.status(400).json({ message: v.error });
+        const v2 = validateClipperSettings2(settingsRaw);
+        if (!v2.ok) return res2.status(400).json({ message: v2.error });
         if (!u.isAdmin) {
           const { jobsToday: jobsToday2 } = await Promise.resolve().then(() => (init_explainer_video(), explainer_video_exports));
           const limit = Number(process.env.CLIPPER_DAILY_LIMIT || 3) || 3;
@@ -136386,7 +136843,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
         const jobId = await startClipperJob2(u.id, {
           uploadAssetId: saved.id,
           fileName: String(file.originalname || "uploaded video").slice(0, 200),
-          settings: v.settings
+          settings: v2.settings
         });
         res2.json({ jobId, kind: "viral-clip" });
       } catch (e) {
@@ -141136,13 +141593,13 @@ import { sql as sql18 } from "drizzle-orm";
     "OPENROUTER_TOKEN",
     "OPENROUTER"
   ];
-  const clean2 = (v) => (v || "").trim().replace(/^["']|["']$/g, "");
+  const clean2 = (v2) => (v2 || "").trim().replace(/^["']|["']$/g, "");
   let found = clean2(process.env.OPENROUTER_API_KEY);
   if (!found) {
     for (const name of ALIASES2) {
-      const v = clean2(process.env[name]);
-      if (v) {
-        found = v;
+      const v2 = clean2(process.env[name]);
+      if (v2) {
+        found = v2;
         console.log(`[env] OPENROUTER_API_KEY not set \u2014 using alternate env var "${name}"`);
         break;
       }
@@ -141493,6 +141950,8 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
     await ensureDailyCarouselsTable2();
     const { startDailyCarouselAuto: startDailyCarouselAuto2 } = await Promise.resolve().then(() => (init_daily_carousel_auto(), daily_carousel_auto_exports));
     startDailyCarouselAuto2();
+    const { startDailyTrainingDrop: startDailyTrainingDrop2 } = await Promise.resolve().then(() => (init_daily_training_drop(), daily_training_drop_exports));
+    startDailyTrainingDrop2();
   } catch (err) {
     console.error(`[startup] ensureDailyCarouselsTable import error (non-fatal):`, err?.message ?? err);
   }
@@ -142196,7 +142655,8 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
           ('lesson_video_core',      50,  1.0, 1, false, true, 'Watched today''s Vault core lesson video'),
           ('lesson_video_marketing', 50,  1.0, 1, false, true, 'Watched today''s Vault marketing lesson video'),
           ('devotional_streak_bonus',200, 1.0, 1, false, true, '5-day devotional streak bonus (weekly)'),
-          ('daily_carousel',          20, 1.0, 1, false, true, 'Completed today''s carousel deck')
+          ('daily_carousel',          20, 1.0, 1, false, true, 'Completed today''s carousel deck'),
+          ('daily_training_drop',     20, 1.0, 1, false, true, 'Completed today''s AI Engineer Training Drop')
         ON CONFLICT (action_type) DO UPDATE SET base_amount = EXCLUDED.base_amount
           WHERE vedd_reward_config.action_type IN ('devotional_solo','devotional_group')`);
       console.log("[startup] Devotional & daily-mission reward configs created/verified.");
