@@ -348,9 +348,9 @@ function startMemoryTrail() {
       }
     })();
     sampleMemoryNow();
-    const timer = setInterval(sampleMemoryNow, MEMORY_SAMPLE_MS);
+    const timer2 = setInterval(sampleMemoryNow, MEMORY_SAMPLE_MS);
     try {
-      timer.unref();
+      timer2.unref();
     } catch {
     }
   } catch {
@@ -680,7 +680,7 @@ function startLagMonitor() {
     if (lagMonitorStarted) return;
     lagMonitorStarted = true;
     let last2 = Date.now();
-    const timer = setInterval(() => {
+    const timer2 = setInterval(() => {
       try {
         const now = Date.now();
         const lag = now - last2 - LAG_CHECK_MS;
@@ -691,7 +691,7 @@ function startLagMonitor() {
       }
     }, LAG_CHECK_MS);
     try {
-      timer.unref();
+      timer2.unref();
     } catch {
     }
   } catch {
@@ -803,9 +803,9 @@ function startCrashHeartbeat() {
     startWitnessWorker();
     if (stallCaptureEnabled()) startLagMonitor();
     heartbeatCycle();
-    const timer = setInterval(heartbeatCycle, HEARTBEAT_MS);
+    const timer2 = setInterval(heartbeatCycle, HEARTBEAT_MS);
     try {
-      timer.unref();
+      timer2.unref();
     } catch {
     }
     try {
@@ -19539,7 +19539,7 @@ function judgeStampFromConfirmation(conf, proposed) {
 async function judgeCryptoShadowEntry(args, confirmFn) {
   if (!cryptoShadowAiJudgeOn()) return NO_VERDICT("judge_off");
   const TIMEOUT = Symbol("judge-timeout");
-  let timer;
+  let timer2;
   try {
     const fn = confirmFn ?? (await Promise.resolve().then(() => (init_crypto_ai_confirmation(), crypto_ai_confirmation_exports))).getCryptoAiConfirmation;
     const conf = await Promise.race([
@@ -19557,8 +19557,8 @@ async function judgeCryptoShadowEntry(args, confirmFn) {
         evidence: args.evidence
       }),
       new Promise((resolve) => {
-        timer = setTimeout(() => resolve(TIMEOUT), JUDGE_TIMEOUT_MS());
-        timer.unref?.();
+        timer2 = setTimeout(() => resolve(TIMEOUT), JUDGE_TIMEOUT_MS());
+        timer2.unref?.();
       })
     ]);
     if (conf === TIMEOUT) return NO_VERDICT("timeout");
@@ -19566,7 +19566,7 @@ async function judgeCryptoShadowEntry(args, confirmFn) {
   } catch {
     return NO_VERDICT("exception");
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer2) clearTimeout(timer2);
   }
 }
 function aggregateAiJudge(rows) {
@@ -35781,12 +35781,12 @@ async function runUserBounded(key, budgetMs, fn) {
   }
   userInFlight.add(key);
   const work = fn().catch((e) => console.error(`[cryptocom-scanner] ${key} failed:`, e?.message ?? e)).finally(() => userInFlight.delete(key));
-  let timer;
+  let timer2;
   const timedOut = new Promise((r) => {
-    timer = setTimeout(() => r("timeout"), budgetMs);
+    timer2 = setTimeout(() => r("timeout"), budgetMs);
   });
   const outcome = await Promise.race([work.then(() => "done"), timedOut]);
-  if (timer) clearTimeout(timer);
+  if (timer2) clearTimeout(timer2);
   if (outcome === "timeout") {
     console.error(`[cryptocom-scanner] ${key} exceeded ${budgetMs / 1e3}s \u2014 moving on to the next user (it keeps running in the background)`);
   }
@@ -38064,14 +38064,14 @@ async function runOptionsEngineScan() {
       }
       optionsUserInFlight.add(uid2);
       const work = scanOneUser2(uid2).catch((e) => console.error(`[options-scanner] user ${uid2} scan failed:`, e.message)).finally(() => optionsUserInFlight.delete(uid2));
-      let timer;
+      let timer2;
       const outcome = await Promise.race([
         work.then(() => "done"),
         new Promise((r) => {
-          timer = setTimeout(() => r("timeout"), OPTIONS_USER_BUDGET_MS);
+          timer2 = setTimeout(() => r("timeout"), OPTIONS_USER_BUDGET_MS);
         })
       ]);
-      if (timer) clearTimeout(timer);
+      if (timer2) clearTimeout(timer2);
       if (outcome === "timeout") console.error(`[options-scanner] user ${uid2} exceeded ${OPTIONS_USER_BUDGET_MS / 1e3}s \u2014 moving on (it keeps running in the background)`);
     }
   } catch (err) {
@@ -97590,6 +97590,817 @@ CREATE TABLE IF NOT EXISTS "workforce_course_progress" (
   }
 });
 
+// server/services/daily-carousel-auto-core.ts
+function nextCarouselLesson(prevLessonNumber) {
+  const idx = prevLessonNumber == null ? -1 : CAROUSEL_ROTATION.indexOf(prevLessonNumber);
+  const next = CAROUSEL_ROTATION[(idx + 1) % CAROUSEL_ROTATION.length];
+  return CAROUSEL_LESSONS.find((l) => l.lessonNumber === next) ?? CAROUSEL_LESSONS[0];
+}
+function buildAutoDeck(date2, lesson, live) {
+  const K2 = `VEDD / LESSON ${lesson.lessonNumber} \u2014 ${lesson.principle.toUpperCase()}`;
+  const btc = fmtUsd(live.tape.BTC), eth = fmtUsd(live.tape.ETH), sol = fmtUsd(live.tape.SOL);
+  const fg = live.fearGreed;
+  const fgText = fg ? `${fg.label.toLowerCase()} (${fg.value})` : null;
+  const tapeText = [btc && `BTC ~${btc}`, eth && `ETH ~${eth}`, sol && `SOL ~${sol}`].filter(Boolean).join(", ");
+  const eventText = live.highImpactEvents && live.highImpactEvents.length ? ` On the calendar: ${live.highImpactEvents.slice(0, 2).join("; ")}.` : "";
+  const moodText = live.headlineMood ? ` Headlines lean ${live.headlineMood}.` : "";
+  const hook = fg && btc ? `BTC near ${btc} with Fear & Greed at ${fg.value} \u2014 ${fg.label.toLowerCase()}.${eventText} ${lesson.hookTie}` : btc ? `BTC near ${btc} today; the sentiment feed is down, so no Fear & Greed number gets invented.${eventText} ${lesson.hookTie}` : `The market tape feed is down right now \u2014 no prices get invented here.${eventText} ${lesson.hookTie}`;
+  const sentimentSummary = fg ? `${tapeText ? `${tapeText} \u2014 ` : ""}Fear & Greed ${fg.value}, ${fg.label.toLowerCase()}.${moodText}` : "Sentiment feed is down right now \u2014 the deck says so instead of inventing a number. The lesson still stands.";
+  const g = live.gradesToday;
+  const o = live.openCounts;
+  const openTotal = o ? o.kalshiShadow + o.cryptoPaper + o.fxPaper : null;
+  const signalsNote = "Shadow/paper signals the brains are watching \u2014 not live trades to copy.";
+  const gradedLine = g ? { value: `${g.total} setups graded`, label: `VEDD brains scored ${g.kalshi} Kalshi + ${g.sol} Sol${g.fx ? ` + ${g.fx} FX` : ""}${g.crypto ? ` + ${g.crypto} crypto` : ""} setups on paper/shadow today` } : { value: "Grading feed down", label: "The brain-grade count could not be read \u2014 no number invented. Brains still grade on paper/shadow." };
+  const openLine = o && openTotal != null ? { value: `${openTotal} open`, label: openTotal === 0 ? "No paper/shadow position open right now \u2014 watching BTC, ETH, SOL, GOLD. Patience is a position." : `Open on paper/shadow: ${o.kalshiShadow} Kalshi shadow, ${o.cryptoPaper} crypto paper, ${o.fxPaper} FX paper.` } : { value: "Open count unread", label: "Open paper/shadow positions could not be read right now \u2014 nothing invented." };
+  const price = live.tape.BTC && live.tape.BTC > 0 ? live.tape.BTC : 100;
+  const shape = [
+    1.023,
+    1.02,
+    1.015,
+    1.018,
+    1.012,
+    1.007,
+    1.002,
+    0.997,
+    0.993,
+    0.996,
+    0.989,
+    0.985,
+    0.982,
+    0.984,
+    0.981,
+    0.986,
+    0.991,
+    0.995,
+    0.993,
+    0.998,
+    1.001,
+    0.999,
+    1
+  ];
+  const closes = shape.map((m) => Math.round(price * m));
+  const resistance = Math.round(price * 1.015);
+  const support = Math.round(price * 0.978);
+  const riskLine = Math.round(price * 0.97);
+  const statCards = [];
+  if (btc) statCards.push({ value: `~${btc}`, label: "BTC right now (live tape)" });
+  if (fg) statCards.push({ value: `${fg.value} \u2014 ${fg.label}`, label: "Fear & Greed today" });
+  if (g) statCards.push({ value: `${g.total} graded`, label: "Setups the brains scored today (paper/shadow)" });
+  if (!statCards.length) statCards.push({ value: "Feeds down", label: "Live tape + sentiment unavailable \u2014 no numbers invented" });
+  const slides = [
+    { type: "cover", kicker: K2, title: lesson.coverTitle, body: lesson.coverBody, payload: { highlight: lesson.highlight } },
+    {
+      type: "word",
+      kicker: K2,
+      title: `Today's Word: ${lesson.word.toLowerCase()}.`,
+      body: lesson.wordBody,
+      payload: { scriptWord: `${lesson.word.toLowerCase()}.`, cardTitle: lesson.cardTitle, cardBody: lesson.cardBody }
+    },
+    { type: "concept-diagram", kicker: K2, title: lesson.concept1.title, body: lesson.concept1.body, payload: lesson.concept1.payload },
+    {
+      type: "concept-diagram",
+      kicker: K2,
+      title: lesson.dials.title,
+      body: lesson.dials.body,
+      payload: {
+        variant: "dials",
+        dials: lesson.dials.dials,
+        lockTitle: lesson.dials.lockTitle,
+        lockBody: lesson.dials.lockBody,
+        closing: lesson.dials.closing
+      }
+    },
+    {
+      type: "stat-cards",
+      kicker: K2,
+      title: fg ? `Sentiment check: ${fg.label.toLowerCase()}.` : "Today's tape, honestly.",
+      body: `${hook}`,
+      payload: { stats: statCards.slice(0, 3), cardTitle: lesson.hookTie }
+    },
+    {
+      type: "sentiment-gauge",
+      kicker: K2,
+      title: fg ? `Today's sentiment: ${fg.label.toLowerCase()}.` : "Today's sentiment: feed down.",
+      body: sentimentSummary,
+      payload: {
+        label: fg ? fg.label : "Feed down",
+        needlePct: fg ? fg.value : 50,
+        signals: [gradedLine, openLine],
+        caption: `${signalsNote}${live.crashFlag ? " Crash flag is up on the brief \u2014 extra caution, smaller size, wider patience." : ""}`
+      }
+    },
+    {
+      type: "chart-levels",
+      kicker: K2,
+      title: "The lesson on a chart.",
+      body: `Floor, ceiling, risk line \u2014 marked before any entry. Size it so being wrong only costs 0.5% of the account.`,
+      payload: {
+        symbol: "BTC",
+        closes,
+        top: Math.round(price * 1.03),
+        bottom: Math.round(price * 0.96),
+        resistance,
+        support,
+        riskLine,
+        price: Math.round(price),
+        priceLabel: btc ? `BTC ~${btc}` : "BTC (tape down \u2014 shape only)",
+        priceNote: btc ? "live tape anchor" : "illustrative shape",
+        scriptNote: "mark it calm. honor it loud.",
+        caption: "Example illustration, approximate levels \u2014 not a live signal. Support = floor buyers defended. Resistance = ceiling sellers defended. Your risk line sits under support: if the floor breaks, the idea is wrong and the stop says so before hope does."
+      }
+    },
+    {
+      type: "concept-diagram",
+      kicker: K2,
+      title: lesson.contrast.title,
+      body: "",
+      payload: {
+        variant: "contrast-paths",
+        caption: lesson.contrast.caption,
+        labels: lesson.contrast.labels,
+        cardTitle: lesson.contrast.cardTitle,
+        cardBody: lesson.contrast.cardBody
+      }
+    },
+    {
+      type: "scripture-cta",
+      kicker: K2,
+      title: lesson.scripture.replace(/^[^—]+—\s*/, ""),
+      body: lesson.ctaBody,
+      payload: { reference: lesson.scriptureRef, cta: "START FREE AT VEDDBUILD.XYZ \u2192", href: "/ambassador-training" }
+    }
+  ];
+  return {
+    date: date2,
+    lessonNumber: lesson.lessonNumber,
+    word: lesson.word,
+    principle: lesson.principle,
+    scripture: lesson.scripture,
+    hook,
+    sentiment: {
+      label: fg ? fg.label : "Feed down",
+      needlePct: fg ? fg.value : 50,
+      fearGreed: fg?.value ?? null,
+      summary: sentimentSummary,
+      gatheredAt: live.gatheredAt,
+      autoGenerated: true
+    },
+    signals: {
+      mode: "shadow/paper",
+      graded: g?.total ?? null,
+      kalshiGraded: g?.kalshi ?? null,
+      solGraded: g?.sol ?? null,
+      fxGraded: g?.fx ?? null,
+      cryptoGraded: g?.crypto ?? null,
+      open: openTotal,
+      openCounts: o,
+      watching: ["BTC", "ETH", "SOL", "GOLD"],
+      note: signalsNote,
+      autoGenerated: true
+    },
+    slides,
+    status: "published"
+  };
+}
+var guardrail, CAROUSEL_LESSONS, CAROUSEL_ROTATION, fmtUsd;
+var init_daily_carousel_auto_core = __esm({
+  "server/services/daily-carousel-auto-core.ts"() {
+    "use strict";
+    guardrail = (caption, labels) => ({ variant: "guardrail", caption, labels });
+    CAROUSEL_LESSONS = [
+      {
+        lessonNumber: 1,
+        principle: "Knowledge",
+        word: "Chart",
+        scripture: 'Hosea 4:6 \u2014 "My people are destroyed for lack of knowledge."',
+        scriptureRef: "Hosea 4:6",
+        coverTitle: "Read the chart first.",
+        coverBody: "Lesson 1 \u2014 Knowledge. The chart is price fighting over time. Read it before you risk a dollar.",
+        highlight: "chart",
+        wordBody: "Real talk \u2014 a chart ain't decoration. It's the receipts of every buyer and seller fighting over price. Knowledge means you look before you leap: where has price been, where did it bounce, where did it break?",
+        cardTitle: "Knowledge before money. Always.",
+        cardBody: "Guessing is expensive. Reading is free. The chart tells you what's actually happening \u2014 your feelings tell you what you wish was happening.",
+        concept1: {
+          title: "The chart is a fight, drawn.",
+          body: "Every candle is one round: buyers pushed, sellers pushed back. The line of closes is who's winning.",
+          payload: guardrail("This is the chart itself: calm-you reads the fight and marks the floor and ceiling before scared-you touches a button.", {
+            calm: "CALM YOU",
+            calmNote: "reads the chart",
+            scared: "SCARED YOU",
+            scaredNote: "wants to guess",
+            rail: "WHAT PRICE DID",
+            railNote: "the evidence",
+            drop: "THE DROP",
+            dropNotes: ["blind entries", "hope trades"],
+            ground: "solid ground: knowledge first"
+          })
+        },
+        dials: {
+          title: "What to read before any trade.",
+          body: "Knowledge checks three things on the chart \u2014 in order:",
+          dials: [
+            { step: "1 \xB7 TREND", value: "which way?", note: "Higher highs or lower lows \u2014 don't fight the river.", needleDeg: 60 },
+            { step: "2 \xB7 LEVELS", value: "floor + ceiling", note: "Where buyers defended, where sellers capped it.", needleDeg: 90 },
+            { step: "3 \xB7 ROOM", value: "space to move", note: "If the ceiling is right overhead, there's no trade.", needleDeg: 40 }
+          ],
+          lockTitle: "READ FIRST. TRADE SECOND.",
+          lockBody: "No read, no entry. That's knowledge in action.",
+          closing: "If you can't say what the chart is doing in one sentence, you don't know enough to trade it yet."
+        },
+        contrast: {
+          title: "Guess vs. read.",
+          caption: "Same market, two endings. The only difference is whether the chart got read first.",
+          labels: { chase: "THE GUESS \u2014 no read", chaseNote: "buys the headline", chaseEnd: "surprised", rule: "THE READ \u2014 chart first", rail: "THE EVIDENCE", ruleEnd: ["planned entry,", "known risk"] },
+          cardTitle: "Knowledge ain't a guarantee. It's a seatbelt.",
+          cardBody: "Trading can lose money. Reading the chart just stops you paying tuition for lessons that were free."
+        },
+        hookTie: "Whatever the tape is doing today, the chart already drew it. Read the fight before you join it.",
+        ctaBody: "Learn to read charts free in the VEDD Workforce Academy."
+      },
+      {
+        lessonNumber: 2,
+        principle: "Wisdom",
+        word: "Risk rule",
+        scripture: 'Proverbs 4:7 \u2014 "Wisdom is the principal thing; therefore get wisdom."',
+        scriptureRef: "Proverbs 4:7",
+        coverTitle: "The risk rule protects you.",
+        coverBody: "Lesson 2 \u2014 Wisdom. A line you set while calm, for the moment you won't be.",
+        highlight: "risk rule",
+        wordBody: "Real talk \u2014 the market don't care how you feel. A risk rule is the line you draw before the trade: where you're wrong, and how much that wrong costs. Set it calm. Follow it when it's loud.",
+        cardTitle: "No line, no trade. That's the rule.",
+        cardBody: "Wisdom ain't knowing the future. It's deciding your exit before your emotions clock in.",
+        concept1: {
+          title: "The line you set while calm.",
+          body: "Two versions of you trade every account. The rule lets the calm one make the decisions.",
+          payload: guardrail("This is the risk rule itself: a guardrail calm-you builds, so scared-you can't drive the account off the cliff.", {
+            calm: "CALM YOU",
+            calmNote: "sets the line",
+            scared: "SCARED YOU",
+            scaredNote: "honors it",
+            rail: "YOUR RISK LINE",
+            railNote: "the guardrail",
+            drop: "THE DROP",
+            dropNotes: ["revenge trades", "blown account"],
+            ground: "solid ground: your plan"
+          })
+        },
+        dials: {
+          title: "What the rule controls.",
+          body: "Before any entry, the risk rule sets three dials \u2014 and locks them:",
+          dials: [
+            { step: "1 \xB7 ENTRY", value: "where you get in", note: "At your level \u2014 not in the middle, not chasing.", needleDeg: 55 },
+            { step: "2 \xB7 STOP", value: "where you're wrong", note: "The max loss, decided before hope shows up.", needleDeg: 95 },
+            { step: "3 \xB7 SIZE", value: "0.5% of account", note: "Small enough that being wrong can't end you.", needleDeg: 35 }
+          ],
+          lockTitle: "SET BEFORE ENTRY. LOCKED.",
+          lockBody: "Once the trade is on, the dials don't move. That's the rule.",
+          closing: "If you can't name all three, you don't have a trade. You have a hope."
+        },
+        contrast: {
+          title: "Chase vs. rule.",
+          caption: "Same bounce, two endings. The only difference is whether the line was drawn before the trade.",
+          labels: { chase: "THE CHASE \u2014 no line", chaseNote: "FOMO buys the bounce", chaseEnd: "praying", rule: "THE RULE \u2014 line holds", rail: "RISK LINE", ruleEnd: ["small loss,", "still in the game"] },
+          cardTitle: "Controls ain't guarantees. They're seatbelts.",
+          cardBody: "Trading can lose money. A risk rule just makes sure one bad day can't take the whole account."
+        },
+        hookTie: "Moves like today's are exactly when the risk rule earns its keep \u2014 set calm, honored loud.",
+        ctaBody: "Learn the levels, the lines, and the discipline \u2014 free in the VEDD Workforce Academy."
+      },
+      {
+        lessonNumber: 3,
+        principle: "Understanding",
+        word: "Trade journal",
+        scripture: 'Proverbs 16:22 \u2014 "Understanding is a wellspring of life unto him that hath it."',
+        scriptureRef: "Proverbs 16:22",
+        coverTitle: "Your trades talk back.",
+        coverBody: "Lesson 3 \u2014 Understanding. The trade journal: your receipts, so you can see your own pattern clearly.",
+        highlight: "trade journal",
+        wordBody: "Real talk \u2014 a trade journal is where every trade gets written down: why you got in, where your line was, how it ended, how you felt. What you wrote down, you can learn from. What you didn't, you'll repeat.",
+        cardTitle: "Feelings blur. Receipts don't.",
+        cardBody: "Understanding ain't a vibe. It's your own pattern, in writing, where you can't argue with it.",
+        concept1: {
+          title: "Feelings vs. receipts.",
+          body: "Left side is how it felt \u2014 foggy. Right side is what the receipts say \u2014 entry, stop, size, result, grade.",
+          payload: guardrail("This is the journal itself: a guardrail of receipts between your memory and the story you tell yourself.", {
+            calm: "CALM YOU",
+            calmNote: "writes it down",
+            scared: "SCARED YOU",
+            scaredNote: "rewrites history",
+            rail: "THE RECEIPTS",
+            railNote: "entry \xB7 stop \xB7 result",
+            drop: "THE DROP",
+            dropNotes: ["same loss", "new date"],
+            ground: "solid ground: your pattern, clear"
+          })
+        },
+        dials: {
+          title: "The 5 lines every entry needs.",
+          body: "A journal entry ain't an essay. Five honest lines:",
+          dials: [
+            { step: "1 \xB7 WHY", value: "the setup", note: "One sentence, written before you enter.", needleDeg: 50 },
+            { step: "2 \xB7 LINE", value: "entry/stop/size", note: "Yesterday's three dials, locked before entry.", needleDeg: 90 },
+            { step: "3 \xB7 RESULT", value: "win or loss, in R", note: "No hiding. The number is the number.", needleDeg: 70 }
+          ],
+          lockTitle: "THEN: FEELING + LESSON.",
+          lockBody: "One honest word for the feeling. One line for what it taught you, win or lose.",
+          closing: "Plan \u2192 trade (paper first) \u2192 write it down \u2192 see your pattern \u2192 plan better. That loop is understanding."
+        },
+        contrast: {
+          title: "Memory vs. journal.",
+          caption: "Same trader, two endings. The only difference is whether the trades got written down.",
+          labels: { chase: "MEMORY \u2014 no journal", chaseNote: '"I think I chased that"', chaseEnd: "repeats it", rule: "JOURNAL \u2014 receipts", rail: "THE RECEIPTS", ruleEnd: ["pattern seen,", "pattern fixed"] },
+          cardTitle: "A journal ain't a guarantee. It's a mirror.",
+          cardBody: "Trading can lose money. The journal just makes sure every loss teaches instead of just costing."
+        },
+        hookTie: "Journal what you did in the fear and what you did in the bounce \u2014 same trader, two different heads. Receipts beat feelings.",
+        ctaBody: "Start free, paper first, write every trade down \u2014 in the VEDD Workforce Academy."
+      },
+      {
+        lessonNumber: 4,
+        principle: "Culture / Freedom",
+        word: "Routine",
+        scripture: 'John 8:32 \u2014 "Ye shall know the truth, and the truth shall make you free."',
+        scriptureRef: "John 8:32",
+        coverTitle: "Freedom is built by routine.",
+        coverBody: "Lesson 4 \u2014 Culture / Freedom. The same checks, same time, every day.",
+        highlight: "routine",
+        wordBody: "Real talk \u2014 a routine is your culture: the checks you run before the market opens, every day, no debate. Freedom in trading ain't doing whatever you feel. It's a system that frees you from your moods.",
+        cardTitle: "Same checks. Same time. Every day.",
+        cardBody: "The truth that sets you free is boring: routine beats motivation, because motivation don't show up on red days.",
+        concept1: {
+          title: "Routine is the guardrail.",
+          body: "Calm-you builds the morning checks. Tired-you, rushed-you, greedy-you just follow the list.",
+          payload: guardrail("This is the routine itself: a guardrail of habit between your mood and your money.", {
+            calm: "CALM YOU",
+            calmNote: "builds the checks",
+            scared: "RUSHED YOU",
+            scaredNote: "follows the list",
+            rail: "THE ROUTINE",
+            railNote: "same checks daily",
+            drop: "THE DROP",
+            dropNotes: ["impulse trades", "skipped homework"],
+            ground: "solid ground: your culture"
+          })
+        },
+        dials: {
+          title: "The daily three checks.",
+          body: "Before any trade, the routine runs three checks:",
+          dials: [
+            { step: "1 \xB7 SENTIMENT", value: "fear or greed?", note: "Know the crowd's mood before you join it.", needleDeg: 45 },
+            { step: "2 \xB7 LEVELS", value: "floor + ceiling", note: "Mark support and resistance while calm.", needleDeg: 90 },
+            { step: "3 \xB7 PLAN", value: "written down", note: "Entry, stop, size \u2014 before the candle, not during.", needleDeg: 65 }
+          ],
+          lockTitle: "NO CHECKS, NO TRADES.",
+          lockBody: "Skipping the routine is how a free trader becomes a slave to the tape.",
+          closing: "Freedom ain't no rules. Freedom is rules you chose, kept daily."
+        },
+        contrast: {
+          title: "Mood vs. routine.",
+          caption: "Same morning, two endings. The only difference is whether the checks ran.",
+          labels: { chase: "THE MOOD \u2014 no routine", chaseNote: "trades the feeling", chaseEnd: "chasing", rule: "THE ROUTINE \u2014 checks done", rail: "THE CHECKS", ruleEnd: ["planned day,", "clear head"] },
+          cardTitle: "Routine ain't a guarantee. It's a seatbelt.",
+          cardBody: "Trading can lose money. Routine just makes sure you lose like a professional, small and planned \u2014 not like a gambler."
+        },
+        hookTie: "Days like today reward the routine: checks ran, plan written, mood irrelevant.",
+        ctaBody: "Build your daily routine free in the VEDD Workforce Academy."
+      },
+      {
+        lessonNumber: 5,
+        principle: "Power / Refinement",
+        word: "Position size",
+        scripture: 'Luke 14:28 \u2014 "Count the cost" before you build.',
+        scriptureRef: "Luke 14:28",
+        coverTitle: "Count the cost first.",
+        coverBody: "Lesson 5 \u2014 Power / Refinement. Position size: how much you put on one trade.",
+        highlight: "position size",
+        wordBody: "Real talk \u2014 position size is the power dial. Same setup, same stop: size decides whether being wrong is a lesson or a funeral. Refinement is VEDD's flat rule \u2014 risk 0.5% of the account per trade, counted before you build.",
+        cardTitle: "Size is where power lives.",
+        cardBody: "A great entry with dumb size still blows up. A decent entry with refined size survives to compound.",
+        concept1: {
+          title: "Size is the guardrail.",
+          body: "Calm-you counts the cost and sets the size. Scared-you can't double down to win it back.",
+          payload: guardrail("This is position size itself: a guardrail on how much one wrong idea can cost you.", {
+            calm: "CALM YOU",
+            calmNote: "counts the cost",
+            scared: "SCARED YOU",
+            scaredNote: "wants to size up",
+            rail: "0.5% RISK",
+            railNote: "the size rule",
+            drop: "THE DROP",
+            dropNotes: ["one trade", "whole account"],
+            ground: "solid ground: still in the game"
+          })
+        },
+        dials: {
+          title: "How size gets counted.",
+          body: "Refinement counts three numbers before entry:",
+          dials: [
+            { step: "1 \xB7 ACCOUNT", value: "what you have", note: "The whole stack you're protecting.", needleDeg: 80 },
+            { step: "2 \xB7 RISK", value: "0.5% of it", note: "The most one idea is allowed to cost.", needleDeg: 35 },
+            { step: "3 \xB7 DISTANCE", value: "entry to stop", note: "Wider stop = smaller size. Math, not mood.", needleDeg: 60 }
+          ],
+          lockTitle: "COUNTED BEFORE ENTRY.",
+          lockBody: "Size is set by the stop distance, never by how sure you feel.",
+          closing: "Sure feelings have blown more accounts than bad charts ever did."
+        },
+        contrast: {
+          title: "Hero size vs. refined size.",
+          caption: "Same losing trade, two endings. The only difference is the size.",
+          labels: { chase: "HERO SIZE \u2014 all in", chaseNote: `"this one can't lose"`, chaseEnd: "account gone", rule: "REFINED \u2014 0.5% risk", rail: "THE SIZE RULE", ruleEnd: ["small loss,", "next trade"] },
+          cardTitle: "Size control ain't a guarantee. It's a seatbelt.",
+          cardBody: "Trading can lose money. Refined size makes sure you're still here tomorrow to trade better."
+        },
+        hookTie: "Whatever today brings, size decides if it's a lesson or a funeral. Count the cost first.",
+        ctaBody: "Learn position sizing free in the VEDD Workforce Academy."
+      },
+      {
+        lessonNumber: 6,
+        principle: "Equality",
+        word: "Revenge trade",
+        scripture: 'Proverbs 11:1 \u2014 "A false balance is abomination to the LORD: but a just weight is his delight."',
+        scriptureRef: "Proverbs 11:1",
+        coverTitle: "No revenge trades.",
+        coverBody: "Lesson 6 \u2014 Equality. Every trade gets the same rules. Feelings don't get a vote.",
+        highlight: "revenge trade",
+        wordBody: "Real talk \u2014 a revenge trade is taken to win back a loss, right now, at any size. Equality means the rules weigh every trade the same: same size, same setup bar, same stop \u2014 win or lose, the balance don't tilt for your feelings.",
+        cardTitle: "The rules treat every trade equal.",
+        cardBody: "A just weight: the trade after a loss gets judged exactly like the trade after a win. No favorites, no payback.",
+        concept1: {
+          title: "The scale stays level.",
+          body: "Calm-you set one weight for every trade. Tilted-you wants to slam extra size on the scale.",
+          payload: guardrail("This is equality itself: a guardrail keeping every trade weighed the same, so one loss can't demand a bigger bet.", {
+            calm: "CALM YOU",
+            calmNote: "one weight, all trades",
+            scared: "TILTED YOU",
+            scaredNote: "wants payback",
+            rail: "JUST WEIGHT",
+            railNote: "same rules, every trade",
+            drop: "THE DROP",
+            dropNotes: ["revenge size", "tilt spiral"],
+            ground: "solid ground: level scale"
+          })
+        },
+        dials: {
+          title: "After a loss, check three dials.",
+          body: "Equality runs the same checks after red as after green:",
+          dials: [
+            { step: "1 \xB7 SIZE", value: "same 0.5%", note: "The loss don't earn a bigger next bet.", needleDeg: 35 },
+            { step: "2 \xB7 SETUP", value: "same bar", note: "If it wouldn't qualify fresh, it don't qualify angry.", needleDeg: 75 },
+            { step: "3 \xB7 CLOCK", value: "walk-away rule", note: "Two losses? Session over. The scale resets tomorrow.", needleDeg: 55 }
+          ],
+          lockTitle: "EQUAL WEIGHT. EVERY TRADE.",
+          lockBody: "The market don't owe you a win-back. The rules don't bend for pain.",
+          closing: "Revenge feels like power. It's just the account paying for your feelings."
+        },
+        contrast: {
+          title: "Revenge vs. equality.",
+          caption: "Same loss, two endings. The only difference is whether the next trade got weighed fair.",
+          labels: { chase: "REVENGE \u2014 double size", chaseNote: '"win it back now"', chaseEnd: "deeper hole", rule: "EQUALITY \u2014 same weight", rail: "JUST WEIGHT", ruleEnd: ["small loss,", "level head"] },
+          cardTitle: "Equal rules ain't a guarantee. They're a seatbelt.",
+          cardBody: "Trading can lose money. Equality stops one loss from recruiting the whole account into the fight."
+        },
+        hookTie: "Red days like these breed revenge trades. Keep the scale level \u2014 same weight, every trade.",
+        ctaBody: "Learn tilt control free in the VEDD Workforce Academy."
+      },
+      {
+        lessonNumber: 7,
+        principle: "God",
+        word: "Self-mastery",
+        scripture: 'Psalm 82:6 \u2014 "I have said, Ye are gods"; Genesis 1:27 \u2014 made in His image.',
+        scriptureRef: "Psalm 82:6",
+        coverTitle: "You govern the account.",
+        coverBody: "Lesson 7 \u2014 God. Self-mastery: vous \xEAtes des dieux \u2014 the brain is a tool in your hand, not your master.",
+        highlight: "self-mastery",
+        wordBody: "Real talk \u2014 self-mastery means you are the governor of your account. The AI brain watches, grades, and warns \u2014 but you set the rules, you hold the kill switch, you decide. A tool serves. A master obeys his own plan.",
+        cardTitle: "The brain serves. You govern.",
+        cardBody: "Made in His image means dominion with discipline: your plan rules your feelings, not the other way around.",
+        concept1: {
+          title: "Governor, not passenger.",
+          body: "Calm-you wrote the plan and holds the switch. Panic-you wants to hand the wheel to the tape.",
+          payload: guardrail("This is self-mastery itself: a guardrail of governance between your plan and your panic.", {
+            calm: "GOVERNOR YOU",
+            calmNote: "holds the switch",
+            scared: "PANIC YOU",
+            scaredNote: "wants to grab the wheel",
+            rail: "YOUR PLAN",
+            railNote: "you set it, you keep it",
+            drop: "THE DROP",
+            dropNotes: ["panic selling", "FOMO buying"],
+            ground: "solid ground: dominion"
+          })
+        },
+        dials: {
+          title: "What the governor controls.",
+          body: "Self-mastery keeps three dials in your hand:",
+          dials: [
+            { step: "1 \xB7 RULES", value: "you wrote them", note: "Risk line, size, walk-away \u2014 your law.", needleDeg: 70 },
+            { step: "2 \xB7 SWITCH", value: "you can stop", note: "Kill switch always reachable. Always yours.", needleDeg: 50 },
+            { step: "3 \xB7 REVIEW", value: "you grade it", note: "Journal open, pattern named, plan refined.", needleDeg: 85 }
+          ],
+          lockTitle: "YOU GOVERN. TOOLS SERVE.",
+          lockBody: "No signal, no brain, no headline outranks the plan you set while calm.",
+          closing: "Mastery ain't never feeling fear. It's fear not getting a vote."
+        },
+        contrast: {
+          title: "Passenger vs. governor.",
+          caption: "Same scary candle, two endings. The only difference is who held the wheel.",
+          labels: { chase: "PASSENGER \u2014 tape drives", chaseNote: "reacts to every candle", chaseEnd: "whiplash", rule: "GOVERNOR \u2014 plan drives", rail: "YOUR PLAN", ruleEnd: ["steady hand,", "account intact"] },
+          cardTitle: "Self-mastery ain't a guarantee. It's a seatbelt.",
+          cardBody: "Trading can lose money. Governing yourself makes sure losses stay small, planned, and instructive."
+        },
+        hookTie: "Scary tapes test who governs. Today, the plan drives \u2014 not the panic.",
+        ctaBody: "Build self-mastery free in the VEDD Workforce Academy."
+      },
+      {
+        lessonNumber: 8,
+        principle: "Build / Destroy",
+        word: "Guard",
+        scripture: 'Ecclesiastes 3:3 \u2014 "A time to break down, and a time to build up."',
+        scriptureRef: "Ecclesiastes 3:3",
+        coverTitle: "Build by destroying.",
+        coverBody: "Lesson 8 \u2014 Build / Destroy. The guard: break down the losing setup before it breaks you.",
+        highlight: "guard",
+        wordBody: "Real talk \u2014 a guard is a rule that destroys a proven losing setup before it can take your money again. The brain learns which conditions keep losing and blocks them \u2014 so the account can build on what actually works.",
+        cardTitle: "Destroy the leak. Build the account.",
+        cardBody: "Every account has a leak: one setup, one hour, one mood that keeps costing. The guard finds it in the record and shuts it down.",
+        concept1: {
+          title: "The guard at the gate.",
+          body: "Calm-you armed the guard with your own record. Greedy-you wants to sneak the losing setup past it.",
+          payload: guardrail("This is the guard itself: a guardrail built from your losses, so the same setup can't bill you twice.", {
+            calm: "CALM YOU",
+            calmNote: "armed the guard",
+            scared: "GREEDY YOU",
+            scaredNote: '"this time is different"',
+            rail: "THE GUARD",
+            railNote: "proven losers blocked",
+            drop: "THE DROP",
+            dropNotes: ["same setup", "same loss"],
+            ground: "solid ground: building up"
+          })
+        },
+        dials: {
+          title: "How a guard gets built.",
+          body: "Build/destroy runs on evidence, three steps:",
+          dials: [
+            { step: "1 \xB7 RECORD", value: "trades graded", note: "Shadow/paper results, counted honestly.", needleDeg: 65 },
+            { step: "2 \xB7 PATTERN", value: "loser named", note: "The condition that keeps bleeding gets identified.", needleDeg: 80 },
+            { step: "3 \xB7 BLOCK", value: "guard armed", note: "That setup gets destroyed at the gate.", needleDeg: 45 }
+          ],
+          lockTitle: "EVIDENCE ARMS THE GUARD.",
+          lockBody: "No record, no block. Guards are built from proof, not superstition.",
+          closing: "You don't build by adding more trades. You build by destroying the ones that leak."
+        },
+        contrast: {
+          title: "Leak vs. guard.",
+          caption: "Same setup knocks twice. The only difference is whether the guard was armed.",
+          labels: { chase: "NO GUARD \u2014 leak open", chaseNote: "takes the loser again", chaseEnd: "bled again", rule: "GUARD ARMED \u2014 blocked", rail: "THE GUARD", ruleEnd: ["capital kept,", "building up"] },
+          cardTitle: "Guards ain't guarantees. They're seatbelts.",
+          cardBody: "Trading can lose money. Guards just stop the proven losers from charging you rent."
+        },
+        hookTie: "The brains graded today's setups against their guards \u2014 destroy the leak, build the account.",
+        ctaBody: "See the brain's guards free in the VEDD Workforce Academy."
+      },
+      {
+        lessonNumber: 9,
+        principle: "Born",
+        word: "Strategy",
+        scripture: 'Proverbs 21:5 \u2014 "The thoughts of the diligent tend only to plenteousness."',
+        scriptureRef: "Proverbs 21:5",
+        coverTitle: "Born on paper first.",
+        coverBody: "Lesson 9 \u2014 Born. A strategy: entry, exit, and risk size \u2014 tested in shadow before real money.",
+        highlight: "strategy",
+        wordBody: "Real talk \u2014 a strategy ain't a feeling about a coin. It's a plan with an entry, an exit, and a risk size, born on paper and proven in shadow. Diligence means it earns real money by surviving fake money first.",
+        cardTitle: "Born in shadow. Raised on record.",
+        cardBody: "A strategy that can't win on paper has no business touching your rent. Proof first, promotion later.",
+        concept1: {
+          title: "The shadow nursery.",
+          body: "Calm-you lets the strategy grow up on paper. Impatient-you wants to skip straight to real money.",
+          payload: guardrail("This is the strategy itself: a guardrail of proof between an idea and your real account.", {
+            calm: "CALM YOU",
+            calmNote: "demands proof",
+            scared: "IMPATIENT YOU",
+            scaredNote: '"just go live"',
+            rail: "SHADOW RECORD",
+            railNote: "50+ graded trades",
+            drop: "THE DROP",
+            dropNotes: ["unproven idea", "real losses"],
+            ground: "solid ground: earned promotion"
+          })
+        },
+        dials: {
+          title: "What a strategy is made of.",
+          body: "Every born strategy names three things up front:",
+          dials: [
+            { step: "1 \xB7 ENTRY", value: "the trigger", note: 'Exact condition that says "now" \u2014 no vibes.', needleDeg: 60 },
+            { step: "2 \xB7 EXIT", value: "win + loss", note: "Target and stop, both written before birth.", needleDeg: 90 },
+            { step: "3 \xB7 SIZE", value: "0.5% risk", note: "Same refined weight as every other trade.", needleDeg: 35 }
+          ],
+          lockTitle: "PROOF BEFORE PROMOTION.",
+          lockBody: "Mastery bar: 50+ trades, positive expectancy, controlled drawdown \u2014 then, and only then, live.",
+          closing: "Ideas are cheap. Records are what get born into strategies."
+        },
+        contrast: {
+          title: "Idea vs. strategy.",
+          caption: "Same idea, two endings. The only difference is whether it was born on paper first.",
+          labels: { chase: "RAW IDEA \u2014 straight live", chaseNote: "real money, no record", chaseEnd: "tuition paid", rule: "STRATEGY \u2014 shadow-proven", rail: "THE RECORD", ruleEnd: ["earned live,", "known edge"] },
+          cardTitle: "A strategy ain't a guarantee. It's a seatbelt.",
+          cardBody: "Trading can lose money. A proven strategy just makes the losses small, counted, and part of a plan."
+        },
+        hookTie: "Today's graded setups are strategies in the nursery \u2014 born on paper, earning their way up.",
+        ctaBody: "Watch strategies earn promotion free in the VEDD Workforce Academy."
+      },
+      {
+        lessonNumber: 0,
+        principle: "Cipher",
+        word: "Review",
+        scripture: 'Ecclesiastes 4:9 \u2014 "Two are better than one"; Ecclesiastes 4:12 \u2014 "a threefold cord is not quickly broken."',
+        scriptureRef: "Ecclesiastes 4:9, 12",
+        coverTitle: "Close the circle.",
+        coverBody: "Lesson 0 \u2014 Cipher. Review: look back at the whole week, close the loop, start wiser.",
+        highlight: "review",
+        wordBody: "Real talk \u2014 the cipher is the full circle: review what the week actually did to your plan, write it down, and start the next cycle wiser. And the cipher is people \u2014 building together, not alone. Two are better than one.",
+        cardTitle: "Review completes the cipher.",
+        cardBody: "A week unreviewed is a week repeated. The circle only teaches when you close it.",
+        concept1: {
+          title: "The loop, closed.",
+          body: "Calm-you reviews the receipts. Busy-you wants to skip straight to next week's trades.",
+          payload: guardrail("This is the review itself: a guardrail closing the circle between last week's trades and next week's plan.", {
+            calm: "CALM YOU",
+            calmNote: "closes the loop",
+            scared: "BUSY YOU",
+            scaredNote: '"no time to review"',
+            rail: "THE REVIEW",
+            railNote: "week in receipts",
+            drop: "THE DROP",
+            dropNotes: ["same mistakes", "next cycle"],
+            ground: "solid ground: cipher complete"
+          })
+        },
+        dials: {
+          title: "The weekly three questions.",
+          body: "Review asks three questions of the record:",
+          dials: [
+            { step: "1 \xB7 WHAT PAID?", value: "best setup", note: "Do more of what the receipts bless.", needleDeg: 75 },
+            { step: "2 \xB7 WHAT BLED?", value: "worst leak", note: "Name it. Guard it. Destroy it.", needleDeg: 40 },
+            { step: "3 \xB7 WHAT CHANGES?", value: "one adjustment", note: "One change per cycle. Diligence, not overhaul.", needleDeg: 60 }
+          ],
+          lockTitle: "CLOSE IT OR REPEAT IT.",
+          lockBody: "The cipher don't care if you review. Your account does.",
+          closing: "Build in the cipher \u2014 share the lesson, sharpen each other, start the cycle wiser."
+        },
+        contrast: {
+          title: "Repeat vs. review.",
+          caption: "Same week, two next weeks. The only difference is whether the circle got closed.",
+          labels: { chase: "NO REVIEW \u2014 repeat", chaseNote: "same plan, same leaks", chaseEnd: "same results", rule: "REVIEW \u2014 loop closed", rail: "THE RECEIPTS", ruleEnd: ["one fix,", "wiser cycle"] },
+          cardTitle: "Review ain't a guarantee. It's a seatbelt.",
+          cardBody: "Trading can lose money. Review makes sure the tuition buys a lesson, every single week."
+        },
+        hookTie: "Whatever this week did, the receipts know. Close the circle before the next cycle opens.",
+        ctaBody: "Review with the cipher free in the VEDD Workforce Academy."
+      }
+    ];
+    CAROUSEL_ROTATION = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
+    fmtUsd = (v) => {
+      if (v == null || !Number.isFinite(v) || v <= 0) return null;
+      return v >= 1e3 ? `$${Math.round(v).toLocaleString("en-US")}` : `$${v.toFixed(v >= 100 ? 0 : 2)}`;
+    };
+  }
+});
+
+// server/services/daily-carousel-auto.ts
+var daily_carousel_auto_exports = {};
+__export(daily_carousel_auto_exports, {
+  dailyCarouselAutoOn: () => dailyCarouselAutoOn,
+  ensureTodaysCarousel: () => ensureTodaysCarousel,
+  startDailyCarouselAuto: () => startDailyCarouselAuto
+});
+function dailyCarouselAutoOn() {
+  return process.env.DAILY_CAROUSEL_AUTO !== "off" && process.env.TODAYS_CAROUSEL !== "off";
+}
+async function gatherLiveData() {
+  const brief = await getSentimentBrief().catch(() => null);
+  const dayStart = chicagoDayStart();
+  const one = async (sql19, params = []) => {
+    try {
+      return (await pool.query(sql19, params)).rows;
+    } catch {
+      return null;
+    }
+  };
+  const [gradeRows, kalshiOpen, cryptoOpen, fxOpen] = await Promise.all([
+    one(`SELECT lane, count(*)::int AS n FROM win_mind_grades WHERE created_at >= $1 GROUP BY lane`, [dayStart]),
+    one(`SELECT count(*)::int AS n FROM kalshi_perp_shadow_trades WHERE status='open'`),
+    one(`SELECT count(*)::int AS n FROM crypto_paper_trades WHERE status='open'`),
+    one(`SELECT count(*)::int AS n FROM fx_paper_trades WHERE status='open'`)
+  ]);
+  const grades = gradeRows ? {
+    kalshi: gradeRows.find((r) => r.lane === "kalshi_perp")?.n ?? 0,
+    sol: gradeRows.find((r) => r.lane === "sol")?.n ?? 0,
+    fx: gradeRows.find((r) => r.lane === "fx")?.n ?? 0,
+    crypto: gradeRows.find((r) => r.lane === "crypto")?.n ?? 0,
+    total: gradeRows.reduce((a, r) => a + (Number(r.n) || 0), 0)
+  } : null;
+  const openCounts = kalshiOpen && cryptoOpen && fxOpen ? {
+    kalshiShadow: Number(kalshiOpen[0]?.n) || 0,
+    cryptoPaper: Number(cryptoOpen[0]?.n) || 0,
+    fxPaper: Number(fxOpen[0]?.n) || 0
+  } : null;
+  return {
+    fearGreed: brief?.fearGreed ? { value: brief.fearGreed.value, label: brief.fearGreed.label } : null,
+    tape: {
+      BTC: brief?.tape?.BTC ?? null,
+      ETH: brief?.tape?.ETH ?? null,
+      SOL: brief?.tape?.SOL ?? null
+    },
+    headlineMood: brief?.headlineMood ?? null,
+    highImpactEvents: brief?.highImpactEvents ? brief.highImpactEvents.map((e) => `${e.currency} ${e.event}`) : null,
+    crashFlag: brief?.crashFlag ?? false,
+    gradesToday: grades,
+    openCounts,
+    gatheredAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+async function ensureTodaysCarousel(now = /* @__PURE__ */ new Date()) {
+  const date2 = carouselToday(now);
+  if (!dailyCarouselAutoOn()) return { action: "off" };
+  let client3 = null;
+  try {
+    await ensureDailyCarouselsTable();
+    client3 = await pool.connect();
+    await client3.query(`SELECT pg_advisory_lock(hashtext($1))`, ["daily-carousel-auto"]);
+    const existing = await client3.query(
+      `SELECT id FROM daily_carousels WHERE carousel_date = $1::date LIMIT 1`,
+      [date2]
+    );
+    if (existing.rows.length) return { action: "exists", date: date2 };
+    const prev = await client3.query(
+      `SELECT lesson_number FROM daily_carousels
+        WHERE carousel_date < $1::date AND status = 'published'
+        ORDER BY carousel_date DESC LIMIT 1`,
+      [date2]
+    );
+    const lesson = nextCarouselLesson(prev.rows[0]?.lesson_number ?? null);
+    const live = await gatherLiveData();
+    const deck = buildAutoDeck(date2, lesson, live);
+    const valid = validateCarouselInput(deck);
+    if (!valid.ok) return { action: "error", date: date2, error: `generated deck invalid: ${valid.error}` };
+    const inserted = await client3.query(
+      `INSERT INTO daily_carousels
+         (carousel_date, lesson_number, word, principle, scripture, hook,
+          sentiment, signals, slides, status, published_at)
+       VALUES ($1::date, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, 'published', now())
+       ON CONFLICT (carousel_date) DO NOTHING
+       RETURNING id`,
+      [
+        deck.date,
+        deck.lessonNumber,
+        deck.word,
+        deck.principle,
+        deck.scripture,
+        deck.hook,
+        JSON.stringify(deck.sentiment),
+        JSON.stringify(deck.signals),
+        JSON.stringify(deck.slides)
+      ]
+    );
+    if (!inserted.rows.length) return { action: "exists", date: date2 };
+    console.log(`[daily-carousel] auto-published ${date2} \u2014 Lesson ${deck.lessonNumber} ${deck.principle} / ${deck.word}`);
+    return { action: "published", date: date2, lessonNumber: deck.lessonNumber, word: deck.word };
+  } catch (err) {
+    console.error("[daily-carousel] auto-generation failed (non-fatal):", err?.message ?? err);
+    return { action: "error", date: date2, error: String(err?.message ?? err) };
+  } finally {
+    if (client3) {
+      await client3.query(`SELECT pg_advisory_unlock(hashtext($1))`, ["daily-carousel-auto"]).catch(() => {
+      });
+      client3.release();
+    }
+  }
+}
+function startDailyCarouselAuto() {
+  if (!dailyCarouselAutoOn() || timer) return;
+  const run = () => {
+    ensureTodaysCarousel().catch(() => {
+    });
+  };
+  run();
+  timer = setInterval(run, 60 * 60 * 1e3);
+  if (typeof timer?.unref === "function") timer.unref();
+  console.log("[daily-carousel] in-app auto-generation on (boot + hourly, DAILY_CAROUSEL_AUTO=off to disable)");
+}
+var timer;
+var init_daily_carousel_auto = __esm({
+  "server/services/daily-carousel-auto.ts"() {
+    "use strict";
+    init_db();
+    init_daily_carousel_core();
+    init_daily_carousel_auto_core();
+    init_ensure_daily_carousels_table();
+    init_sentiment_brief();
+    timer = null;
+  }
+});
+
 // server/services/ensure-live-engine-config-table.ts
 var ensure_live_engine_config_table_exports = {};
 __export(ensure_live_engine_config_table_exports, {
@@ -100074,9 +100885,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "9de93fdf-dirty";
-var BUILD_BRANCH = "fix/token-wallet-delivery";
-var BUILT_AT = "2026-12-13T15:38:12.656Z";
+var BUILD_COMMIT = "e194f3f7-dirty";
+var BUILD_BRANCH = "feat/inapp-daily-carousel";
+var BUILT_AT = "2026-12-13T16:06:53.012Z";
 
 // server/stripe.ts
 init_db();
@@ -110065,7 +110876,7 @@ IMPORTANT:
         }
         try {
           const ctrl = new AbortController();
-          const timer = setTimeout(() => ctrl.abort(), 2e4);
+          const timer2 = setTimeout(() => ctrl.abort(), 2e4);
           let orRes;
           try {
             orRes = await fetch("https://openrouter.ai/api/v1/audio/speech", {
@@ -110078,7 +110889,7 @@ IMPORTANT:
               body: JSON.stringify({ model, input: clean, voice, response_format: "mp3" })
             });
           } finally {
-            clearTimeout(timer);
+            clearTimeout(timer2);
           }
           if (!orRes.ok) {
             const errText = await orRes.text().catch(() => "");
@@ -138139,6 +138950,8 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
   try {
     const { ensureDailyCarouselsTable: ensureDailyCarouselsTable2 } = await Promise.resolve().then(() => (init_ensure_daily_carousels_table(), ensure_daily_carousels_table_exports));
     await ensureDailyCarouselsTable2();
+    const { startDailyCarouselAuto: startDailyCarouselAuto2 } = await Promise.resolve().then(() => (init_daily_carousel_auto(), daily_carousel_auto_exports));
+    startDailyCarouselAuto2();
   } catch (err) {
     console.error(`[startup] ensureDailyCarouselsTable import error (non-fatal):`, err?.message ?? err);
   }
