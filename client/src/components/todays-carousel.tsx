@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Layers, X } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import VeddLogo from "@/components/ui/vedd-logo";
 import { ShareButton } from "@/components/share-button";
+import { LessonDiagram } from "@/components/lesson-visual";
 import { carouselShareText, carouselShareUrl } from "@shared/share-links";
 
 /* Today's Carousel (Dec 12, 2026) — the daily deck on Vault Home.
@@ -411,15 +412,26 @@ function CarouselSlideView({ slide, index, total, disclaimer }: {
           ) : (
             <>
               <div className="rounded-[3cqw] border-2 border-[#ECECE6] bg-[#FAFAF7] px-[3.5cqw] pt-[4cqw] pb-[3cqw] mt-[5cqw]">
-                {p.variant === "guardrail"
-                  ? <GuardrailDiagram labels={p.labels ?? {}} />
-                  : <ContrastPathsDiagram labels={p.labels ?? {}} />}
+                {p.variant === "lesson-visual" && p.visual
+                  ? <LessonDiagram visual={p.visual} />
+                  : p.variant === "guardrail"
+                    ? <GuardrailDiagram labels={p.labels ?? {}} />
+                    : <ContrastPathsDiagram labels={p.labels ?? {}} />}
                 {p.caption && (
                   <p className="font-semibold text-[2.8cqw] leading-relaxed mt-[2.5cqw] text-[#8b8e93]">{p.caption}</p>
                 )}
               </div>
               {slide.body && (
                 <p className="font-medium text-[3.9cqw] leading-relaxed text-[#33373b] mt-[4.5cqw]">{slide.body}</p>
+              )}
+              {p.lockTitle && (
+                <div className="mt-[3cqw] rounded-[2.5cqw] bg-[#111] text-white px-[4cqw] py-[3cqw]">
+                  <p className="font-black text-[3.6cqw] leading-tight">{p.lockTitle}</p>
+                  <p className="font-semibold text-[2.8cqw] text-[#c9ccd1] leading-snug">{p.lockBody}</p>
+                </div>
+              )}
+              {p.closing && (
+                <p className="font-medium text-[3.6cqw] leading-relaxed mt-[3.5cqw] text-[#33373b]">{p.closing}</p>
               )}
               <SlideCard cardTitle={p.cardTitle} cardBody={p.cardBody} />
             </>

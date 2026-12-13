@@ -625,7 +625,7 @@ export default function DevotionalPage() {
               <div className="p-5 space-y-6">
 
                 <div className="flex items-center gap-2">
-                  <ListenButton text={[devotional.title, devotional.scripture_text, devotional.scripture, devotional.reflection, ...(devotional.prayer_points || []), devotional.affirmation, devotional.trading_tie_in].filter(Boolean).join('. ')} audioUrl={`/lesson-media/audio/devotional/${devotional.date}.mp3`} />
+                  <ListenButton text={[devotional.title, devotional.scripture_text, devotional.scripture, devotional.reflection, ...(devotional.prayer_points || []), devotional.affirmation, devotional.trading_tie_in].filter(Boolean).join('. ')} audioUrl={`/api/devotionals/${devotional.date}/narration`} requireRecordedVoice />
                   <span className="text-xs text-gray-500">Listen to today's devotional</span>
                 </div>
 

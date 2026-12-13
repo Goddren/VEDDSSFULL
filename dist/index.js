@@ -13116,13 +13116,13 @@ async function discoverNewPoolTokens(chainKey, minLiquidityUsd = 25e3, maxAgeHou
   newPoolsCache = { key, at: Date.now(), tokens };
   return tokens;
 }
-async function gt(path24) {
+async function gt(path25) {
   const run = async () => {
     for (let attempt = 0; attempt < 3; attempt++) {
       const wait = Math.max(0, callBudget().minIntervalMs - (Date.now() - lastCallAt));
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
       lastCallAt = Date.now();
-      const res2 = await fetch(`${GT}${path24}`, {
+      const res2 = await fetch(`${GT}${path25}`, {
         headers: cgHeaders(),
         signal: AbortSignal.timeout(2e4)
       });
@@ -13130,13 +13130,13 @@ async function gt(path24) {
       if (res2.status === 429) {
         const retryAfter = Number(res2.headers.get("retry-after")) || 0;
         const backoff = retryAfter > 0 ? retryAfter * 1e3 : 3e3 * (attempt + 1);
-        console.warn(`[defi-market-data] rate limited on ${path24}; waiting ${backoff}ms (attempt ${attempt + 1}/3)`);
+        console.warn(`[defi-market-data] rate limited on ${path25}; waiting ${backoff}ms (attempt ${attempt + 1}/3)`);
         await new Promise((r) => setTimeout(r, backoff));
         continue;
       }
-      throw new Error(`GeckoTerminal ${res2.status} on ${path24}`);
+      throw new Error(`GeckoTerminal ${res2.status} on ${path25}`);
     }
-    throw new Error(`GeckoTerminal rate limited after 3 attempts on ${path24}`);
+    throw new Error(`GeckoTerminal rate limited after 3 attempts on ${path25}`);
   };
   const next = callChain.then(run, run);
   callChain = next.catch(() => void 0);
@@ -27795,9 +27795,9 @@ var init_dxtrade = __esm({
       async ensureLoggedIn() {
         if (!this.token) await this.login();
       }
-      async authed(path24, init = {}) {
+      async authed(path25, init = {}) {
         if (!this.token) await this.login();
-        const doFetch = () => fetch(`${this.base}${path24}`, {
+        const doFetch = () => fetch(`${this.base}${path25}`, {
           ...init,
           headers: { "Accept": "application/json", "Content-Type": "application/json", "Authorization": `DXAPI ${this.token}`, ...init.headers || {} },
           signal: AbortSignal.timeout(2e4)
@@ -28040,8 +28040,8 @@ var init_dxtrade = __esm({
       async getInstruments(query = "") {
         const attempts = query ? [`/instruments/query?text=${encodeURIComponent(query)}`, `/instruments/query?symbol=${encodeURIComponent(query)}`, `/instruments/query?symbols=${encodeURIComponent(query)}`] : ["/instruments/query"];
         let last2 = "";
-        for (const path24 of attempts) {
-          const res2 = await this.authed(path24);
+        for (const path25 of attempts) {
+          const res2 = await this.authed(path25);
           const text3 = await res2.text();
           if (res2.ok) {
             try {
@@ -28154,10 +28154,10 @@ var init_dxtrade = __esm({
           `/accounts/${enc}/reports/trades?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso2)}`,
           `/accounts/${enc}/positions/history?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso2)}`
         ];
-        for (const path24 of candidates) {
+        for (const path25 of candidates) {
           let res2;
           try {
-            res2 = await this.authed(path24);
+            res2 = await this.authed(path25);
           } catch {
             continue;
           }
@@ -28171,7 +28171,7 @@ var init_dxtrade = __esm({
           const list = data?.history ?? data?.trades ?? data?.orders ?? data?.positions ?? data?.items ?? (Array.isArray(data) ? data : []);
           if (!Array.isArray(list) || list.length === 0) {
             if (Array.isArray(list)) {
-              console.log(`[dxtrade] history via ${path24.split("?")[0]} \u2014 0 rows in window`);
+              console.log(`[dxtrade] history via ${path25.split("?")[0]} \u2014 0 rows in window`);
               return [];
             }
             continue;
@@ -28191,7 +28191,7 @@ var init_dxtrade = __esm({
             profit: o.profit ?? o.pnl ?? o.realizedPnl ?? o.realizedPnL ?? o.grossProfit,
             closeTime: o.closeTime ?? o.closedAt ?? o.closeTimestamp ?? o.timestamp ?? o.updateTime ?? null
           }));
-          console.log(`[dxtrade] history via ${path24.split("?")[0]} \u2014 ${closed.length} closed rows`);
+          console.log(`[dxtrade] history via ${path25.split("?")[0]} \u2014 ${closed.length} closed rows`);
           return closed;
         }
         console.log(`[dxtrade] no working history endpoint found for ${accountCode} (tried ${candidates.length}) \u2014 close-sync will keep opens PENDING`);
@@ -29664,24 +29664,24 @@ function kalshiRetryDelayMs(attempt, retryAfterSec) {
   }
   return Math.min(5e3, 400 * 2 ** Math.max(0, attempt));
 }
-async function getJson(path24) {
+async function getJson(path25) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const ctrl = new AbortController();
     const to = setTimeout(() => ctrl.abort(), 15e3);
     try {
-      const res2 = await fetch(`${perpHost()}${path24}`, { signal: ctrl.signal, headers: { accept: "application/json" } });
+      const res2 = await fetch(`${perpHost()}${path25}`, { signal: ctrl.signal, headers: { accept: "application/json" } });
       if ((res2.status === 429 || res2.status === 503) && attempt < 2) {
         const ra = Number(res2.headers.get("retry-after"));
         await sleep(kalshiRetryDelayMs(attempt, Number.isFinite(ra) ? ra : null));
         continue;
       }
-      if (!res2.ok) throw new Error(`kalshi-perps GET ${path24} -> ${res2.status}`);
+      if (!res2.ok) throw new Error(`kalshi-perps GET ${path25} -> ${res2.status}`);
       return await res2.json();
     } finally {
       clearTimeout(to);
     }
   }
-  throw new Error(`kalshi-perps GET ${path24} -> retries exhausted`);
+  throw new Error(`kalshi-perps GET ${path25} -> retries exhausted`);
 }
 function underlyingOfPerpTicker(ticker) {
   const m = /^KX([A-Z][A-Z0-9.]*)PERP1?$/.exec(ticker || "");
@@ -32145,8 +32145,8 @@ __export(coinbase_exports, {
 });
 import crypto5 from "crypto";
 import jwt from "jsonwebtoken";
-function buildJwt(keyName, privateKeyPem, method, path24) {
-  const uri = `${method} ${API_HOST}${path24}`;
+function buildJwt(keyName, privateKeyPem, method, path25) {
+  const uri = `${method} ${API_HOST}${path25}`;
   const now = Math.floor(Date.now() / 1e3);
   const payload2 = { sub: keyName, iss: "cdp", nbf: now, exp: now + 120, uri };
   return jwt.sign(payload2, privateKeyPem, {
@@ -32167,9 +32167,9 @@ var init_coinbase = __esm({
         this.keyName = keyName;
         this.privateKey = privateKeyPem.includes("\\n") ? privateKeyPem.replace(/\\n/g, "\n") : privateKeyPem;
       }
-      async get(path24) {
-        const token = buildJwt(this.keyName, this.privateKey, "GET", path24);
-        const res2 = await fetch(`https://${API_HOST}${path24}`, {
+      async get(path25) {
+        const token = buildJwt(this.keyName, this.privateKey, "GET", path25);
+        const res2 = await fetch(`https://${API_HOST}${path25}`, {
           method: "GET",
           headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
           signal: AbortSignal.timeout(12e3)
@@ -32180,9 +32180,9 @@ var init_coinbase = __esm({
         }
         return res2.json();
       }
-      async post(path24, body) {
-        const token = buildJwt(this.keyName, this.privateKey, "POST", path24);
-        const res2 = await fetch(`https://${API_HOST}${path24}`, {
+      async post(path25, body) {
+        const token = buildJwt(this.keyName, this.privateKey, "POST", path25);
+        const res2 = await fetch(`https://${API_HOST}${path25}`, {
           method: "POST",
           headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
           body: JSON.stringify(body),
@@ -32224,8 +32224,8 @@ var init_coinbase = __esm({
         const accounts = [];
         let cursor = "";
         for (let i = 0; i < 10; i++) {
-          const path24 = `/api/v3/brokerage/accounts?limit=250${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
-          const data = await this.get(path24);
+          const path25 = `/api/v3/brokerage/accounts?limit=250${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+          const data = await this.get(path25);
           for (const a of data?.accounts ?? []) accounts.push(a);
           if (data?.has_next && data?.cursor) cursor = data.cursor;
           else break;
@@ -32294,22 +32294,22 @@ var init_kraken = __esm({
         this.apiKey = apiKey;
         this.secret = secret;
       }
-      sign(path24, nonce, postData) {
+      sign(path25, nonce, postData) {
         const sha256 = crypto6.createHash("sha256").update(nonce + postData).digest();
-        const message = Buffer.concat([Buffer.from(path24, "utf8"), sha256]);
+        const message = Buffer.concat([Buffer.from(path25, "utf8"), sha256]);
         const key = Buffer.from(this.secret, "base64");
         return crypto6.createHmac("sha512", key).update(message).digest("base64");
       }
       async privatePost(endpoint, params = {}) {
-        const path24 = `/0/private/${endpoint}`;
+        const path25 = `/0/private/${endpoint}`;
         const nonce = String(Date.now() * 1e3);
         const body = new URLSearchParams({ nonce, ...params });
         const postData = body.toString();
-        const res2 = await fetch(`${API_HOST2}${path24}`, {
+        const res2 = await fetch(`${API_HOST2}${path25}`, {
           method: "POST",
           headers: {
             "API-Key": this.apiKey,
-            "API-Sign": this.sign(path24, nonce, postData),
+            "API-Sign": this.sign(path25, nonce, postData),
             "Content-Type": "application/x-www-form-urlencoded",
             "User-Agent": "VEDD/1.0"
           },
@@ -32631,8 +32631,8 @@ function baseUrl(testnet) {
 function tradedAddress(c) {
   return (c.vaultAddress || c.accountAddress).toLowerCase();
 }
-async function post(testnet, path24, body) {
-  const r = await fetch(baseUrl(testnet) + path24, {
+async function post(testnet, path25, body) {
+  const r = await fetch(baseUrl(testnet) + path25, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -32643,9 +32643,9 @@ async function post(testnet, path24, body) {
   try {
     j = JSON.parse(text3);
   } catch {
-    throw new Error(`Hyperliquid ${path24} HTTP ${r.status}: ${text3.slice(0, 200)}`);
+    throw new Error(`Hyperliquid ${path25} HTTP ${r.status}: ${text3.slice(0, 200)}`);
   }
-  if (!r.ok) throw new Error(`Hyperliquid ${path24} HTTP ${r.status}: ${text3.slice(0, 200)}`);
+  if (!r.ok) throw new Error(`Hyperliquid ${path25} HTTP ${r.status}: ${text3.slice(0, 200)}`);
   return j;
 }
 async function getMeta(testnet) {
@@ -66970,17 +66970,17 @@ async function evaluateShadowEntries(userId, state, scanResult) {
       impMod.logImprovementBlock(userId, "sol", strat.id, null);
       continue;
     }
-    const lv = lessonVerdicts?.get(strat.id);
-    if (lv?.blocked) {
+    const lv2 = lessonVerdicts?.get(strat.id);
+    if (lv2?.blocked) {
       void gateMod.logShadowLessonBlock({
         lane: "sol_shadow",
         userId,
         strategyKey: strat.id,
         bucket: "strategy (all directions)",
-        n: lv.trades,
-        winRate: lv.trades ? lv.wins / lv.trades : null,
-        avgR: lv.avgR,
-        reason: `proven losing on the lesson bar: ${lv.trades} resolved, avg ${lv.avgR.toFixed(2)}R, win ${Math.round(lv.wins / Math.max(1, lv.trades) * 100)}%, no winning week in the rolling window`
+        n: lv2.trades,
+        winRate: lv2.trades ? lv2.wins / lv2.trades : null,
+        avgR: lv2.avgR,
+        reason: `proven losing on the lesson bar: ${lv2.trades} resolved, avg ${lv2.avgR.toFixed(2)}R, win ${Math.round(lv2.wins / Math.max(1, lv2.trades) * 100)}%, no winning week in the rolling window`
       });
       continue;
     }
@@ -69197,9 +69197,9 @@ var init_tastytrade = __esm({
         }
         await this.login();
       }
-      async request(path24, init = {}, attempt = 0) {
+      async request(path25, init = {}, attempt = 0) {
         await this.ensureAuthenticated();
-        const response = await fetch(`${this.baseUrl}${path24}`, {
+        const response = await fetch(`${this.baseUrl}${path25}`, {
           ...init,
           headers: {
             "Authorization": this.sessionToken || "",
@@ -69210,7 +69210,7 @@ var init_tastytrade = __esm({
         });
         if (!response.ok && RETRYABLE_STATUSES3.has(response.status) && attempt < RETRY_DELAYS3.length) {
           await new Promise((r) => setTimeout(r, RETRY_DELAYS3[attempt]));
-          return this.request(path24, init, attempt + 1);
+          return this.request(path25, init, attempt + 1);
         }
         return response;
       }
@@ -72873,20 +72873,20 @@ var init_tradovate = __esm({
         }
         return data;
       }
-      async get(path24) {
+      async get(path25) {
         await this.ensureAuthenticated();
-        const response = await fetch(`${this.baseUrl}${path24}`, {
+        const response = await fetch(`${this.baseUrl}${path25}`, {
           headers: { "Authorization": `Bearer ${this.accessToken}`, "Accept": "application/json" }
         });
         if (!response.ok) {
           const text3 = await response.text();
-          throw new Error(`Tradovate GET ${path24} failed (${response.status}): ${text3}`);
+          throw new Error(`Tradovate GET ${path25} failed (${response.status}): ${text3}`);
         }
         return response.json();
       }
-      async post(path24, body) {
+      async post(path25, body) {
         await this.ensureAuthenticated();
-        const response = await fetch(`${this.baseUrl}${path24}`, {
+        const response = await fetch(`${this.baseUrl}${path25}`, {
           method: "POST",
           headers: {
             "Authorization": `Bearer ${this.accessToken}`,
@@ -72897,7 +72897,7 @@ var init_tradovate = __esm({
         });
         if (!response.ok) {
           const text3 = await response.text();
-          throw new Error(`Tradovate POST ${path24} failed (${response.status}): ${text3}`);
+          throw new Error(`Tradovate POST ${path25} failed (${response.status}): ${text3}`);
         }
         return response.json();
       }
@@ -75626,8 +75626,8 @@ function teamsMatchMarket(homeTeam, awayTeam, question) {
   return (q.includes(h) || q.includes(hFull)) && (q.includes(a) || q.includes(aFull));
 }
 async function fetchScoreboard(sport) {
-  const path24 = SPORT_PATHS[sport];
-  const data = await safeGet(`${ESPN_BASE}/${path24}/scoreboard`);
+  const path25 = SPORT_PATHS[sport];
+  const data = await safeGet(`${ESPN_BASE}/${path25}/scoreboard`);
   return data?.events ?? [];
 }
 function injuryAdjustment(injuries, sport) {
@@ -78289,6 +78289,13 @@ function validateCarouselInput(body) {
     if (type === "concept-diagram" && !CAROUSEL_CONCEPT_VARIANTS.includes(String(payload2.variant))) {
       return { ok: false, error: `Slide ${i + 1} concept-diagram variant must be one of: ${CAROUSEL_CONCEPT_VARIANTS.join(", ")}.` };
     }
+    if (type === "concept-diagram" && payload2.variant === "lesson-visual") {
+      const vis = payload2.visual;
+      const TYPES = ["flow", "cycle", "contrast", "scale", "funnel", "timeline", "anatomy", "gauge", "dials", "guardrail", "chart", "split", "layers", "network"];
+      if (!isPlainObject(vis) || !TYPES.includes(String(vis.type)) || !Array.isArray(vis.items) || vis.items.length < 2 || vis.items.some((it) => !isPlainObject(it) || !String(it.label ?? "").trim())) {
+        return { ok: false, error: `Slide ${i + 1} lesson-visual needs a valid type and labeled items.` };
+      }
+    }
     slides.push({ type, kicker, title, body: slideBody, payload: payload2 });
   }
   const status = body.status === "draft" ? "draft" : "published";
@@ -78341,7 +78348,7 @@ var init_daily_carousel_core = __esm({
       "chart-levels",
       "scripture-cta"
     ];
-    CAROUSEL_CONCEPT_VARIANTS = ["guardrail", "dials", "contrast-paths"];
+    CAROUSEL_CONCEPT_VARIANTS = ["guardrail", "dials", "contrast-paths", "lesson-visual"];
     CAROUSEL_DISCLAIMER = "Not financial advice. Trading involves risk.";
     K = "VEDD / LESSON 2 \u2014 WISDOM";
     SEED_CAROUSEL_DEC12 = {
@@ -78861,8 +78868,8 @@ function parseDeployStatus(raw) {
 }
 function withStaleness(status, nowMs) {
   const updatedMs = Date.parse(status.updatedAt);
-  const inFlight2 = status.state === "running" || status.state === "restarting";
-  const stale = inFlight2 && Number.isFinite(updatedMs) && nowMs - updatedMs > STATUS_STALE_MS;
+  const inFlight3 = status.state === "running" || status.state === "restarting";
+  const stale = inFlight3 && Number.isFinite(updatedMs) && nowMs - updatedMs > STATUS_STALE_MS;
   return { ...status, stale };
 }
 function buildDeployScript(dir, service) {
@@ -86332,8 +86339,8 @@ async function runRuinConeSimulation(userId, params = {}) {
   let hitTargetCount = 0;
   const targetEquity = startingEquity + profitTarget;
   for (let s = 0; s < numSimulations; s++) {
-    const path24 = new Float64Array(numTrades + 1);
-    path24[0] = startingEquity;
+    const path25 = new Float64Array(numTrades + 1);
+    path25[0] = startingEquity;
     let equity = startingEquity;
     let peak = startingEquity;
     let firstFailIndex = -1;
@@ -86346,7 +86353,7 @@ async function runRuinConeSimulation(userId, params = {}) {
     for (let t = 1; t <= numTrades; t++) {
       const pnl = pnls[Math.random() * sourceTradeCount | 0];
       equity += pnl;
-      path24[t] = equity;
+      path25[t] = equity;
       if (equity > peak) peak = equity;
       if (!everRuin && peak - equity >= maxDrawdownLimit) {
         everRuin = true;
@@ -86365,7 +86372,7 @@ async function runRuinConeSimulation(userId, params = {}) {
         tradeInDay = 0;
       }
     }
-    paths[s] = path24;
+    paths[s] = path25;
     finalEquities[s] = equity;
     if (everRuin) ruinCount++;
     if (everDailyBreach) dailyBreachCount++;
@@ -89523,6 +89530,30 @@ var init_content_asset_store = __esm({
   }
 });
 
+// server/services/presenter-voice.ts
+function voiceForPresenterGender(gender) {
+  return PRESENTER_VOICES[gender === "female" ? "female" : "male"];
+}
+function presenterGenderOf(declared, presenterText) {
+  if (declared === "female" || declared === "male") return declared;
+  const t = ` ${String(presenterText ?? "").toLowerCase()} `;
+  if (/\b(woman|female|she|her|girl|lady|queen|sister)\b/.test(t)) return "female";
+  return "male";
+}
+function presenterVoiceDirection(gender) {
+  return gender === "female" ? "The presenter is a woman and speaks in her own warm, confident female voice \u2014 only she speaks, no male voiceover." : "The presenter is a man and speaks in his own deep, warm urban male voice \u2014 only he speaks, no female voiceover.";
+}
+var PRESENTER_VOICES;
+var init_presenter_voice = __esm({
+  "server/services/presenter-voice.ts"() {
+    "use strict";
+    PRESENTER_VOICES = {
+      male: { elevenLabs: "nJvj5shg2xu1GKGxqfkE", elevenLabsName: "Yusuf Hakeem Kiser (G, urban male)", openai: "onyx" },
+      female: { elevenLabs: "21m00Tcm4TlvDq8ikWAM", elevenLabsName: "Rachel (female)", openai: "nova" }
+    };
+  }
+});
+
 // server/services/video-audio.ts
 import fs13 from "fs";
 import os2 from "os";
@@ -89611,21 +89642,22 @@ async function tryOpenRouterSpeech(key, model, voice, text3) {
     return null;
   }
 }
-async function synthesizeNarration(text3) {
+async function synthesizeNarration(text3, presenterGender = "male") {
   const key = process.env.OPENROUTER_API_KEY;
   if (!key) {
     console.warn("[video-audio] OPENROUTER_API_KEY not set \u2014 narration skipped");
     return null;
   }
+  const genderVoice = voiceForPresenterGender(presenterGender);
   const primary = {
     model: (process.env.VIDEO_TTS_MODEL || "").trim() || DEFAULT_TTS_MODEL,
-    voice: (process.env.VIDEO_TTS_VOICE || "").trim() || DEFAULT_TTS_VOICE
+    voice: presenterGender === "male" ? (process.env.VIDEO_TTS_VOICE || "").trim() || genderVoice.elevenLabs : genderVoice.elevenLabs
   };
   const attempts = [primary];
   if (primary.model !== FALLBACK_TTS_MODEL) {
-    attempts.push({ model: FALLBACK_TTS_MODEL, voice: FALLBACK_TTS_VOICE });
-  } else if (!process.env.VIDEO_TTS_VOICE) {
-    primary.voice = FALLBACK_TTS_VOICE;
+    attempts.push({ model: FALLBACK_TTS_MODEL, voice: genderVoice.openai });
+  } else {
+    primary.voice = genderVoice.openai;
   }
   for (const a of attempts) {
     const hit = await tryOpenRouterSpeech(key, a.model, a.voice, text3);
@@ -89658,7 +89690,7 @@ async function applyVideoAudio(video, opts = {}) {
     let speech = null;
     let narrFile = null;
     if (text3) {
-      speech = await synthesizeNarration(text3);
+      speech = await synthesizeNarration(text3, opts.presenterGender ?? "male");
       if (speech) {
         narrFile = path14.join(dir, "narr.mp3");
         fs13.writeFileSync(narrFile, speech.buffer);
@@ -89748,17 +89780,16 @@ async function applyVideoAudio(video, opts = {}) {
     fs13.rmSync(dir, { recursive: true, force: true });
   }
 }
-var MAX_NARRATION_WORDS, TTS_TIMEOUT_MS, DEFAULT_TTS_VOICE, DEFAULT_TTS_MODEL, FALLBACK_TTS_MODEL, FALLBACK_TTS_VOICE, DEFAULT_BED, AUDIO_DIR_CANDIDATES;
+var MAX_NARRATION_WORDS, TTS_TIMEOUT_MS, DEFAULT_TTS_MODEL, FALLBACK_TTS_MODEL, DEFAULT_BED, AUDIO_DIR_CANDIDATES;
 var init_video_audio = __esm({
   "server/services/video-audio.ts"() {
     "use strict";
+    init_presenter_voice();
     init_ffmpeg();
     MAX_NARRATION_WORDS = 35;
     TTS_TIMEOUT_MS = 3e4;
-    DEFAULT_TTS_VOICE = "nJvj5shg2xu1GKGxqfkE";
     DEFAULT_TTS_MODEL = "elevenlabs/eleven-turbo-v2.5";
     FALLBACK_TTS_MODEL = "openai/gpt-4o-mini-tts-2025-12-15";
-    FALLBACK_TTS_VOICE = "onyx";
     DEFAULT_BED = "bed-groove.mp3";
     AUDIO_DIR_CANDIDATES = [
       path14.resolve(process.cwd(), "server/assets/audio"),
@@ -90583,7 +90614,8 @@ async function renderContentVideo(prompt, o = {}) {
     const mixed = await applyVideoAudio(buf, {
       narrationText: o.narrationText,
       sourceText: shot,
-      userId: o.userId
+      userId: o.userId,
+      presenterGender: presenterGenderOf(o.presenterGender, shot)
     }).catch(() => null);
     if (mixed) {
       buf = mixed.buffer;
@@ -90605,6 +90637,7 @@ var init_content_video = __esm({
     init_video_generation();
     init_video_branding();
     init_video_audio();
+    init_presenter_voice();
     init_content_asset_store();
     SOCIAL_SIZES = {
       "9:16": "Reels / TikTok / Shorts / Stories",
@@ -91067,7 +91100,8 @@ async function runJob(id, userId, input, aspect, opts, resume = {}) {
     const mixed = await applyVideoAudio(muted, {
       narrationText: adNarrationText(script),
       userId,
-      narrationMaxWords: AD_NARRATION_MAX_WORDS
+      narrationMaxWords: AD_NARRATION_MAX_WORDS,
+      presenterGender: presenterGenderOf(script.presenterGender, script.presenter)
     }).catch(() => null);
     if (mixed && mixed.audio.narration !== "none") {
       video = mixed.buffer;
@@ -91077,7 +91111,7 @@ async function runJob(id, userId, input, aspect, opts, resume = {}) {
       audioMeta = {
         narration: "none",
         musicBed: mixed?.audio.musicBed ?? "none",
-        reason: "Yusuf's voiceover could not be added \u2014 this video uses the presenter's built-in voice instead."
+        reason: "The matched voiceover could not be added \u2014 this video uses the presenter's built-in voice instead."
       };
     }
   } else {
@@ -91137,7 +91171,8 @@ async function writeScript(input, userId, sceneCount, settingOverride) {
 Scene 1 = a hook that names the problem. Middle scenes = the lesson in plain steps with one concrete example (real chart terms: candles, support, stop loss, etc.). Last scene = soft call to action: "Try VEDD AI free at veddbuild dot com".
 
 Cast ONE presenter and ONE setting for the whole video:
-- "presenter": a young Black person (man or woman), described precisely so every scene shows the same person: age, hair, outfit (streetwear: hoodie, puffer, fitted cap, sneakers, chains). 15-30 words.
+- "presenter": a young Black person (man or woman), described precisely so every scene shows the same person: age, hair, outfit (streetwear: hoodie, puffer, fitted cap, sneakers, chains). 15-30 words. The SAME person in every scene, speaking only their own lines.
+- "presenterGender": "female" if the presenter is a woman, "male" if a man \u2014 the voice is matched to this, so it must agree with the presenter description.
 - "setting": an urban street location in a US city (rooftop, corner store front, brownstone stoop, basketball court, subway platform, graffiti wall at night, barbershop). 15-30 words.
 
 Each scene is one continuous 8-second shot:
@@ -91149,7 +91184,7 @@ Use a chart in at least one middle scene when the subject involves a pattern, le
 ${screenCatalogForPrompt()}
 Never invent or describe a fake app screen, page or button in "visual": when the app needs to be shown, it is shown with a screen id or not at all. A scene gets a chart OR a screen, never both. Use a screen in at least one scene when the subject is the app itself.
 
-JSON: {"title":"...","caption":"one-line social caption with a question","presenter":"...","setting":"...","scenes":[{"narration":"...","visual":"...","chart":null,"screen":null}]}` }
+JSON: {"title":"...","caption":"one-line social caption with a question","presenter":"...","presenterGender":"male","setting":"...","scenes":[{"narration":"...","visual":"...","chart":null,"screen":null}]}` }
     ],
     response_format: { type: "json_object" },
     max_tokens: 1500
@@ -91165,7 +91200,7 @@ JSON: {"title":"...","caption":"one-line social caption with a question","presen
   if (scenes.length < 2) throw new Error("script generation returned too few scenes");
   const presenter = String(out.presenter || "").trim().slice(0, 300) || DEFAULT_PRESENTER;
   const setting = (settingOverride || "").trim().slice(0, 300) || String(out.setting || "").trim().slice(0, 300) || DEFAULT_SETTING;
-  return { title: String(out.title || "VEDD lesson").slice(0, 120), caption: String(out.caption || "").slice(0, 300), presenter, setting, scenes };
+  return { title: String(out.title || "VEDD lesson").slice(0, 120), caption: String(out.caption || "").slice(0, 300), presenter, presenterGender: presenterGenderOf(out.presenterGender, presenter), setting, scenes };
 }
 function adNarrationText(script) {
   return script.scenes.map((s) => s.narration).join(" ").replace(/\s+/g, " ").trim();
@@ -91182,7 +91217,8 @@ Exactly 4 scenes, in this order:
 - Scene 4 \u2014 CTA: a clear invitation to try VEDD AI free at veddbuild dot com. Join/try language only \u2014 never earnings language.
 
 Cast ONE presenter and ONE setting for the whole video:
-- "presenter": a young Black person (man or woman), described precisely so every scene shows the same person: age, hair, outfit (streetwear: hoodie, puffer, fitted cap, sneakers, chains). 15-30 words.
+- "presenter": a young Black person (man or woman), described precisely so every scene shows the same person: age, hair, outfit (streetwear: hoodie, puffer, fitted cap, sneakers, chains). 15-30 words. The SAME person in every scene, speaking only their own lines.
+- "presenterGender": "female" if the presenter is a woman, "male" if a man \u2014 the voice is matched to this, so it must agree with the presenter description.
 - "setting": an urban street location in a US city (rooftop, corner store front, brownstone stoop, basketball court, subway platform, graffiti wall at night, barbershop). 15-30 words.
 
 Each scene is one continuous 8-second shot:
@@ -91222,11 +91258,11 @@ async function writeAdScript(input, userId, settingOverride) {
   if (scenes.length < 3) throw new Error("ad script generation returned too few scenes");
   const presenter = String(out.presenter || "").trim().slice(0, 300) || DEFAULT_PRESENTER;
   const setting = (settingOverride || "").trim().slice(0, 300) || String(out.setting || "").trim().slice(0, 300) || DEFAULT_SETTING;
-  return { title: String(out.title || "VEDD \u2014 today").slice(0, 120), caption: String(out.caption || "").slice(0, 300), presenter, setting, scenes };
+  return { title: String(out.title || "VEDD \u2014 today").slice(0, 120), caption: String(out.caption || "").slice(0, 300), presenter, presenterGender: presenterGenderOf(out.presenterGender, presenter), setting, scenes };
 }
 async function renderScene(scene, script, aspect, presenterImage) {
   const framing = scene.chart || scene.screen ? "Medium shot with the presenter in the upper half of the frame, pointing down toward the lower half, which is a plain darker area of the scene." : "Medium close-up, presenter talking straight to camera.";
-  const prompt = presenterImage ? `The person in the starting image is the presenter \u2014 keep their exact face, hair and appearance in every frame. Setting: ${script.setting}. ${scene.visual} ${framing} Authentic urban street style, cinematic 35mm look, natural skin tones, warm gold light, shallow depth of field, handheld-smooth camera. The presenter speaks directly to the camera and says: "${scene.narration.replace(/"/g, "'")}" Light hip-hop beat under the voice. No subtitles, no on-screen text, no logos.` : `Presenter: ${script.presenter}. Setting: ${script.setting}. ${scene.visual} ${framing} Authentic urban street style, cinematic 35mm look, natural skin tones, warm gold light, shallow depth of field, handheld-smooth camera. The presenter speaks directly to the camera and says: "${scene.narration.replace(/"/g, "'")}" Light hip-hop beat under the voice. No subtitles, no on-screen text, no logos.`;
+  const prompt = presenterImage ? `The person in the starting image is the presenter \u2014 keep their exact face, hair and appearance in every frame. Setting: ${script.setting}. ${scene.visual} ${framing} Authentic urban street style, cinematic 35mm look, natural skin tones, warm gold light, shallow depth of field, handheld-smooth camera. ${presenterVoiceDirection(presenterGenderOf(script.presenterGender, script.presenter))} The presenter speaks directly to the camera and says: "${scene.narration.replace(/"/g, "'")}" Light hip-hop beat under the voice. No subtitles, no on-screen text, no logos.` : `Presenter: ${script.presenter}. Setting: ${script.setting}. ${scene.visual} ${framing} Authentic urban street style, cinematic 35mm look, natural skin tones, warm gold light, shallow depth of field, handheld-smooth camera. ${presenterVoiceDirection(presenterGenderOf(script.presenterGender, script.presenter))} The presenter speaks directly to the camera and says: "${scene.narration.replace(/"/g, "'")}" Light hip-hop beat under the voice. No subtitles, no on-screen text, no logos.`;
   const orAspect = aspect === "16:9" ? "16:9" : "9:16";
   const { generateExplainerSceneDetailed: generateExplainerSceneDetailed2, openrouterConfigured: openrouterConfigured2 } = await Promise.resolve().then(() => (init_openrouter_video(), openrouter_video_exports));
   let orFailure = "";
@@ -91421,6 +91457,7 @@ var init_explainer_video = __esm({
     init_video_branding();
     init_content_asset_store();
     init_video_audio();
+    init_presenter_voice();
     init_chart_overlay();
     init_app_screens();
     init_provider_credit();
@@ -93588,6 +93625,104 @@ var init_slide_flattener = __esm({
     "use strict";
     CANVAS_SIZE = 1080;
     LOGO_PATH = path19.join(process.cwd(), "attached_assets", "IMG_3645.png");
+  }
+});
+
+// server/services/devotional-narration.ts
+var devotional_narration_exports = {};
+__export(devotional_narration_exports, {
+  G_VOICE_ID: () => G_VOICE_ID,
+  chunkNarration: () => chunkNarration,
+  devotionalNarrationPath: () => devotionalNarrationPath,
+  devotionalNarrationText: () => devotionalNarrationText,
+  ensureDevotionalNarration: () => ensureDevotionalNarration
+});
+import { promises as fs19 } from "fs";
+import path20 from "path";
+function devotionalNarrationPath(date2) {
+  const dir = process.env.LESSON_MEDIA_DIR || "/opt/vedd-media";
+  return path20.join(dir, "audio", "devotional", `${date2}.mp3`);
+}
+function devotionalNarrationText(d) {
+  const prayer = Array.isArray(d.prayer_points) ? d.prayer_points : [];
+  return [d.title, d.scripture_text, d.scripture, d.reflection, ...prayer, d.affirmation, d.trading_tie_in].filter(Boolean).join(". ").replace(/https?:\/\/\S+/g, "").replace(/[*_~`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, 6e3);
+}
+function chunkNarration(text3, max = 900) {
+  const sentences = text3.match(/[^.!?]+[.!?]+["']?|\S[^.!?]*$/g) || [text3];
+  const chunks = [];
+  let cur = "";
+  for (const s of sentences) {
+    const piece = s.trim();
+    if (!piece) continue;
+    if ((cur + " " + piece).trim().length > max && cur) {
+      chunks.push(cur.trim());
+      cur = piece;
+    } else cur = (cur + " " + piece).trim();
+  }
+  if (cur) chunks.push(cur);
+  return chunks;
+}
+async function ensureDevotionalNarration(date2, devotional) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date2)) throw new Error("bad date");
+  const file = devotionalNarrationPath(date2);
+  try {
+    const st = await fs19.stat(file);
+    if (st.size > 1e3) return file;
+  } catch {
+  }
+  const existing = inFlight2.get(date2);
+  if (existing) return existing;
+  const job = (async () => {
+    if (process.env.DEVOTIONAL_NARRATION === "off") throw new Error("narration disabled");
+    const orKey2 = process.env.OPENROUTER_API_KEY;
+    if (!orKey2) throw new Error("no OpenRouter key configured for G-voice narration");
+    const text3 = devotionalNarrationText(devotional);
+    if (!text3) throw new Error("devotional has no speakable text");
+    const parts = [];
+    for (const chunk of chunkNarration(text3)) {
+      const ctrl = new AbortController();
+      const timer2 = setTimeout(() => ctrl.abort(), 6e4);
+      let res2;
+      try {
+        res2 = await fetch("https://openrouter.ai/api/v1/audio/speech", {
+          method: "POST",
+          signal: ctrl.signal,
+          headers: { Authorization: `Bearer ${orKey2}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: process.env.ABBA_TTS_OR_EL_MODEL || "elevenlabs/eleven-turbo-v2.5",
+            input: chunk,
+            voice: G_VOICE_ID,
+            response_format: "mp3"
+          })
+        });
+      } finally {
+        clearTimeout(timer2);
+      }
+      if (!res2.ok) throw new Error(`G-voice narration failed (${res2.status})`);
+      const buf = Buffer.from(await res2.arrayBuffer());
+      if (buf.length < 100) throw new Error("G-voice narration returned no audio");
+      parts.push(buf);
+    }
+    await fs19.mkdir(path20.dirname(file), { recursive: true });
+    const tmp = `${file}.tmp-${process.pid}`;
+    await fs19.writeFile(tmp, Buffer.concat(parts));
+    await fs19.rename(tmp, file);
+    console.log(`[devotional-narration] ${date2} G-voice mp3 cached (${parts.length} chunk(s))`);
+    return file;
+  })();
+  inFlight2.set(date2, job);
+  try {
+    return await job;
+  } finally {
+    inFlight2.delete(date2);
+  }
+}
+var G_VOICE_ID, inFlight2;
+var init_devotional_narration = __esm({
+  "server/services/devotional-narration.ts"() {
+    "use strict";
+    G_VOICE_ID = "nJvj5shg2xu1GKGxqfkE";
+    inFlight2 = /* @__PURE__ */ new Map();
   }
 });
 
@@ -97656,13 +97791,24 @@ function buildAutoDeck(date2, lesson, live) {
       body: lesson.wordBody,
       payload: { scriptWord: `${lesson.word.toLowerCase()}.`, cardTitle: lesson.cardTitle, cardBody: lesson.cardBody }
     },
-    { type: "concept-diagram", kicker: K2, title: lesson.concept1.title, body: lesson.concept1.body, payload: lesson.concept1.payload },
+    {
+      type: "concept-diagram",
+      kicker: K2,
+      title: lesson.concept1.title,
+      body: lesson.concept1.body,
+      payload: CAROUSEL_LESSON_VISUALS[lesson.lessonNumber]?.concept1 ?? lesson.concept1.payload
+    },
     {
       type: "concept-diagram",
       kicker: K2,
       title: lesson.dials.title,
       body: lesson.dials.body,
-      payload: {
+      payload: CAROUSEL_LESSON_VISUALS[lesson.lessonNumber]?.concept2 ? {
+        ...CAROUSEL_LESSON_VISUALS[lesson.lessonNumber].concept2,
+        lockTitle: lesson.dials.lockTitle,
+        lockBody: lesson.dials.lockBody,
+        closing: lesson.dials.closing
+      } : {
         variant: "dials",
         dials: lesson.dials.dials,
         lockTitle: lesson.dials.lockTitle,
@@ -97714,7 +97860,11 @@ function buildAutoDeck(date2, lesson, live) {
       kicker: K2,
       title: lesson.contrast.title,
       body: "",
-      payload: {
+      payload: CAROUSEL_LESSON_VISUALS[lesson.lessonNumber]?.contrast ? {
+        ...CAROUSEL_LESSON_VISUALS[lesson.lessonNumber].contrast,
+        cardTitle: lesson.contrast.cardTitle,
+        cardBody: lesson.contrast.cardBody
+      } : {
         variant: "contrast-paths",
         caption: lesson.contrast.caption,
         labels: lesson.contrast.labels,
@@ -97762,7 +97912,7 @@ function buildAutoDeck(date2, lesson, live) {
     status: "published"
   };
 }
-var guardrail, CAROUSEL_LESSONS, CAROUSEL_ROTATION, fmtUsd;
+var guardrail, CAROUSEL_LESSONS, lv, CAROUSEL_LESSON_VISUALS, CAROUSEL_ROTATION, fmtUsd;
 var init_daily_carousel_auto_core = __esm({
   "server/services/daily-carousel-auto-core.ts"() {
     "use strict";
@@ -98259,6 +98409,155 @@ var init_daily_carousel_auto_core = __esm({
         ctaBody: "Review with the cipher free in the VEDD Workforce Academy."
       }
     ];
+    lv = (type, heading, caption, items, center) => ({
+      variant: "lesson-visual",
+      caption,
+      visual: { type, heading, caption, center, items: items.map(([label, note, value]) => ({ label, note, value })) }
+    });
+    CAROUSEL_LESSON_VISUALS = {
+      1: {
+        // Knowledge / Chart — candlestick anatomy + reading order
+        concept1: lv("chart", "Anatomy of a candle fight", "Each candle is one round: wick = how far price reached, body = where it settled. Green close up, red close down. The chart is the fight, drawn.", [
+          ["RESISTANCE", "ceiling sellers defended"],
+          ["PRICE NOW", "last close"],
+          ["SUPPORT", "floor buyers defended"],
+          ["RISK LINE", "under support \u2014 idea wrong here"]
+        ]),
+        concept2: lv("anatomy", "Read the chart in this order", "Trend first, levels second, room third. Skip a step and you are guessing with extra steps.", [
+          ["1 \xB7 TREND", "Higher highs or lower lows? Don't fight the river."],
+          ["2 \xB7 LEVELS", "Floor buyers defended, ceiling sellers capped."],
+          ["3 \xB7 ROOM", "Ceiling right overhead = no trade. Wait."]
+        ])
+      },
+      2: {
+        // Wisdom / Risk rule — guardrail + dials (original, kept)
+        concept1: null,
+        concept2: null
+      },
+      3: {
+        // Understanding / Journal — feelings vs receipts, ledger, loop
+        concept1: lv("contrast", "Feelings vs. receipts", "Left: how it felt, foggy and rewritten. Right: what the receipts say. Understanding lives on the right.", [
+          ["HOW IT FELT", '"I think I chased that one\u2026" \u2014 memory edits itself'],
+          ["WHAT RECEIPTS SAY", "Entry \xB7 stop \xB7 size \xB7 result \xB7 grade \u2014 no argument"]
+        ]),
+        concept2: lv("anatomy", "The ledger page: 5 lines", "A journal entry ain't an essay. Five honest lines, same page, every trade.", [
+          ["WHY", "The setup in one sentence, before entry"],
+          ["LINE", "Entry / stop / size, locked"],
+          ["RESULT", "Win or loss in R \u2014 no hiding"],
+          ["FEELING", "Calm, scared, greedy \u2014 one honest word"],
+          ["LESSON", "What it taught you, win or lose"]
+        ]),
+        contrast: lv("cycle", "The understanding loop", "Plan, trade paper first, write it, see your pattern, plan better. Break the loop and the same loss gets a new date.", [
+          ["PLAN", "written first"],
+          ["TRADE", "paper first"],
+          ["WRITE IT", "5 lines"],
+          ["SEE PATTERN", "receipts"],
+          ["PLAN BETTER", "one fix"]
+        ], "LOOP")
+      },
+      4: {
+        // Culture/Freedom / Routine — day timeline + check flow
+        concept1: lv("timeline", "One routine day, in blocks", "Freedom ain't random. Same blocks, same order, every day \u2014 the mood don't get to rearrange them.", [
+          ["WAKE + WORD", "Lesson + Scripture first"],
+          ["SENTIMENT", "Fear or greed today?"],
+          ["LEVELS", "Floor + ceiling marked calm"],
+          ["PLAN", "Entry/stop/size written"],
+          ["TRADE / WATCH", "Plan only, nothing extra"],
+          ["REVIEW", "Journal before bed"]
+        ]),
+        concept2: lv("flow", "The morning checks, in order", "Checks run like a pilot list: sentiment, levels, plan. No checks, no trades.", [
+          ["SENTIMENT", "Crowd mood known"],
+          ["LEVELS", "Floor + ceiling marked"],
+          ["PLAN WRITTEN", "Before the candle"],
+          ["THEN TRADE", "Or patience"]
+        ])
+      },
+      5: {
+        // Power / Position size — account split + sizing funnel
+        concept1: lv("split", "Where the account actually sits", "One trade risks half of one percent. The other 99.5% stays protected \u2014 that's the power.", [
+          ["Protected stack", "Never on one idea", "99.5"],
+          ["At risk", "One idea's max cost", "0.5"]
+        ]),
+        concept2: lv("funnel", "How size gets counted", "Account narrows to risk, risk narrows by stop distance. What comes out is your size \u2014 math, not mood.", [
+          ["ACCOUNT", "The whole stack you protect"],
+          ["RISK 0.5%", "Most one idea may cost"],
+          ["STOP DISTANCE", "Wider stop = smaller size"],
+          ["POSITION SIZE", "Counted, locked, entered"]
+        ])
+      },
+      6: {
+        // Equality / Revenge trade — just-weight scale + reset flow
+        concept1: lv("scale", "A just weight, every trade", "The scale don't tilt for pain. Trade after a loss weighs exactly like trade after a win.", [
+          ["AFTER A WIN", "Same 0.5%, same bar"],
+          ["AFTER A LOSS", "Same 0.5%, same bar \u2014 no payback size"]
+        ]),
+        concept2: lv("flow", "The tilt reset", "Loss lands, feelings spike, rules answer: same size, same setup bar, or walk away. That's the whole reset.", [
+          ["LOSS LANDS", "Feelings spike"],
+          ["SAME SIZE?", "0.5% or no trade"],
+          ["SAME BAR?", "Would it qualify fresh?"],
+          ["WALK AWAY", "Two losses = session over"]
+        ])
+      },
+      7: {
+        // God / Self-mastery — governor hub + two selves
+        concept1: lv("network", "You govern, tools serve", "You sit in the center. Brain, signals, headlines report to the governor \u2014 none of them outrank your plan.", [
+          ["RULES", "you wrote them"],
+          ["KILL SWITCH", "always yours"],
+          ["BRAIN", "watches + grades"],
+          ["JOURNAL", "you review"],
+          ["PLAN", "drives the day"]
+        ], "YOU"),
+        concept2: lv("contrast", "Two selves, one account", "Governor-you set the plan while calm. Panic-you shows up loud. Self-mastery is which one holds the wheel.", [
+          ["PANIC YOU", "Reacts to every candle, grabs the wheel"],
+          ["GOVERNOR YOU", "Plan drives, fear gets no vote"]
+        ])
+      },
+      8: {
+        // Build/Destroy / Guard — filter funnel + guard build
+        concept1: lv("funnel", "The guard filter", "Setups pour in. The guard destroys proven losers at the gate so only building trades reach your money.", [
+          ["EVERY SETUP", "Ideas knocking"],
+          ["GUARD CHECK", "Proven loser? Blocked"],
+          ["CLEAN SETUPS", "Pass the record test"],
+          ["YOUR ACCOUNT", "Builds, doesn't leak"]
+        ]),
+        concept2: lv("anatomy", "How a guard gets built", "Evidence arms the guard: record first, pattern named, block armed. No record, no block.", [
+          ["RECORD", "Shadow/paper trades graded honestly"],
+          ["PATTERN", "The condition that keeps bleeding, named"],
+          ["BLOCK", "Guard armed \u2014 destroyed at the gate"]
+        ])
+      },
+      9: {
+        // Born / Strategy — blueprint layers + birth flow
+        concept1: lv("layers", "A strategy blueprint", "Born strategies stack: trigger on top of exit on top of size on top of proof. Missing a layer, it ain't a strategy yet.", [
+          ["ENTRY TRIGGER", 'Exact condition that says "now"'],
+          ["EXIT \u2014 WIN + LOSS", "Target and stop written at birth"],
+          ["SIZE 0.5%", "Same refined weight"],
+          ["SHADOW RECORD", "50+ graded trades = the foundation"]
+        ]),
+        concept2: lv("flow", "Born on paper, promoted on proof", "Idea enters the nursery, grades in shadow, masters the bar, then \u2014 your tap \u2014 live. No skipping stages.", [
+          ["IDEA", "Cheap, unproven"],
+          ["SHADOW", "Paper record builds"],
+          ["MASTERY BAR", "50+ trades, +R, controlled DD"],
+          ["YOUR TAP", "Live only after proof"]
+        ])
+      },
+      0: {
+        // Cipher / Review — audit wheel + cipher people
+        concept1: lv("cycle", "The weekly audit wheel", "Close the circle: what paid, what bled, what changes. Then the next cycle starts wiser.", [
+          ["WHAT PAID?", "best setup"],
+          ["WHAT BLED?", "worst leak"],
+          ["GUARD IT", "destroy the leak"],
+          ["ONE CHANGE", "single adjustment"],
+          ["NEW CYCLE", "wiser start"]
+        ], "CIPHER"),
+        concept2: lv("network", "Build in the cipher", "Two are better than one. Review with people who sharpen you \u2014 a threefold cord is not quickly broken.", [
+          ["YOU", "receipts open"],
+          ["ACCOUNTABILITY", "checks your plan"],
+          ["MENTOR LESSON", "Word + Mathematics"],
+          ["COMMUNITY", "shares the lesson"]
+        ], "CIPHER")
+      }
+    };
     CAROUSEL_ROTATION = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
     fmtUsd = (v) => {
       if (v == null || !Number.isFinite(v) || v <= 0) return null;
@@ -100357,8 +100656,8 @@ import { eq as eq19, and as and11, sql as sql13, desc as desc11 } from "drizzle-
 import { scrypt, randomBytes } from "crypto";
 import { promisify } from "util";
 import { z as z2 } from "zod";
-import * as fs19 from "fs";
-import * as path20 from "path";
+import * as fs20 from "fs";
+import * as path21 from "path";
 
 // server/trading-coach.ts
 init_openai();
@@ -100885,9 +101184,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "99109e7f-dirty";
-var BUILD_BRANCH = "feat/brain-monitor-placement";
-var BUILT_AT = "2026-12-13T16:30:45.722Z";
+var BUILD_COMMIT = "638b8a6e-dirty";
+var BUILD_BRANCH = "fix/carousel-subject-specific";
+var BUILT_AT = "2026-12-13T16:57:36.136Z";
 
 // server/stripe.ts
 init_db();
@@ -107263,9 +107562,9 @@ var mediaUpload = multer({
     cb(null, true);
   }
 });
-var uploadsDir2 = path20.join(process.cwd(), "uploads");
-if (!fs19.existsSync(uploadsDir2)) {
-  fs19.mkdirSync(uploadsDir2, { recursive: true });
+var uploadsDir2 = path21.join(process.cwd(), "uploads");
+if (!fs20.existsSync(uploadsDir2)) {
+  fs20.mkdirSync(uploadsDir2, { recursive: true });
 }
 function getCurrentTradingSession() {
   const hour = (/* @__PURE__ */ new Date()).getUTCHours();
@@ -107798,11 +108097,11 @@ async function registerRoutes(app2, existingServer) {
         return res2.status(400).json({ message: "No file uploaded" });
       }
       const fileName = `${uuidv42()}.${req.file.mimetype.split("/")[1]}`;
-      const filePath = path20.join(uploadsDir2, fileName);
+      const filePath = path21.join(uploadsDir2, fileName);
       console.log("Generated filename:", fileName);
       console.log("Full file path:", filePath);
       try {
-        await fs19.promises.writeFile(filePath, req.file.buffer);
+        await fs20.promises.writeFile(filePath, req.file.buffer);
         console.log("File saved successfully to disk");
       } catch (writeError) {
         console.error("Error writing file to disk:", writeError);
@@ -107828,14 +108127,14 @@ async function registerRoutes(app2, existingServer) {
       if (!allowedTypes.includes(req.file.mimetype)) {
         return res2.status(400).json({ message: "Invalid file type. Only JPEG, PNG, GIF, and WebP are allowed." });
       }
-      const avatarsDir = path20.join(process.cwd(), "uploads", "avatars");
-      if (!fs19.existsSync(avatarsDir)) {
-        fs19.mkdirSync(avatarsDir, { recursive: true });
+      const avatarsDir = path21.join(process.cwd(), "uploads", "avatars");
+      if (!fs20.existsSync(avatarsDir)) {
+        fs20.mkdirSync(avatarsDir, { recursive: true });
       }
       const ext = req.file.mimetype.split("/")[1];
       const fileName = `avatar-${req.user.id}-${Date.now()}.${ext}`;
-      const filePath = path20.join(avatarsDir, fileName);
-      await fs19.promises.writeFile(filePath, req.file.buffer);
+      const filePath = path21.join(avatarsDir, fileName);
+      await fs20.promises.writeFile(filePath, req.file.buffer);
       const avatarUrl = `/uploads/avatars/${fileName}`;
       res2.json({ avatarUrl });
     } catch (error) {
@@ -107930,11 +108229,11 @@ async function registerRoutes(app2, existingServer) {
       }
       const extension = filename?.split(".").pop() || "png";
       const generatedFilename = `${uuidv42()}.${extension}`;
-      const filePath = path20.join(uploadsDir2, generatedFilename);
+      const filePath = path21.join(uploadsDir2, generatedFilename);
       const imageUrl = `/uploads/${generatedFilename}`;
       try {
         const imageBuffer = Buffer.from(cleanBase64, "base64");
-        await fs19.promises.writeFile(filePath, imageBuffer);
+        await fs20.promises.writeFile(filePath, imageBuffer);
         console.log("Saved image to", filePath);
       } catch (writeError) {
         console.error("Error saving image to disk:", writeError);
@@ -108067,9 +108366,9 @@ async function registerRoutes(app2, existingServer) {
           const detectedSymbol = analyses.length > 0 ? analyses[analyses.length - 1].symbol : void 0;
           const analysis = await analyzeChartImage(frame.base64, detectedSymbol, req.user?.id);
           const frameFileName = `video_frame_${groupId}_${i + 1}.jpg`;
-          const framePath = path20.join(uploadsDir2, frameFileName);
+          const framePath = path21.join(uploadsDir2, frameFileName);
           const frameBuffer = Buffer.from(frame.base64, "base64");
-          await fs19.promises.writeFile(framePath, frameBuffer);
+          await fs20.promises.writeFile(framePath, frameBuffer);
           const imageUrl = `/uploads/${frameFileName}`;
           await storage.createChartAnalysis({
             userId,
@@ -108469,12 +108768,12 @@ Respond ONLY in valid JSON format with these exact keys:
       if (!imageUrl) {
         return res2.status(400).json({ message: "No image URL provided" });
       }
-      const filePath = path20.join(process.cwd(), imageUrl.replace(/^\//, ""));
+      const filePath = path21.join(process.cwd(), imageUrl.replace(/^\//, ""));
       console.log("Attempting to analyze image at path:", filePath);
-      if (!fs19.existsSync(filePath)) {
-        const alternativePath = path20.join(uploadsDir2, path20.basename(imageUrl));
+      if (!fs20.existsSync(filePath)) {
+        const alternativePath = path21.join(uploadsDir2, path21.basename(imageUrl));
         console.log("Image not found, trying alternative path:", alternativePath);
-        if (!fs19.existsSync(alternativePath)) {
+        if (!fs20.existsSync(alternativePath)) {
           return res2.status(404).json({ message: "Image file not found" });
         }
         console.log("Found image at alternative path");
@@ -108483,7 +108782,7 @@ Respond ONLY in valid JSON format with these exact keys:
           error: "Direct file analysis is deprecated"
         });
       }
-      const imageBuffer = await fs19.promises.readFile(filePath);
+      const imageBuffer = await fs20.promises.readFile(filePath);
       const base64Image = imageBuffer.toString("base64");
       const knownSymbol = req.body.symbol || void 0;
       const analysis = await analyzeChartImage(base64Image, knownSymbol, req.user?.id);
@@ -108658,11 +108957,11 @@ Respond ONLY in valid JSON format with these exact keys:
         const originalImageUrl = analysis.imageUrl;
         console.log("Original image URL:", originalImageUrl);
         const imagePath = originalImageUrl.startsWith("/") ? originalImageUrl.substring(1) : originalImageUrl;
-        const basename2 = path20.basename(imagePath);
+        const basename2 = path21.basename(imagePath);
         console.log("Image basename:", basename2);
-        const originalImagePath = path20.join(process.cwd(), "uploads", basename2);
+        const originalImagePath = path21.join(process.cwd(), "uploads", basename2);
         console.log("Full image path:", originalImagePath);
-        if (!fs19.existsSync(originalImagePath)) {
+        if (!fs20.existsSync(originalImagePath)) {
           console.error("Original image not found at path:", originalImagePath);
           throw new Error(`Original image not found: ${originalImagePath}`);
         }
@@ -108759,13 +109058,13 @@ Respond ONLY in valid JSON format with these exact keys:
   app2.get("/api/shared-image/:filename", (req, res2) => {
     try {
       const filename = req.params.filename;
-      const sanitizedFilename = path20.basename(filename);
-      const sharedPath = path20.join(process.cwd(), "uploads", "shared", sanitizedFilename);
-      if (fs19.existsSync(sharedPath)) {
+      const sanitizedFilename = path21.basename(filename);
+      const sharedPath = path21.join(process.cwd(), "uploads", "shared", sanitizedFilename);
+      if (fs20.existsSync(sharedPath)) {
         return res2.sendFile(sharedPath);
       }
-      const regularPath = path20.join(process.cwd(), "uploads", sanitizedFilename);
-      if (fs19.existsSync(regularPath)) {
+      const regularPath = path21.join(process.cwd(), "uploads", sanitizedFilename);
+      if (fs20.existsSync(regularPath)) {
         return res2.sendFile(regularPath);
       }
       return res2.status(404).json({ message: "Image not found" });
@@ -108777,9 +109076,9 @@ Respond ONLY in valid JSON format with these exact keys:
   app2.get("/api/annotated-image/:filename", (req, res2) => {
     try {
       const filename = req.params.filename;
-      const sanitizedFilename = path20.basename(filename);
-      const annotatedPath = path20.join(process.cwd(), "uploads", "annotated", sanitizedFilename);
-      if (fs19.existsSync(annotatedPath)) {
+      const sanitizedFilename = path21.basename(filename);
+      const annotatedPath = path21.join(process.cwd(), "uploads", "annotated", sanitizedFilename);
+      if (fs20.existsSync(annotatedPath)) {
         return res2.sendFile(annotatedPath);
       }
       return res2.status(404).json({ message: "Annotated image not found" });
@@ -112340,12 +112639,12 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
       });
       const shareId = Date.now().toString(36) + Math.random().toString(36).substring(2, 7);
       const shareCardFileName = `share-card-${shareId}.png`;
-      const shareCardPath = path20.join(process.cwd(), "uploads", "share-cards");
-      if (!fs19.existsSync(shareCardPath)) {
-        fs19.mkdirSync(shareCardPath, { recursive: true });
+      const shareCardPath = path21.join(process.cwd(), "uploads", "share-cards");
+      if (!fs20.existsSync(shareCardPath)) {
+        fs20.mkdirSync(shareCardPath, { recursive: true });
       }
-      const fullPath = path20.join(shareCardPath, shareCardFileName);
-      fs19.writeFileSync(fullPath, shareCardBuffer);
+      const fullPath = path21.join(shareCardPath, shareCardFileName);
+      fs20.writeFileSync(fullPath, shareCardBuffer);
       const shareCardUrl = `/uploads/share-cards/${shareCardFileName}`;
       const shareUrl = `share-${shareId}`;
       const devotion = getDailyScripture2();
@@ -119726,8 +120025,8 @@ Return this EXACT JSON (no markdown, no commentary):
     if (!strat?.plan) return res2.status(404).json({ error: "No active VEDD SS AI plan" });
     try {
       const { createCanvas, loadImage } = await import("canvas");
-      const path24 = await import("path");
-      const fs21 = await import("fs");
+      const path25 = await import("path");
+      const fs22 = await import("fs");
       const { getLiveEngineState: getLiveEngineState3 } = await Promise.resolve().then(() => (init_live_trading_engine(), live_trading_engine_exports));
       const engineState = getLiveEngineState3(userId);
       const engineRunning = engineState?.status === "running";
@@ -119813,8 +120112,8 @@ Return this EXACT JSON (no markdown, no commentary):
       ctx.closePath();
       ctx.fill();
       try {
-        const logoPath = path24.default.join(process.cwd(), "attached_assets", "IMG_3645.png");
-        if (fs21.default.existsSync(logoPath)) {
+        const logoPath = path25.default.join(process.cwd(), "attached_assets", "IMG_3645.png");
+        if (fs22.default.existsSync(logoPath)) {
           const logo = await loadImage(logoPath);
           const lh = 64, lw = logo.width / logo.height * lh;
           ctx.drawImage(logo, 44, 26, lw, lh);
@@ -120075,10 +120374,10 @@ Return this EXACT JSON (no markdown, no commentary):
       }
       const buffer = canvas.toBuffer("image/png");
       const fileName = `vedd-ss-ai-progress-${userId}-${Date.now()}.png`;
-      const outDir = path24.default.join(process.cwd(), "uploads", "share-cards");
-      if (!fs21.default.existsSync(outDir)) fs21.default.mkdirSync(outDir, { recursive: true });
-      const filePath = path24.default.join(outDir, fileName);
-      fs21.default.writeFileSync(filePath, buffer);
+      const outDir = path25.default.join(process.cwd(), "uploads", "share-cards");
+      if (!fs22.default.existsSync(outDir)) fs22.default.mkdirSync(outDir, { recursive: true });
+      const filePath = path25.default.join(outDir, fileName);
+      fs22.default.writeFileSync(filePath, buffer);
       res2.json({
         success: true,
         imageUrl: `/uploads/share-cards/${fileName}`,
@@ -123027,9 +123326,9 @@ Format each recommendation as a clear, concise action item.`;
     }
     global.veddAIBrain[userId] = brain;
     try {
-      const brainDir = path20.join(process.cwd(), "data", "brains");
-      if (!fs19.existsSync(brainDir)) fs19.mkdirSync(brainDir, { recursive: true });
-      fs19.writeFileSync(path20.join(brainDir, `brain_${userId}.json`), JSON.stringify(brain));
+      const brainDir = path21.join(process.cwd(), "data", "brains");
+      if (!fs20.existsSync(brainDir)) fs20.mkdirSync(brainDir, { recursive: true });
+      fs20.writeFileSync(path21.join(brainDir, `brain_${userId}.json`), JSON.stringify(brain));
     } catch (_brainSaveErr) {
     }
     console.log(`[VEDD Brain] Learned from ${combinedTrades.length} trades across ${uniqueSymbols.length} pairs for user ${userId}`);
@@ -123038,9 +123337,9 @@ Format each recommendation as a clear, concise action item.`;
   global.runBrainLearning = runBrainLearning;
   global.loadPersistedBrain = (userId) => {
     try {
-      const p2 = path20.join(process.cwd(), "data", "brains", `brain_${userId}.json`);
-      if (!fs19.existsSync(p2)) return null;
-      const brain = JSON.parse(fs19.readFileSync(p2, "utf-8"));
+      const p2 = path21.join(process.cwd(), "data", "brains", `brain_${userId}.json`);
+      if (!fs20.existsSync(p2)) return null;
+      const brain = JSON.parse(fs20.readFileSync(p2, "utf-8"));
       global.veddAIBrain = global.veddAIBrain || {};
       global.veddAIBrain[userId] = brain;
       return brain;
@@ -123258,9 +123557,9 @@ Format each recommendation as a clear, concise action item.`;
     let brain = g.veddAIBrain[userId];
     if (!brain) {
       try {
-        const p2 = path20.join(process.cwd(), "data", "brains", `brain_${userId}.json`);
-        if (fs19.existsSync(p2)) {
-          brain = JSON.parse(fs19.readFileSync(p2, "utf-8"));
+        const p2 = path21.join(process.cwd(), "data", "brains", `brain_${userId}.json`);
+        if (fs20.existsSync(p2)) {
+          brain = JSON.parse(fs20.readFileSync(p2, "utf-8"));
           g.veddAIBrain[userId] = brain;
         }
       } catch (_) {
@@ -124420,9 +124719,9 @@ Respond with ONLY valid JSON:
         global.veddAIBrain[userId].lastWeeklyScan = scan;
         global.veddAIBrain[userId].weeklyScanInsights = scan.scanInsights;
         try {
-          const brainDir = path20.join(process.cwd(), "data", "brains");
-          if (!fs19.existsSync(brainDir)) fs19.mkdirSync(brainDir, { recursive: true });
-          fs19.writeFileSync(path20.join(brainDir, `brain_${userId}.json`), JSON.stringify(global.veddAIBrain[userId]));
+          const brainDir = path21.join(process.cwd(), "data", "brains");
+          if (!fs20.existsSync(brainDir)) fs20.mkdirSync(brainDir, { recursive: true });
+          fs20.writeFileSync(path21.join(brainDir, `brain_${userId}.json`), JSON.stringify(global.veddAIBrain[userId]));
         } catch (_) {
         }
       }
@@ -125471,20 +125770,20 @@ Respond with ONLY valid JSON:
       });
     }
   });
-  const _polyWalletsFile = path20.join(process.cwd(), "data", "polymarket_wallets.json");
+  const _polyWalletsFile = path21.join(process.cwd(), "data", "polymarket_wallets.json");
   const _loadPolyWallets = () => {
     try {
-      if (fs19.existsSync(_polyWalletsFile)) return JSON.parse(fs19.readFileSync(_polyWalletsFile, "utf-8"));
+      if (fs20.existsSync(_polyWalletsFile)) return JSON.parse(fs20.readFileSync(_polyWalletsFile, "utf-8"));
     } catch {
     }
     return {};
   };
   const _savePolyWallets = (map) => {
     try {
-      const dir = path20.join(process.cwd(), "data");
-      if (!fs19.existsSync(dir)) fs19.mkdirSync(dir, { recursive: true });
+      const dir = path21.join(process.cwd(), "data");
+      if (!fs20.existsSync(dir)) fs20.mkdirSync(dir, { recursive: true });
       const content = JSON.stringify(map, null, 2);
-      fs19.writeFileSync(_polyWalletsFile, content);
+      fs20.writeFileSync(_polyWalletsFile, content);
       backupDurableFile("polymarket_wallets.json", content);
     } catch {
     }
@@ -126955,20 +127254,20 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
     const closed = await closeAllKalshiTrades2(userId);
     res2.json({ success: true, closed, state: getKalshiEngineState2(userId) });
   });
-  const _polyKeysFile = path20.join(process.cwd(), "data", "polymarket_keys.json");
+  const _polyKeysFile = path21.join(process.cwd(), "data", "polymarket_keys.json");
   const _loadPolyKeys = () => {
     try {
-      if (fs19.existsSync(_polyKeysFile)) return JSON.parse(fs19.readFileSync(_polyKeysFile, "utf-8"));
+      if (fs20.existsSync(_polyKeysFile)) return JSON.parse(fs20.readFileSync(_polyKeysFile, "utf-8"));
     } catch {
     }
     return {};
   };
   const _savePolyKeys = (map) => {
     try {
-      const dir = path20.join(process.cwd(), "data");
-      if (!fs19.existsSync(dir)) fs19.mkdirSync(dir, { recursive: true });
+      const dir = path21.join(process.cwd(), "data");
+      if (!fs20.existsSync(dir)) fs20.mkdirSync(dir, { recursive: true });
       const content = JSON.stringify(map, null, 2);
-      fs19.writeFileSync(_polyKeysFile, content);
+      fs20.writeFileSync(_polyKeysFile, content);
       backupDurableFile("polymarket_keys.json", content);
     } catch {
     }
@@ -128251,11 +128550,11 @@ Format your response as JSON with exactly these keys:
       let mediaUrl = null;
       let mediaType = null;
       if (req.file && req.file.buffer) {
-        const fs21 = await import("fs/promises");
-        const path24 = await import("path");
-        const filename = `content-${userId}-day${dayNumber}-${Date.now()}${path24.extname(req.file.originalname)}`;
-        const uploadPath = path24.join(process.cwd(), "uploads", filename);
-        await fs21.writeFile(uploadPath, req.file.buffer);
+        const fs22 = await import("fs/promises");
+        const path25 = await import("path");
+        const filename = `content-${userId}-day${dayNumber}-${Date.now()}${path25.extname(req.file.originalname)}`;
+        const uploadPath = path25.join(process.cwd(), "uploads", filename);
+        await fs22.writeFile(uploadPath, req.file.buffer);
         mediaUrl = `/uploads/${filename}`;
         mediaType = req.file.mimetype.startsWith("video/") ? "video" : "image";
       }
@@ -129068,8 +129367,8 @@ Generate a JSON object with:
       }
       const id = parseInt(streamId);
       const filename = `stream-recording-${streamType}-${id}-${Date.now()}.webm`;
-      const filePath = path20.join(uploadsDir2, filename);
-      fs19.writeFileSync(filePath, file.buffer);
+      const filePath = path21.join(uploadsDir2, filename);
+      fs20.writeFileSync(filePath, file.buffer);
       const recordingUrl = `/uploads/${filename}`;
       if (streamType === "schedule") {
         const schedule = await storage.getSchedule(id);
@@ -134223,6 +134522,7 @@ ${CAROUSEL_RULES_PROMPT2}`, count, u?.id);
         console.error("[devotional] hero image generation failed (non-fatal):", err.message);
       }
       const inserted = await insertDevotional({ date: today, ...generated, heroImage });
+      Promise.resolve().then(() => (init_devotional_narration(), devotional_narration_exports)).then((m) => m.ensureDevotionalNarration(today, inserted[0] || generated)).catch((e) => console.warn("[devotional-narration] pre-generate failed:", e?.message));
       res2.json(inserted[0] || inserted);
     } catch (err) {
       console.error("[devotional] GET today failed:", err);
@@ -134253,6 +134553,25 @@ ${CAROUSEL_RULES_PROMPT2}`, count, u?.id);
       res2.json({ ...d, date: d.date instanceof Date ? d.date.toISOString().slice(0, 10) : String(d.date).slice(0, 10) });
     } catch (err) {
       res2.status(500).json({ error: err.message });
+    }
+  });
+  app2.get("/api/devotionals/:date/narration", async (req, res2) => {
+    try {
+      const { date: date2 } = req.params;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date2)) return res2.status(400).json({ error: "date must be YYYY-MM-DD" });
+      const raw = await db.execute(
+        sql13`SELECT * FROM devotionals WHERE is_published = true AND date = ${date2} LIMIT 1`
+      );
+      const rows = Array.isArray(raw) ? raw : raw.rows || [];
+      if (!rows.length) return res2.status(404).json({ error: "No devotional for that date" });
+      const { ensureDevotionalNarration: ensureDevotionalNarration2 } = await Promise.resolve().then(() => (init_devotional_narration(), devotional_narration_exports));
+      const file = await ensureDevotionalNarration2(date2, rows[0]);
+      res2.set({ "Content-Type": "audio/mpeg", "Cache-Control": "public, max-age=86400" });
+      const { createReadStream } = await import("fs");
+      createReadStream(file).pipe(res2);
+    } catch (err) {
+      console.warn("[devotional-narration] failed:", err?.message);
+      res2.status(503).json({ error: "G-voice narration is warming up \u2014 try Listen again in a minute." });
     }
   });
   app2.post("/api/devotionals/generate", async (req, res2) => {
@@ -134967,10 +135286,10 @@ ${CAROUSEL_RULES_PROMPT2}`, count, u?.id);
       return res2.status(403).json({ error: "Admin access required" });
     }
     try {
-      const dataFile = path20.join(process.cwd(), "data", "curricula.json");
+      const dataFile = path21.join(process.cwd(), "data", "curricula.json");
       let curricula = [];
       try {
-        curricula = JSON.parse(fs19.readFileSync(dataFile, "utf-8"));
+        curricula = JSON.parse(fs20.readFileSync(dataFile, "utf-8"));
       } catch {
       }
       const entry = {
@@ -134980,8 +135299,8 @@ ${CAROUSEL_RULES_PROMPT2}`, count, u?.id);
         ...req.body
       };
       curricula.push(entry);
-      fs19.mkdirSync(path20.join(process.cwd(), "data"), { recursive: true });
-      fs19.writeFileSync(dataFile, JSON.stringify(curricula, null, 2));
+      fs20.mkdirSync(path21.join(process.cwd(), "data"), { recursive: true });
+      fs20.writeFileSync(dataFile, JSON.stringify(curricula, null, 2));
       res2.json({ success: true, id: entry.id, message: "Curriculum saved to Academy" });
     } catch (err) {
       res2.status(500).json({ error: err.message });
@@ -134990,10 +135309,10 @@ ${CAROUSEL_RULES_PROMPT2}`, count, u?.id);
   app2.get("/api/workforce/modules", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Unauthorized" });
     try {
-      const dataFile = path20.join(process.cwd(), "data", "curricula.json");
+      const dataFile = path21.join(process.cwd(), "data", "curricula.json");
       let saved = [];
       try {
-        saved = JSON.parse(fs19.readFileSync(dataFile, "utf-8"));
+        saved = JSON.parse(fs20.readFileSync(dataFile, "utf-8"));
       } catch {
       }
       res2.json({ modules: saved, total: saved.length + 12 });
@@ -135082,10 +135401,10 @@ ${CAROUSEL_RULES_PROMPT2}`, count, u?.id);
   });
   app2.get("/api/verify/:certId", async (req, res2) => {
     try {
-      const dataFile = path20.join(process.cwd(), "data", "certificates.json");
+      const dataFile = path21.join(process.cwd(), "data", "certificates.json");
       let certs = [];
       try {
-        certs = JSON.parse(fs19.readFileSync(dataFile, "utf-8"));
+        certs = JSON.parse(fs20.readFileSync(dataFile, "utf-8"));
       } catch {
       }
       const cert = certs.find((c) => c.certId === req.params.certId);
@@ -137148,14 +137467,14 @@ ${CAROUSEL_RULES_PROMPT2}`, count, u?.id);
 
 // server/vite.ts
 import express from "express";
-import fs20 from "fs";
-import path22 from "path";
+import fs21 from "fs";
+import path23 from "path";
 import { createServer as createViteServer, createLogger } from "vite";
 
 // vite.config.ts
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import path21 from "path";
+import path22 from "path";
 var isReplit = process.env.REPL_ID !== void 0;
 var replitPlugins = isReplit ? [
   (await import("@replit/vite-plugin-shadcn-theme-json")).default(),
@@ -137174,14 +137493,14 @@ var vite_config_default = defineConfig({
   ],
   resolve: {
     alias: {
-      "@": path21.resolve(import.meta.dirname, "client", "src"),
-      "@shared": path21.resolve(import.meta.dirname, "shared"),
-      "@assets": path21.resolve(import.meta.dirname, "attached_assets")
+      "@": path22.resolve(import.meta.dirname, "client", "src"),
+      "@shared": path22.resolve(import.meta.dirname, "shared"),
+      "@assets": path22.resolve(import.meta.dirname, "attached_assets")
     }
   },
-  root: path21.resolve(import.meta.dirname, "client"),
+  root: path22.resolve(import.meta.dirname, "client"),
   build: {
-    outDir: path21.resolve(import.meta.dirname, "dist/public"),
+    outDir: path22.resolve(import.meta.dirname, "dist/public"),
     emptyOutDir: true,
     chunkSizeWarningLimit: 4e3,
     rollupOptions: {
@@ -137457,13 +137776,13 @@ async function setupVite(app2, server) {
       return res2.status(404).json({ error: "Not found", path: url2 });
     }
     try {
-      const clientTemplate = path22.resolve(
+      const clientTemplate = path23.resolve(
         import.meta.dirname,
         "..",
         "client",
         "index.html"
       );
-      let template = await fs20.promises.readFile(clientTemplate, "utf-8");
+      let template = await fs21.promises.readFile(clientTemplate, "utf-8");
       template = template.replace(
         `src="/src/main.tsx"`,
         `src="/src/main.tsx?v=${TEMPLATE_VERSION}"`
@@ -137485,9 +137804,9 @@ async function setupVite(app2, server) {
   });
 }
 function serveStatic(app2) {
-  const distPath = path22.resolve(import.meta.dirname, "..", "dist", "public");
-  console.log(`[serveStatic] Looking for dist at: ${distPath} \u2014 exists: ${fs20.existsSync(distPath)}`);
-  if (!fs20.existsSync(distPath)) {
+  const distPath = path23.resolve(import.meta.dirname, "..", "dist", "public");
+  console.log(`[serveStatic] Looking for dist at: ${distPath} \u2014 exists: ${fs21.existsSync(distPath)}`);
+  if (!fs21.existsSync(distPath)) {
     throw new Error(
       `Could not find the build directory: ${distPath}, make sure to build the client first`
     );
@@ -137508,7 +137827,7 @@ function serveStatic(app2) {
       }
     }
   }));
-  const indexPath = path22.resolve(distPath, "index.html");
+  const indexPath = path23.resolve(distPath, "index.html");
   const versionScript = `<script>
 (function(){
   try{
@@ -137544,7 +137863,7 @@ function serveStatic(app2) {
         "Expires": "0",
         "Content-Type": "text/html; charset=utf-8"
       });
-      let html = await fs20.promises.readFile(indexPath, "utf-8");
+      let html = await fs21.promises.readFile(indexPath, "utf-8");
       html = await injectBlogSeoMeta(html, req.originalUrl);
       html = injectJoinSeoMeta(html, req.originalUrl);
       html = await injectShareSeoMeta(html, req.originalUrl);
@@ -137557,7 +137876,7 @@ function serveStatic(app2) {
 }
 
 // server/index.ts
-import path23 from "path";
+import path24 from "path";
 
 // server/auth.ts
 init_storage();
@@ -138646,13 +138965,13 @@ httpServer.listen(PORT, "0.0.0.0", () => {
   log(`serving on port ${PORT}`);
 });
 setupAuth(app);
-app.use("/uploads", express2.static(path23.join(process.cwd(), "uploads")));
-app.use("/ea-templates", express2.static(path23.join(process.cwd(), "public/ea-templates")));
-app.use("/downloads", express2.static(path23.join(process.cwd(), "public/downloads"), {
+app.use("/uploads", express2.static(path24.join(process.cwd(), "uploads")));
+app.use("/ea-templates", express2.static(path24.join(process.cwd(), "public/ea-templates")));
+app.use("/downloads", express2.static(path24.join(process.cwd(), "public/downloads"), {
   setHeaders: (res2, filePath) => {
     if (filePath.endsWith(".mq5")) {
       res2.setHeader("Content-Type", "text/plain; charset=utf-8");
-      res2.setHeader("Content-Disposition", 'attachment; filename="' + path23.basename(filePath) + '"');
+      res2.setHeader("Content-Disposition", 'attachment; filename="' + path24.basename(filePath) + '"');
     }
   }
 }));
@@ -138663,7 +138982,7 @@ app.use("/lesson-media", express2.static(process.env.LESSON_MEDIA_DIR || "/opt/v
 }));
 app.use((req, res2, next) => {
   const start = Date.now();
-  const path24 = req.path;
+  const path25 = req.path;
   let capturedJsonResponse = void 0;
   const originalResJson = res2.json;
   res2.json = function(bodyJson, ...args) {
@@ -138672,8 +138991,8 @@ app.use((req, res2, next) => {
   };
   res2.on("finish", () => {
     const duration = Date.now() - start;
-    if (path24.startsWith("/api")) {
-      let logLine = `${req.method} ${path24} ${res2.statusCode} in ${duration}ms`;
+    if (path25.startsWith("/api")) {
+      let logLine = `${req.method} ${path25} ${res2.statusCode} in ${duration}ms`;
       if (capturedJsonResponse) {
         logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
       }

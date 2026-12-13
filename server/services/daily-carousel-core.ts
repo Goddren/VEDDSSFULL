@@ -28,7 +28,7 @@ export type CarouselSlideType = (typeof CAROUSEL_SLIDE_TYPES)[number];
 
 /** The concept-diagram variants: each one teaches the day's exact
  *  subject as a drawn mechanism, never decoration. */
-export const CAROUSEL_CONCEPT_VARIANTS = ['guardrail', 'dials', 'contrast-paths'] as const;
+export const CAROUSEL_CONCEPT_VARIANTS = ['guardrail', 'dials', 'contrast-paths', 'lesson-visual'] as const;
 export type CarouselConceptVariant = (typeof CAROUSEL_CONCEPT_VARIANTS)[number];
 
 export interface CarouselSlide {
@@ -308,6 +308,15 @@ export function validateCarouselInput(body: any): CarouselValidation {
     if (type === 'concept-diagram' &&
         !(CAROUSEL_CONCEPT_VARIANTS as readonly string[]).includes(String(payload.variant))) {
       return { ok: false, error: `Slide ${i + 1} concept-diagram variant must be one of: ${CAROUSEL_CONCEPT_VARIANTS.join(', ')}.` };
+    }
+    if (type === 'concept-diagram' && payload.variant === 'lesson-visual') {
+      const vis: any = (payload as any).visual;
+      const TYPES = ['flow','cycle','contrast','scale','funnel','timeline','anatomy','gauge','dials','guardrail','chart','split','layers','network'];
+      if (!isPlainObject(vis) || !TYPES.includes(String(vis.type)) ||
+          !Array.isArray(vis.items) || vis.items.length < 2 ||
+          vis.items.some((it: any) => !isPlainObject(it) || !String(it.label ?? '').trim())) {
+        return { ok: false, error: `Slide ${i + 1} lesson-visual needs a valid type and labeled items.` };
+      }
     }
     slides.push({ type, kicker, title, body: slideBody, payload });
   }

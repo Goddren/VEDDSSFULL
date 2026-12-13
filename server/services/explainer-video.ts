@@ -38,6 +38,7 @@ import { runFfmpeg, probe } from './ffmpeg';
 import { findLogo } from './video-branding';
 import { persistBuffer } from './content-asset-store';
 import { applyVideoAudio, videoAudioEnabled, type VideoAudioMeta } from './video-audio';
+import { presenterGenderOf, presenterVoiceDirection, type PresenterGender } from './presenter-voice';
 import { PATTERNS, PATTERN_KEYS, chartFilter } from './chart-overlay';
 import { APP_SCREEN_IDS, screenCatalogForPrompt, screenImagePath, screenCardGeometry } from './app-screens';
 import { isProviderBenched, recordProviderOutcome, creditBenchSnapshot } from './provider-credit';
@@ -55,7 +56,7 @@ const MAX_WAIT_MS = 8 * 60 * 1000;
  *  into the scene as a phone card (never an AI-invented app background). A scene gets one or the other. */
 export interface ExplainerScene { narration: string; visual: string; chart?: string | null; screen?: string | null }
 /** presenter + setting are reused word for word in every scene so it is one person, one place. */
-export interface ExplainerScript { title: string; caption: string; presenter: string; setting: string; scenes: ExplainerScene[] }
+export interface ExplainerScript { title: string; caption: string; presenter: string; presenterGender: PresenterGender; setting: string; scenes: ExplainerScene[] }
 
 // VEDD's audience and look: Black presenters, urban street settings.
 const DEFAULT_PRESENTER = 'a young Black man in his mid-20s with short twists, wearing a black hoodie, a thin gold chain and a fitted cap';
@@ -423,6 +424,7 @@ async function runJob(id: number, userId: number, input: string, aspect: Explain
     const muted = await assemble(sceneUrls, aspect, chartArgs, screenArgs, { muteScenes: true });
     const mixed = await applyVideoAudio(muted, {
       narrationText: adNarrationText(script), userId, narrationMaxWords: AD_NARRATION_MAX_WORDS,
+      presenterGender: presenterGenderOf(script.presenterGender, script.presenter),
     }).catch(() => null);
     if (mixed && mixed.audio.narration !== 'none') {
       video = mixed.buffer;
@@ -432,7 +434,7 @@ async function runJob(id: number, userId: number, input: string, aspect: Explain
       audioMeta = {
         narration: 'none',
         musicBed: mixed?.audio.musicBed ?? 'none',
-        reason: "Yusuf's voiceover could not be added — this video uses the presenter's built-in voice instead.",
+        reason: "The matched voiceover could not be added — this video uses the presenter's built-in voice instead.",
       };
     }
   } else {
@@ -493,7 +495,8 @@ export async function writeScript(input: string, userId: number, sceneCount: num
 Scene 1 = a hook that names the problem. Middle scenes = the lesson in plain steps with one concrete example (real chart terms: candles, support, stop loss, etc.). Last scene = soft call to action: "Try VEDD AI free at veddbuild dot com".
 
 Cast ONE presenter and ONE setting for the whole video:
-- "presenter": a young Black person (man or woman), described precisely so every scene shows the same person: age, hair, outfit (streetwear: hoodie, puffer, fitted cap, sneakers, chains). 15-30 words.
+- "presenter": a young Black person (man or woman), described precisely so every scene shows the same person: age, hair, outfit (streetwear: hoodie, puffer, fitted cap, sneakers, chains). 15-30 words. The SAME person in every scene, speaking only their own lines.
+- "presenterGender": "female" if the presenter is a woman, "male" if a man — the voice is matched to this, so it must agree with the presenter description.
 - "setting": an urban street location in a US city (rooftop, corner store front, brownstone stoop, basketball court, subway platform, graffiti wall at night, barbershop). 15-30 words.
 
 Each scene is one continuous 8-second shot:
@@ -505,7 +508,7 @@ Use a chart in at least one middle scene when the subject involves a pattern, le
 ${screenCatalogForPrompt()}
 Never invent or describe a fake app screen, page or button in "visual": when the app needs to be shown, it is shown with a screen id or not at all. A scene gets a chart OR a screen, never both. Use a screen in at least one scene when the subject is the app itself.
 
-JSON: {"title":"...","caption":"one-line social caption with a question","presenter":"...","setting":"...","scenes":[{"narration":"...","visual":"...","chart":null,"screen":null}]}` },
+JSON: {"title":"...","caption":"one-line social caption with a question","presenter":"...","presenterGender":"male","setting":"...","scenes":[{"narration":"...","visual":"...","chart":null,"screen":null}]}` },
     ],
     response_format: { type: 'json_object' },
     max_tokens: 1500,
@@ -524,7 +527,7 @@ JSON: {"title":"...","caption":"one-line social caption with a question","presen
   if (scenes.length < 2) throw new Error('script generation returned too few scenes');
   const presenter = String(out.presenter || '').trim().slice(0, 300) || DEFAULT_PRESENTER;
   const setting = (settingOverride || '').trim().slice(0, 300) || String(out.setting || '').trim().slice(0, 300) || DEFAULT_SETTING;
-  return { title: String(out.title || 'VEDD lesson').slice(0, 120), caption: String(out.caption || '').slice(0, 300), presenter, setting, scenes };
+  return { title: String(out.title || 'VEDD lesson').slice(0, 120), caption: String(out.caption || '').slice(0, 300), presenter, presenterGender: presenterGenderOf(out.presenterGender, presenter), setting, scenes };
 }
 
 /* ── Daily info-ad script (the Today flow) ─────────────────────────────────
@@ -553,7 +556,8 @@ Exactly 4 scenes, in this order:
 - Scene 4 — CTA: a clear invitation to try VEDD AI free at veddbuild dot com. Join/try language only — never earnings language.
 
 Cast ONE presenter and ONE setting for the whole video:
-- "presenter": a young Black person (man or woman), described precisely so every scene shows the same person: age, hair, outfit (streetwear: hoodie, puffer, fitted cap, sneakers, chains). 15-30 words.
+- "presenter": a young Black person (man or woman), described precisely so every scene shows the same person: age, hair, outfit (streetwear: hoodie, puffer, fitted cap, sneakers, chains). 15-30 words. The SAME person in every scene, speaking only their own lines.
+- "presenterGender": "female" if the presenter is a woman, "male" if a man — the voice is matched to this, so it must agree with the presenter description.
 - "setting": an urban street location in a US city (rooftop, corner store front, brownstone stoop, basketball court, subway platform, graffiti wall at night, barbershop). 15-30 words.
 
 Each scene is one continuous 8-second shot:
@@ -597,7 +601,7 @@ export async function writeAdScript(input: string, userId: number, settingOverri
   if (scenes.length < 3) throw new Error('ad script generation returned too few scenes');
   const presenter = String(out.presenter || '').trim().slice(0, 300) || DEFAULT_PRESENTER;
   const setting = (settingOverride || '').trim().slice(0, 300) || String(out.setting || '').trim().slice(0, 300) || DEFAULT_SETTING;
-  return { title: String(out.title || 'VEDD — today').slice(0, 120), caption: String(out.caption || '').slice(0, 300), presenter, setting, scenes };
+  return { title: String(out.title || 'VEDD — today').slice(0, 120), caption: String(out.caption || '').slice(0, 300), presenter, presenterGender: presenterGenderOf(out.presenterGender, presenter), setting, scenes };
 }
 
 const SCENE_NEGATIVE_PROMPT = 'subtitles, captions, on-screen text, watermark, logo, distorted hands, extra fingers, office, corporate suit, business attire, different person';
@@ -620,11 +624,11 @@ async function renderScene(scene: ExplainerScene, script: ExplainerScript, aspec
   const prompt = presenterImage
     ? `The person in the starting image is the presenter — keep their exact face, hair and appearance in every frame. Setting: ${script.setting}. ${scene.visual} ${framing} `
       + `Authentic urban street style, cinematic 35mm look, natural skin tones, warm gold light, shallow depth of field, handheld-smooth camera. `
-      + `The presenter speaks directly to the camera and says: "${scene.narration.replace(/"/g, "'")}" `
+      + `${presenterVoiceDirection(presenterGenderOf(script.presenterGender, script.presenter))} The presenter speaks directly to the camera and says: "${scene.narration.replace(/"/g, "'")}" `
       + `Light hip-hop beat under the voice. No subtitles, no on-screen text, no logos.`
     : `Presenter: ${script.presenter}. Setting: ${script.setting}. ${scene.visual} ${framing} `
       + `Authentic urban street style, cinematic 35mm look, natural skin tones, warm gold light, shallow depth of field, handheld-smooth camera. `
-      + `The presenter speaks directly to the camera and says: "${scene.narration.replace(/"/g, "'")}" `
+      + `${presenterVoiceDirection(presenterGenderOf(script.presenterGender, script.presenter))} The presenter speaks directly to the camera and says: "${scene.narration.replace(/"/g, "'")}" `
       + `Light hip-hop beat under the voice. No subtitles, no on-screen text, no logos.`;
   const orAspect: '9:16' | '16:9' = aspect === '16:9' ? '16:9' : '9:16';
 

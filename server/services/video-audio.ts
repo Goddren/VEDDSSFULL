@@ -31,6 +31,7 @@
  * something is 'none'). Kill switch: VIDEO_AUDIO=off skips the stage
  * entirely and restores the old silent behavior exactly.
  */
+import { voiceForPresenterGender, type PresenterGender } from './presenter-voice';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -50,7 +51,7 @@ const MAX_NARRATION_WORDS = 35;
 const TTS_TIMEOUT_MS = 30000;
 // ABBA's urban_male preset: Yusuf Hakeem Kiser (ElevenLabs Voice Library).
 // OpenRouter's ElevenLabs models accept library voices by raw ID.
-const DEFAULT_TTS_VOICE = 'nJvj5shg2xu1GKGxqfkE';
+const DEFAULT_TTS_VOICE = 'nJvj5shg2xu1GKGxqfkE'; // male default; see presenter-voice.ts
 const DEFAULT_TTS_MODEL = 'elevenlabs/eleven-turbo-v2.5';
 // Same fallback model the ABBA chain uses on OpenRouter.
 const FALLBACK_TTS_MODEL = 'openai/gpt-4o-mini-tts-2025-12-15';
@@ -183,21 +184,27 @@ async function tryOpenRouterSpeech(key: string, model: string, voice: string, te
  * order), OpenAI gpt-4o-mini-tts 'onyx' as the fallback. Returns null when
  * no key is configured or every attempt fails — never throws.
  */
-export async function synthesizeNarration(text: string): Promise<SpeechResult | null> {
+export async function synthesizeNarration(text: string, presenterGender: PresenterGender = 'male'): Promise<SpeechResult | null> {
   const key = process.env.OPENROUTER_API_KEY;
   if (!key) {
     console.warn('[video-audio] OPENROUTER_API_KEY not set — narration skipped');
     return null;
   }
+  // Voice derives from presenter gender — mismatch impossible.
+  // VIDEO_TTS_VOICE override applies to the MALE voice only; a female
+  // presenter always gets the female voice.
+  const genderVoice = voiceForPresenterGender(presenterGender);
   const primary = {
     model: (process.env.VIDEO_TTS_MODEL || '').trim() || DEFAULT_TTS_MODEL,
-    voice: (process.env.VIDEO_TTS_VOICE || '').trim() || DEFAULT_TTS_VOICE,
+    voice: presenterGender === 'male'
+      ? (process.env.VIDEO_TTS_VOICE || '').trim() || genderVoice.elevenLabs
+      : genderVoice.elevenLabs,
   };
   const attempts = [primary];
   if (primary.model !== FALLBACK_TTS_MODEL) {
-    attempts.push({ model: FALLBACK_TTS_MODEL, voice: FALLBACK_TTS_VOICE });
-  } else if (!process.env.VIDEO_TTS_VOICE) {
-    primary.voice = FALLBACK_TTS_VOICE; // an OpenAI model can't use an ElevenLabs voice ID
+    attempts.push({ model: FALLBACK_TTS_MODEL, voice: genderVoice.openai });
+  } else {
+    primary.voice = genderVoice.openai; // an OpenAI model can't use an ElevenLabs voice ID
   }
   for (const a of attempts) {
     const hit = await tryOpenRouterSpeech(key, a.model, a.voice, text);
@@ -218,6 +225,8 @@ export interface ApplyAudioOptions {
    *  longer narrated pieces (the daily info-ad: 4 scenes ≈ 70 words, CTA
    *  included) pass a higher cap so the ending is never truncated away. */
   narrationMaxWords?: number;
+  /** Presenter gender — narration voice derives from it. Default male (G). */
+  presenterGender?: PresenterGender;
 }
 
 /**
@@ -253,7 +262,7 @@ export async function applyVideoAudio(video: Buffer, opts: ApplyAudioOptions = {
     let speech: SpeechResult | null = null;
     let narrFile: string | null = null;
     if (text) {
-      speech = await synthesizeNarration(text);
+      speech = await synthesizeNarration(text, opts.presenterGender ?? 'male');
       if (speech) {
         narrFile = path.join(dir, 'narr.mp3');
         fs.writeFileSync(narrFile, speech.buffer);

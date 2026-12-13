@@ -417,6 +417,84 @@ export const CAROUSEL_LESSONS: LessonTemplate[] = [
   },
 ];
 
+
+/* ── Subject-specific concept visuals (Dec 13, 2026) ─────────────────
+   Chris: "more specific to the subject not same images from previous
+   day just changing the info." Every lesson gets its OWN visual
+   metaphor drawn from the subject itself — candlestick anatomy for
+   Chart, a ledger page for Journal, a day timeline for Routine, a
+   balance scale for Equality, an audit wheel for Cipher — reusing
+   the 14 lesson-visual diagram types. No two lessons share the same
+   diagram sequence (check script asserts uniqueness). */
+type LVItem = [string, string, string?];
+const lv = (type: string, heading: string, caption: string, items: LVItem[], center?: string) => ({
+  variant: 'lesson-visual',
+  caption,
+  visual: { type, heading, caption, center, items: items.map(([label, note, value]) => ({ label, note, value })) },
+});
+
+export const CAROUSEL_LESSON_VISUALS: Record<number, { concept1: any; concept2: any; contrast?: any }> = {
+  1: { // Knowledge / Chart — candlestick anatomy + reading order
+    concept1: lv('chart', 'Anatomy of a candle fight', 'Each candle is one round: wick = how far price reached, body = where it settled. Green close up, red close down. The chart is the fight, drawn.', [
+      ['RESISTANCE', 'ceiling sellers defended'], ['PRICE NOW', 'last close'], ['SUPPORT', 'floor buyers defended'], ['RISK LINE', 'under support — idea wrong here']]),
+    concept2: lv('anatomy', 'Read the chart in this order', 'Trend first, levels second, room third. Skip a step and you are guessing with extra steps.', [
+      ['1 · TREND', 'Higher highs or lower lows? Don\'t fight the river.'], ['2 · LEVELS', 'Floor buyers defended, ceiling sellers capped.'], ['3 · ROOM', 'Ceiling right overhead = no trade. Wait.']]),
+  },
+  2: { // Wisdom / Risk rule — guardrail + dials (original, kept)
+    concept1: null, concept2: null,
+  },
+  3: { // Understanding / Journal — feelings vs receipts, ledger, loop
+    concept1: lv('contrast', 'Feelings vs. receipts', 'Left: how it felt, foggy and rewritten. Right: what the receipts say. Understanding lives on the right.', [
+      ['HOW IT FELT', '"I think I chased that one…" — memory edits itself'], ['WHAT RECEIPTS SAY', 'Entry · stop · size · result · grade — no argument']]),
+    concept2: lv('anatomy', 'The ledger page: 5 lines', 'A journal entry ain\'t an essay. Five honest lines, same page, every trade.', [
+      ['WHY', 'The setup in one sentence, before entry'], ['LINE', 'Entry / stop / size, locked'], ['RESULT', 'Win or loss in R — no hiding'], ['FEELING', 'Calm, scared, greedy — one honest word'], ['LESSON', 'What it taught you, win or lose']]),
+    contrast: lv('cycle', 'The understanding loop', 'Plan, trade paper first, write it, see your pattern, plan better. Break the loop and the same loss gets a new date.', [
+      ['PLAN', 'written first'], ['TRADE', 'paper first'], ['WRITE IT', '5 lines'], ['SEE PATTERN', 'receipts'], ['PLAN BETTER', 'one fix']], 'LOOP'),
+  },
+  4: { // Culture/Freedom / Routine — day timeline + check flow
+    concept1: lv('timeline', 'One routine day, in blocks', 'Freedom ain\'t random. Same blocks, same order, every day — the mood don\'t get to rearrange them.', [
+      ['WAKE + WORD', 'Lesson + Scripture first'], ['SENTIMENT', 'Fear or greed today?'], ['LEVELS', 'Floor + ceiling marked calm'], ['PLAN', 'Entry/stop/size written'], ['TRADE / WATCH', 'Plan only, nothing extra'], ['REVIEW', 'Journal before bed']]),
+    concept2: lv('flow', 'The morning checks, in order', 'Checks run like a pilot list: sentiment, levels, plan. No checks, no trades.', [
+      ['SENTIMENT', 'Crowd mood known'], ['LEVELS', 'Floor + ceiling marked'], ['PLAN WRITTEN', 'Before the candle'], ['THEN TRADE', 'Or patience']]),
+  },
+  5: { // Power / Position size — account split + sizing funnel
+    concept1: lv('split', 'Where the account actually sits', 'One trade risks half of one percent. The other 99.5% stays protected — that\'s the power.', [
+      ['Protected stack', 'Never on one idea', '99.5'], ['At risk', 'One idea\'s max cost', '0.5']]),
+    concept2: lv('funnel', 'How size gets counted', 'Account narrows to risk, risk narrows by stop distance. What comes out is your size — math, not mood.', [
+      ['ACCOUNT', 'The whole stack you protect'], ['RISK 0.5%', 'Most one idea may cost'], ['STOP DISTANCE', 'Wider stop = smaller size'], ['POSITION SIZE', 'Counted, locked, entered']]),
+  },
+  6: { // Equality / Revenge trade — just-weight scale + reset flow
+    concept1: lv('scale', 'A just weight, every trade', 'The scale don\'t tilt for pain. Trade after a loss weighs exactly like trade after a win.', [
+      ['AFTER A WIN', 'Same 0.5%, same bar'], ['AFTER A LOSS', 'Same 0.5%, same bar — no payback size']]),
+    concept2: lv('flow', 'The tilt reset', 'Loss lands, feelings spike, rules answer: same size, same setup bar, or walk away. That\'s the whole reset.', [
+      ['LOSS LANDS', 'Feelings spike'], ['SAME SIZE?', '0.5% or no trade'], ['SAME BAR?', 'Would it qualify fresh?'], ['WALK AWAY', 'Two losses = session over']]),
+  },
+  7: { // God / Self-mastery — governor hub + two selves
+    concept1: lv('network', 'You govern, tools serve', 'You sit in the center. Brain, signals, headlines report to the governor — none of them outrank your plan.', [
+      ['RULES', 'you wrote them'], ['KILL SWITCH', 'always yours'], ['BRAIN', 'watches + grades'], ['JOURNAL', 'you review'], ['PLAN', 'drives the day']], 'YOU'),
+    concept2: lv('contrast', 'Two selves, one account', 'Governor-you set the plan while calm. Panic-you shows up loud. Self-mastery is which one holds the wheel.', [
+      ['PANIC YOU', 'Reacts to every candle, grabs the wheel'], ['GOVERNOR YOU', 'Plan drives, fear gets no vote']]),
+  },
+  8: { // Build/Destroy / Guard — filter funnel + guard build
+    concept1: lv('funnel', 'The guard filter', 'Setups pour in. The guard destroys proven losers at the gate so only building trades reach your money.', [
+      ['EVERY SETUP', 'Ideas knocking'], ['GUARD CHECK', 'Proven loser? Blocked'], ['CLEAN SETUPS', 'Pass the record test'], ['YOUR ACCOUNT', 'Builds, doesn\'t leak']]),
+    concept2: lv('anatomy', 'How a guard gets built', 'Evidence arms the guard: record first, pattern named, block armed. No record, no block.', [
+      ['RECORD', 'Shadow/paper trades graded honestly'], ['PATTERN', 'The condition that keeps bleeding, named'], ['BLOCK', 'Guard armed — destroyed at the gate']]),
+  },
+  9: { // Born / Strategy — blueprint layers + birth flow
+    concept1: lv('layers', 'A strategy blueprint', 'Born strategies stack: trigger on top of exit on top of size on top of proof. Missing a layer, it ain\'t a strategy yet.', [
+      ['ENTRY TRIGGER', 'Exact condition that says "now"'], ['EXIT — WIN + LOSS', 'Target and stop written at birth'], ['SIZE 0.5%', 'Same refined weight'], ['SHADOW RECORD', '50+ graded trades = the foundation']]),
+    concept2: lv('flow', 'Born on paper, promoted on proof', 'Idea enters the nursery, grades in shadow, masters the bar, then — your tap — live. No skipping stages.', [
+      ['IDEA', 'Cheap, unproven'], ['SHADOW', 'Paper record builds'], ['MASTERY BAR', '50+ trades, +R, controlled DD'], ['YOUR TAP', 'Live only after proof']]),
+  },
+  0: { // Cipher / Review — audit wheel + cipher people
+    concept1: lv('cycle', 'The weekly audit wheel', 'Close the circle: what paid, what bled, what changes. Then the next cycle starts wiser.', [
+      ['WHAT PAID?', 'best setup'], ['WHAT BLED?', 'worst leak'], ['GUARD IT', 'destroy the leak'], ['ONE CHANGE', 'single adjustment'], ['NEW CYCLE', 'wiser start']], 'CIPHER'),
+    concept2: lv('network', 'Build in the cipher', 'Two are better than one. Review with people who sharpen you — a threefold cord is not quickly broken.', [
+      ['YOU', 'receipts open'], ['ACCOUNTABILITY', 'checks your plan'], ['MENTOR LESSON', 'Word + Mathematics'], ['COMMUNITY', 'shares the lesson']], 'CIPHER'),
+  },
+};
+
 /** Rotation order: 1 Knowledge → 9 Born → 0 Cipher → back to 1. */
 export const CAROUSEL_ROTATION = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
 
@@ -495,13 +573,17 @@ export function buildAutoDeck(date: string, lesson: LessonTemplate, live: Carous
       type: 'word', kicker: K, title: `Today's Word: ${lesson.word.toLowerCase()}.`, body: lesson.wordBody,
       payload: { scriptWord: `${lesson.word.toLowerCase()}.`, cardTitle: lesson.cardTitle, cardBody: lesson.cardBody },
     },
-    { type: 'concept-diagram', kicker: K, title: lesson.concept1.title, body: lesson.concept1.body, payload: lesson.concept1.payload },
+    { type: 'concept-diagram', kicker: K, title: lesson.concept1.title, body: lesson.concept1.body,
+      payload: CAROUSEL_LESSON_VISUALS[lesson.lessonNumber]?.concept1 ?? lesson.concept1.payload },
     {
       type: 'concept-diagram', kicker: K, title: lesson.dials.title, body: lesson.dials.body,
-      payload: {
-        variant: 'dials', dials: lesson.dials.dials,
-        lockTitle: lesson.dials.lockTitle, lockBody: lesson.dials.lockBody, closing: lesson.dials.closing,
-      },
+      payload: CAROUSEL_LESSON_VISUALS[lesson.lessonNumber]?.concept2
+        ? { ...CAROUSEL_LESSON_VISUALS[lesson.lessonNumber].concept2,
+            lockTitle: lesson.dials.lockTitle, lockBody: lesson.dials.lockBody, closing: lesson.dials.closing }
+        : {
+            variant: 'dials', dials: lesson.dials.dials,
+            lockTitle: lesson.dials.lockTitle, lockBody: lesson.dials.lockBody, closing: lesson.dials.closing,
+          },
     },
     {
       type: 'stat-cards', kicker: K,
@@ -535,10 +617,13 @@ export function buildAutoDeck(date: string, lesson: LessonTemplate, live: Carous
     },
     {
       type: 'concept-diagram', kicker: K, title: lesson.contrast.title, body: '',
-      payload: {
-        variant: 'contrast-paths', caption: lesson.contrast.caption, labels: lesson.contrast.labels,
-        cardTitle: lesson.contrast.cardTitle, cardBody: lesson.contrast.cardBody,
-      },
+      payload: CAROUSEL_LESSON_VISUALS[lesson.lessonNumber]?.contrast
+        ? { ...CAROUSEL_LESSON_VISUALS[lesson.lessonNumber].contrast,
+            cardTitle: lesson.contrast.cardTitle, cardBody: lesson.contrast.cardBody }
+        : {
+            variant: 'contrast-paths', caption: lesson.contrast.caption, labels: lesson.contrast.labels,
+            cardTitle: lesson.contrast.cardTitle, cardBody: lesson.contrast.cardBody,
+          },
     },
     {
       type: 'scripture-cta', kicker: K,

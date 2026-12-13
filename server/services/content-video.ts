@@ -18,6 +18,7 @@ import { planVideoShot } from './video-shot';
 import { generateContentVideo, type VideoQuality } from './video-generation';
 import { brandVideo, type AspectRatio } from './video-branding';
 import { applyVideoAudio, videoAudioEnabled, type VideoAudioMeta } from './video-audio';
+import { presenterGenderOf } from './presenter-voice';
 import { persistBuffer, persistRemoteAsset } from './content-asset-store';
 
 export const SOCIAL_SIZES: Record<AspectRatio, string> = {
@@ -112,6 +113,7 @@ export async function renderContentVideo(prompt: string, o: RenderOptions = {}):
       narrationText: o.narrationText,
       sourceText: shot,
       userId: o.userId,
+      presenterGender: presenterGenderOf((o as any).presenterGender, shot),
     }).catch(() => null);
     if (mixed) { buf = mixed.buffer; audio = mixed.audio; }
     else audio = { narration: 'none', musicBed: 'none', reason: 'audio mix failed' };
