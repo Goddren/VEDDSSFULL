@@ -32867,12 +32867,46 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
       return res.status(403).json({ error: "Ambassador or admin only" });
     }
     try {
-      const { topic, slideCount, style } = req.body as { topic?: string; slideCount?: number; style?: 'explainer' | 'photo' };
+      const { topic, slideCount, style, source, dailyDeck } = req.body as { topic?: string; slideCount?: number; style?: 'explainer' | 'photo'; source?: string; dailyDeck?: boolean };
+      // One deck, every surface (Dec 12, 2026): when today's deck is
+      // asked for, return the daily_carousels deck (same one Vault
+      // Home shows) shaped for the ExplainerCarousel exporter. AI
+      // generation below is fallback only — no published deck, or an
+      // explicit custom topic from Content Studio.
+      if (source === 'daily' || source === 'today' || dailyDeck) {
+        const { ensureDailyCarouselsTable } = await import('./services/ensure-daily-carousels-table');
+        const { carouselToday, deckToExplainer } = await import('./services/daily-carousel-core');
+        const { pool } = await import('./db');
+        await ensureDailyCarouselsTable();
+        const r = await pool.query(
+          `SELECT carousel_date, lesson_number, word, principle, scripture, hook,
+                  sentiment, signals, slides, status
+             FROM daily_carousels
+            WHERE status = 'published' AND carousel_date <= $1::date
+            ORDER BY carousel_date DESC LIMIT 1`,
+          [carouselToday()],
+        );
+        if (r.rows[0]) {
+          const row = r.rows[0];
+          const deck = deckToExplainer({
+            date: row.carousel_date instanceof Date
+              ? row.carousel_date.toISOString().slice(0, 10)
+              : String(row.carousel_date).slice(0, 10),
+            lessonNumber: Number(row.lesson_number), word: row.word,
+            principle: row.principle, scripture: row.scripture, hook: row.hook,
+            sentiment: row.sentiment ?? {}, signals: row.signals ?? {},
+            slides: Array.isArray(row.slides) ? row.slides : [], status: 'published',
+          });
+          return res.json({ ...deck, style: 'explainer', deckDate: deck.date });
+        }
+        // No deck published yet — fall through to rules-bound AI.
+      }
       if (!topic) return res.status(400).json({ error: "topic is required" });
       const count = Math.min(Math.max(Math.round(slideCount ?? 6), 3), 8);
 
       const { generateSlideCarouselScript } = await import('./openai');
-      const script = await generateSlideCarouselScript(topic, count, u?.id);
+      const { CAROUSEL_RULES_PROMPT } = await import('./services/daily-carousel-core');
+      const script = await generateSlideCarouselScript(`${topic}\n\n${CAROUSEL_RULES_PROMPT}`, count, u?.id);
 
       // Sequential, not Promise.all: low-credit Replicate accounts are
       // throttled to a handful of requests/minute with a burst of 1, so

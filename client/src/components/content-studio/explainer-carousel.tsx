@@ -8,7 +8,13 @@ import logoUrl from '@assets/IMG_3645.png';
 // old server-side bake depended on fonts the server doesn't have) and each
 // slide downloads/shares as a ready-to-post PNG at a social size.
 
-export interface ExplainerSlide { heading: string; body: string }
+export interface ExplainerSlide {
+  heading: string; body: string;
+  /** Daily-deck slides carry their structured type/payload so the
+   *  exporter draws the concept visual, not a plain text card. */
+  type?: string; kicker?: string;
+  payload?: Record<string, any>; disclaimer?: string;
+}
 export type CarouselSize = '4:5' | '1:1';
 
 const C = { bg: '#0B0B0E', card: '#151619', tx: '#F4F5F6', tx2: '#9BA1A9', tx3: '#5B616B', red: '#FF3B34', gold: '#F5C451' };
@@ -153,16 +159,323 @@ function toBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('export failed'))), 'image/png'));
 }
 
+
+/* ── Daily-deck slides (Dec 12, 2026): ONE deck, every surface ──────
+   The Today tab exports the same daily_carousels deck Vault Home
+   shows — locked style (white/cream, heavy black type, red accents,
+   real logo, disclaimer footer) with the concept visual drawn on
+   canvas per slide type: guardrail, dials, sentiment gauge, chart
+   levels, chase-vs-rule paths. Counts come from the deck itself. */
+const D = { bg: '#FFFDF7', ink: '#111111', red: '#E63B32', green: '#1F9D63', gray: '#55585c', faint: '#8b8e93', card: '#F1F1F3', line: '#ECECE6' };
+
+function dText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number,
+  col: string, weight = 900, align: CanvasTextAlign = 'left', italic = false) {
+  ctx.font = `${italic ? 'italic ' : ''}${weight} ${size}px ${SANS}`;
+  ctx.fillStyle = col; ctx.textAlign = align; ctx.textBaseline = 'top';
+  ctx.fillText(text, x, y); ctx.textAlign = 'left';
+}
+function dWrap(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number,
+  size: number, col: string, weight = 500, maxLines = 6, lh = 1.35): number {
+  const f = fit(ctx, text, weight, size, Math.max(24, size - 14), maxW, maxLines);
+  ctx.font = `${weight} ${f.size}px ${SANS}`; ctx.fillStyle = col; ctx.textBaseline = 'top';
+  for (const line of f.lines) { ctx.fillText(line, x, y); y += f.size * lh; }
+  return y;
+}
+function dCard(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill = D.card) {
+  roundRect(ctx, x, y, w, h, 28); ctx.fillStyle = fill; ctx.fill();
+}
+
+function drawGuardrail(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, labels: any) {
+  const G = y + h * 0.68, cliffX = x + w * 0.69;
+  ctx.fillStyle = 'rgba(230,59,50,0.10)'; ctx.fillRect(cliffX, G, x + w - cliffX, y + h - G);
+  ctx.fillStyle = '#EFEFE9'; ctx.beginPath();
+  ctx.moveTo(x, G); ctx.lineTo(cliffX, G); ctx.lineTo(cliffX, y + h); ctx.lineTo(x, y + h); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = D.ink; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.moveTo(x, G); ctx.lineTo(cliffX, G); ctx.lineTo(cliffX, y + h); ctx.stroke();
+  const figure = (cx: number, col: string) => {
+    ctx.strokeStyle = col; ctx.lineCap = 'round';
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(cx, G - 118, 24, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 13; ctx.beginPath(); ctx.moveTo(cx, G - 92); ctx.lineTo(cx, G - 38); ctx.stroke();
+    ctx.lineWidth = 12;
+    ctx.beginPath(); ctx.moveTo(cx, G - 38); ctx.lineTo(cx - 26, G); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, G - 38); ctx.lineTo(cx + 28, G); ctx.stroke();
+    ctx.lineWidth = 11; ctx.beginPath(); ctx.moveTo(cx, G - 80); ctx.lineTo(cx + 44, G - 58); ctx.stroke();
+  };
+  [0.54, 0.61, 0.68].forEach((f) => { ctx.fillStyle = D.ink; ctx.fillRect(x + w * f - 7, G - 128, 14, 128); });
+  ctx.fillStyle = D.red; roundRect(ctx, x + w * 0.525, G - 140, w * 0.175, 26, 13); ctx.fill();
+  ctx.globalAlpha = 0.65; roundRect(ctx, x + w * 0.525, G - 88, w * 0.175, 18, 9); ctx.fill(); ctx.globalAlpha = 1;
+  dText(ctx, labels?.rail ?? 'YOUR RISK LINE', cliffX, G - 216, 30, D.red, 900, 'right');
+  dText(ctx, labels?.railNote ?? 'the guardrail', cliffX, G - 248, 24, D.gray, 600, 'right');
+  figure(x + w * 0.16, D.green);
+  dText(ctx, labels?.calm ?? 'CALM YOU', x + w * 0.16, G - 216, 30, D.green, 900, 'center');
+  dText(ctx, labels?.calmNote ?? 'sets the line', x + w * 0.16, G - 182, 24, D.gray, 600, 'center');
+  figure(x + w * 0.37, D.ink);
+  dText(ctx, labels?.scared ?? 'SCARED YOU', x + w * 0.37, G - 186, 30, D.ink, 900, 'center');
+  dText(ctx, labels?.scaredNote ?? 'honors it', x + w * 0.37, G - 152, 24, D.gray, 600, 'center');
+  dText(ctx, labels?.drop ?? 'THE DROP', x + w * 0.845, G + 36, 32, D.red, 900, 'center');
+  (labels?.dropNotes ?? ['revenge trades', 'blown account']).forEach((n: string, i: number) =>
+    dText(ctx, n, x + w * 0.845, G + 82 + i * 34, 24, D.gray, 600, 'center'));
+  dText(ctx, labels?.ground ?? 'solid ground: your plan', x + 16, y + h - 40, 24, D.gray, 600);
+}
+
+function drawDials(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, payload: any): number {
+  const dials: any[] = Array.isArray(payload.dials) ? payload.dials : [];
+  const cols = [D.green, D.red, D.ink];
+  const gap = 20, cw = (w - gap * (dials.length - 1)) / Math.max(1, dials.length), ch = 330;
+  dials.forEach((d, i) => {
+    const cx0 = x + i * (cw + gap);
+    dCard(ctx, cx0, y, cw, ch, '#FAFAF7');
+    ctx.strokeStyle = D.line; ctx.lineWidth = 3; roundRect(ctx, cx0, y, cw, ch, 28); ctx.stroke();
+    const cx = cx0 + cw / 2, cy = y + 128, r = Math.min(88, cw / 2 - 24);
+    ctx.lineWidth = 20; ctx.lineCap = 'round';
+    ctx.strokeStyle = '#E1E1E5'; ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI, 0); ctx.stroke();
+    ctx.strokeStyle = cols[i % 3]; ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI, Math.PI * 1.5); ctx.stroke();
+    const a = ((180 - Number(d.needleDeg ?? 90)) * Math.PI) / 180;
+    ctx.strokeStyle = D.ink; ctx.lineWidth = 9;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + (r - 26) * Math.cos(a), cy - (r - 26) * Math.sin(a)); ctx.stroke();
+    ctx.fillStyle = D.ink; ctx.beginPath(); ctx.arc(cx, cy, 13, 0, Math.PI * 2); ctx.fill();
+    dText(ctx, String(d.step ?? ''), cx, y + 168, 30, D.ink, 900, 'center');
+    dWrap(ctx, String(d.value ?? ''), cx0 + 18, y + 212, cw - 36, 32, D.red, 900, 2, 1.15);
+    // center the value/note roughly by re-drawing is overkill; left-in-card reads fine
+    dWrap(ctx, String(d.note ?? ''), cx0 + 18, y + 262, cw - 36, 25, D.gray, 600, 2, 1.25);
+  });
+  let yy = y + ch + 24;
+  if (payload.lockTitle) {
+    dCard(ctx, x, yy, w, 118, D.ink);
+    dText(ctx, payload.lockTitle, x + 36, yy + 24, 34, '#fff', 900);
+    dWrap(ctx, payload.lockBody ?? '', x + 36, yy + 68, w - 72, 27, '#c9ccd1', 600, 1);
+    yy += 142;
+  }
+  if (payload.closing) yy = dWrap(ctx, payload.closing, x, yy + 8, w, 34, '#33373b', 500, 3) + 8;
+  return yy;
+}
+
+function drawPaths(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, labels: any) {
+  const sx = w / 880, sy = h / 560;
+  const P = (px: number, py: number): [number, number] => [x + px * sx, y + py * sy];
+  dText(ctx, labels?.chase ?? 'THE CHASE — no line', x + 8, y + 8, 30, D.red);
+  ctx.strokeStyle = D.red; ctx.lineWidth = 7; ctx.setLineDash([14, 10]); ctx.lineCap = 'round';
+  ctx.beginPath();
+  let [ax, ay] = P(20, 190); ctx.moveTo(ax, ay);
+  let [c1x, c1y] = P(220, 120); let [c2x, c2y] = P(420, 84); let [ex, ey] = P(600, 96);
+  ctx.bezierCurveTo(c1x, c1y, c2x, c2y, ex, ey);
+  [c1x, c1y] = P(720, 104); [c2x, c2y] = P(800, 190); [ex, ey] = P(838, 300);
+  ctx.bezierCurveTo(c1x, c1y, c2x, c2y, ex, ey); ctx.stroke(); ctx.setLineDash([]);
+  const [fx, fy] = P(300, 112);
+  ctx.fillStyle = D.red; ctx.beginPath(); ctx.arc(fx, fy, 12, 0, Math.PI * 2); ctx.fill();
+  dText(ctx, labels?.chaseNote ?? 'FOMO buys the bounce', fx, fy - 52, 24, D.gray, 600, 'center');
+  const [xx, xy] = P(832, 312);
+  ctx.strokeStyle = D.red; ctx.lineWidth = 9;
+  ctx.beginPath(); ctx.moveTo(xx - 20, xy - 20); ctx.lineTo(xx + 20, xy + 20);
+  ctx.moveTo(xx + 20, xy - 20); ctx.lineTo(xx - 20, xy + 20); ctx.stroke();
+  dText(ctx, labels?.chaseEnd ?? 'praying', xx, xy + 44, 26, D.red, 800, 'center', true);
+  const [, midY] = P(0, 408);
+  ctx.strokeStyle = '#E1E1E5'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(x, midY); ctx.lineTo(x + w, midY); ctx.stroke();
+  dText(ctx, labels?.rule ?? 'THE RULE — line holds', x + 8, midY + 22, 30, D.green);
+  const [rx, ry] = P(620, 452);
+  ctx.fillStyle = D.ink; ctx.fillRect(rx - 8, ry, 16, 92 * sy);
+  dText(ctx, labels?.rail ?? 'RISK LINE', rx, ry - 40, 24, D.ink, 900, 'center');
+  ctx.strokeStyle = D.green; ctx.lineWidth = 7;
+  ctx.beginPath(); [ax, ay] = P(20, 540); ctx.moveTo(ax, ay);
+  [c1x, c1y] = P(220, 500); [c2x, c2y] = P(420, 486); [ex, ey] = P(560, 512);
+  ctx.bezierCurveTo(c1x, c1y, c2x, c2y, ex, ey);
+  const [gx, gy] = P(604, 522); ctx.lineTo(gx, gy); ctx.stroke();
+  ctx.fillStyle = D.green; ctx.beginPath(); ctx.arc(gx, gy, 12, 0, Math.PI * 2); ctx.fill();
+  (labels?.ruleEnd ?? ['small loss,', 'still in the game']).forEach((n: string, i: number) => {
+    const [tx, ty] = P(656, 488 + i * 36); dText(ctx, n, tx, ty, 26, D.ink, 800);
+  });
+}
+
+function drawGauge(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, payload: any): number {
+  const needle = Math.min(98, Math.max(2, Number(payload.needlePct ?? 50)));
+  dCard(ctx, x, y, w, 190, '#FAFAF7');
+  ctx.strokeStyle = D.line; ctx.lineWidth = 3; roundRect(ctx, x, y, w, 190, 28); ctx.stroke();
+  const gx = x + 40, gw = w - 80, gy = y + 78;
+  dText(ctx, '▼ WE ARE HERE', gx + (gw * needle) / 100, y + 22, 30, D.red, 900, 'center');
+  const segs = [D.red, '#F08A4B', '#F2C94C', '#7BC47F', D.green];
+  segs.forEach((c, i) => { ctx.fillStyle = c; ctx.fillRect(gx + (gw / 5) * i, gy, gw / 5, 48); });
+  ['EXTREME FEAR', 'FEAR', 'NEUTRAL', 'GREED', 'EXTREME GREED'].forEach((l, i) =>
+    dText(ctx, l, gx + (gw / 5) * (i + 0.5), gy + 66, 21, D.faint, 700, 'center'));
+  let yy = y + 190 + 28;
+  const signals: any[] = Array.isArray(payload.signals) ? payload.signals : [];
+  if (signals.length) {
+    const gap = 22, cw = (w - gap * (signals.length - 1)) / signals.length;
+    signals.forEach((s, i) => {
+      const cx0 = x + i * (cw + gap);
+      dCard(ctx, cx0, yy, cw, 210);
+      dWrap(ctx, String(s.value ?? ''), cx0 + 30, yy + 28, cw - 60, 42, D.ink, 900, 2, 1.1);
+      dWrap(ctx, String(s.label ?? ''), cx0 + 30, yy + 118, cw - 60, 26, D.gray, 600, 3, 1.3);
+    });
+    yy += 238;
+  }
+  if (payload.caption) yy = dWrap(ctx, payload.caption, x, yy + 4, w, 26, D.faint, 600, 4) + 8;
+  return yy;
+}
+
+function drawChart(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, payload: any) {
+  const closes: number[] = Array.isArray(payload.closes) ? payload.closes.map(Number) : [];
+  if (!closes.length) return;
+  const top = Number(payload.top ?? Math.max(...closes));
+  const bottom = Number(payload.bottom ?? Math.min(...closes));
+  const Y = (p: number) => y + ((top - p) / (top - bottom)) * h;
+  const fmt = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
+  if (payload.resistance != null) {
+    ctx.fillStyle = 'rgba(230,59,50,0.08)';
+    ctx.fillRect(x, Y(Number(payload.resistance) + 200), w, Y(Number(payload.resistance) - 200) - Y(Number(payload.resistance) + 200));
+  }
+  if (payload.support != null) {
+    ctx.fillStyle = 'rgba(31,157,99,0.10)';
+    ctx.fillRect(x, Y(Number(payload.support) + 300), w, Y(Number(payload.support) - 300) - Y(Number(payload.support) + 300));
+  }
+  const opens = [closes[0] + 150, ...closes.slice(0, -1)];
+  const cw = w / closes.length, bw = cw * 0.58;
+  closes.forEach((c, i) => {
+    const o = opens[i], cx = x + i * cw + cw / 2, col = c >= o ? D.green : D.red;
+    ctx.strokeStyle = col; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(cx, Y(Math.max(o, c) + 90)); ctx.lineTo(cx, Y(Math.min(o, c) - 90)); ctx.stroke();
+    ctx.fillStyle = col;
+    ctx.fillRect(cx - bw / 2, Y(Math.max(o, c)), bw, Math.max(6, Math.abs(Y(o) - Y(c))));
+  });
+  const level = (p: number, col: string, label: string, ly: number, align: CanvasTextAlign = 'left', dash = [10, 8]) => {
+    ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.setLineDash(dash);
+    ctx.beginPath(); ctx.moveTo(x, Y(p)); ctx.lineTo(x + w, Y(p)); ctx.stroke(); ctx.setLineDash([]);
+    dText(ctx, label, align === 'right' ? x + w - 8 : x + 8, ly, 30, col, 900, align);
+  };
+  if (payload.resistance != null) level(Number(payload.resistance), D.red,
+    `RESISTANCE ~${fmt(Number(payload.resistance))}`, Y(Number(payload.resistance)) - 44, 'right');
+  if (payload.support != null) level(Number(payload.support), D.green,
+    `SUPPORT ~${fmt(Number(payload.support))}`, Y(Number(payload.support)) + 14);
+  const price = Number(payload.price ?? closes[closes.length - 1]);
+  ctx.fillStyle = D.ink; ctx.beginPath(); ctx.arc(x + w - 30, Y(price), 11, 0, Math.PI * 2); ctx.fill();
+  dText(ctx, payload.priceLabel ?? fmt(price), x + w - 30, Y(price) - 96, 32, D.ink, 900, 'right');
+  if (payload.priceNote) dText(ctx, payload.priceNote, x + w - 30, Y(price) - 56, 23, D.gray, 600, 'right');
+  if (payload.riskLine != null) {
+    level(Number(payload.riskLine), D.ink,
+      `YOUR RISK LINE (STOP) ~${fmt(Number(payload.riskLine))}`, Y(Number(payload.riskLine)) + 14, 'left', [2, 10]);
+    if (payload.scriptNote) dText(ctx, payload.scriptNote, x + w - 8, Y(Number(payload.riskLine)) - 44, 28, D.red, 800, 'right', true);
+  }
+}
+
+export async function drawDeckSlide(
+  canvas: HTMLCanvasElement, slide: ExplainerSlide, index: number, total: number,
+  opts: { size: CarouselSize; referralCode?: string | null },
+) {
+  const [W, H] = SIZE[opts.size];
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+  await document.fonts?.load?.(`800 80px Inter`).catch(() => {});
+  const logo = await loadLogo();
+  const pad = 72, maxW = W - pad * 2, p = slide.payload ?? {};
+  ctx.fillStyle = D.bg; ctx.fillRect(0, 0, W, H);
+  const footerY = H - 78;
+  const footer = () => {
+    dText(ctx, slide.disclaimer ?? 'Not financial advice. Trading involves risk.', pad, footerY, 24, D.faint, 500);
+    dText(ctx, `${String(index + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`,
+      W - pad, footerY, 24, D.faint, 600, 'right');
+  };
+
+  if (slide.type === 'cover' || slide.type === 'scripture-cta') {
+    let y = H * 0.14;
+    dText(ctx, (slide.kicker ?? '').toUpperCase(), W / 2, y, 27, D.ink, 700, 'center'); y += 90;
+    const head = fit(ctx, slide.heading, 900, slide.type === 'cover' ? 104 : 62, 44, maxW, 5);
+    ctx.font = `900 ${head.size}px ${SANS}`; ctx.fillStyle = D.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    for (const line of head.lines) { ctx.fillText(line, W / 2, y); y += head.size * 1.08; }
+    ctx.textAlign = 'left'; y += 36;
+    if (p.reference) { dText(ctx, String(p.reference).toUpperCase(), W / 2, y, 32, D.red, 800, 'center'); y += 70; }
+    // centered body
+    const bf = fit(ctx, slide.body, 500, 40, 30, maxW - 60, 5);
+    ctx.font = `500 ${bf.size}px ${SANS}`; ctx.fillStyle = '#3a3d40'; ctx.textAlign = 'center';
+    for (const line of bf.lines) { ctx.fillText(line, W / 2, y); y += bf.size * 1.4; }
+    ctx.textAlign = 'left';
+    if (logo) ctx.drawImage(logo, W / 2 - 190, H - 430, 380, 380);
+    if (p.cta) {
+      ctx.font = `800 34px ${SANS}`;
+      const cw = ctx.measureText(String(p.cta)).width + 72;
+      roundRect(ctx, W / 2 - cw / 2, H - 240, cw, 84, 42); ctx.fillStyle = D.ink; ctx.fill();
+      dText(ctx, String(p.cta), W / 2, H - 240 + 24, 34, '#fff', 800, 'center');
+    }
+    footer(); return;
+  }
+
+  // Header: real logo + kicker.
+  if (logo) ctx.drawImage(logo, pad, 52, 150, 150);
+  dText(ctx, (slide.kicker ?? '').toUpperCase(), W - pad, 92, 23, D.ink, 700, 'right');
+  let y = 238;
+  const head = fit(ctx, slide.heading, 900, 82, 48, maxW, 3);
+  ctx.font = `900 ${head.size}px ${SANS}`; ctx.fillStyle = D.ink; ctx.textBaseline = 'top';
+  for (const line of head.lines) { ctx.fillText(line, pad, y); y += head.size * 1.05; }
+  y += 26;
+  const bodyFirst = slide.type === 'word' || slide.type === 'stat-cards' ||
+    (slide.type === 'concept-diagram' && p.variant === 'dials');
+  if (bodyFirst && slide.body) y = dWrap(ctx, slide.body, pad, y, maxW, 38, '#33373b', 500, 5) + 18;
+
+  if (slide.type === 'word') {
+    if (p.cardTitle) {
+      dCard(ctx, pad, y + 10, maxW, 230);
+      dWrap(ctx, p.cardTitle, pad + 44, y + 44, maxW - 88, 42, D.ink, 800, 2, 1.2);
+      if (p.cardBody) dWrap(ctx, p.cardBody, pad + 44, y + 140, maxW - 88, 30, D.gray, 500, 2, 1.3);
+    }
+  } else if (slide.type === 'concept-diagram' && p.variant === 'dials') {
+    drawDials(ctx, pad, y, maxW, p);
+  } else if (slide.type === 'concept-diagram') {
+    const vh = Math.min(520, footerY - y - 260);
+    dCard(ctx, pad, y, maxW, vh + 30, '#FAFAF7');
+    ctx.strokeStyle = D.line; ctx.lineWidth = 3; roundRect(ctx, pad, y, maxW, vh + 30, 28); ctx.stroke();
+    if (p.variant === 'guardrail') drawGuardrail(ctx, pad + 30, y + 16, maxW - 60, vh, p.labels ?? {});
+    else drawPaths(ctx, pad + 30, y + 16, maxW - 60, vh, p.labels ?? {});
+    y += vh + 58;
+    if (p.caption) y = dWrap(ctx, p.caption, pad, y, maxW, 26, D.faint, 600, 3) + 14;
+    if (slide.body) y = dWrap(ctx, slide.body, pad, y, maxW, 38, '#33373b', 500, 4) + 14;
+    if (p.cardTitle) {
+      dCard(ctx, pad, y, maxW, 190);
+      dWrap(ctx, p.cardTitle, pad + 44, y + 34, maxW - 88, 40, D.ink, 800, 2, 1.2);
+      if (p.cardBody) dWrap(ctx, p.cardBody, pad + 44, y + 122, maxW - 88, 29, D.gray, 500, 2, 1.3);
+    }
+  } else if (slide.type === 'stat-cards') {
+    const stats: any[] = Array.isArray(p.stats) ? p.stats : [];
+    const gap = 22, cw = (maxW - gap * (stats.length - 1)) / Math.max(1, stats.length);
+    stats.forEach((s, i) => {
+      const cx0 = pad + i * (cw + gap);
+      dCard(ctx, cx0, y, cw, 240);
+      dWrap(ctx, String(s.value ?? ''), cx0 + 36, y + 40, cw - 72, 62, D.ink, 900, 1, 1.05);
+      dWrap(ctx, String(s.label ?? ''), cx0 + 36, y + 128, cw - 72, 28, D.gray, 600, 3, 1.3);
+    });
+    y += 280;
+    if (p.cardTitle) {
+      dCard(ctx, pad, y, maxW, 170);
+      dWrap(ctx, p.cardTitle, pad + 44, y + 40, maxW - 88, 40, D.ink, 800, 3, 1.25);
+    }
+  } else if (slide.type === 'sentiment-gauge') {
+    y = drawGauge(ctx, pad, y, maxW, p);
+    if (slide.body) dWrap(ctx, slide.body, pad, y + 10, maxW, 38, '#33373b', 500, 5);
+  } else if (slide.type === 'chart-levels') {
+    const vh = Math.min(500, footerY - y - 300);
+    dCard(ctx, pad, y, maxW, vh + 30, '#FAFAF7');
+    ctx.strokeStyle = D.line; ctx.lineWidth = 3; roundRect(ctx, pad, y, maxW, vh + 30, 28); ctx.stroke();
+    drawChart(ctx, pad + 30, y + 16, maxW - 60, vh, p);
+    y += vh + 58;
+    if (p.caption) y = dWrap(ctx, p.caption, pad, y, maxW, 26, D.faint, 600, 4) + 14;
+    if (slide.body) dWrap(ctx, slide.body, pad, y, maxW, 38, '#33373b', 500, 4);
+  }
+  footer();
+}
+
 export function ExplainerCarousel({ title, slides, eyebrow = 'Explainer', referralCode }: {
   title: string; slides: ExplainerSlide[]; eyebrow?: string; referralCode?: string | null;
 }) {
   const [size, setSize] = useState<CarouselSize>('4:5');
   const [busy, setBusy] = useState(false);
-  const all: ExplainerSlide[] = [{ heading: title, body: slides[0]?.heading ? `${slides.length} quick steps. Swipe through.` : '' }, ...slides];
+  const isDeck = !!slides[0]?.type;
+  const all: ExplainerSlide[] = isDeck
+    ? slides
+    : [{ heading: title, body: slides[0]?.heading ? `${slides.length} quick steps. Swipe through.` : '' }, ...slides];
   const refs = useRef<(HTMLCanvasElement | null)[]>([]);
 
   useEffect(() => {
-    all.forEach((s, i) => { const c = refs.current[i]; if (c) drawSlide(c, s, i, all.length, { size, eyebrow, referralCode }); });
+    all.forEach((s, i) => { const c = refs.current[i]; if (!c) return;
+      if (s.type) drawDeckSlide(c, s, i, all.length, { size, referralCode });
+      else drawSlide(c, s, i, all.length, { size, eyebrow, referralCode }); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [title, slides, size, eyebrow, referralCode]);
 

@@ -44060,7 +44060,7 @@ Return a JSON object with these exact fields:
 {
   "hook": "one punchy opening line (max 100 chars) that stops the scroll",
   "script": ["3-5 short lines/beats after the hook, building to a CTA to join VEDD"],
-  "caption": "a social caption for the post (2-4 sentences, includes a CTA to veddbuild.com, no hashtags \u2014 those get added separately)",
+  "caption": "a social caption for the post (2-4 sentences, includes a CTA to veddbuild.xyz, no hashtags \u2014 those get added separately)",
   "videoPrompt": "a vivid, concrete visual SCENE (1-2 sentences) for an AI video generator, staying FAITHFUL to the topic above \u2014 describe the setting, subject and mood only. Do NOT describe film style, grain, color grade or camera settings (those are applied automatically). No text overlays, captions, signage, logos or readable words. If the scene includes people, they are young Black people in contemporary streetwear in an authentic inner-city/urban setting."
 }`;
   const FORMAT_INSTRUCTIONS = {
@@ -65829,6 +65829,19 @@ var init_perp_mimic = __esm({
 });
 
 // server/services/daily-carousel-core.ts
+var daily_carousel_core_exports = {};
+__export(daily_carousel_core_exports, {
+  CAROUSEL_CONCEPT_VARIANTS: () => CAROUSEL_CONCEPT_VARIANTS,
+  CAROUSEL_DISCLAIMER: () => CAROUSEL_DISCLAIMER,
+  CAROUSEL_REWARD_ACTION: () => CAROUSEL_REWARD_ACTION,
+  CAROUSEL_RULES_PROMPT: () => CAROUSEL_RULES_PROMPT,
+  CAROUSEL_SLIDE_TYPES: () => CAROUSEL_SLIDE_TYPES,
+  SEED_CAROUSEL_DEC12: () => SEED_CAROUSEL_DEC12,
+  carouselToday: () => carouselToday,
+  chicagoDayStart: () => chicagoDayStart,
+  deckToExplainer: () => deckToExplainer,
+  validateCarouselInput: () => validateCarouselInput
+});
 function carouselToday(now = /* @__PURE__ */ new Date()) {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Chicago",
@@ -65911,7 +65924,27 @@ function validateCarouselInput(body) {
     }
   };
 }
-var CAROUSEL_SLIDE_TYPES, CAROUSEL_CONCEPT_VARIANTS, CAROUSEL_DISCLAIMER, K, SEED_CAROUSEL_DEC12, CAROUSEL_REWARD_ACTION, isPlainObject, str;
+function deckToExplainer(deck) {
+  return {
+    title: `Lesson ${deck.lessonNumber} \u2014 ${deck.principle}: ${deck.word}`,
+    caption: `${deck.hook} ${deck.scripture} Free lesson at veddbuild.xyz. ${CAROUSEL_DISCLAIMER}`,
+    source: "daily_carousels",
+    date: deck.date,
+    lessonNumber: deck.lessonNumber,
+    word: deck.word,
+    principle: deck.principle,
+    scripture: deck.scripture,
+    slides: deck.slides.map((s) => ({
+      heading: s.title,
+      body: s.body,
+      type: s.type,
+      kicker: s.kicker,
+      payload: s.payload ?? {},
+      disclaimer: CAROUSEL_DISCLAIMER
+    }))
+  };
+}
+var CAROUSEL_SLIDE_TYPES, CAROUSEL_CONCEPT_VARIANTS, CAROUSEL_DISCLAIMER, K, SEED_CAROUSEL_DEC12, CAROUSEL_REWARD_ACTION, isPlainObject, str, CAROUSEL_RULES_PROMPT;
 var init_daily_carousel_core = __esm({
   "server/services/daily-carousel-core.ts"() {
     "use strict";
@@ -66114,6 +66147,17 @@ var init_daily_carousel_core = __esm({
     CAROUSEL_REWARD_ACTION = "daily_carousel";
     isPlainObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
     str = (v, max) => typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
+    CAROUSEL_RULES_PROMPT = [
+      "VEDD DAILY CAROUSEL RULES (locked):",
+      "(1) Teach the EXACT subject of the day \u2014 every slide explains that one concept itself, never generic trading filler.",
+      "(2) Concept-first: describe the mechanism/diagram that teaches the subject (guardrail, dials, paths, gauge, levels) in the body copy.",
+      "(3) Hook to real current events with real numbers when provided; never invent prices, stats, or results.",
+      "(4) Include the daily market sentiment (Fear & Greed) and the shadow/paper signals being traded, labeled paper/shadow \u2014 never live trades to copy.",
+      "(5) One chart application with support/resistance + a risk line, labeled an example with approximate levels, not a signal.",
+      "(6) Carry the Word + Supreme Mathematics lesson + Scripture; Scripture backs the principle, never a profit promise.",
+      "(7) Plain street/urban language for first-time traders. No profit promises, no guaranteed returns, no win-rate claims.",
+      "(8) CTA to veddbuild.xyz (free Workforce Academy). Risk honesty: trading can lose money, controls are not guarantees."
+    ].join(" ");
   }
 });
 
@@ -98296,9 +98340,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "6f8d88ae-dirty";
+var BUILD_COMMIT = "e9d13e0b-dirty";
 var BUILD_BRANCH = "feat/todays-carousel";
-var BUILT_AT = "2026-12-13T05:35:55.959Z";
+var BUILT_AT = "2026-12-13T05:46:19.255Z";
 
 // server/stripe.ts
 init_db();
@@ -131258,11 +131302,44 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       return res2.status(403).json({ error: "Ambassador or admin only" });
     }
     try {
-      const { topic, slideCount, style } = req.body;
+      const { topic, slideCount, style, source, dailyDeck } = req.body;
+      if (source === "daily" || source === "today" || dailyDeck) {
+        const { ensureDailyCarouselsTable: ensureDailyCarouselsTable2 } = await Promise.resolve().then(() => (init_ensure_daily_carousels_table(), ensure_daily_carousels_table_exports));
+        const { carouselToday: carouselToday2, deckToExplainer: deckToExplainer2 } = await Promise.resolve().then(() => (init_daily_carousel_core(), daily_carousel_core_exports));
+        const { pool: pool2 } = await Promise.resolve().then(() => (init_db(), db_exports));
+        await ensureDailyCarouselsTable2();
+        const r = await pool2.query(
+          `SELECT carousel_date, lesson_number, word, principle, scripture, hook,
+                  sentiment, signals, slides, status
+             FROM daily_carousels
+            WHERE status = 'published' AND carousel_date <= $1::date
+            ORDER BY carousel_date DESC LIMIT 1`,
+          [carouselToday2()]
+        );
+        if (r.rows[0]) {
+          const row = r.rows[0];
+          const deck = deckToExplainer2({
+            date: row.carousel_date instanceof Date ? row.carousel_date.toISOString().slice(0, 10) : String(row.carousel_date).slice(0, 10),
+            lessonNumber: Number(row.lesson_number),
+            word: row.word,
+            principle: row.principle,
+            scripture: row.scripture,
+            hook: row.hook,
+            sentiment: row.sentiment ?? {},
+            signals: row.signals ?? {},
+            slides: Array.isArray(row.slides) ? row.slides : [],
+            status: "published"
+          });
+          return res2.json({ ...deck, style: "explainer", deckDate: deck.date });
+        }
+      }
       if (!topic) return res2.status(400).json({ error: "topic is required" });
       const count = Math.min(Math.max(Math.round(slideCount ?? 6), 3), 8);
       const { generateSlideCarouselScript: generateSlideCarouselScript2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-      const script = await generateSlideCarouselScript2(topic, count, u?.id);
+      const { CAROUSEL_RULES_PROMPT: CAROUSEL_RULES_PROMPT2 } = await Promise.resolve().then(() => (init_daily_carousel_core(), daily_carousel_core_exports));
+      const script = await generateSlideCarouselScript2(`${topic}
+
+${CAROUSEL_RULES_PROMPT2}`, count, u?.id);
       const { generateContentImage: generateContentImage2 } = await Promise.resolve().then(() => (init_image_generation(), image_generation_exports));
       const { persistRemoteAsset: persistRemoteAsset2 } = await Promise.resolve().then(() => (init_content_asset_store(), content_asset_store_exports));
       const slides = [];

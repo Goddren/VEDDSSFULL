@@ -39,7 +39,8 @@ import { readFileSync } from 'fs';
 import { execSync } from 'child_process';
 import {
   CAROUSEL_CONCEPT_VARIANTS, CAROUSEL_DISCLAIMER, CAROUSEL_SLIDE_TYPES,
-  SEED_CAROUSEL_DEC12, carouselToday, validateCarouselInput,
+  CAROUSEL_RULES_PROMPT, SEED_CAROUSEL_DEC12, carouselToday,
+  deckToExplainer, validateCarouselInput,
 } from '../server/services/daily-carousel-core';
 import {
   carouselSharePath, carouselShareText, carouselShareUrl,
@@ -218,7 +219,7 @@ function main() {
       engineTouched.join(','));
   }
   const sw = readFileSync('client/public/sw.js', 'utf8');
-  check('F3 sw bumped to vedd-v340', sw.includes('vedd-v340'));
+  check('F3 sw bumped to vedd-v341', sw.includes('vedd-v341'));
 
   console.log('G. Token pay — 20 VEDD once per Chicago day');
   {
@@ -292,6 +293,42 @@ function main() {
     check('H9 viewer deck+slide share, public mode never pays',
       client.includes('Share deck') && client.includes('Share slide') &&
       client.includes('publicMode || !isCurrentDeck'));
+  }
+
+  console.log('I. One deck, every surface — Today tab unified (Dec 12)');
+  {
+    const adapted = deckToExplainer(seed);
+    const agent = readFileSync('client/src/pages/ambassador-agent.tsx', 'utf8');
+    const explainer = readFileSync('client/src/components/content-studio/explainer-carousel.tsx', 'utf8');
+    const routes = readFileSync('server/routes.ts', 'utf8');
+    check('I1 adapter: same 9 slides, same order/types as Vault deck',
+      adapted.slides.length === 9 && adapted.date === '2026-12-12' &&
+      adapted.slides.map((x) => x.type).join(',') === types.join(',') &&
+      adapted.slides[2].payload.variant === 'guardrail' &&
+      adapted.slides[5].type === 'sentiment-gauge' &&
+      adapted.slides[6].type === 'chart-levels');
+    check('I2 adapter title/caption: lesson, scripture, xyz, disclaimer',
+      adapted.title.includes('Lesson 2') && adapted.caption.includes('Proverbs 4:7') &&
+      adapted.caption.includes('veddbuild.xyz') && adapted.caption.includes(CAROUSEL_DISCLAIMER));
+    check('I3 Today tab reads daily deck API, no separate AI deck by default',
+      agent.includes('"/api/carousels/today"') && agent.includes('same deck as Vault Home') &&
+      agent.includes('source: "daily"'));
+    check('I4 generate endpoint: daily source returns daily_carousels deck',
+      routes.includes("source === 'daily'") && routes.includes('deckToExplainer') &&
+      routes.includes('FROM daily_carousels'));
+    check('I5 fallback generation carries locked carousel rules',
+      routes.includes('CAROUSEL_RULES_PROMPT') &&
+      CAROUSEL_RULES_PROMPT.includes('EXACT subject') &&
+      CAROUSEL_RULES_PROMPT.includes('Fear & Greed') &&
+      CAROUSEL_RULES_PROMPT.includes('shadow/paper') &&
+      CAROUSEL_RULES_PROMPT.includes('No profit promises'));
+    check('I6 exporter draws concept visuals, deck counts dynamic',
+      explainer.includes('drawDeckSlide') && explainer.includes('drawGuardrail') &&
+      explainer.includes('drawDials') && explainer.includes('drawGauge') &&
+      explainer.includes('drawChart') && explainer.includes('drawPaths') &&
+      explainer.includes('isDeck') && explainer.includes('Save all ${all.length} slides'));
+    check('I7 deck export locked style + disclaimer, no veddbuild.com footer on deck',
+      explainer.includes("bg: '#FFFDF7'") && explainer.includes('slide.disclaimer'));
   }
 
   console.log(`\ncheck-todays-carousel: ${pass} passed, ${fail} failed`);

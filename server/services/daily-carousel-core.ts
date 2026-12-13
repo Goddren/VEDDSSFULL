@@ -321,3 +321,58 @@ export function validateCarouselInput(body: any): CarouselValidation {
     },
   };
 }
+
+/* ── One deck, every surface (Dec 12, 2026) ─────────────────────────
+   The Today tab (ambassador-agent) used to AI-generate its OWN
+   6-slide dark carousel, so Chris saw two different "Today's
+   carousel" decks. The daily_carousels deck is the single source:
+   this adapter shapes it for the ExplainerCarousel PNG exporter
+   (heading/body + the structured type/payload so the exporter draws
+   the concept visuals), and the content-studio generate endpoint
+   returns it when asked for today's deck. AI generation is fallback
+   only, and its prompt must carry the locked rules below. */
+
+export const CAROUSEL_RULES_PROMPT = [
+  'VEDD DAILY CAROUSEL RULES (locked):',
+  '(1) Teach the EXACT subject of the day — every slide explains that one concept itself, never generic trading filler.',
+  '(2) Concept-first: describe the mechanism/diagram that teaches the subject (guardrail, dials, paths, gauge, levels) in the body copy.',
+  '(3) Hook to real current events with real numbers when provided; never invent prices, stats, or results.',
+  '(4) Include the daily market sentiment (Fear & Greed) and the shadow/paper signals being traded, labeled paper/shadow — never live trades to copy.',
+  '(5) One chart application with support/resistance + a risk line, labeled an example with approximate levels, not a signal.',
+  '(6) Carry the Word + Supreme Mathematics lesson + Scripture; Scripture backs the principle, never a profit promise.',
+  '(7) Plain street/urban language for first-time traders. No profit promises, no guaranteed returns, no win-rate claims.',
+  '(8) CTA to veddbuild.xyz (free Workforce Academy). Risk honesty: trading can lose money, controls are not guarantees.',
+].join(' ');
+
+export interface ExplainerDeckSlide {
+  heading: string;
+  body: string;
+  type: CarouselSlideType;
+  kicker: string;
+  payload: Record<string, unknown>;
+  disclaimer: string;
+}
+
+/** Shape a daily deck for the ExplainerCarousel exporter — same
+ *  slides, same order, same date as Vault Home. No cover is added
+ *  by the exporter: slide 1 IS the cover. */
+export function deckToExplainer(deck: DailyCarousel & { id?: number }) {
+  return {
+    title: `Lesson ${deck.lessonNumber} — ${deck.principle}: ${deck.word}`,
+    caption: `${deck.hook} ${deck.scripture} Free lesson at veddbuild.xyz. ${CAROUSEL_DISCLAIMER}`,
+    source: 'daily_carousels' as const,
+    date: deck.date,
+    lessonNumber: deck.lessonNumber,
+    word: deck.word,
+    principle: deck.principle,
+    scripture: deck.scripture,
+    slides: deck.slides.map((s): ExplainerDeckSlide => ({
+      heading: s.title,
+      body: s.body,
+      type: s.type,
+      kicker: s.kicker,
+      payload: s.payload ?? {},
+      disclaimer: CAROUSEL_DISCLAIMER,
+    })),
+  };
+}
