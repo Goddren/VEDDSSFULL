@@ -374,6 +374,8 @@ export async function setLiveSwitch(input: {
     if (auto.enableAutoExecution !== true || auto.defiAutoTradeEnabled !== true) {
       blockers.push(CRYPTO_AUTO_OFF_BLOCKER);
     }
+  } else if (lane === 'polymarket') {
+    blockers.push('armed on the Polymarket live gate — live CLOB/US orders for this strategy require this flag (mastery re-checked at tap); paper stays default, kill switch on this card stops it instantly. Venue choice is yours: Kalshi or Polymarket.');
   } else if (lane === 'sol') {
     // Real gate (sol-fx-live-gates.ts): the flag set below is consulted
     // inside the Sol live-signal path. Engine switches read-only here.
@@ -461,7 +463,7 @@ export function strategyMasteryProof(snap: any): Record<string, any> | null {
 }
 
 const LANE_LABEL: Record<BrainLane, string> = {
-  kalshi_perp: 'Kalshi perps', sol: 'Sol', crypto: 'Crypto', fx: 'FX',
+  kalshi_perp: 'Kalshi perps', sol: 'Sol', crypto: 'Crypto', fx: 'FX', polymarket: 'Polymarket',
 };
 
 export function strategyListingTitle(lane: BrainLane, strategy: string): string {

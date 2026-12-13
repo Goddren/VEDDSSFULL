@@ -175,7 +175,7 @@ ok('panel: sol/fx real-gate honesty + crypto auto-off warning',
 const monitor = readFileSync('server/services/brain-self-teaching.ts', 'utf8');
 ok('monitor merges flags', monitor.includes('applyStageFlag') && monitor.includes('listStageFlags'));
 const sw = readFileSync('client/public/sw.js', 'utf8');
-ok('SW bumped v351', sw.includes("CACHE_VERSION = 'vedd-v351'"));
+ok('SW bumped v360', sw.includes("CACHE_VERSION = 'vedd-v360'"));
 
 console.log(`check-brain-stage34: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -27318,6 +27318,7 @@ function computeGameProgress(input) {
       needed.push(`drawdown gotta cool under 10% (sitting at ${maxDrawdownPct}%)`);
   } else {
     if (input.lane === "kalshi_perp") needed.push("margin check on Kalshi");
+    if (input.lane === "polymarket") needed.push("Polymarket wallet/key connected + venue picked");
     if (input.lane === "fx") needed.push("MT5 connected + fresh balance (15-min window)");
     if (input.lane === "sol") needed.push("Sol Live Trade on + wallet connected in engine settings");
     needed.push("your live tap \u2014 nothing flips without it");
@@ -27435,6 +27436,11 @@ async function laneTradeRows(lane, userId) {
       WHERE user_id=$1 AND status='closed' AND r_multiple IS NOT NULL LIMIT 5000`);
     return rows2.map((r) => ({ strategy: String(r.strategy), r: Number(r.r), closedAtMs: ms(r.closed_at) }));
   }
+  if (lane === "polymarket") {
+    const rows2 = await q(`SELECT strategy, r_multiple AS r, closed_at FROM polymarket_brain_outcomes
+      WHERE user_id=$1 AND r_multiple IS NOT NULL LIMIT 5000`);
+    return rows2.map((r) => ({ strategy: String(r.strategy), r: Number(r.r), closedAtMs: ms(r.closed_at) }));
+  }
   const rows = await q(`SELECT source AS strategy, r_multiple AS r, resolved_at AS closed_at FROM brain_shadow_trades
     WHERE user_id=$1 AND status IN ('win','loss') AND r_multiple IS NOT NULL LIMIT 5000`);
   return rows.map((r) => ({ strategy: String(r.strategy || "fx_shadow"), r: Number(r.r), closedAtMs: ms(r.closed_at) }));
@@ -27452,7 +27458,7 @@ var init_brain_self_teaching = __esm({
     init_db();
     MASTERY_BAR = { trades: 50, avgR: 0.2, winRate: 0.4, maxDrawdownPct: 10 };
     clamp01 = (v) => Math.max(0, Math.min(1, v));
-    BRAIN_LANES = ["kalshi_perp", "sol", "crypto", "fx"];
+    BRAIN_LANES = ["kalshi_perp", "sol", "crypto", "fx", "polymarket"];
   }
 });
 
@@ -30023,6 +30029,8 @@ async function setLiveSwitch(input) {
     if (auto.enableAutoExecution !== true || auto.defiAutoTradeEnabled !== true) {
       blockers.push(CRYPTO_AUTO_OFF_BLOCKER);
     }
+  } else if (lane === "polymarket") {
+    blockers.push("armed on the Polymarket live gate \u2014 live CLOB/US orders for this strategy require this flag (mastery re-checked at tap); paper stays default, kill switch on this card stops it instantly. Venue choice is yours: Kalshi or Polymarket.");
   } else if (lane === "sol") {
     const { getSolReadiness: getSolReadiness2, solFxLiveGatesOn: solFxLiveGatesOn2 } = await Promise.resolve().then(() => (init_sol_fx_live_gates(), sol_fx_live_gates_exports));
     if (!solFxLiveGatesOn2()) {
@@ -30222,7 +30230,8 @@ var init_brain_stage34 = __esm({
       kalshi_perp: "Kalshi perps",
       sol: "Sol",
       crypto: "Crypto",
-      fx: "FX"
+      fx: "FX",
+      polymarket: "Polymarket"
     };
   }
 });

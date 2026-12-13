@@ -4,6 +4,8 @@ import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { Link } from "wouter";
+import { VenueSelector } from "@/components/venue-selector";
+import { BrainMonitorPanel } from "@/components/brain-monitor-panel";
 import { Badge } from "@/components/ui/badge";
 import {
   ArrowLeft, Play, Square, RefreshCw, Settings, X,
@@ -601,6 +603,8 @@ export default function PolymarketEnginePage() {
       </div>
 
       <div className="max-w-lg mx-auto px-4 pt-4 space-y-4">
+        <VenueSelector current="polymarket" />
+        <BrainMonitorPanel />
 
         {/* ── Polymarket US (CFTC-regulated, NO VPN) connection ──────────────── */}
         <div className="rounded-xl p-4" style={{ background: "rgba(16,185,129,0.07)", border: "1.5px solid rgba(16,185,129,0.3)" }}>

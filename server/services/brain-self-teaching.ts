@@ -358,6 +358,7 @@ export function computeGameProgress(input: {
       needed.push(`drawdown gotta cool under 10% (sitting at ${maxDrawdownPct}%)`);
   } else {
     if (input.lane === 'kalshi_perp') needed.push('margin check on Kalshi');
+    if (input.lane === 'polymarket') needed.push('Polymarket wallet/key connected + venue picked');
     if (input.lane === 'fx') needed.push('MT5 connected + fresh balance (15-min window)');
     if (input.lane === 'sol') needed.push('Sol Live Trade on + wallet connected in engine settings');
     needed.push('your live tap — nothing flips without it');
@@ -434,8 +435,8 @@ export function computeMastery(
 }
 
 // ── per-lane mastery loaders (real shadow records, fail-soft) ───────────────
-export type BrainLane = 'kalshi_perp' | 'sol' | 'crypto' | 'fx';
-export const BRAIN_LANES: BrainLane[] = ['kalshi_perp', 'sol', 'crypto', 'fx'];
+export type BrainLane = 'kalshi_perp' | 'sol' | 'crypto' | 'fx' | 'polymarket';
+export const BRAIN_LANES: BrainLane[] = ['kalshi_perp', 'sol', 'crypto', 'fx', 'polymarket'];
 
 async function laneTradeRows(lane: BrainLane, userId: number): Promise<Array<{ strategy: string; r: number | null; closedAtMs: number | null }>> {
   const q = async (sql: string) => {
@@ -455,6 +456,11 @@ async function laneTradeRows(lane: BrainLane, userId: number): Promise<Array<{ s
   if (lane === 'crypto') {
     const rows = await q(`SELECT strategy, r_multiple AS r, closed_at FROM crypto_shadow_trades
       WHERE user_id=$1 AND status='closed' AND r_multiple IS NOT NULL LIMIT 5000`);
+    return rows.map((r: any) => ({ strategy: String(r.strategy), r: Number(r.r), closedAtMs: ms(r.closed_at) }));
+  }
+  if (lane === 'polymarket') {
+    const rows = await q(`SELECT strategy, r_multiple AS r, closed_at FROM polymarket_brain_outcomes
+      WHERE user_id=$1 AND r_multiple IS NOT NULL LIMIT 5000`);
     return rows.map((r: any) => ({ strategy: String(r.strategy), r: Number(r.r), closedAtMs: ms(r.closed_at) }));
   }
   const rows = await q(`SELECT source AS strategy, r_multiple AS r, resolved_at AS closed_at FROM brain_shadow_trades
@@ -495,7 +501,7 @@ export interface BrainMonitorReport {
 }
 
 const LANE_LABELS: Record<BrainLane, string> = {
-  kalshi_perp: 'Kalshi perps', sol: 'Sol', crypto: 'Crypto', fx: 'FX',
+  kalshi_perp: 'Kalshi perps', sol: 'Sol', crypto: 'Crypto', fx: 'FX', polymarket: 'Polymarket',
 };
 
 /** Stall = no shadow opens in 48h while the brain is blocking candidates. */
@@ -517,7 +523,7 @@ export async function getBrainMonitorReport(userId: number): Promise<BrainMonito
   const one = async (sql: string, params: any[] = [userId]) => {
     try { return (await pool.query(sql, params)).rows; } catch { return []; }
   };
-  const [gradeRows, blockRows, lastOpenRows, promotions] = await Promise.all([
+  const [gradeRows, blockRows, lastOpenRows, promotions, polyBlockRows, polyLastOpenRows] = await Promise.all([
     one(`SELECT lane, count(*)::int AS n FROM win_mind_grades
           WHERE user_id=$1 AND created_at >= now() - interval '24 hours' GROUP BY lane`),
     one(`SELECT reason, count(*) FILTER (WHERE created_at >= now() - interval '24 hours')::int AS n24,
@@ -525,10 +531,16 @@ export async function getBrainMonitorReport(userId: number): Promise<BrainMonito
            FROM kalshi_perp_brain_blocks WHERE user_id=$1 GROUP BY reason`),
     one(`SELECT max(opened_at) AS last_open FROM kalshi_perp_shadow_trades WHERE user_id=$1`),
     listAutoPromotions(userId),
+    one(`SELECT reason, count(*) FILTER (WHERE created_at >= now() - interval '24 hours')::int AS n24,
+                count(*) FILTER (WHERE created_at >= now() - interval '48 hours')::int AS n48
+           FROM polymarket_brain_blocks WHERE user_id=$1 GROUP BY reason`),
+    one(`SELECT max(opened_at) AS last_open FROM polymarket_brain_outcomes WHERE user_id=$1`),
   ]);
   const grades = new Map(gradeRows.map((r: any) => [String(r.lane), Number(r.n) || 0]));
   const blocks = new Map(blockRows.map((r: any) => [String(r.reason), { n24: Number(r.n24) || 0, n48: Number(r.n48) || 0 }]));
   const lastOpenMs = lastOpenRows[0]?.last_open ? new Date(lastOpenRows[0].last_open).getTime() : null;
+  const polyBlocks = new Map((polyBlockRows||[]).map((r: any) => [String(r.reason), { n24: Number(r.n24) || 0, n48: Number(r.n48) || 0 }]));
+  const polyLastOpenMs = polyLastOpenRows?.[0]?.last_open ? new Date(polyLastOpenRows[0].last_open).getTime() : null;
 
   // Stage 3-4 flags (brain-stage34.ts) merged at the report layer —
   // dynamic import so no cycle forms; fail-soft to no flags, which
@@ -543,14 +555,17 @@ export async function getBrainMonitorReport(userId: number): Promise<BrainMonito
       ? rawMastery.map((m) => stage34.applyStageFlag(m, flagByKey.get(`${lane}|${m.strategy}`) ?? null))
       : rawMastery;
     const isKalshi = lane === 'kalshi_perp';
+    const isPoly = lane === 'polymarket';
+    const laneBlocks = isPoly ? polyBlocks : blocks;
+    const laneLastOpen = isPoly ? polyLastOpenMs : lastOpenMs;
     base.lanes.push({
       lane, label: LANE_LABELS[lane],
       grades24h: grades.get(lane) ?? 0,
-      blocks24h: isKalshi ? blocks.get('brain_avoid')?.n24 ?? 0 : 0,
-      warns24h: isKalshi ? blocks.get('brain_warn')?.n24 ?? 0 : 0,
-      explores24h: isKalshi ? blocks.get('brain_explore')?.n24 ?? 0 : 0,
-      lastOpenAt: isKalshi && lastOpenMs ? new Date(lastOpenMs).toISOString() : null,
-      stalled: isKalshi ? isStalled(lastOpenMs, blocks.get('brain_avoid')?.n48 ?? 0, now) : false,
+      blocks24h: (isKalshi || isPoly) ? laneBlocks.get('brain_avoid')?.n24 ?? 0 : 0,
+      warns24h: (isKalshi || isPoly) ? laneBlocks.get('brain_warn')?.n24 ?? 0 : 0,
+      explores24h: (isKalshi || isPoly) ? laneBlocks.get('brain_explore')?.n24 ?? 0 : 0,
+      lastOpenAt: (isKalshi || isPoly) && laneLastOpen ? new Date(laneLastOpen).toISOString() : null,
+      stalled: (isKalshi || isPoly) ? isStalled(laneLastOpen, laneBlocks.get('brain_avoid')?.n48 ?? 0, now) : false,
       mastery,
       game: (() => {
         const counts: Record<GameStage, number> = { learning: 0, proving: 0, mastered: 0, live: 0, listed: 0 };
@@ -574,7 +589,7 @@ export async function getBrainMonitorReport(userId: number): Promise<BrainMonito
     const listedN = l.mastery.filter((m) => m.game.stage === 'listed').length;
     const top = l.mastery[0];
     return `${l.label}: ${l.game.livePct}% to live, ${l.game.sellPct}% to sell; ${l.grades24h} grades/24h`
-      + (l.lane === 'kalshi_perp' ? `, ${l.blocks24h} blocked, ${l.warns24h} warned-through, ${l.explores24h} explore tests` : '')
+      + ((l.lane === 'kalshi_perp' || l.lane === 'polymarket') ? `, ${l.blocks24h} blocked, ${l.warns24h} warned-through, ${l.explores24h} explore tests` : '')
       + ` — ${mastered} mastered, ${proving} proving`
       + (liveN ? `, ${liveN} switched live` : '') + (listedN ? `, ${listedN} listed` : '')
       + (top ? `; closest: ${top.strategy} (${top.trades} trades, ${top.game.etaLabel}${top.game.needed.length ? '; still needs: ' + top.game.needed.join(', ') : ''})` : '; no closed shadow record yet')

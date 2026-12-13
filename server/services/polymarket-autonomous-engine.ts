@@ -18,6 +18,7 @@ import { recordProcessError } from '../process-guards';
 import * as path from 'path';
 import { getPolymarketBTCSentiment, type PolymarketMarket, type PolymarketBTCSentiment } from './polymarket';
 import { decryptPassword } from '../tradelocker';
+import { checkPolymarketEntry, recordPolymarketOutcome, polymarketLiveAllowed, polyStarvationRelax, POLYMARKET_STRATEGY } from './polymarket-brain';
 
 // Reads the same encrypted-at-rest data/polymarket_keys.json sidecar that
 // routes.ts's private-key endpoints write to (that file lives behind a
@@ -402,8 +403,9 @@ async function _runScan(userId: number, manual = false): Promise<{ fired: boolea
     const sentiment = await getPolymarketBTCSentiment();
     const score = sentiment.overallBullishScore;
 
-    const isBullish = score >= s.config.minBullishScore;
-    const isBearish = (100 - score) >= s.config.minBearishScore;
+    const relax = polyStarvationRelax(s.lastTradeAt ? new Date(s.lastTradeAt).getTime() : null, Date.now());
+    const isBullish = score >= s.config.minBullishScore - relax;
+    const isBearish = (100 - score) >= s.config.minBearishScore - relax;
 
     if (!isBullish && !isBearish) {
       const r = `Sentiment neutral — score ${score}% (need ≥${s.config.minBullishScore}% bullish or ≤${100 - s.config.minBearishScore}% bearish)`;
@@ -456,6 +458,11 @@ async function _openPosition(
     return { fired: false, reason: `Market probability ${entryProb}% too extreme — skipping` };
   }
 
+  const gate = await checkPolymarketEntry({ userId, strategy: POLYMARKET_STRATEGY, marketRef: best.id, side: direction, entryProb, score: sentiment.overallBullishScore, paper: s.isPaperMode });
+  if (gate.blocked) return { fired: false, reason: `Brain avoid: ${gate.reasons.join('; ')}` };
+  if (!s.isPaperMode && !(await polymarketLiveAllowed(userId, POLYMARKET_STRATEGY))) {
+    return { fired: false, reason: 'Polymarket live gate: strategy not mastered + live-tapped yet — paper/shadow only (Brain Monitor shows the road)' };
+  }
   const position: PolymarketPosition = {
     id: `pm-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     market: { id: best.id, question: best.question, endDate: best.endDate },
@@ -590,6 +597,7 @@ export async function closePosition(
   s.totalRealizedPnl += realizedPnl;
   s.totalUnrealizedPnl = s.openPositions.reduce((acc, p) => acc + p.unrealizedPnl, 0);
 
+  if (userId != null) recordPolymarketOutcome({ userId, strategy: POLYMARKET_STRATEGY, marketRef: pos.market.id, side: pos.direction, entryProb: pos.entryProbability, score: pos.signal.bullishScore, stake: pos.stake, realizedPnl, paper: !pos.clobOrderId, openedAt: pos.openedAt });
   // Persist to aiTradeResults so dashboard can display Polymarket trades
   if (userId != null) {
     Promise.resolve().then(async () => {

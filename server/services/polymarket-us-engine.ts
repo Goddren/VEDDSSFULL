@@ -15,6 +15,7 @@ import { scanAllKalshiStrategies } from './kalshi-engine';
 import {
   hasPmUsCredentials, findPmUsCryptoMarket, getPmUsBbo, placePmUsOrder, testPmUsConnection, toPmUsNum,
 } from './polymarket-us';
+import { checkPolymarketEntry, recordPolymarketOutcome, polymarketLiveAllowed } from './polymarket-brain';
 
 export interface PmUsEngineConfig {
   contractsPerTrade: number;
@@ -305,6 +306,7 @@ async function _closeTrade(userId: number, id: string, exitCents: number, reason
   if (s.closedTrades.length > 50) s.closedTrades.length = 50;
   s.totalRealizedPnl = Math.round((s.totalRealizedPnl + realized) * 100) / 100;
   try { const { recordKalshiOutcome } = require('./kalshi-performance'); recordKalshiOutcome(userId, `pmus:${t.signal.strategy}`, realized); } catch {}
+  recordPolymarketOutcome({ userId, strategy: t.signal.strategy, marketRef: t.marketSlug, side: t.signal.direction, entryProb: t.entryPriceCents, score: t.signal.direction === 'BUY' ? t.signal.confidence : 100 - t.signal.confidence, stake: t.stake, realizedPnl: realized, paper: t.paper, openedAt: t.openedAt });
 
   // Persist to aiTradeResults so the dashboard/mobile nav can display
   // Polymarket US trades — this was missing entirely (unlike Kalshi and the
@@ -410,6 +412,12 @@ async function _runScan(userId: number, manual = false): Promise<{ fired: boolea
     const contracts = pmUsContractsFor(s, askCents);
     const stake = (askCents / 100) * contracts;
 
+    const gate = await checkPolymarketEntry({ userId, strategy: strat, marketRef: market.slug, side: pred.direction, entryProb: askCents, score: pred.direction === 'BUY' ? pred.confidence : 100 - pred.confidence, paper: s.isPaperMode });
+    if (gate.blocked) { const r = `Brain avoid: ${gate.reasons.join('; ')}`; s.lastScanResult = r; return { fired: false, reason: r }; }
+    if (!s.isPaperMode && !(await polymarketLiveAllowed(userId, strat))) {
+      const r = 'Polymarket live gate: strategy not mastered + live-tapped yet — paper/shadow only (Brain Monitor shows the road)';
+      s.lastScanResult = r; return { fired: false, reason: r };
+    }
     if (!s.isPaperMode) {
       const r = await placePmUsOrder(userId, {
         marketSlug: market.slug, intent: intent as any, type: 'ORDER_TYPE_MARKET',
