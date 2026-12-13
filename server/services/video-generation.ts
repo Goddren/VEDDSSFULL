@@ -21,6 +21,7 @@
  */
 
 import { generateFalVideo, falConfigured } from './fal-video';
+import { isProviderBenched, recordProviderOutcome, type MediaProvider } from './provider-credit';
 import { generateOpenRouterVideo, openrouterConfigured } from './openrouter-video';
 
 export type VideoQuality = 'fast' | 'high';
@@ -154,6 +155,10 @@ export async function generateContentVideo(
       console.log(`[video-generation] ${attempt.name} not configured — skipping`);
       continue;
     }
+    if (isProviderBenched(attempt.name as MediaProvider)) {
+      console.log(`[video-generation] ${attempt.name} benched (out of credit) — skipping, top-up needed`);
+      continue;
+    }
     anyConfigured = true;
     const video = await attempt.run();
     if (video) return video;
@@ -210,6 +215,7 @@ async function generateViaReplicate(
 
     if (!res.ok) {
       const body = await res.text().catch(() => '');
+      recordProviderOutcome('replicate', { ok: false, status: res.status, message: body.slice(0, 300) });
       console.error('[video-generation] Replicate error:', res.status, body.slice(0, 300));
       return null;
     }
@@ -234,6 +240,7 @@ async function generateViaReplicate(
     const output = data?.output;
     const url = Array.isArray(output) ? output[0] : output;
     if (!url) return null;
+    recordProviderOutcome('replicate', { ok: true });
     return { url, provider: `replicate:${model}`, quality };
   } catch (e: any) {
     console.error('[video-generation] Replicate error:', e.message);

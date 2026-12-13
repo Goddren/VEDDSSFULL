@@ -40,6 +40,7 @@ import { persistBuffer } from './content-asset-store';
 import { applyVideoAudio, videoAudioEnabled, type VideoAudioMeta } from './video-audio';
 import { PATTERNS, PATTERN_KEYS, chartFilter } from './chart-overlay';
 import { APP_SCREEN_IDS, screenCatalogForPrompt, screenImagePath, screenCardGeometry } from './app-screens';
+import { isProviderBenched, recordProviderOutcome, creditBenchSnapshot } from './provider-credit';
 
 export type ExplainerAspect = '9:16' | '4:5' | '1:1' | '16:9';
 const FRAME: Record<ExplainerAspect, [number, number]> = { '9:16': [720, 1280], '4:5': [864, 1080], '1:1': [720, 720], '16:9': [1280, 720] };
@@ -345,7 +346,9 @@ function friendlyError(e: any): string {
   const m = String(e?.message || e);
   if (/REPLICATE_API_TOKEN|OPENROUTER_API_KEY/.test(m) && /not set/.test(m)) return 'Video service is not configured.';
   // Check the status code first: Replicate's 429 text also mentions "credit".
-  if (/Replicate 402/.test(m)) return 'The video service is out of credit. Ask VEDD to top it up.';
+  if (/Replicate 402|replicate.*out of credit/i.test(m)) return 'Replicate is out of credit — top-up needed. OpenRouter scenes were already tried first.';
+  if (/filtered|no output/i.test(m)) return 'A scene was blocked by the video model\'s content filter, even after a simpler retry. Try rewording the subject.';
+  if (/openrouter.*out of credit|insufficient credit/i.test(m)) return 'The video service is out of credit — top-up needed.';
   if (/Replicate 429/.test(m)) return 'The video service is busy right now. Please try again in a few minutes.';
   if (/timed out/i.test(m)) return 'The video took too long to make. Please try again.';
   return 'The video could not be made right now. Please try again in a few minutes.';
@@ -368,11 +371,27 @@ async function runJob(id: number, userId: number, input: string, aspect: Explain
   let done = 0;
   const predictions: string[] = [];
   const sceneProviders: string[] = [];
+  const sceneErrors: Array<string | null> = script.scenes.map(() => null);
   const queue = script.scenes.map((s, i) => async () => {
     if (!urls[i]) {
-      const r = await renderScene(s, script, aspect, opts.presenterImage);
-      urls[i] = r.url; predictions.push(r.predictionId); sceneProviders.push(r.predictionId.split(':')[0]);
-      await update(id, { meta: { sceneUrls: urls } });
+      // Per-scene retry with backoff: a transient provider blip on one
+      // scene must not kill a job whose other scenes already rendered
+      // (and were paid for). Finished scenes persist immediately.
+      let lastErr: any = null;
+      for (let attempt = 0; attempt < 3 && !urls[i]; attempt++) {
+        try {
+          const r = await renderScene(s, script, aspect, opts.presenterImage);
+          urls[i] = r.url; predictions.push(r.predictionId); sceneProviders.push(r.predictionId.split(':')[0]);
+          sceneErrors[i] = null;
+        } catch (e: any) {
+          lastErr = e;
+          sceneErrors[i] = String(e?.message || e).slice(0, 300);
+          await update(id, { meta: { sceneUrls: urls, sceneErrors, creditBench: creditBenchSnapshot() } }).catch(() => {});
+          if (attempt < 2) await new Promise((r) => setTimeout(r, (attempt + 1) * 15000));
+        }
+      }
+      if (!urls[i]) throw lastErr || new Error(`scene ${i + 1} failed`);
+      await update(id, { meta: { sceneUrls: urls, sceneErrors } });
     }
     done++;
     await update(id, { progress: 10 + Math.round((done / script.scenes.length) * 70), step: `Filmed ${done} of ${script.scenes.length} scenes` });
@@ -609,19 +628,26 @@ async function renderScene(scene: ExplainerScene, script: ExplainerScript, aspec
       + `Light hip-hop beat under the voice. No subtitles, no on-screen text, no logos.`;
   const orAspect: '9:16' | '16:9' = aspect === '16:9' ? '16:9' : '9:16';
 
-  const { generateExplainerSceneViaOpenRouter, openrouterConfigured } = await import('./openrouter-video');
+  const { generateExplainerSceneDetailed, openrouterConfigured } = await import('./openrouter-video');
+  let orFailure = '';
   if (openrouterConfigured()) {
-    const tryOr = (image?: string) => generateExplainerSceneViaOpenRouter({
+    const tryOr = (image?: string) => generateExplainerSceneDetailed({
       prompt, aspect: orAspect, durationSeconds: CLIP_SECONDS, image,
       negativePrompt: SCENE_NEGATIVE_PROMPT, maxWaitMs: MAX_WAIT_MS,
     });
     let or = await tryOr(presenterImage);
-    if (!or && presenterImage) {
+    if (!or.scene && presenterImage && or.failure?.kind !== 'credit') {
       console.warn('[explainer] OpenRouter scene failed with presenter image — retrying without it');
       or = await tryOr(undefined);
     }
-    if (or) return or;
-    console.warn('[explainer] OpenRouter scene render failed — falling back to Replicate');
+    if (or.scene) return or.scene;
+    orFailure = or.failure ? `${or.failure.kind}: ${or.failure.message}` : 'unknown';
+    console.warn(`[explainer] OpenRouter scene render failed (${orFailure}) — falling back to Replicate`);
+  }
+  if (isProviderBenched('replicate')) {
+    // Credit-out Replicate is a dead end, not a fallback — fail with the
+    // specific reason instead of hammering it (live Dec 13, 2026).
+    throw new Error(`scene failed (${orFailure || 'no OpenRouter'}); Replicate is out of credit (benched) — top-up needed`);
   }
   return renderSceneViaReplicate(scene, script, aspect, presenterImage, prompt);
 }
@@ -661,7 +687,11 @@ async function renderSceneViaReplicate(scene: ExplainerScene, script: ExplainerS
     console.warn('[explainer] scene create failed with presenter image — retrying without it');
     res = await createWithRetry(false);
   }
-  if (!res.ok) throw new Error(`Replicate ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)}`);
+  if (!res.ok) {
+    const body = (await res.text().catch(() => '')).slice(0, 200);
+    recordProviderOutcome('replicate', { ok: false, status: res.status, message: body });
+    throw new Error(`Replicate ${res.status}: ${body}`);
+  }
   let data: any = await res.json();
   const started = Date.now();
   while ((data.status === 'starting' || data.status === 'processing') && Date.now() - started < MAX_WAIT_MS) {
@@ -671,8 +701,9 @@ async function renderSceneViaReplicate(scene: ExplainerScene, script: ExplainerS
   }
   if (data.status !== 'succeeded') throw new Error(data.status === 'failed' ? `scene failed: ${String(data.error).slice(0, 200)}` : 'scene timed out');
   const url = Array.isArray(data.output) ? data.output[0] : data.output;
-  if (!url) throw new Error('scene returned no video');
-  return { url, predictionId: data.id };
+  if (!url) throw new Error('scene returned no video (completed with no output — content may have been filtered)');
+  recordProviderOutcome('replicate', { ok: true });
+  return { url, predictionId: `replicate:${data.id}` };
 }
 
 // ─── Assembly (ffmpeg) ───────────────────────────────────────────────────────
