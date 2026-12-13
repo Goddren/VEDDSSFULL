@@ -15,8 +15,8 @@
  *    sentiment + signals objects, known slide types and concept
  *    variants only.
  * C. Table + seed: daily_carousels via the ensure-*.ts pattern, date
- *    unique, jsonb sentiment/signals/slides, seed insert-if-absent
- *    (ON CONFLICT DO NOTHING), booted from server/index.ts.
+ *    unique, jsonb sentiment/signals/slides, seed upsert-refreshes-if-differs
+ *    (ON CONFLICT DO UPDATE ... IS DISTINCT FROM), booted from server/index.ts.
  * D. API pins: GET /api/carousels/today + GET /api/carousels archive
  *    are member-authenticated, POST publish is owner-only
  *    (users.is_admin), TODAYS_CAROUSEL=off 404s the surface, router
@@ -41,6 +41,10 @@ import {
   CAROUSEL_CONCEPT_VARIANTS, CAROUSEL_DISCLAIMER, CAROUSEL_SLIDE_TYPES,
   SEED_CAROUSEL_DEC12, carouselToday, validateCarouselInput,
 } from '../server/services/daily-carousel-core';
+import {
+  carouselSharePath, carouselShareText, carouselShareUrl,
+  lessonAudioPath, lessonShareText, lessonShareUrl,
+} from '../shared/share-links';
 
 let pass = 0, fail = 0;
 function check(name: string, ok: boolean, detail = '') {
@@ -135,8 +139,9 @@ function main() {
   check('C5 status + timestamps', ensure.includes('"status"') &&
     ensure.includes('"created_at"') && ensure.includes('"updated_at"') &&
     ensure.includes('"published_at"'));
-  check('C6 seed insert-if-absent, never overwrites',
-    ensure.includes('ON CONFLICT (carousel_date) DO NOTHING') &&
+  check('C6 seed upserts + refreshes stale row if differs',
+    ensure.includes('ON CONFLICT (carousel_date) DO UPDATE') &&
+    ensure.includes('IS DISTINCT FROM EXCLUDED.slides') &&
     ensure.includes('SEED_CAROUSEL_DEC12'));
   check('C7 ensured at boot', indexTs.includes('ensureDailyCarouselsTable'));
 
@@ -213,7 +218,7 @@ function main() {
       engineTouched.join(','));
   }
   const sw = readFileSync('client/public/sw.js', 'utf8');
-  check('F3 sw bumped to vedd-v336', sw.includes('vedd-v336'));
+  check('F3 sw bumped to vedd-v340', sw.includes('vedd-v340'));
 
   console.log('G. Token pay — 20 VEDD once per Chicago day');
   {
@@ -244,6 +249,49 @@ function main() {
       tokenRoute.includes("Complete Today\\'s Carousel"));
     check('G10 approved footer copy unchanged',
       vault.includes('Tokens are earned, never bought, and have no cash value.'));
+  }
+
+  console.log('H. Share — carousel + lessons with audio (Dec 12)');
+  {
+    const shareBtn = readFileSync('client/src/components/share-button.tsx', 'utf8');
+    const publicPage = readFileSync('client/src/pages/public-carousel.tsx', 'utf8');
+    const app = readFileSync('client/src/App.tsx', 'utf8');
+    const vite = readFileSync('server/vite.ts', 'utf8');
+    const seo = readFileSync('server/services/share-seo.ts', 'utf8');
+    const academy = readFileSync('client/src/pages/workforce-academy.tsx', 'utf8');
+    const ambassador = readFileSync('client/src/pages/ambassador-training.tsx', 'utf8');
+    const deckText = carouselShareText(seed);
+    const slideText = carouselShareText(seed, 2);
+    check('H1 deck share text: lesson/Word/Scripture/link/risk, no profit promise',
+      deckText.includes('Lesson 2') && deckText.includes('risk rule') &&
+      deckText.includes('Proverbs 4:7') && deckText.includes('veddbuild.xyz') &&
+      deckText.includes('Not financial advice') && !/guaranteed|profit/i.test(deckText.replace('not guarantees','')));
+    check('H2 per-slide share text + path carry slide number',
+      slideText.includes('Slide 3') && carouselSharePath(seed.date, 2) === '/carousel/2026-12-12?slide=3' &&
+      carouselShareUrl(seed.date) === 'https://veddbuild.xyz/carousel/2026-12-12');
+    check('H3 public deck API no-auth, published only, kill switch',
+      route.includes("router.get('/public/:date'") &&
+      route.indexOf("isAuthenticated", route.indexOf('/public/:date')) > route.indexOf('/* The archive'));
+    check('H4 public page read-only viewer + share, routes wired',
+      publicPage.includes('publicMode') && app.includes('/carousel/:date') &&
+      app.includes('/lesson/academy/:courseId/:lessonNumber') &&
+      app.includes('/lesson/ambassador/:lessonId'));
+    check('H5 Web Share API + copy-link fallback',
+      shareBtn.includes('nav.share') && shareBtn.includes('navigator.clipboard.writeText'));
+    check('H6 OG injection both HTML paths, og:audio for lessons',
+      vite.split('injectShareSeoMeta').length >= 4 && seo.includes('og:audio') &&
+      seo.includes('daily_carousels'));
+    check('H7 lesson share urls + existing audio paths',
+      lessonShareUrl('academy', '3', 2) === 'https://veddbuild.xyz/lesson/academy/3/2' &&
+      lessonAudioPath('academy', '3', 2) === '/lesson-media/audio/academy/course-3/lesson-2.mp3' &&
+      lessonAudioPath('academy', '14', 1) === undefined &&
+      lessonShareText('Risk').includes('veddbuild.xyz'));
+    check('H8 share buttons beside Listen (academy + ambassador), deep-link auto-open',
+      academy.includes('lessonShareUrl("academy"') && academy.includes('params.get("course")') &&
+      ambassador.includes("lessonShareUrl('ambassador'") && ambassador.includes("urlParams.get('lesson')"));
+    check('H9 viewer deck+slide share, public mode never pays',
+      client.includes('Share deck') && client.includes('Share slide') &&
+      client.includes('publicMode || !isCurrentDeck'));
   }
 
   console.log(`\ncheck-todays-carousel: ${pass} passed, ${fail} failed`);

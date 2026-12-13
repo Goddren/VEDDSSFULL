@@ -7,6 +7,7 @@ import viteConfig from "../vite.config";
 import { nanoid } from "nanoid";
 import { SERVER_START_VERSION } from "./version";
 import { injectBlogSeoMeta } from "./services/blog-seo";
+import { injectShareSeoMeta } from "./services/share-seo";
 
 const viteLogger = createLogger();
 // stable version stamp set once at server start — prevents Vite HMR infinite reload loop
@@ -108,6 +109,7 @@ export async function setupVite(app: Express, server: Server) {
       let page = await vite.transformIndexHtml(url, template);
       page = await injectBlogSeoMeta(page, url);
       page = injectJoinSeoMeta(page, url);
+      page = await injectShareSeoMeta(page, url);
       res.status(200).set({
         "Content-Type": "text/html",
         "Cache-Control": "no-cache, no-store, must-revalidate",
@@ -208,6 +210,7 @@ export function serveStatic(app: Express) {
       let html = await fs.promises.readFile(indexPath, "utf-8");
       html = await injectBlogSeoMeta(html, req.originalUrl);
       html = injectJoinSeoMeta(html, req.originalUrl);
+      html = await injectShareSeoMeta(html, req.originalUrl);
       // Inject version check as the very first thing inside <head>
       html = html.replace("<head>", "<head>" + versionScript);
       res.send(html);

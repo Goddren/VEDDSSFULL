@@ -42122,9 +42122,9 @@ async function getAiVisionConfirmation(candleData, indicators, proposedSignal, p
             const conf = coerceConfidence(firstParsed.confidence);
             if (isBorderlineVerdict(conf, firstParsed.smcVerdict, floor, cheapFirstPassBand())) {
               console.log(`[AI Vision Confirmation] Cheap first pass borderline for ${symbol} (confidence ${conf} vs floor ${floor}, smcVerdict ${firstParsed.smcVerdict ?? "null"}) \u2014 escalating to ${selectedModel}`);
-              const esc2 = await callOR(selectedModel);
-              content = esc2.content;
-              thinkingTrace = esc2.thinking;
+              const esc3 = await callOR(selectedModel);
+              content = esc3.content;
+              thinkingTrace = esc3.thinking;
               answeringModel = selectedModel;
               aiCallsBought = 1;
             } else {
@@ -66132,7 +66132,27 @@ async function ensureDailyCarouselsTable() {
          (carousel_date, lesson_number, word, principle, scripture, hook,
           sentiment, signals, slides, status, published_at)
        VALUES ($1::date, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10, now())
-       ON CONFLICT (carousel_date) DO NOTHING`,
+       ON CONFLICT (carousel_date) DO UPDATE SET
+         lesson_number = EXCLUDED.lesson_number,
+         word = EXCLUDED.word,
+         principle = EXCLUDED.principle,
+         scripture = EXCLUDED.scripture,
+         hook = EXCLUDED.hook,
+         sentiment = EXCLUDED.sentiment,
+         signals = EXCLUDED.signals,
+         slides = EXCLUDED.slides,
+         status = EXCLUDED.status,
+         published_at = COALESCE(daily_carousels.published_at, now()),
+         updated_at = now()
+       WHERE daily_carousels.lesson_number IS DISTINCT FROM EXCLUDED.lesson_number
+          OR daily_carousels.word IS DISTINCT FROM EXCLUDED.word
+          OR daily_carousels.principle IS DISTINCT FROM EXCLUDED.principle
+          OR daily_carousels.scripture IS DISTINCT FROM EXCLUDED.scripture
+          OR daily_carousels.hook IS DISTINCT FROM EXCLUDED.hook
+          OR daily_carousels.sentiment IS DISTINCT FROM EXCLUDED.sentiment
+          OR daily_carousels.signals IS DISTINCT FROM EXCLUDED.signals
+          OR daily_carousels.slides IS DISTINCT FROM EXCLUDED.slides
+          OR daily_carousels.status IS DISTINCT FROM EXCLUDED.status`,
       [
         seed.date,
         seed.lessonNumber,
@@ -67417,7 +67437,7 @@ async function sendMorningSocialEmail(force = false) {
     [force ? 0 : last2]
   );
   if (!rows.length) return { sent: false, count: 0, note: "nothing new to send" };
-  const esc2 = (t) => String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const esc22 = (t) => String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const byKind = /* @__PURE__ */ new Map();
   for (const r3 of rows) {
     const k2 = `${r3.kind}|${new Date(r3.created_at).toISOString().slice(0, 13)}`;
@@ -67429,17 +67449,17 @@ async function sendMorningSocialEmail(force = false) {
     const img = ig || x ? `${SITE()}/api/social/image/${(ig || x).id}.png` : "";
     const thread = Array.isArray(x?.thread) ? x.thread : x?.caption ? [x.caption] : [];
     return `<div style="border:1px solid #e5e7eb;border-radius:12px;padding:16px;margin:0 0 20px">
-      <h3 style="margin:0 0 8px;font:600 16px system-ui">${esc2(LABEL[g[0].kind] || g[0].kind)}</h3>
+      <h3 style="margin:0 0 8px;font:600 16px system-ui">${esc22(LABEL[g[0].kind] || g[0].kind)}</h3>
       ${img ? `<p style="margin:0 0 10px"><a href="${img}"><img src="${img}" width="320" style="border-radius:8px;display:block" alt="post card"></a><span style="font:12px system-ui;color:#6b7280">Image: <a href="${img}">${img}</a> (save &amp; upload)</span></p>` : ""}
-      ${ig ? `<p style="font:600 13px system-ui;margin:12px 0 4px">Instagram caption</p><pre style="white-space:pre-wrap;font:13px system-ui;background:#f9fafb;padding:10px;border-radius:8px;margin:0">${esc2(ig.caption)}</pre>` : ""}
-      ${thread.length ? `<p style="font:600 13px system-ui;margin:12px 0 4px">X thread (${thread.length} tweets)</p>${thread.map((t, i) => `<pre style="white-space:pre-wrap;font:13px system-ui;background:#f9fafb;padding:10px;border-radius:8px;margin:0 0 6px">${i + 1}/ ${esc2(t)}</pre>`).join("")}` : ""}
+      ${ig ? `<p style="font:600 13px system-ui;margin:12px 0 4px">Instagram caption</p><pre style="white-space:pre-wrap;font:13px system-ui;background:#f9fafb;padding:10px;border-radius:8px;margin:0">${esc22(ig.caption)}</pre>` : ""}
+      ${thread.length ? `<p style="font:600 13px system-ui;margin:12px 0 4px">X thread (${thread.length} tweets)</p>${thread.map((t, i) => `<pre style="white-space:pre-wrap;font:13px system-ui;background:#f9fafb;padding:10px;border-radius:8px;margin:0 0 6px">${i + 1}/ ${esc22(t)}</pre>`).join("")}` : ""}
     </div>`;
   }).join("");
   const html = `<div style="max-width:640px;margin:0 auto;font:14px system-ui;color:#111827">
     <h2 style="margin:0 0 4px">VEDD AI \u2014 today's post ideas</h2>
     <p style="margin:0 0 18px;color:#6b7280">Faceless Instagram + X, built from the engine's real numbers (percentages only). Copy, post, done. Manage drafts at <a href="${SITE()}/social-queue">${SITE()}/social-queue</a>.</p>
     ${blocks}
-    <p style="color:#9ca3af;font-size:12px">${esc2(RISK)}</p></div>`;
+    <p style="color:#9ca3af;font-size:12px">${esc22(RISK)}</p></div>`;
   const { sendPersonaContentEmail: sendPersonaContentEmail2 } = await Promise.resolve().then(() => (init_persona_content_engine(), persona_content_engine_exports));
   const r = await sendPersonaContentEmail2(`VEDD AI post ideas \u2014 ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)} (${byKind.size})`, html);
   if (r.success) await setState("social_email", "last_id", { id: Math.max(...rows.map((x) => Number(x.id))), at: Date.now() });
@@ -98276,9 +98296,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "0664eeeb-dirty";
+var BUILD_COMMIT = "6f8d88ae-dirty";
 var BUILD_BRANCH = "feat/todays-carousel";
-var BUILT_AT = "2026-12-13T05:18:49.048Z";
+var BUILT_AT = "2026-12-13T05:35:55.959Z";
 
 // server/stripe.ts
 init_db();
@@ -101637,6 +101657,25 @@ router4.post("/today/complete", async (req, res2) => {
     res2.status(500).json({ error: "Failed to record carousel completion" });
   } finally {
     client3?.release();
+  }
+});
+router4.get("/public/:date", async (req, res2) => {
+  try {
+    if (disabled()) return res2.status(404).json({ enabled: false, error: "Today's Carousel is turned off right now." });
+    const date2 = String(req.params.date || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date2)) return res2.status(400).json({ error: "date must be YYYY-MM-DD." });
+    await ensureDailyCarouselsTable();
+    const r = await pool.query(
+      `SELECT ${DECK_COLS} FROM daily_carousels
+        WHERE status = 'published' AND carousel_date = $1::date LIMIT 1`,
+      [date2]
+    );
+    if (!r.rows[0]) return res2.status(404).json({ enabled: true, error: "No carousel published for that date." });
+    res2.set("Cache-Control", "public, max-age=300");
+    res2.json({ enabled: true, deck: deckOf(r.rows[0]) });
+  } catch (err) {
+    console.error("[carousels public]", err);
+    res2.status(500).json({ error: "Failed to load the carousel" });
   }
 });
 router4.get("/", async (req, res2) => {
@@ -134504,6 +134543,96 @@ async function injectBlogSeoMeta(html, url2) {
   return out;
 }
 
+// server/services/share-seo.ts
+init_db();
+
+// shared/share-links.ts
+var SHARE_ORIGIN = "https://veddbuild.xyz";
+var SHARE_RISK_LINE = "Not financial advice. Trading involves risk \u2014 controls are seatbelts, not guarantees.";
+function lessonAudioPath(source, id, lessonNumber) {
+  if (source === "academy") {
+    const courseId = Number(id);
+    if (!Number.isInteger(courseId) || courseId < 1 || courseId > 13) return void 0;
+    return `/lesson-media/audio/academy/course-${courseId}/lesson-${lessonNumber ?? 1}.mp3`;
+  }
+  if (source === "ambassador") return `/lesson-media/audio/ambassador/${encodeURIComponent(id)}.mp3`;
+  return void 0;
+}
+
+// server/services/share-seo.ts
+var esc2 = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+function applyOg(html, og) {
+  const title = esc2(og.title);
+  const description = esc2(og.description);
+  const url2 = esc2(og.url);
+  let out = html;
+  out = out.replace(/<title>.*?<\/title>/, `<title>${title}</title>`);
+  const set = (re, tag) => {
+    out = re.test(out) ? out.replace(re, tag) : out.replace("</head>", `${tag}
+</head>`);
+  };
+  set(/<meta name="description" content=".*?"\s*\/>/, `<meta name="description" content="${description}" />`);
+  set(/<link rel="canonical" href=".*?"\s*\/>/, `<link rel="canonical" href="${url2}" />`);
+  set(/<meta property="og:url" content=".*?"\s*\/>/, `<meta property="og:url" content="${url2}" />`);
+  set(/<meta property="og:title" content=".*?"\s*\/>/, `<meta property="og:title" content="${title}" />`);
+  set(/<meta property="og:description" content=".*?"\s*\/>/, `<meta property="og:description" content="${description}" />`);
+  set(/<meta name="twitter:url" content=".*?"\s*\/>/, `<meta name="twitter:url" content="${url2}" />`);
+  set(/<meta name="twitter:title" content=".*?"\s*\/>/, `<meta name="twitter:title" content="${title}" />`);
+  set(/<meta name="twitter:description" content=".*?"\s*\/>/, `<meta name="twitter:description" content="${description}" />`);
+  if (og.audio) {
+    set(
+      /<meta property="og:audio" content=".*?"\s*\/>/,
+      `<meta property="og:audio" content="${esc2(og.audio)}" />
+<meta property="og:audio:type" content="audio/mpeg" />`
+    );
+  }
+  return out;
+}
+async function injectShareSeoMeta(html, url2) {
+  try {
+    const carousel = url2.match(/^\/carousel\/(\d{4}-\d{2}-\d{2})(\?|$)/);
+    if (carousel) {
+      const date2 = carousel[1];
+      let og = {
+        title: "Today's Carousel \u2014 the daily Word + lesson | VEDD AI Trading Vault",
+        description: `The daily Word, Supreme Mathematics lesson, sentiment, and signals \u2014 free at veddbuild.xyz. ${SHARE_RISK_LINE}`,
+        url: `${SHARE_ORIGIN}/carousel/${date2}`
+      };
+      if (process.env.TODAYS_CAROUSEL !== "off") {
+        const r = await pool.query(
+          `SELECT lesson_number, word, principle, scripture, hook FROM daily_carousels
+            WHERE status = 'published' AND carousel_date = $1::date LIMIT 1`,
+          [date2]
+        ).catch(() => null);
+        const row = r?.rows?.[0];
+        if (row) {
+          og = {
+            title: `Lesson ${row.lesson_number} \u2014 ${row.principle}: ${row.word} | VEDD Today's Carousel`,
+            description: `${row.hook} ${row.scripture} Free at veddbuild.xyz. ${SHARE_RISK_LINE}`,
+            url: og.url
+          };
+        }
+      }
+      return applyOg(html, og);
+    }
+    const academy = url2.match(/^\/lesson\/academy\/(\d{1,2})\/(\d{1,3})(\?|$)/);
+    const ambassador = url2.match(/^\/lesson\/ambassador\/([\w-]+)(\?|$)/);
+    const vault = url2.match(/^\/lesson\/vault\/([\w-]+)(\?|$)/);
+    if (academy || ambassador || vault) {
+      const audioPath = academy ? lessonAudioPath("academy", academy[1], Number(academy[2])) : ambassador ? lessonAudioPath("ambassador", ambassador[1]) : void 0;
+      return applyOg(html, {
+        title: "Free VEDD lesson \u2014 read it or listen in G\u2019s voice | VEDD AI Trading Vault",
+        description: `A free Workforce Academy / Ambassador Training lesson with narrated audio. Learn the words before you risk a dollar, free at veddbuild.xyz. ${SHARE_RISK_LINE}`,
+        url: `${SHARE_ORIGIN}${url2.split("?")[0]}`,
+        audio: audioPath ? `${SHARE_ORIGIN}${audioPath}` : void 0
+      });
+    }
+  } catch (err) {
+    console.error("[share-seo]", err?.message ?? err);
+  }
+  return html;
+}
+
 // server/vite.ts
 var viteLogger = createLogger();
 var TEMPLATE_VERSION = nanoid();
@@ -134577,6 +134706,7 @@ async function setupVite(app2, server) {
       let page = await vite.transformIndexHtml(url2, template);
       page = await injectBlogSeoMeta(page, url2);
       page = injectJoinSeoMeta(page, url2);
+      page = await injectShareSeoMeta(page, url2);
       res2.status(200).set({
         "Content-Type": "text/html",
         "Cache-Control": "no-cache, no-store, must-revalidate",
@@ -134652,6 +134782,7 @@ function serveStatic(app2) {
       let html = await fs20.promises.readFile(indexPath, "utf-8");
       html = await injectBlogSeoMeta(html, req.originalUrl);
       html = injectJoinSeoMeta(html, req.originalUrl);
+      html = await injectShareSeoMeta(html, req.originalUrl);
       html = html.replace("<head>", "<head>" + versionScript);
       res2.send(html);
     } catch {

@@ -150,6 +150,29 @@ router.post('/today/complete', async (req: Request, res: Response) => {
   }
 });
 
+/* Public deck by date (no auth) — the social-share landing
+   /carousel/:date reads this. Published decks only; kill switch
+   still 404s. Token pay stays behind auth on /today/complete. */
+router.get('/public/:date', async (req: Request, res: Response) => {
+  try {
+    if (disabled()) return res.status(404).json({ enabled: false, error: 'Today\'s Carousel is turned off right now.' });
+    const date = String(req.params.date || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'date must be YYYY-MM-DD.' });
+    await ensureDailyCarouselsTable();
+    const r = await pool.query(
+      `SELECT ${DECK_COLS} FROM daily_carousels
+        WHERE status = 'published' AND carousel_date = $1::date LIMIT 1`,
+      [date],
+    );
+    if (!r.rows[0]) return res.status(404).json({ enabled: true, error: 'No carousel published for that date.' });
+    res.set('Cache-Control', 'public, max-age=300');
+    res.json({ enabled: true, deck: deckOf(r.rows[0]) });
+  } catch (err: any) {
+    console.error('[carousels public]', err);
+    res.status(500).json({ error: 'Failed to load the carousel' });
+  }
+});
+
 /* The archive: every published deck, newest first, full slide data so
    the viewer can open any past lesson without a second round trip. */
 router.get('/', async (req: Request, res: Response) => {

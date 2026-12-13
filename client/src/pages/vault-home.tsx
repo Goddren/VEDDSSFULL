@@ -13,6 +13,8 @@ import { PageTransition, RevealSection, useCountUp, useInView } from "@/componen
 import CamsCenterCard from "@/components/cams-center-card";
 import TodaysCarouselCard from "@/components/todays-carousel";
 import { LessonPractice } from "@/components/lesson-practice";
+import { ShareButton } from "@/components/share-button";
+import { lessonShareText, lessonShareUrl } from "@shared/share-links";
 import { VAULT_PRACTICE } from "@shared/vault-practice";
 
 /* Vault Home — the YG → OG member rewards dashboard (Dec 4, 2026).
@@ -207,6 +209,11 @@ function DailyLessonCard({ lesson, pillarLine, pending, onComplete }: {
           <Coins className="h-4 w-4" /> I watched it — count my lesson (+{lesson.reward})
         </button>
       )}
+      <div className="mt-3">
+        <ShareButton title={lesson.title}
+          text={lessonShareText(lesson.title, `The word: ${lesson.word}. ${lesson.detail}`)}
+          url={lessonShareUrl("vault", lesson.id)} />
+      </div>
       {VAULT_PRACTICE[lesson.id] && (
         <LessonPractice
           surface="vault"

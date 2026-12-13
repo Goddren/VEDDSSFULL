@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Layers, X } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import VeddLogo from "@/components/ui/vedd-logo";
+import { ShareButton } from "@/components/share-button";
+import { carouselShareText, carouselShareUrl } from "@shared/share-links";
 
 /* Today's Carousel (Dec 12, 2026) — the daily deck on Vault Home.
    Chris's locked rules: the Word + Supreme Mathematics lesson +
@@ -23,7 +25,7 @@ type CarouselSlide = {
   body: string;
   payload: Record<string, any>;
 };
-type CarouselDeck = {
+export type CarouselDeck = {
   id: number;
   date: string;
   lessonNumber: number;
@@ -463,15 +465,19 @@ function CarouselSlideView({ slide, index, total, disclaimer }: {
 
 /** Full-screen swipeable deck viewer: swipe, tap the sides, arrows,
  *  progress dots, slide numbers, and the archive by lesson/date. */
-function CarouselViewer({ initialDeck, startInArchive, reward, onEarned, onClose }: {
+export function CarouselViewer({ initialDeck, startInArchive, reward, onEarned, onClose, publicMode = false, initialIndex = 0 }: {
   initialDeck: CarouselDeck;
   startInArchive: boolean;
   reward?: CarouselReward;
   onEarned: () => void;
   onClose: () => void;
+  /** Public share landing: read-only, no token pay, no archive fetch. */
+  publicMode?: boolean;
+  initialIndex?: number;
 }) {
   const [deck, setDeck] = useState(initialDeck);
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(() =>
+    Math.min(Math.max(0, initialIndex), Math.max(0, initialDeck.slides.length - 1)));
   const [archiveOpen, setArchiveOpen] = useState(startInArchive);
   const [payState, setPayState] = useState<"idle" | "paying" | "earned" | "already" | "capped">(
     reward?.completed ? "already" : "idle");
@@ -484,7 +490,7 @@ function CarouselViewer({ initialDeck, startInArchive, reward, onEarned, onClose
      +20 VEDD once per Chicago day (server enforces idempotency +
      caps; archive decks never pay). */
   useEffect(() => {
-    if (!isCurrentDeck || archiveOpen || index < total - 1 || payFired.current) return;
+    if (publicMode || !isCurrentDeck || archiveOpen || index < total - 1 || payFired.current) return;
     if (reward?.completed) { setPayState("already"); return; }
     payFired.current = true;
     setPayState("paying");
@@ -496,12 +502,12 @@ function CarouselViewer({ initialDeck, startInArchive, reward, onEarned, onClose
         else setPayState("capped");
       })
       .catch(() => setPayState("idle"));
-  }, [index, total, isCurrentDeck, archiveOpen, reward?.completed, onEarned]);
+  }, [index, total, isCurrentDeck, archiveOpen, reward?.completed, onEarned, publicMode]);
 
   const { data: archive } = useQuery<ArchiveData>({
     queryKey: ["/api/carousels"],
     queryFn: () => apiRequest("GET", "/api/carousels").then((r) => r.json()),
-    enabled: archiveOpen,
+    enabled: archiveOpen && !publicMode,
   });
 
   const go = useCallback((dir: number) => {
@@ -535,10 +541,18 @@ function CarouselViewer({ initialDeck, startInArchive, reward, onEarned, onClose
           <p className="text-xs text-gray-300">{fmtDate(deck.date)} · slide {index + 1} of {total}</p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <ShareButton dark label="Share deck"
+            title={`Lesson ${deck.lessonNumber} — ${deck.principle}: ${deck.word}`}
+            text={carouselShareText(deck)} url={carouselShareUrl(deck.date)} />
+          <ShareButton dark label="Share slide"
+            title={deck.slides[index]?.title ?? deck.word}
+            text={carouselShareText(deck, index)} url={carouselShareUrl(deck.date, index)} />
+          {!publicMode && (
           <button type="button" onClick={() => setArchiveOpen((v) => !v)}
             className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400">
             <Layers className="h-4 w-4" /> Archive
           </button>
+          )}
           <button type="button" onClick={onClose} aria-label="Close carousel"
             className="rounded-lg bg-white/10 p-2 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400">
             <X className="h-5 w-5" />
@@ -699,6 +713,10 @@ export default function TodaysCarouselCard() {
           className="inline-flex items-center gap-1 rounded-lg bg-[#111] px-4 py-2.5 text-sm font-bold text-white hover:bg-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500">
           Swipe today&apos;s deck <ChevronRight className="h-4 w-4" />
         </button>
+        <ShareButton label="Share"
+          title={`Lesson ${deck.lessonNumber} — ${deck.principle}: ${deck.word}`}
+          text={carouselShareText(deck)} url={carouselShareUrl(deck.date)}
+          className="!border-2 !border-[#111] !text-[#111] !bg-transparent hover:!bg-[#F1F1F3] !px-4 !py-2 !text-sm !rounded-lg" />
         <button type="button" onClick={() => setViewer({ archive: true })}
           className="inline-flex items-center gap-1.5 rounded-lg border-2 border-[#111] px-4 py-2 text-sm font-bold hover:bg-[#F1F1F3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500">
           <Layers className="h-4 w-4" /> Archive
