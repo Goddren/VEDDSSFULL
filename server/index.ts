@@ -521,6 +521,15 @@ async function withRetry<T>(
     console.error(`[startup] ensureWorkforceCourseProgressTable import error (non-fatal):`, err?.message ?? err);
   }
 
+  // Ensure Today's Carousel table exists + the Dec 12 seed deck is in
+  // place (insert-if-absent; a published deck is never overwritten).
+  try {
+    const { ensureDailyCarouselsTable } = await import('./services/ensure-daily-carousels-table');
+    await ensureDailyCarouselsTable();
+  } catch (err: any) {
+    console.error(`[startup] ensureDailyCarouselsTable import error (non-fatal):`, err?.message ?? err);
+  }
+
   // Ensure Live Engine (FX SS AI Engine) durable config table exists, hydrate
   // propFirmMode/consistency-rule defaults from it so they survive this
   // restart, then resume any engine that was running when the process died.
