@@ -432,6 +432,7 @@ import traderFeedRouter from "./routes/trader-feed";
 import camsCenterRouter from "./routes/cams-center";
 import carouselsRouter from "./routes/carousels";
 import agentCenterRouter from "./routes/agent-center";
+import salesBrainRouter from "./routes/sales-brain";
 import tradovateRouter from "./routes/tradovate";
 import moomooRouter from "./routes/moomoo";
 import bizBuilderRouter from "./routes/bizBuilder";
@@ -1274,6 +1275,7 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
   app.use('/api/cams-center', camsCenterRouter);
   app.use('/api/carousels', carouselsRouter);
   app.use('/api/agent-center', agentCenterRouter);
+  app.use('/api/sales-brain', salesBrainRouter);
   app.use('/api', tradovateRouter);
   app.use('/api', moomooRouter);
   app.use('/api', bizBuilderRouter);
