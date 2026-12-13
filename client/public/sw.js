@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'vedd-v344';
+const CACHE_VERSION = 'vedd-v345';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const DYNAMIC_CACHE = `${CACHE_VERSION}-dynamic`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
