@@ -27,6 +27,8 @@ import { lessonShareText, lessonShareUrl } from "@shared/share-links";
 import { LessonPractice } from "@/components/lesson-practice";
 import { ACADEMY_PRACTICE } from "@shared/academy-practice";
 import { ZoomableCards } from "@/components/zoomable-cards";
+import { academyLessonVisualFor } from "@shared/academy-lesson-visuals";
+import { LessonVisualBlock } from "@/components/lesson-visual";
 
 // ─── Real Lesson Content ─────────────────────────────────────────────────────
 
@@ -1460,6 +1462,12 @@ function LessonPlayer({
                 text={lessonShareText(lesson.title, `${courseTitle} — Lesson ${lesson.number}. Read it or listen in G's voice.`)}
                 url={lessonShareUrl("academy", String(courseId), lesson.number)} />
             </div>
+            {academyLessonVisualFor(courseId, lesson.number) && (
+              <LessonVisualBlock
+                visual={academyLessonVisualFor(courseId, lesson.number)!}
+                lessonTitle={lesson.title}
+              />
+            )}
             {lessonVisuals && (
               <div className="mb-6">
                 {lessonVisuals.videoUrl && (
