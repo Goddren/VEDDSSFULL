@@ -45,7 +45,7 @@ check('sticky Run Backtest footer', wizard.includes('sticky bottom-0'));
 check('backtest errors surface (toast)', wizard.includes('Backtest Failed'));
 
 console.log('SW');
-check('cache bumped to vedd-v337', sw.includes("vedd-v337"));
+check('cache bumped to vedd-v339', sw.includes("vedd-v339"));
 
 console.log(`\n${pass}/${pass + fail} checks passed`);
 if (fail) process.exit(1);

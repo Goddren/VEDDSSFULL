@@ -65823,6 +65823,342 @@ var init_perp_mimic = __esm({
   }
 });
 
+// server/services/daily-carousel-core.ts
+function carouselToday(now = /* @__PURE__ */ new Date()) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Chicago",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(now);
+}
+function validateCarouselInput(body) {
+  if (!isPlainObject(body)) return { ok: false, error: "A carousel object is required." };
+  const date2 = typeof body.date === "string" ? body.date.trim() : "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date2) || Number.isNaN(Date.parse(`${date2}T12:00:00Z`))) {
+    return { ok: false, error: "date must be a real YYYY-MM-DD date." };
+  }
+  const lessonNumber = Number(body.lessonNumber);
+  if (!Number.isInteger(lessonNumber) || lessonNumber < 0 || lessonNumber > 9) {
+    return { ok: false, error: "lessonNumber must be a Supreme Mathematics number, 0\u20139." };
+  }
+  const word = str(body.word, 80);
+  const principle = str(body.principle, 80);
+  const scripture = str(body.scripture, 300);
+  const hook = str(body.hook, 500);
+  if (!word || !principle || !scripture || !hook) {
+    return { ok: false, error: "word, principle, scripture, and hook are all required." };
+  }
+  if (!isPlainObject(body.sentiment)) return { ok: false, error: "sentiment must be an object (the daily Fear & Greed read)." };
+  if (!isPlainObject(body.signals)) return { ok: false, error: "signals must be an object (the shadow/paper signals being traded)." };
+  if (!Array.isArray(body.slides) || body.slides.length < 1 || body.slides.length > 15) {
+    return { ok: false, error: "slides must be an ordered list of 1\u201315 slides." };
+  }
+  const slides = [];
+  for (let i = 0; i < body.slides.length; i++) {
+    const raw = body.slides[i];
+    if (!isPlainObject(raw)) return { ok: false, error: `Slide ${i + 1} must be an object.` };
+    if (!CAROUSEL_SLIDE_TYPES.includes(String(raw.type))) {
+      return { ok: false, error: `Slide ${i + 1} type must be one of: ${CAROUSEL_SLIDE_TYPES.join(", ")}.` };
+    }
+    const type = raw.type;
+    const kicker = str(raw.kicker, 80) ?? "";
+    const title = str(raw.title, 200);
+    if (!title) return { ok: false, error: `Slide ${i + 1} needs a title.` };
+    const slideBody = typeof raw.body === "string" ? raw.body.trim().slice(0, 1200) : "";
+    const payload2 = isPlainObject(raw.payload) ? raw.payload : {};
+    if (type === "concept-diagram" && !CAROUSEL_CONCEPT_VARIANTS.includes(String(payload2.variant))) {
+      return { ok: false, error: `Slide ${i + 1} concept-diagram variant must be one of: ${CAROUSEL_CONCEPT_VARIANTS.join(", ")}.` };
+    }
+    slides.push({ type, kicker, title, body: slideBody, payload: payload2 });
+  }
+  const status = body.status === "draft" ? "draft" : "published";
+  return {
+    ok: true,
+    value: {
+      date: date2,
+      lessonNumber,
+      word,
+      principle,
+      scripture,
+      hook,
+      sentiment: body.sentiment,
+      signals: body.signals,
+      slides,
+      status
+    }
+  };
+}
+var CAROUSEL_SLIDE_TYPES, CAROUSEL_CONCEPT_VARIANTS, CAROUSEL_DISCLAIMER, K, SEED_CAROUSEL_DEC12, isPlainObject, str;
+var init_daily_carousel_core = __esm({
+  "server/services/daily-carousel-core.ts"() {
+    "use strict";
+    CAROUSEL_SLIDE_TYPES = [
+      "cover",
+      "word",
+      "concept-diagram",
+      "stat-cards",
+      "sentiment-gauge",
+      "chart-levels",
+      "scripture-cta"
+    ];
+    CAROUSEL_CONCEPT_VARIANTS = ["guardrail", "dials", "contrast-paths"];
+    CAROUSEL_DISCLAIMER = "Not financial advice. Trading involves risk.";
+    K = "VEDD / LESSON 2 \u2014 WISDOM";
+    SEED_CAROUSEL_DEC12 = {
+      date: "2026-12-12",
+      lessonNumber: 2,
+      word: "Risk rule",
+      principle: "Wisdom",
+      scripture: 'Proverbs 4:7 \u2014 "Wisdom is the principal thing; therefore get wisdom."',
+      hook: "BTC bounced near $47,600 Saturday while Fear & Greed stayed in extreme fear and Friday's BTC ETFs saw -$197.2M walk out.",
+      sentiment: {
+        label: "Extreme fear",
+        needlePct: 9,
+        summary: "BTC ~$47,600, ETH ~$1,460, SOL ~$58 \u2014 bouncing, but the crowd is still scared and ETF money walked out Friday."
+      },
+      signals: {
+        mode: "shadow/paper",
+        graded: 17,
+        solGraded: 13,
+        kalshiGraded: 4,
+        open: 0,
+        watching: ["BTC", "ETH", "SOL", "GOLD"],
+        note: "Shadow/paper signals the brains are watching \u2014 not live trades to copy."
+      },
+      status: "published",
+      slides: [
+        {
+          type: "cover",
+          kicker: K,
+          title: "The risk rule protects you.",
+          body: "Lesson 2 \u2014 Wisdom. A line you set while calm, for the moment you won't be.",
+          payload: { highlight: "risk rule" }
+        },
+        {
+          type: "word",
+          kicker: K,
+          title: "Today's Word: risk rule.",
+          body: "Real talk \u2014 the market don't care how you feel. A risk rule is the line you draw before the trade: where you're wrong, and how much that wrong costs. Set it calm. Follow it when it's loud.",
+          payload: {
+            scriptWord: "risk rule.",
+            cardTitle: "No line, no trade. That's the rule.",
+            cardBody: "Wisdom ain't knowing the future. It's deciding your exit before your emotions clock in."
+          }
+        },
+        {
+          type: "concept-diagram",
+          kicker: K,
+          title: "The line you set while calm.",
+          body: "Two versions of you trade every account. The rule lets the calm one make the decisions.",
+          payload: {
+            variant: "guardrail",
+            caption: "This is the risk rule itself: a guardrail calm-you builds, so scared-you can't drive the account off the cliff.",
+            labels: {
+              calm: "CALM YOU",
+              calmNote: "sets the line",
+              scared: "SCARED YOU",
+              scaredNote: "honors it",
+              rail: "YOUR RISK LINE",
+              railNote: "the guardrail",
+              drop: "THE DROP",
+              dropNotes: ["revenge trades", "blown account"],
+              ground: "solid ground: your plan"
+            }
+          }
+        },
+        {
+          type: "concept-diagram",
+          kicker: K,
+          title: "What the rule controls.",
+          body: "Before any entry, the risk rule sets three dials \u2014 and locks them:",
+          payload: {
+            variant: "dials",
+            dials: [
+              { step: "1 \xB7 ENTRY", value: "where you get in", note: "At your level \u2014 not in the middle, not chasing.", needleDeg: 55 },
+              { step: "2 \xB7 STOP", value: "where you're wrong", note: "The max loss, decided before hope shows up.", needleDeg: 95 },
+              { step: "3 \xB7 SIZE", value: "0.5% of account", note: "Small enough that being wrong can't end you.", needleDeg: 35 }
+            ],
+            lockTitle: "SET BEFORE ENTRY. LOCKED.",
+            lockBody: "Once the trade is on, the dials don't move. That's the rule.",
+            closing: "If you can't name all three, you don't have a trade. You have a hope."
+          }
+        },
+        {
+          type: "stat-cards",
+          kicker: K,
+          title: "BTC bounced. Fear didn't leave.",
+          body: "Saturday, Bitcoin bounced near $47,600 \u2014 up about 1.5\u20132% in 24 hours. But the crowd is still in extreme fear, and Friday the BTC ETFs saw -$197.2M walk out the door.",
+          payload: {
+            stats: [
+              { value: "~$47,600", label: "BTC bounce level, Saturday" },
+              { value: "-$197.2M", label: "Friday BTC ETF outflows" }
+            ],
+            cardTitle: "A bounce inside fear is where chasers get caught."
+          }
+        },
+        {
+          type: "sentiment-gauge",
+          kicker: K,
+          title: "Today's sentiment: extreme fear.",
+          body: "BTC ~$47,600, ETH ~$1,460, SOL ~$58 \u2014 bouncing, but the crowd is still scared and ETF money walked out Friday.",
+          payload: {
+            label: "Extreme fear",
+            needlePct: 9,
+            signals: [
+              { value: "17 setups graded", label: "VEDD brains scored 13 Sol + 4 Kalshi setups on paper today" },
+              { value: "0 open", label: "No paper position open right now \u2014 watching BTC, ETH, SOL, GOLD. Patience is a position." }
+            ],
+            caption: "Shadow/paper signals the brains are watching \u2014 not live trades to copy. Extreme fear + a bounce is exactly when the risk rule earns its keep."
+          }
+        },
+        {
+          type: "chart-levels",
+          kicker: K,
+          title: "The rule on a real chart.",
+          body: "Then size it so being wrong only costs 0.5% of the account. Small, steady risk. No hero trades.",
+          payload: {
+            symbol: "BTC",
+            closes: [
+              48600,
+              48450,
+              48200,
+              48350,
+              48050,
+              47800,
+              47550,
+              47300,
+              47100,
+              47250,
+              46900,
+              46700,
+              46580,
+              46650,
+              46520,
+              46750,
+              47e3,
+              47200,
+              47100,
+              47350,
+              47500,
+              47400,
+              47600
+            ],
+            top: 49e3,
+            bottom: 45600,
+            resistance: 48300,
+            support: 46500,
+            riskLine: 46100,
+            price: 47600,
+            priceLabel: "BTC ~$47,600",
+            priceNote: "bounced Sat +1.5\u20132%",
+            scriptNote: "set it calm. honor it scared.",
+            caption: "Example illustration, approximate levels \u2014 not a live signal. Support = floor buyers defended. Resistance = ceiling sellers defended. Your risk line sits under support: if the floor breaks, the idea is wrong and the stop says so before hope does."
+          }
+        },
+        {
+          type: "concept-diagram",
+          kicker: K,
+          title: "Chase vs. rule.",
+          body: "",
+          payload: {
+            variant: "contrast-paths",
+            caption: "Same bounce, two endings. The only difference is whether the line was drawn before the trade.",
+            labels: {
+              chase: "THE CHASE \u2014 no line",
+              chaseNote: "FOMO buys the bounce",
+              chaseEnd: "praying",
+              rule: "THE RULE \u2014 line holds",
+              rail: "RISK LINE",
+              ruleEnd: ["small loss,", "still in the game"]
+            },
+            cardTitle: "Controls ain't guarantees. They're seatbelts.",
+            cardBody: "Trading can lose money. A risk rule just makes sure one bad day can't take the whole account."
+          }
+        },
+        {
+          type: "scripture-cta",
+          kicker: K,
+          title: '"Wisdom is the principal thing; therefore get wisdom."',
+          body: "Learn the levels, the lines, and the discipline \u2014 free in the VEDD Workforce Academy.",
+          payload: {
+            reference: "Proverbs 4:7",
+            cta: "START FREE AT VEDDBUILD.XYZ \u2192",
+            href: "/ambassador-training"
+          }
+        }
+      ]
+    };
+    isPlainObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+    str = (v, max) => typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
+  }
+});
+
+// server/services/ensure-daily-carousels-table.ts
+var ensure_daily_carousels_table_exports = {};
+__export(ensure_daily_carousels_table_exports, {
+  ensureDailyCarouselsTable: () => ensureDailyCarouselsTable
+});
+async function ensureDailyCarouselsTable() {
+  if (ensured9) return;
+  try {
+    await pool.query(DDL4);
+    const seed = SEED_CAROUSEL_DEC12;
+    await pool.query(
+      `INSERT INTO daily_carousels
+         (carousel_date, lesson_number, word, principle, scripture, hook,
+          sentiment, signals, slides, status, published_at)
+       VALUES ($1::date, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10, now())
+       ON CONFLICT (carousel_date) DO NOTHING`,
+      [
+        seed.date,
+        seed.lessonNumber,
+        seed.word,
+        seed.principle,
+        seed.scripture,
+        seed.hook,
+        JSON.stringify(seed.sentiment),
+        JSON.stringify(seed.signals),
+        JSON.stringify(seed.slides),
+        seed.status
+      ]
+    );
+    ensured9 = true;
+    console.log("[startup] Daily carousels table ensured (daily_carousels) \u2014 Today's Carousel seed deck in place.");
+  } catch (err) {
+    console.error("[startup] ensureDailyCarouselsTable failed (non-fatal):", err?.message ?? err);
+  }
+}
+var DDL4, ensured9;
+var init_ensure_daily_carousels_table = __esm({
+  "server/services/ensure-daily-carousels-table.ts"() {
+    "use strict";
+    init_db();
+    init_daily_carousel_core();
+    DDL4 = `
+CREATE TABLE IF NOT EXISTS "daily_carousels" (
+  "id" serial PRIMARY KEY NOT NULL,
+  "carousel_date" date NOT NULL UNIQUE,
+  "lesson_number" integer NOT NULL,
+  "word" text NOT NULL,
+  "principle" text NOT NULL,
+  "scripture" text NOT NULL,
+  "hook" text NOT NULL,
+  "sentiment" jsonb NOT NULL DEFAULT '{}'::jsonb,
+  "signals" jsonb NOT NULL DEFAULT '{}'::jsonb,
+  "slides" jsonb NOT NULL DEFAULT '[]'::jsonb,
+  "status" text NOT NULL DEFAULT 'published',
+  "published_at" timestamptz,
+  "created_at" timestamptz NOT NULL DEFAULT now(),
+  "updated_at" timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS "daily_carousels_status_date_idx"
+  ON "daily_carousels" ("status", "carousel_date" DESC);
+`;
+    ensured9 = false;
+  }
+});
+
 // server/services/futures-brain.ts
 var futures_brain_exports = {};
 __export(futures_brain_exports, {
@@ -66505,8 +66841,8 @@ __export(social_autopilot_exports, {
   startSocialAutopilot: () => startSocialAutopilot
 });
 function ensureSocialTables() {
-  if (!ensured9) {
-    ensured9 = pool.query(`
+  if (!ensured10) {
+    ensured10 = pool.query(`
       CREATE TABLE IF NOT EXISTS social_posts (
         id serial PRIMARY KEY,
         kind text NOT NULL,
@@ -66526,10 +66862,10 @@ function ensureSocialTables() {
       CREATE INDEX IF NOT EXISTS social_posts_status_idx ON social_posts (status, created_at);
     `).then(() => void 0).catch((e) => {
       console.error("[social] ensure failed:", e?.message || e);
-      ensured9 = null;
+      ensured10 = null;
     });
   }
-  return ensured9;
+  return ensured10;
 }
 async function renderCard(c) {
   const W = 1080, H2 = 1080, F = "DejaVu Sans, Arial, Helvetica, sans-serif";
@@ -67119,7 +67455,7 @@ async function previewKind(kind) {
   const d = kind === "challenge_daily" ? await buildChallengeDaily() : kind === "weekly_recap" ? await buildWeeklyRecap() : kind === "shadow_progress" ? await buildShadowProgress() : await buildEngineInsight();
   return { draft: d, png: d ? await renderCard(d.card) : void 0 };
 }
-var OWNER, SITE, RISK, TAGS_IG, ensured9, esc, pct2, lvl, pick2, CH_CONN;
+var OWNER, SITE, RISK, TAGS_IG, ensured10, esc, pct2, lvl, pick2, CH_CONN;
 var init_social_autopilot = __esm({
   "server/services/social-autopilot.ts"() {
     "use strict";
@@ -67129,7 +67465,7 @@ var init_social_autopilot = __esm({
     SITE = () => (process.env.PUBLIC_SITE_URL || "https://veddbuild.com").replace(/\/$/, "");
     RISK = "Not financial advice. Trading involves risk; past results don\u2019t guarantee future returns.";
     TAGS_IG = "#algotrading #forex #aitrading #tradingbot #buildinpublic #propfirm #tradingjourney";
-    ensured9 = null;
+    ensured10 = null;
     esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     pct2 = (x, d = 1) => `${x >= 0 ? "+" : ""}${x.toFixed(d)}%`;
     lvl = (l) => String(l || "").replace(/\s*\(negative\)/i, "");
@@ -67161,8 +67497,8 @@ function whopEnabled() {
   return !!process.env.WHOP_API_KEY && Object.keys(whopPlanMap()).length > 0;
 }
 function ensureWhopSchema() {
-  if (!ensured10) {
-    ensured10 = pool.query(`
+  if (!ensured11) {
+    ensured11 = pool.query(`
       ALTER TABLE users ADD COLUMN IF NOT EXISTS whop_membership_id text;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS whop_user_id text;
       CREATE TABLE IF NOT EXISTS whop_webhook_events (
@@ -67173,10 +67509,10 @@ function ensureWhopSchema() {
       );
     `).then(() => void 0).catch((e) => {
       console.error("[whop] schema ensure failed:", e?.message || e);
-      ensured10 = null;
+      ensured11 = null;
     });
   }
-  return ensured10;
+  return ensured11;
 }
 async function createWhopCheckout(userId, veddPlanId) {
   const key = process.env.WHOP_API_KEY;
@@ -67293,7 +67629,7 @@ async function handleWhopEvent(webhookId, evt) {
       return { handled: false, note: `unhandled ${type}` };
   }
 }
-var API_BASE, SITE2, NAMED, ensured10;
+var API_BASE, SITE2, NAMED, ensured11;
 var init_whop = __esm({
   "server/whop.ts"() {
     "use strict";
@@ -67301,7 +67637,7 @@ var init_whop = __esm({
     API_BASE = () => (process.env.WHOP_API_BASE || "https://api.whop.com/api/v1").replace(/\/$/, "");
     SITE2 = () => (process.env.PUBLIC_SITE_URL || "https://veddbuild.com").replace(/\/$/, "");
     NAMED = { 2: "STARTER", 3: "PREMIUM", 4: "YEARLY" };
-    ensured10 = null;
+    ensured11 = null;
   }
 });
 
@@ -68559,18 +68895,18 @@ function normCdf(x) {
   let p2 = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
   return x >= 0 ? 1 - p2 : p2;
 }
-function bs(type, S, K, T, sigma, r = 0) {
+function bs(type, S, K2, T, sigma, r = 0) {
   if (T <= 0 || sigma <= 0) {
-    const intrinsic = type === "call" ? Math.max(0, S - K) : Math.max(0, K - S);
-    const delta = type === "call" ? S > K ? 1 : 0 : S < K ? -1 : 0;
+    const intrinsic = type === "call" ? Math.max(0, S - K2) : Math.max(0, K2 - S);
+    const delta = type === "call" ? S > K2 ? 1 : 0 : S < K2 ? -1 : 0;
     return { price: intrinsic, delta };
   }
-  const d1 = (Math.log(S / K) + (r + sigma * sigma / 2) * T) / (sigma * Math.sqrt(T));
+  const d1 = (Math.log(S / K2) + (r + sigma * sigma / 2) * T) / (sigma * Math.sqrt(T));
   const d2 = d1 - sigma * Math.sqrt(T);
   if (type === "call") {
-    return { price: S * normCdf(d1) - K * Math.exp(-r * T) * normCdf(d2), delta: normCdf(d1) };
+    return { price: S * normCdf(d1) - K2 * Math.exp(-r * T) * normCdf(d2), delta: normCdf(d1) };
   }
-  return { price: K * Math.exp(-r * T) * normCdf(-d2) - S * normCdf(-d1), delta: normCdf(d1) - 1 };
+  return { price: K2 * Math.exp(-r * T) * normCdf(-d2) - S * normCdf(-d1), delta: normCdf(d1) - 1 };
 }
 async function fetchDailyBars(service, symbol, years) {
   const out = [];
@@ -68628,14 +68964,14 @@ async function backtestCreditSpread(service, symbol, years, p2) {
     const T = p2.dte / 365;
     let shortK = S, best = Infinity;
     for (let off = 0; off <= S * 0.25; off += 0.5) {
-      const K = spreadType === "bull_put" ? S - off : S + off;
-      if (K <= 0) break;
-      const d = Math.abs(Math.abs(bs(optType, S, K, T, sigma).delta) - p2.shortDelta);
+      const K2 = spreadType === "bull_put" ? S - off : S + off;
+      if (K2 <= 0) break;
+      const d = Math.abs(Math.abs(bs(optType, S, K2, T, sigma).delta) - p2.shortDelta);
       if (d < best) {
         best = d;
-        shortK = K;
+        shortK = K2;
       }
-      if (Math.abs(bs(optType, S, K, T, sigma).delta) < p2.shortDelta * 0.6) break;
+      if (Math.abs(bs(optType, S, K2, T, sigma).delta) < p2.shortDelta * 0.6) break;
     }
     const longK = spreadType === "bull_put" ? shortK - p2.widthDollars : shortK + p2.widthDollars;
     if (longK <= 0) continue;
@@ -68755,13 +69091,13 @@ __export(fx_models_replay_exports, {
   tsMs: () => tsMs
 });
 function ensureFxModelReplayTables() {
-  if (!ensured11) {
-    ensured11 = pool.query(DDL4).then(() => void 0).catch((e) => {
+  if (!ensured12) {
+    ensured12 = pool.query(DDL5).then(() => void 0).catch((e) => {
       console.error("[fx-models-replay] ensure tables failed (non-fatal):", e?.message || e);
-      ensured11 = null;
+      ensured12 = null;
     });
   }
-  return ensured11;
+  return ensured12;
 }
 function barsBefore(bars, asOfMs, lastN) {
   const out = (bars || []).filter((b) => tsMs(b) < asOfMs);
@@ -69237,7 +69573,7 @@ async function resumeFxModelReplayRuns() {
     console.error("[fx-models-replay] resume scan failed (non-fatal):", e?.message || e);
   }
 }
-var fxModelsReplayOn, HOUR_MS, DAY_MS2, DDL4, ensured11, tsMs, CACHE_PROVIDERS, lteMod, activeRuns, KNOWN_DIFFERENCES;
+var fxModelsReplayOn, HOUR_MS, DAY_MS2, DDL5, ensured12, tsMs, CACHE_PROVIDERS, lteMod, activeRuns, KNOWN_DIFFERENCES;
 var init_fx_models_replay = __esm({
   "server/services/fx-models-replay.ts"() {
     "use strict";
@@ -69250,7 +69586,7 @@ var init_fx_models_replay = __esm({
     fxModelsReplayOn = () => process.env.FX_MODELS_REPLAY !== "off";
     HOUR_MS = 36e5;
     DAY_MS2 = 864e5;
-    DDL4 = `
+    DDL5 = `
 CREATE TABLE IF NOT EXISTS fx_model_replay_runs (
   id serial PRIMARY KEY,
   user_id integer NOT NULL,
@@ -69300,7 +69636,7 @@ CREATE TABLE IF NOT EXISTS fx_model_replay_decisions (
 );
 CREATE INDEX IF NOT EXISTS fx_model_replay_decisions_run_idx ON fx_model_replay_decisions (run_id, id);
 `;
-    ensured11 = null;
+    ensured12 = null;
     tsMs = (b) => {
       const raw = Number(b?.timestamp);
       return raw < 1e12 ? raw * 1e3 : raw;
@@ -72759,7 +73095,7 @@ __export(hyperliquid_executor_exports, {
 });
 async function ensureHyperliquidTable() {
   try {
-    await pool.query(DDL5);
+    await pool.query(DDL6);
     console.log("[startup] Hyperliquid connections table ensured (hyperliquid_connections).");
   } catch (err) {
     console.error("[startup] ensureHyperliquidTable failed (non-fatal):", err?.message ?? err);
@@ -72937,14 +73273,14 @@ async function hyperliquidExit(userId, trade) {
   await cancelCoinStops(creds, asset);
   return { ok: true, exitPrice: fill.avgPx };
 }
-var DDL5, HL_PREFIX, acctCache;
+var DDL6, HL_PREFIX, acctCache;
 var init_hyperliquid_executor = __esm({
   "server/services/hyperliquid-executor.ts"() {
     "use strict";
     init_db();
     init_cryptocom();
     init_hyperliquid();
-    DDL5 = `
+    DDL6 = `
 CREATE TABLE IF NOT EXISTS "hyperliquid_connections" (
   "id" serial PRIMARY KEY NOT NULL,
   "user_id" integer NOT NULL,
@@ -93756,7 +94092,7 @@ __export(ensure_kalshi_engine_config_table_exports, {
 });
 async function ensureKalshiEngineConfigTable() {
   try {
-    await pool.query(DDL6);
+    await pool.query(DDL7);
     console.log("[startup] Kalshi engine config table ensured (kalshi_engine_configs) \u2014 coin selection/strategy/risk settings now survive restarts.");
     try {
       const res2 = await pool.query(
@@ -93801,12 +94137,12 @@ async function ensureKalshiEngineConfigTable() {
     console.error("[startup] ensureKalshiEngineConfigTable failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL6;
+var DDL7;
 var init_ensure_kalshi_engine_config_table = __esm({
   "server/services/ensure-kalshi-engine-config-table.ts"() {
     "use strict";
     init_db();
-    DDL6 = `
+    DDL7 = `
 CREATE TABLE IF NOT EXISTS "kalshi_engine_configs" (
   "id" serial PRIMARY KEY NOT NULL,
   "user_id" integer NOT NULL UNIQUE REFERENCES "users"("id"),
@@ -93825,18 +94161,18 @@ __export(ensure_kalshi_brain_tables_exports, {
 });
 async function ensureKalshiBrainTables() {
   try {
-    await pool.query(DDL7);
+    await pool.query(DDL8);
     console.log("[startup] Kalshi brain table ensured (kalshi_brain_outcomes) \u2014 per-trade learning features now persist.");
   } catch (err) {
     console.error("[startup] ensureKalshiBrainTables failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL7;
+var DDL8;
 var init_ensure_kalshi_brain_tables = __esm({
   "server/services/ensure-kalshi-brain-tables.ts"() {
     "use strict";
     init_db();
-    DDL7 = `
+    DDL8 = `
 CREATE TABLE IF NOT EXISTS "kalshi_brain_outcomes" (
   "id" serial PRIMARY KEY NOT NULL,
   "user_id" integer NOT NULL REFERENCES "users"("id"),
@@ -93872,18 +94208,18 @@ __export(ensure_options_tables_exports, {
 });
 async function ensureOptionsTables() {
   try {
-    await pool.query(DDL8);
+    await pool.query(DDL9);
     console.log("[startup] Options-engine broker tables ensured (alpaca/tastytrade/cryptocom/options_engine_configs/options_engine_activity/options_engine_trades).");
   } catch (err) {
     console.error("[startup] ensureOptionsTables failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL8;
+var DDL9;
 var init_ensure_options_tables = __esm({
   "server/services/ensure-options-tables.ts"() {
     "use strict";
     init_db();
-    DDL8 = `
+    DDL9 = `
 CREATE TABLE IF NOT EXISTS "alpaca_connections" (
   "id" serial PRIMARY KEY NOT NULL,
   "user_id" integer NOT NULL REFERENCES "users"("id"),
@@ -94029,18 +94365,18 @@ __export(ensure_blog_tables_exports, {
 });
 async function ensureBlogTables() {
   try {
-    await pool.query(DDL9);
+    await pool.query(DDL10);
     console.log("[startup] Blog lead-gen tables ensured (blog_newsletter_subscribers).");
   } catch (err) {
     console.error("[startup] ensureBlogTables failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL9;
+var DDL10;
 var init_ensure_blog_tables = __esm({
   "server/services/ensure-blog-tables.ts"() {
     "use strict";
     init_db();
-    DDL9 = `
+    DDL10 = `
 CREATE TABLE IF NOT EXISTS "blog_newsletter_subscribers" (
   "id" serial PRIMARY KEY NOT NULL,
   "email" text NOT NULL UNIQUE,
@@ -94061,18 +94397,18 @@ __export(ensure_ambassador_prime_tables_exports, {
 });
 async function ensureAmbassadorPrimeTables() {
   try {
-    await pool.query(DDL10);
+    await pool.query(DDL11);
     console.log("[startup] Ambassador Prime tables ensured (run_summary, daily_content, daily_kpis, hook_variations, bonus_content, community_content, reddit_insights, run_step_log, weekly_calendar, market_briefing).");
   } catch (err) {
     console.error("[startup] ensureAmbassadorPrimeTables failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL10;
+var DDL11;
 var init_ensure_ambassador_prime_tables = __esm({
   "server/services/ensure-ambassador-prime-tables.ts"() {
     "use strict";
     init_db();
-    DDL10 = `
+    DDL11 = `
 CREATE TABLE IF NOT EXISTS "ambassador_run_summary" (
   "id" serial PRIMARY KEY NOT NULL,
   "run_date" varchar(20) NOT NULL UNIQUE,
@@ -94181,18 +94517,18 @@ __export(ensure_brain_marketplace_tables_exports, {
 });
 async function ensureBrainMarketplaceTables() {
   try {
-    await pool.query(DDL11);
+    await pool.query(DDL12);
     console.log("[startup] Brain Data Marketplace tables ensured (brain_data_listings, brain_data_purchases).");
   } catch (err) {
     console.error("[startup] ensureBrainMarketplaceTables failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL11;
+var DDL12;
 var init_ensure_brain_marketplace_tables = __esm({
   "server/services/ensure-brain-marketplace-tables.ts"() {
     "use strict";
     init_db();
-    DDL11 = `
+    DDL12 = `
 CREATE TABLE IF NOT EXISTS "brain_data_listings" (
   "id" serial PRIMARY KEY NOT NULL,
   "seller_id" integer NOT NULL REFERENCES "users"("id"),
@@ -94269,18 +94605,18 @@ __export(ensure_options_brain_outcomes_table_exports, {
 });
 async function ensureOptionsBrainOutcomesTable() {
   try {
-    await pool.query(DDL12);
+    await pool.query(DDL13);
     console.log("[startup] Options brain feature store ensured (options_brain_outcomes) \u2014 options brain is now durable + sellable on the marketplace.");
   } catch (err) {
     console.error("[startup] ensureOptionsBrainOutcomesTable failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL12;
+var DDL13;
 var init_ensure_options_brain_outcomes_table = __esm({
   "server/services/ensure-options-brain-outcomes-table.ts"() {
     "use strict";
     init_db();
-    DDL12 = `
+    DDL13 = `
 CREATE TABLE IF NOT EXISTS "options_brain_outcomes" (
   "id" serial PRIMARY KEY NOT NULL,
   "user_id" integer NOT NULL REFERENCES "users"("id"),
@@ -94312,18 +94648,18 @@ __export(ensure_options_iv_history_table_exports, {
 });
 async function ensureOptionsIvHistoryTable() {
   try {
-    await pool.query(DDL13);
+    await pool.query(DDL14);
     console.log("[startup] Options IV-history table ensured (options_iv_history) \u2014 IV Rank now self-builds from daily ATM IV snapshots.");
   } catch (err) {
     console.error("[startup] ensureOptionsIvHistoryTable failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL13;
+var DDL14;
 var init_ensure_options_iv_history_table = __esm({
   "server/services/ensure-options-iv-history-table.ts"() {
     "use strict";
     init_db();
-    DDL13 = `
+    DDL14 = `
 CREATE TABLE IF NOT EXISTS "options_iv_history" (
   "id" serial PRIMARY KEY NOT NULL,
   "underlying_symbol" text NOT NULL,
@@ -94343,7 +94679,7 @@ __export(ensure_persona_content_tables_exports, {
   ensurePersonaContentTables: () => ensurePersonaContentTables
 });
 async function ensurePersonaContentTables() {
-  await pool.query(DDL14);
+  await pool.query(DDL15);
   for (const pillar of PILLARS) {
     await pool.query(
       `INSERT INTO "persona_pillar_rotation" ("pillar") VALUES ($1) ON CONFLICT ("pillar") DO NOTHING`,
@@ -94354,7 +94690,7 @@ async function ensurePersonaContentTables() {
     `INSERT INTO "persona_arc_state" ("id", "current_index", "loops_completed") VALUES (1, 0, 0) ON CONFLICT ("id") DO NOTHING`
   );
 }
-var PILLARS, DDL14;
+var PILLARS, DDL15;
 var init_ensure_persona_content_tables = __esm({
   "server/services/ensure-persona-content-tables.ts"() {
     "use strict";
@@ -94371,7 +94707,7 @@ var init_ensure_persona_content_tables = __esm({
       "Behind-the-scenes",
       "Family/life balance/purpose"
     ];
-    DDL14 = `
+    DDL15 = `
 CREATE TABLE IF NOT EXISTS "persona_pillar_rotation" (
   "id" serial PRIMARY KEY NOT NULL,
   "pillar" text NOT NULL UNIQUE,
@@ -94408,18 +94744,18 @@ __export(ensure_content_image_columns_exports, {
 });
 async function ensureContentImageColumns() {
   try {
-    await pool.query(DDL15);
+    await pool.query(DDL16);
     console.log("[startup] Content image columns ensured (devotionals.hero_image, ambassador_daily_content/bonus_content/community_content.image_url).");
   } catch (err) {
     console.error("[startup] ensureContentImageColumns failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL15;
+var DDL16;
 var init_ensure_content_image_columns = __esm({
   "server/services/ensure-content-image-columns.ts"() {
     "use strict";
     init_db();
-    DDL15 = `
+    DDL16 = `
 ALTER TABLE "devotionals" ADD COLUMN IF NOT EXISTS "hero_image" text;
 ALTER TABLE "ambassador_daily_content" ADD COLUMN IF NOT EXISTS "image_url" text;
 ALTER TABLE "ambassador_bonus_content" ADD COLUMN IF NOT EXISTS "image_url" text;
@@ -94435,18 +94771,18 @@ __export(ensure_order_flow_column_exports, {
 });
 async function ensureOrderFlowColumn() {
   try {
-    await pool.query(DDL16);
+    await pool.query(DDL17);
     console.log("[startup] Options Engine order-flow column ensured (options_engine_configs.order_flow_lookback_bars).");
   } catch (err) {
     console.error("[startup] ensureOrderFlowColumn failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL16;
+var DDL17;
 var init_ensure_order_flow_column = __esm({
   "server/services/ensure-order-flow-column.ts"() {
     "use strict";
     init_db();
-    DDL16 = `
+    DDL17 = `
 ALTER TABLE "options_engine_configs" ADD COLUMN IF NOT EXISTS "order_flow_lookback_bars" integer NOT NULL DEFAULT 30;
 `;
   }
@@ -94459,18 +94795,18 @@ __export(ensure_options_engine_parity_columns_exports, {
 });
 async function ensureOptionsEngineParityColumns() {
   try {
-    await pool.query(DDL17);
+    await pool.query(DDL18);
     console.log("[startup] Options Engine FX-parity columns ensured (trailing stops, Drawdown Shield, Kelly, Brain Learning Mode, prop-firm presets + consistency rule, Copy Mode, Volatile Cap, Goal Tracker, scheduling, AI intelligence extras, liquidity filter, per-trade confidence/DTE/IV/spread).");
   } catch (err) {
     console.error("[startup] ensureOptionsEngineParityColumns failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL17;
+var DDL18;
 var init_ensure_options_engine_parity_columns = __esm({
   "server/services/ensure-options-engine-parity-columns.ts"() {
     "use strict";
     init_db();
-    DDL17 = `
+    DDL18 = `
 ALTER TABLE "options_engine_configs" ADD COLUMN IF NOT EXISTS "ai_mode" text NOT NULL DEFAULT 'full';
 ALTER TABLE "options_engine_configs" ADD COLUMN IF NOT EXISTS "use_kelly_criterion" boolean NOT NULL DEFAULT false;
 ALTER TABLE "options_engine_configs" ADD COLUMN IF NOT EXISTS "brain_learning_mode" boolean NOT NULL DEFAULT true;
@@ -94547,18 +94883,18 @@ __export(ensure_futures_engine_tables_exports, {
 });
 async function ensureFuturesEngineTables() {
   try {
-    await pool.query(DDL18);
+    await pool.query(DDL19);
     console.log("[startup] Futures Engine tables ensured (futures_engine_configs/activity/trades \u2014 FX-parity persisted config, trailing stops, Kelly, Brain Learning Mode, Drawdown Shield, consistency rule, scheduling).");
   } catch (err) {
     console.error("[startup] ensureFuturesEngineTables failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL18;
+var DDL19;
 var init_ensure_futures_engine_tables = __esm({
   "server/services/ensure-futures-engine-tables.ts"() {
     "use strict";
     init_db();
-    DDL18 = `
+    DDL19 = `
 CREATE TABLE IF NOT EXISTS "futures_engine_configs" (
   "id" serial PRIMARY KEY,
   "user_id" integer NOT NULL UNIQUE REFERENCES "users"("id"),
@@ -94666,18 +95002,18 @@ __export(ensure_content_studio_tables_exports, {
 });
 async function ensureContentStudioTables() {
   try {
-    await pool.query(DDL19);
+    await pool.query(DDL20);
     console.log("[startup] Content Studio durable media tables ensured (content_studio_assets/generations).");
   } catch (err) {
     console.error("[startup] ensureContentStudioTables failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL19;
+var DDL20;
 var init_ensure_content_studio_tables = __esm({
   "server/services/ensure-content-studio-tables.ts"() {
     "use strict";
     init_db();
-    DDL19 = `
+    DDL20 = `
 CREATE TABLE IF NOT EXISTS "content_studio_assets" (
   "id" serial PRIMARY KEY,
   "mime_type" text NOT NULL,
@@ -94708,18 +95044,18 @@ __export(ensure_cryptocom_engine_tables_exports, {
 });
 async function ensureCryptocomEngineTables() {
   try {
-    await pool.query(DDL20);
+    await pool.query(DDL21);
     console.log("[startup] Crypto.com Engine tables ensured (cryptocom_engine_configs/activity/trades).");
   } catch (err) {
     console.error("[startup] ensureCryptocomEngineTables failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL20;
+var DDL21;
 var init_ensure_cryptocom_engine_tables = __esm({
   "server/services/ensure-cryptocom-engine-tables.ts"() {
     "use strict";
     init_db();
-    DDL20 = `
+    DDL21 = `
 CREATE TABLE IF NOT EXISTS "cryptocom_engine_configs" (
   "id" serial PRIMARY KEY,
   "user_id" integer NOT NULL UNIQUE REFERENCES "users"("id"),
@@ -94857,18 +95193,18 @@ __export(ensure_crypto_brain_table_exports, {
 });
 async function ensureCryptoBrainTable() {
   try {
-    await pool.query(DDL21);
+    await pool.query(DDL22);
     console.log("[startup] Crypto brain feature store ensured (crypto_brain_outcomes) \u2014 per-trade learning now durable.");
   } catch (err) {
     console.error("[startup] ensureCryptoBrainTable failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL21;
+var DDL22;
 var init_ensure_crypto_brain_table = __esm({
   "server/services/ensure-crypto-brain-table.ts"() {
     "use strict";
     init_db();
-    DDL21 = `
+    DDL22 = `
 CREATE TABLE IF NOT EXISTS "crypto_brain_outcomes" (
   "id" serial PRIMARY KEY NOT NULL,
   "user_id" integer NOT NULL,
@@ -94898,18 +95234,18 @@ __export(ensure_fx_brain_table_exports, {
 });
 async function ensureFxBrainTable() {
   try {
-    await pool.query(DDL22);
+    await pool.query(DDL23);
     console.log("[startup] FX brain feature store ensured (fx_brain_outcomes) \u2014 per-trade condition learning now durable.");
   } catch (err) {
     console.error("[startup] ensureFxBrainTable failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL22;
+var DDL23;
 var init_ensure_fx_brain_table = __esm({
   "server/services/ensure-fx-brain-table.ts"() {
     "use strict";
     init_db();
-    DDL22 = `
+    DDL23 = `
 CREATE TABLE IF NOT EXISTS "fx_brain_outcomes" (
   "id" serial PRIMARY KEY NOT NULL,
   "user_id" integer NOT NULL,
@@ -95022,18 +95358,18 @@ __export(ensure_sol_brain_table_exports, {
 });
 async function ensureSolBrainTable() {
   try {
-    await pool.query(DDL23);
+    await pool.query(DDL24);
     console.log("[startup] Sol brain feature store ensured (sol_brain_outcomes) \u2014 per-trade learning now durable.");
   } catch (err) {
     console.error("[startup] ensureSolBrainTable failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL23;
+var DDL24;
 var init_ensure_sol_brain_table = __esm({
   "server/services/ensure-sol-brain-table.ts"() {
     "use strict";
     init_db();
-    DDL23 = `
+    DDL24 = `
 CREATE TABLE IF NOT EXISTS "sol_brain_outcomes" (
   "id" serial PRIMARY KEY NOT NULL,
   "user_id" integer NOT NULL,
@@ -95063,18 +95399,18 @@ __export(ensure_coinbase_tables_exports, {
 });
 async function ensureCoinbaseTables() {
   try {
-    await pool.query(DDL24);
+    await pool.query(DDL25);
     console.log("[startup] Coinbase connections table ensured (coinbase_connections) \u2014 read-only wallet balances.");
   } catch (err) {
     console.error("[startup] ensureCoinbaseTables failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL24;
+var DDL25;
 var init_ensure_coinbase_tables = __esm({
   "server/services/ensure-coinbase-tables.ts"() {
     "use strict";
     init_db();
-    DDL24 = `
+    DDL25 = `
 CREATE TABLE IF NOT EXISTS "coinbase_connections" (
   "id" serial PRIMARY KEY NOT NULL,
   "user_id" integer NOT NULL,
@@ -95099,18 +95435,18 @@ __export(ensure_kraken_tables_exports, {
 });
 async function ensureKrakenTables() {
   try {
-    await pool.query(DDL25);
+    await pool.query(DDL26);
     console.log("[startup] Kraken connections table ensured (kraken_connections) \u2014 read-only wallet balances.");
   } catch (err) {
     console.error("[startup] ensureKrakenTables failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL25;
+var DDL26;
 var init_ensure_kraken_tables = __esm({
   "server/services/ensure-kraken-tables.ts"() {
     "use strict";
     init_db();
-    DDL25 = `
+    DDL26 = `
 CREATE TABLE IF NOT EXISTS "kraken_connections" (
   "id" serial PRIMARY KEY NOT NULL,
   "user_id" integer NOT NULL,
@@ -95135,18 +95471,18 @@ __export(ensure_gemini_tables_exports, {
 });
 async function ensureGeminiTables() {
   try {
-    await pool.query(DDL26);
+    await pool.query(DDL27);
     console.log("[startup] Gemini connections table ensured (gemini_connections) \u2014 read-only wallet balances.");
   } catch (err) {
     console.error("[startup] ensureGeminiTables failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL26;
+var DDL27;
 var init_ensure_gemini_tables = __esm({
   "server/services/ensure-gemini-tables.ts"() {
     "use strict";
     init_db();
-    DDL26 = `
+    DDL27 = `
 CREATE TABLE IF NOT EXISTS "gemini_connections" (
   "id" serial PRIMARY KEY NOT NULL,
   "user_id" integer NOT NULL,
@@ -95171,18 +95507,18 @@ __export(ensure_defi_wallets_table_exports, {
 });
 async function ensureDefiWalletsTable() {
   try {
-    await pool.query(DDL27);
+    await pool.query(DDL28);
     console.log("[startup] DeFi wallets table ensured (defi_wallets) \u2014 public addresses only, on-chain read-only.");
   } catch (err) {
     console.error("[startup] ensureDefiWalletsTable failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL27;
+var DDL28;
 var init_ensure_defi_wallets_table = __esm({
   "server/services/ensure-defi-wallets-table.ts"() {
     "use strict";
     init_db();
-    DDL27 = `
+    DDL28 = `
 CREATE TABLE IF NOT EXISTS "defi_wallets" (
   "id" serial PRIMARY KEY NOT NULL,
   "user_id" integer NOT NULL,
@@ -95206,18 +95542,18 @@ __export(ensure_defi_hotwallet_table_exports, {
 });
 async function ensureDefiHotWalletTable() {
   try {
-    await pool.query(DDL28);
+    await pool.query(DDL29);
     console.log("[startup] DeFi hot-wallet table ensured (defi_hot_wallets) \u2014 encrypted key for unattended swaps.");
   } catch (err) {
     console.error("[startup] ensureDefiHotWalletTable failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL28;
+var DDL29;
 var init_ensure_defi_hotwallet_table = __esm({
   "server/services/ensure-defi-hotwallet-table.ts"() {
     "use strict";
     init_db();
-    DDL28 = `
+    DDL29 = `
 CREATE TABLE IF NOT EXISTS "defi_hot_wallets" (
   "id" serial PRIMARY KEY NOT NULL,
   "user_id" integer NOT NULL,
@@ -95240,19 +95576,19 @@ __export(ensure_dxtrade_tables_exports, {
 });
 async function ensureDxtradeTables() {
   try {
-    await pool.query(DDL29);
+    await pool.query(DDL30);
     await pool.query(ALTERS);
     console.log("[startup] DXtrade connections table ensured (dxtrade_connections).");
   } catch (err) {
     console.error("[startup] ensureDxtradeTables failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL29, ALTERS;
+var DDL30, ALTERS;
 var init_ensure_dxtrade_tables = __esm({
   "server/services/ensure-dxtrade-tables.ts"() {
     "use strict";
     init_db();
-    DDL29 = `
+    DDL30 = `
 CREATE TABLE IF NOT EXISTS "dxtrade_connections" (
   "id" serial PRIMARY KEY NOT NULL,
   "user_id" integer NOT NULL,
@@ -95291,18 +95627,18 @@ __export(ensure_engine_consensus_table_exports, {
 });
 async function ensureEngineConsensusTable() {
   try {
-    await pool.query(DDL30);
+    await pool.query(DDL31);
     console.log("[startup] Engine consensus table ensured (engine_consensus_log) \u2014 Dual-Vote Consensus panels now survive restarts.");
   } catch (err) {
     console.error("[startup] ensureEngineConsensusTable failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL30;
+var DDL31;
 var init_ensure_engine_consensus_table = __esm({
   "server/services/ensure-engine-consensus-table.ts"() {
     "use strict";
     init_db();
-    DDL30 = `
+    DDL31 = `
 CREATE TABLE IF NOT EXISTS "engine_consensus_log" (
   "id" serial PRIMARY KEY NOT NULL,
   "user_id" integer NOT NULL REFERENCES "users"("id"),
@@ -95330,18 +95666,18 @@ __export(ensure_micro_growth_milestones_table_exports, {
 });
 async function ensureMicroGrowthMilestonesTable() {
   try {
-    await pool.query(DDL31);
+    await pool.query(DDL32);
     console.log("[startup] Micro Growth milestones table ensured (micro_growth_milestones) \u2014 doubling challenge now survives restarts.");
   } catch (err) {
     console.error("[startup] ensureMicroGrowthMilestonesTable failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL31;
+var DDL32;
 var init_ensure_micro_growth_milestones_table = __esm({
   "server/services/ensure-micro-growth-milestones-table.ts"() {
     "use strict";
     init_db();
-    DDL31 = `
+    DDL32 = `
 CREATE TABLE IF NOT EXISTS "micro_growth_milestones" (
   "id" serial PRIMARY KEY NOT NULL,
   "user_id" integer NOT NULL UNIQUE REFERENCES "users"("id"),
@@ -95363,18 +95699,18 @@ __export(ensure_micro_growth_sessions_table_exports, {
 });
 async function ensureMicroGrowthSessionsTable() {
   try {
-    await pool.query(DDL32);
+    await pool.query(DDL33);
     console.log("[startup] Micro Growth sessions table ensured (micro_growth_sessions) \u2014 session history now survives restarts.");
   } catch (err) {
     console.error("[startup] ensureMicroGrowthSessionsTable failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL32;
+var DDL33;
 var init_ensure_micro_growth_sessions_table = __esm({
   "server/services/ensure-micro-growth-sessions-table.ts"() {
     "use strict";
     init_db();
-    DDL32 = `
+    DDL33 = `
 CREATE TABLE IF NOT EXISTS "micro_growth_sessions" (
   "id" text PRIMARY KEY NOT NULL,
   "user_id" integer NOT NULL REFERENCES "users"("id"),
@@ -95405,18 +95741,18 @@ __export(ensure_workforce_course_progress_table_exports, {
 });
 async function ensureWorkforceCourseProgressTable() {
   try {
-    await pool.query(DDL33);
+    await pool.query(DDL34);
     console.log('[startup] Workforce course progress table ensured (workforce_course_progress) \u2014 "where you left off" now survives restarts.');
   } catch (err) {
     console.error("[startup] ensureWorkforceCourseProgressTable failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL33;
+var DDL34;
 var init_ensure_workforce_course_progress_table = __esm({
   "server/services/ensure-workforce-course-progress-table.ts"() {
     "use strict";
     init_db();
-    DDL33 = `
+    DDL34 = `
 CREATE TABLE IF NOT EXISTS "workforce_course_progress" (
   "id" serial PRIMARY KEY NOT NULL,
   "user_id" integer NOT NULL REFERENCES "users"("id"),
@@ -95440,18 +95776,18 @@ __export(ensure_live_engine_config_table_exports, {
 });
 async function ensureLiveEngineConfigTable() {
   try {
-    await pool.query(DDL34);
+    await pool.query(DDL35);
     console.log("[startup] Live Engine config table ensured (live_engine_configs) \u2014 propFirmMode/consistency-rule settings now survive restarts.");
   } catch (err) {
     console.error("[startup] ensureLiveEngineConfigTable failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL34;
+var DDL35;
 var init_ensure_live_engine_config_table = __esm({
   "server/services/ensure-live-engine-config-table.ts"() {
     "use strict";
     init_db();
-    DDL34 = `
+    DDL35 = `
 CREATE TABLE IF NOT EXISTS "live_engine_configs" (
   "id" serial PRIMARY KEY,
   "user_id" integer NOT NULL UNIQUE REFERENCES "users"("id"),
@@ -95470,18 +95806,18 @@ __export(ensure_copy_trading_execution_columns_exports, {
 });
 async function ensureCopyTradingExecutionColumns() {
   try {
-    await pool.query(DDL35);
+    await pool.query(DDL36);
     console.log("[startup] Copy trading execution columns ensured (copier_connection_id, copier_fx_trade_id, broker_order_id, execution_status, execution_error).");
   } catch (err) {
     console.error("[startup] ensureCopyTradingExecutionColumns failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL35;
+var DDL36;
 var init_ensure_copy_trading_execution_columns = __esm({
   "server/services/ensure-copy-trading-execution-columns.ts"() {
     "use strict";
     init_db();
-    DDL35 = `
+    DDL36 = `
 ALTER TABLE "copy_relationships" ADD COLUMN IF NOT EXISTS "copier_connection_id" integer;
 ALTER TABLE "copy_trade_logs" ADD COLUMN IF NOT EXISTS "copier_fx_trade_id" integer;
 ALTER TABLE "copy_trade_logs" ADD COLUMN IF NOT EXISTS "broker_order_id" text;
@@ -95498,18 +95834,18 @@ __export(ensure_reasoning_propfirm_tables_exports, {
 });
 async function ensureReasoningPropFirmTables() {
   try {
-    await pool.query(DDL36);
+    await pool.query(DDL37);
     console.log("[startup] Reasoning + prop firm phase tables ensured (ai_confirmation_outcomes reasoning columns, prop_firm_account_state).");
   } catch (err) {
     console.error("[startup] ensureReasoningPropFirmTables failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL36;
+var DDL37;
 var init_ensure_reasoning_propfirm_tables = __esm({
   "server/services/ensure-reasoning-propfirm-tables.ts"() {
     "use strict";
     init_db();
-    DDL36 = `
+    DDL37 = `
 ALTER TABLE "ai_confirmation_outcomes" ADD COLUMN IF NOT EXISTS "reasoning_text" text;
 ALTER TABLE "ai_confirmation_outcomes" ADD COLUMN IF NOT EXISTS "bull_case" text;
 ALTER TABLE "ai_confirmation_outcomes" ADD COLUMN IF NOT EXISTS "bear_case" text;
@@ -95607,18 +95943,18 @@ __export(ensure_profit_split_tables_exports, {
 });
 async function ensureProfitSplitTables() {
   try {
-    await pool.query(DDL37);
+    await pool.query(DDL38);
     console.log("[startup] Profit Split tables ensured (profit_split_enrollments, profit_split_payments) \u2014 ambassador 30% prop-firm profit-split program.");
   } catch (err) {
     console.error("[startup] ensureProfitSplitTables failed (non-fatal):", err?.message ?? err);
   }
 }
-var DDL37;
+var DDL38;
 var init_ensure_profit_split_tables = __esm({
   "server/services/ensure-profit-split-tables.ts"() {
     "use strict";
     init_db();
-    DDL37 = `
+    DDL38 = `
 CREATE TABLE IF NOT EXISTS "profit_split_enrollments" (
   "id" serial PRIMARY KEY NOT NULL,
   "user_id" integer NOT NULL UNIQUE REFERENCES "users"("id"),
@@ -97917,9 +98253,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "5e4d810d-dirty";
+var BUILD_COMMIT = "f7370be9-dirty";
 var BUILD_BRANCH = "fix/strategy-backtest-dead-end";
-var BUILT_AT = "2026-12-13T05:24:23.260Z";
+var BUILT_AT = "2026-12-13T05:33:55.279Z";
 
 // server/stripe.ts
 init_db();
@@ -101162,11 +101498,134 @@ router3.get("/", async (req, res2) => {
 });
 var cams_center_default = router3;
 
+// server/routes/carousels.ts
+init_db();
+init_ensure_daily_carousels_table();
+init_daily_carousel_core();
+import { Router as Router4 } from "express";
+var router4 = Router4();
+var disabled = () => process.env.TODAYS_CAROUSEL === "off";
+async function requireOwner(req, res2, next) {
+  if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+  try {
+    const userId = req.user.id;
+    const r = await pool.query(`SELECT is_admin FROM users WHERE id = $1 LIMIT 1`, [userId]);
+    if (!r.rows[0]?.is_admin) return res2.status(403).json({ error: "Owner access required" });
+    next();
+  } catch (err) {
+    console.error("[carousels owner gate]", err);
+    res2.status(500).json({ error: "Failed to verify owner access" });
+  }
+}
+function deckOf(row) {
+  const date2 = row.carousel_date instanceof Date ? row.carousel_date.toISOString().slice(0, 10) : String(row.carousel_date).slice(0, 10);
+  return {
+    id: Number(row.id),
+    date: date2,
+    lessonNumber: Number(row.lesson_number),
+    word: row.word,
+    principle: row.principle,
+    scripture: row.scripture,
+    hook: row.hook,
+    sentiment: row.sentiment ?? {},
+    signals: row.signals ?? {},
+    slides: Array.isArray(row.slides) ? row.slides : [],
+    status: row.status,
+    publishedAt: row.published_at ? new Date(row.published_at).toISOString() : null,
+    disclaimer: CAROUSEL_DISCLAIMER
+  };
+}
+var DECK_COLS = `id, carousel_date, lesson_number, word, principle, scripture,
+  hook, sentiment, signals, slides, status, published_at`;
+router4.get("/today", async (req, res2) => {
+  try {
+    if (disabled()) return res2.status(404).json({ enabled: false, error: "Today's Carousel is turned off right now." });
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    await ensureDailyCarouselsTable();
+    const today = carouselToday();
+    const r = await pool.query(
+      `SELECT ${DECK_COLS} FROM daily_carousels
+        WHERE status = 'published' AND carousel_date <= $1::date
+        ORDER BY carousel_date DESC LIMIT 1`,
+      [today]
+    );
+    if (!r.rows[0]) return res2.status(404).json({ enabled: true, error: "No carousel published yet." });
+    const deck = deckOf(r.rows[0]);
+    res2.json({ enabled: true, today, isToday: deck.date === today, deck });
+  } catch (err) {
+    console.error("[carousels today]", err);
+    res2.status(500).json({ error: "Failed to load today's carousel" });
+  }
+});
+router4.get("/", async (req, res2) => {
+  try {
+    if (disabled()) return res2.status(404).json({ enabled: false, error: "Today's Carousel is turned off right now." });
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    await ensureDailyCarouselsTable();
+    const r = await pool.query(
+      `SELECT ${DECK_COLS} FROM daily_carousels
+        WHERE status = 'published'
+        ORDER BY carousel_date DESC LIMIT 60`
+    );
+    res2.json({ enabled: true, decks: r.rows.map(deckOf) });
+  } catch (err) {
+    console.error("[carousels archive]", err);
+    res2.status(500).json({ error: "Failed to load the carousel archive" });
+  }
+});
+router4.post("/", requireOwner, async (req, res2) => {
+  try {
+    if (disabled()) return res2.status(404).json({ enabled: false, error: "Today's Carousel is turned off right now." });
+    const parsed = validateCarouselInput(req.body || {});
+    if (!parsed.ok) return res2.status(400).json({ error: parsed.error });
+    await ensureDailyCarouselsTable();
+    const d = parsed.value;
+    const r = await pool.query(
+      `INSERT INTO daily_carousels
+         (carousel_date, lesson_number, word, principle, scripture, hook,
+          sentiment, signals, slides, status, published_at, updated_at)
+       VALUES ($1::date, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10,
+               CASE WHEN $10 = 'published' THEN now() ELSE NULL END, now())
+       ON CONFLICT (carousel_date) DO UPDATE SET
+         lesson_number = EXCLUDED.lesson_number,
+         word = EXCLUDED.word,
+         principle = EXCLUDED.principle,
+         scripture = EXCLUDED.scripture,
+         hook = EXCLUDED.hook,
+         sentiment = EXCLUDED.sentiment,
+         signals = EXCLUDED.signals,
+         slides = EXCLUDED.slides,
+         status = EXCLUDED.status,
+         published_at = CASE WHEN EXCLUDED.status = 'published' THEN now()
+                             ELSE daily_carousels.published_at END,
+         updated_at = now()
+       RETURNING ${DECK_COLS}`,
+      [
+        d.date,
+        d.lessonNumber,
+        d.word,
+        d.principle,
+        d.scripture,
+        d.hook,
+        JSON.stringify(d.sentiment),
+        JSON.stringify(d.signals),
+        JSON.stringify(d.slides),
+        d.status
+      ]
+    );
+    res2.status(201).json({ enabled: true, deck: deckOf(r.rows[0]) });
+  } catch (err) {
+    console.error("[carousels publish]", err);
+    res2.status(500).json({ error: "Failed to publish the carousel" });
+  }
+});
+var carousels_default = router4;
+
 // server/routes/agent-center.ts
 init_db();
 init_schema();
 init_token_rewards();
-import { Router as Router4 } from "express";
+import { Router as Router5 } from "express";
 import { eq as eq12 } from "drizzle-orm";
 
 // server/services/agent-center-core.ts
@@ -101346,7 +101805,7 @@ function summarizeHistory(rows) {
 }
 
 // server/routes/agent-center.ts
-var router4 = Router4();
+var router5 = Router5();
 var reportsEnsured = false;
 async function ensureReportsTable() {
   if (reportsEnsured) return;
@@ -101437,7 +101896,7 @@ async function readLiveTile() {
     return null;
   }
 }
-router4.get("/access", async (req, res2) => {
+router5.get("/access", async (req, res2) => {
   try {
     if (!agentCenterEnabled()) return res2.json({ enabled: false, allowed: false });
     const access = await resolveAccess(req);
@@ -101447,7 +101906,7 @@ router4.get("/access", async (req, res2) => {
     res2.json({ enabled: agentCenterEnabled(), allowed: false });
   }
 });
-router4.get("/report", requireAgentCenterAccess, async (req, res2) => {
+router5.get("/report", requireAgentCenterAccess, async (req, res2) => {
   try {
     if (!agentCenterEnabled()) return;
     await ensureReportsTable();
@@ -101481,7 +101940,7 @@ router4.get("/report", requireAgentCenterAccess, async (req, res2) => {
     res2.status(500).json({ error: "Failed to load the Agent Center report" });
   }
 });
-router4.post("/report", async (req, res2) => {
+router5.post("/report", async (req, res2) => {
   try {
     if (!agentCenterEnabled()) {
       return res2.status(403).json({ error: "Agent Center is turned off right now." });
@@ -101541,13 +102000,13 @@ router4.post("/report", async (req, res2) => {
     res2.status(500).json({ error: "Failed to publish the report" });
   }
 });
-var agent_center_default = router4;
+var agent_center_default = router5;
 
 // server/routes/tradovate.ts
 init_storage();
 init_tradovate();
 init_futures_instruments();
-import { Router as Router5 } from "express";
+import { Router as Router6 } from "express";
 
 // server/futures-prop-firms.ts
 var FUTURES_PROP_FIRM_PRESETS = {
@@ -102071,7 +102530,7 @@ namespace NinjaTrader.NinjaScript.Strategies
 
 // server/routes/tradovate.ts
 init_futures_scanner();
-var router5 = Router5();
+var router6 = Router6();
 function requireAuth(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
@@ -102082,13 +102541,13 @@ function requireAuth(req, res2) {
 function getUserId(req) {
   return req.user.id;
 }
-router5.get("/tradovate/api-status", (_req, res2) => {
+router6.get("/tradovate/api-status", (_req, res2) => {
   const cid = process.env.TRADOVATE_CID;
   const sec = process.env.TRADOVATE_SEC;
   const configured = !!(cid && parseInt(cid, 10) > 0 && sec && sec.length > 0);
   res2.json({ configured, message: configured ? "Tradovate API ready" : "Tradovate API credentials not yet configured by admin" });
 });
-router5.get("/tradovate/connection", async (req, res2) => {
+router6.get("/tradovate/connection", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   try {
     const connection2 = await storage.getUserTradovateConnection(getUserId(req));
@@ -102099,7 +102558,7 @@ router5.get("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router5.post("/tradovate/connection", async (req, res2) => {
+router6.post("/tradovate/connection", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -102139,7 +102598,7 @@ router5.post("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router5.patch("/tradovate/connection", async (req, res2) => {
+router6.patch("/tradovate/connection", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -102157,7 +102616,7 @@ router5.patch("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router5.delete("/tradovate/connection", async (req, res2) => {
+router6.delete("/tradovate/connection", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -102169,7 +102628,7 @@ router5.delete("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router5.post("/tradovate/test", async (req, res2) => {
+router6.post("/tradovate/test", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -102209,7 +102668,7 @@ router5.post("/tradovate/test", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router5.get("/tradovate/account", async (req, res2) => {
+router6.get("/tradovate/account", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -102248,7 +102707,7 @@ router5.get("/tradovate/account", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router5.get("/tradovate/positions", async (req, res2) => {
+router6.get("/tradovate/positions", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -102269,7 +102728,7 @@ router5.get("/tradovate/positions", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router5.get("/tradovate/trades", async (req, res2) => {
+router6.get("/tradovate/trades", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -102279,7 +102738,7 @@ router5.get("/tradovate/trades", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router5.post("/tradovate/execute", async (req, res2) => {
+router6.post("/tradovate/execute", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -102348,21 +102807,21 @@ router5.post("/tradovate/execute", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router5.get("/futures/instruments", (_req, res2) => {
+router6.get("/futures/instruments", (_req, res2) => {
   res2.json({ instruments: Object.values(FUTURES_INSTRUMENTS) });
 });
-router5.get("/futures/strategies/:symbol", (req, res2) => {
+router6.get("/futures/strategies/:symbol", (req, res2) => {
   const { symbol } = req.params;
   const strategies = getFuturesStrategiesForSymbol(symbol);
   res2.json({ symbol: symbol.toUpperCase(), strategies, total: FUTURES_PROVEN_STRATEGIES.length });
 });
-router5.get("/futures/strategies", (_req, res2) => {
+router6.get("/futures/strategies", (_req, res2) => {
   res2.json({ strategies: FUTURES_PROVEN_STRATEGIES });
 });
-router5.get("/futures/prop-firm-presets", (_req, res2) => {
+router6.get("/futures/prop-firm-presets", (_req, res2) => {
   res2.json({ presets: buildPresetsTableResponse() });
 });
-router5.post("/futures/contract-size", (req, res2) => {
+router6.post("/futures/contract-size", (req, res2) => {
   const { symbol, accountBalance, riskPercent, entryPrice, stopLossPrice } = req.body;
   if (!symbol || !accountBalance || !riskPercent) {
     return res2.status(400).json({ error: "symbol, accountBalance, riskPercent required" });
@@ -102379,7 +102838,7 @@ router5.post("/futures/contract-size", (req, res2) => {
   const maxContracts = Math.floor(accountBalance * riskPercent / 100 / dollarRiskPerContract);
   res2.json({ contracts: Math.max(1, maxContracts), dollarRisk: dollarRiskPerContract * Math.max(1, maxContracts), instrument: inst });
 });
-router5.post("/futures/generate-ninjatrader", async (req, res2) => {
+router6.post("/futures/generate-ninjatrader", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const { symbol, analyses, config } = req.body;
   if (!symbol) return res2.status(400).json({ error: "symbol required" });
@@ -102395,14 +102854,14 @@ router5.post("/futures/generate-ninjatrader", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router5.get("/futures-engine/config", async (req, res2) => {
+router6.get("/futures-engine/config", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   let config = await storage.getUserFuturesEngineConfig(userId);
   if (!config) config = await storage.upsertFuturesEngineConfig(userId, {});
   res2.json(config);
 });
-router5.patch("/futures-engine/config", async (req, res2) => {
+router6.patch("/futures-engine/config", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const allowed = [
@@ -102464,21 +102923,21 @@ router5.patch("/futures-engine/config", async (req, res2) => {
   const config = await storage.upsertFuturesEngineConfig(userId, updateData);
   res2.json(config);
 });
-router5.post("/futures-brain/learn", async (req, res2) => {
+router6.post("/futures-brain/learn", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const { runFuturesBrainLearning: runFuturesBrainLearning2 } = await Promise.resolve().then(() => (init_futures_brain(), futures_brain_exports));
   const brain = await runFuturesBrainLearning2(userId);
   res2.json({ learned: true, ...brain });
 });
-router5.get("/futures-brain/status", async (req, res2) => {
+router6.get("/futures-brain/status", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const { getOrRefreshFuturesBrain: getOrRefreshFuturesBrain2 } = await Promise.resolve().then(() => (init_futures_brain(), futures_brain_exports));
   const brain = await getOrRefreshFuturesBrain2(userId);
   res2.json({ learned: !!brain, ...brain || {} });
 });
-router5.get("/futures-brain/summary", async (req, res2) => {
+router6.get("/futures-brain/summary", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const trades = await storage.getUserFuturesEngineTrades(userId, 500);
@@ -102513,7 +102972,7 @@ router5.get("/futures-brain/summary", async (req, res2) => {
   })).sort((a, b) => b.winRate - a.winRate).slice(0, 15);
   res2.json({ sourceBreakdown, topSetups, totalClosedLast30d: closed.length });
 });
-router5.get("/futures-engine/consensus", (req, res2) => {
+router6.get("/futures-engine/consensus", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const consensus = global.futuresEngineConsensus?.[userId] || [];
@@ -102525,7 +102984,7 @@ router5.get("/futures-engine/consensus", (req, res2) => {
   };
   res2.json({ consensus, summary, updatedAt: consensus[0]?.timestamp || null });
 });
-router5.post("/tradovate/scanner/start", async (req, res2) => {
+router6.post("/tradovate/scanner/start", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -102582,7 +103041,7 @@ router5.post("/tradovate/scanner/start", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router5.post("/tradovate/scanner/stop", async (req, res2) => {
+router6.post("/tradovate/scanner/stop", async (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   stopFuturesScanner(userId);
@@ -102590,7 +103049,7 @@ router5.post("/tradovate/scanner/stop", async (req, res2) => {
   });
   res2.json({ success: true, status: "stopped" });
 });
-router5.get("/tradovate/scanner/status", (req, res2) => {
+router6.get("/tradovate/scanner/status", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const state = getFuturesScannerState(userId);
@@ -102608,19 +103067,19 @@ router5.get("/tradovate/scanner/status", (req, res2) => {
     symbolPerformance: state.symbolPerformance
   });
 });
-router5.get("/tradovate/scanner/activities", (req, res2) => {
+router6.get("/tradovate/scanner/activities", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const limit = parseInt(req.query.limit || "50", 10);
   res2.json({ activities: getFuturesScannerActivities(userId, limit) });
 });
-router5.get("/tradovate/scanner/signals", (req, res2) => {
+router6.get("/tradovate/scanner/signals", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const limit = parseInt(req.query.limit || "20", 10);
   res2.json({ signals: getFuturesScannerSignals(userId, limit) });
 });
-router5.post("/tradovate/scanner/outcome", (req, res2) => {
+router6.post("/tradovate/scanner/outcome", (req, res2) => {
   if (!requireAuth(req, res2)) return;
   const userId = getUserId(req);
   const { symbol, won, rMultiple: rMultiple2 } = req.body;
@@ -102628,12 +103087,12 @@ router5.post("/tradovate/scanner/outcome", (req, res2) => {
   recordFuturesTradeOutcome(userId, symbol, won, rMultiple2 || 0);
   res2.json({ success: true });
 });
-var tradovate_default = router5;
+var tradovate_default = router6;
 
 // server/routes/moomoo.ts
 init_moomoo();
-import { Router as Router6 } from "express";
-var router6 = Router6();
+import { Router as Router7 } from "express";
+var router7 = Router7();
 function requireAuth2(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
@@ -102644,7 +103103,7 @@ function requireAuth2(req, res2) {
 function getUserId2(req) {
   return req.user.id;
 }
-router6.get("/moomoo/status", (req, res2) => {
+router7.get("/moomoo/status", (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc) return res2.json({ connected: false, isPaper: true, message: "Not connected" });
@@ -102655,7 +103114,7 @@ router6.get("/moomoo/status", (req, res2) => {
     message: svc.isConnected() ? svc.isPaperMode() ? "Paper trading active" : "Live OpenD connection active" : "Connecting..."
   });
 });
-router6.post("/moomoo/connect", async (req, res2) => {
+router7.post("/moomoo/connect", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId2(req);
   try {
@@ -102680,12 +103139,12 @@ router6.post("/moomoo/connect", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.delete("/moomoo/connection", (req, res2) => {
+router7.delete("/moomoo/connection", (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   removeMoomooService(getUserId2(req));
   res2.json({ success: true, message: "Moomoo disconnected" });
 });
-router6.get("/moomoo/account", async (req, res2) => {
+router7.get("/moomoo/account", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
@@ -102696,7 +103155,7 @@ router6.get("/moomoo/account", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
+router7.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
@@ -102707,7 +103166,7 @@ router6.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router6.post("/moomoo/options-order", async (req, res2) => {
+router7.post("/moomoo/options-order", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
@@ -102722,14 +103181,14 @@ router6.post("/moomoo/options-order", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-var moomoo_default = router6;
+var moomoo_default = router7;
 
 // server/routes/bizBuilder.ts
 init_db();
 init_schema();
-import { Router as Router7 } from "express";
+import { Router as Router8 } from "express";
 import { eq as eq13, desc as desc5 } from "drizzle-orm";
-var router7 = Router7();
+var router8 = Router8();
 function requireAuth3(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
@@ -102781,7 +103240,7 @@ var BANK_URLS = {
   relay: process.env.RELAY_REF_URL || "https://relayfi.com",
   found: process.env.FOUND_REF_URL || "https://found.com"
 };
-router7.post("/biz-builder/create", async (req, res2) => {
+router8.post("/biz-builder/create", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   const userId = getUserId3(req);
   try {
@@ -102817,7 +103276,7 @@ Return JSON: {
     res2.status(500).json({ error: e.message });
   }
 });
-router7.get("/biz-builder/my-profile", async (req, res2) => {
+router8.get("/biz-builder/my-profile", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   const userId = getUserId3(req);
   try {
@@ -102837,7 +103296,7 @@ router7.get("/biz-builder/my-profile", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router7.get("/biz-builder/:profileId", async (req, res2) => {
+router8.get("/biz-builder/:profileId", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -102857,7 +103316,7 @@ router7.get("/biz-builder/:profileId", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router7.post("/biz-builder/:profileId/name-check", async (req, res2) => {
+router8.post("/biz-builder/:profileId/name-check", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -102879,7 +103338,7 @@ router7.post("/biz-builder/:profileId/name-check", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router7.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
+router8.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -102896,7 +103355,7 @@ router7.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router7.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
+router8.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -102913,7 +103372,7 @@ router7.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router7.post("/biz-builder/:profileId/generate-credit-tasks", async (req, res2) => {
+router8.post("/biz-builder/:profileId/generate-credit-tasks", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -102965,7 +103424,7 @@ Return a JSON array: [{ "task_name": "string", "task_type": "net30"|"credit_moni
     res2.status(500).json({ error: e.message });
   }
 });
-router7.post("/biz-builder/:profileId/generate-funding-matches", async (req, res2) => {
+router8.post("/biz-builder/:profileId/generate-funding-matches", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -102998,7 +103457,7 @@ Return a JSON array: [{ "funder_name": "string", "funder_type": "grant"|"cdfi"|"
     res2.status(500).json({ error: e.message });
   }
 });
-router7.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
+router8.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   try {
     const taskId = parseInt(req.params.taskId);
@@ -103016,7 +103475,7 @@ router7.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-var bizBuilder_default = router7;
+var bizBuilder_default = router8;
 
 // server/routes.ts
 init_vedd_token_service();
@@ -104387,6 +104846,7 @@ async function registerRoutes(app2, existingServer) {
   app2.use("/api/vedd", vedd_token_default);
   app2.use("/api/trader-feed", trader_feed_default);
   app2.use("/api/cams-center", cams_center_default);
+  app2.use("/api/carousels", carousels_default);
   app2.use("/api/agent-center", agent_center_default);
   app2.use("/api", tradovate_default);
   app2.use("/api", moomoo_default);
@@ -126485,11 +126945,11 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
       res2.status(500).json({ error: err instanceof Error ? err.message : "Unknown error" });
     }
   });
-  function decodeBase582(str) {
+  function decodeBase582(str2) {
     const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
     const bytes = [];
-    for (let i = 0; i < str.length; i++) {
-      const value = ALPHABET.indexOf(str[i]);
+    for (let i = 0; i < str2.length; i++) {
+      const value = ALPHABET.indexOf(str2[i]);
       if (value < 0) return new Uint8Array();
       let carry = value;
       for (let j = 0; j < bytes.length; j++) {
@@ -126502,7 +126962,7 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
         carry >>= 8;
       }
     }
-    for (let i = 0; i < str.length && str[i] === "1"; i++) {
+    for (let i = 0; i < str2.length && str2[i] === "1"; i++) {
       bytes.push(0);
     }
     return new Uint8Array(bytes.reverse());
@@ -133903,8 +134363,8 @@ import { nanoid } from "nanoid";
 // server/services/blog-seo.ts
 init_storage();
 var BASE_URL2 = "https://veddbuild.com";
-function escapeHtml(str) {
-  return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+function escapeHtml(str2) {
+  return str2.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 function stripHtml(html) {
   return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
@@ -135507,6 +135967,12 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
     await ensureWorkforceCourseProgressTable2();
   } catch (err) {
     console.error(`[startup] ensureWorkforceCourseProgressTable import error (non-fatal):`, err?.message ?? err);
+  }
+  try {
+    const { ensureDailyCarouselsTable: ensureDailyCarouselsTable2 } = await Promise.resolve().then(() => (init_ensure_daily_carousels_table(), ensure_daily_carousels_table_exports));
+    await ensureDailyCarouselsTable2();
+  } catch (err) {
+    console.error(`[startup] ensureDailyCarouselsTable import error (non-fatal):`, err?.message ?? err);
   }
   try {
     const { ensureLiveEngineConfigTable: ensureLiveEngineConfigTable2 } = await Promise.resolve().then(() => (init_ensure_live_engine_config_table(), ensure_live_engine_config_table_exports));
