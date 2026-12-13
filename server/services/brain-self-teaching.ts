@@ -83,8 +83,12 @@ export function exploreSelected(input: {
   direction: string; nowMs?: number; oneIn?: number;
 }): boolean {
   if (!brainExploreOn()) return false;
-  const day = new Date(input.nowMs ?? Date.now()).toISOString().slice(0, 10);
-  const key = `${input.userId}|${input.lane}|${input.strategy}|${input.ticker}|${input.direction}|${day}`;
+  // Hour bucket, not day (Dec 13 stall audit): a day-keyed hash can draw
+  // 0-for-30 combos and starve explores for a whole day. Rotating hourly
+  // keeps the same 1-in-N rate and the daily cap still bounds total
+  // explores; a banned setup gets re-tested within hours, not tomorrow.
+  const hour = new Date(input.nowMs ?? Date.now()).toISOString().slice(0, 13);
+  const key = `${input.userId}|${input.lane}|${input.strategy}|${input.ticker}|${input.direction}|${hour}`;
   return exploreHash(key) % Math.max(2, input.oneIn ?? exploreOneIn()) === 0;
 }
 

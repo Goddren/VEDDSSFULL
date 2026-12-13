@@ -303,8 +303,8 @@ async function main(): Promise<void> {
       ['earningsBlockApplies', 'evaluatePerpBrainGate', 'improvementThrottleBlocks', 'vpValueEdgeBlock']
         .every((g) => lane.indexOf(g) > 0 && lane.indexOf(g) < planIdx));
     check('F3 plan consult runs BEFORE the judge and the trade INSERT', planIdx < judgeIdx && planIdx < insIdx);
-    check('F4 entry rule: skip action skips the entry; triggered marks viaPlan; fallback proceeds mechanically',
-      lane.includes("if (res.action === 'skip') continue;") && lane.includes("viaPlan = res.action === 'triggered';") &&
+    check('F4 entry rule: skip action skips the entry (unless plan-starved stall fallback); triggered marks viaPlan; fallback proceeds mechanically',
+      lane.includes("if (res.action === 'skip') {") && lane.includes('if (!starved) continue;') && lane.includes("viaPlan = res.action === 'triggered';") &&
       lane.includes('if (viaPlan) notePerpPlanEntry(userId);'));
     check('F5 kill switch: lane consults plans only when enabled; module defaults ON',
       lane.includes('const plansOn = kalshiPerpWatchPlansEnabled();') && lane.includes('if (plansOn) {') &&

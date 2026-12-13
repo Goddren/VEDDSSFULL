@@ -1633,6 +1633,28 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
   // once, and shared across every candidate below.
   const plansOn = kalshiPerpWatchPlansEnabled();
   const planCycle = newPerpPlanCycle();
+  // Plan-starvation stall fallback (Dec 13 audit): the watch-plan layer
+  // skipped 100% of brain-passed candidates for 5 days (46 studies, 0
+  // plans stored — noPlan/invalid/untriggered), so the shadow lane
+  // opened nothing since Dec 8 and the brain stopped learning from
+  // closes. A learning lane must not starve: when no shadow trade has
+  // opened in the stall window, a plan 'skip' degrades to the lane's
+  // mechanical entry (tagged plan_starved_fallback, audit-logged),
+  // capped per cycle. Once an entry opens, the next cycle is no longer
+  // stalled and normal plan gating resumes by itself. Shadow only —
+  // the live lane never reads this. Kill: KALSHI_PLAN_STALL_FALLBACK=off.
+  let planStalled = false;
+  let planStallFallbacksThisCycle = 0;
+  if (plansOn && process.env.KALSHI_PLAN_STALL_FALLBACK !== 'off') {
+    const stallHoursRaw = Number(process.env.KALSHI_PLAN_STALL_HOURS);
+    const stallHours = Number.isFinite(stallHoursRaw) && stallHoursRaw > 0 ? stallHoursRaw : 48;
+    const { rows: lastOpen } = await pool.query(
+      `SELECT max(opened_at) AS last_open FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND variant_id IS NULL`,
+      [userId]).catch(() => ({ rows: [] as any[] }));
+    const lastOpenMs = lastOpen[0]?.last_open ? new Date(lastOpen[0].last_open).getTime() : 0;
+    planStalled = Date.now() - lastOpenMs > stallHours * 3_600_000;
+    if (planStalled) console.warn(`[kalshi-stock-shadow] plan-starvation stall: no shadow open in ${stallHours}h — plan skips degrade to mechanical entries this cycle (cap 2).`);
+  }
   const judgeRowsByUnderlying = new Map<string, any[]>();
   const judgeRowsByStrategy = new Map<string, any[]>();
   if (judgeOn || plansOn) {
@@ -2084,7 +2106,21 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
             currentPrice: lastClose,
           }, planCycle, { strategyKeys: PERP_STRATEGY_KEYS });
         } catch { res = { action: 'fallback' }; }
-        if (res.action === 'skip') continue;
+        if (res.action === 'skip') {
+          // Audit every plan skip (Dec 13: this stage was invisible —
+          // counters in memory only, nothing durable to diagnose from).
+          const starved = planStalled && planStallFallbacksThisCycle < 2;
+          await logPerpBrainBlocks(userId, [{
+            strategy: sig.strategy, ticker: mkt.ticker, underlying: mkt.underlying, direction: sig.direction,
+            reason: starved ? 'plan_starved' as const : 'plan_skip' as const,
+            bucketDim: 'watch_plan', bucketValue: res.plan ? 'untriggered' : 'no_plan',
+            medianNetPct: null, bucketN: null,
+          }]);
+          if (!starved) continue;
+          planStallFallbacksThisCycle += 1;
+          tags.push('plan_starved_fallback');
+          res = { action: 'fallback' };
+        }
         viaPlan = res.action === 'triggered';
         if (res.action === 'fallback' && res.budgetDegraded) {
           // AI budget degrade (2026-11-26): this entry proceeds on the
