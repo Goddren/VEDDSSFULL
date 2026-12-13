@@ -949,12 +949,46 @@ export default function StrategyStudio() {
       return;
     }
 
+    if (currentStep === 'configure' && !spec && !customizedStrategy) {
+      toast({ title: 'Pick or build a strategy first', description: 'Choose a template, an advanced preset, an engine strategy, or build your own rules — then the Run Backtest button shows up.' });
+      setCurrentStep('select');
+      return;
+    }
+
     const stepOrder: WizardStep[] = ['select', 'configure', 'backtest', 'results'];
     const currentIndex = stepOrder.indexOf(currentStep);
     if (currentIndex < stepOrder.length - 1) {
       setCurrentStep(stepOrder[currentIndex + 1]);
     }
   };
+
+  // Jump via the step header — never land on a dead page.
+  const goToStep = (step: WizardStep) => {
+    if ((step === 'configure' || step === 'backtest') && !spec && !customizedStrategy) {
+      toast({ title: 'Pick or build a strategy first', description: 'Choose a template, an advanced preset, an engine strategy, or build your own rules — then Configure and the Run Backtest button show up.' });
+      setCurrentStep('select');
+      return;
+    }
+    if (step === 'results' && !realResults) {
+      toast({ title: 'No results yet', description: (spec || customizedStrategy) ? 'Run the backtest first — results land here.' : 'Pick or build a strategy first, then run its backtest.' });
+      setCurrentStep((spec || customizedStrategy) ? 'backtest' : 'select');
+      return;
+    }
+    setCurrentStep(step);
+  };
+
+  const emptyStep = (what: string) => (
+    <div className="p-10 border rounded-lg text-center">
+      <Play className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
+      <h3 className="text-lg font-medium mb-2">Pick or build a strategy first</h3>
+      <p className="text-muted-foreground mb-4">
+        Nothing to {what} yet — pick a template, an advanced preset, an engine strategy, or build your own rules, and this page fills in, Run Backtest button included.
+      </p>
+      <Button onClick={() => setCurrentStep('select')} className="mx-auto">
+        Pick a strategy
+      </Button>
+    </div>
+  );
 
   // Navigate to previous step
   const handleBack = () => {
@@ -974,6 +1008,11 @@ export default function StrategyStudio() {
   };
 
   const handleRunBacktest = async () => {
+    if (!spec && !customizedStrategy) {
+      toast({ title: 'Pick or build a strategy first', description: 'Choose a template, an advanced preset, an engine strategy, or build your own rules — then the Run Backtest button shows up here.', variant: 'destructive' });
+      setCurrentStep('select');
+      return;
+    }
     if (!spec) {
       toast({
         title: 'Pattern templates can\'t be replayed mechanically',
@@ -1576,7 +1615,7 @@ export default function StrategyStudio() {
                   />
                 </div>
               </div>
-            ) : customizedStrategy && (
+            ) : customizedStrategy ? (
               <div className="space-y-6">
                 <Card>
                   <CardHeader>
@@ -1651,14 +1690,14 @@ export default function StrategyStudio() {
                   </CardContent>
                 </Card>
               </div>
-            )}
+            ) : emptyStep('configure')}
           </>
         );
-        
+
       case 'backtest':
         return (
           <>
-            {customizedStrategy && (
+            {!(spec || customizedStrategy) ? emptyStep('backtest') : (
               <div className="space-y-6">
                 <Card>
                   <CardHeader>
@@ -1778,7 +1817,7 @@ export default function StrategyStudio() {
                       )}
                     </div>
                   </CardContent>
-                  <CardFooter className="flex justify-center">
+                  <CardFooter className="flex justify-center sticky bottom-0 bg-card/95 backdrop-blur py-4 border-t">
                     <Button 
                       size="lg" 
                       disabled={isLoading}
@@ -2079,7 +2118,7 @@ export default function StrategyStudio() {
                 <p className="text-muted-foreground mb-4">
                   Run a backtest from the Backtest step — results here are a real replay of your rules on historical bars, never simulated numbers.
                 </p>
-                <Button variant="outline" onClick={() => setCurrentStep('backtest')} className="mx-auto">
+                <Button variant="outline" onClick={() => goToStep('backtest')} className="mx-auto">
                   Go to Backtest
                 </Button>
               </div>
@@ -2108,7 +2147,7 @@ export default function StrategyStudio() {
             
             return (
               <React.Fragment key={step.id}>
-                <div className="flex flex-col items-center flex-1">
+                <button type="button" onClick={() => goToStep(step.id as WizardStep)} className="flex flex-col items-center flex-1 cursor-pointer" aria-label={`Go to ${step.name}`}>
                   <div className={cn(
                     "w-10 h-10 rounded-full flex items-center justify-center transition-colors",
                     isActive && "bg-primary text-primary-foreground",
@@ -2127,7 +2166,7 @@ export default function StrategyStudio() {
                   )}>
                     {step.name}
                   </span>
-                </div>
+                </button>
                 
                 {index < steps.length - 1 && (
                   <div className={cn(

@@ -98340,9 +98340,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "e9d13e0b-dirty";
+var BUILD_COMMIT = "d1a857a2-dirty";
 var BUILD_BRANCH = "feat/todays-carousel";
-var BUILT_AT = "2026-12-13T05:46:19.255Z";
+var BUILT_AT = "2026-12-13T05:49:05.601Z";
 
 // server/stripe.ts
 init_db();
