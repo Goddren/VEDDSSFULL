@@ -47,10 +47,33 @@ interface Lane {
     etaLabel: string; counts: Record<GameStage, number>;
   };
 }
+interface PropDay {
+  connectionId: number; connectionType: string; tradeDate: string;
+  result: "WIN" | "LOSS" | "FLAT"; realizedPnl: number; provisional: boolean;
+  cumulativePnl: number; drawdownFromPeak: number;
+  dayShareOfProfitPct: number; dailyDrawdownUsedPct: number | null;
+  guardStatus: "safe" | "warning" | "breached"; lesson: string;
+}
+interface PropDaily {
+  on: boolean; source: string;
+  summary: {
+    days: number; winDays: number; lossDays: number; flatDays: number;
+    dayWinRatePct: number | null; totalPnl: number;
+    avgWinDay: number | null; avgLossDay: number | null;
+    bestDay: { tradeDate: string; pnl: number } | null;
+    worstDay: { tradeDate: string; pnl: number } | null;
+    currentStreak: { result: string; days: number } | null;
+    maxDrawdownFromPeak: number; currentDrawdownFromPeak: number;
+    guardWarnings: number; guardBreaches: number; provisionalDays: number;
+  };
+  lessons: string[];
+  days: PropDay[];
+}
 interface Monitor {
   on: boolean; generatedAt: string;
-  switches: { explore: boolean; lessonDecay: boolean; autoPromote: boolean; liveSwitch?: boolean };
+  switches: { explore: boolean; lessonDecay: boolean; autoPromote: boolean; liveSwitch?: boolean; propPnlBrain?: boolean };
   lanes: Lane[];
+  propDaily?: PropDaily | null;
   promotions: Array<{ lane: string; strategy: string; detail: string; sharedN: number | null; deltaR: number | null; appliedAt: string; revertedAt: string | null }>;
   summary: string[];
 }
@@ -315,6 +338,102 @@ function StrategyCard({ lane, laneLabel, m, liveSwitchOn }: {
   );
 }
 
+const dayMoney = (n: number) =>
+  `${n < 0 ? "-" : "+"}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/**
+ * Prop-account day journal: every prop_firm_daily_pnl day graded by
+ * the brain (source prop_daily) — green/red day, running total,
+ * drawdown-from-peak, guard pressure, and the day lessons. A separate
+ * bucket on purpose: days are not trades and never count toward
+ * trade stats or mastery above.
+ */
+function PropDailySection({ propDaily }: { propDaily?: PropDaily | null }) {
+  const [showAll, setShowAll] = useState(false);
+  if (!propDaily || propDaily.summary.days === 0) return null;
+  const sm = propDaily.summary;
+  const shown = showAll ? propDaily.days : propDaily.days.slice(0, 14);
+  return (
+    <div className="mt-3 rounded-lg border border-border/60 p-3">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+        <span className="text-base font-bold">🏦 Prop account days — graded by the brain</span>
+        <span className="font-semibold text-emerald-300">{sm.winDays} green</span>
+        <span className="font-semibold text-red-400">{sm.lossDays} red</span>
+        {sm.flatDays > 0 && <span className="text-muted-foreground">{sm.flatDays} flat</span>}
+        <span className="text-muted-foreground">
+          {sm.days} days{sm.dayWinRatePct != null ? ` · ${sm.dayWinRatePct}% green days` : ""} · net {dayMoney(sm.totalPnl)}
+        </span>
+        {sm.currentStreak && sm.currentStreak.days >= 2 && (
+          <span className="text-muted-foreground">
+            streak: {sm.currentStreak.days} {sm.currentStreak.result === "WIN" ? "green" : sm.currentStreak.result === "LOSS" ? "red" : "flat"} days
+          </span>
+        )}
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Whole days from your prop ledger, graded as days — win/loss day, drawdown from the running peak,
+        and how close each day came to the daily-drawdown / consistency guard lines. Separate bucket
+        (prop_daily): a day is not a trade, so these never inflate trade stats or mastery.
+        {propDaily.on ? " New days grade themselves as they land." : " Grading is paused (PROP_PNL_BRAIN=off) — history below is what's already graded."}
+      </p>
+      <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+        {sm.avgWinDay != null && <span className="rounded-full border border-border px-2 py-0.5">avg green day {dayMoney(sm.avgWinDay)}</span>}
+        {sm.avgLossDay != null && <span className="rounded-full border border-border px-2 py-0.5">avg red day {dayMoney(sm.avgLossDay)}</span>}
+        {sm.bestDay && <span className="rounded-full border border-emerald-500/40 px-2 py-0.5">best {sm.bestDay.tradeDate} {dayMoney(sm.bestDay.pnl)}</span>}
+        {sm.worstDay && <span className="rounded-full border border-red-500/40 px-2 py-0.5">worst {sm.worstDay.tradeDate} {dayMoney(sm.worstDay.pnl)}</span>}
+        {sm.maxDrawdownFromPeak > 0 && (
+          <span className="rounded-full border border-border px-2 py-0.5">
+            deepest give-back ${sm.maxDrawdownFromPeak.toFixed(2)}
+            {sm.currentDrawdownFromPeak > 0 ? ` · still $${sm.currentDrawdownFromPeak.toFixed(2)} under peak` : " · back at peak"}
+          </span>
+        )}
+        {(sm.guardBreaches > 0 || sm.guardWarnings > 0) && (
+          <span className="rounded-full border border-amber-400/40 px-2 py-0.5">
+            guard pressure: {sm.guardBreaches} breached · {sm.guardWarnings} close
+          </span>
+        )}
+      </div>
+      {propDaily.lessons.length > 0 && (
+        <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+          {propDaily.lessons.map((l, i) => <li key={i}>🧠 {l}</li>)}
+        </ul>
+      )}
+      <ul className="mt-2 space-y-1">
+        {shown.map((d) => (
+          <li
+            key={`${d.connectionId}-${d.connectionType}-${d.tradeDate}`}
+            className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-md bg-background/40 px-2 py-1.5 text-xs"
+          >
+            <span className="font-mono font-semibold">{d.tradeDate}</span>
+            <span className="text-muted-foreground">{d.connectionType} #{d.connectionId}</span>
+            <span className={d.result === "WIN" ? "font-bold text-emerald-300" : d.result === "LOSS" ? "font-bold text-red-400" : "font-bold text-muted-foreground"}>
+              {d.result === "WIN" ? "🟢" : d.result === "LOSS" ? "🔴" : "⚪"} {dayMoney(d.realizedPnl)}
+            </span>
+            <span className="text-muted-foreground">running {dayMoney(d.cumulativePnl)}</span>
+            {d.drawdownFromPeak > 0 && <span className="text-muted-foreground">${d.drawdownFromPeak.toFixed(2)} under peak</span>}
+            {d.guardStatus !== "safe" && (
+              <span className={d.guardStatus === "breached" ? "font-semibold text-red-400" : "font-semibold text-amber-300"}>
+                {d.guardStatus === "breached" ? "⛔ guard breached" : "⚠️ near guard line"}
+                {d.dailyDrawdownUsedPct != null && d.result === "LOSS" ? ` (${d.dailyDrawdownUsedPct}% of daily allowance)` : ""}
+              </span>
+            )}
+            {d.provisional && <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px]">today · still grading</span>}
+            <span className="w-full text-muted-foreground">{d.lesson}</span>
+          </li>
+        ))}
+      </ul>
+      {propDaily.days.length > 14 && (
+        <button
+          type="button"
+          onClick={() => setShowAll((v) => !v)}
+          className="mt-2 text-xs font-semibold text-red-400 hover:underline"
+        >
+          {showAll ? "Show fewer days" : `Show all ${propDaily.days.length} graded days`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /**
  * Vault Home card — "Your brain's road to real profits" (Dec 13, 2026,
  * Chris: the timeframe to ready must be front and center, not buried
@@ -377,6 +496,12 @@ export function BrainRoadCard({ className = "" }: { className?: string }) {
           );
         })}
       </div>
+      {data.propDaily && data.propDaily.summary.days > 0 && (
+        <p className="mt-2 text-xs text-gray-400">
+          🏦 Prop days graded: {data.propDaily.summary.winDays} green / {data.propDaily.summary.lossDays} red
+          over {data.propDaily.summary.days} days, net {dayMoney(data.propDaily.summary.totalPnl)} — day lessons in the monitor.
+        </p>
+      )}
       <p className="mt-3 text-sm font-semibold text-red-400">See the full monitor — every strategy, every checklist →</p>
     </Link>
   );
@@ -440,6 +565,7 @@ export function BrainMonitorPanel({ className = "" }: { className?: string }) {
           </div>
         ))}
       </div>
+      <PropDailySection propDaily={data.propDaily} />
       {data.promotions.length > 0 && (
         <div className="mt-3 text-xs text-muted-foreground">
           <span className="font-medium text-foreground">Auto-promoted in shadow: </span>

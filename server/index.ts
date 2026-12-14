@@ -1749,6 +1749,14 @@ async function withRetry<T>(
     const { startBrainMonitorLoop } = await import('./services/brain-self-teaching');
     startBrainMonitorLoop();
 
+    // Prop daily P&L -> FX brain grading (prop-pnl-brain.ts): boot
+    // sweep backfills every prop_firm_daily_pnl day into the separate
+    // prop_daily day bucket, then re-sweeps periodically; ledger
+    // writes also grade immediately via hook. Learning only — no
+    // trade/gate path reads it. Kill switch PROP_PNL_BRAIN=off.
+    const { startPropPnlBrainLoop } = await import('./services/prop-pnl-brain');
+    startPropPnlBrainLoop();
+
     // Kalshi stock-perp SHADOW lane — virtual positions on public Kalshi
     // margin market data for the owner account. No credentials, no orders;
     // kill switch KALSHI_STOCK_SHADOW=off.

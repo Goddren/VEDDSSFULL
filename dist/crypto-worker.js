@@ -8328,10 +8328,442 @@ var init_crypto_brain = __esm({
   }
 });
 
+// server/services/prop-pnl-brain.ts
+var prop_pnl_brain_exports = {};
+__export(prop_pnl_brain_exports, {
+  PROP_DAILY_SOURCE: () => PROP_DAILY_SOURCE,
+  ensurePropDayOutcomesTable: () => ensurePropDayOutcomesTable,
+  getPropDailyBrainReport: () => getPropDailyBrainReport,
+  gradePropDailySoon: () => gradePropDailySoon,
+  gradePropDays: () => gradePropDays,
+  propDailyInsightLines: () => propDailyInsightLines,
+  propPnlBrainOn: () => propPnlBrainOn,
+  startPropPnlBrainLoop: () => startPropPnlBrainLoop,
+  summarizePropDays: () => summarizePropDays,
+  syncPropDailyBrain: () => syncPropDailyBrain
+});
+function dowOf(tradeDate) {
+  const d = /* @__PURE__ */ new Date(`${tradeDate}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? 0 : d.getUTCDay();
+}
+function gradePropDays(days, guard, todayUtc = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)) {
+  const sorted = [...days].filter((d) => Number.isFinite(d.realizedPnl) && /^\d{4}-\d{2}-\d{2}$/.test(d.tradeDate)).sort((a, b) => a.tradeDate.localeCompare(b.tradeDate));
+  const threshold = guard?.consistencyThresholdPct && guard.consistencyThresholdPct > 0 ? guard.consistencyThresholdPct : DEFAULT_CONSISTENCY_THRESHOLD_PCT;
+  const consistencyOn = guard ? guard.consistencyEnabled : true;
+  const minGreenDaysForRule = Math.ceil(100 / threshold);
+  const allowance = guard?.phaseStartBalance && guard.phaseStartBalance > 0 && guard.dailyDrawdownLimitPct && guard.dailyDrawdownLimitPct > 0 ? guard.phaseStartBalance * guard.dailyDrawdownLimitPct / 100 : null;
+  let cumulative = 0;
+  let peak = 0;
+  let totalPositive = 0;
+  let greenDays = 0;
+  return sorted.map((d) => {
+    const pnl = round2(d.realizedPnl);
+    cumulative = round2(cumulative + pnl);
+    if (cumulative > peak) peak = cumulative;
+    if (pnl > 0) {
+      totalPositive = round2(totalPositive + pnl);
+      greenDays++;
+    }
+    const result = pnl > 0 ? "WIN" : pnl < 0 ? "LOSS" : "FLAT";
+    const dayShare = pnl > 0 && totalPositive > 0 ? round2(pnl / totalPositive * 100) : 0;
+    const ddUsed = allowance && pnl < 0 ? round2(Math.abs(pnl) / allowance * 100) : allowance ? 0 : null;
+    let guardStatus = "safe";
+    if (ddUsed != null && ddUsed >= 100) guardStatus = "breached";
+    else if (consistencyOn && pnl > 0 && greenDays >= minGreenDaysForRule && dayShare >= threshold) guardStatus = "breached";
+    else if (ddUsed != null && ddUsed >= 70 || consistencyOn && pnl > 0 && greenDays >= minGreenDaysForRule && dayShare >= threshold * 0.7) guardStatus = "warning";
+    const provisional = d.tradeDate >= todayUtc;
+    const drawdownFromPeak = round2(Math.max(0, peak - cumulative));
+    const bits = [
+      result === "WIN" ? `Green day, ${money(pnl)} banked` : result === "LOSS" ? `Red day, ${money(pnl)} given back` : "Flat day, nothing banked, nothing lost"
+    ];
+    if (provisional) bits.push("still in progress \u2014 grade updates as the day closes out");
+    if (drawdownFromPeak > 0) bits.push(`${money(drawdownFromPeak)} under the running peak (${money(peak)})`);
+    else if (cumulative > 0) bits.push(`new running peak at ${money(cumulative)}`);
+    if (pnl > 0 && consistencyOn) {
+      bits.push(greenDays >= minGreenDaysForRule ? `that day is ${dayShare}% of total green profit (consistency cap ${threshold}%)` : `consistency cap not measurable yet (${greenDays}/${minGreenDaysForRule} green days)`);
+    }
+    if (ddUsed != null && pnl < 0) {
+      bits.push(`used ${ddUsed}% of the daily-drawdown allowance${guardStatus === "breached" ? " \u2014 guard breached, that is the line that ends challenges" : guardStatus === "warning" ? " \u2014 close to the guard line" : ""}`);
+    }
+    return {
+      ...d,
+      realizedPnl: pnl,
+      source: PROP_DAILY_SOURCE,
+      result,
+      dayOfWeek: dowOf(d.tradeDate),
+      provisional,
+      cumulativePnl: cumulative,
+      peakCumulativePnl: peak,
+      drawdownFromPeak,
+      dayShareOfProfitPct: dayShare,
+      consistencyThresholdPct: threshold,
+      dailyDrawdownUsedPct: ddUsed,
+      guardStatus,
+      lesson: bits.join("; ") + "."
+    };
+  });
+}
+function summarizePropDays(grades) {
+  const sorted = [...grades].sort((a, b) => a.tradeDate.localeCompare(b.tradeDate) || a.connectionId - b.connectionId);
+  const wins = sorted.filter((g) => g.result === "WIN");
+  const losses = sorted.filter((g) => g.result === "LOSS");
+  const flats = sorted.filter((g) => g.result === "FLAT");
+  const totalPnl = round2(sorted.reduce((s, g) => s + g.realizedPnl, 0));
+  const totalPositive = wins.reduce((s, g) => s + g.realizedPnl, 0);
+  const best = wins.length ? wins.reduce((a, b) => b.realizedPnl > a.realizedPnl ? b : a) : null;
+  const worst = losses.length ? losses.reduce((a, b) => b.realizedPnl < a.realizedPnl ? b : a) : null;
+  let streak = null;
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    if (!streak) streak = { result: sorted[i].result, days: 1 };
+    else if (sorted[i].result === streak.result) streak.days++;
+    else break;
+  }
+  const summary = {
+    days: sorted.length,
+    winDays: wins.length,
+    lossDays: losses.length,
+    flatDays: flats.length,
+    dayWinRatePct: wins.length + losses.length ? round2(wins.length / (wins.length + losses.length) * 100) : null,
+    totalPnl,
+    avgWinDay: wins.length ? round2(totalPositive / wins.length) : null,
+    avgLossDay: losses.length ? round2(losses.reduce((s, g) => s + g.realizedPnl, 0) / losses.length) : null,
+    expectancyPerDay: sorted.length ? round2(totalPnl / sorted.length) : null,
+    bestDay: best ? { tradeDate: best.tradeDate, pnl: best.realizedPnl } : null,
+    worstDay: worst ? { tradeDate: worst.tradeDate, pnl: worst.realizedPnl } : null,
+    currentStreak: streak,
+    maxDrawdownFromPeak: sorted.length ? Math.max(...sorted.map((g) => g.drawdownFromPeak)) : 0,
+    currentDrawdownFromPeak: sorted.length ? sorted[sorted.length - 1].drawdownFromPeak : 0,
+    maxDayShareOfProfitPct: best && totalPositive > 0 ? round2(best.realizedPnl / totalPositive * 100) : null,
+    guardWarnings: sorted.filter((g) => g.guardStatus === "warning").length,
+    guardBreaches: sorted.filter((g) => g.guardStatus === "breached").length,
+    provisionalDays: sorted.filter((g) => g.provisional).length
+  };
+  const lessons = [];
+  if (!sorted.length) return { summary, lessons };
+  lessons.push(
+    `Day record: ${summary.winDays} green / ${summary.lossDays} red${summary.flatDays ? ` / ${summary.flatDays} flat` : ""} over ${summary.days} graded prop day${summary.days === 1 ? "" : "s"} (${summary.dayWinRatePct ?? "\u2014"}% green days), net ${money(totalPnl)}. These are whole days on the prop account \u2014 a separate bucket from per-trade stats, never counted as trades.`
+  );
+  if (summary.avgWinDay != null && summary.avgLossDay != null) {
+    const ratio = Math.abs(summary.avgLossDay) > 0 ? summary.avgWinDay / Math.abs(summary.avgLossDay) : null;
+    lessons.push(
+      `Average green day ${money(summary.avgWinDay)} vs average red day ${money(summary.avgLossDay)}` + (ratio != null ? ` (${round2(ratio)}:1) \u2014 ${ratio >= 1 ? "green days outrun red days, protect that shape" : "red days are eating more than green days make; smaller red days matter more than bigger green ones"}.` : ".")
+    );
+  }
+  if (summary.maxDrawdownFromPeak > 0) {
+    lessons.push(
+      `Deepest give-back from the running peak: ${money(summary.maxDrawdownFromPeak)}` + (summary.currentDrawdownFromPeak > 0 ? `; still ${money(summary.currentDrawdownFromPeak)} under the peak now \u2014 the job is steady green days back to the high-water mark, not one hero day.` : "; back at the peak now.")
+    );
+  }
+  if (summary.maxDayShareOfProfitPct != null && best) {
+    const cap = best.consistencyThresholdPct;
+    lessons.push(summary.maxDayShareOfProfitPct > cap && wins.length >= Math.ceil(100 / cap) ? `Consistency watch: the biggest day (${best.tradeDate}, ${money(best.realizedPnl)}) is ${summary.maxDayShareOfProfitPct}% of all green profit, over the ${cap}% cap \u2014 small even green days dilute it; another monster day makes it worse.` : `Biggest day (${best.tradeDate}, ${money(best.realizedPnl)}) is ${summary.maxDayShareOfProfitPct}% of all green profit (cap ${cap}%) \u2014 profit is spread across days, the way prop firms want to see it.`);
+  }
+  if (summary.guardBreaches > 0 || summary.guardWarnings > 0) {
+    lessons.push(
+      `Guard pressure: ${summary.guardBreaches} day${summary.guardBreaches === 1 ? "" : "s"} breached a daily guard line, ${summary.guardWarnings} came close \u2014 those red days are the ones that end challenges, size down before the line, not after.`
+    );
+  }
+  const byDow = /* @__PURE__ */ new Map();
+  for (const g of sorted) (byDow.get(g.dayOfWeek) ?? byDow.set(g.dayOfWeek, []).get(g.dayOfWeek)).push(g);
+  const dowStats = Array.from(byDow.entries()).filter(([, gs]) => gs.length >= 3).map(([dow, gs]) => ({ dow, days: gs.length, net: round2(gs.reduce((s, g) => s + g.realizedPnl, 0)) })).sort((a, b) => a.net - b.net);
+  if (dowStats.length >= 2 && dowStats[0].net < 0 && dowStats[dowStats.length - 1].net > 0) {
+    const worstDow = dowStats[0];
+    const bestDow = dowStats[dowStats.length - 1];
+    lessons.push(
+      `Weekday shape: ${DOW_NAMES[bestDow.dow]}s net ${money(bestDow.net)} over ${bestDow.days} days; ${DOW_NAMES[worstDow.dow]}s net ${money(worstDow.net)} over ${worstDow.days} \u2014 respect the weak weekday until fresh days prove it wrong.`
+    );
+  }
+  if (streak && streak.days >= 3 && streak.result !== "FLAT") {
+    lessons.push(streak.result === "WIN" ? `On a ${streak.days}-day green streak \u2014 bank it, don't press size into the streak.` : `${streak.days} red days in a row \u2014 that is tilt territory; the next day's job is small and clean, not getting it all back.`);
+  }
+  return { summary, lessons };
+}
+async function ensurePropDayOutcomesTable() {
+  if (_tableReady) return;
+  await pool.query(`
+CREATE TABLE IF NOT EXISTS "fx_brain_day_outcomes" (
+  "id" serial PRIMARY KEY NOT NULL,
+  "user_id" integer NOT NULL,
+  "connection_id" integer NOT NULL,
+  "connection_type" text NOT NULL,
+  "trade_date" text NOT NULL,
+  "source" text NOT NULL DEFAULT 'prop_daily',
+  "result" text NOT NULL,
+  "realized_pnl" double precision NOT NULL DEFAULT 0,
+  "day_of_week" integer,
+  "provisional" boolean NOT NULL DEFAULT false,
+  "cumulative_pnl" double precision NOT NULL DEFAULT 0,
+  "peak_cumulative_pnl" double precision NOT NULL DEFAULT 0,
+  "drawdown_from_peak" double precision NOT NULL DEFAULT 0,
+  "day_share_of_profit_pct" double precision NOT NULL DEFAULT 0,
+  "consistency_threshold_pct" double precision NOT NULL DEFAULT 20,
+  "daily_drawdown_used_pct" double precision,
+  "guard_status" text NOT NULL DEFAULT 'safe',
+  "lesson" text NOT NULL DEFAULT '',
+  "graded_at" timestamp NOT NULL DEFAULT now(),
+  "created_at" timestamp NOT NULL DEFAULT now(),
+  "updated_at" timestamp NOT NULL DEFAULT now(),
+  UNIQUE("user_id", "connection_id", "connection_type", "trade_date", "source")
+);
+CREATE INDEX IF NOT EXISTS "idx_fx_brain_day_user_date" ON "fx_brain_day_outcomes" ("user_id", "trade_date");`);
+  _tableReady = true;
+}
+async function syncPropDailyBrain(opts) {
+  if (!propPnlBrainOn()) return { graded: 0, connections: 0, pruned: 0, skipped: true };
+  await ensurePropDayOutcomesTable();
+  const params = [FX_CONNECTION_TYPES];
+  let scope = `connection_type = ANY($1)`;
+  if (opts?.userId != null) {
+    params.push(opts.userId);
+    scope += ` AND user_id = $${params.length}`;
+  }
+  if (opts?.connectionId != null) {
+    params.push(opts.connectionId);
+    scope += ` AND connection_id = $${params.length}`;
+  }
+  if (opts?.connectionType) {
+    params.push(opts.connectionType);
+    scope += ` AND connection_type = $${params.length}`;
+  }
+  const { rows: ledger } = await pool.query(
+    `SELECT user_id, connection_id, connection_type, trade_date, realized_pnl
+       FROM prop_firm_daily_pnl WHERE ${scope}
+      ORDER BY user_id, connection_id, connection_type, trade_date`,
+    params
+  );
+  const { rows: states } = await pool.query(
+    `SELECT user_id, connection_id, connection_type, phase, phase_start_balance,
+            challenge_daily_drawdown_pct, challenge_consistency_enabled, challenge_consistency_threshold_pct,
+            funded_daily_drawdown_pct, funded_consistency_enabled, funded_consistency_threshold_pct
+       FROM prop_firm_account_state WHERE ${scope}`,
+    params
+  ).catch(() => ({ rows: [] }));
+  const guardByKey = /* @__PURE__ */ new Map();
+  for (const s of states) {
+    const funded = String(s.phase) === "funded";
+    guardByKey.set(`${s.user_id}|${s.connection_id}|${s.connection_type}`, {
+      phase: funded ? "funded" : "challenge",
+      phaseStartBalance: s.phase_start_balance == null ? null : Number(s.phase_start_balance),
+      dailyDrawdownLimitPct: Number(funded ? s.funded_daily_drawdown_pct : s.challenge_daily_drawdown_pct) || null,
+      consistencyEnabled: (funded ? s.funded_consistency_enabled : s.challenge_consistency_enabled) !== false,
+      consistencyThresholdPct: Number(funded ? s.funded_consistency_threshold_pct : s.challenge_consistency_threshold_pct) || null
+    });
+  }
+  const groups = /* @__PURE__ */ new Map();
+  for (const r of ledger) {
+    const day = {
+      userId: Number(r.user_id),
+      connectionId: Number(r.connection_id),
+      connectionType: String(r.connection_type),
+      tradeDate: String(r.trade_date),
+      realizedPnl: Number(r.realized_pnl) || 0
+    };
+    const k = `${day.userId}|${day.connectionId}|${day.connectionType}`;
+    (groups.get(k) ?? groups.set(k, []).get(k)).push(day);
+  }
+  const client2 = await pool.connect();
+  let graded = 0;
+  let pruned = 0;
+  try {
+    await client2.query("BEGIN");
+    for (const [k, days] of Array.from(groups.entries())) {
+      for (const g of gradePropDays(days, guardByKey.get(k) ?? null)) {
+        await client2.query(
+          `INSERT INTO fx_brain_day_outcomes
+             (user_id, connection_id, connection_type, trade_date, source, result, realized_pnl,
+              day_of_week, provisional, cumulative_pnl, peak_cumulative_pnl, drawdown_from_peak,
+              day_share_of_profit_pct, consistency_threshold_pct, daily_drawdown_used_pct,
+              guard_status, lesson, graded_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,now(),now())
+           ON CONFLICT (user_id, connection_id, connection_type, trade_date, source)
+           DO UPDATE SET result=EXCLUDED.result, realized_pnl=EXCLUDED.realized_pnl,
+             day_of_week=EXCLUDED.day_of_week, provisional=EXCLUDED.provisional,
+             cumulative_pnl=EXCLUDED.cumulative_pnl, peak_cumulative_pnl=EXCLUDED.peak_cumulative_pnl,
+             drawdown_from_peak=EXCLUDED.drawdown_from_peak,
+             day_share_of_profit_pct=EXCLUDED.day_share_of_profit_pct,
+             consistency_threshold_pct=EXCLUDED.consistency_threshold_pct,
+             daily_drawdown_used_pct=EXCLUDED.daily_drawdown_used_pct,
+             guard_status=EXCLUDED.guard_status, lesson=EXCLUDED.lesson,
+             graded_at=now(), updated_at=now()`,
+          [
+            g.userId,
+            g.connectionId,
+            g.connectionType,
+            g.tradeDate,
+            g.source,
+            g.result,
+            g.realizedPnl,
+            g.dayOfWeek,
+            g.provisional,
+            g.cumulativePnl,
+            g.peakCumulativePnl,
+            g.drawdownFromPeak,
+            g.dayShareOfProfitPct,
+            g.consistencyThresholdPct,
+            g.dailyDrawdownUsedPct,
+            g.guardStatus,
+            g.lesson
+          ]
+        );
+        graded++;
+      }
+    }
+    const del = await client2.query(
+      `DELETE FROM fx_brain_day_outcomes d
+        WHERE d.source = '${PROP_DAILY_SOURCE}'
+          AND d.connection_type = ANY($1)
+          ${opts?.userId != null ? `AND d.user_id = $2` : ""}
+          AND NOT EXISTS (
+            SELECT 1 FROM prop_firm_daily_pnl p
+             WHERE p.user_id = d.user_id AND p.connection_id = d.connection_id
+               AND p.connection_type = d.connection_type AND p.trade_date = d.trade_date)`,
+      opts?.userId != null ? [FX_CONNECTION_TYPES, opts.userId] : [FX_CONNECTION_TYPES]
+    );
+    pruned = del.rowCount ?? 0;
+    await client2.query("COMMIT");
+  } catch (err) {
+    await client2.query("ROLLBACK").catch(() => {
+    });
+    throw err;
+  } finally {
+    client2.release();
+  }
+  return { graded, connections: groups.size, pruned, skipped: false };
+}
+function gradePropDailySoon(userId, connectionId, connectionType) {
+  if (!propPnlBrainOn() || !FX_CONNECTION_TYPES.includes(connectionType)) return;
+  syncPropDailyBrain({ userId, connectionId, connectionType }).catch((e) => console.error("[prop-pnl-brain] grade after ledger write failed (non-fatal):", e?.message ?? e));
+}
+async function getPropDailyBrainReport(userId, limit = 60) {
+  const empty = summarizePropDays([]);
+  const base = {
+    on: propPnlBrainOn(),
+    source: PROP_DAILY_SOURCE,
+    summary: empty.summary,
+    lessons: [],
+    days: []
+  };
+  try {
+    if (base.on && Date.now() - (_lastReadSyncAt.get(userId) ?? 0) > 5 * 6e4) {
+      _lastReadSyncAt.set(userId, Date.now());
+      await syncPropDailyBrain({ userId });
+    } else if (base.on) {
+      await ensurePropDayOutcomesTable();
+    } else await ensurePropDayOutcomesTable();
+    const { rows } = await pool.query(
+      `SELECT * FROM fx_brain_day_outcomes
+        WHERE user_id = $1 AND source = $2
+        ORDER BY trade_date ASC, connection_id ASC`,
+      [userId, PROP_DAILY_SOURCE]
+    );
+    const grades = rows.map((r) => ({
+      userId: Number(r.user_id),
+      connectionId: Number(r.connection_id),
+      connectionType: String(r.connection_type),
+      tradeDate: String(r.trade_date),
+      realizedPnl: Number(r.realized_pnl) || 0,
+      source: PROP_DAILY_SOURCE,
+      result: r.result,
+      dayOfWeek: Number(r.day_of_week) || 0,
+      provisional: r.provisional === true,
+      cumulativePnl: Number(r.cumulative_pnl) || 0,
+      peakCumulativePnl: Number(r.peak_cumulative_pnl) || 0,
+      drawdownFromPeak: Number(r.drawdown_from_peak) || 0,
+      dayShareOfProfitPct: Number(r.day_share_of_profit_pct) || 0,
+      consistencyThresholdPct: Number(r.consistency_threshold_pct) || DEFAULT_CONSISTENCY_THRESHOLD_PCT,
+      dailyDrawdownUsedPct: r.daily_drawdown_used_pct == null ? null : Number(r.daily_drawdown_used_pct),
+      guardStatus: r.guard_status,
+      lesson: String(r.lesson || "")
+    }));
+    const { summary, lessons } = summarizePropDays(grades);
+    return { ...base, summary, lessons, days: [...grades].reverse().slice(0, limit) };
+  } catch (e) {
+    console.error("[prop-pnl-brain] report failed (non-fatal):", e?.message ?? e);
+    return base;
+  }
+}
+async function propDailyInsightLines(userId) {
+  if (!propPnlBrainOn()) return [];
+  try {
+    await ensurePropDayOutcomesTable();
+    const { rows } = await pool.query(
+      `SELECT * FROM fx_brain_day_outcomes WHERE user_id = $1 AND source = $2 ORDER BY trade_date ASC`,
+      [userId, PROP_DAILY_SOURCE]
+    );
+    if (!rows.length) return [];
+    const grades = rows.map((r) => ({
+      userId,
+      connectionId: Number(r.connection_id),
+      connectionType: String(r.connection_type),
+      tradeDate: String(r.trade_date),
+      realizedPnl: Number(r.realized_pnl) || 0,
+      source: PROP_DAILY_SOURCE,
+      result: r.result,
+      dayOfWeek: Number(r.day_of_week) || 0,
+      provisional: r.provisional === true,
+      cumulativePnl: Number(r.cumulative_pnl) || 0,
+      peakCumulativePnl: Number(r.peak_cumulative_pnl) || 0,
+      drawdownFromPeak: Number(r.drawdown_from_peak) || 0,
+      dayShareOfProfitPct: Number(r.day_share_of_profit_pct) || 0,
+      consistencyThresholdPct: Number(r.consistency_threshold_pct) || DEFAULT_CONSISTENCY_THRESHOLD_PCT,
+      dailyDrawdownUsedPct: r.daily_drawdown_used_pct == null ? null : Number(r.daily_drawdown_used_pct),
+      guardStatus: r.guard_status,
+      lesson: String(r.lesson || "")
+    }));
+    const { summary, lessons } = summarizePropDays(grades);
+    return [
+      `PROP DAYS (source prop_daily \u2014 whole-day grades on the prop account, separate from trade stats; never count a day as a trade): ${summary.winDays} green / ${summary.lossDays} red over ${summary.days} days, net ${money(summary.totalPnl)}` + (summary.currentDrawdownFromPeak > 0 ? `, ${money(summary.currentDrawdownFromPeak)} under the running peak` : "") + (summary.guardBreaches ? `, ${summary.guardBreaches} guard-breach day(s) on record` : "") + ".",
+      ...lessons[1] ? [`   ${lessons[1]}`] : []
+    ];
+  } catch (e) {
+    console.error("[prop-pnl-brain] insight lines failed (non-fatal):", e?.message ?? e);
+    return [];
+  }
+}
+function startPropPnlBrainLoop() {
+  if (_loopStarted) return;
+  _loopStarted = true;
+  const tick = async () => {
+    if (!propPnlBrainOn()) return;
+    try {
+      const r = await syncPropDailyBrain();
+      if (r.graded || r.pruned) {
+        console.log(`[prop-pnl-brain] graded ${r.graded} prop day(s) across ${r.connections} connection(s)${r.pruned ? `, pruned ${r.pruned} stale` : ""} (source prop_daily, separate from trade stats).`);
+      }
+    } catch (e) {
+      console.error("[prop-pnl-brain] sweep failed (non-fatal):", e?.message ?? e);
+    }
+  };
+  const hours = Math.max(1, Math.min(24, Number(process.env.PROP_PNL_BRAIN_SWEEP_HOURS) || 6));
+  setTimeout(() => {
+    void tick();
+  }, 2e4).unref?.();
+  setInterval(() => {
+    void tick();
+  }, hours * 36e5).unref?.();
+}
+var propPnlBrainOn, PROP_DAILY_SOURCE, FX_CONNECTION_TYPES, DEFAULT_CONSISTENCY_THRESHOLD_PCT, round2, DOW_NAMES, money, _tableReady, _lastReadSyncAt, _loopStarted;
+var init_prop_pnl_brain = __esm({
+  "server/services/prop-pnl-brain.ts"() {
+    "use strict";
+    init_db();
+    propPnlBrainOn = () => process.env.PROP_PNL_BRAIN !== "off";
+    PROP_DAILY_SOURCE = "prop_daily";
+    FX_CONNECTION_TYPES = ["tradelocker", "dxtrade", "mt5"];
+    DEFAULT_CONSISTENCY_THRESHOLD_PCT = 20;
+    round2 = (n) => Math.round(n * 100) / 100;
+    DOW_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    money = (n) => `${n < 0 ? "-" : ""}$${Math.abs(round2(n)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    _tableReady = false;
+    _lastReadSyncAt = /* @__PURE__ */ new Map();
+    _loopStarted = false;
+  }
+});
+
 // server/services/prop-firm-consistency.ts
 var prop_firm_consistency_exports = {};
 __export(prop_firm_consistency_exports, {
-  DEFAULT_CONSISTENCY_THRESHOLD_PCT: () => DEFAULT_CONSISTENCY_THRESHOLD_PCT,
+  DEFAULT_CONSISTENCY_THRESHOLD_PCT: () => DEFAULT_CONSISTENCY_THRESHOLD_PCT2,
   getConsistencyPlan: () => getConsistencyPlan,
   getConsistencyStatus: () => getConsistencyStatus,
   rebuildDailyLedgerFromClosedTrades: () => rebuildDailyLedgerFromClosedTrades,
@@ -8341,7 +8773,7 @@ function todayUtcDateStr() {
   return (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
 }
 async function getConsistencyPlan(connectionId, connectionType, thresholdPct) {
-  const threshold = typeof thresholdPct === "number" && thresholdPct > 0 ? thresholdPct : DEFAULT_CONSISTENCY_THRESHOLD_PCT;
+  const threshold = typeof thresholdPct === "number" && thresholdPct > 0 ? thresholdPct : DEFAULT_CONSISTENCY_THRESHOLD_PCT2;
   const frac = threshold / 100;
   let rows = [];
   try {
@@ -8369,7 +8801,7 @@ async function getConsistencyPlan(connectionId, connectionType, thresholdPct) {
   const passing = totalPositive <= 0 || maxDayRatioPct <= threshold;
   const targetTotalPnl = maxDayPnl > 0 ? maxDayPnl / frac : 0;
   const additionalProfitNeeded = Math.max(0, targetTotalPnl - totalPositive);
-  const safeDailyProfitCap = maxDayPnl > 0 ? Math.max(1, round2(maxDayPnl * DILUTION_DAY_FRACTION)) : 0;
+  const safeDailyProfitCap = maxDayPnl > 0 ? Math.max(1, round22(maxDayPnl * DILUTION_DAY_FRACTION)) : 0;
   const estDaysNeeded = additionalProfitNeeded > 0 && safeDailyProfitCap > 0 ? Math.ceil(additionalProfitNeeded / safeDailyProfitCap) : 0;
   const growthMultiple = totalPositive > 0 && targetTotalPnl > 0 ? targetTotalPnl / totalPositive : 0;
   let feasibility;
@@ -8385,32 +8817,32 @@ async function getConsistencyPlan(connectionId, connectionType, thresholdPct) {
   } else if (feasibility === "hard") {
     recommendation = `Doable but slow: total profit must ${growthMultiple.toFixed(1)}\xD7 (grind ~${estDaysNeeded} days at \u2264 $${safeDailyProfitCap}/day). Auto-dilution will handle it, but weigh the days against a fresh reset.`;
   } else {
-    recommendation = `\u26A0\uFE0F Impractical to dilute: your biggest day ($${round2(maxDayPnl)}) is so large that total profit would have to ${growthMultiple.toFixed(1)}\xD7 (to ~$${round2(targetTotalPnl)}) to get it under ${threshold}%. That's ~${estDaysNeeded} more grind days. Consider RESETTING this account and trading smaller, even days from the start so no single day dominates.`;
+    recommendation = `\u26A0\uFE0F Impractical to dilute: your biggest day ($${round22(maxDayPnl)}) is so large that total profit would have to ${growthMultiple.toFixed(1)}\xD7 (to ~$${round22(targetTotalPnl)}) to get it under ${threshold}%. That's ~${estDaysNeeded} more grind days. Consider RESETTING this account and trading smaller, even days from the start so no single day dominates.`;
   }
   let summary;
   if (passing) {
-    summary = totalPositive > 0 ? `Consistency PASSING: biggest day $${round2(maxDayPnl)} is ${maxDayRatioPct.toFixed(1)}% of $${round2(totalPositive)} total (cap ${threshold}%).` : `No positive profit recorded yet \u2014 nothing to evaluate.`;
+    summary = totalPositive > 0 ? `Consistency PASSING: biggest day $${round22(maxDayPnl)} is ${maxDayRatioPct.toFixed(1)}% of $${round22(totalPositive)} total (cap ${threshold}%).` : `No positive profit recorded yet \u2014 nothing to evaluate.`;
   } else {
-    summary = `Consistency STUCK at ${maxDayRatioPct.toFixed(1)}% (cap ${threshold}%). Biggest day $${round2(maxDayPnl)} of $${round2(totalPositive)} total. To pass, grow total to $${round2(targetTotalPnl)} \u2014 about $${round2(additionalProfitNeeded)} more profit, spread across ~${estDaysNeeded} day(s) at \u2264 $${safeDailyProfitCap}/day so no new day breaches the cap.`;
+    summary = `Consistency STUCK at ${maxDayRatioPct.toFixed(1)}% (cap ${threshold}%). Biggest day $${round22(maxDayPnl)} of $${round22(totalPositive)} total. To pass, grow total to $${round22(targetTotalPnl)} \u2014 about $${round22(additionalProfitNeeded)} more profit, spread across ~${estDaysNeeded} day(s) at \u2264 $${safeDailyProfitCap}/day so no new day breaches the cap.`;
   }
   return {
     passing,
     thresholdPct: threshold,
-    totalPositivePnl: round2(totalPositive),
-    maxDayPnl: round2(maxDayPnl),
+    totalPositivePnl: round22(totalPositive),
+    maxDayPnl: round22(maxDayPnl),
     maxDayDate,
-    maxDayRatioPct: round2(maxDayRatioPct),
-    targetTotalPnl: round2(targetTotalPnl),
-    additionalProfitNeeded: round2(additionalProfitNeeded),
+    maxDayRatioPct: round22(maxDayRatioPct),
+    targetTotalPnl: round22(targetTotalPnl),
+    additionalProfitNeeded: round22(additionalProfitNeeded),
     safeDailyProfitCap,
     estDaysNeeded,
-    growthMultiple: round2(growthMultiple),
+    growthMultiple: round22(growthMultiple),
     feasibility,
     recommendation,
     summary
   };
 }
-function round2(n) {
+function round22(n) {
   return Math.round(n * 100) / 100;
 }
 async function rebuildDailyLedgerFromClosedTrades(userId, connectionId, connectionType, closedTrades, opts) {
@@ -8456,7 +8888,7 @@ async function rebuildDailyLedgerFromClosedTrades(userId, connectionId, connecti
          VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (connection_id, connection_type, trade_date)
          DO UPDATE SET realized_pnl = $5, updated_at = now()`,
-        [userId, connectionId, connectionType, day, round2(pnl)]
+        [userId, connectionId, connectionType, day, round22(pnl)]
       );
     }
     await client2.query("COMMIT");
@@ -8467,6 +8899,11 @@ async function rebuildDailyLedgerFromClosedTrades(userId, connectionId, connecti
   } finally {
     client2.release();
   }
+  try {
+    const { gradePropDailySoon: gradePropDailySoon2 } = await Promise.resolve().then(() => (init_prop_pnl_brain(), prop_pnl_brain_exports));
+    gradePropDailySoon2(userId, connectionId, connectionType);
+  } catch {
+  }
   let totalPositive = 0, maxDay = 0, maxDayDate = null;
   for (const [day, pnl] of Array.from(byDay)) {
     if (pnl > 0) totalPositive += pnl;
@@ -8475,7 +8912,7 @@ async function rebuildDailyLedgerFromClosedTrades(userId, connectionId, connecti
       maxDayDate = day;
     }
   }
-  return { days: byDay.size, totalPositive: round2(totalPositive), maxDay: round2(maxDay), maxDayDate, tradesUsed: used };
+  return { days: byDay.size, totalPositive: round22(totalPositive), maxDay: round22(maxDay), maxDayDate, tradesUsed: used };
 }
 async function recordRealizedPnl(userId, connectionId, connectionType, realizedPnlDelta, tradeDate) {
   if (!isFinite(realizedPnlDelta) || realizedPnlDelta === 0) return;
@@ -8488,12 +8925,17 @@ async function recordRealizedPnl(userId, connectionId, connectionType, realizedP
        DO UPDATE SET realized_pnl = prop_firm_daily_pnl.realized_pnl + $5, updated_at = now()`,
       [userId, connectionId, connectionType, dateStr, realizedPnlDelta]
     );
+    try {
+      const { gradePropDailySoon: gradePropDailySoon2 } = await Promise.resolve().then(() => (init_prop_pnl_brain(), prop_pnl_brain_exports));
+      gradePropDailySoon2(userId, connectionId, connectionType);
+    } catch {
+    }
   } catch (err) {
     console.error("[Consistency] Failed to record daily P&L (non-fatal):", err?.message ?? err);
   }
 }
 async function getConsistencyStatus(connectionId, connectionType, thresholdPct, enabled = true) {
-  const threshold = typeof thresholdPct === "number" && thresholdPct > 0 ? thresholdPct : DEFAULT_CONSISTENCY_THRESHOLD_PCT;
+  const threshold = typeof thresholdPct === "number" && thresholdPct > 0 ? thresholdPct : DEFAULT_CONSISTENCY_THRESHOLD_PCT2;
   if (!enabled) {
     return {
       connectionId,
@@ -8603,8 +9045,8 @@ async function getConsistencyStatus(connectionId, connectionType, thresholdPct, 
     todayPnl,
     totalPositivePnl,
     ratioPct,
-    maxDayPnl: round2(maxDayPnl),
-    maxDayRatioPct: round2(maxDayRatioPct),
+    maxDayPnl: round22(maxDayPnl),
+    maxDayRatioPct: round22(maxDayRatioPct),
     dilutionActive: stuck,
     status,
     sizeMultiplier,
@@ -8612,12 +9054,12 @@ async function getConsistencyStatus(connectionId, connectionType, thresholdPct, 
     guidance
   };
 }
-var DEFAULT_CONSISTENCY_THRESHOLD_PCT, TAPER_START_FRACTION, TAPER_FLOOR_MULTIPLIER, DILUTION_DAY_FRACTION;
+var DEFAULT_CONSISTENCY_THRESHOLD_PCT2, TAPER_START_FRACTION, TAPER_FLOOR_MULTIPLIER, DILUTION_DAY_FRACTION;
 var init_prop_firm_consistency = __esm({
   "server/services/prop-firm-consistency.ts"() {
     "use strict";
     init_db();
-    DEFAULT_CONSISTENCY_THRESHOLD_PCT = 20;
+    DEFAULT_CONSISTENCY_THRESHOLD_PCT2 = 20;
     TAPER_START_FRACTION = 0.7;
     TAPER_FLOOR_MULTIPLIER = 0.25;
     DILUTION_DAY_FRACTION = 0.8;
@@ -14835,7 +15277,7 @@ function adxBucket(v) {
 }
 function dowLabel(v) {
   if (v == null || !Number.isInteger(Number(v)) || Number(v) < 0 || Number(v) > 6) return null;
-  return DOW_NAMES[Number(v)];
+  return DOW_NAMES2[Number(v)];
 }
 function holdRegimeLabel(v) {
   if (!v) return null;
@@ -14957,7 +15399,6 @@ async function getFxBrain(userId, force = false) {
 async function fxBrainInsights(userId, symbol) {
   const brains = await getFxBrain(userId);
   const keys = symbol ? [symbol].filter((k) => brains[k]) : Object.keys(brains);
-  if (!keys.length) return "";
   const lines = [];
   for (const k of keys) {
     const b = brains[k];
@@ -14971,6 +15412,11 @@ async function fxBrainInsights(userId, symbol) {
     const dayStopLine = await dayStopInsightLine(userId, k);
     if (dayStopLine) lines.push("   " + dayStopLine);
   }
+  try {
+    const { propDailyInsightLines: propDailyInsightLines2 } = await Promise.resolve().then(() => (init_prop_pnl_brain(), prop_pnl_brain_exports));
+    lines.push(...await propDailyInsightLines2(userId));
+  } catch {
+  }
   return lines.join("\n");
 }
 async function dayStopInsightLine(userId, symbol) {
@@ -14981,7 +15427,7 @@ async function dayStopInsightLine(userId, symbol) {
     const withRatio = history.filter((h) => h.daysActive >= DAY_STOP_MIN_DAYS_ACTIVE).map((h) => ({ ...h, ratio: h.daysStopped / h.daysActive })).filter((h) => h.ratio >= DAY_STOP_MIN_RATIO).sort((a, b) => b.ratio - a.ratio);
     if (!withRatio.length) return null;
     const top = withRatio[0];
-    return `DAY-STOPPED - ${DOW_NAMES[top.dayOfWeek]}: hit the pair-daily-stop limit on ${top.daysStopped}/${top.daysActive} ${DOW_NAMES[top.dayOfWeek]}s (${Math.round(top.ratio * 100)}%) \u2014 this pair has a history of losing its daily budget on this weekday`;
+    return `DAY-STOPPED - ${DOW_NAMES2[top.dayOfWeek]}: hit the pair-daily-stop limit on ${top.daysStopped}/${top.daysActive} ${DOW_NAMES2[top.dayOfWeek]}s (${Math.round(top.ratio * 100)}%) \u2014 this pair has a history of losing its daily budget on this weekday`;
   } catch (e) {
     console.error(`[FxBrain] day-stop history unavailable for ${symbol} (${e?.message}) \u2014 omitting that line only.`);
     return null;
@@ -15059,7 +15505,7 @@ async function fxBrainGateVerdict(userId, symbol, direction, hourUtc = (/* @__PU
     return null;
   }
 }
-var MIN_TRADES2, MIN_DISTINCT_DAYS, MIN_EDGE_PP, LOOKBACK_DAYS, TTL_MS3, SEP, cache3, DOW_NAMES, DAY_STOP_MIN_DAYS_ACTIVE, DAY_STOP_MIN_RATIO, GATE_ENABLED, GATE_MIN_DIR_TRADES, _gateBlockTableReady;
+var MIN_TRADES2, MIN_DISTINCT_DAYS, MIN_EDGE_PP, LOOKBACK_DAYS, TTL_MS3, SEP, cache3, DOW_NAMES2, DAY_STOP_MIN_DAYS_ACTIVE, DAY_STOP_MIN_RATIO, GATE_ENABLED, GATE_MIN_DIR_TRADES, _gateBlockTableReady;
 var init_fx_brain = __esm({
   "server/services/fx-brain.ts"() {
     "use strict";
@@ -15071,7 +15517,7 @@ var init_fx_brain = __esm({
     TTL_MS3 = Number(process.env.FX_BRAIN_TTL_MS ?? 30 * 60 * 1e3);
     SEP = "~~";
     cache3 = /* @__PURE__ */ new Map();
-    DOW_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    DOW_NAMES2 = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     DAY_STOP_MIN_DAYS_ACTIVE = Number(process.env.FX_BRAIN_DAY_STOP_MIN_DAYS ?? 3);
     DAY_STOP_MIN_RATIO = Number(process.env.FX_BRAIN_DAY_STOP_MIN_RATIO ?? 0.5);
     GATE_ENABLED = () => process.env.FX_BRAIN_GATE_ENABLED !== "false";
@@ -21812,7 +22258,7 @@ var init_win_mind = __esm({
 // server/services/brain-shadow.ts
 async function ensureTable2() {
   const { pool: pool2 } = await Promise.resolve().then(() => (init_db(), db_exports));
-  if (!_tableReady) {
+  if (!_tableReady2) {
     await pool2.query(`CREATE TABLE IF NOT EXISTS brain_shadow_trades (
       id serial primary key, user_id int not null, symbol text not null, session text not null,
       direction text not null, entry real not null, stop_loss real not null, take_profit real not null,
@@ -21826,7 +22272,7 @@ async function ensureTable2() {
     await pool2.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`);
     await pool2.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS setup_grade text`);
     await pool2.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS grade_favor boolean`);
-    _tableReady = true;
+    _tableReady2 = true;
   }
   if (!_openKeysLoaded) {
     const r = await pool2.query(`SELECT user_id, symbol, direction FROM brain_shadow_trades WHERE status='open'`);
@@ -22006,7 +22452,7 @@ function getShadowSessionStat(userId, symbol, session2) {
   });
   return hit;
 }
-var _tableReady, _statsAt, _statsLoading, _stats, _openKeys, _openKeysLoaded, STATS_TTL_MS, EXPIRE_MS, LOOKBACK_DAYS2, norm2, SHADOW_WEIGHT;
+var _tableReady2, _statsAt, _statsLoading, _stats, _openKeys, _openKeysLoaded, STATS_TTL_MS, EXPIRE_MS, LOOKBACK_DAYS2, norm2, SHADOW_WEIGHT;
 var init_brain_shadow = __esm({
   "server/services/brain-shadow.ts"() {
     "use strict";
@@ -22014,7 +22460,7 @@ var init_brain_shadow = __esm({
     init_win_side_brain();
     init_win_side_lanes();
     init_win_mind();
-    _tableReady = false;
+    _tableReady2 = false;
     _statsAt = 0;
     _statsLoading = false;
     _stats = /* @__PURE__ */ new Map();
@@ -39644,10 +40090,10 @@ function propSimulate(decisions, opts = {}) {
         sliceKey: sliceKey2,
         confidence,
         riskPct: Math.round(riskPct * 1e6) / 1e6,
-        riskDollars: round22(riskDollars),
+        riskDollars: round23(riskDollars),
         r,
-        pnl: round22(pnl),
-        balanceAfter: round22(balance),
+        pnl: round23(pnl),
+        balanceAfter: round23(balance),
         skipped: false
       });
     }
@@ -39659,14 +40105,14 @@ function propSimulate(decisions, opts = {}) {
   closeDay();
   const out = {
     startBalance,
-    endBalance: round22(balance),
-    totalReturnPct: round22((balance - startBalance) / startBalance * 100),
+    endBalance: round23(balance),
+    totalReturnPct: round23((balance - startBalance) / startBalance * 100),
     tradesTaken,
     tradesSkipped: skippedByDailyCap,
     skippedByDailyCap,
     blown,
     blownAt,
-    worstDayPct: round22(worstDayPct),
+    worstDayPct: round23(worstDayPct),
     daysActive: activeDays.size
   };
   if (opts.includeDetail) out.detail = detail;
@@ -41026,7 +41472,7 @@ async function getModelMastery(userId, opts = {}) {
     regimeStats: summarizeRegimeStats(regimeRows)
   };
 }
-var DDL4, ensured3, barsProviders, barsFor, pipSize, modelsEnrichOn, MODELS_EPOCH, PREVIOUS_MODELS_EPOCH, modelsEpochOn, modelsAiRegimeOn, currentModelsEpoch, aiRegimeMinConfidence, DAY_TYPES, scorecardIsBorderline, modelsLiftsOn, fxModelMarketplaceLiveOn, liftsActive, clampNum2, round22, d1CtxCache, orbCtxCache, lastShadowCandle, lastResolveAt2, M1_PAIRS_EXCLUDED, rangeCache, M2_PAIRS_EXCLUDED, M2_SESSIONS, M2_MAX_ADX, M2_MIN_RR, STRATEGY_NAME_ALIASES, _deadSliceCache, FX_MODEL_MIN_TO_LIST, DEFAULT_SETTINGS, LIVE_LEVELS, GO_LIVE, emaLast;
+var DDL4, ensured3, barsProviders, barsFor, pipSize, modelsEnrichOn, MODELS_EPOCH, PREVIOUS_MODELS_EPOCH, modelsEpochOn, modelsAiRegimeOn, currentModelsEpoch, aiRegimeMinConfidence, DAY_TYPES, scorecardIsBorderline, modelsLiftsOn, fxModelMarketplaceLiveOn, liftsActive, clampNum2, round23, d1CtxCache, orbCtxCache, lastShadowCandle, lastResolveAt2, M1_PAIRS_EXCLUDED, rangeCache, M2_PAIRS_EXCLUDED, M2_SESSIONS, M2_MAX_ADX, M2_MIN_RR, STRATEGY_NAME_ALIASES, _deadSliceCache, FX_MODEL_MIN_TO_LIST, DEFAULT_SETTINGS, LIVE_LEVELS, GO_LIVE, emaLast;
 var init_fx_models = __esm({
   "server/services/fx-models.ts"() {
     "use strict";
@@ -41111,7 +41557,7 @@ ALTER TABLE fx_day_regimes ADD COLUMN IF NOT EXISTS engine text NOT NULL DEFAULT
     fxModelMarketplaceLiveOn = () => process.env.FX_MODEL_MARKETPLACE_LIVE !== "off";
     liftsActive = () => modelsEnrichOn() && modelsLiftsOn();
     clampNum2 = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-    round22 = (x) => Math.round(x * 100) / 100;
+    round23 = (x) => Math.round(x * 100) / 100;
     d1CtxCache = /* @__PURE__ */ new Map();
     orbCtxCache = /* @__PURE__ */ new Map();
     lastShadowCandle = /* @__PURE__ */ new Map();
