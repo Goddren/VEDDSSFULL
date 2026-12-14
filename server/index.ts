@@ -1720,6 +1720,15 @@ async function withRetry<T>(
     const { startEngineWatchdog } = await import('./services/engine-watchdog');
     startEngineWatchdog();
 
+    // AI pool watchdog (2026-12-14) — every 5 min, projects the $2/day
+    // engine AI pool's remaining balance at London open from per-lane
+    // burn; tightens general/protected gates early and alerts with the
+    // culprit lane if London coverage is threatened. Never raises the
+    // cap, never tightens MT5 FX confirmations. Kill switches:
+    // AI_POOL_WATCHDOG=off (watchdog), AI_BUDGET_FX_RESERVE=off (tier).
+    const { startAiPoolWatchdog } = await import('./services/ai-engine-budget');
+    startAiPoolWatchdog();
+
     // Trail-guard self-learning — every 30 min, each active trail guard is
     // judged against its own stamped record and retires itself if it is
     // proven harmful (trail-guard-learning.ts). Kill switch

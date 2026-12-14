@@ -289,6 +289,7 @@ async function main(): Promise<void> {
     const u = 990031;
     process.env.AI_ENGINE_DAILY_BUDGET_CENTS = '200';
     process.env.AI_BUDGET_RESERVE_CENTS = '100';
+    process.env.AI_POOL_WATCHDOG = 'off'; // static tiers here; watchdog in check-fx-ai-pool-reserve
     const est = budget.engineAiEstCentsPerCall();
     const unitsFor100c = Math.ceil(100 / est);
     budget.meterEngineAiConfirmation(u, unitsFor100c, 'general');
@@ -296,12 +297,13 @@ async function main(): Promise<void> {
     const protectedStillServed = await budget.engineAiBudgetAllows(u, 'protected');
     budget.meterEngineAiConfirmation(u, unitsFor100c, 'protected');
     const protectedDry = await budget.engineAiBudgetAllows(u, 'protected');
+    const fxDryAtCap = await budget.engineAiBudgetAllows(u, 'fx');
     delete process.env.AI_ENGINE_DAILY_BUDGET_CENTS;
     delete process.env.AI_BUDGET_RESERVE_CENTS;
     check('G1 reserve fence unchanged: general lane stops at cap − reserve while protected is still served',
       generalFenced === false && protectedStillServed === true, `est/call=${est}¢`);
     check('G2 spend hard-stops at the cap for EVERY lane — the degrade buys nothing and changes no metering',
-      protectedDry === false);
+      protectedDry === false && fxDryAtCap === false);
     check('G3 the budget verdict the FX gate degrades on is still the fail-closed shape (confirmed false, NEUTRAL, 0)',
       (() => { const v = budget.engineAiBudgetVerdict(); return v.confirmed === false && v.aiDirection === 'NEUTRAL' && v.aiConfidence === 0; })());
   }

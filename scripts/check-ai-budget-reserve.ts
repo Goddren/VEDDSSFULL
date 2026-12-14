@@ -55,6 +55,9 @@ delete process.env.AI_BUDGET_RESERVE;
 process.env.AI_ENGINE_DAILY_BUDGET_CENTS = '200';
 process.env.AI_BUDGET_RESERVE_CENTS = '100';
 process.env.AI_ENGINE_CONFIRM_EST_CENTS = '10';
+// Static-tier suite: the watchdog (burn projection / early tightening)
+// is pinned off here and exercised in check-fx-ai-pool-reserve.ts.
+process.env.AI_POOL_WATCHDOG = 'off';
 
 let failures = 0;
 let passes = 0;
@@ -120,19 +123,25 @@ const openaiMod = await import('../server/openai');
   check('B8 spend split tracks the general lane', s1.generalCents === 100 && s1.protectedCents === 0,
     `general=${s1.generalCents} protected=${s1.protectedCents}`);
 
-  for (let i = 0; i < 9; i++) budget.meterEngineAiConfirmation(U1, 1, 'protected'); // 190¢
-  check('B9 protected lane allowed below the full cap (190 < 200)',
+  for (let i = 0; i < 4; i++) budget.meterEngineAiConfirmation(U1, 1, 'protected'); // 140¢
+  check('B9 protected lane allowed below cap − FX reserve (140 < 150)',
     (await budget.engineAiBudgetGate(U1, 'protected')).allowed === true);
-  budget.meterEngineAiConfirmation(U1, 1, 'protected'); // 200¢ = cap
+  budget.meterEngineAiConfirmation(U1, 1, 'protected'); // 150¢ = cap − FX reserve
   const gProt = await budget.engineAiBudgetGate(U1, 'protected');
-  check('B10 protected lane refused AT the full cap — a cap stop, not a reserve stop',
-    gProt.allowed === false && gProt.reserveBlocked === false);
-  check('B11 general lane is also refused at the cap (cap stop, not reserve)',
+  check('B10 protected lane refused AT cap − FX reserve — an fx-reserve stop, pool not dry',
+    gProt.allowed === false && gProt.reserveBlocked === true && gProt.blockedBy === 'fx-reserve');
+  check('B11 fx lane still allowed inside the FX reserve (150 < 200)',
+    (await budget.engineAiBudgetGate(U1, 'fx')).allowed === true);
+  for (let i = 0; i < 5; i++) budget.meterEngineAiConfirmation(U1, 1, 'fx'); // 200¢ = cap
+  const gFx = await budget.engineAiBudgetGate(U1, 'fx');
+  check('B11b fx lane refused AT the full cap — a cap stop, not a reserve stop',
+    gFx.allowed === false && gFx.reserveBlocked === false && gFx.blockedBy === 'cap');
+  check('B11c general lane is also refused at the cap (cap stop, not reserve)',
     (await budget.engineAiBudgetGate(U1, 'general')).reserveBlocked === false);
   const s2 = budget.engineAiSpendToday(U1);
   check('B12 spend split sums to the pool total',
-    s2.protectedCents === 100 && s2.generalCents === 100 && s2.cents === 200 && s2.calls === 20,
-    `protected=${s2.protectedCents} general=${s2.generalCents} cents=${s2.cents} calls=${s2.calls}`);
+    s2.fxCents === 50 && s2.protectedCents === 50 && s2.generalCents === 100 && s2.cents === 200 && s2.calls === 20,
+    `fx=${s2.fxCents} protected=${s2.protectedCents} general=${s2.generalCents} cents=${s2.cents} calls=${s2.calls}`);
 
   const err: any = budget.engineAiBudgetError();
   check('B13 the refusal error keeps the 402 budget shape (both stop kinds throw this)',
@@ -259,17 +268,18 @@ async function attempt(client: any): Promise<{ ok: boolean; status?: number; bud
 // ── F. Classification pins ────────────────────────────────────────────────
 {
   const routes = src('../server/routes.ts');
-  check('F1 FX chart-data confirmations gate as a protected lane (all 3 branches)',
-    count(routes, "engineAiBudgetAllows(token.userId, 'protected')") === 3,
-    `${count(routes, "engineAiBudgetAllows(token.userId, 'protected')")} sites`);
-  check('F2 FX chart-data metering is stamped protected (all 3 branches)',
-    routes.includes("meterEngineAiConfirmation(token.userId, 1, 'protected')") &&
-    routes.includes("meterEngineAiConfirmation(token.userId, _fbUnits, 'protected')") &&
-    routes.includes("meterEngineAiConfirmation(token.userId, _units, 'protected')"));
+  check('F1 FX chart-data confirmations gate as the fx lane (all 3 branches, the only fx sites)',
+    count(routes, "engineAiBudgetAllows(token.userId, 'fx')") === 3 &&
+    count(routes, "engineAiBudgetAllows(token.userId, 'protected')") === 0,
+    `${count(routes, "engineAiBudgetAllows(token.userId, 'fx')")} sites`);
+  check('F2 FX chart-data metering is stamped fx (all 3 branches)',
+    routes.includes("meterEngineAiConfirmation(token.userId, 1, 'fx')") &&
+    routes.includes("meterEngineAiConfirmation(token.userId, _fbUnits, 'fx')") &&
+    routes.includes("meterEngineAiConfirmation(token.userId, _units, 'fx')"));
 
   const wp = src('../server/services/ai-watch-plans.ts');
   check('F3 watch-plan deep analyses gate + meter as protected',
-    wp.includes("engineAiBudgetAllows(input.userId, 'protected')") &&
+    wp.includes("engineAiBudgetGate(input.userId, 'protected')") &&
     wp.includes("meterEngineAiConfirmation(input.userId, 2, 'protected')"));
 
   const judge = src('../server/services/kalshi-perp-ai-judge.ts');

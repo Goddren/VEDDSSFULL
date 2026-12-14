@@ -68,6 +68,28 @@
 // (reserveBlocked) so the protection is visible on /api/health. Kill
 // switch AI_BUDGET_RESERVE=off restores the single undifferentiated pool.
 //
+// FX RESERVE + POOL WATCHDOG (2026-12-14): the protected lane itself
+// crept — FX chart-data + AI watch plans + both shadow judges + crypto /
+// Kalshi watch plans + entry-variant proposals + the FX live scan all
+// bought as 'protected', so by London (08:00 UTC; the pool resets
+// 00:00 UTC = 18:00 CT, eight hours earlier) the reserve was already
+// drained and MT5 confirmations were REJECTED "AI tapped out" with the
+// pool over cap (live: cap 200¢, spend 206.85¢, protected 138.3¢,
+// general 68.55¢, 4,296 blocked). Chris's design: FX gets its own
+// money. Three tiers now: 'fx' — ONLY the MT5 chart-data confirmations
+// in routes.ts — may spend the whole pool; 'protected' stops at
+// cap − FX reserve (AI_BUDGET_FX_RESERVE_CENTS, default 50¢, kill
+// switch AI_BUDGET_FX_RESERVE=off); 'general' still stops at
+// cap − reserve (100¢). On top of the tiers, the pool watchdog
+// (AI_POOL_WATCHDOG=off kills it) samples per-lane burn, projects the
+// pool's remaining balance at London open, and — when the projection
+// threatens London coverage — tightens the general/protected gates
+// EARLIER (freezing them at today's spend until London) and alerts
+// with the culprit lane named. It never raises the cap and never
+// loosens a gate past its tier threshold; FX confirmations are never
+// tightened. A tightened/reserve stop throws the same 402 budget shape,
+// so every lane still degrades to rules only when truly dry.
+//
 // PERSISTENCE: in-process counters (authoritative for the single web process
 // that serves chart-data), debounced into runtime_state scope
 // 'ai_engine_budget' so a mid-day restart does not reset the day's spend.
@@ -113,12 +135,15 @@ export function engineAiEstCentsPerCall(): number {
   return Number.isFinite(n) && n > 0 ? n : 0.15;
 }
 
-/** Budget lane for an engine AI call. 'protected' lanes (FX chart-data
- *  confirmations, AI watch plans, the two shadow AI judges) may spend
- *  the whole pool; 'general' lanes (every other engine-marked call) stop
- *  at cap − reserve while the reserve is on. Default everywhere is
- *  'general' — a call site is protected only by opting in explicitly. */
-export type EngineAiLane = 'protected' | 'general';
+/** Budget lane for an engine AI call — three tiers (2026-12-14):
+ *  'fx' (ONLY the MT5 chart-data confirmations in routes.ts) may spend
+ *  the whole pool; 'protected' lanes (AI watch plans, the shadow AI
+ *  judges, crypto/Kalshi watch plans, entry-variant proposals, the FX
+ *  live scan) stop at cap − FX reserve; 'general' lanes (every other
+ *  engine-marked call) stop at cap − reserve. Default everywhere is
+ *  'general' — a call site climbs a tier only by opting in explicitly,
+ *  and 'fx' is claimed by exactly the three chart-data branches. */
+export type EngineAiLane = 'fx' | 'protected' | 'general';
 
 /** Kill switch for the pool reserve. Default ON. When off, the pool is
  *  the single undifferentiated pool of PR #103 — lane is ignored. */
@@ -143,17 +168,81 @@ let reserveConfigWarned = false;
 function noteReserveConfig(reserve: number, cap: number): void {
   if (reserveConfigWarned || reserve < cap) return;
   reserveConfigWarned = true;
-  console.warn(`[AI Budget] AI_BUDGET_RESERVE_CENTS (${reserve}) >= the daily cap (${cap}) — general engine lanes get no AI spend while the reserve is on; protected lanes (FX confirmations, watch plans, judges) are unaffected.`);
+  console.warn(`[AI Budget] AI_BUDGET_RESERVE_CENTS (${reserve}) >= the daily cap (${cap}) — general engine lanes get no AI spend while the reserve is on; protected lanes still stop at cap − FX reserve and FX confirmations may spend the whole pool.`);
 }
+
+/** Kill switch for the FX reserve (the top tier). Default ON. When off
+ *  — or when the whole reserve system is off — 'protected' goes back to
+ *  spending the whole pool and the watchdog does not tighten. */
+export function aiBudgetFxReserveEnabled(): boolean {
+  return aiBudgetReserveEnabled() && process.env.AI_BUDGET_FX_RESERVE !== 'off';
+}
+
+/** FX-only reserve inside the daily pool, in cents: the slice only the
+ *  MT5 chart-data confirmations may spend. Default 50¢ (a quarter of
+ *  the default $2 cap — ~333 confirmations at the 0.15¢ estimate,
+ *  enough for a London + New York session). Validated like the other
+ *  reserves; an explicit 0 is honored (protected may spend it all). */
+export function engineAiBudgetFxReserveCents(): number {
+  const raw = process.env.AI_BUDGET_FX_RESERVE_CENTS;
+  if (raw === undefined) return 50;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : 50;
+}
+
+/** Kill switch for the pool watchdog. Default ON. When off, no burn
+ *  projection, no early tightening, no watchdog alerts — the static
+ *  three tiers still apply. */
+export function aiPoolWatchdogEnabled(): boolean {
+  return aiBudgetFxReserveEnabled() && process.env.AI_POOL_WATCHDOG !== 'off';
+}
+
+/** London session open, UTC hour (default 08:00 UTC = 02:00 CT in
+ *  winter, when Chris saw the drained pool). The watchdog projects
+ *  coverage to this hour and holds any tightening until it. */
+export function aiPoolLondonUtcHour(): number {
+  const n = Number(process.env.AI_POOL_LONDON_UTC_HOUR ?? 8);
+  return Number.isFinite(n) && n >= 0 && n <= 23 ? Math.floor(n) : 8;
+}
+
+/** One burn-rate sample: cumulative lane spend at a moment. Metering
+ *  appends at most one per 30s; the watchdog reads the slope. */
+interface EngineAiBurnSample { t: number; fx: number; protected: number; general: number }
 
 interface EngineAiSpend {
   day: string; cents: number; calls: number; blocked: number;
-  /** General-lane calls stopped by the reserve while the pool still had
-   *  protected room (a subset of blocked, broken out for /api/health). */
+  /** Calls stopped by a reserve/tightening while the pool still had
+   *  room for a higher tier (a subset of blocked, for /api/health). */
   reserveBlocked: number;
-  /** Metered spend split by lane, for observability. cents is always
-   *  their sum (modulo rows saved before the reserve existed). */
-  protectedCents: number; generalCents: number;
+  /** Subset of reserveBlocked stopped specifically by the FX reserve
+   *  (protected lane at cap − FX reserve) or a watchdog freeze. */
+  fxReserveBlocked: number;
+  /** Metered spend split by lane — the culprit attribution. cents is
+   *  always their sum (modulo rows saved before the lanes existed;
+   *  pre-FX-tier rows have the chart-data spend inside protectedCents). */
+  fxCents: number; protectedCents: number; generalCents: number;
+  samples: EngineAiBurnSample[];
+  /** Watchdog state: 0 normal, 1 tightened, 2 frozen (general +
+   *  protected held at the spend when it triggered, until London). */
+  watchdogLevel: number;
+  watchdogGeneralCapCents: number | null;
+  watchdogProtectedCapCents: number | null;
+  watchdogUntil: number | null;
+  watchdogCulpritLane: string | null;
+  watchdogLastEvalAt: number;
+  watchdogLastAlertAt: number;
+  watchdogAlertCount: number;
+  watchdogLastAlert: string | null;
+}
+
+function freshSpend(day: string): EngineAiSpend {
+  return {
+    day, cents: 0, calls: 0, blocked: 0, reserveBlocked: 0, fxReserveBlocked: 0,
+    fxCents: 0, protectedCents: 0, generalCents: 0, samples: [],
+    watchdogLevel: 0, watchdogGeneralCapCents: null, watchdogProtectedCapCents: null,
+    watchdogUntil: null, watchdogCulpritLane: null, watchdogLastEvalAt: 0,
+    watchdogLastAlertAt: 0, watchdogAlertCount: 0, watchdogLastAlert: null,
+  };
 }
 
 const spendByUser = new Map<number, EngineAiSpend>();
@@ -169,7 +258,7 @@ function currentSpend(userId: number): EngineAiSpend {
   const day = utcDay();
   let s = spendByUser.get(userId);
   if (!s || s.day !== day) {
-    s = { day, cents: 0, calls: 0, blocked: 0, reserveBlocked: 0, protectedCents: 0, generalCents: 0 };
+    s = freshSpend(day);
     spendByUser.set(userId, s);
   }
   return s;
@@ -189,8 +278,24 @@ export function applySavedEngineAiSpend(s: EngineAiSpend, saved: any): void {
   s.calls = Math.max(s.calls, Number(saved.calls) || 0);
   s.blocked = Math.max(s.blocked, Number(saved.blocked) || 0);
   s.reserveBlocked = Math.max(s.reserveBlocked, Number(saved.reserveBlocked) || 0);
+  s.fxReserveBlocked = Math.max(s.fxReserveBlocked || 0, Number(saved.fxReserveBlocked) || 0);
+  s.fxCents = Math.max(s.fxCents || 0, Number(saved.fxCents) || 0);
   s.protectedCents = Math.max(s.protectedCents, Number(saved.protectedCents) || 0);
   s.generalCents = Math.max(s.generalCents, Number(saved.generalCents) || 0);
+  if (Array.isArray(saved.samples) && saved.samples.length > (s.samples?.length || 0)) {
+    s.samples = saved.samples.filter((x: any) => x && Number.isFinite(Number(x.t))).slice(-240);
+  }
+  // Watchdog tightening survives a restart (it is the London guard);
+  // a saved freeze is adopted only while still in force.
+  if (Number(saved.watchdogUntil) > Date.now() && Number(saved.watchdogLevel) > (s.watchdogLevel || 0)) {
+    s.watchdogLevel = Number(saved.watchdogLevel) || 0;
+    s.watchdogGeneralCapCents = saved.watchdogGeneralCapCents ?? null;
+    s.watchdogProtectedCapCents = saved.watchdogProtectedCapCents ?? null;
+    s.watchdogUntil = Number(saved.watchdogUntil) || null;
+    s.watchdogCulpritLane = saved.watchdogCulpritLane ?? null;
+  }
+  s.watchdogAlertCount = Math.max(s.watchdogAlertCount || 0, Number(saved.watchdogAlertCount) || 0);
+  if (saved.watchdogLastAlert && !s.watchdogLastAlert) s.watchdogLastAlert = String(saved.watchdogLastAlert);
 }
 
 async function ensureLoaded(userId: number): Promise<void> {
@@ -217,35 +322,233 @@ function persistSoon(userId: number): void {
   persistTimers.set(userId, t);
 }
 
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/** Static tier thresholds (spend level at which each lane stops),
+ *  before any watchdog tightening. 'fx' = the whole cap. */
+function laneThresholds(cap: number): { fx: number; protected: number; general: number } {
+  const reserve = aiBudgetReserveEnabled() ? engineAiBudgetReserveCents() : 0;
+  const fxReserve = aiBudgetFxReserveEnabled() ? engineAiBudgetFxReserveCents() : 0;
+  noteReserveConfig(reserve, cap);
+  return { fx: cap, protected: cap - fxReserve, general: cap - reserve };
+}
+
+export interface AiPoolWatchdogStatus {
+  enabled: boolean;
+  level: number; // 0 normal · 1 tightened · 2 frozen until London
+  culpritLane: string | null;
+  culpritCents: number;
+  burnCentsPerHour: number; // non-FX burn (the lanes it can tighten)
+  hoursToLondon: number | null; // null once London has opened today
+  londonOpenUtcHour: number;
+  projectedRemainingAtLondonCents: number | null;
+  poolRemainingCents: number;
+  fxReserveRemainingCents: number;
+  tightenedUntil: string | null;
+  alertCount: number;
+  lastAlert: string | null;
+  message: string;
+}
+
+function culpritOf(s: EngineAiSpend): { lane: string; cents: number } {
+  // FX spend is the money doing its job — the culprit is whichever
+  // non-FX lane ate the most of the pool.
+  return s.protectedCents >= s.generalCents
+    ? { lane: 'protected', cents: s.protectedCents }
+    : { lane: 'general', cents: s.generalCents };
+}
+
+/** Non-FX burn rate (¢/hour) from the metering samples over the last
+ *  2h; falls back to the average since the 00:00 UTC reset when the
+ *  sample window is too thin (fresh restart). */
+function nonFxBurnPerHour(s: EngineAiSpend, nowMs: number): number {
+  const nonFx = s.protectedCents + s.generalCents;
+  const samples = (s.samples || []).filter((x) => x.t <= nowMs && nowMs - x.t <= 2 * 3_600_000);
+  if (samples.length >= 2) {
+    const first = samples[0];
+    const spanH = (nowMs - first.t) / 3_600_000;
+    if (spanH >= 1 / 6) return Math.max(0, (nonFx - (first.protected + first.general)) / spanH);
+  }
+  const hoursSinceReset = (nowMs - Date.parse(`${s.day}T00:00:00.000Z`)) / 3_600_000;
+  return hoursSinceReset >= 0.5 ? Math.max(0, nonFx / hoursSinceReset) : 0;
+}
+
+/** The pool watchdog evaluation (2026-12-14). Projects the pool's
+ *  remaining balance at London open from the non-FX burn rate; when
+ *  London coverage is threatened it tightens the general/protected
+ *  gates earlier — level 1 freezes general and drops protected to
+ *  cap − 1.5×FX-reserve, level 2 freezes both at today's spend —
+ *  held until London opens, never raising the cap, never touching
+ *  the 'fx' lane, and alerts (throttled 1/hour/user) naming the
+ *  culprit lane. Tightening only arms once spend is material
+ *  (≥40% of cap) so an early-morning burst cannot freeze the night.
+ *  Once armed it does not de-escalate before London (no oscillation);
+ *  it clears at London open. Exported with an injectable clock so
+ *  the check suite can drive pre-London scenarios deterministically. */
+export function evaluateAiPoolWatchdog(userId: number, now: Date = new Date(), opts?: { dryRun?: boolean }): AiPoolWatchdogStatus {
+  const s = currentSpend(userId);
+  const cap = engineAiBudgetCents();
+  const fxReserve = engineAiBudgetFxReserveCents();
+  const londonHour = aiPoolLondonUtcHour();
+  const nowMs = now.getTime();
+  const remaining = Math.max(0, cap - s.cents);
+  const fxRemaining = Math.max(0, Math.min(fxReserve, remaining));
+  const culprit = culpritOf(s);
+  const burn = nonFxBurnPerHour(s, nowMs);
+  const londonMs = Date.parse(`${s.day}T${String(londonHour).padStart(2, '0')}:00:00.000Z`);
+  const preLondon = nowMs < londonMs;
+  const hoursToLondon = preLondon ? (londonMs - nowMs) / 3_600_000 : null;
+  const projectedRemaining = preLondon
+    ? cap - (s.cents + burn * (hoursToLondon as number))
+    : null;
+
+  const status = (message: string): AiPoolWatchdogStatus => ({
+    enabled: aiPoolWatchdogEnabled(),
+    level: s.watchdogUntil && s.watchdogUntil > nowMs ? (s.watchdogLevel || 0) : 0,
+    culpritLane: s.watchdogCulpritLane || culprit.lane,
+    culpritCents: round3(culprit.cents),
+    burnCentsPerHour: round3(burn),
+    hoursToLondon: hoursToLondon === null ? null : round3(hoursToLondon),
+    londonOpenUtcHour: londonHour,
+    projectedRemainingAtLondonCents: projectedRemaining === null ? null : round3(projectedRemaining),
+    poolRemainingCents: round3(remaining),
+    fxReserveRemainingCents: round3(fxRemaining),
+    tightenedUntil: s.watchdogUntil && s.watchdogUntil > nowMs ? new Date(s.watchdogUntil).toISOString() : null,
+    alertCount: s.watchdogAlertCount || 0,
+    lastAlert: s.watchdogLastAlert || null,
+    message,
+  });
+
+  if (!aiPoolWatchdogEnabled() || cap < fxReserve * 2) return status('pool watchdog off — static FX/protected/general tiers apply');
+  if (opts?.dryRun) return status(s.watchdogLevel > 0
+    ? `watchdog level ${s.watchdogLevel}: general/protected tightened until London; culprit lane ${s.watchdogCulpritLane || culprit.lane}; FX reserve ${round3(fxRemaining)}¢ intact`
+    : `pool healthy: ${round3(remaining)}¢ left, FX reserve ${round3(fxRemaining)}¢ intact, non-FX burn ${round3(burn)}¢/h`);
+  s.watchdogLastEvalAt = nowMs;
+
+  // London has opened: any pre-London tightening expires; the tiers
+  // (protected stops at cap − FX reserve) guard the rest of the day.
+  if (!preLondon && s.watchdogUntil && nowMs >= s.watchdogUntil) {
+    s.watchdogLevel = 0;
+    s.watchdogGeneralCapCents = null;
+    s.watchdogProtectedCapCents = null;
+    s.watchdogUntil = null;
+    persistSoon(userId);
+  }
+
+  const target = fxReserve * 1.5; // London coverage we want in hand
+  let wantLevel = 0;
+  if (preLondon && s.cents >= cap * 0.4) {
+    if ((projectedRemaining as number) < fxReserve || remaining < target) wantLevel = 2;
+    else if ((projectedRemaining as number) < target) wantLevel = 1;
+  }
+  const escalated = wantLevel > (s.watchdogLevel || 0);
+  if (escalated) {
+    s.watchdogLevel = wantLevel;
+    s.watchdogUntil = londonMs;
+    s.watchdogCulpritLane = culprit.lane;
+    // Freeze at today's spend — but never LOOSEN past the tier
+    // threshold, and never raise a freeze already in force.
+    const t = laneThresholds(cap);
+    const freeze = (current: number | null, ceiling: number) =>
+      Math.min(current ?? Number.POSITIVE_INFINITY, ceiling, s.cents);
+    if (wantLevel >= 1) {
+      s.watchdogGeneralCapCents = freeze(s.watchdogGeneralCapCents, t.general);
+      s.watchdogProtectedCapCents = wantLevel >= 2
+        ? freeze(s.watchdogProtectedCapCents, t.protected)
+        : Math.min(s.watchdogProtectedCapCents ?? Number.POSITIVE_INFINITY, cap - target);
+    }
+    persistSoon(userId);
+  }
+
+  const drained = remaining < fxReserve / 2;
+  const lowBeforeLondon = preLondon && remaining < target;
+  if ((escalated || lowBeforeLondon || drained) && nowMs - (s.watchdogLastAlertAt || 0) >= 3_600_000) {
+    s.watchdogLastAlertAt = nowMs;
+    s.watchdogAlertCount = (s.watchdogAlertCount || 0) + 1;
+    const msg = `[ai-pool-watchdog] user ${userId}: pool ${round3(s.cents)}¢/${cap}¢ spent, ${round3(remaining)}¢ left (FX reserve intact: ${round3(fxRemaining)}¢ of ${fxReserve}¢); `
+      + `lane spend fx=${round3(s.fxCents)}¢ protected=${round3(s.protectedCents)}¢ general=${round3(s.generalCents)}¢ — culprit lane: ${culprit.lane} (${round3(culprit.cents)}¢); `
+      + `non-FX burn ${round3(burn)}¢/h`
+      + (preLondon ? `, projected ${round3(projectedRemaining as number)}¢ left at London (${String(londonHour).padStart(2, '0')}:00 UTC, ${round3(hoursToLondon as number)}h away)` : ', London already open')
+      + (s.watchdogLevel > 0 ? `; watchdog level ${s.watchdogLevel} — general/protected tightened until London, FX confirmations untouched, cap unchanged` : '; no tightening yet');
+    s.watchdogLastAlert = msg;
+    console.warn(msg);
+    persistSoon(userId);
+    return status(msg);
+  }
+  return status(s.watchdogLevel > 0
+    ? `watchdog level ${s.watchdogLevel}: general/protected tightened until London (${String(londonHour).padStart(2, '0')}:00 UTC); culprit lane ${s.watchdogCulpritLane || culprit.lane}; FX reserve ${round3(fxRemaining)}¢ intact`
+    : `pool healthy: ${round3(remaining)}¢ left, FX reserve ${round3(fxRemaining)}¢ intact, non-FX burn ${round3(burn)}¢/h`);
+}
+
+/** One watchdog sweep over every tracked user (the 5-min timer and
+ *  the check suite drive this; the gate also evaluates lazily). */
+export function runAiPoolWatchdogTick(now: Date = new Date()): AiPoolWatchdogStatus[] {
+  if (!aiPoolWatchdogEnabled()) return [];
+  const out: AiPoolWatchdogStatus[] = [];
+  spendByUser.forEach((_s, userId) => {
+    try { out.push(evaluateAiPoolWatchdog(userId, now)); } catch { /* watchdog never breaks the pool */ }
+  });
+  return out;
+}
+
+let poolWatchdogStarted = false;
+/** Start the 5-minute pool watchdog tick. Idempotent; never throws.
+ *  Kill switch AI_POOL_WATCHDOG=off (checked every tick, so flipping
+ *  it stops tightening without a restart). */
+export function startAiPoolWatchdog(): void {
+  if (poolWatchdogStarted) return;
+  poolWatchdogStarted = true;
+  const tick = () => { try { runAiPoolWatchdogTick(); } catch (e: any) { console.error('[ai-pool-watchdog] tick failed (non-fatal):', e?.message || e); } };
+  const t = setInterval(tick, 5 * 60_000);
+  if (typeof (t as any).unref === 'function') (t as any).unref();
+  console.log('[ai-pool-watchdog] started — FX reserve / London coverage checks every 5 min (AI_POOL_WATCHDOG=off kills it).');
+}
+
 /** The gate verdict for one prospective engine AI call. reserveBlocked
- *  is true only when the call was refused BY THE RESERVE — a general
- *  lane stopped while the pool still had protected room — as opposed
- *  to a plain cap stop, so callers can count the protection separately
- *  (noteEngineAiBudgetBlock's reserve flag). */
-export interface EngineAiBudgetGateResult { allowed: boolean; reserveBlocked: boolean }
+ *  is true only when the call was refused BY A RESERVE — a lower tier
+ *  stopped while a higher tier still had room — as opposed to a plain
+ *  cap stop, so callers can count the protection separately
+ *  (noteEngineAiBudgetBlock's reserve flag). blockedBy names which
+ *  fence stopped it, for logs. */
+export interface EngineAiBudgetGateResult {
+  allowed: boolean; reserveBlocked: boolean;
+  blockedBy: 'cap' | 'reserve' | 'fx-reserve' | 'watchdog' | null;
+}
 
 /** Full gate: may this user buy another engine AI call in this lane
- *  today? Always allowed when the kill switch is off. Fails OPEN on any
+ *  today? Three tiers (see header): 'fx' spends the whole pool,
+ *  'protected' stops at cap − FX reserve, 'general' at cap − reserve,
+ *  and an armed watchdog tightens general/protected earlier still.
+ *  Always allowed when the kill switch is off. Fails OPEN on any
  *  internal error — a budget-store hiccup must never halt confirmations;
  *  only a positively-known exhausted budget (or reserve) blocks. */
-export async function engineAiBudgetGate(userId: number, lane: EngineAiLane = 'general'): Promise<EngineAiBudgetGateResult> {
-  if (!aiCostDisciplineEnabled()) return { allowed: true, reserveBlocked: false };
+export async function engineAiBudgetGate(userId: number, lane: EngineAiLane = 'general', now: Date = new Date()): Promise<EngineAiBudgetGateResult> {
+  if (!aiCostDisciplineEnabled()) return { allowed: true, reserveBlocked: false, blockedBy: null };
   try {
     const cap = engineAiBudgetCents();
-    if (cap <= 0) return { allowed: false, reserveBlocked: false };
+    if (cap <= 0) return { allowed: false, reserveBlocked: false, blockedBy: 'cap' };
     await ensureLoaded(userId);
     const s = currentSpend(userId);
-    if (s.cents >= cap) return { allowed: false, reserveBlocked: false };
-    if (lane === 'general' && aiBudgetReserveEnabled()) {
-      const reserve = engineAiBudgetReserveCents();
-      noteReserveConfig(reserve, cap);
-      if (reserve > 0 && s.cents >= cap - reserve) {
-        return { allowed: false, reserveBlocked: true };
+    if (s.cents >= cap) return { allowed: false, reserveBlocked: false, blockedBy: 'cap' };
+    if (lane !== 'fx' && aiBudgetReserveEnabled()) {
+      // Lazy watchdog evaluation (throttled) so tightening arms even
+      // between timer ticks; the timer covers idle users/alerts.
+      if (aiPoolWatchdogEnabled() && now.getTime() - (s.watchdogLastEvalAt || 0) >= 5 * 60_000) {
+        try { evaluateAiPoolWatchdog(userId, now); } catch { /* gate still applies the static tiers */ }
       }
+      const t = laneThresholds(cap);
+      let threshold = lane === 'protected' ? t.protected : t.general;
+      let blockedBy: EngineAiBudgetGateResult['blockedBy'] = lane === 'protected' ? 'fx-reserve' : 'reserve';
+      const tightened = lane === 'protected' ? s.watchdogProtectedCapCents : s.watchdogGeneralCapCents;
+      if (aiPoolWatchdogEnabled() && tightened !== null && s.watchdogUntil && s.watchdogUntil > now.getTime() && tightened < threshold) {
+        threshold = tightened;
+        blockedBy = 'watchdog';
+      }
+      if (s.cents >= threshold) return { allowed: false, reserveBlocked: true, blockedBy };
     }
-    return { allowed: true, reserveBlocked: false };
+    return { allowed: true, reserveBlocked: false, blockedBy: null };
   } catch {
-    return { allowed: true, reserveBlocked: false };
+    return { allowed: true, reserveBlocked: false, blockedBy: null };
   }
 }
 
@@ -259,9 +562,10 @@ export async function engineAiBudgetAllows(userId: number, lane: EngineAiLane = 
 
 /** Meter one answered confirmation (units > 1 for deep-reasoning's passes).
  *  No-op when the kill switch is off. Callers meter only real answers —
- *  aiError verdicts are not billed and are not metered. The lane only
- *  feeds the protected/general spend split on /api/health; the pool
- *  total (cents/calls) is identical whichever lane meters. */
+ *  aiError verdicts are not billed and are not metered. The lane feeds
+ *  the per-lane spend split (culprit attribution) and the watchdog's
+ *  burn samples; the pool total (cents/calls) is identical whichever
+ *  lane meters. */
 export function meterEngineAiConfirmation(userId: number, units = 1, lane: EngineAiLane = 'general'): void {
   if (!aiCostDisciplineEnabled()) return;
   const u = Math.max(1, Math.floor(Number(units) || 1));
@@ -269,39 +573,80 @@ export function meterEngineAiConfirmation(userId: number, units = 1, lane: Engin
   const cost = engineAiEstCentsPerCall() * u;
   s.cents += cost;
   s.calls += u;
-  if (lane === 'protected') s.protectedCents += cost; else s.generalCents += cost;
+  if (lane === 'fx') s.fxCents += cost;
+  else if (lane === 'protected') s.protectedCents += cost;
+  else s.generalCents += cost;
+  const nowMs = Date.now();
+  if (!Array.isArray(s.samples)) s.samples = [];
+  const last = s.samples[s.samples.length - 1];
+  if (!last || nowMs - last.t >= 30_000) {
+    s.samples.push({ t: nowMs, fx: s.fxCents, protected: s.protectedCents, general: s.generalCents });
+    while (s.samples.length > 240 || (s.samples.length > 0 && nowMs - s.samples[0].t > 3 * 3_600_000)) s.samples.shift();
+  }
   persistSoon(userId);
 }
 
-/** Today's metered spend for observability (health/checks). */
-export function engineAiSpendToday(userId: number): {
-  cents: number; calls: number; blocked: number; capCents: number;
-  reserveBlocked: number; protectedCents: number; generalCents: number;
-  reserveCents: number; reserveEnabled: boolean;
-} {
+/** Today's metered spend + pool balances for observability (health,
+ *  the MT5 decision feed, checks): pool remaining, FX reserve
+ *  remaining, the per-lane spend split, tier thresholds, and the
+ *  watchdog status. */
+export function engineAiSpendToday(userId: number) {
   const s = currentSpend(userId);
+  const cap = engineAiBudgetCents();
+  const remaining = Math.max(0, cap - s.cents);
+  const fxReserve = engineAiBudgetFxReserveCents();
   return {
-    cents: Math.round(s.cents * 1000) / 1000, calls: s.calls, blocked: s.blocked,
-    capCents: engineAiBudgetCents(),
+    cents: round3(s.cents), calls: s.calls, blocked: s.blocked,
+    capCents: cap,
+    poolRemainingCents: round3(remaining),
     reserveBlocked: s.reserveBlocked,
-    protectedCents: Math.round(s.protectedCents * 1000) / 1000,
-    generalCents: Math.round(s.generalCents * 1000) / 1000,
+    fxReserveBlocked: s.fxReserveBlocked || 0,
+    fxCents: round3(s.fxCents || 0),
+    protectedCents: round3(s.protectedCents),
+    generalCents: round3(s.generalCents),
+    laneSpendCents: { fx: round3(s.fxCents || 0), protected: round3(s.protectedCents), general: round3(s.generalCents) },
     reserveCents: engineAiBudgetReserveCents(),
     reserveEnabled: aiBudgetReserveEnabled(),
+    fxReserveCents: fxReserve,
+    fxReserveEnabled: aiBudgetFxReserveEnabled(),
+    fxReserveRemainingCents: round3(Math.max(0, Math.min(fxReserve, remaining))),
+    laneThresholdCents: laneThresholds(cap),
+    watchdog: evaluateAiPoolWatchdog(userId, new Date(), { dryRun: true }),
   };
+}
+
+/** Async pool status for API surfaces: loads the persisted counters
+ *  first (a fresh restart must not show an empty pool), then returns
+ *  the same balances engineAiSpendToday reports. */
+export async function engineAiPoolStatus(userId: number) {
+  try { await ensureLoaded(userId); } catch { /* in-process counters still answer */ }
+  try { evaluateAiPoolWatchdog(userId); } catch { /* balances still answer */ }
+  return engineAiSpendToday(userId);
+}
+
+/** One-line pool summary for the daily report hook. */
+export function aiPoolDailyReportLine(userId: number): string {
+  const p = engineAiSpendToday(userId);
+  const wd = p.watchdog;
+  return `AI pool: $${(p.poolRemainingCents / 100).toFixed(2)} of $${(p.capCents / 100).toFixed(2)} left `
+    + `(FX reserve $${(p.fxReserveRemainingCents / 100).toFixed(2)} intact; lane spend fx ${p.fxCents}¢ / protected ${p.protectedCents}¢ / general ${p.generalCents}¢; `
+    + `${p.blocked} budget-blocked calls today)`
+    + (wd.level > 0 ? ` — watchdog level ${wd.level}, culprit lane ${wd.culpritLane}, general/protected tightened until London` : ' — watchdog normal');
 }
 
 /** Record one budget-blocked engine call (the gate refused to buy it).
  *  Counted separately from metered spend — a blocked call costs nothing —
  *  and surfaced on /api/health so a capped engine is visible at a glance
  *  instead of looking like a provider outage. opts.reserve marks a
- *  general-lane call stopped by the reserve while protected room
- *  remained; it counts in blocked too (reserveBlocked is the subset). */
-export function noteEngineAiBudgetBlock(userId: number, opts?: { reserve?: boolean }): void {
+ *  lower-tier call stopped by a reserve while a higher tier still had
+ *  room; opts.fxReserve marks the FX-reserve/watchdog subset. Both
+ *  count in blocked too (reserveBlocked is the subset). */
+export function noteEngineAiBudgetBlock(userId: number, opts?: { reserve?: boolean; fxReserve?: boolean }): void {
   if (!aiCostDisciplineEnabled()) return;
   const s = currentSpend(userId);
   s.blocked += 1;
   if (opts?.reserve) s.reserveBlocked += 1;
+  if (opts?.fxReserve) s.fxReserveBlocked = (s.fxReserveBlocked || 0) + 1;
   persistSoon(userId);
 }
 
@@ -327,14 +672,12 @@ export function engineAiBudgetError(): Error & { status: number; aiErrorStatus: 
  *  aggregates the same in-process per-user counters the gate consults (no
  *  parallel surface). Spend is per-user capped; the totals show how much
  *  of the pool the whole platform's engines have drawn today. */
-export function engineAiBudgetSummary(): {
-  enabled: boolean; allEngines: boolean; capCentsPerUser: number; estCentsPerCall: number;
-  usersTracked: number; spendCentsToday: number; callsToday: number; blockedToday: number;
-  reserveCents: number; reserveEnabled: boolean; reserveBlockedToday: number;
-  protectedSpendCentsToday: number; generalSpendCentsToday: number;
-} {
+export function engineAiBudgetSummary() {
   const day = utcDay();
-  let users = 0, cents = 0, calls = 0, blocked = 0, reserveBlocked = 0, protectedCents = 0, generalCents = 0;
+  let users = 0, cents = 0, calls = 0, blocked = 0, reserveBlocked = 0, fxReserveBlocked = 0;
+  let fxCents = 0, protectedCents = 0, generalCents = 0;
+  let watchdogUsersTightened = 0, watchdogMaxLevel = 0, watchdogAlertsToday = 0;
+  let watchdogLastAlert: string | null = null;
   spendByUser.forEach((s) => {
     if (s.day !== day) return;
     users++;
@@ -342,23 +685,47 @@ export function engineAiBudgetSummary(): {
     calls += s.calls;
     blocked += s.blocked;
     reserveBlocked += s.reserveBlocked;
+    fxReserveBlocked += s.fxReserveBlocked || 0;
+    fxCents += s.fxCents || 0;
     protectedCents += s.protectedCents;
     generalCents += s.generalCents;
+    if ((s.watchdogLevel || 0) > 0 && s.watchdogUntil && s.watchdogUntil > Date.now()) watchdogUsersTightened++;
+    watchdogMaxLevel = Math.max(watchdogMaxLevel, s.watchdogLevel || 0);
+    watchdogAlertsToday += s.watchdogAlertCount || 0;
+    if (s.watchdogLastAlert) watchdogLastAlert = s.watchdogLastAlert;
   });
+  const cap = engineAiBudgetCents();
+  const fxReserve = engineAiBudgetFxReserveCents();
   return {
     enabled: aiCostDisciplineEnabled(),
     allEngines: aiBudgetAllEnginesEnabled(),
-    capCentsPerUser: engineAiBudgetCents(),
+    capCentsPerUser: cap,
     estCentsPerCall: engineAiEstCentsPerCall(),
     usersTracked: users,
-    spendCentsToday: Math.round(cents * 1000) / 1000,
+    spendCentsToday: round3(cents),
+    poolRemainingCentsToday: round3(Math.max(0, cap * users - cents)),
     callsToday: calls,
     blockedToday: blocked,
     reserveCents: engineAiBudgetReserveCents(),
     reserveEnabled: aiBudgetReserveEnabled(),
     reserveBlockedToday: reserveBlocked,
-    protectedSpendCentsToday: Math.round(protectedCents * 1000) / 1000,
-    generalSpendCentsToday: Math.round(generalCents * 1000) / 1000,
+    fxReserveCents: fxReserve,
+    fxReserveEnabled: aiBudgetFxReserveEnabled(),
+    fxReserveBlockedToday: fxReserveBlocked,
+    fxReserveRemainingCentsToday: round3(Math.max(0, Math.min(fxReserve * users, cap * users - cents))),
+    fxSpendCentsToday: round3(fxCents),
+    protectedSpendCentsToday: round3(protectedCents),
+    generalSpendCentsToday: round3(generalCents),
+    laneSpendCentsToday: { fx: round3(fxCents), protected: round3(protectedCents), general: round3(generalCents) },
+    laneThresholdCents: laneThresholds(cap),
+    watchdog: {
+      enabled: aiPoolWatchdogEnabled(),
+      londonOpenUtcHour: aiPoolLondonUtcHour(),
+      usersTightened: watchdogUsersTightened,
+      maxLevel: watchdogMaxLevel,
+      alertsToday: watchdogAlertsToday,
+      lastAlert: watchdogLastAlert,
+    },
   };
 }
 

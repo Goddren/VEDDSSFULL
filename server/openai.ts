@@ -3331,20 +3331,22 @@ function makeFailoverClient(clients: UniversalAIClient[], userId?: number, opts?
           // once, at the success return below: one answered call = 1 unit,
           // failed attempts are not metered (same rule as PR #101).
           const engineBudget = !!opts?.engine && !!userId && aiBudgetAllEnginesEnabled();
-          // Pool reserve (2026-11-23): engine clients carry a budget lane.
-          // 'protected' clients (the two shadow AI judges) may spend the
-          // whole pool; every other engine client is 'general' and stops
-          // at cap − reserve so the protected lanes always have room.
+          // Pool tiers (2026-11-23, FX tier 2026-12-14): engine clients
+          // carry a budget lane. 'protected' clients (the shadow AI
+          // judges, watch plans) stop at cap − FX reserve; 'general'
+          // stops at cap − reserve. The 'fx' top tier is never claimed
+          // here — only the MT5 chart-data confirmations in routes.ts
+          // buy on it, so the FX reserve is theirs alone.
           const engineLane: EngineAiLane = opts?.engineLane ?? 'general';
           if (engineBudget) {
             const gate = await engineAiBudgetGate(userId!, engineLane);
             if (!gate.allowed) {
-              noteEngineAiBudgetBlock(userId!, { reserve: gate.reserveBlocked });
+              noteEngineAiBudgetBlock(userId!, { reserve: gate.reserveBlocked, fxReserve: gate.blockedBy === 'fx-reserve' || gate.blockedBy === 'watchdog' });
               if (shouldLogBudgetBlock(userId!)) {
                 void import('./services/guard-events').then(({ logGuard }) => logGuard(
                   userId!, 'ai_call_failed', null,
                   gate.reserveBlocked
-                    ? `daily AI budget reserve held — general engine AI calls paused to protect the FX/judges reserve until 00:00 UTC (cap $${(engineAiBudgetCents() / 100).toFixed(2)}/day, AI_BUDGET_RESERVE_CENTS)`
+                    ? `daily AI budget reserve held — ${engineLane} engine AI calls paused to protect the ${gate.blockedBy === 'reserve' ? 'protected/FX reserve' : 'FX reserve for MT5 confirmations'} until 00:00 UTC (cap $${(engineAiBudgetCents() / 100).toFixed(2)}/day, ${gate.blockedBy === 'watchdog' ? 'pool watchdog tightening' : 'AI_BUDGET_FX_RESERVE_CENTS'})`
                     : `daily AI budget reached — engine AI calls paused until 00:00 UTC (cap $${(engineAiBudgetCents() / 100).toFixed(2)}/day, AI_ENGINE_DAILY_BUDGET_CENTS)`,
                   { reason: gate.reserveBlocked ? 'daily_ai_budget_reserve' : 'daily_ai_budget', scope: 'all_engines' }, 'ai',
                 )).catch(() => { /* logging only */ });

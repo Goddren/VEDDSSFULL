@@ -32,7 +32,8 @@
 //      pool.
 //
 // BUDGET FENCE (PR #109): deep studies buy through the shared pool's
-// PROTECTED lane — gated by engineAiBudgetAllows(userId,'protected') and
+// PROTECTED tier — gated by engineAiBudgetGate(userId,'protected')
+// (stops at cap − FX reserve; the FX reserve is MT5 confirmations' alone) and
 // metered manually exactly once at 2 units (the deep-reasoning
 // convention), via a client built WITHOUT engine marking so the failover
 // wrapper cannot meter a second time. When the pool is dry, no study is
@@ -65,7 +66,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { getUniversalAIClientForUser, getUserModelPreference } from '../openai';
-import { engineAiBudgetAllows, engineAiBudgetError, meterEngineAiConfirmation } from './ai-engine-budget';
+import { engineAiBudgetGate, engineAiBudgetError, meterEngineAiConfirmation, noteEngineAiBudgetBlock } from './ai-engine-budget';
 import { getRuntimeStateStrict, ensureRuntimeStateTable } from './runtime-state';
 import { pool } from '../db';
 import {
@@ -594,7 +595,9 @@ export function newCryptoPlanCycle(): CryptoPlanCycle {
  * failover wrapper.
  */
 export async function runCryptoDeepStudy(input: CryptoDeepStudyInput, client: any): Promise<{ content: string; model: string | null }> {
-  if (!(await engineAiBudgetAllows(input.userId, 'protected'))) {
+  const _poolGate = await engineAiBudgetGate(input.userId, 'protected');
+  if (!_poolGate.allowed) {
+    noteEngineAiBudgetBlock(input.userId, { reserve: _poolGate.reserveBlocked, fxReserve: _poolGate.blockedBy === 'fx-reserve' || _poolGate.blockedBy === 'watchdog' });
     throw engineAiBudgetError();
   }
   const { system, user } = buildCryptoWatchPlanPrompt(input);
