@@ -38521,7 +38521,21 @@ function scheduleScan(userId) {
   const interval = getAdaptiveScanInterval(state.config);
   engineTimers[userId] = setTimeout(async () => {
     try {
-      await scanMarkets(userId);
+      const capMs = Number(process.env.FX_SCAN_CAP_MS) || 3e5;
+      let timer;
+      const capped = await Promise.race([
+        scanMarkets(userId).then(() => "done"),
+        new Promise((r) => {
+          timer = setTimeout(() => r("timeout"), capMs);
+        })
+      ]);
+      clearTimeout(timer);
+      if (capped === "timeout") {
+        const st = engineStates[userId];
+        if (st) st.currentlyScanning = false;
+        addActivity(userId, { type: "error", message: `\u23F1 Scan watchdog: scan exceeded ${Math.round(capMs / 1e3)}s \u2014 flag cleared, chain rescheduled (hung scan abandoned).` });
+        recordProcessError("guardedJob", new Error(`fx scan exceeded ${capMs}ms cap`), "fx-engine-scan-watchdog");
+      }
       loopTick("fx-engine-scan", `user ${userId}`);
     } catch (err) {
       recordProcessError("guardedJob", err, "fx-engine-scan");

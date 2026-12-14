@@ -8681,7 +8681,24 @@ function scheduleScan(userId: number): void {
   // recorded by name on /api/health (processErrors).
   engineTimers[userId] = setTimeout(async () => {
     try {
-      await scanMarkets(userId);
+      // Scan watchdog (Dec 14): one hung scan froze the whole chain for
+      // hours (re-arm only ran after completion; activity log showed one
+      // scan then silence, repeatedly). Cap the wait: on timeout, clear
+      // the wedged flag and reschedule — the hung scan's own finally is
+      // harmless, and shadow grading no longer depends on this chain.
+      const capMs = Number(process.env.FX_SCAN_CAP_MS) || 300_000;
+      let timer: any;
+      const capped = await Promise.race([
+        scanMarkets(userId).then(() => 'done' as const),
+        new Promise<'timeout'>(r => { timer = setTimeout(() => r('timeout'), capMs); }),
+      ]);
+      clearTimeout(timer);
+      if (capped === 'timeout') {
+        const st = engineStates[userId];
+        if (st) st.currentlyScanning = false;
+        addActivity(userId, { type: 'error', message: `⏱ Scan watchdog: scan exceeded ${Math.round(capMs / 1000)}s — flag cleared, chain rescheduled (hung scan abandoned).` });
+        recordProcessError('guardedJob', new Error(`fx scan exceeded ${capMs}ms cap`), 'fx-engine-scan-watchdog');
+      }
       loopTick('fx-engine-scan', `user ${userId}`);
     } catch (err) {
       recordProcessError('guardedJob', err, 'fx-engine-scan');

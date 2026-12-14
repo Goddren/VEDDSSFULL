@@ -12116,6 +12116,18 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
         void _writeCdiagTracked();
       }
 
+      // Prop-mode shadow grading (Dec 14): grade this confirm decision
+      // (approved or rejected, budget-degraded included) into the FX
+      // decision/brain shadow books from EA candles — no paper mode, no
+      // AI spend, no Twelve Data, no scan chain. Fire-and-forget.
+      void import('./services/fx-prop-shadow').then(m => m.gradePropConfirm({
+        userId: token.userId, symbol: sanitizedSymbol,
+        signal: preConfirmSignal, confidence: preConfirmConfidence,
+        entry: preConfirmEntry, stopLoss: preConfirmSL, takeProfit: preConfirmTP,
+        decision: _cdiag.decision, stage: _cdiag.stage,
+        gateBlock: _diagCap.gateBlock, candles,
+      })).catch(() => {});
+
       // Calculate position sizing — priority: EA override → live engine riskPerTrade → 1% default
       // This ensures the % the user sets in the SS AI Engine UI is actually used for TradeLocker
       const useRiskPercent = matchingEA?.useRiskPercent ?? true;
