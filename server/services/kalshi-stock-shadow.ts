@@ -128,8 +128,10 @@ import {
   recipeDefaultsCached, getWinSidePanelReport, type ExcursionState,
 } from './win-side-brain';
 import {
-  winMindOn, classifyRegime, strategyFamily, regimeWouldBlock, confluenceScore,
+  winMindOn, winMindActiveOn, classifyRegime, strategyFamily, regimeWouldBlock, confluenceScore,
   spreadFlag, stampWinMind, getWinMindPanelReport,
+  spreadCapBlocks, regimeShadowBlocks, confluenceSizeMultiplier,
+  perpEffectiveSlPct, perpNetTargetPct, perpDedupeVerdict, trailProtectFloorPct,
 } from './win-mind';
 import { exploreAllowed, decayedVerdict } from './brain-self-teaching';
 import {
@@ -197,6 +199,8 @@ const SL_LO = () => num('KALSHI_STOCK_SHADOW_SL_MIN_PCT', 0.8);
 const SL_HI = () => num('KALSHI_STOCK_SHADOW_SL_MAX_PCT', 4);
 const ATR_MULT = () => num('KALSHI_STOCK_SHADOW_SL_ATR_MULT', 1.5);
 const RR = () => num('KALSHI_STOCK_SHADOW_RR', 2);
+const aligned0 = (h4Trend: string | null, direction: string): boolean | null =>
+  h4Trend == null ? null : direction === 'short' ? h4Trend === 'BEARISH' : h4Trend === 'BULLISH';
 
 // ── stats validity (2026-11-16 stats blow-up fix) ──────────────────────────
 // A close in this lane resolves through the resolver's own candle walk:
@@ -1190,6 +1194,7 @@ async function closeTrade(t: any, exit: number | null, why: string, fundingUsd: 
   const fundingPct = gross != null && t.notional_usd > 0 ? (fundingUsd / t.notional_usd) * 100 : null;
   const net = gross != null ? gross + (fundingPct ?? 0) - Number(t.cost_bps) / 100 : null;
   const r = net != null && t.sl_pct > 0 ? net / t.sl_pct : null;
+  const grossR = gross != null && t.sl_pct > 0 ? gross / t.sl_pct : null;
   // Stats-validity quarantine (2026-11-16 blow-up fix): a close whose
   // computed values are physically impossible for this lane (see the
   // ±100 bound above shadowCloseInvalidReason) is corrupt evidence —
@@ -1219,12 +1224,12 @@ async function closeTrade(t: any, exit: number | null, why: string, fundingUsd: 
   const winPathJson = t._winPath ? JSON.stringify(withCloseCheckpoint(t._winPath, r)) : null;
   const upd = await pool.query(
     `UPDATE kalshi_perp_shadow_trades SET status='closed', exit_price=$2, exit_reason=$3, gross_return_pct=$4, return_pct=$5,
-       r_multiple=$6, funding_accrued_usd=$7, exclude_from_stats=$8, funding_estimate_usd=0,
+       r_multiple=$6, gross_r_multiple=$12, funding_accrued_usd=$7, exclude_from_stats=$8, funding_estimate_usd=0,
        funding_model=CASE WHEN $9::text IS NOT NULL THEN $9 ELSE funding_model END,
        stats_invalid_reason=$10,
        path_r=CASE WHEN $11::jsonb IS NOT NULL THEN $11 ELSE path_r END,
        closed_at=now() WHERE id=$1 AND status='open'`,
-    [t.id, exit, why, gross, net, r, fundingUsd, exclude, fundingModel ?? null, invalidReason, winPathJson]);
+    [t.id, exit, why, gross, net, r, fundingUsd, exclude, fundingModel ?? null, invalidReason, winPathJson, grossR]);
   if (!upd.rowCount) return false;
   // Small-account mirror: compound the virtual wallet by this close's
   // net $ result (notional × net%). Excluded closes (corporate action,
@@ -1367,6 +1372,18 @@ export async function resolveKalshiStockShadowTrades(userId: number): Promise<nu
             exit = short ? Math.max(be, cd.ask.o) : Math.min(be, cd.bid.o); why = 'recipe_trail'; break;
           }
         }
+        // Trail protect (Dec 14): peak >= +1R gross locks floor at
+        // breakeven+cost. 113 trades reached +1R, 14 closed green —
+        // winners were handed back. Shadow only; variant books pure.
+        if (!t.variant_id && winMindActiveOn()) {
+          const floorPct = trailProtectFloorPct(Number(t.peak_gain_pct) || 0, Number(t.sl_pct), Number(t.cost_bps));
+          if (floorPct != null) {
+            const floorPx = short ? Number(t.entry_price) * (1 - floorPct / 100) : Number(t.entry_price) * (1 + floorPct / 100);
+            if (short ? cd.ask.h >= floorPx : cd.bid.l <= floorPx) {
+              exit = short ? Math.max(floorPx, cd.ask.o) : Math.min(floorPx, cd.bid.o); why = 'trail_protect'; break;
+            }
+          }
+        }
         if (short ? cd.ask.l <= t.take_profit : cd.bid.h >= t.take_profit) { exit = Number(t.take_profit); why = 'target'; break; }
       }
       // Win-Side default recipe R4 (Chris's tap): the 2h time stop —
@@ -1482,7 +1499,7 @@ async function openEntryVariantTrade(userId: number, p: any, entryPrice: number,
   const targetR = Number(p.target_r) || 2;
   const entry = entryPrice;
   const stop = short ? entry * (1 + slPct / 100) : entry * (1 - slPct / 100);
-  const target = short ? entry * (1 - slPct * targetR / 100) : entry * (1 + slPct * targetR / 100);
+  const target = short ? entry * (1 - perpNetTargetPct(slPct, Number(p.cost_bps) || 0, targetR) / 100) : entry * (1 + perpNetTargetPct(slPct, Number(p.cost_bps) || 0, targetR) / 100); // net 2R, cost covered
   const contracts = Number(p.contracts);
   const notional = contracts * entry;
   const isParent = String(p.variant_id) === 'PARENT';
@@ -1730,7 +1747,7 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
   // open cap, per-strategy cap, or cooldown, and never suppress a
   // parent entry. Variant books have their own concurrency cap inside
   // createEntryVariantPending below.
-  const { rows: open } = await pool.query(`SELECT strategy, underlying FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND status='open' AND variant_id IS NULL`, [userId]);
+  const { rows: open } = await pool.query(`SELECT strategy, underlying, direction FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND status='open' AND variant_id IS NULL`, [userId]);
   const { rows: recent } = await pool.query(
     `SELECT strategy, underlying FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND status='closed' AND variant_id IS NULL AND closed_at >= now() - ($2::text || ' milliseconds')::interval`,
     [userId, String(COOLDOWN_MS())]);
@@ -1846,7 +1863,7 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
     }
     const spreadBps = ((ask - bid) / ((ask + bid) / 2)) * 10_000;
     const fundEst = await getPerpFundingEstimate(mkt.ticker).catch(() => null);
-    const slPct = Math.min(SL_HI(), Math.max(SL_LO(), ATR_MULT() * atrPct));
+    const slPctRaw = Math.min(SL_HI(), Math.max(SL_LO(), ATR_MULT() * atrPct));
     // Accounting era for everything opened this cycle (kalshi-perp-
     // costs.ts): exact era stamps the published tier-0 taker round trip
     // (12 bps open + 12 bps close = 24) — this lane's client is
@@ -1856,7 +1873,11 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
     const exactEra = exactCostsEnabled();
     const costBps = exactEra ? roundTripCostBps(PUBLISHED_FEE_SCHEDULE) : FEE_BPS();
     const costModel = exactEra ? COST_MODEL_EXACT : COST_MODEL_LEGACY;
-    if (slPct < 3 * (costBps / 100)) continue; // cost floor (crypto lane rule)
+    // Cost floor, real (Dec 14): old rule sl >= 3x cost never fired
+    // (SL_LO 0.8% > 3x24bps=0.72%) so stops booked -1.30R net. Now the
+    // stop widens to >= 6x round-trip cost (1.44% at 24bps): stop-out
+    // caps ~-1.17R, and the target below is a NET 2R. Shadow only.
+    const slPct = perpEffectiveSlPct(slPctRaw, costBps, SL_HI());
     const now = Date.now();
     const et = etParts(now);
 
@@ -1889,8 +1910,55 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
     for (const sig of signals) {
       if (open.length >= MAX_OPEN()) break;
       if (open.filter((o) => o.strategy === sig.strategy).length >= MAX_PER_STRAT()) continue;
-      if (open.some((o) => o.strategy === sig.strategy && o.underlying === mkt.underlying)) continue;
       if (recent.some((o) => o.strategy === sig.strategy && o.underlying === mkt.underlying)) continue;
+      // Cross-strategy dedupe + opposing netting (Dec 14: 6 duplicate
+      // pairs + 5 opposing sat open together). One open shadow per
+      // underlying+direction across ALL strategies; the variant is
+      // graded blocked: for proof, not opened. Shadow only.
+      const dedupe = perpDedupeVerdict(open, mkt.underlying, sig.direction);
+      if (dedupe) {
+        await logPerpBrainBlocks(userId, [{
+          strategy: sig.strategy, ticker: mkt.ticker, underlying: mkt.underlying, direction: sig.direction,
+          reason: dedupe === 'opposing' ? 'opposing' : 'dedupe', bucketDim: 'dedupe', bucketValue: mkt.underlying, medianNetPct: null, bucketN: null,
+        }]);
+        if (winMindOn()) {
+          const regime = classifyRegime({ h1Trend, h4Trend, atrPct });
+          const family = strategyFamily(sig.strategy);
+          const conf = confluenceScore({ viaPlan: null, htfAligned: aligned0(h4Trend, sig.direction), direction: sig.direction, fundingRate: fundEst?.rate ?? null });
+          stampWinMind({
+            lane: 'kalshi_perp', userId, tradeRef: `blocked:${mkt.ticker}:${sig.strategy}:${Date.now()}`,
+            strategy: sig.strategy, regime, family, regimeWouldBlock: regimeWouldBlock(family, regime),
+            confluence: conf.score, confluenceLegs: { ...conf.legs, dedupe: true, opposing: dedupe === 'opposing' },
+            spreadFlag: spreadFlag({ spreadBps, slPct, targetR: RR() }), expectancyBucket: regime,
+          });
+        }
+        continue;
+      }
+      // Win-Mind ACTIVE shadow (Dec 14, WIN_MIND_ACTIVE=off kills):
+      // spread cap + regime skip shape the practice book now, graded
+      // blocked: so each skip accumulates proof. Live untouched.
+      if (winMindActiveOn()) {
+        const regime = classifyRegime({ h1Trend, h4Trend, atrPct });
+        const family = strategyFamily(sig.strategy);
+        const spreadBlock = spreadCapBlocks({ spreadBps, slPct, targetR: RR() });
+        const regimeBlock = !spreadBlock && regimeShadowBlocks(family, regime);
+        if (spreadBlock || regimeBlock) {
+          await logPerpBrainBlocks(userId, [{
+            strategy: sig.strategy, ticker: mkt.ticker, underlying: mkt.underlying, direction: sig.direction,
+            reason: spreadBlock ? 'winmind_spread' : 'winmind_regime',
+            bucketDim: spreadBlock ? 'spread' : 'regime', bucketValue: spreadBlock ? `${Math.round(spreadBps)}bps` : regime,
+            medianNetPct: null, bucketN: null,
+          }]);
+          const conf = confluenceScore({ viaPlan: null, htfAligned: aligned0(h4Trend, sig.direction), direction: sig.direction, fundingRate: fundEst?.rate ?? null });
+          stampWinMind({
+            lane: 'kalshi_perp', userId, tradeRef: `blocked:${mkt.ticker}:${sig.strategy}:${Date.now()}`,
+            strategy: sig.strategy, regime, family, regimeWouldBlock: regimeWouldBlock(family, regime),
+            confluence: conf.score, confluenceLegs: { ...conf.legs, winmind_active_block: true, winmind_spread_block: spreadBlock },
+            spreadFlag: spreadFlag({ spreadBps, slPct, targetR: RR() }), expectancyBucket: regime,
+          });
+          continue;
+        }
+      }
       const short = sig.direction === 'short';
       const entry = short ? bid : ask;
       // Win-Side default recipe R3 (Chris's tap): this strategy's new
@@ -1901,11 +1969,11 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
       // the plan/judge inputs, so every layer sees the same trade.
       const effSlPct = (wsDefaults as any)[sig.strategy] === 'R3' ? slPct * 1.5 : slPct;
       const stop = short ? entry * (1 + effSlPct / 100) : entry * (1 - effSlPct / 100);
-      // The target stays at the BASE stop's distance (slPct × RR) —
-      // R3's graded hypothesis is "same trade, wider stop", not a
-      // farther target; moving both would grade one trade and run
-      // another.
-      const target = short ? entry * (1 - slPct * RR() / 100) : entry * (1 + slPct * RR() / 100);
+      // Target = NET 2R off the EFFECTIVE stop (Dec 14): gross move
+      // covers round-trip cost too, and R3's wider stop no longer
+      // silently shrinks the target to 1.33R.
+      const targetPct = perpNetTargetPct(effSlPct, costBps, RR());
+      const target = short ? entry * (1 - targetPct / 100) : entry * (1 + targetPct / 100);
       // Small-account mirror sizing: the SAME ladder math the live lane
       // runs (same bands/risks/caps, fractional contracts), against the
       // virtual wallet — so the record this lane builds is a
@@ -2283,6 +2351,10 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
           }
         }
       }
+      // Win-Mind confluence size-by-edge (shadow sizing only): stacked
+      // confirmation sizes up, thin looks size down. WIN_MIND_ACTIVE=off = 1x.
+      const wmSizeMult = confluenceSizeMultiplier(wm?.confluence);
+      if (wmSizeMult !== 1) { contracts = Math.max(0.01, contracts * wmSizeMult); notional = contracts * entry; tags.push(`winmind_size_${wmSizeMult}x`); }
       const ins = await pool.query(
         `INSERT INTO kalshi_perp_shadow_trades (user_id, strategy, ticker, underlying, direction, entry_price, entry_bid, entry_ask,
            stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, funding_model, score, max_hours)
@@ -2307,8 +2379,8 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
          judge?.model ?? null, judge?.failure ?? null, judge ? judge.metered : null,
          saOn && saWallet ? saWallet.equityUsd : null, saOn && saWallet ? perpSaMode(saWallet.equityUsd) : null,
          setupGrade, gradeFavor, gradeJudge, gradePlan]).catch(() => {});
-      if (wm) stampWinMind({ lane: 'kalshi_perp', userId, tradeRef: id, strategy: sig.strategy, ...wm });
-      open.push({ strategy: sig.strategy, underlying: mkt.underlying });
+      if (wm) stampWinMind({ lane: 'kalshi_perp', userId, tradeRef: id, strategy: sig.strategy, ...wm, sizeMultiplier: wmSizeMult });
+      open.push({ strategy: sig.strategy, underlying: mkt.underlying, direction: sig.direction });
       if (viaPlan) notePerpPlanEntry(userId);
       opened++;
       // ── Entry variants: open the parallel Class T books off this

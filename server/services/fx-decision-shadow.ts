@@ -70,11 +70,27 @@ export function logDecisionShadow(r: ShadowRow): void {
   void ensureDecisionShadowTable().then(() => pool.query(
     `INSERT INTO fx_decision_shadow (user_id, scan_id, symbol, session, hour_utc, lane, mode, acted, picked, ai_status,
        direction, score, terms, entry, sl, tp, gate_result)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
     [r.userId, r.scanId, r.symbol ?? null, r.session ?? null, r.hourUtc ?? new Date().getUTCHours(), r.lane, r.mode,
      !!r.acted, !!r.picked, r.aiStatus ?? null, r.direction ?? null, num(r.score),
      r.terms == null ? null : JSON.stringify(r.terms), num(r.entry), num(r.sl), num(r.tp), r.gateResult ?? null],
-  )).catch(() => {});
+  )).then(async (res: any) => {
+    // Win-Mind stamp (Dec 14): picked FX decision-shadow setups grade —
+    // this is the FX book with 5,597 rows; grades were 0 because nothing
+    // stamped it. Blocked picks grade as blocked: for proof.
+    const id = res?.rows?.[0]?.id;
+    if (id == null || !r.picked) return;
+    const { stampWinMind, strategyFamily } = await import('./win-mind');
+    const score = num(r.score);
+    stampWinMind({
+      lane: 'fx', userId: r.userId,
+      tradeRef: r.gateResult && r.gateResult !== 'filled' ? `blocked:fxds:${id}` : `fxds:${id}`,
+      strategy: `fx_${r.lane}`, family: strategyFamily(r.lane),
+      confluence: score == null ? 1 : score >= 85 ? 3 : score >= 70 ? 2 : 1,
+      confluenceLegs: { signal: true, score: score != null && score >= 70, acted: !!r.acted },
+      expectancyBucket: `${r.session ?? 'unknown'}|${r.lane}`,
+    });
+  }).catch(() => {});
 }
 
 // ── Resolver ─────────────────────────────────────────────────────────────────

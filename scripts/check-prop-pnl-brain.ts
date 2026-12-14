@@ -120,7 +120,7 @@ const panel = read('client/src/components/brain-monitor-panel.tsx');
 ok('monitor/journal UI shows prop history + lessons',
   /Prop account days — graded by the brain/.test(panel) && /PropDailySection/.test(panel)
   && /never inflate trade stats or mastery/.test(panel));
-ok('SW bumped to v363', /vedd-v363/.test(read('client/public/sw.js')));
+ok('SW bumped to v364', /vedd-v364/.test(read('client/public/sw.js')));
 
 console.log(`check-prop-pnl-brain: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

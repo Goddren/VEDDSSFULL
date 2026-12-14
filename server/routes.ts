@@ -18525,6 +18525,38 @@ Rules:
       res.json(await getBrainMonitorReport((req.user as User).id));
     } catch (err: any) { res.status(500).json({ error: err.message }); }
   });
+  // Polymarket paper/shadow book (Dec 14 standalone page): outcomes +
+  // brain blocks from the ensured polymarket brain tables. Read-only;
+  // honest not-wired state when nothing has recorded yet.
+  app.get("/api/polymarket/paper-book", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    const userId = (req.user as User).id;
+    try {
+      const { ensurePolymarketBrainTables, polymarketBuckets } = await import('./services/polymarket-brain');
+      await ensurePolymarketBrainTables();
+      const { pool } = await import('./db');
+      const q = async (sql: string) => { try { return (await pool.query(sql, [userId])).rows; } catch { return []; } };
+      const outcomes = await q(`SELECT id, strategy, market_ref, side, net_pct, r_multiple, paper, opened_at, closed_at
+        FROM polymarket_brain_outcomes WHERE user_id=$1 ORDER BY closed_at DESC LIMIT 50`);
+      const blocks = await q(`SELECT strategy, market_ref, reason, detail, created_at
+        FROM polymarket_brain_blocks WHERE user_id=$1 ORDER BY created_at DESC LIMIT 20`);
+      const agg = await q(`SELECT count(*)::int AS n,
+          count(*) FILTER (WHERE r_multiple > 0)::int AS wins,
+          avg(r_multiple) AS avg_r, max(closed_at) AS last_at
+        FROM polymarket_brain_outcomes WHERE user_id=$1 AND r_multiple IS NOT NULL`);
+      const buckets = await polymarketBuckets(userId).catch(() => []);
+      const n = Number(agg[0]?.n ?? 0);
+      res.json({
+        wired: n > 0 || blocks.length > 0,
+        note: n > 0 || blocks.length > 0
+          ? 'Paper/shadow book is recording — brain buckets and Win-Mind grades flow from these rows.'
+          : 'Not wired yet — tables are ensured, but no paper/shadow outcomes or brain blocks have recorded. Start the Polymarket engine in paper mode and this book fills.',
+        totals: { trades: n, wins: Number(agg[0]?.wins ?? 0), winRate: n ? Number(agg[0].wins) / n : null,
+          avgR: agg[0]?.avg_r == null ? null : Number(agg[0].avg_r), lastAt: agg[0]?.last_at ?? null },
+        outcomes, blocks, buckets: buckets.slice(0, 12),
+      });
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
   // Prop daily P&L day grades (prop-pnl-brain.ts, source prop_daily):
   // whole-day outcomes/lessons from prop_firm_daily_pnl, in their own
   // bucket beside per-trade outcomes — never counted in trade stats
@@ -18535,6 +18567,17 @@ Rules:
     try {
       const { getPropDailyBrainReport } = await import('./services/prop-pnl-brain');
       res.json(await getPropDailyBrainReport((req.user as User).id));
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
+  // Prediction grades (dead sections wired Dec 14): BTC 5-min,
+  // Polymarket sentiment, Kalshi brackets, sports edge — graded vs
+  // real outcomes, shadow only.
+  app.get("/api/prediction-grades", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const pg = await import('./services/prediction-grades');
+      await pg.resolvePredictionGrades((req.user as User).id).catch(() => 0);
+      res.json({ summaries: await pg.predictionGradeSummaries((req.user as User).id) });
     } catch (err: any) { res.status(500).json({ error: err.message }); }
   });
   // Brain stages 3-4 (brain-stage34.ts): the owner's two taps.
@@ -22789,8 +22832,21 @@ Respond with ONLY valid JSON:
       const { getBTC5MinPrediction } = await import('./services/btc-5min-predictor');
       const forceRefresh = req.query.refresh === 'true';
       const prediction = await getBTC5MinPrediction(forceRefresh);
+      // Dead-section wiring (Dec 14): prediction graded vs outcome in
+      // shadow (Win-Mind stamped, Kalshi bracket context attached).
+      try {
+        const pg = await import('./services/prediction-grades');
+        pg.recordPredictionGrade({
+          userId: (req.user as User).id, kind: 'btc5min', strategy: 'btc_5min_prediction',
+          ref: 'BTC', direction: prediction.direction, confidence: prediction.confidence,
+          entryPrice: prediction.currentPrice,
+          context: { rsi: prediction.rsi, macdSignal: prediction.macdSignal, bracket: pg.kalshiBracketContext() },
+          resolveAfterMs: Date.now() + 5 * 60_000, dedupeMinutes: 4,
+        });
+        void pg.resolvePredictionGrades((req.user as User).id);
+      } catch { /* grade never breaks display */ }
       res.set('Cache-Control', 'no-store');
-      res.json(prediction);
+      res.json({ ...prediction, graded: true, gradeNote: 'Shadow-graded vs the real 5-min outcome — feeds Win-Mind, places no orders.' });
     } catch (err: any) {
       res.status(500).json({ error: `BTC prediction failed: ${err.message}` });
     }
@@ -22802,6 +22858,23 @@ Respond with ONLY valid JSON:
     try {
       const { getPolymarketBTCLive } = await import('./services/polymarket');
       const data = await getPolymarketBTCLive();
+      // Supplemental sentiment graded vs 1h BTC move (Dec 14) — was
+      // display-only context; now it earns/loses brain trust on record.
+      try {
+        const pg = await import('./services/prediction-grades');
+        const { getBTC5MinPrediction } = await import('./services/btc-5min-predictor');
+        const btc = await getBTC5MinPrediction().catch(() => null);
+        const score = Number((data as any).overallBullishScore);
+        if (btc?.currentPrice && Number.isFinite(score) && Math.abs(score - 50) >= 5) {
+          pg.recordPredictionGrade({
+            userId: (req.user as User).id, kind: 'poly_btc_sentiment', strategy: 'polymarket_btc_sentiment',
+            ref: 'BTC', direction: score > 50 ? 'BUY' : 'SELL', confidence: Math.abs(score - 50) * 2,
+            entryPrice: btc.currentPrice, context: { score, label: (data as any).sentimentLabel, markets: (data as any).markets?.length ?? 0 },
+            resolveAfterMs: Date.now() + 60 * 60_000, dedupeMinutes: 30,
+          });
+        }
+        void pg.resolvePredictionGrades((req.user as User).id);
+      } catch { /* grade never breaks display */ }
       // No-store so the browser always re-validates
       res.set('Cache-Control', 'no-store');
       res.json(data);
@@ -22828,8 +22901,26 @@ Respond with ONLY valid JSON:
       // Optionally pass current BTC price to find the nearest bracket
       const btcPrice = req.query.btcPrice ? parseFloat(req.query.btcPrice as string) : undefined;
       const data = await getKalshiBTCEvent(btcPrice);
+      // Brackets as context feature + consensus graded vs close (Dec 14).
+      try {
+        const pg = await import('./services/prediction-grades');
+        pg.noteKalshiBracketContext(data);
+        const cons = (data as any).consensusBracket;
+        if (cons && (data as any).eventTicker) {
+          pg.recordPredictionGrade({
+            userId: (req.user as User).id, kind: 'kalshi_btc_bracket', strategy: 'kalshi_btc_bracket_consensus',
+            ref: String((data as any).eventTicker), direction: 'YES',
+            confidence: cons.yesProbability, entryPrice: btcPrice ?? null,
+            context: { strikeType: cons.strikeType, floorStrike: cons.floorStrike, capStrike: cons.capStrike,
+              consensusProb: cons.yesProbability, subtitle: cons.subtitle, liquidity: (data as any).hasActiveLiquidity },
+            resolveAfterMs: (data as any).closeTime ? new Date((data as any).closeTime).getTime() : Date.now() + 60 * 60_000,
+            dedupeMinutes: 30,
+          });
+        }
+        void pg.resolvePredictionGrades((req.user as User).id);
+      } catch { /* grade never breaks display */ }
       res.set('Cache-Control', 'no-store');
-      res.json(data);
+      res.json({ ...data, graded: true, gradeNote: 'Bracket consensus is a context feature in BTC grades and graded vs the close itself.' });
     } catch (err: any) {
       res.status(200).json({
         error: err.message,
@@ -23177,7 +23268,16 @@ Respond with ONLY valid JSON:
       const creds = loadKalshiCredentials(userId);
       if (!creds) return res.json({ connected: false });
       const test = await testKalshiCredentials(userId);
-      res.json({ connected: test.valid, memberId: test.memberId, balance: test.balance, error: test.error });
+      const balanceCents = test.balance ?? null;
+      res.json({ connected: test.valid, memberId: test.memberId, balance: balanceCents, error: test.error,
+        // Honest $0 gate (Dec 14): connected is not funded. Live lane
+        // cannot place orders at $0; shadow/paper learning continues.
+        balanceGate: !test.valid ? 'not_connected'
+          : balanceCents != null && balanceCents <= 0 ? 'zero_balance_live_blocked_shadow_only'
+          : 'funded',
+        balanceNote: test.valid && balanceCents != null && balanceCents <= 0
+          ? 'Connected but $0.00 — live Kalshi orders are blocked by balance, not by the brain. Shadow/paper keeps learning until funded.'
+          : null });
     } catch (err: any) {
       res.json({ connected: false, error: err.message });
     }
@@ -30373,7 +30473,22 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
   app.get("/api/engine/brain-snapshot", async (req: Request, res: Response) => {
     if (!req.isAuthenticated()) return res.status(401).json({ message: "Not authenticated" });
     const userId = req.user!.id;
-    const brain = (global as any).veddAIBrain?.[userId];
+    let brain = (global as any).veddAIBrain?.[userId];
+    // Persisted fallback (Dec 14): in-memory brain is wiped on restart
+    // and Trades Learned showed 0 while disk held the real record.
+    if (!brain || !(Number(brain.totalTradesAnalyzed) > 0)) {
+      try {
+        const p = path.join(process.cwd(), 'data', 'brains', `brain_${userId}.json`);
+        if (fs.existsSync(p)) {
+          const disk = JSON.parse(fs.readFileSync(p, 'utf-8'));
+          if (Number(disk?.totalTradesAnalyzed) > 0) {
+            brain = disk;
+            (global as any).veddAIBrain = (global as any).veddAIBrain || {};
+            (global as any).veddAIBrain[userId] = disk;
+          }
+        }
+      } catch { /* honest empty below */ }
+    }
     const { getLiveEngineState } = await import('./services/live-trading-engine');
     const state = getLiveEngineState(userId);
     if (!brain) {
@@ -36370,10 +36485,32 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
 
   // ── Sports Predictions ────────────────────────────────────────────────────────
 
-  app.get("/api/sports/predictions", async (_req: Request, res: Response) => {
+  app.get("/api/sports/predictions", async (req: Request, res: Response) => {
     try {
       const { getSportsPredictions } = await import("./services/sports-predictor");
       const data = await getSportsPredictions();
+      // Sports shadow learning (Dec 14): edge picks graded vs final
+      // outcome even while the auto-trade engine is STOPPED. Shadow
+      // only — this never starts the engine or places an order.
+      if (req.isAuthenticated()) {
+        try {
+          const pg = await import('./services/prediction-grades');
+          const uid = (req.user as User).id;
+          for (const g of data as any[]) {
+            if (g.status === 'final' || g.edgePct == null || Math.abs(g.edgePct) < 3 || g.polymarketHomePrice == null) continue;
+            const pickedHome = g.edgePct > 0;
+            pg.recordPredictionGrade({
+              userId: uid, kind: 'sports_edge', strategy: `sports_${g.sport}_edge`,
+              ref: String(g.gameId), direction: pickedHome ? 'HOME' : 'AWAY',
+              confidence: g.confidence === 'high' ? 75 : g.confidence === 'medium' ? 60 : 45,
+              context: { edgePct: g.edgePct, marketPricePct: pickedHome ? g.polymarketHomePrice : 100 - g.polymarketHomePrice,
+                homeTeam: g.homeTeam, awayTeam: g.awayTeam, modelProbHome: g.modelProbHome },
+              resolveAfterMs: new Date(g.gameTime).getTime() + 4 * 3_600_000, dedupeMinutes: 720,
+            });
+          }
+          void pg.resolvePredictionGrades(uid);
+        } catch { /* shadow grade never breaks display */ }
+      }
       res.json(data);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
@@ -36396,7 +36533,14 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
     if (!req.user) return res.status(401).json({ error: "Not authenticated" });
     try {
       const { getSportsEngineState } = await import("./services/sports-trade-engine");
-      res.json(getSportsEngineState((req.user as any).id));
+      const state = getSportsEngineState((req.user as any).id);
+      const pg = await import('./services/prediction-grades');
+      const summaries = await pg.predictionGradeSummaries((req.user as any).id).catch(() => []);
+      res.json({ ...state,
+        shadowLearning: summaries.find((x) => x.kind === 'sports_edge') ?? null,
+        shadowNote: state.isRunning
+          ? 'Engine running; edge picks also shadow-graded vs final outcomes.'
+          : 'STOPPED = no paper/live orders. Edge picks still shadow-graded vs final outcomes so the brain keeps learning; starting the engine is your tap.' });
     } catch (e: any) { res.status(500).json({ error: e.message }); }
   });
 

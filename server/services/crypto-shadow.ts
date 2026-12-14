@@ -793,6 +793,20 @@ export async function runCryptoShadowAll(userId: number, cfg: any, symbols: stri
         [userId, strat, symbol, und, chain, uni.address ?? null, uni.poolAddress, direction, price, stop, target, slPct, NOTIONAL(), costBps, sig.score ?? null, paperMaxHoursFor(strat)]);
       const id = ins.rows[0]?.id;
       if (!id) continue;
+      // Win-Mind stamp (Dec 14): crypto shadow grades flow.
+      try {
+        const { stampWinMind, strategyFamily, spreadFlag, classifyRegime, regimeWouldBlock, confluenceScore } = await import('./win-mind');
+        const regime = classifyRegime({ h1Trend, h4Trend, atrPct: ctx.atr_pct });
+        const family = strategyFamily(strat);
+        const conf = confluenceScore({ viaPlan, htfAligned: aligned, direction, fundingRate: null });
+        stampWinMind({
+          lane: 'crypto', userId, tradeRef: `cryptoshadow:${id}`, strategy: strat,
+          regime, family, regimeWouldBlock: regimeWouldBlock(family, regime),
+          confluence: conf.score, confluenceLegs: conf.legs,
+          spreadFlag: spreadFlag({ spreadBps: costBps, slPct, targetR: 2 }),
+          expectancyBucket: regime,
+        });
+      } catch { /* grade never blocks shadow */ }
       // AI judge: the trade row already exists, so the entry stands
       // whatever the judge says — the verdict is only stamped onto the
       // context row below as evidence. judgeCryptoShadowEntry never

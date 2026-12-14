@@ -94,13 +94,24 @@ export async function maybeFxGuardPaperExplore(input: {
     if (!decision.explore) return false;
 
     const conf = Number(input.confidence);
-    await pool.query(
+    const ins = await pool.query(
       `INSERT INTO fx_paper_trades (user_id, pair, direction, entry_price, stop_loss, take_profit, lot_size, confidence, source, status, opened_at)
-       VALUES ($1,$2,$3,$4,$5,$6,0.01,$7,$8,'open',now())`,
+       VALUES ($1,$2,$3,$4,$5,$6,0.01,$7,$8,'open',now()) RETURNING id`,
       [input.userId, input.symbol, dir, entry, sl, tp,
        Number.isFinite(conf) ? Math.round(conf) : null,
        `fx_guard_explore:${input.guard}`.slice(0, 60)],
     );
+    if (ins.rows[0]?.id != null) {
+      try {
+        const { stampWinMind } = await import('./win-mind');
+        stampWinMind({
+          lane: 'fx', userId: input.userId, tradeRef: `fxpaper:${ins.rows[0].id}`,
+          strategy: input.strategy || `fx_guard_explore:${input.guard}`,
+          confluence: 1, confluenceLegs: { signal: true, explore: true },
+          expectancyBucket: `paper|explore|${input.guard}`,
+        });
+      } catch { /* grade never blocks explore */ }
+    }
     logGuard(input.userId, 'fx_guard_explore', input.symbol,
       `${dir} ${input.symbol} paper explore mirror (${decision.reason}, guard ${input.guard}) — live decision unchanged`,
       { guard: input.guard, cls: input.cls, reason: decision.reason, starved });

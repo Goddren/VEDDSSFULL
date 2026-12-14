@@ -55,6 +55,8 @@ export interface SportsPrediction {
   newsHeadlines?: string[];
   eloHome?: number;
   eloAway?: number;
+  /** Final result (Dec 14): lets prediction grades resolve vs outcome. */
+  homeWon?: boolean | null;
 }
 
 interface CacheEntry {
@@ -554,6 +556,7 @@ async function processSport(sport: SportKey): Promise<SportsPrediction[]> {
       newsHeadlines: newsHeadlines.length ? newsHeadlines : undefined,
       eloHome: Math.round(eloHome),
       eloAway: Math.round(eloAway),
+      homeWon: status === 'final' ? homeComp.winner === true : null,
     });
   }
 

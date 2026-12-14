@@ -160,6 +160,20 @@ export async function openPaperTrade(t: {
      t.entry, stop, target, t.notionalUsd, Math.max(1, Math.round(costBps)), (t.reasoning || '').slice(0, 2000), dir,
      t.liquidityUsd && t.liquidityUsd > 0 ? t.liquidityUsd : null],
   );
+  // Win-Mind stamp (Dec 14): crypto paper lane grades flow (was 0).
+  if (rows[0]?.id != null) {
+    try {
+      const { stampWinMind, strategyFamily, spreadFlag } = await import('./win-mind');
+      stampWinMind({
+        lane: 'crypto', userId: t.userId, tradeRef: `crypto:${rows[0].id}`,
+        strategy: t.strategy || 'crypto_paper', family: strategyFamily(t.strategy || ''),
+        confluence: (t.score ?? 0) >= 85 ? 3 : (t.score ?? 0) >= 70 ? 2 : 1,
+        confluenceLegs: { signal: true, score: (t.score ?? 0) >= 70 },
+        spreadFlag: spreadFlag({ spreadBps: costBps, slPct: t.slPct, targetR: t.slPct > 0 ? t.tpPct / t.slPct : 2 }),
+        expectancyBucket: dir,
+      });
+    } catch { /* grade never blocks paper */ }
+  }
   return { ok: true, id: rows[0]?.id };
 }
 

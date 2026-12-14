@@ -120,6 +120,9 @@ export function ensureKalshiPerpShadowTables(): Promise<void> {
       .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_favor boolean`))
       .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_judge boolean`))
       .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_plan boolean`))
+      // Dec 14 loss-cap audit: gross R beside net R (r_multiple) so the
+      // fee drag is visible per trade, not inferred.
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS gross_r_multiple double precision`))
       .then(() => undefined)
       .catch((e) => { _ensured = null; throw e; });
   }

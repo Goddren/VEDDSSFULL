@@ -7,7 +7,7 @@ import { marketDataService } from '../market-data/service';
 import { logGuard, recordBlockedTrade } from './guard-events';
 import { maybeFxGuardPaperExplore, classifyMtfWhy } from './fx-guard-explore';
 import { getGateCalibrationOverridesFor, resolveGateThresholds } from './gate-calibration';
-import { recordShadow, resolveShadows, getShadowSessionStat, SHADOW_WEIGHT } from './brain-shadow';
+import { recordShadow, resolveShadows, getShadowSessionStat, SHADOW_WEIGHT, shouldShadowFxBlock, type FxBrainBlockRule } from './brain-shadow';
 import { getPacePlan, paceWindowFor, pacePromptSection, computePacePlan } from './goal-pace';
 import { getAiLevelSync } from './ai-level';
 import { scoreFxPair, fxDecisionMode, fxRulesShadowOn, fxRulesMinScore, type RulesScore } from './fx-rules-score';
@@ -749,6 +749,9 @@ async function autoRetainBrain(userId: number, _attempt = 0): Promise<void> {
 interface BrainEnforcementResult {
   allowed: boolean;
   reason: string;
+  /** Typed block rule (Dec 14) — shadow wiring keys off THIS, never a
+   *  substring of reason (the ' session only ' match starved the book). */
+  rule?: FxBrainBlockRule | 'direction_caution' | 'pass' | null;
   adjustedLotMultiplier: number;
   forcedStrategy: string | null;
   recommendedTrailPips: number;
@@ -813,7 +816,7 @@ function applyBrainEnforcement(
   if (sessionData && sessionData.total >= _minN && _blendWR < _sessWR && (sessionData.winRate < _sessWR || _shN >= 5)) {
     const msg = `🧠 Brain block: ${symbol} ${session} session only ${sessionData.winRate}% WR (${sessionData.total} trades)${_shadowTxt} — below ${_sessWR}% threshold, skipping`;
     pushEnforcementLog(userId, { symbol, rule: 'session_block', direction: proposedDirection, reason: msg });
-    return { ...passthrough, allowed: false, reason: msg };
+    return { ...passthrough, allowed: false, reason: msg, rule: 'session_block' };
   }
 
   // ── RULE 2: Hour block ────────────────────────────────────────────────
@@ -821,7 +824,7 @@ function applyBrainEnforcement(
   if (worstHourData) {
     const msg = `🧠 Brain block: ${symbol} hour ${hour}:00 UTC only ${worstHourData.winRate}% WR — loss zone`;
     pushEnforcementLog(userId, { symbol, rule: 'hour_block', direction: proposedDirection, reason: msg });
-    return { ...passthrough, allowed: false, reason: msg };
+    return { ...passthrough, allowed: false, reason: msg, rule: 'hour_block' };
   }
 
   // ── RULE 3: Direction bias — 3-tier system ───────────────────────────
@@ -837,7 +840,7 @@ function applyBrainEnforcement(
     if (_dirCount >= 15 && dirWR < 20) {
       const msg = `🧠 Brain block: ${symbol} ${proposedDirection} ${dirWR}% WR over ${k.totalTrades} trades — statistically losing direction, hard blocked`;
       pushEnforcementLog(userId, { symbol, rule: 'direction_bias', direction: proposedDirection, reason: msg });
-      return { ...passthrough, allowed: false, reason: msg };
+      return { ...passthrough, allowed: false, reason: msg, rule: 'direction_bias' };
     }
     if (dirWR >= 20 && dirWR < 40) {
       const msg = `⚠️ Brain caution: ${symbol} ${proposedDirection} ${dirWR}% WR (${k.totalTrades} trades) — trade allowed at 70% lot size`;
@@ -862,7 +865,7 @@ function applyBrainEnforcement(
     if (newsBlocked) {
       const msg = `🧠 News block: ${symbol} — high-impact event affecting ${currencies.join('/')} within 30min`;
       pushEnforcementLog(userId, { symbol, rule: 'news_block', direction: proposedDirection, reason: msg });
-      return { ...passthrough, allowed: false, reason: msg };
+      return { ...passthrough, allowed: false, reason: msg, rule: 'news_block' };
     }
   }
 
@@ -874,7 +877,7 @@ function applyBrainEnforcement(
       const minsLeft = Math.ceil((THREE_HOURS - msSinceLoss) / 60000);
       const msg = `🧠 Cooldown: ${symbol} — 3 consecutive losses, cooling for ${minsLeft} more min (3-hour lock)`;
       pushEnforcementLog(userId, { symbol, rule: 'loss_cooldown', direction: proposedDirection, reason: msg });
-      return { ...passthrough, allowed: false, reason: msg };
+      return { ...passthrough, allowed: false, reason: msg, rule: 'loss_cooldown' };
     }
   }
 
@@ -882,7 +885,7 @@ function applyBrainEnforcement(
   if (currentATR > 0 && k.minProfitableATR > 0 && currentATR < k.minProfitableATR * 0.5) {
     const msg = `🧠 ATR filter: ${symbol} ATR ${currentATR.toFixed(5)} below profitable threshold ${(k.minProfitableATR * 0.5).toFixed(5)}`;
     pushEnforcementLog(userId, { symbol, rule: 'atr_filter', direction: proposedDirection, reason: msg });
-    return { ...passthrough, allowed: false, reason: msg };
+    return { ...passthrough, allowed: false, reason: msg, rule: 'atr_filter' };
   }
 
   // ── ALLOWED — return tuned parameters ────────────────────────────────
@@ -2117,11 +2120,12 @@ async function scanMarkets(userId: number): Promise<void> {
         // rules block NEW ENTRIES via the post-GPT enforcement in processDecision.
         const preScanEnforcement = applyBrainEnforcement(userId, symbol, null, atr, undefined);
         const _entryBlockedReason = preScanEnforcement.allowed ? null : preScanEnforcement.reason;
+        const _entryBlockRule = preScanEnforcement.allowed ? null : (preScanEnforcement.rule ?? null);
         if (_entryBlockedReason) addActivity(userId, { type: 'info', symbol, message: `${_entryBlockedReason} (entries only — still analysed for open positions and models)` });
         // Shadow tracking (brain-shadow.ts): resolve open shadows on fresh bars, and
-        // while a SESSION block is on, shadow the H1+H4-aligned direction.
+        // while ANY brain block rule is on (typed rule, Dec 14), shadow the H1+H4-aligned direction.
         resolveShadows(userId, symbol, confirmedBars);
-        if (_entryBlockedReason && _entryBlockedReason.includes(' session only ') && (state.config as any).brainShadowEnabled !== false) {
+        if (_entryBlockedReason && shouldShadowFxBlock(_entryBlockRule, (state.config as any).brainShadowEnabled !== false)) {
           const { h1: _sh1, h4: _sh4 } = mtfStack(state, symbol);
           if (_sh1 && _sh4 && _sh1.trend !== 'NEUTRAL' && _sh1.trend === _sh4.trend) {
             // indicators' ATR can be 0; fall back to a 14-bar M15 true range.
@@ -2133,7 +2137,7 @@ async function scanMarkets(userId: number): Promise<void> {
               _shAtr = _tr / (_b.length - 1);
             }
             const _shDir = _sh1.trend === 'BULLISH' ? 'BUY' : 'SELL';
-            recordShadow(userId, { symbol, direction: _shDir, entry: currentPrice, atr: _shAtr, source: 'trend', reason: _entryBlockedReason },
+            recordShadow(userId, { symbol, direction: _shDir, entry: currentPrice, atr: _shAtr, source: 'trend', reason: _entryBlockedReason, rule: _entryBlockRule },
               (why) => addActivity(userId, { type: 'info', symbol, message: `👻 Shadow not opened: ${symbol} ${_shDir} — ${why}` }),
               (msg) => addActivity(userId, { type: 'info', symbol, message: `👻 Shadow opened: ${symbol} ${msg}` }));
           } else {
@@ -6124,12 +6128,12 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
         symbol: decision.symbol,
         message: postEnforcement.reason,
       });
-      if (postEnforcement.reason.includes(' session only ') && (state.config as any).brainShadowEnabled !== false && (decision.direction === 'BUY' || decision.direction === 'SELL')) {
+      if (shouldShadowFxBlock(postEnforcement.rule, (state.config as any).brainShadowEnabled !== false) && (decision.direction === 'BUY' || decision.direction === 'SELL')) {
         recordShadow(userId, {
           symbol: decision.symbol, direction: decision.direction,
           entry: Number(decision.entryPrice) || state.marketSnapshot?.[decision.symbol]?.price || 0,
           atr: currentATR, stopLoss: Number(decision.stopLoss) || null, takeProfit: Number(decision.takeProfit) || null,
-          source: 'ai', reason: postEnforcement.reason,
+          source: 'ai', reason: postEnforcement.reason, rule: postEnforcement.rule,
         });
       }
       return;
@@ -7048,6 +7052,19 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
           RETURNING id
         `);
         const _newPaperTradeId = (Array.isArray(_paperTradeRows) ? _paperTradeRows[0] : (_paperTradeRows as any).rows?.[0])?.id;
+        // Win-Mind stamp (Dec 14): fx paper lane grades flow.
+        if (_newPaperTradeId != null) {
+          try {
+            const { stampWinMind, strategyFamily } = await import('./win-mind');
+            stampWinMind({
+              lane: 'fx', userId, tradeRef: `fxpaper:${_newPaperTradeId}`,
+              strategy: decision.strategy || 'ss_engine', family: strategyFamily(decision.strategy || ''),
+              confluence: adjustedConfidence >= 85 ? 3 : adjustedConfidence >= 75 ? 2 : 1,
+              confluenceLegs: { signal: true, confidence: adjustedConfidence >= 75 },
+              expectancyBucket: `paper|${sessionForHour(new Date().getUTCHours())}`,
+            });
+          } catch { /* grade never blocks paper */ }
+        }
 
         // Record the entry time so the per-symbol cooldown applies to paper too
         // (live sets this after execution below). Without this, paper trades
@@ -7436,7 +7453,21 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
       try {
         const { fxBrainGateVerdict } = await import('../services/fx-brain');
         const _v = await fxBrainGateVerdict(userId, _gSym, _gDir, new Date().getUTCHours(), 'live_engine');
-        if (_v) { addActivity(userId, { type: 'info', symbol: decision.symbol, message: `🧠 ${_v.reason} — skipped (live engine).` }); return; }
+        if (_v) {
+          addActivity(userId, { type: 'info', symbol: decision.symbol, message: `🧠 ${_v.reason} — skipped (live engine).` });
+          // Dec 14: fx-brain gate blocks shadow too — the gate's own
+          // evidence must keep refreshing or it can never lift.
+          if ((_gDir === 'BUY' || _gDir === 'SELL') && (state.config as any).brainShadowEnabled !== false) {
+            recordShadow(userId, {
+              symbol: decision.symbol, direction: _gDir,
+              entry: entryPrice || state.marketSnapshot?.[decision.symbol]?.price || 0,
+              atr: (state as any)._lastATR?.[decision.symbol] || 0,
+              stopLoss: stopLoss || null, takeProfit: takeProfit || null,
+              source: 'fx_brain_gate', reason: _v.reason, rule: 'fx_brain_gate',
+            });
+          }
+          return;
+        }
       } catch { /* fail open */ }
     }
 

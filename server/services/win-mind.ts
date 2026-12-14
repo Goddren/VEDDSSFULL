@@ -22,6 +22,11 @@
 import { pool } from '../db';
 
 export const winMindOn = (): boolean => process.env.WIN_MIND !== 'off';
+/** Active shadow enforcement (Dec 14): Win-Mind stops being record-only
+ *  on SHADOW/PAPER books — spread cap + regime skip + confluence sizing
+ *  actually shape the practice trade. Live sizing/orders never read this.
+ *  Kill switch WIN_MIND_ACTIVE=off restores record-only everywhere. */
+export const winMindActiveOn = (): boolean => winMindOn() && process.env.WIN_MIND_ACTIVE !== 'off';
 
 export type Regime = 'trend' | 'range' | 'dead';
 export type StrategyFamily = 'momentum' | 'fade' | 'other';
@@ -135,6 +140,71 @@ export function sizeByEdgeMultiplier(bucket: { n: number; winRate: number | null
   // [-0.25, +0.25] edge onto [0.5, 1.5].
   const edge = Math.max(-0.25, Math.min(0.25, bucket.avgR * 0.25));
   return Math.round((1 + edge * 2) * 100) / 100;
+}
+
+
+// ── active shadow rules (pure, pinned in check-fx-brain-winmind) ────────────
+/** Spread cap: spread wider than 10% of target distance = cover charge too
+ *  heavy, shadow entry skipped (same line spreadFlag graded). */
+export function spreadCapBlocks(input: { spreadBps?: number | null; slPct?: number | null; targetR?: number | null }): boolean {
+  return winMindActiveOn() && spreadFlag(input) === true;
+}
+/** Confluence size-by-edge for shadow books: stacked confirmation sizes up,
+ *  thin confirmation sizes down. 0-1 legs 0.5x, 2 legs 0.75x, 3 legs 1x, 4 legs 1.25x. */
+export function confluenceSizeMultiplier(score: number | null | undefined): number {
+  if (!winMindActiveOn()) return 1;
+  const n = Number(score);
+  if (!Number.isFinite(n)) return 1;
+  return n >= 4 ? 1.25 : n === 3 ? 1 : n === 2 ? 0.75 : 0.5;
+}
+/** Regime would-block, now enforced on shadow: skip the practice entry
+ *  (still graded blocked: so the skip itself accumulates proof). */
+export function regimeShadowBlocks(family: StrategyFamily, regime: Regime): boolean {
+  return winMindActiveOn() && regimeWouldBlock(family, regime);
+}
+/** Perp cost floor, real this time (Dec 14 audit): 24bps round trip on a
+ *  0.8% stop = -1.30R at the stop. Stop must be >= 6x round-trip cost so
+ *  a stop-out books ~-1.17R worst case, target side nets a true 2R.
+ *  Returns the minimum slPct; caller raises the stop to it (never skips
+ *  the whole ticker — ATR stops below the floor widen to the floor). */
+export function perpCostFloorSlPct(costBps: number, mult = 6): number {
+  const c = Number(costBps);
+  return Number.isFinite(c) && c > 0 ? (mult * c) / 100 : 0;
+}
+export function perpEffectiveSlPct(slPct: number, costBps: number, slHi: number): number {
+  return Math.min(slHi, Math.max(slPct, perpCostFloorSlPct(costBps)));
+}
+/** Target distance (%) for a NET 2R: gross move must cover cost too.
+ *  R3 wide stop keeps the same net target off the BASE stop. */
+export function perpNetTargetPct(baseSlPct: number, costBps: number, targetR = 2): number {
+  return baseSlPct * targetR + (Number(costBps) || 0) / 100;
+}
+/** Cross-strategy dedupe (Dec 14: 6 duplicate pairs + 5 opposing live in
+ *  the book at once). One open shadow per underlying+direction across ALL
+ *  strategies; opposing direction on same underlying also blocked (netting
+ *  two practice trades against each other teaches nothing). Variants are
+ *  graded via win_mind blocked: stamps, not opened. */
+export function perpDedupeVerdict(
+  open: Array<{ underlying: string; direction?: string | null }>,
+  underlying: string, direction: string,
+): 'duplicate' | 'opposing' | null {
+  const u = String(underlying).toUpperCase();
+  const d = String(direction).toLowerCase();
+  let opposing = false;
+  for (const o of open) {
+    if (String(o.underlying).toUpperCase() !== u) continue;
+    const od = String(o.direction || '').toLowerCase();
+    if (!od || od === d) return 'duplicate';
+    opposing = true;
+  }
+  return opposing ? 'opposing' : null;
+}
+/** Trail protect: once peak >= +1R gross, floor locks at breakeven+cost
+ *  (net ~0). 113 perp trades reached +1R, only 14 closed green — this is
+ *  the give-back killer. Returns floor gain % or null. */
+export function trailProtectFloorPct(peakGainPct: number, slPct: number, costBps: number): number | null {
+  if (!(slPct > 0) || !(peakGainPct / slPct >= 1)) return null;
+  return (Number(costBps) || 0) / 100;
 }
 
 // ── storage: one self-created grades table, both lanes ─────────────────────
@@ -276,4 +346,130 @@ export async function getWinMindPanelReport(userId: number): Promise<WinMindPane
   } catch {
     return empty;
   }
+}
+
+// ── monitor report: per-lane Win-Mind grading (Dec 14) ─────────────────────
+// ONE source for Brain Monitor panel + Vault Home BrainRoadCard: embedded
+// as lanes[].winMind in /api/brain-monitor. Grades today/total, confluence
+// + regime + spread distribution, avgR by tier (joined to each lane's real
+// closed book), recent setups with street verdict. Fail-soft per lane.
+export interface WinMindLaneReport {
+  lane: string; on: boolean; active: boolean;
+  gradesToday: number; gradesTotal: number; blockedGrades: number;
+  confluence: Array<{ tier: number; n: number; winRate: number | null; avgR: number | null }>;
+  regime: Array<{ label: string; n: number; winRate: number | null; avgR: number | null }>;
+  spread: Array<{ label: string; n: number; winRate: number | null; avgR: number | null }>;
+  recent: Array<{ strategy: string; confluence: number | null; regime: string | null; verdict: string; at: string }>;
+  summaryLine: string;
+}
+const WINMIND_LANES = ['kalshi_perp', 'sol', 'crypto', 'fx', 'polymarket'] as const;
+// Closed-book R per lane, keyed to win_mind_grades.trade_ref conventions:
+// kalshi numeric id; sol position_id; crypto `crypto:<paper id>` /
+// `cryptoshadow:<id>`; fx numeric brain_shadow id / `fxds:<decision id>` /
+// `fxpaper:<id>` (R from pnl vs stop distance); polymarket market_ref rows
+// join on strategy+approx — outcomes carry no grade ref, so R joins via
+// expectancy bucket counts only (recent verdicts still flow).
+const LANE_R_SQL: Record<string, string> = {
+  kalshi_perp: `SELECT g.id AS gid, t.r_multiple AS r FROM win_mind_grades g
+    JOIN kalshi_perp_shadow_trades t ON t.id = CASE WHEN g.trade_ref ~ '^[0-9]+$' THEN g.trade_ref::int END
+      AND t.user_id = g.user_id
+    WHERE g.lane='kalshi_perp' AND g.user_id=$1 AND t.status='closed' AND t.r_multiple IS NOT NULL`,
+  sol: `SELECT g.id AS gid, COALESCE(c.r_multiple, CASE WHEN c.sl_pct > 0 THEN c.net_pct / c.sl_pct END) AS r
+    FROM win_mind_grades g JOIN sol_shadow_context c ON c.position_id = g.trade_ref AND c.user_id = g.user_id
+    WHERE g.lane='sol' AND g.user_id=$1 AND c.closed_at IS NOT NULL AND c.net_pct IS NOT NULL`,
+  crypto: `SELECT g.id AS gid, t.r_multiple AS r FROM win_mind_grades g
+    JOIN crypto_paper_trades t ON g.trade_ref = 'crypto:' || t.id::text AND t.user_id = g.user_id
+    WHERE g.lane='crypto' AND g.user_id=$1 AND t.status='closed' AND t.r_multiple IS NOT NULL
+    UNION ALL
+    SELECT g.id AS gid, t.r_multiple AS r FROM win_mind_grades g
+    JOIN crypto_shadow_trades t ON g.trade_ref = 'cryptoshadow:' || t.id::text AND t.user_id = g.user_id
+    WHERE g.lane='crypto' AND g.user_id=$1 AND t.status='closed' AND t.r_multiple IS NOT NULL`,
+  fx: `SELECT g.id AS gid, t.r_multiple AS r FROM win_mind_grades g
+    JOIN brain_shadow_trades t ON t.id = CASE WHEN g.trade_ref ~ '^[0-9]+$' THEN g.trade_ref::int END
+      AND t.user_id = g.user_id
+    WHERE g.lane='fx' AND g.user_id=$1 AND t.status IN ('win','loss') AND t.r_multiple IS NOT NULL
+    UNION ALL
+    SELECT g.id AS gid, t.r_multiple AS r FROM win_mind_grades g
+    JOIN fx_decision_shadow t ON g.trade_ref = 'fxds:' || t.id::text AND t.user_id = g.user_id
+    WHERE g.lane='fx' AND g.user_id=$1 AND t.outcome IN ('tp','sl','timeout') AND t.r_multiple IS NOT NULL
+    UNION ALL
+    SELECT g.id AS gid, CASE WHEN t.stop_loss IS NOT NULL AND t.entry_price > 0 AND abs(t.entry_price - t.stop_loss) > 0
+        AND t.pnl IS NOT NULL AND t.lot_size > 0
+      THEN (t.pnl / (t.lot_size * 100000 * abs(t.entry_price - t.stop_loss))) END AS r
+    FROM win_mind_grades g
+    JOIN fx_paper_trades t ON g.trade_ref = 'fxpaper:' || t.id::text AND t.user_id = g.user_id
+    WHERE g.lane='fx' AND g.user_id=$1 AND t.status='closed'`,
+  polymarket: `SELECT g.id AS gid, t.r_multiple AS r FROM win_mind_grades g
+    JOIN prediction_grades t ON g.trade_ref = 'pred:' || t.id::text AND t.user_id = g.user_id
+    WHERE g.lane='polymarket' AND g.user_id=$1 AND t.resolved_at IS NOT NULL AND t.r_multiple IS NOT NULL`, 
+};
+export function winMindVerdict(g: { confluence: number | null; regimeWouldBlock: boolean | null; spreadFlag: boolean | null; blocked: boolean }): string {
+  if (g.blocked) return 'blocked — graded anyway so the block gotta prove itself';
+  if (g.spreadFlag) return 'wide spread — cover charge too heavy, size down or pass';
+  if (g.regimeWouldBlock) return 'fighting the weather — wrong conditions for this play';
+  if ((g.confluence ?? 0) >= 3) return 'stacked confirmation — this is the setup we want';
+  if ((g.confluence ?? 0) === 2) return 'decent look — two legs agreeing, keep it honest size';
+  return 'thin look — one leg only, small or pass';
+}
+export async function getWinMindMonitorReport(userId: number): Promise<Record<string, WinMindLaneReport>> {
+  const out: Record<string, WinMindLaneReport> = {};
+  for (const lane of WINMIND_LANES) {
+    out[lane] = {
+      lane, on: winMindOn(), active: winMindActiveOn(), gradesToday: 0, gradesTotal: 0,
+      blockedGrades: 0, confluence: [], regime: [], spread: [], recent: [],
+      summaryLine: 'Win-Mind: no grades yet on this lane — entries get graded as they fire.',
+    };
+  }
+  if (!winMindOn()) return out;
+  try {
+    await ensureWinMindTable();
+    const { rows: grades } = await pool.query(
+      `SELECT id, lane, strategy, regime, regime_would_block, confluence, spread_flag, trade_ref, created_at
+         FROM win_mind_grades WHERE user_id=$1 ORDER BY created_at DESC LIMIT 5000`, [userId]);
+    const rByGid = new Map<number, number>();
+    for (const lane of WINMIND_LANES) {
+      try {
+        const { rows } = await pool.query(LANE_R_SQL[lane], [userId]);
+        for (const r of rows) if (r.r != null && Number.isFinite(Number(r.r))) rByGid.set(Number(r.gid), Number(r.r));
+      } catch { /* lane book missing — grades still count */ }
+    }
+    const todayMs = Date.now() - 24 * 3_600_000;
+    for (const lane of WINMIND_LANES) {
+      const gs = grades.filter((g: any) => g.lane === lane);
+      if (!gs.length) continue;
+      const rep = out[lane];
+      rep.gradesTotal = gs.length;
+      rep.gradesToday = gs.filter((g: any) => new Date(g.created_at).getTime() >= todayMs).length;
+      rep.blockedGrades = gs.filter((g: any) => String(g.trade_ref).startsWith('blocked:')).length;
+      const withR = gs.map((g: any) => ({ ...g, r: rByGid.get(Number(g.id)) ?? null }));
+      rep.confluence = [0, 1, 2, 3, 4].map((tier) => ({
+        tier, ...agg(withR.filter((g: any) => Number(g.confluence) === tier && g.r != null)),
+        n: gs.filter((g: any) => Number(g.confluence) === tier).length,
+      })).filter((t) => t.n > 0);
+      rep.regime = [
+        { label: 'Right weather', ...agg(withR.filter((g: any) => g.regime_would_block === false && g.r != null)), n: gs.filter((g: any) => g.regime_would_block === false).length },
+        { label: 'Fighting the weather', ...agg(withR.filter((g: any) => g.regime_would_block === true && g.r != null)), n: gs.filter((g: any) => g.regime_would_block === true).length },
+        { label: 'Weather unknown', ...agg(withR.filter((g: any) => g.regime_would_block == null && g.r != null)), n: gs.filter((g: any) => g.regime_would_block == null).length },
+      ].filter((x) => x.n > 0);
+      rep.spread = [
+        { label: 'Clean spread', ...agg(withR.filter((g: any) => g.spread_flag === false && g.r != null)), n: gs.filter((g: any) => g.spread_flag === false).length },
+        { label: 'Wide spread — heavy tax', ...agg(withR.filter((g: any) => g.spread_flag === true && g.r != null)), n: gs.filter((g: any) => g.spread_flag === true).length },
+      ].filter((x) => x.n > 0);
+      rep.recent = gs.slice(0, 5).map((g: any) => ({
+        strategy: String(g.strategy), confluence: g.confluence == null ? null : Number(g.confluence),
+        regime: g.regime ?? null,
+        verdict: winMindVerdict({
+          confluence: g.confluence == null ? null : Number(g.confluence),
+          regimeWouldBlock: g.regime_would_block, spreadFlag: g.spread_flag,
+          blocked: String(g.trade_ref).startsWith('blocked:'),
+        }),
+        at: new Date(g.created_at).toISOString(),
+      }));
+      const best = [...rep.confluence].filter((t) => t.avgR != null).sort((a, b) => (b.avgR ?? -9) - (a.avgR ?? -9))[0];
+      rep.summaryLine = `Win-Mind ${rep.active ? 'active in shadow' : 'grading'}: ${rep.gradesToday} grades today, ${rep.gradesTotal} total`
+        + (best ? ` — best tier ${best.tier}/4 confluence at ${best.avgR! >= 0 ? '+' : ''}${best.avgR!.toFixed(2)}R avg` : ' — outcomes still cooking')
+        + (rep.blockedGrades ? `, ${rep.blockedGrades} blocked setups graded for proof` : '') + '.';
+    }
+  } catch { /* fail-soft: empty lanes, honest summary */ }
+  return out;
 }

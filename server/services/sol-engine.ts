@@ -2177,9 +2177,9 @@ async function evaluateShadowEntries(userId: number, state: SolEngineState, scan
           (ctx as any).gradeFavor = legs.favor;
         }
       } catch { /* the grade is a record; it never blocks an entry */ }
-      // Win-Mind v1 (win-mind.ts): stamp expectancy bucket + size-by-edge
-      // multiplier as a graded variant. Record only — shadow and live
-      // sizing are untouched. Bucket = strategy conditions, never token.
+      // Win-Mind (win-mind.ts): expectancy bucket + size-by-edge.
+      // Dec 14 active shadow: multiplier sizes the SHADOW position;
+      // live sizing untouched. Bucket = conditions, never token.
       try {
         const wm = await import('./win-mind');
         if (wm.winMindOn()) {
@@ -2192,6 +2192,13 @@ async function evaluateShadowEntries(userId: number, state: SolEngineState, scan
           const rec = own[0];
           const mult = wm.sizeByEdgeMultiplier(rec
             ? { n: rec.n, winRate: rec.winRate, avgR: rec.medianNet / 10 } : null);
+          // Win-Mind ACTIVE shadow (Dec 14): size-by-edge actually sizes
+          // the shadow position now. Live sizing never reads this.
+          // WIN_MIND_ACTIVE=off restores record-only.
+          if (wm.winMindActiveOn() && mult !== 1) {
+            pos.size = Math.round(SHADOW_SIZE_SOL * mult * 10000) / 10000;
+            (ctx as any).sizeSol = pos.size;
+          }
           wm.stampWinMind({
             lane: 'sol', userId, tradeRef: pos.id, strategy: strat.id,
             expectancyBucket: bucket, sizeMultiplier: mult,
