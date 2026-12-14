@@ -18525,6 +18525,18 @@ Rules:
       res.json(await getBrainMonitorReport((req.user as User).id));
     } catch (err: any) { res.status(500).json({ error: err.message }); }
   });
+  // Prop daily P&L day grades (prop-pnl-brain.ts, source prop_daily):
+  // whole-day outcomes/lessons from prop_firm_daily_pnl, in their own
+  // bucket beside per-trade outcomes — never counted in trade stats
+  // or mastery. Read-only; grading syncs idempotently on read.
+  // Kill switch PROP_PNL_BRAIN=off pauses grading (history stays).
+  app.get("/api/brain-monitor/prop-daily", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const { getPropDailyBrainReport } = await import('./services/prop-pnl-brain');
+      res.json(await getPropDailyBrainReport((req.user as User).id));
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
   // Brain stages 3-4 (brain-stage34.ts): the owner's two taps.
   // Stage 3 live switch — ON needs confirm:true + fresh mastery, wired
   // through the EXISTING lane paths only (Kalshi arm, crypto toggle;

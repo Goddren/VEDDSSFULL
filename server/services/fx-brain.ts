@@ -239,7 +239,6 @@ export async function getFxBrain(userId: number, force = false): Promise<Record<
 export async function fxBrainInsights(userId: number, symbol?: string): Promise<string> {
   const brains = await getFxBrain(userId);
   const keys = symbol ? [symbol].filter((k) => brains[k]) : Object.keys(brains);
-  if (!keys.length) return '';
   const lines: string[] = [];
   for (const k of keys) {
     const b = brains[k];
@@ -255,6 +254,13 @@ export async function fxBrainInsights(userId: number, symbol?: string): Promise<
     const dayStopLine = await dayStopInsightLine(userId, k);
     if (dayStopLine) lines.push('   ' + dayStopLine);
   }
+  // Prop-account DAY grades (prop-pnl-brain.ts, source prop_daily):
+  // whole-day context for the prompt, in its own bucket — a day is
+  // not a trade and these lines never feed pair stats or the gate.
+  try {
+    const { propDailyInsightLines } = await import('./prop-pnl-brain');
+    lines.push(...await propDailyInsightLines(userId));
+  } catch { /* day context is optional; pair insights stand alone */ }
   return lines.join('\n');
 }
 
