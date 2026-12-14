@@ -52909,7 +52909,21 @@ function scheduleScan(userId) {
   const interval = getAdaptiveScanInterval(state.config);
   engineTimers[userId] = setTimeout(async () => {
     try {
-      await scanMarkets(userId);
+      const capMs = Number(process.env.FX_SCAN_CAP_MS) || 3e5;
+      let timer3;
+      const capped = await Promise.race([
+        scanMarkets(userId).then(() => "done"),
+        new Promise((r) => {
+          timer3 = setTimeout(() => r("timeout"), capMs);
+        })
+      ]);
+      clearTimeout(timer3);
+      if (capped === "timeout") {
+        const st = engineStates[userId];
+        if (st) st.currentlyScanning = false;
+        addActivity(userId, { type: "error", message: `\u23F1 Scan watchdog: scan exceeded ${Math.round(capMs / 1e3)}s \u2014 flag cleared, chain rescheduled (hung scan abandoned).` });
+        recordProcessError("guardedJob", new Error(`fx scan exceeded ${capMs}ms cap`), "fx-engine-scan-watchdog");
+      }
       loopTick("fx-engine-scan", `user ${userId}`);
     } catch (err) {
       recordProcessError("guardedJob", err, "fx-engine-scan");
@@ -84494,6 +84508,152 @@ var init_paper_trade_tracker = __esm({
   }
 });
 
+// server/services/fx-prop-shadow.ts
+var fx_prop_shadow_exports = {};
+__export(fx_prop_shadow_exports, {
+  fxPropShadowOn: () => fxPropShadowOn,
+  gradePropConfirm: () => gradePropConfirm,
+  propConfirmVerdict: () => propConfirmVerdict,
+  resolveDecisionShadowWithBars: () => resolveDecisionShadowWithBars,
+  shouldGradeNow: () => shouldGradeNow
+});
+function propConfirmVerdict(i) {
+  const dir = String(i.signal || "").toUpperCase();
+  const direction = dir === "BUY" || dir === "SELL" ? dir : null;
+  const entry = Number(i.entry), sl = Number(i.stopLoss), tp = Number(i.takeProfit);
+  const levelsOk = !!direction && entry > 0 && sl > 0 && tp > 0 && entry !== sl && (direction === "BUY" ? sl < entry && tp > entry : sl > entry && tp < entry);
+  const acted = String(i.decision || "").toUpperCase() === "CONFIRMED";
+  return {
+    grade: levelsOk,
+    direction,
+    acted,
+    gateResult: acted ? "filled" : `blocked:${i.stage || "rejected"}`
+  };
+}
+function shouldGradeNow(key, now = Date.now()) {
+  const last2 = _seen2.get(key) || 0;
+  if (now - last2 < DEDUPE_MS) return false;
+  _seen2.set(key, now);
+  if (_seen2.size > 5e3) _seen2.clear();
+  return true;
+}
+function gradePropConfirm(i) {
+  try {
+    if (!fxPropShadowOn()) return;
+    if (i.candles?.length) {
+      const bars = i.candles.map((c) => ({
+        timestamp: Number(c.t) < 1e12 ? Number(c.t) * 1e3 : Number(c.t),
+        high: Number(c.h),
+        low: Number(c.l)
+      })).filter((b) => b.timestamp > 0 && b.high > 0 && b.low > 0);
+      if (bars.length) {
+        resolveShadows(i.userId, i.symbol, bars);
+        void resolveDecisionShadowWithBars(i.userId, i.symbol, bars).catch(() => {
+        });
+      }
+    }
+    const v2 = propConfirmVerdict(i);
+    if (!v2.grade || !v2.direction) return;
+    if (!shouldGradeNow(`${i.userId}|${i.symbol}|${v2.direction}`)) return;
+    logDecisionShadow({
+      userId: i.userId,
+      scanId: `prop-${i.userId}-${Date.now()}`,
+      lane: "rules",
+      mode: "prop_confirm",
+      symbol: i.symbol,
+      acted: v2.acted,
+      picked: true,
+      aiStatus: i.stage || null,
+      direction: v2.direction,
+      score: i.confidence ?? null,
+      terms: { source: "mt5_confirm", decision: i.decision ?? null, gateBlock: i.gateBlock ?? null },
+      entry: i.entry,
+      sl: i.stopLoss,
+      tp: i.takeProfit,
+      gateResult: v2.gateResult
+    });
+    if (!v2.acted) {
+      recordShadow(i.userId, {
+        symbol: i.symbol,
+        direction: v2.direction,
+        entry: Number(i.entry),
+        stopLoss: i.stopLoss,
+        takeProfit: i.takeProfit,
+        source: "prop_confirm",
+        reason: `prop confirm ${i.decision || "rejected"} (${i.stage || "unknown"})${i.gateBlock ? `: ${i.gateBlock}` : ""}`,
+        rule: "fx_brain_gate"
+      });
+    }
+  } catch {
+  }
+}
+async function resolveDecisionShadowWithBars(userId, symbol, bars) {
+  if (_resolving || !bars.length) return 0;
+  _resolving = true;
+  let resolved = 0;
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, direction, entry, sl, tp, created_at FROM fx_decision_shadow
+        WHERE user_id=$1 AND symbol=$2 AND resolved_at IS NULL AND picked
+          AND entry IS NOT NULL AND sl IS NOT NULL AND tp IS NOT NULL
+        ORDER BY created_at LIMIT 60`,
+      [userId, symbol]
+    );
+    const sorted = [...bars].sort((a, b) => a.timestamp - b.timestamp);
+    for (const r of rows) {
+      const t0 = new Date(r.created_at).getTime();
+      const entry = Number(r.entry), sl = Number(r.sl), tp = Number(r.tp);
+      const risk = Math.abs(entry - sl);
+      if (!(risk > 0)) continue;
+      const buy = String(r.direction).toUpperCase() === "BUY";
+      let outcome = null, exit = 0;
+      for (const b of sorted) {
+        if (b.timestamp < t0) continue;
+        const hitSl = buy ? b.low <= sl : b.high >= sl;
+        const hitTp = buy ? b.high >= tp : b.low <= tp;
+        if (hitSl) {
+          outcome = "sl";
+          exit = sl;
+          break;
+        }
+        if (hitTp) {
+          outcome = "tp";
+          exit = tp;
+          break;
+        }
+      }
+      if (!outcome && Date.now() - t0 > 24 * 36e5) {
+        outcome = "timeout";
+        exit = entry;
+      }
+      if (!outcome) continue;
+      const move = buy ? exit - entry : entry - exit;
+      const upd = await pool.query(
+        `UPDATE fx_decision_shadow SET resolved_at=now(), outcome=$2, r_multiple=$3
+          WHERE id=$1 AND resolved_at IS NULL`,
+        [r.id, outcome, move / risk]
+      );
+      if (upd.rowCount) resolved++;
+    }
+  } finally {
+    _resolving = false;
+  }
+  return resolved;
+}
+var fxPropShadowOn, DEDUPE_MS, _seen2, _resolving;
+var init_fx_prop_shadow = __esm({
+  "server/services/fx-prop-shadow.ts"() {
+    "use strict";
+    init_db();
+    init_fx_decision_shadow();
+    init_brain_shadow();
+    fxPropShadowOn = () => process.env.FX_PROP_SHADOW !== "off";
+    DEDUPE_MS = 15 * 6e4;
+    _seen2 = /* @__PURE__ */ new Map();
+    _resolving = false;
+  }
+});
+
 // server/services/broker-lookup.ts
 var broker_lookup_exports = {};
 __export(broker_lookup_exports, {
@@ -104687,9 +104847,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "501ee84d-dirty";
-var BUILD_BRANCH = "fix/fx-ai-pool-reserve";
-var BUILT_AT = "2026-12-14T10:16:23.869Z";
+var BUILD_COMMIT = "d19f5053-dirty";
+var BUILD_BRANCH = "fix/fx-prop-shadow-grades";
+var BUILT_AT = "2026-12-14T14:27:11.933Z";
 
 // server/stripe.ts
 init_db();
@@ -121060,6 +121220,20 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
         _cdiag.stage = "gate_failed";
         void _writeCdiagTracked();
       }
+      void Promise.resolve().then(() => (init_fx_prop_shadow(), fx_prop_shadow_exports)).then((m) => m.gradePropConfirm({
+        userId: token.userId,
+        symbol: sanitizedSymbol,
+        signal: preConfirmSignal,
+        confidence: preConfirmConfidence,
+        entry: preConfirmEntry,
+        stopLoss: preConfirmSL,
+        takeProfit: preConfirmTP,
+        decision: _cdiag.decision,
+        stage: _cdiag.stage,
+        gateBlock: _diagCap.gateBlock,
+        candles
+      })).catch(() => {
+      });
       const useRiskPercent = matchingEA?.useRiskPercent ?? true;
       const { getLiveEngineState: _getLES } = await Promise.resolve().then(() => (init_live_trading_engine(), live_trading_engine_exports));
       const _liveState = _getLES(token.userId);
