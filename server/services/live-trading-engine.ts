@@ -5,6 +5,7 @@ import { trailBrainOn, trailBrainConsult, trailBrainDecide, noteTrailBrainFxGove
 import { lookupPairKnowledge } from '../utils/pair-key';
 import { marketDataService } from '../market-data/service';
 import { logGuard, recordBlockedTrade } from './guard-events';
+import { maybeFxGuardPaperExplore, classifyMtfWhy } from './fx-guard-explore';
 import { getGateCalibrationOverridesFor, resolveGateThresholds } from './gate-calibration';
 import { recordShadow, resolveShadows, getShadowSessionStat, SHADOW_WEIGHT } from './brain-shadow';
 import { getPacePlan, paceWindowFor, pacePromptSection, computePacePlan } from './goal-pace';
@@ -5878,6 +5879,10 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
           addActivity(userId, { type: 'info', symbol: decision.symbol, message: `🧭 MTF BLOCK (${_why}): ${_dir} ${decision.symbol} (${_rule === 'strict' ? 'H1 and H4 must both agree' : 'H1/H4 oppose it'}: ${_desc}). Not entering.` });
           logGuard(userId, 'mtf_skip', decision.symbol, `${_dir} skipped — ${_rule === 'strict' ? 'H1 and H4 must both agree' : 'H1/H4 oppose it'} (${_desc})`);
           recordBlockedTrade(userId, 'mtf_skip', decision.symbol, { direction: _dir, entryPrice: decision.entryPrice, stopLoss: decision.stopLoss, takeProfit: decision.takeProfit, confidence: decision.confidence, model: decision.fxModel || decision.model, setup: decision.setup }, _desc);
+          // Paper-only starvation fix: generic (neutral/missing) warns and
+          // mirrors to capped paper explore; opposed explores only when
+          // starved. Live block below is unchanged either way.
+          void maybeFxGuardPaperExplore({ userId, guard: 'mtf_skip', cls: classifyMtfWhy(_why), symbol: decision.symbol, direction: _dir, entryPrice: decision.entryPrice, stopLoss: decision.stopLoss, takeProfit: decision.takeProfit, confidence: decision.confidence });
           state.signalsGenerated++;
           return;
         }
@@ -5900,6 +5905,7 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
         addActivity(userId, { type: 'info', symbol: decision.symbol, message: `🏃 NO CHASE: ${_why}.` });
         logGuard(userId, 'chase_skip', decision.symbol, _why);
         recordBlockedTrade(userId, 'chase_skip', decision.symbol, { direction: decision.direction, entryPrice: decision.entryPrice, stopLoss: decision.stopLoss, takeProfit: decision.takeProfit, confidence: decision.confidence, model: decision.fxModel || decision.model, setup: decision.setup }, _why);
+        void maybeFxGuardPaperExplore({ userId, guard: 'chase_skip', cls: 'specific', symbol: decision.symbol, direction: decision.direction, entryPrice: decision.entryPrice, stopLoss: decision.stopLoss, takeProfit: decision.takeProfit, confidence: decision.confidence });
         state.signalsGenerated++;
         return;
       }
@@ -5927,6 +5933,7 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
           addActivity(userId, { type: 'info', symbol: decision.symbol, message: `🧱 H4 FILTER: ${_dir} ${decision.symbol} skipped — no clear 4-hour structure.` });
           logGuard(userId, 'h4_filter_skip', decision.symbol, `${_dir} skipped — no clear H4 structure (no BOS/CHOCH, no Wyckoff phase)`);
           recordBlockedTrade(userId, 'h4_filter_skip', decision.symbol, { direction: _dir, entryPrice: decision.entryPrice, stopLoss: decision.stopLoss, takeProfit: decision.takeProfit, confidence: decision.confidence, model: decision.fxModel || decision.model, setup: decision.setup }, 'no clear H4 structure');
+          void maybeFxGuardPaperExplore({ userId, guard: 'h4_filter_skip', cls: 'specific', symbol: decision.symbol, direction: _dir, entryPrice: decision.entryPrice, stopLoss: decision.stopLoss, takeProfit: decision.takeProfit, confidence: decision.confidence });
           state.signalsGenerated++;
           return;
         }
@@ -5938,6 +5945,7 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
           addActivity(userId, { type: 'info', symbol: decision.symbol, message: `🧱 H4 FILTER: ${_dir} ${decision.symbol} skipped — ${_why} points the other way.` });
           logGuard(userId, 'h4_filter_skip', decision.symbol, `${_dir} skipped — ${_why} points the other way`);
           recordBlockedTrade(userId, 'h4_filter_skip', decision.symbol, { direction: _dir, entryPrice: decision.entryPrice, stopLoss: decision.stopLoss, takeProfit: decision.takeProfit, confidence: decision.confidence, model: decision.fxModel || decision.model, setup: decision.setup }, `${_why} points the other way`);
+          void maybeFxGuardPaperExplore({ userId, guard: 'h4_filter_skip', cls: 'specific', symbol: decision.symbol, direction: _dir, entryPrice: decision.entryPrice, stopLoss: decision.stopLoss, takeProfit: decision.takeProfit, confidence: decision.confidence });
           state.signalsGenerated++;
           return;
         }
@@ -5969,6 +5977,7 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
               addActivity(userId, { type: 'info', symbol: decision.symbol, message: `📦 RANGE DAY BLOCK: ${_dir} ${decision.symbol} — range day (score ${_cls.score}); range days lost −$12.5k over 90 days.` });
               logGuard(userId, 'range_day_skip', decision.symbol, `${_dir} skipped — range day (score ${_cls.score}); trend entries on range days lost −$12.5k over 90 days`);
               recordBlockedTrade(userId, 'range_day_skip', decision.symbol, { direction: _dir, entryPrice: decision.entryPrice, stopLoss: decision.stopLoss, takeProfit: decision.takeProfit, confidence: decision.confidence, model: decision.fxModel || decision.model, setup: decision.setup }, `range day (score ${_cls.score})`);
+              void maybeFxGuardPaperExplore({ userId, guard: 'range_day_skip', cls: 'specific', symbol: decision.symbol, direction: _dir, entryPrice: decision.entryPrice, stopLoss: decision.stopLoss, takeProfit: decision.takeProfit, confidence: decision.confidence });
               state.signalsGenerated++;
               return;
             }
