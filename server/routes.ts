@@ -18525,6 +18525,38 @@ Rules:
       res.json(await getBrainMonitorReport((req.user as User).id));
     } catch (err: any) { res.status(500).json({ error: err.message }); }
   });
+  // Polymarket paper/shadow book (Dec 14 standalone page): outcomes +
+  // brain blocks from the ensured polymarket brain tables. Read-only;
+  // honest not-wired state when nothing has recorded yet.
+  app.get("/api/polymarket/paper-book", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    const userId = (req.user as User).id;
+    try {
+      const { ensurePolymarketBrainTables, polymarketBuckets } = await import('./services/polymarket-brain');
+      await ensurePolymarketBrainTables();
+      const { pool } = await import('./db');
+      const q = async (sql: string) => { try { return (await pool.query(sql, [userId])).rows; } catch { return []; } };
+      const outcomes = await q(`SELECT id, strategy, market_ref, side, net_pct, r_multiple, paper, opened_at, closed_at
+        FROM polymarket_brain_outcomes WHERE user_id=$1 ORDER BY closed_at DESC LIMIT 50`);
+      const blocks = await q(`SELECT strategy, market_ref, reason, detail, created_at
+        FROM polymarket_brain_blocks WHERE user_id=$1 ORDER BY created_at DESC LIMIT 20`);
+      const agg = await q(`SELECT count(*)::int AS n,
+          count(*) FILTER (WHERE r_multiple > 0)::int AS wins,
+          avg(r_multiple) AS avg_r, max(closed_at) AS last_at
+        FROM polymarket_brain_outcomes WHERE user_id=$1 AND r_multiple IS NOT NULL`);
+      const buckets = await polymarketBuckets(userId).catch(() => []);
+      const n = Number(agg[0]?.n ?? 0);
+      res.json({
+        wired: n > 0 || blocks.length > 0,
+        note: n > 0 || blocks.length > 0
+          ? 'Paper/shadow book is recording — brain buckets and Win-Mind grades flow from these rows.'
+          : 'Not wired yet — tables are ensured, but no paper/shadow outcomes or brain blocks have recorded. Start the Polymarket engine in paper mode and this book fills.',
+        totals: { trades: n, wins: Number(agg[0]?.wins ?? 0), winRate: n ? Number(agg[0].wins) / n : null,
+          avgR: agg[0]?.avg_r == null ? null : Number(agg[0].avg_r), lastAt: agg[0]?.last_at ?? null },
+        outcomes, blocks, buckets: buckets.slice(0, 12),
+      });
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
   // Brain stages 3-4 (brain-stage34.ts): the owner's two taps.
   // Stage 3 live switch — ON needs confirm:true + fresh mastery, wired
   // through the EXISTING lane paths only (Kalshi arm, crypto toggle;
@@ -30361,7 +30393,22 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
   app.get("/api/engine/brain-snapshot", async (req: Request, res: Response) => {
     if (!req.isAuthenticated()) return res.status(401).json({ message: "Not authenticated" });
     const userId = req.user!.id;
-    const brain = (global as any).veddAIBrain?.[userId];
+    let brain = (global as any).veddAIBrain?.[userId];
+    // Persisted fallback (Dec 14): in-memory brain is wiped on restart
+    // and Trades Learned showed 0 while disk held the real record.
+    if (!brain || !(Number(brain.totalTradesAnalyzed) > 0)) {
+      try {
+        const p = path.join(process.cwd(), 'data', 'brains', `brain_${userId}.json`);
+        if (fs.existsSync(p)) {
+          const disk = JSON.parse(fs.readFileSync(p, 'utf-8'));
+          if (Number(disk?.totalTradesAnalyzed) > 0) {
+            brain = disk;
+            (global as any).veddAIBrain = (global as any).veddAIBrain || {};
+            (global as any).veddAIBrain[userId] = disk;
+          }
+        }
+      } catch { /* honest empty below */ }
+    }
     const { getLiveEngineState } = await import('./services/live-trading-engine');
     const state = getLiveEngineState(userId);
     if (!brain) {

@@ -14,7 +14,7 @@ export function VenueSelector({ current }: { current: "kalshi" | "polymarket" })
         <Link href="/kalshi" className={`${base} ${current === "kalshi" ? on : off}`}>
           Kalshi
         </Link>
-        <Link href="/polymarket-engine" className={`${base} ${current === "polymarket" ? on : off}`}>
+        <Link href="/polymarket" className={`${base} ${current === "polymarket" ? on : off}`}>
           Polymarket
         </Link>
       </div>

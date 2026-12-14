@@ -311,7 +311,7 @@ const Header: React.FC = () => {
     { name: 'Kalshi Brain', path: '/kalshi-brain', active: location === '/kalshi-brain', icon: <Brain className="h-4 w-4 mr-2" /> },
     { name: 'ABBA', path: '/abba', active: location === '/abba', icon: <Brain className="h-4 w-4 mr-2" /> },
     { name: 'Analysis', path: '/analysis', active: location === '/analysis', icon: <LineChart className="h-4 w-4 mr-2" /> },
-    { name: 'Predictions', path: '/polymarket-engine', active: location === '/polymarket-engine', icon: <DollarSign className="h-4 w-4 mr-2" /> },
+    { name: 'Polymarket', path: '/polymarket', active: location === '/polymarket' || location === '/polymarket-engine', icon: <DollarSign className="h-4 w-4 mr-2" /> },
     { name: 'TradeLocker', path: '/webhooks#tradelocker', active: location === '/webhooks', icon: <LinkIcon className="h-4 w-4 mr-2" /> },
   ];
 
@@ -399,7 +399,7 @@ const Header: React.FC = () => {
       { name: 'Crypto AI Engine', path: '/crypto-engine', Icon: Coins, color: '#f59e0b' },
       { name: 'Multi-TF EA', path: '/multi-timeframe', Icon: Clock, color: '#f59e0b' },
       { name: 'Kalshi Hub', path: '/kalshi', Icon: DollarSign, color: '#6366f1' },
-      { name: 'Predictions', path: '/polymarket-engine', Icon: DollarSign, color: '#3b82f6' },
+      { name: 'Polymarket', path: '/polymarket', Icon: DollarSign, color: '#3b82f6' },
       { name: 'Copy Trading', path: '/copy-trading', Icon: Copy, color: '#06b6d4' },
       { name: 'TradeLocker', path: '/webhooks#tradelocker', Icon: LinkIcon, color: '#06b6d4' },
     ]},

@@ -22,6 +22,22 @@ import { stampWinMind, strategyFamily } from './win-mind';
 
 export interface ShadowBar { timestamp: number; high: number; low: number }
 
+/** Typed FX brain block rules (Dec 14). The old wiring string-matched
+ *  ' session only ' in the reason text, so hour/direction/news/cooldown/
+ *  ATR/fx-brain-gate blocks NEVER opened a shadow — brain_shadow_trades
+ *  sat at 0 rows while every other book had data. Callers now pass the
+ *  rule itself; every rule shadows. */
+export type FxBrainBlockRule =
+  | 'session_block' | 'hour_block' | 'direction_bias' | 'news_block'
+  | 'loss_cooldown' | 'atr_filter' | 'fx_brain_gate';
+export const FX_SHADOW_RULES: ReadonlySet<string> = new Set([
+  'session_block', 'hour_block', 'direction_bias', 'news_block',
+  'loss_cooldown', 'atr_filter', 'fx_brain_gate',
+]);
+export function shouldShadowFxBlock(rule: string | null | undefined, enabled: boolean): boolean {
+  return enabled && !!rule && FX_SHADOW_RULES.has(rule);
+}
+
 interface SessionStat { wins: number; losses: number }
 
 let _tableReady = false;
@@ -61,6 +77,7 @@ async function ensureTable(): Promise<any> {
     await pool.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`);
     await pool.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS setup_grade text`);
     await pool.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS grade_favor boolean`);
+    await pool.query(`ALTER TABLE brain_shadow_trades ADD COLUMN IF NOT EXISTS block_rule text`);
     _tableReady = true;
   }
   if (!_openKeysLoaded) {
@@ -75,6 +92,7 @@ async function ensureTable(): Promise<any> {
 export function recordShadow(userId: number, p: {
   symbol: string; direction: 'BUY' | 'SELL'; entry: number; atr?: number;
   stopLoss?: number | null; takeProfit?: number | null; source: string; reason: string;
+  rule?: FxBrainBlockRule | string | null;
 }, onSkip?: (why: string) => void, onOpen?: (msg: string) => void): void {
   void (async () => {
     try {
@@ -113,9 +131,9 @@ export function recordShadow(userId: number, p: {
       }
       _openKeys.add(key);
       const inserted = await pool.query(
-        `INSERT INTO brain_shadow_trades (user_id, symbol, session, direction, entry, stop_loss, take_profit, source, reason, setup_grade, grade_favor)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
-        [userId, sym, session, p.direction, p.entry, sl, tp, p.source, String(p.reason).slice(0, 300), setupGrade, gradeFavor],
+        `INSERT INTO brain_shadow_trades (user_id, symbol, session, direction, entry, stop_loss, take_profit, source, reason, setup_grade, grade_favor, block_rule)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+        [userId, sym, session, p.direction, p.entry, sl, tp, p.source, String(p.reason).slice(0, 300), setupGrade, gradeFavor, p.rule ?? null],
       ).catch((e: any) => { _openKeys.delete(key); throw e; });
       // Win-Mind grading for FX (brain-self-teaching build): same grade
       // book as Sol/Kalshi. This hook knows session + favor leg only —
@@ -127,7 +145,7 @@ export function recordShadow(userId: number, p: {
           family: strategyFamily(p.source),
           confluence: 1 + (gradeFavor ? 1 : 0),
           confluenceLegs: { signal: true, favor: gradeFavor, session: true },
-          expectancyBucket: session,
+          expectancyBucket: p.rule ? `${session}|${p.rule}` : session,
         });
       }
       onOpen?.(`${p.direction} @ ${p.entry} SL ${+sl.toFixed(5)} TP ${+tp.toFixed(5)} (${session})`);

@@ -106,6 +106,7 @@ import AmbassadorPresentPage from "@/pages/ambassador-present";
 import AbbaBotPage from "@/pages/abba-bot";
 import PolymarketWalletPage from "@/pages/polymarket-wallet";
 import PolymarketEnginePage from "@/pages/polymarket-engine";
+import PolymarketPage from "@/pages/polymarket";
 import FuturesEnginePage from "@/pages/futures-engine";
 import FuturesEaGeneratorPage from "@/pages/futures-ea-generator";
 import SevenEightPage from "@/pages/seven-eight";
@@ -346,6 +347,7 @@ function AppLayout() {
             <ProtectedRoute path="/ambassador/present" component={AmbassadorPresentPage} />
             <ProtectedRoute path="/abba" component={AbbaBotPage} />
             <ProtectedRoute path="/polymarket-wallet" component={PolymarketWalletPage} />
+            <ProtectedRoute path="/polymarket" component={PolymarketPage} />
             <ProtectedRoute path="/polymarket-engine" component={PolymarketEnginePage} />
             <ProtectedRoute path="/notification-settings" component={NotificationSettings} />
             <ProtectedRoute path="/ai-api-keys" component={AiApiKeysPage} />

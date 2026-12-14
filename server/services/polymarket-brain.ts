@@ -164,9 +164,23 @@ export function recordPolymarketOutcome(input: {
   ensurePolymarketBrainTables()
     .then(() => pool.query(
       `INSERT INTO polymarket_brain_outcomes (user_id,strategy,market_ref,side,dims,net_pct,r_multiple,paper,opened_at)
-       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9)`,
+       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9) RETURNING id`,
       [input.userId, input.strategy, input.marketRef, input.side, JSON.stringify(dims),
        r * 100, r, input.paper, input.openedAt ?? null]))
+    .then((res: any) => {
+      // Win-Mind stamp on the closed paper/shadow outcome too (Dec 14) —
+      // entry stamps alone left the lane at 0 grades when entry path
+      // didn't run; outcome stamp guarantees grades flow with the book.
+      const id = res?.rows?.[0]?.id;
+      if (id != null) {
+        const conf = confluenceScore({ viaPlan: null, htfAligned: input.score >= 70 || input.score <= 30, direction: input.side, fundingRate: null });
+        stampWinMind({
+          lane: 'polymarket', userId: input.userId, tradeRef: `polyoutcome:${id}`,
+          strategy: input.strategy, family: 'other', confluence: conf.score,
+          confluenceLegs: conf.legs, expectancyBucket: `${dims.score_band}|${dims.prob_band}`,
+        });
+      }
+    })
     .catch(() => {});
 }
 

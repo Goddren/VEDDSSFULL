@@ -38,10 +38,22 @@ interface Mastery {
   stage: "learning" | "proving" | "mastered"; gaps: string[]; game: Game;
   stageFlag?: StageFlag | null;
 }
+interface WinMindLane {
+  lane: string; on: boolean; active: boolean;
+  gradesToday: number; gradesTotal: number; blockedGrades: number;
+  confluence: Array<{ tier: number; n: number; winRate: number | null; avgR: number | null }>;
+  regime: Array<{ label: string; n: number; winRate: number | null; avgR: number | null }>;
+  spread: Array<{ label: string; n: number; winRate: number | null; avgR: number | null }>;
+  recent: Array<{ strategy: string; confluence: number | null; regime: string | null; verdict: string; at: string }>;
+  summaryLine: string;
+}
 interface Lane {
-  lane: string; label: string; grades24h: number; blocks24h: number;
+  lane: string; label: string; grades24h: number; gradesTotal?: number; blocks24h: number;
   warns24h: number; explores24h: number; lastOpenAt: string | null;
   stalled: boolean; mastery: Mastery[];
+  sources?: Array<{ label: string; rows: number; note: string }>;
+  wired?: boolean; sourceNote?: string;
+  winMind?: WinMindLane | null;
   game: {
     livePct: number; sellPct: number; bestStrategy: string | null;
     etaLabel: string; counts: Record<GameStage, number>;
@@ -49,7 +61,8 @@ interface Lane {
 }
 interface Monitor {
   on: boolean; generatedAt: string;
-  switches: { explore: boolean; lessonDecay: boolean; autoPromote: boolean; liveSwitch?: boolean };
+  switches: { explore: boolean; lessonDecay: boolean; autoPromote: boolean; liveSwitch?: boolean; winMindActive?: boolean };
+  tradesLearned?: { count: number; winRate: number | null; source: string };
   lanes: Lane[];
   promotions: Array<{ lane: string; strategy: string; detail: string; sharedN: number | null; deltaR: number | null; appliedAt: string; revertedAt: string | null }>;
   summary: string[];
@@ -315,6 +328,48 @@ function StrategyCard({ lane, laneLabel, m, liveSwitchOn }: {
   );
 }
 
+const fmtR = (r: number | null) => (r == null ? "—" : `${r >= 0 ? "+" : ""}${r.toFixed(2)}R`);
+const fmtWr = (w: number | null) => (w == null ? "—" : `${Math.round(w * 100)}% wins`);
+
+/** Per-lane Win-Mind grading (Dec 14): confluence/regime/spread proof in
+ *  street words. Same lanes[].winMind source Vault Home summarizes. */
+function WinMindSection({ wm }: { wm: WinMindLane }) {
+  return (
+    <div className="mt-2 rounded-lg border border-violet-400/30 bg-violet-500/5 p-2.5">
+      <p className="text-xs font-semibold">
+        🧠 Win-Mind {wm.active ? "active in shadow — spread cap, weather skip, size by stacked confirmation" : "grading entries"}
+        <span className="font-normal text-muted-foreground"> · {wm.gradesToday} grades today / {wm.gradesTotal} total{wm.blockedGrades ? ` · ${wm.blockedGrades} blocked graded for proof` : ""}</span>
+      </p>
+      <p className="mt-0.5 text-xs text-muted-foreground">{wm.summaryLine}</p>
+      {wm.confluence.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          {wm.confluence.map((t) => (
+            <span key={t.tier} className="rounded-full border border-border px-2 py-0.5 text-[11px]">
+              {t.tier}/4 stacked · {t.n} graded · {fmtR(t.avgR)} avg · {fmtWr(t.winRate)}
+            </span>
+          ))}
+        </div>
+      )}
+      {(wm.regime.length > 0 || wm.spread.length > 0) && (
+        <div className="mt-1 flex flex-wrap gap-1">
+          {[...wm.regime, ...wm.spread].map((x) => (
+            <span key={x.label} className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+              {x.label} · {x.n} · {fmtR(x.avgR)}
+            </span>
+          ))}
+        </div>
+      )}
+      {wm.recent.length > 0 && (
+        <ul className="mt-1.5 space-y-0.5 text-[11px] text-muted-foreground">
+          {wm.recent.slice(0, 3).map((r, i) => (
+            <li key={i}><span className="font-mono">{r.strategy}</span> {r.confluence != null ? `${r.confluence}/4` : ""}{r.regime ? ` · ${r.regime}` : ""} — {r.verdict}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /**
  * Vault Home card — "Your brain's road to real profits" (Dec 13, 2026,
  * Chris: the timeframe to ready must be front and center, not buried
@@ -373,6 +428,8 @@ export function BrainRoadCard({ className = "" }: { className?: string }) {
                 ⏱ {l.game.etaLabel}
                 {topNeeded ? <> · Next up: <span className="text-gray-200">{topNeeded}</span></> : null}
               </p>
+              {l.winMind && <p className="mt-0.5 text-xs text-violet-300">🧠 {l.winMind.summaryLine}</p>}
+              {l.wired === false && <p className="mt-0.5 text-xs text-amber-300">{l.sourceNote}</p>}
             </div>
           );
         })}
@@ -397,6 +454,8 @@ export function BrainMonitorPanel({ className = "" }: { className?: string }) {
         trades real money until a strategy masters the bar and you tap it live.
       </p>
       <p className="mt-1 text-xs text-muted-foreground">
+        {data.tradesLearned ? <>Trades learned: <span className="font-semibold text-foreground">{data.tradesLearned.count}</span>{data.tradesLearned.winRate != null ? ` (${data.tradesLearned.winRate}% wins)` : ""} <span>({data.tradesLearned.source})</span> · </> : null}
+        Win-Mind {data.switches.winMindActive ? "active in shadow" : "grading only"} ·
         Self-teaching {data.switches.explore ? "on (explore tests running)" : "explore off"} ·
         lessons fade without fresh proof {data.switches.lessonDecay ? "on" : "off"} ·
         proven recipes promote themselves in shadow {data.switches.autoPromote ? "on" : "off"}.
@@ -411,7 +470,7 @@ export function BrainMonitorPanel({ className = "" }: { className?: string }) {
               <span className="text-base font-bold">{l.label}</span>
               <span className="font-semibold text-emerald-300">{l.game.livePct}% to live</span>
               <span className="font-semibold text-amber-300">{l.game.sellPct}% to sell</span>
-              <span className="text-muted-foreground">{l.grades24h} grades/24h</span>
+              <span className="text-muted-foreground">{l.grades24h} grades today / {l.gradesTotal ?? l.grades24h} total</span>
               {l.lane === "kalshi_perp" && (
                 <span className="text-muted-foreground">
                   {l.blocks24h} blocked · {l.warns24h} warned-through · {l.explores24h} explore tests
@@ -430,6 +489,16 @@ export function BrainMonitorPanel({ className = "" }: { className?: string }) {
               {" · "}
               {LADDER.map((s) => `${s.label} ${l.game.counts[s.key]}`).join(" · ")}
             </p>
+            {l.sources && l.sources.length > 0 && (
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Books feeding this lane: {l.sources.map((x) => `${x.label} (${x.rows})`).join(" · ")}
+                {l.sourceNote ? <> — {l.sourceNote}</> : null}
+              </p>
+            )}
+            {l.wired === false && (
+              <p className="mt-1 text-xs font-medium text-amber-300">Not wired yet — {l.sourceNote}</p>
+            )}
+            {l.winMind && <WinMindSection wm={l.winMind} />}
             {l.mastery.length > 0 && (
               <ul className="mt-2 space-y-2">
                 {l.mastery.slice(0, 6).map((m) => (

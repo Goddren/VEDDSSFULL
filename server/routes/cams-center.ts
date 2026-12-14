@@ -277,45 +277,104 @@ async function cryptoPerpsPanel(userId: number): Promise<CamsPanel> {
   } catch { return unavailablePanel(base); }
 }
 
-/* ── Lane: FX — the brain's shadow book of blocked entries ────────────── */
+/* ── Lane: FX — brain shadow + decision shadow + outcomes (Dec 14) ──────
+   Was: brain_shadow_trades only, which sat at 0 rows (session-string
+   wiring bug) while fx_decision_shadow held 5,597 rows — panel claimed
+   "none blocked yet", which was false. Now reads all real FX books,
+   labeled, plus shadow enabled state + last block. */
 async function fxPanel(userId: number): Promise<CamsPanel> {
   const base = {
-    id: 'fx', title: 'FX — Brain Shadow',
-    subtitle: 'When the live FX engine gets blocked, the brain practices the trade in shadow anyway — so a blocked idea still teaches its lesson.',
+    id: 'fx', title: 'FX — Brain Shadow + Decision Book',
+    subtitle: 'When the live FX engine gets blocked, the brain practices the trade in shadow anyway. The decision book grades every AI/rules pick it did not take.',
     lastActivityAt: null as string | null, emptyNote: null as string | null, note: null, subfeeds: [] as CamsSubfeed[], feed: [] as CamsFeedItem[], stats: [] as { label: string; value: string }[],
     totals: summarizeResolved([], 0),
   };
   try {
     const now = Date.now();
-    const openRes = await pool.query(
-      `SELECT symbol, direction, entry, source, reason, created_at FROM brain_shadow_trades
-        WHERE user_id = $1 AND status = 'open' ORDER BY created_at DESC LIMIT 8`, [userId]);
-    const open: CamsOpenRow[] = openRes.rows.map((r: any) => ({
+    const safe = async (sql: string) => { try { return (await pool.query(sql, [userId])).rows; } catch { return []; } };
+    const openRes = await safe(
+      `SELECT symbol, direction, entry, source, reason, block_rule, created_at FROM brain_shadow_trades
+        WHERE user_id = $1 AND status = 'open' ORDER BY created_at DESC LIMIT 8`);
+    const open: CamsOpenRow[] = openRes.map((r: any) => ({
       symbol: String(r.symbol ?? ''), direction: r.direction ?? null, entry: num(r.entry), entryLabel: null,
       currentPct: null, bestPct: null,
-      note: truncate(r.reason) ?? (r.source ? `Blocked live entry (${r.source})` : 'Blocked live entry'),
+      note: truncate(r.reason) ?? (r.source ? `Blocked live entry (${r.block_rule ?? r.source})` : 'Blocked live entry'),
       openedAt: iso(r.created_at), ageMin: ageMinutes(iso(r.created_at), now),
     }));
-    const resRes = await pool.query(
+    const resRes = await safe(
       `SELECT symbol, direction, r_multiple, resolved_at FROM brain_shadow_trades
         WHERE user_id = $1 AND status <> 'open' AND r_multiple IS NOT NULL
-        ORDER BY resolved_at DESC NULLS LAST LIMIT 1000`, [userId]);
-    const totals = summarizeResolved(
-      resRes.rows.map((r: any) => ({ returnPct: null, rMultiple: num(r.r_multiple) })),
-      openRes.rows.length,
-    );
-    const recent: CamsResolvedRow[] = resRes.rows.slice(0, 5).map((r: any) => ({
+        ORDER BY resolved_at DESC NULLS LAST LIMIT 1000`);
+    const shadowTotals = summarizeResolved(
+      resRes.map((r: any) => ({ returnPct: null, rMultiple: num(r.r_multiple) })), openRes.length);
+    const recent: CamsResolvedRow[] = resRes.slice(0, 5).map((r: any) => ({
       symbol: String(r.symbol ?? ''), direction: r.direction ?? null,
       result: resultOf(null, num(r.r_multiple)), returnPct: null, rMultiple: num(r.r_multiple),
       exitReason: null, closedAt: iso(r.resolved_at),
     }));
-    const act = await pool.query(
-      `SELECT max(greatest(created_at, coalesce(resolved_at, created_at))) AS last_at FROM brain_shadow_trades WHERE user_id = $1`, [userId]);
-    const book: CamsBook = { id: 'fx-brain-shadow', title: 'Brain shadow book', totals, open, recent };
+    const book: CamsBook = { id: 'fx-brain-shadow', title: 'Brain shadow book (blocked entries)', totals: shadowTotals, open, recent };
+    // Decision shadow book: resolved unacted picks (acted picks are the
+    // live outcomes book below — no double count).
+    const decRes = await safe(
+      `SELECT symbol, direction, r_multiple, outcome, resolved_at FROM fx_decision_shadow
+        WHERE user_id = $1 AND picked AND NOT acted AND outcome IN ('tp','sl','timeout') AND r_multiple IS NOT NULL
+        ORDER BY resolved_at DESC NULLS LAST LIMIT 1000`);
+    const decTotals = summarizeResolved(decRes.map((r: any) => ({ returnPct: null, rMultiple: num(r.r_multiple) })), 0);
+    const decBook: CamsBook = {
+      id: 'fx-decision-shadow', title: 'Decision shadow book (picks not taken)', totals: decTotals, open: [],
+      recent: decRes.slice(0, 5).map((r: any) => ({
+        symbol: String(r.symbol ?? ''), direction: r.direction ?? null,
+        result: resultOf(null, num(r.r_multiple)), returnPct: null, rMultiple: num(r.r_multiple),
+        exitReason: r.outcome ?? null, closedAt: iso(r.resolved_at),
+      })),
+    };
+    const outRes = await safe(
+      `SELECT symbol, direction, realised_rr AS r_multiple, closed_at FROM fx_brain_outcomes
+        WHERE user_id = $1 AND realised_rr IS NOT NULL ORDER BY closed_at DESC NULLS LAST LIMIT 1000`);
+    const outTotals = summarizeResolved(outRes.map((r: any) => ({ returnPct: null, rMultiple: num(r.r_multiple) })), 0);
+    const outBook: CamsBook = {
+      id: 'fx-brain-outcomes', title: 'Live outcomes book (real closes)', totals: outTotals, open: [],
+      recent: outRes.slice(0, 5).map((r: any) => ({
+        symbol: String(r.symbol ?? ''), direction: r.direction ?? null,
+        result: resultOf(null, num(r.r_multiple)), returnPct: null, rMultiple: num(r.r_multiple),
+        exitReason: null, closedAt: iso(r.closed_at),
+      })),
+    };
+    const act = await safe(
+      `SELECT greatest(
+         coalesce((SELECT max(greatest(created_at, coalesce(resolved_at, created_at))) FROM brain_shadow_trades WHERE user_id = $1), '-infinity'::timestamptz),
+         coalesce((SELECT max(created_at) FROM fx_decision_shadow WHERE user_id = $1), '-infinity'::timestamptz),
+         coalesce((SELECT max(closed_at) FROM fx_brain_outcomes WHERE user_id = $1), '-infinity'::timestamptz)) AS last_at`);
+    const lastAt = act[0]?.last_at && new Date(act[0].last_at).getTime() > 0 ? iso(act[0].last_at) : null;
+    // Enabled state + last block, honest: engine config toggle (default
+    // on) and the newest shadow row's rule/reason.
+    let shadowEnabled = true;
+    try {
+      const { getLiveEngineState } = await import('../services/live-trading-engine');
+      shadowEnabled = (getLiveEngineState(userId)?.config as any)?.brainShadowEnabled !== false;
+    } catch { /* default on */ }
+    const lastBlock = await safe(
+      `SELECT symbol, direction, source, block_rule, reason, created_at FROM brain_shadow_trades
+        WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1`);
+    const decCount = await safe(`SELECT count(*)::int AS n, max(created_at) AS last_at FROM fx_decision_shadow WHERE user_id = $1`);
+    const stats = [
+      { label: 'Brain shadow', value: shadowEnabled ? 'ON — every block rule practices in shadow' : 'OFF in engine settings — blocks teach nothing until re-enabled' },
+      { label: 'Last block shadowed', value: lastBlock[0]
+        ? `${lastBlock[0].symbol} ${lastBlock[0].direction ?? ''} (${lastBlock[0].block_rule ?? lastBlock[0].source ?? 'brain'}) ${iso(lastBlock[0].created_at) ?? ''}`.trim()
+        : 'none yet — no blocked entry has opened a shadow' },
+      { label: 'Decision shadow rows', value: `${decCount[0]?.n ?? 0}${decCount[0]?.last_at ? ` (latest ${iso(decCount[0].last_at)})` : ''}` },
+    ];
+    const totals = summarizeResolved([
+      ...resRes.map((r: any) => ({ returnPct: null, rMultiple: num(r.r_multiple) })),
+      ...decRes.map((r: any) => ({ returnPct: null, rMultiple: num(r.r_multiple) })),
+      ...outRes.map((r: any) => ({ returnPct: null, rMultiple: num(r.r_multiple) })),
+    ], openRes.length);
     const has = totals.open > 0 || totals.resolved > 0;
     return finishPanel({
-      ...base, lastActivityAt: iso(act.rows[0]?.last_at), totals, books: [book],
-      emptyNote: has ? null : 'No shadow trades yet — the brain only opens one when a live FX entry gets blocked, and none has been blocked yet.',
+      ...base, lastActivityAt: lastAt, totals, books: [book, decBook, outBook], stats,
+      emptyNote: has ? null
+        : `No FX practice results yet. Brain shadow is ${shadowEnabled ? 'ON' : 'OFF'}; decision book has ${decCount[0]?.n ?? 0} rows. ` +
+          'If the engine is scanning and blocking, shadows should appear here — an empty book with a running engine means wiring, not "nothing blocked".',
     }, has);
   } catch { return unavailablePanel(base); }
 }
