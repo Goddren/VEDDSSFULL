@@ -53,9 +53,10 @@
 // chart-data); the blob is the restart-recovery layer, mirroring
 // ai-engine-budget.ts. Plans are validated on write AND on read.
 //
-// METERING: the deep call is part of the chart-data route's flow, so —
-// exactly like that route's confirmations — it is gated by
-// engineAiBudgetAllows and metered MANUALLY via
+// METERING: the deep call is part of the chart-data route's flow, so it
+// is gated by engineAiBudgetGate on the PROTECTED tier (stops at
+// cap − FX reserve since 2026-12-14; only the route's own confirmations
+// buy on the 'fx' tier) and metered MANUALLY via
 // meterEngineAiConfirmation(userId, 2) (deep-reasoning convention),
 // exactly once per ANSWERED call, and the client is built WITHOUT engine
 // marking so the failover client cannot meter it a second time. Failed
@@ -65,7 +66,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { getUniversalAIClientForUser, getUserModelPreference } from '../openai';
-import { engineAiBudgetAllows, engineAiBudgetError, meterEngineAiConfirmation } from './ai-engine-budget';
+import { engineAiBudgetGate, engineAiBudgetError, meterEngineAiConfirmation, noteEngineAiBudgetBlock } from './ai-engine-budget';
 import { getRuntimeStateStrict, ensureRuntimeStateTable } from './runtime-state';
 import { pool } from '../db';
 
@@ -499,7 +500,9 @@ export interface WatchPlanDeps {
  * failover wrapper (the double-count PR #103's audit exists to prevent).
  */
 export async function runDeepAnalysis(input: DeepAnalysisInput, client: any): Promise<{ content: string; model: string | null }> {
-  if (!(await engineAiBudgetAllows(input.userId, 'protected'))) {
+  const _poolGate = await engineAiBudgetGate(input.userId, 'protected');
+  if (!_poolGate.allowed) {
+    noteEngineAiBudgetBlock(input.userId, { reserve: _poolGate.reserveBlocked, fxReserve: _poolGate.blockedBy === 'fx-reserve' || _poolGate.blockedBy === 'watchdog' });
     throw engineAiBudgetError();
   }
   const { system, user } = buildWatchPlanPrompt(input);

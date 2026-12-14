@@ -5410,9 +5410,19 @@ IMPORTANT:
       const g = ctx.goal;
 
       const pnlStr = t.totalPnl >= 0 ? `+$${t.totalPnl.toFixed(2)}` : `-$${Math.abs(t.totalPnl).toFixed(2)}`;
+      // AI pool watchdog hook (2026-12-14): pool/FX-reserve balances,
+      // lane spend and any tightening ride the daily report.
+      const aiPoolLine = await (async () => {
+        try {
+          const budget = await import('./services/ai-engine-budget');
+          await budget.engineAiPoolStatus(userId);
+          return budget.aiPoolDailyReportLine(userId);
+        } catch { return null; }
+      })();
       const report = [
         `📊 VEDD Daily Report — ${new Date().toLocaleDateString()}`,
         `Today: ${pnlStr} | ${t.trades} trades | ${t.winRate}% win rate`,
+        ...(aiPoolLine ? [aiPoolLine] : []),
         `Goal: $${g.weeklyTarget} weekly target — ${g.progressPct}% complete ($${g.currentProfit})`,
         `Best session: ${ctx.performance.bySession.sort((a: any, b: any) => b.pnl - a.pnl)[0]?.session ?? 'N/A'}`,
         `Top pair: ${ctx.performance.byPair.sort((a: any, b: any) => b.pnl - a.pnl)[0]?.pair ?? 'N/A'}`,
@@ -10922,6 +10932,11 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
           const { isAiVisionConfirmationEnabled, getAiVisionConfirmation, getBreakoutConfirmation, addAiConfirmationLog, getUserModelPreference, AVAILABLE_VISION_MODELS, isICTStrategyEnabled, isSMCStrategyEnabled, isPropFirmModeEnabled, getPropFirmContext, isBreakoutModeEnabled, isTrailingStopEnabled, setTrailingStopEnabled, hydrateBreakoutModeMap, hydrateAiVisionMap, getAiMinConfidence: _getAiMinConf } = await import('./openai');
           // AI cost discipline (services/ai-engine-budget.ts): per-user daily
           // spend cap for the confirmations bought below + the kill switch.
+          // These three confirmation branches are the ONLY 'fx' lane call
+          // sites — the top tier that may spend the whole pool, including
+          // the FX reserve (AI_BUDGET_FX_RESERVE_CENTS) the protected and
+          // general lanes now stop short of, so London never finds the
+          // pool drained by watch plans/judges (2026-12-14).
           const _costDiscipline = await import('./services/ai-engine-budget');
           // AI gray-zone gating (services/ai-gray-zone.ts): skip AI purchases
           // whose verdict cannot change the trade decision (decisive-reject
@@ -11119,7 +11134,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                 aiConfirmation = _bcHit.verdict;
                 _cdiag.stage = 'breakout_cached';
                 console.log(`[Breakout Confirmation] ${sanitizedSymbol}: reused verdict — ${_bcHit.reason}`);
-              } else if (await _costDiscipline.engineAiBudgetAllows(token.userId, 'protected')) {
+              } else if (await _costDiscipline.engineAiBudgetAllows(token.userId, 'fx')) {
               _cdiag.stage = 'breakout_called';
               aiConfirmation = await getBreakoutConfirmation(
                 candles, analysis.indicators, analysis.signal, analysis.confidence,
@@ -11130,7 +11145,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               // rubber-stamp confirmation (grayZoneSkipped) — nothing was
               // purchased, so nothing is metered and no "asked" is counted.
               if (aiConfirmation && !(aiConfirmation as any).grayZoneSkipped) {
-                _costDiscipline.meterEngineAiConfirmation(token.userId, 1, 'protected');
+                _costDiscipline.meterEngineAiConfirmation(token.userId, 1, 'fx');
                 _grayZone.noteGrayZoneAsked(token.userId);
               }
               if (aiConfirmation && Number((aiConfirmation as any).aiConfidence) > 0) {
@@ -11188,7 +11203,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                   if (_fbHit) {
                     _visionFallback = _fbHit.verdict;
                     console.log(`[Breakout Master] ${sanitizedSymbol}: vision fallback verdict reused — ${_fbHit.reason}`);
-                  } else if (await _costDiscipline.engineAiBudgetAllows(token.userId, 'protected')) {
+                  } else if (await _costDiscipline.engineAiBudgetAllows(token.userId, 'fx')) {
                     _visionFallback = await getAiVisionConfirmation(
                       candles, analysis.indicators, analysis.signal, analysis.confidence,
                       analysis.tradePlan, sanitizedSymbol, sanitizedTimeframe,
@@ -11203,7 +11218,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                       const _fbUnits = typeof (_visionFallback as any).aiCallsBought === 'number'
                         ? (_visionFallback as any).aiCallsBought
                         : ((_visionFallback as any).deepReasoningUsed ? 2 : 1);
-                      if (_fbUnits > 0) _costDiscipline.meterEngineAiConfirmation(token.userId, _fbUnits, 'protected');
+                      if (_fbUnits > 0) _costDiscipline.meterEngineAiConfirmation(token.userId, _fbUnits, 'fx');
                     }
                     if (_visionFallback && Number((_visionFallback as any).aiConfidence) > 0) {
                       _putBC(token.userId, sanitizedSymbol, sanitizedTimeframe, _fbDir, analysis.confidence, _fbPrice, _visionFallback);
@@ -11355,7 +11370,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                 aiConfirmation = _ccHit.verdict;
                 _cdiag.stage = 'ai_cached';
                 console.log(`[AI Confirmation] ${sanitizedSymbol}: reused verdict — ${_ccHit.reason}`);
-              } else if (await _costDiscipline.engineAiBudgetAllows(token.userId, 'protected')) {
+              } else if (await _costDiscipline.engineAiBudgetAllows(token.userId, 'fx')) {
               _cdiag.stage = 'ai_called';
               aiConfirmation = await getAiVisionConfirmation(
                 candles, analysis.indicators, analysis.signal, analysis.confidence,
@@ -11378,7 +11393,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                 const _units = typeof (aiConfirmation as any).aiCallsBought === 'number'
                   ? (aiConfirmation as any).aiCallsBought
                   : ((aiConfirmation as any).deepReasoningUsed ? 2 : 1);
-                if (_units > 0) _costDiscipline.meterEngineAiConfirmation(token.userId, _units, 'protected');
+                if (_units > 0) _costDiscipline.meterEngineAiConfirmation(token.userId, _units, 'fx');
               }
               // Only a REAL answer is cached. An error result (aiConfidence 0 —
               // e.g. a 402, a timeout) must never be reused: that would pin a
@@ -14310,11 +14325,23 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
         return tb - ta;
       });
 
+      // AI pool balances (2026-12-14): pool remaining, FX reserve
+      // remaining, per-lane spend and watchdog status, shown on the
+      // MT5 decision feed so a drained/tightened pool is visible
+      // before London instead of discovered via REJECTED signals.
+      const aiPool = await (async () => {
+        try {
+          const { engineAiPoolStatus } = await import('./services/ai-engine-budget');
+          return await engineAiPoolStatus(userId);
+        } catch { return null; }
+      })();
+
       res.json({
         events: events.slice(0, 30),
         count: events.length,
         openCount: openPositions.length,
         unrealizedPnL: openPositions.reduce((s: number, p: any) => s + (p.profit || p.unrealizedPnL || 0), 0),
+        aiPool,
         lastUpdated: new Date().toISOString(),
       });
     } catch (err: any) {

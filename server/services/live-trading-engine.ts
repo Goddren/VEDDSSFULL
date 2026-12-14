@@ -4530,9 +4530,10 @@ async function runAILiveAnalysis(userId: number, marketAnalysis: Record<string, 
       // Critical: runAILiveAnalysis is the FX engine's live decision call.
       // Engine: gated + metered against the shared daily AI budget.
       // Lane: PROTECTED (PR #111) — this is the FX engine's live decision
-      // call, so like the chart-data confirmations it may spend the budget
-      // reserve; as 'general' it was fenced off once the day's total spend
-      // crossed cap-reserve and the engine's analysis died every scan.
+      // call, so it may spend past the general fence; as 'general' it was
+      // fenced off once spend crossed cap − reserve and the analysis died
+      // every scan. Since 2026-12-14 it stops at cap − FX reserve: the
+      // last slice belongs to the MT5 chart-data confirmations alone.
       openai = await getUniversalAIClientForUser(userId, { critical: true, engine: true, engineLane: 'protected' });
     } catch {
       addActivity(userId, { type: 'error', message: 'No AI API key configured. Cannot analyze.' });

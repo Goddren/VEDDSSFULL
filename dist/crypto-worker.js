@@ -14460,21 +14460,30 @@ var init_ai_usage = __esm({
 var ai_engine_budget_exports = {};
 __export(ai_engine_budget_exports, {
   aiBudgetAllEnginesEnabled: () => aiBudgetAllEnginesEnabled,
+  aiBudgetFxReserveEnabled: () => aiBudgetFxReserveEnabled,
   aiBudgetReserveEnabled: () => aiBudgetReserveEnabled,
   aiCostDisciplineEnabled: () => aiCostDisciplineEnabled,
+  aiPoolDailyReportLine: () => aiPoolDailyReportLine,
+  aiPoolLondonUtcHour: () => aiPoolLondonUtcHour,
+  aiPoolWatchdogEnabled: () => aiPoolWatchdogEnabled,
   applySavedEngineAiSpend: () => applySavedEngineAiSpend,
   engineAiBudgetAllows: () => engineAiBudgetAllows,
   engineAiBudgetCents: () => engineAiBudgetCents,
   engineAiBudgetError: () => engineAiBudgetError,
+  engineAiBudgetFxReserveCents: () => engineAiBudgetFxReserveCents,
   engineAiBudgetGate: () => engineAiBudgetGate,
   engineAiBudgetReserveCents: () => engineAiBudgetReserveCents,
   engineAiBudgetSummary: () => engineAiBudgetSummary,
   engineAiBudgetVerdict: () => engineAiBudgetVerdict,
   engineAiEstCentsPerCall: () => engineAiEstCentsPerCall,
+  engineAiPoolStatus: () => engineAiPoolStatus,
   engineAiSpendToday: () => engineAiSpendToday,
+  evaluateAiPoolWatchdog: () => evaluateAiPoolWatchdog,
   meterEngineAiConfirmation: () => meterEngineAiConfirmation,
   noteEngineAiBudgetBlock: () => noteEngineAiBudgetBlock,
-  shouldLogBudgetBlock: () => shouldLogBudgetBlock
+  runAiPoolWatchdogTick: () => runAiPoolWatchdogTick,
+  shouldLogBudgetBlock: () => shouldLogBudgetBlock,
+  startAiPoolWatchdog: () => startAiPoolWatchdog
 });
 function aiCostDisciplineEnabled() {
   return process.env.AI_COST_DISCIPLINE !== "off";
@@ -14504,7 +14513,46 @@ function engineAiBudgetReserveCents() {
 function noteReserveConfig(reserve, cap) {
   if (reserveConfigWarned || reserve < cap) return;
   reserveConfigWarned = true;
-  console.warn(`[AI Budget] AI_BUDGET_RESERVE_CENTS (${reserve}) >= the daily cap (${cap}) \u2014 general engine lanes get no AI spend while the reserve is on; protected lanes (FX confirmations, watch plans, judges) are unaffected.`);
+  console.warn(`[AI Budget] AI_BUDGET_RESERVE_CENTS (${reserve}) >= the daily cap (${cap}) \u2014 general engine lanes get no AI spend while the reserve is on; protected lanes still stop at cap \u2212 FX reserve and FX confirmations may spend the whole pool.`);
+}
+function aiBudgetFxReserveEnabled() {
+  return aiBudgetReserveEnabled() && process.env.AI_BUDGET_FX_RESERVE !== "off";
+}
+function engineAiBudgetFxReserveCents() {
+  const raw = process.env.AI_BUDGET_FX_RESERVE_CENTS;
+  if (raw === void 0) return 50;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : 50;
+}
+function aiPoolWatchdogEnabled() {
+  return aiBudgetFxReserveEnabled() && process.env.AI_POOL_WATCHDOG !== "off";
+}
+function aiPoolLondonUtcHour() {
+  const n = Number(process.env.AI_POOL_LONDON_UTC_HOUR ?? 8);
+  return Number.isFinite(n) && n >= 0 && n <= 23 ? Math.floor(n) : 8;
+}
+function freshSpend(day) {
+  return {
+    day,
+    cents: 0,
+    calls: 0,
+    blocked: 0,
+    reserveBlocked: 0,
+    fxReserveBlocked: 0,
+    fxCents: 0,
+    protectedCents: 0,
+    generalCents: 0,
+    samples: [],
+    watchdogLevel: 0,
+    watchdogGeneralCapCents: null,
+    watchdogProtectedCapCents: null,
+    watchdogUntil: null,
+    watchdogCulpritLane: null,
+    watchdogLastEvalAt: 0,
+    watchdogLastAlertAt: 0,
+    watchdogAlertCount: 0,
+    watchdogLastAlert: null
+  };
 }
 function utcDay() {
   return (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
@@ -14513,7 +14561,7 @@ function currentSpend(userId) {
   const day = utcDay();
   let s = spendByUser.get(userId);
   if (!s || s.day !== day) {
-    s = { day, cents: 0, calls: 0, blocked: 0, reserveBlocked: 0, protectedCents: 0, generalCents: 0 };
+    s = freshSpend(day);
     spendByUser.set(userId, s);
   }
   return s;
@@ -14524,8 +14572,22 @@ function applySavedEngineAiSpend(s, saved) {
   s.calls = Math.max(s.calls, Number(saved.calls) || 0);
   s.blocked = Math.max(s.blocked, Number(saved.blocked) || 0);
   s.reserveBlocked = Math.max(s.reserveBlocked, Number(saved.reserveBlocked) || 0);
+  s.fxReserveBlocked = Math.max(s.fxReserveBlocked || 0, Number(saved.fxReserveBlocked) || 0);
+  s.fxCents = Math.max(s.fxCents || 0, Number(saved.fxCents) || 0);
   s.protectedCents = Math.max(s.protectedCents, Number(saved.protectedCents) || 0);
   s.generalCents = Math.max(s.generalCents, Number(saved.generalCents) || 0);
+  if (Array.isArray(saved.samples) && saved.samples.length > (s.samples?.length || 0)) {
+    s.samples = saved.samples.filter((x) => x && Number.isFinite(Number(x.t))).slice(-240);
+  }
+  if (Number(saved.watchdogUntil) > Date.now() && Number(saved.watchdogLevel) > (s.watchdogLevel || 0)) {
+    s.watchdogLevel = Number(saved.watchdogLevel) || 0;
+    s.watchdogGeneralCapCents = saved.watchdogGeneralCapCents ?? null;
+    s.watchdogProtectedCapCents = saved.watchdogProtectedCapCents ?? null;
+    s.watchdogUntil = Number(saved.watchdogUntil) || null;
+    s.watchdogCulpritLane = saved.watchdogCulpritLane ?? null;
+  }
+  s.watchdogAlertCount = Math.max(s.watchdogAlertCount || 0, Number(saved.watchdogAlertCount) || 0);
+  if (saved.watchdogLastAlert && !s.watchdogLastAlert) s.watchdogLastAlert = String(saved.watchdogLastAlert);
 }
 async function ensureLoaded(userId) {
   if (loadStarted.has(userId)) return;
@@ -14551,24 +14613,151 @@ function persistSoon(userId) {
   if (typeof t.unref === "function") t.unref();
   persistTimers.set(userId, t);
 }
-async function engineAiBudgetGate(userId, lane = "general") {
-  if (!aiCostDisciplineEnabled()) return { allowed: true, reserveBlocked: false };
+function laneThresholds(cap) {
+  const reserve = aiBudgetReserveEnabled() ? engineAiBudgetReserveCents() : 0;
+  const fxReserve = aiBudgetFxReserveEnabled() ? engineAiBudgetFxReserveCents() : 0;
+  noteReserveConfig(reserve, cap);
+  return { fx: cap, protected: cap - fxReserve, general: cap - reserve };
+}
+function culpritOf(s) {
+  return s.protectedCents >= s.generalCents ? { lane: "protected", cents: s.protectedCents } : { lane: "general", cents: s.generalCents };
+}
+function nonFxBurnPerHour(s, nowMs) {
+  const nonFx = s.protectedCents + s.generalCents;
+  const samples = (s.samples || []).filter((x) => x.t <= nowMs && nowMs - x.t <= 2 * 36e5);
+  if (samples.length >= 2) {
+    const first = samples[0];
+    const spanH = (nowMs - first.t) / 36e5;
+    if (spanH >= 1 / 6) return Math.max(0, (nonFx - (first.protected + first.general)) / spanH);
+  }
+  const hoursSinceReset = (nowMs - Date.parse(`${s.day}T00:00:00.000Z`)) / 36e5;
+  return hoursSinceReset >= 0.5 ? Math.max(0, nonFx / hoursSinceReset) : 0;
+}
+function evaluateAiPoolWatchdog(userId, now = /* @__PURE__ */ new Date(), opts) {
+  const s = currentSpend(userId);
+  const cap = engineAiBudgetCents();
+  const fxReserve = engineAiBudgetFxReserveCents();
+  const londonHour = aiPoolLondonUtcHour();
+  const nowMs = now.getTime();
+  const remaining = Math.max(0, cap - s.cents);
+  const fxRemaining = Math.max(0, Math.min(fxReserve, remaining));
+  const culprit = culpritOf(s);
+  const burn = nonFxBurnPerHour(s, nowMs);
+  const londonMs = Date.parse(`${s.day}T${String(londonHour).padStart(2, "0")}:00:00.000Z`);
+  const preLondon = nowMs < londonMs;
+  const hoursToLondon = preLondon ? (londonMs - nowMs) / 36e5 : null;
+  const projectedRemaining = preLondon ? cap - (s.cents + burn * hoursToLondon) : null;
+  const status = (message) => ({
+    enabled: aiPoolWatchdogEnabled(),
+    level: s.watchdogUntil && s.watchdogUntil > nowMs ? s.watchdogLevel || 0 : 0,
+    culpritLane: s.watchdogCulpritLane || culprit.lane,
+    culpritCents: round3(culprit.cents),
+    burnCentsPerHour: round3(burn),
+    hoursToLondon: hoursToLondon === null ? null : round3(hoursToLondon),
+    londonOpenUtcHour: londonHour,
+    projectedRemainingAtLondonCents: projectedRemaining === null ? null : round3(projectedRemaining),
+    poolRemainingCents: round3(remaining),
+    fxReserveRemainingCents: round3(fxRemaining),
+    tightenedUntil: s.watchdogUntil && s.watchdogUntil > nowMs ? new Date(s.watchdogUntil).toISOString() : null,
+    alertCount: s.watchdogAlertCount || 0,
+    lastAlert: s.watchdogLastAlert || null,
+    message
+  });
+  if (!aiPoolWatchdogEnabled() || cap < fxReserve * 2) return status("pool watchdog off \u2014 static FX/protected/general tiers apply");
+  if (opts?.dryRun) return status(s.watchdogLevel > 0 ? `watchdog level ${s.watchdogLevel}: general/protected tightened until London; culprit lane ${s.watchdogCulpritLane || culprit.lane}; FX reserve ${round3(fxRemaining)}\xA2 intact` : `pool healthy: ${round3(remaining)}\xA2 left, FX reserve ${round3(fxRemaining)}\xA2 intact, non-FX burn ${round3(burn)}\xA2/h`);
+  s.watchdogLastEvalAt = nowMs;
+  if (!preLondon && s.watchdogUntil && nowMs >= s.watchdogUntil) {
+    s.watchdogLevel = 0;
+    s.watchdogGeneralCapCents = null;
+    s.watchdogProtectedCapCents = null;
+    s.watchdogUntil = null;
+    persistSoon(userId);
+  }
+  const target = fxReserve * 1.5;
+  let wantLevel = 0;
+  if (preLondon && s.cents >= cap * 0.4) {
+    if (projectedRemaining < fxReserve || remaining < target) wantLevel = 2;
+    else if (projectedRemaining < target) wantLevel = 1;
+  }
+  const escalated = wantLevel > (s.watchdogLevel || 0);
+  if (escalated) {
+    s.watchdogLevel = wantLevel;
+    s.watchdogUntil = londonMs;
+    s.watchdogCulpritLane = culprit.lane;
+    const t = laneThresholds(cap);
+    const freeze = (current2, ceiling) => Math.min(current2 ?? Number.POSITIVE_INFINITY, ceiling, s.cents);
+    if (wantLevel >= 1) {
+      s.watchdogGeneralCapCents = freeze(s.watchdogGeneralCapCents, t.general);
+      s.watchdogProtectedCapCents = wantLevel >= 2 ? freeze(s.watchdogProtectedCapCents, t.protected) : Math.min(s.watchdogProtectedCapCents ?? Number.POSITIVE_INFINITY, cap - target);
+    }
+    persistSoon(userId);
+  }
+  const drained = remaining < fxReserve / 2;
+  const lowBeforeLondon = preLondon && remaining < target;
+  if ((escalated || lowBeforeLondon || drained) && nowMs - (s.watchdogLastAlertAt || 0) >= 36e5) {
+    s.watchdogLastAlertAt = nowMs;
+    s.watchdogAlertCount = (s.watchdogAlertCount || 0) + 1;
+    const msg = `[ai-pool-watchdog] user ${userId}: pool ${round3(s.cents)}\xA2/${cap}\xA2 spent, ${round3(remaining)}\xA2 left (FX reserve intact: ${round3(fxRemaining)}\xA2 of ${fxReserve}\xA2); lane spend fx=${round3(s.fxCents)}\xA2 protected=${round3(s.protectedCents)}\xA2 general=${round3(s.generalCents)}\xA2 \u2014 culprit lane: ${culprit.lane} (${round3(culprit.cents)}\xA2); non-FX burn ${round3(burn)}\xA2/h` + (preLondon ? `, projected ${round3(projectedRemaining)}\xA2 left at London (${String(londonHour).padStart(2, "0")}:00 UTC, ${round3(hoursToLondon)}h away)` : ", London already open") + (s.watchdogLevel > 0 ? `; watchdog level ${s.watchdogLevel} \u2014 general/protected tightened until London, FX confirmations untouched, cap unchanged` : "; no tightening yet");
+    s.watchdogLastAlert = msg;
+    console.warn(msg);
+    persistSoon(userId);
+    return status(msg);
+  }
+  return status(s.watchdogLevel > 0 ? `watchdog level ${s.watchdogLevel}: general/protected tightened until London (${String(londonHour).padStart(2, "0")}:00 UTC); culprit lane ${s.watchdogCulpritLane || culprit.lane}; FX reserve ${round3(fxRemaining)}\xA2 intact` : `pool healthy: ${round3(remaining)}\xA2 left, FX reserve ${round3(fxRemaining)}\xA2 intact, non-FX burn ${round3(burn)}\xA2/h`);
+}
+function runAiPoolWatchdogTick(now = /* @__PURE__ */ new Date()) {
+  if (!aiPoolWatchdogEnabled()) return [];
+  const out = [];
+  spendByUser.forEach((_s, userId) => {
+    try {
+      out.push(evaluateAiPoolWatchdog(userId, now));
+    } catch {
+    }
+  });
+  return out;
+}
+function startAiPoolWatchdog() {
+  if (poolWatchdogStarted) return;
+  poolWatchdogStarted = true;
+  const tick = () => {
+    try {
+      runAiPoolWatchdogTick();
+    } catch (e) {
+      console.error("[ai-pool-watchdog] tick failed (non-fatal):", e?.message || e);
+    }
+  };
+  const t = setInterval(tick, 5 * 6e4);
+  if (typeof t.unref === "function") t.unref();
+  console.log("[ai-pool-watchdog] started \u2014 FX reserve / London coverage checks every 5 min (AI_POOL_WATCHDOG=off kills it).");
+}
+async function engineAiBudgetGate(userId, lane = "general", now = /* @__PURE__ */ new Date()) {
+  if (!aiCostDisciplineEnabled()) return { allowed: true, reserveBlocked: false, blockedBy: null };
   try {
     const cap = engineAiBudgetCents();
-    if (cap <= 0) return { allowed: false, reserveBlocked: false };
+    if (cap <= 0) return { allowed: false, reserveBlocked: false, blockedBy: "cap" };
     await ensureLoaded(userId);
     const s = currentSpend(userId);
-    if (s.cents >= cap) return { allowed: false, reserveBlocked: false };
-    if (lane === "general" && aiBudgetReserveEnabled()) {
-      const reserve = engineAiBudgetReserveCents();
-      noteReserveConfig(reserve, cap);
-      if (reserve > 0 && s.cents >= cap - reserve) {
-        return { allowed: false, reserveBlocked: true };
+    if (s.cents >= cap) return { allowed: false, reserveBlocked: false, blockedBy: "cap" };
+    if (lane !== "fx" && aiBudgetReserveEnabled()) {
+      if (aiPoolWatchdogEnabled() && now.getTime() - (s.watchdogLastEvalAt || 0) >= 5 * 6e4) {
+        try {
+          evaluateAiPoolWatchdog(userId, now);
+        } catch {
+        }
       }
+      const t = laneThresholds(cap);
+      let threshold = lane === "protected" ? t.protected : t.general;
+      let blockedBy = lane === "protected" ? "fx-reserve" : "reserve";
+      const tightened = lane === "protected" ? s.watchdogProtectedCapCents : s.watchdogGeneralCapCents;
+      if (aiPoolWatchdogEnabled() && tightened !== null && s.watchdogUntil && s.watchdogUntil > now.getTime() && tightened < threshold) {
+        threshold = tightened;
+        blockedBy = "watchdog";
+      }
+      if (s.cents >= threshold) return { allowed: false, reserveBlocked: true, blockedBy };
     }
-    return { allowed: true, reserveBlocked: false };
+    return { allowed: true, reserveBlocked: false, blockedBy: null };
   } catch {
-    return { allowed: true, reserveBlocked: false };
+    return { allowed: true, reserveBlocked: false, blockedBy: null };
   }
 }
 async function engineAiBudgetAllows(userId, lane = "general") {
@@ -14581,29 +14770,66 @@ function meterEngineAiConfirmation(userId, units = 1, lane = "general") {
   const cost = engineAiEstCentsPerCall() * u;
   s.cents += cost;
   s.calls += u;
-  if (lane === "protected") s.protectedCents += cost;
+  if (lane === "fx") s.fxCents += cost;
+  else if (lane === "protected") s.protectedCents += cost;
   else s.generalCents += cost;
+  const nowMs = Date.now();
+  if (!Array.isArray(s.samples)) s.samples = [];
+  const last2 = s.samples[s.samples.length - 1];
+  if (!last2 || nowMs - last2.t >= 3e4) {
+    s.samples.push({ t: nowMs, fx: s.fxCents, protected: s.protectedCents, general: s.generalCents });
+    while (s.samples.length > 240 || s.samples.length > 0 && nowMs - s.samples[0].t > 3 * 36e5) s.samples.shift();
+  }
   persistSoon(userId);
 }
 function engineAiSpendToday(userId) {
   const s = currentSpend(userId);
+  const cap = engineAiBudgetCents();
+  const remaining = Math.max(0, cap - s.cents);
+  const fxReserve = engineAiBudgetFxReserveCents();
   return {
-    cents: Math.round(s.cents * 1e3) / 1e3,
+    cents: round3(s.cents),
     calls: s.calls,
     blocked: s.blocked,
-    capCents: engineAiBudgetCents(),
+    capCents: cap,
+    poolRemainingCents: round3(remaining),
     reserveBlocked: s.reserveBlocked,
-    protectedCents: Math.round(s.protectedCents * 1e3) / 1e3,
-    generalCents: Math.round(s.generalCents * 1e3) / 1e3,
+    fxReserveBlocked: s.fxReserveBlocked || 0,
+    fxCents: round3(s.fxCents || 0),
+    protectedCents: round3(s.protectedCents),
+    generalCents: round3(s.generalCents),
+    laneSpendCents: { fx: round3(s.fxCents || 0), protected: round3(s.protectedCents), general: round3(s.generalCents) },
     reserveCents: engineAiBudgetReserveCents(),
-    reserveEnabled: aiBudgetReserveEnabled()
+    reserveEnabled: aiBudgetReserveEnabled(),
+    fxReserveCents: fxReserve,
+    fxReserveEnabled: aiBudgetFxReserveEnabled(),
+    fxReserveRemainingCents: round3(Math.max(0, Math.min(fxReserve, remaining))),
+    laneThresholdCents: laneThresholds(cap),
+    watchdog: evaluateAiPoolWatchdog(userId, /* @__PURE__ */ new Date(), { dryRun: true })
   };
+}
+async function engineAiPoolStatus(userId) {
+  try {
+    await ensureLoaded(userId);
+  } catch {
+  }
+  try {
+    evaluateAiPoolWatchdog(userId);
+  } catch {
+  }
+  return engineAiSpendToday(userId);
+}
+function aiPoolDailyReportLine(userId) {
+  const p = engineAiSpendToday(userId);
+  const wd = p.watchdog;
+  return `AI pool: $${(p.poolRemainingCents / 100).toFixed(2)} of $${(p.capCents / 100).toFixed(2)} left (FX reserve $${(p.fxReserveRemainingCents / 100).toFixed(2)} intact; lane spend fx ${p.fxCents}\xA2 / protected ${p.protectedCents}\xA2 / general ${p.generalCents}\xA2; ${p.blocked} budget-blocked calls today)` + (wd.level > 0 ? ` \u2014 watchdog level ${wd.level}, culprit lane ${wd.culpritLane}, general/protected tightened until London` : " \u2014 watchdog normal");
 }
 function noteEngineAiBudgetBlock(userId, opts) {
   if (!aiCostDisciplineEnabled()) return;
   const s = currentSpend(userId);
   s.blocked += 1;
   if (opts?.reserve) s.reserveBlocked += 1;
+  if (opts?.fxReserve) s.fxReserveBlocked = (s.fxReserveBlocked || 0) + 1;
   persistSoon(userId);
 }
 function engineAiBudgetError() {
@@ -14617,7 +14843,10 @@ function engineAiBudgetError() {
 }
 function engineAiBudgetSummary() {
   const day = utcDay();
-  let users2 = 0, cents = 0, calls = 0, blocked = 0, reserveBlocked = 0, protectedCents = 0, generalCents = 0;
+  let users2 = 0, cents = 0, calls = 0, blocked = 0, reserveBlocked = 0, fxReserveBlocked = 0;
+  let fxCents = 0, protectedCents = 0, generalCents = 0;
+  let watchdogUsersTightened = 0, watchdogMaxLevel = 0, watchdogAlertsToday = 0;
+  let watchdogLastAlert = null;
   spendByUser.forEach((s) => {
     if (s.day !== day) return;
     users2++;
@@ -14625,23 +14854,47 @@ function engineAiBudgetSummary() {
     calls += s.calls;
     blocked += s.blocked;
     reserveBlocked += s.reserveBlocked;
+    fxReserveBlocked += s.fxReserveBlocked || 0;
+    fxCents += s.fxCents || 0;
     protectedCents += s.protectedCents;
     generalCents += s.generalCents;
+    if ((s.watchdogLevel || 0) > 0 && s.watchdogUntil && s.watchdogUntil > Date.now()) watchdogUsersTightened++;
+    watchdogMaxLevel = Math.max(watchdogMaxLevel, s.watchdogLevel || 0);
+    watchdogAlertsToday += s.watchdogAlertCount || 0;
+    if (s.watchdogLastAlert) watchdogLastAlert = s.watchdogLastAlert;
   });
+  const cap = engineAiBudgetCents();
+  const fxReserve = engineAiBudgetFxReserveCents();
   return {
     enabled: aiCostDisciplineEnabled(),
     allEngines: aiBudgetAllEnginesEnabled(),
-    capCentsPerUser: engineAiBudgetCents(),
+    capCentsPerUser: cap,
     estCentsPerCall: engineAiEstCentsPerCall(),
     usersTracked: users2,
-    spendCentsToday: Math.round(cents * 1e3) / 1e3,
+    spendCentsToday: round3(cents),
+    poolRemainingCentsToday: round3(Math.max(0, cap * users2 - cents)),
     callsToday: calls,
     blockedToday: blocked,
     reserveCents: engineAiBudgetReserveCents(),
     reserveEnabled: aiBudgetReserveEnabled(),
     reserveBlockedToday: reserveBlocked,
-    protectedSpendCentsToday: Math.round(protectedCents * 1e3) / 1e3,
-    generalSpendCentsToday: Math.round(generalCents * 1e3) / 1e3
+    fxReserveCents: fxReserve,
+    fxReserveEnabled: aiBudgetFxReserveEnabled(),
+    fxReserveBlockedToday: fxReserveBlocked,
+    fxReserveRemainingCentsToday: round3(Math.max(0, Math.min(fxReserve * users2, cap * users2 - cents))),
+    fxSpendCentsToday: round3(fxCents),
+    protectedSpendCentsToday: round3(protectedCents),
+    generalSpendCentsToday: round3(generalCents),
+    laneSpendCentsToday: { fx: round3(fxCents), protected: round3(protectedCents), general: round3(generalCents) },
+    laneThresholdCents: laneThresholds(cap),
+    watchdog: {
+      enabled: aiPoolWatchdogEnabled(),
+      londonOpenUtcHour: aiPoolLondonUtcHour(),
+      usersTightened: watchdogUsersTightened,
+      maxLevel: watchdogMaxLevel,
+      alertsToday: watchdogAlertsToday,
+      lastAlert: watchdogLastAlert
+    }
   };
 }
 function engineAiBudgetVerdict() {
@@ -14663,7 +14916,7 @@ function shouldLogBudgetBlock(userId) {
   lastBlockLogAt.set(userId, now);
   return true;
 }
-var reserveConfigWarned, spendByUser, loadStarted, persistTimers, lastBlockLogAt;
+var reserveConfigWarned, spendByUser, loadStarted, persistTimers, lastBlockLogAt, round3, poolWatchdogStarted;
 var init_ai_engine_budget = __esm({
   "server/services/ai-engine-budget.ts"() {
     "use strict";
@@ -14673,6 +14926,8 @@ var init_ai_engine_budget = __esm({
     loadStarted = /* @__PURE__ */ new Set();
     persistTimers = /* @__PURE__ */ new Map();
     lastBlockLogAt = /* @__PURE__ */ new Map();
+    round3 = (n) => Math.round(n * 1e3) / 1e3;
+    poolWatchdogStarted = false;
   }
 });
 
@@ -18672,7 +18927,9 @@ function newCryptoPlanCycle() {
   return { deepUsed: 0, deepCap: cryptoPlanMaxDeepPerCycle() };
 }
 async function runCryptoDeepStudy(input, client2) {
-  if (!await engineAiBudgetAllows(input.userId, "protected")) {
+  const _poolGate = await engineAiBudgetGate(input.userId, "protected");
+  if (!_poolGate.allowed) {
+    noteEngineAiBudgetBlock(input.userId, { reserve: _poolGate.reserveBlocked, fxReserve: _poolGate.blockedBy === "fx-reserve" || _poolGate.blockedBy === "watchdog" });
     throw engineAiBudgetError();
   }
   const { system, user } = buildCryptoWatchPlanPrompt(input);
@@ -44856,13 +45113,13 @@ function makeFailoverClient(clients, userId, opts) {
           if (engineBudget) {
             const gate = await engineAiBudgetGate(userId, engineLane);
             if (!gate.allowed) {
-              noteEngineAiBudgetBlock(userId, { reserve: gate.reserveBlocked });
+              noteEngineAiBudgetBlock(userId, { reserve: gate.reserveBlocked, fxReserve: gate.blockedBy === "fx-reserve" || gate.blockedBy === "watchdog" });
               if (shouldLogBudgetBlock(userId)) {
                 void Promise.resolve().then(() => (init_guard_events(), guard_events_exports)).then(({ logGuard: logGuard2 }) => logGuard2(
                   userId,
                   "ai_call_failed",
                   null,
-                  gate.reserveBlocked ? `daily AI budget reserve held \u2014 general engine AI calls paused to protect the FX/judges reserve until 00:00 UTC (cap $${(engineAiBudgetCents() / 100).toFixed(2)}/day, AI_BUDGET_RESERVE_CENTS)` : `daily AI budget reached \u2014 engine AI calls paused until 00:00 UTC (cap $${(engineAiBudgetCents() / 100).toFixed(2)}/day, AI_ENGINE_DAILY_BUDGET_CENTS)`,
+                  gate.reserveBlocked ? `daily AI budget reserve held \u2014 ${engineLane} engine AI calls paused to protect the ${gate.blockedBy === "reserve" ? "protected/FX reserve" : "FX reserve for MT5 confirmations"} until 00:00 UTC (cap $${(engineAiBudgetCents() / 100).toFixed(2)}/day, ${gate.blockedBy === "watchdog" ? "pool watchdog tightening" : "AI_BUDGET_FX_RESERVE_CENTS"})` : `daily AI budget reached \u2014 engine AI calls paused until 00:00 UTC (cap $${(engineAiBudgetCents() / 100).toFixed(2)}/day, AI_ENGINE_DAILY_BUDGET_CENTS)`,
                   { reason: gate.reserveBlocked ? "daily_ai_budget_reserve" : "daily_ai_budget", scope: "all_engines" },
                   "ai"
                 )).catch(() => {

@@ -255,7 +255,7 @@ async function main(): Promise<void> {
     check('D7 dry pool refuses BEFORE any call (402-shaped budget error)', budgetThrew);
     check('D8 service meters at exactly one call site, protected, 2 units; client never engine-marked',
       count(svcSrc, "meterEngineAiConfirmation(input.userId, 2, 'protected')") === 1 &&
-      svcSrc.includes("engineAiBudgetAllows(input.userId, 'protected')") &&
+      svcSrc.includes("engineAiBudgetGate(input.userId, 'protected')") &&
       !/engine:\s*true/.test(svcSrc));
   }
   {
