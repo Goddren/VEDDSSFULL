@@ -399,7 +399,9 @@ const LANE_R_SQL: Record<string, string> = {
     FROM win_mind_grades g
     JOIN fx_paper_trades t ON g.trade_ref = 'fxpaper:' || t.id::text AND t.user_id = g.user_id
     WHERE g.lane='fx' AND g.user_id=$1 AND t.status='closed'`,
-  polymarket: `SELECT g.id AS gid, NULL::double precision AS r FROM win_mind_grades g WHERE false`,
+  polymarket: `SELECT g.id AS gid, t.r_multiple AS r FROM win_mind_grades g
+    JOIN prediction_grades t ON g.trade_ref = 'pred:' || t.id::text AND t.user_id = g.user_id
+    WHERE g.lane='polymarket' AND g.user_id=$1 AND t.resolved_at IS NOT NULL AND t.r_multiple IS NOT NULL`, 
 };
 export function winMindVerdict(g: { confluence: number | null; regimeWouldBlock: boolean | null; spreadFlag: boolean | null; blocked: boolean }): string {
   if (g.blocked) return 'blocked — graded anyway so the block gotta prove itself';

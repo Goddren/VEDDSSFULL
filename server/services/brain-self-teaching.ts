@@ -559,12 +559,16 @@ export interface BrainMonitorLane {
 }
 export interface BrainMonitorReport {
   on: boolean; generatedAt: string;
-  switches: { explore: boolean; lessonDecay: boolean; autoPromote: boolean; liveSwitch: boolean; winMindActive: boolean };
+  switches: { explore: boolean; lessonDecay: boolean; autoPromote: boolean; liveSwitch: boolean; winMindActive: boolean; propPnlBrain: boolean };
   /** Trades Learned: persisted brain fallback (Dec 14 — in-memory read 0
    *  after restart while disk brain held 44 trades / 38%). */
   tradesLearned: { count: number; winRate: number | null; source: string };
   lanes: BrainMonitorLane[];
   promotions: AutoPromotionRow[];
+  /** Prop-account day grades (prop-pnl-brain.ts, source prop_daily) —
+   *  a separate day-level bucket beside the lanes; never counted in
+   *  trade stats or mastery. Null only on read failure. */
+  propDaily: import('./prop-pnl-brain').PropDailyReport | null;
   /** Plain-language daily rundown lines (chat/email-ready payload). */
   summary: string[];
 }
@@ -615,9 +619,10 @@ export async function getBrainMonitorReport(userId: number): Promise<BrainMonito
       explore: brainExploreOn(), lessonDecay: brainLessonDecayOn(), autoPromote: brainAutoPromoteOn(),
       liveSwitch: process.env.BRAIN_LIVE_SWITCH !== 'off',
       winMindActive: process.env.WIN_MIND_ACTIVE !== 'off' && process.env.WIN_MIND !== 'off',
+      propPnlBrain: process.env.PROP_PNL_BRAIN !== 'off',
     },
     tradesLearned: { count: 0, winRate: null, source: 'none yet' },
-    lanes: [], promotions: [], summary: [],
+    lanes: [], promotions: [], propDaily: null, summary: [],
   };
   if (!base.on) return base;
   const now = Date.now();
@@ -700,6 +705,11 @@ export async function getBrainMonitorReport(userId: number): Promise<BrainMonito
     });
   }
   base.promotions = promotions;
+  // Prop day grades beside the lanes (dynamic import, fail-soft to
+  // null — the monitor never blanks over the day bucket).
+  base.propDaily = await import('./prop-pnl-brain')
+    .then((m) => m.getPropDailyBrainReport(userId))
+    .catch(() => null);
   base.summary = base.lanes.map((l) => {
     const mastered = l.mastery.filter((m) => m.stage === 'mastered').length;
     const proving = l.mastery.filter((m) => m.stage === 'proving').length;
@@ -716,6 +726,15 @@ export async function getBrainMonitorReport(userId: number): Promise<BrainMonito
       + (top ? `; closest: ${top.strategy} (${top.trades} trades, ${top.game.etaLabel}${top.game.needed.length ? '; still needs: ' + top.game.needed.join(', ') : ''})` : '; no closed shadow record yet')
       + (l.stalled ? ' ⚠️ STALLED: no opens in 48h while blocking' : '');
   });
+  if (base.propDaily && base.propDaily.summary.days > 0) {
+    const pd = base.propDaily.summary;
+    base.summary.push(
+      `Prop days (prop_daily, day-level only — not trades, not mastery): ${pd.winDays} green / ${pd.lossDays} red over ${pd.days} days, `
+      + `net ${pd.totalPnl < 0 ? '-' : ''}$${Math.abs(pd.totalPnl).toFixed(2)}`
+      + (pd.currentDrawdownFromPeak > 0 ? `, $${pd.currentDrawdownFromPeak.toFixed(2)} under the running peak` : '')
+      + (pd.guardBreaches ? `, ${pd.guardBreaches} guard-breach day(s)` : '')
+      + (base.propDaily.on ? '' : ' — grading paused (PROP_PNL_BRAIN=off), history shown'));
+  }
   return base;
 }
 

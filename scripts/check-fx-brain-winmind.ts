@@ -129,5 +129,36 @@ ok('panel winmind section', panel.includes('WinMindSection'));
 ok('vault home summary line', panel.includes('l.winMind.summaryLine'));
 ok('panel sources + trades learned', panel.includes('Books feeding this lane') && panel.includes('Trades learned'));
 
+// ── Dead-section wiring (Dec 14): display-only sections now graded ─────────
+import { btcPredictionR, sportsPickR, bracketContains } from '../server/services/prediction-grades';
+ok('btc SELL 30% call grades positive when price falls', (btcPredictionR('SELL', 100000, 99900) ?? 0) > 0);
+ok('btc BUY grades negative when price falls', (btcPredictionR('BUY', 100000, 99900) ?? 0) < 0);
+ok('btc NEUTRAL not graded as trade', btcPredictionR('NEUTRAL', 100000, 99900) === null);
+ok('sports win R from market price', sportsPickR(true, 40) === 1.5);
+ok('sports loss R = -1', sportsPickR(false, 40) === -1);
+ok('bracket contains price', bracketContains({ floorStrike: 99000, capStrike: 99250 }, 99100) === true);
+ok('bracket misses price', bracketContains({ floorStrike: 99000, capStrike: 99250 }, 99500) === false);
+const pg = src('server/services/prediction-grades.ts');
+ok('prediction grades stamp Win-Mind', pg.includes("tradeRef: `pred:${id}`"));
+ok('prediction grades kill switch', pg.includes("PREDICTION_GRADES !== 'off'"));
+ok('bracket context feature exported', pg.includes('noteKalshiBracketContext') && pg.includes('bracket_consensus'));
+ok('sports resolve vs final winner', pg.includes("game.status !== 'final'") && pg.includes('homeWon'));
+const routes2 = src('server/routes.ts');
+ok('btc5min endpoint records grade', routes2.includes("kind: 'btc5min'"));
+ok('poly sentiment endpoint records grade', routes2.includes("kind: 'poly_btc_sentiment'"));
+ok('kalshi bracket endpoint records grade', routes2.includes("kind: 'kalshi_btc_bracket'"));
+ok('sports predictions record shadow edge grades', routes2.includes("kind: 'sports_edge'"));
+ok('sports status honest STOPPED shadow note', routes2.includes('STOPPED = no paper/live orders'));
+ok('sports wiring never starts engine', !routes2.includes('startSportsEngine(uid)') && pg.includes('no engine starts'));
+ok('kalshi account $0 balance gate', routes2.includes('zero_balance_live_blocked_shadow_only'));
+ok('prediction-grades summary endpoint', routes2.includes('/api/prediction-grades'));
+const pe = src('client/src/pages/polymarket-engine.tsx');
+ok('UI labels graded sections', pe.includes('graded vs outcome') && pe.includes('sentiment graded') && pe.includes('bracket = grade context'));
+ok('UI shows $0 balance note + sports shadow note', pe.includes('balanceNote') && pe.includes('shadowNote'));
+const sp = src('server/services/sports-predictor.ts');
+ok('sports predictor exposes homeWon', sp.includes('homeWon:'));
+const wm2 = src('server/services/win-mind.ts');
+ok('win-mind polymarket R joins prediction grades', wm2.includes("'pred:' || t.id::text"));
+
 console.log(`\ncheck-fx-brain-winmind: ${pass} pass, ${fail} fail`);
 if (fail) process.exit(1);

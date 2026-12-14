@@ -230,7 +230,8 @@ export async function rebuildDailyLedgerFromClosedTrades(
     );
   }
 
-  // Replace the connection's ledger atomically.
+  // Replace the connection's ledger atomically. (Prop daily -> FX brain
+  // grading hooks in after the commit below.)
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -254,6 +255,13 @@ export async function rebuildDailyLedgerFromClosedTrades(
   } finally {
     client.release();
   }
+  // Grade the rebuilt days into the FX brain's separate prop_daily
+  // bucket (prop-pnl-brain.ts) — re-grades in place, prunes removed
+  // days, never touches trade stats. Fire-and-forget, fail-soft.
+  try {
+    const { gradePropDailySoon } = await import('./prop-pnl-brain');
+    gradePropDailySoon(userId, connectionId, connectionType);
+  } catch { /* learning hook must never break the ledger */ }
 
   let totalPositive = 0, maxDay = 0, maxDayDate: string | null = null;
   for (const [day, pnl] of Array.from(byDay)) {
@@ -285,6 +293,13 @@ export async function recordRealizedPnl(
        DO UPDATE SET realized_pnl = prop_firm_daily_pnl.realized_pnl + $5, updated_at = now()`,
       [userId, connectionId, connectionType, dateStr, realizedPnlDelta]
     );
+    // New/updated day -> grade it into the FX brain's prop_daily day
+    // bucket right away (idempotent upsert; today stays provisional
+    // until it closes out). Learning only, fail-soft.
+    try {
+      const { gradePropDailySoon } = await import('./prop-pnl-brain');
+      gradePropDailySoon(userId, connectionId, connectionType);
+    } catch { /* learning hook must never break the ledger */ }
   } catch (err: any) {
     console.error('[Consistency] Failed to record daily P&L (non-fatal):', err?.message ?? err);
   }

@@ -757,7 +757,7 @@ export default function PolymarketEnginePage() {
           <p className="text-[10px] text-blue-200/80">
             <span className="font-bold text-blue-300">US-accessible.</span>{' '}
             Price predictions use the Binance public API — no geo-restriction, no account required.
-            Polymarket prediction markets below are supplemental context only.
+            Polymarket sentiment below is shadow-graded vs the real BTC move — it feeds the brain now, not just the screen.
           </p>
         </div>
 
@@ -767,6 +767,7 @@ export default function PolymarketEnginePage() {
             <div className="flex items-center gap-2">
               <Zap className="w-4 h-4 text-cyan-400" />
               <h2 className="text-sm font-bold text-white">5-Min BTC Prediction</h2>
+              <span className="text-[9px] text-violet-300 bg-violet-500/15 border border-violet-500/30 px-1.5 py-0.5 rounded">🧠 graded vs outcome</span>
               <span className="text-[9px] text-gray-500 bg-gray-800/60 px-1.5 py-0.5 rounded">
                 {btcPred?.source === "coinbase" ? "Coinbase BTC-USD" : "Binance BTCUSDT"}
               </span>
@@ -922,6 +923,7 @@ export default function PolymarketEnginePage() {
                 <div className="flex items-center gap-2">
                   <BarChart2 className="w-4 h-4 text-indigo-400" />
                   <h2 className="text-sm font-bold text-white">Kalshi BTC Markets</h2>
+                  <span className="text-[9px] text-violet-300 bg-violet-500/15 border border-violet-500/30 px-1.5 py-0.5 rounded">🧠 bracket = grade context</span>
                   <span className="text-[9px] text-indigo-300 bg-indigo-500/20 border border-indigo-500/30 px-1.5 py-0.5 rounded">
                     CFTC-Regulated · US-Legal
                   </span>
@@ -1111,6 +1113,11 @@ export default function PolymarketEnginePage() {
                 </div>
                 <button onClick={() => disconnectKalshiMutation.mutate()} className="text-[9px] text-red-400/70 hover:text-red-400 ml-2">Disconnect</button>
               </div>
+              {(kalshiAccount as any)?.balanceNote && (
+                <p className="text-[10px] font-medium text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg px-3 py-2">
+                  ⚠️ {(kalshiAccount as any).balanceNote}
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -1125,6 +1132,7 @@ export default function PolymarketEnginePage() {
             <div className="flex items-center gap-2">
               <Info className="w-4 h-4 text-gray-500" />
               <span className="text-xs font-bold text-gray-400">Polymarket BTC Markets (supplemental)</span>
+              <span className="text-[9px] text-violet-300 bg-violet-500/15 border border-violet-500/30 px-1.5 py-0.5 rounded">🧠 sentiment graded</span>
               <span className="text-[9px] text-amber-400/80 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded">Not US-accessible</span>
             </div>
             {showPolymarkets ? <ChevronUp className="w-4 h-4 text-gray-500" /> : <ChevronDown className="w-4 h-4 text-gray-500" />}
@@ -1134,7 +1142,7 @@ export default function PolymarketEnginePage() {
             <div className="px-4 pb-4 space-y-2">
               <p className="text-[9px] text-gray-500 pb-1">
                 Near-term BTC price markets (≤30 days). Polymarket is not available to US residents.
-                Use as supplemental market sentiment only.
+                Sentiment is shadow-graded against the 1-hour BTC move — the brain learns whether to trust it.
               </p>
               {!polyData || polyData.markets.length === 0 ? (
                 <p className="text-[10px] text-gray-600 text-center py-3">
@@ -1259,6 +1267,12 @@ export default function PolymarketEnginePage() {
                   </div>
                 </div>
 
+                {sportsEngine?.shadowNote && (
+                  <p className="text-[10px] text-purple-200/80 bg-purple-500/10 border border-purple-500/25 rounded-lg px-3 py-2">
+                    🧠 {sportsEngine.shadowNote}
+                    {sportsEngine.shadowLearning ? ` Shadow record: ${sportsEngine.shadowLearning.resolved} resolved, ${sportsEngine.shadowLearning.winRate == null ? "—" : Math.round(sportsEngine.shadowLearning.winRate * 100) + "% wins"}, ${sportsEngine.shadowLearning.avgR == null ? "—" : (sportsEngine.shadowLearning.avgR >= 0 ? "+" : "") + sportsEngine.shadowLearning.avgR.toFixed(2) + "R avg"}.` : " No shadow picks resolved yet."}
+                  </p>
+                )}
                 {/* Config values summary */}
                 {sportsEngine?.config && !showSportsConfig && (
                   <div className="flex gap-3 text-[9px] text-gray-500">
