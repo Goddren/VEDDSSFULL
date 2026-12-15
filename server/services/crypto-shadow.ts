@@ -654,6 +654,19 @@ export async function runCryptoShadowAll(userId: number, cfg: any, symbols: stri
   // candidate below; the strategy-key set is the lane's live runner
   // keys plus the synthesized composite.
   const plansOn = cryptoWatchPlansEnabled();
+  // Plan-starvation fallback (Dec 15 P1, mirrors Kalshi #180): if the
+  // watch-plan layer has produced NO shadow entry in 48h, mechanical
+  // entries resume (cap 2/cycle, tagged) so the lane can learn again.
+  // Kill switch CRYPTO_PLAN_STALL_FALLBACK=off.
+  let planStarved = false; let starvedOpened = 0;
+  if (plansOn && process.env.CRYPTO_PLAN_STALL_FALLBACK !== 'off') {
+    try {
+      const { rows: lastRows } = await pool.query(
+        `SELECT max(opened_at) AS last_open FROM crypto_shadow_trades WHERE user_id=$1`, [userId]);
+      const last = lastRows[0]?.last_open ? new Date(lastRows[0].last_open).getTime() : 0;
+      planStarved = Date.now() - last > 48 * 3600_000;
+    } catch { planStarved = false; }
+  }
   const planCycle = newCryptoPlanCycle();
   const planStrategyKeys = new Set([...Object.keys(deps.runners), 'composite_autonomous']);
 
@@ -784,7 +797,10 @@ export async function runCryptoShadowAll(userId: number, cfg: any, symbols: stri
             currentPrice: price,
           }, planCycle, { strategyKeys: planStrategyKeys });
         } catch { res = { action: 'fallback' }; }
-        if (res.action === 'skip') continue;
+        if (res.action === 'skip') {
+          if (planStarved && starvedOpened < 2) { starvedOpened++; tags.push('plan_starved_fallback'); }
+          else continue;
+        }
         viaPlan = res.action === 'triggered';
       }
       const ins = await pool.query(
@@ -799,7 +815,7 @@ export async function runCryptoShadowAll(userId: number, cfg: any, symbols: stri
         const regime = classifyRegime({ h1Trend, h4Trend, atrPct: ctx.atr_pct });
         const family = strategyFamily(strat);
         const conf = confluenceScore({ viaPlan, htfAligned: aligned, direction, fundingRate: null });
-        stampWinMind({
+        await stampWinMind({
           lane: 'crypto', userId, tradeRef: `cryptoshadow:${id}`, strategy: strat,
           regime, family, regimeWouldBlock: regimeWouldBlock(family, regime),
           confluence: conf.score, confluenceLegs: conf.legs,

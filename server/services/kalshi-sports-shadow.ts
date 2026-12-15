@@ -51,9 +51,11 @@ const MAX_ENTRY_CENTS = () => Math.floor(num('KALSHI_SPORTS_SHADOW_MAX_ENTRY_CEN
 const SPREAD_MAX_CENTS = () => Math.floor(num('KALSHI_SPORTS_SHADOW_SPREAD_MAX_CENTS', 10));
 const MAX_OPEN = () => Math.floor(num('KALSHI_SPORTS_SHADOW_MAX_OPEN', 40));
 const MAX_PER_CYCLE = () => Math.floor(num('KALSHI_SPORTS_SHADOW_MAX_PER_CYCLE', 10));
-const ODDSPAPI_ODDS_CALL_CAP = () => Math.floor(num('KALSHI_SPORTS_ODDSPAPI_CALL_CAP', 8));
+const ODDSPAPI_ODDS_CALL_CAP = () => Math.floor(num('KALSHI_SPORTS_ODDSPAPI_CALL_CAP', 18)); // global ceiling/cycle
+const ODDSPAPI_PER_LEAGUE_CAP = () => Math.floor(num('KALSHI_SPORTS_ODDSPAPI_CALL_CAP_PER_LEAGUE', 4));
+const CATALOG_TTL_MS = () => num('KALSHI_SPORTS_CATALOG_TTL_H', 24) * 3600_000;
 const NOTIONAL_USD = () => num('KALSHI_SPORTS_SHADOW_NOTIONAL_USD', 100);
-const EVERY_MS = () => num('KALSHI_SPORTS_SHADOW_EVERY_MIN', 360) * 60_000;
+const EVERY_MS = () => num('KALSHI_SPORTS_SHADOW_EVERY_MIN', 120) * 60_000;
 
 // ── leagues ─────────────────────────────────────────────────────────────────
 export interface LeagueConfig {
@@ -150,6 +152,58 @@ export function matchKalshiGame(game: KalshiGame, bookGames: BookGame[]): BookGa
   }
   return candidates.length === 1 ? candidates[0] : null;
 }
+/** matchKalshiGame with the skip reason — ambiguous vs no candidate
+ *  were indistinguishable before, so zero-match cycles taught nothing. */
+export function matchKalshiGameDiag(game: KalshiGame, bookGames: BookGame[]):
+  { match: BookGame | null; candidates: number; reason: 'matched' | 'no_candidate' | 'ambiguous' } {
+  const closeMs = new Date(game.closeTime).getTime();
+  let candidates = 0; let only: BookGame | null = null;
+  for (const bg of bookGames) {
+    if (bg.league !== game.league) continue;
+    const startMs = new Date(bg.commenceTime).getTime();
+    if (!Number.isFinite(closeMs) || !Number.isFinite(startMs)) continue;
+    if (Math.abs(closeMs - startMs) > 36 * 3600_000) continue;
+    const [k0, k1] = game.sides;
+    const direct = kalshiTeamMatches(k0.teamLabel, bg.sides[0].team) && kalshiTeamMatches(k1.teamLabel, bg.sides[1].team);
+    const crossed = kalshiTeamMatches(k0.teamLabel, bg.sides[1].team) && kalshiTeamMatches(k1.teamLabel, bg.sides[0].team);
+    if (direct || crossed) { candidates++; only = bg; }
+  }
+  if (candidates === 1) return { match: only, candidates, reason: 'matched' };
+  return { match: null, candidates, reason: candidates > 1 ? 'ambiguous' : 'no_candidate' };
+}
+
+/** League filter for OddsPapi fixtures: the sport pool is global
+ *  (NFL+NCAAF share 'american-football'), so a fixture only earns an
+ *  odds call when BOTH participants match a Kalshi game in THIS league
+ *  inside the window. Tournament/category name, when present, must not
+ *  contradict the league tokens. Pure, check-pinned. */
+export const LEAGUE_TOKENS: Record<string, string[]> = {
+  NFL: ['nfl', 'national football league'], NBA: ['nba', 'national basketball association'],
+  MLB: ['mlb', 'major league baseball'], NHL: ['nhl', 'national hockey league'],
+  NCAAF: ['ncaa', 'college football'], NCAAB: ['ncaa', 'college basketball', 'ncaab'],
+};
+export function fixtureLeagueOk(fixture: any, leagueKey: string): boolean {
+  const name = String(fixture?.tournamentName ?? fixture?.categoryName ?? fixture?.leagueName ?? fixture?.tournament?.name ?? '').toLowerCase();
+  if (!name) return true; // no signal — team pre-filter decides
+  const tokens = LEAGUE_TOKENS[leagueKey] ?? [];
+  // Only reject when the name clearly names a DIFFERENT known league.
+  const named = Object.entries(LEAGUE_TOKENS).filter(([, ts]) => ts.some((t) => name.includes(t))).map(([k]) => k);
+  return named.length === 0 || named.includes(leagueKey);
+}
+export function fixtureMatchesKalshiGame(fixture: any, games: KalshiGame[], nowMs = Date.now()): KalshiGame | null {
+  const t1 = String(fixture?.participant1Name ?? ''), t2 = String(fixture?.participant2Name ?? '');
+  if (!t1 || !t2) return null;
+  const startMs = new Date(String(fixture?.startTime ?? fixture?.commenceTime ?? '')).getTime();
+  if (Number.isFinite(startMs) && (startMs < nowMs - 15 * 60_000 || startMs > nowMs + 48 * 3600_000)) return null;
+  for (const g of games) {
+    const [k0, k1] = g.sides;
+    const direct = kalshiTeamMatches(k0.teamLabel, t1) && kalshiTeamMatches(k1.teamLabel, t2);
+    const crossed = kalshiTeamMatches(k0.teamLabel, t2) && kalshiTeamMatches(k1.teamLabel, t1);
+    if (direct || crossed) return g;
+  }
+  return null;
+}
+
 /** Which book side a Kalshi side corresponds to (0/1), or -1. */
 export function bookSideIndexFor(game: KalshiGame, sideIdx: 0 | 1, bg: BookGame): number {
   const label = game.sides[sideIdx].teamLabel;
@@ -322,56 +376,98 @@ async function oddspapiSportId(league: LeagueConfig, fetcher: JsonFetcher): Prom
       const id = Number(s?.id ?? s?.sportId);
       if (slug && Number.isFinite(id)) map.set(slug, id);
     }
-    _papiSportsCache.map = map; _papiSportsCache.at = Date.now();
+    if (map.size > 0) { _papiSportsCache.map = map; _papiSportsCache.at = Date.now(); } // never cache empty
   }
   for (const [slug, id] of Array.from(_papiSportsCache.map.entries())) if (slug.includes(league.oddspapiSportSlug)) return id;
   return null;
 }
 
-async function fetchOddsPapiGames(league: LeagueConfig, fetcher: JsonFetcher, oddsCallBudget: { left: number }): Promise<BookGame[]> {
+export interface LeagueDiag {
+  kalshiGames: number; fixturesSeen: number; fixturesTeamMatched: number;
+  oddsCallsUsed: number; oddsErrors: number; mlExtractNull: number; catalogEmpty: number;
+  bookGames: number; matched: number; ambiguous: number; unmatched: number;
+  startedSkip: number; budgetExhausted: boolean;
+}
+export const emptyLeagueDiag = (): LeagueDiag => ({
+  kalshiGames: 0, fixturesSeen: 0, fixturesTeamMatched: 0, oddsCallsUsed: 0,
+  oddsErrors: 0, mlExtractNull: 0, catalogEmpty: 0, bookGames: 0, matched: 0,
+  ambiguous: 0, unmatched: 0, startedSkip: 0, budgetExhausted: false,
+});
+async function fetchOddsPapiGames(
+  league: LeagueConfig, fetcher: JsonFetcher, oddsCallBudget: { left: number },
+  targets: KalshiGame[] = [], diag: LeagueDiag = emptyLeagueDiag(),
+  fixtureCache: Map<string, BookGame | null> = new Map(),
+): Promise<BookGame[]> {
   const key = process.env.ODDSPAPI_KEY as string;
   const sportId = await oddspapiSportId(league, fetcher);
   if (sportId == null) return [];
   const from = new Date(Date.now() - 12 * 3600_000).toISOString();
   const to = new Date(Date.now() + 4 * 24 * 3600_000).toISOString();
   const fx = await fetcher(`https://api.oddspapi.io/v4/fixtures?sportId=${sportId}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&apiKey=${encodeURIComponent(key)}`);
-  const fixtures = (Array.isArray(fx) ? fx : fx?.data ?? []).filter((f: any) => f?.hasOdds !== false);
+  const allFixtures = (Array.isArray(fx) ? fx : fx?.data ?? []).filter((f: any) => f?.hasOdds !== false);
+  diag.fixturesSeen += allFixtures.length;
+  // League filter BEFORE spending odds budget: only fixtures whose both
+  // teams match a Kalshi game in this league, soonest first.
+  const fixtures = allFixtures
+    .filter((f: any) => fixtureLeagueOk(f, league.key) && fixtureMatchesKalshiGame(f, targets))
+    .sort((a: any, b: any) => String(a?.startTime ?? '').localeCompare(String(b?.startTime ?? '')));
+  diag.fixturesTeamMatched += fixtures.length;
   // Market-name catalog (one call per league per day, cached in-process).
   const catKey = `cat:${sportId}`;
-  let names = _papiCatalogCache.get(catKey);
+  const cached = _papiCatalogCache.get(catKey);
+  let names = cached && Date.now() - cached.at < CATALOG_TTL_MS() ? cached.names : undefined;
   if (!names) {
     names = new Map<string, string>();
     try {
       const cat = await fetcher(`https://api.oddspapi.io/v4/markets?sportId=${sportId}&apiKey=${encodeURIComponent(key)}`);
       const list = Array.isArray(cat) ? cat : cat?.data ?? cat?.markets ?? [];
       for (const m of list) { const id = String(m?.id ?? m?.marketId ?? ''); if (id) names.set(id, String(m?.name ?? '')); }
-    } catch { /* catalog optional — extractor falls back to named outcomes */ }
-    _papiCatalogCache.set(catKey, names);
+    } catch { /* catalog failure: do NOT cache - retry next cycle */ }
+    if (names.size > 0) _papiCatalogCache.set(catKey, { at: Date.now(), names });
+    else diag.catalogEmpty++;
   }
   const out: BookGame[] = [];
   for (const f of fixtures) {
-    if (oddsCallBudget.left <= 0) break;
     const fixtureId = String(f?.fixtureId ?? f?.id ?? '');
     if (!fixtureId) continue;
-    oddsCallBudget.left--;
+    const seen = fixtureCache.get(fixtureId);
+    if (seen !== undefined) { if (seen) out.push({ ...seen, league: league.key }); continue; }
+    if (oddsCallBudget.left <= 0) { diag.budgetExhausted = true; break; }
+    oddsCallBudget.left--; diag.oddsCallsUsed++;
     try {
       const odds = await fetcher(`https://api.oddspapi.io/v4/odds?fixtureId=${encodeURIComponent(fixtureId)}&apiKey=${encodeURIComponent(key)}`);
       const ml = extractOddsPapiMoneyline(f, odds?.data ?? odds, names);
-      if (!ml) continue;
-      out.push({
+      if (!ml) { diag.mlExtractNull++; fixtureCache.set(fixtureId, null); continue; }
+      const bg: BookGame = {
         source: 'oddspapi', league: league.key, bookmaker: ml.bookmaker,
         commenceTime: String(f?.startTime ?? f?.commenceTime ?? ''), sides: ml.sides,
-      });
-    } catch { /* one bad fixture never blocks the league */ }
+      };
+      fixtureCache.set(fixtureId, bg);
+      out.push(bg);
+    } catch { diag.oddsErrors++; }
   }
   return out;
 }
-const _papiCatalogCache = new Map<string, Map<string, string>>();
+const _papiCatalogCache = new Map<string, { at: number; names: Map<string, string> }>();
 
 // ── cycle ───────────────────────────────────────────────────────────────────
 export interface SportsShadowCycleResult {
   opened: number; resolved: number; snapshots: number; matched: number; evaluated: number;
   source: string | null; reasons: string[]; at: string;
+  leagueDiag: Record<string, LeagueDiag>;
+}
+/** Persist cycle + skip reasons so a zero-match cycle is diagnosable
+ *  after restart (reasons used to live only in memory). Fail-soft. */
+async function persistSportsCycle(userId: number, r: SportsShadowCycleResult): Promise<void> {
+  try {
+    await ensureKalshiSportsShadowTables();
+    await pool.query(
+      `INSERT INTO kalshi_sports_shadow_cycles
+         (user_id, source, evaluated, matched, opened, resolved, reasons, league_diag)
+       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb)`,
+      [userId, r.source, r.evaluated, r.matched, r.opened, r.resolved,
+       JSON.stringify(r.reasons.slice(0, 40)), JSON.stringify(r.leagueDiag)]);
+  } catch { /* diagnostics never break the lane */ }
 }
 let _lastCycle: SportsShadowCycleResult | null = null;
 export function lastSportsShadowCycle(): SportsShadowCycleResult | null { return _lastCycle; }
@@ -379,9 +475,9 @@ export function lastSportsShadowCycle(): SportsShadowCycleResult | null { return
 export async function runKalshiSportsShadowCycle(userId: number): Promise<SportsShadowCycleResult> {
   const result: SportsShadowCycleResult = {
     opened: 0, resolved: 0, snapshots: 0, matched: 0, evaluated: 0,
-    source: configuredOddsSource(), reasons: [], at: new Date().toISOString(),
+    source: configuredOddsSource(), reasons: [], at: new Date().toISOString(), leagueDiag: {},
   };
-  if (!sportsOddsShadowEnabled()) { result.reasons.push('disabled (KALSHI_SPORTS_ODDS=off)'); _lastCycle = result; return result; }
+  if (!sportsOddsShadowEnabled()) { result.reasons.push('disabled (KALSHI_SPORTS_ODDS=off)'); _lastCycle = result; await persistSportsCycle(userId, result); return result; }
   await ensureKalshiSportsShadowTables();
 
   result.resolved = await resolveSportsShadowTrades(userId).catch(() => 0);
@@ -395,36 +491,59 @@ export async function runKalshiSportsShadowCycle(userId: number): Promise<Sports
   if (!source) {
     result.reasons.push('idle — no odds API key configured (ODDSPAPI_KEY / ODDS_API_KEY); lane is built and dormant');
     _lastCycle = result;
+    await persistSportsCycle(userId, result);
     return result;
   }
 
   const { rows: openCountRows } = await pool.query(
     `SELECT count(*)::int AS n FROM kalshi_sports_shadow_trades WHERE user_id=$1 AND status='open'`, [userId]);
   let openTotal = Number(openCountRows[0]?.n ?? 0);
-  const oddsBudget = { left: ODDSPAPI_ODDS_CALL_CAP() };
+  let globalOddsLeft = ODDSPAPI_ODDS_CALL_CAP();
+  const fixtureCache = new Map<string, BookGame | null>();
   const now = Date.now();
+  // Rotate league order each cycle so a binding global cap can't
+  // permanently starve the tail leagues.
+  const rot = Math.floor(now / EVERY_MS()) % LEAGUES.length;
+  const leagues = [...LEAGUES.slice(rot), ...LEAGUES.slice(0, rot)];
 
-  for (const league of LEAGUES) {
+  for (const league of leagues) {
+    const diag = emptyLeagueDiag();
+    result.leagueDiag[league.key] = diag;
     try {
       const games = await fetchKalshiGames(league).catch((e: any) => {
         result.reasons.push(`${league.key}: Kalshi markets unavailable (${e.message})`);
         return [] as KalshiGame[];
       });
-      if (!games.length) continue;
-      const bookGames = source === 'oddspapi'
-        ? await fetchOddsPapiGames(league, defaultFetcher, oddsBudget).catch(() => [] as BookGame[])
-        : await fetchOddsApiGames(league, defaultFetcher).catch(() => [] as BookGame[]);
-      if (!bookGames.length) { result.reasons.push(`${league.key}: no book games returned (${source})`); continue; }
+      diag.kalshiGames = games.length;
+      if (!games.length) { result.reasons.push(`${league.key}: no Kalshi games open`); continue; }
+      const budget = { left: Math.min(ODDSPAPI_PER_LEAGUE_CAP(), globalOddsLeft) };
+      let bookGames = source === 'oddspapi'
+        ? await fetchOddsPapiGames(league, defaultFetcher, budget, games, diag, fixtureCache)
+            .catch((e: any) => { result.reasons.push(`${league.key}: OddsPapi error (${e.message})`); return [] as BookGame[]; })
+        : await fetchOddsApiGames(league, defaultFetcher)
+            .catch((e: any) => { result.reasons.push(`${league.key}: OddsApi error (${e.message})`); return [] as BookGame[]; });
+      globalOddsLeft -= diag.oddsCallsUsed;
+      if (!bookGames.length && source === 'oddspapi' && process.env.ODDS_API_KEY) {
+        bookGames = await fetchOddsApiGames(league, defaultFetcher).catch(() => [] as BookGame[]);
+        if (bookGames.length) result.reasons.push(`${league.key}: OddsPapi empty, OddsApi fallback returned ${bookGames.length}`);
+      }
+      diag.bookGames = bookGames.length;
+      if (!bookGames.length) {
+        result.reasons.push(`${league.key}: no book games (fixtures ${diag.fixturesSeen}, team-matched ${diag.fixturesTeamMatched}, odds calls ${diag.oddsCallsUsed}, catalogEmpty ${diag.catalogEmpty}, mlNull ${diag.mlExtractNull}, budgetExhausted ${diag.budgetExhausted})`);
+        continue;
+      }
 
       for (const game of games) {
         result.evaluated++;
-        const bg = matchKalshiGame(game, bookGames);
-        if (!bg) continue;   // unmatched or ambiguous — skip, never guess
+        const md = matchKalshiGameDiag(game, bookGames);
+        const bg = md.match;
+        if (!bg) { if (md.reason === 'ambiguous') diag.ambiguous++; else diag.unmatched++; continue; }
+        diag.matched++;
         result.matched++;
         const probs = devigTwoWay(bg.sides[0].priceDec, bg.sides[1].priceDec);
         if (!probs) continue;
         const startMs = new Date(bg.commenceTime).getTime();
-        if (Number.isFinite(startMs) && startMs < now - 15 * 60_000) continue;  // pre-game benchmark only
+        if (Number.isFinite(startMs) && startMs < now - 15 * 60_000) { diag.startedSkip++; continue; }  // pre-game benchmark only
 
         const snapRows: KalshiPriceSnapshotInput[] = [];
         const openedTickers = new Set<string>();
@@ -492,6 +611,7 @@ export async function runKalshiSportsShadowCycle(userId: number): Promise<Sports
   }
 
   _lastCycle = result;
+  await persistSportsCycle(userId, result);
   return result;
 }
 

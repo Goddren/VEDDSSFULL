@@ -2723,6 +2723,16 @@ var init_schema = __esm({
       grossPnlPct: real("gross_pnl_pct"),
       // tp | sl | trail | max_hold | max_hold_unpriced | abandoned ... (2026-11-07)
       exitReason: text("exit_reason"),
+      // Exit state persisted (Dec 15 P1) so deploys don't reset peak /
+      // partial / trail / breakeven on open paper+shadow positions.
+      peakPrice: real("peak_price"),
+      troughPrice: real("trough_price"),
+      trailingActive: boolean("trailing_active"),
+      breakevenActive: boolean("breakeven_active"),
+      partialGainPct: real("partial_gain_pct"),
+      trailActivationPct: real("trail_activation_pct"),
+      trailDistancePct: real("trail_distance_pct"),
+      maxHoldMinutes: integer("max_hold_minutes"),
       updatedAt: timestamp("updated_at").defaultNow().notNull()
     });
     wearToEarnClaims = pgTable("wear_to_earn_claims", {
@@ -4042,7 +4052,8 @@ __export(runtime_state_exports, {
   getRuntimeStateStrict: () => getRuntimeStateStrict,
   insertRuntimeStateIfAbsent: () => insertRuntimeStateIfAbsent,
   loadRuntimeState: () => loadRuntimeState,
-  saveRuntimeState: () => saveRuntimeState
+  saveRuntimeState: () => saveRuntimeState,
+  saveRuntimeStateAsync: () => saveRuntimeStateAsync
 });
 function ensureRuntimeStateTable() {
   if (!ensured) {
@@ -4066,6 +4077,14 @@ function saveRuntimeState(scope, key, value) {
       console.error(`[runtime-state] save ${scope}/${key} failed (non-fatal):`, err?.message ?? err);
     }
   })();
+}
+async function saveRuntimeStateAsync(scope, key, value) {
+  await ensureRuntimeStateTable();
+  await pool.query(
+    `INSERT INTO runtime_state (scope, key, value, updated_at) VALUES ($1, $2, $3::jsonb, now())
+     ON CONFLICT (scope, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+    [scope, key, JSON.stringify(value)]
+  );
 }
 async function loadRuntimeState(scope) {
   try {
@@ -11059,8 +11078,8 @@ function ensureWinMindTable() {
   return _ensured;
 }
 function stampWinMind(s) {
-  if (!winMindOn()) return;
-  ensureWinMindTable().then(() => pool.query(
+  if (!winMindOn()) return Promise.resolve();
+  return ensureWinMindTable().then(() => pool.query(
     `INSERT INTO win_mind_grades (lane, user_id, trade_ref, strategy, regime, family,
          regime_would_block, confluence, confluence_legs, spread_flag, expectancy_bucket, size_multiplier)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12)
@@ -11079,7 +11098,7 @@ function stampWinMind(s) {
       s.expectancyBucket ?? null,
       s.sizeMultiplier ?? null
     ]
-  )).catch(() => {
+  )).then(() => void 0).catch(() => {
   });
 }
 async function getWinMindPanelReport(userId) {
@@ -20776,6 +20795,20 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
   let opened = 0;
   const shadowCfg = { ...cfg, directionFilter: "both" };
   const plansOn = cryptoWatchPlansEnabled();
+  let planStarved = false;
+  let starvedOpened = 0;
+  if (plansOn && process.env.CRYPTO_PLAN_STALL_FALLBACK !== "off") {
+    try {
+      const { rows: lastRows } = await pool.query(
+        `SELECT max(opened_at) AS last_open FROM crypto_shadow_trades WHERE user_id=$1`,
+        [userId]
+      );
+      const last3 = lastRows[0]?.last_open ? new Date(lastRows[0].last_open).getTime() : 0;
+      planStarved = Date.now() - last3 > 48 * 36e5;
+    } catch {
+      planStarved = false;
+    }
+  }
   const planCycle = newCryptoPlanCycle();
   const planStrategyKeys = /* @__PURE__ */ new Set([...Object.keys(deps.runners), "composite_autonomous"]);
   for (const symbol of symbols) {
@@ -20905,7 +20938,12 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
         } catch {
           res2 = { action: "fallback" };
         }
-        if (res2.action === "skip") continue;
+        if (res2.action === "skip") {
+          if (planStarved && starvedOpened < 2) {
+            starvedOpened++;
+            tags.push("plan_starved_fallback");
+          } else continue;
+        }
         viaPlan = res2.action === "triggered";
       }
       const ins = await pool.query(
@@ -20920,7 +20958,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
         const regime = classifyRegime2({ h1Trend, h4Trend, atrPct: ctx.atr_pct });
         const family = strategyFamily2(strat);
         const conf = confluenceScore2({ viaPlan, htfAligned: aligned, direction, fundingRate: null });
-        stampWinMind2({
+        await stampWinMind2({
           lane: "crypto",
           userId,
           tradeRef: `cryptoshadow:${id}`,
@@ -21202,7 +21240,12 @@ function ensureKalshiSportsShadowTables() {
       event_ticker text NOT NULL, market_ticker text NOT NULL, team text NOT NULL,
       book_prob_pct double precision, kalshi_ask_cents int, divergence_cents double precision,
       bookmaker text, odds_source text, commence_time timestamptz,
-      captured_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_sports_shadow_obs_time ON kalshi_sports_shadow_observations (captured_at)`)).then(() => void 0).catch((e) => {
+      captured_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_sports_shadow_obs_time ON kalshi_sports_shadow_observations (captured_at)`)).then(() => pool.query(`CREATE TABLE IF NOT EXISTS kalshi_sports_shadow_cycles (
+      id serial PRIMARY KEY, user_id int NOT NULL, source text,
+      evaluated int NOT NULL DEFAULT 0, matched int NOT NULL DEFAULT 0,
+      opened int NOT NULL DEFAULT 0, resolved int NOT NULL DEFAULT 0,
+      reasons jsonb NOT NULL DEFAULT '[]', league_diag jsonb NOT NULL DEFAULT '{}',
+      created_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_sports_shadow_cycles_user_time ON kalshi_sports_shadow_cycles (user_id, created_at DESC)`)).then(() => void 0).catch((e) => {
       _ensured6 = null;
       throw e;
     });
@@ -26323,8 +26366,8 @@ async function _recordFxBrainOutcome(userId, conn, existing, match, result, prof
          entry_price, exit_price, stop_loss, take_profit, planned_rr, realised_rr,
          result, profit_loss, holding_minutes, connection_id, account_id, ticket, closed_at,
          mae_pnl, mfe_pnl, minutes_to_mae, minutes_to_mfe, hold_regime,
-         trail_brain_version, trail_brain_group)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37)
+         trail_brain_version, trail_brain_group, source, strategy_mode)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39)
        ON CONFLICT (user_id, ticket) WHERE ticket IS NOT NULL DO NOTHING`,
       [
         userId,
@@ -26363,7 +26406,9 @@ async function _recordFxBrainOutcome(userId, conn, existing, match, result, prof
         existing.mfeAt && openedAt ? Math.max(0, Math.round((new Date(existing.mfeAt).getTime() - openedAt.getTime()) / 6e4)) : null,
         holdRegime,
         tbAttr?.version ?? null,
-        tbAttr?.groupKey ?? null
+        tbAttr?.groupKey ?? null,
+        "tradelocker",
+        String(existing.notes ?? "").match(/strategy:\s*([A-Za-z0-9_:-]+)/)?.[1] ?? "tradelocker"
       ]
     );
     console.log(`[FxBrain] recorded ${symbol} ${direction} ${result} ${profit >= 0 ? "+" : ""}${profit.toFixed(2)}` + (f.adx_value != null ? ` (adx ${Number(f.adx_value).toFixed(1)}, grade ${f.confluence_grade ?? "n/a"})` : " (setup unknown)"));
@@ -51249,10 +51294,82 @@ async function scanOneUser(userId) {
   let symbols = allSymbols;
   const maxPerCycle = maxSymbolsPerCycle();
   if (allSymbols.length > maxPerCycle) {
+    if (!scanCursor.has(userId)) {
+      try {
+        const { getRuntimeStateStrict: getRuntimeStateStrict2 } = await Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports));
+        const saved = await getRuntimeStateStrict2("crypto_scan_cursor", String(userId));
+        if (saved && Number.isFinite(Number(saved.cursor))) scanCursor.set(userId, Number(saved.cursor));
+      } catch {
+      }
+    }
     const start = (scanCursor.get(userId) || 0) % allSymbols.length;
     symbols = [];
     for (let i = 0; i < maxPerCycle; i++) symbols.push(allSymbols[(start + i) % allSymbols.length]);
-    scanCursor.set(userId, (start + maxPerCycle) % allSymbols.length);
+    const nextCursor = (start + maxPerCycle) % allSymbols.length;
+    scanCursor.set(userId, nextCursor);
+    try {
+      const { saveRuntimeStateAsync: saveRuntimeStateAsync2 } = await Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports));
+      await saveRuntimeStateAsync2("crypto_scan_cursor", String(userId), { cursor: nextCursor, at: Date.now() });
+    } catch {
+    }
+  }
+  try {
+    const _chainS = config.defiChain || "base";
+    const _defiSyms = symbols.filter((s) => !!getDefiUniverseEntry(s, _chainS));
+    if (process.env.CRYPTO_PORTS !== "off" && process.env.CRYPTO_RUNNER_MEME_VELOCITY !== "off") {
+      try {
+        const { discoverNewPoolTokens: discoverNewPoolTokens2 } = await Promise.resolve().then(() => (init_defi_market_data(), defi_market_data_exports));
+        const { isTokenizedAsset: _rwa } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
+        for (const t of await discoverNewPoolTokens2(_chainS, Number(process.env.CRYPTO_MEME_MIN_LIQ_USD ?? 25e3))) {
+          const k = universeKey(_chainS, t.symbol);
+          if (_rwa(t.symbol) || defiUniverse.has(k) && !defiUniverse.get(k).newToken) continue;
+          defiUniverse.set(k, { chain: _chainS, address: t.address, poolAddress: t.poolAddress, priceUsd: t.priceUsd, liquidityUsd: t.liquidityUsd, volume24Usd: t.volume24Usd, flow: t.flow, newToken: true });
+          if (!_defiSyms.includes(t.symbol)) _defiSyms.push(t.symbol);
+        }
+      } catch {
+      }
+    }
+    if (_defiSyms.length) {
+      const { runCryptoShadowAll: runCryptoShadowAll2 } = await Promise.resolve().then(() => (init_crypto_shadow(), crypto_shadow_exports));
+      const { makePortRunners: makePortRunners2, runnerEnabled: runnerEnabled2 } = await Promise.resolve().then(() => (init_crypto_ports(), crypto_ports_exports));
+      const _shadowRunners = {
+        ...Object.fromEntries(Object.entries(STRATEGY_RUNNERS).filter(([id]) => runnerEnabled2(id))),
+        ...makePortRunners2(fetchBars, (sym) => getDefiUniverseEntry(sym, _chainS))
+      };
+      const _r2 = await runCryptoShadowAll2(userId, config, _defiSyms, _chainS, config.defiSlippageBps ?? 100, {
+        runners: _shadowRunners,
+        gate: (sym, r, c) => applySignalGates(sym, r, c),
+        universe: (sym) => getDefiUniverseEntry(sym, _chainS),
+        h1: (sym) => h1Atr(sym, _chainS, getDefiUniverseEntry(sym, _chainS)?.poolAddress)
+      });
+      if (_r2.opened > 0) await storage.createCryptocomEngineActivity({ userId, symbol: "\u2014", decision: "watching", strategy: "shadow_all", reasoning: `\u{1F576}\uFE0F SHADOW (all strategies): ${_r2.opened} virtual entr${_r2.opened > 1 ? "ies" : "y"} recorded \u2014 no wallet, not paper.`, score: null, price: null, dailyChangePercent: null, source: "cryptocom" }).catch(() => {
+      });
+      await (async () => {
+        try {
+          const aes = await Promise.resolve().then(() => (init_all_engine_strategies(), all_engine_strategies_exports));
+          if (!aes.allEngineStrategiesOn()) return;
+          for (const symbol of _defiSyms.slice(0, 12)) {
+            const uni = getDefiUniverseEntry(symbol, _chainS);
+            if (!uni?.poolAddress || uni.newToken) continue;
+            if (!aes.aesShouldRun("crypto", userId, symbol)) continue;
+            const bars = await fetchBars(symbol, "1h", 120, _chainS).catch(() => []);
+            if (bars.length < 35) continue;
+            const { underlyingOf: underlyingOf2 } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
+            await aes.runAllEngineShadowHook({
+              engine: "crypto",
+              userId,
+              symbol,
+              seriesKind: "ohlcv",
+              candles: bars.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })),
+              extra: { underlying: underlyingOf2(symbol), chain: _chainS, tokenAddress: uni.address, poolAddress: uni.poolAddress }
+            }).catch(() => ({ opened: 0, signals: 0 }));
+          }
+        } catch {
+        }
+      })();
+    }
+  } catch (e) {
+    console.error("[crypto-shadow] lane failed (non-fatal):", e?.message ?? e);
   }
   for (const symbol of symbols) {
     try {
@@ -51331,64 +51448,6 @@ async function scanOneUser(userId) {
       await storage.createCryptocomEngineActivity({ userId, symbol, decision: "error", reasoning: `Scan failed for ${symbol}: ${err.message}`, score: null, price: null, dailyChangePercent: null, source: "cryptocom", strategy: config.strategyMode });
     }
   }
-  try {
-    const _chainS = config.defiChain || "base";
-    const _defiSyms = symbols.filter((s) => !!getDefiUniverseEntry(s, _chainS));
-    if (process.env.CRYPTO_PORTS !== "off" && process.env.CRYPTO_RUNNER_MEME_VELOCITY !== "off") {
-      try {
-        const { discoverNewPoolTokens: discoverNewPoolTokens2 } = await Promise.resolve().then(() => (init_defi_market_data(), defi_market_data_exports));
-        const { isTokenizedAsset: _rwa } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
-        for (const t of await discoverNewPoolTokens2(_chainS, Number(process.env.CRYPTO_MEME_MIN_LIQ_USD ?? 25e3))) {
-          const k = universeKey(_chainS, t.symbol);
-          if (_rwa(t.symbol) || defiUniverse.has(k) && !defiUniverse.get(k).newToken) continue;
-          defiUniverse.set(k, { chain: _chainS, address: t.address, poolAddress: t.poolAddress, priceUsd: t.priceUsd, liquidityUsd: t.liquidityUsd, volume24Usd: t.volume24Usd, flow: t.flow, newToken: true });
-          if (!_defiSyms.includes(t.symbol)) _defiSyms.push(t.symbol);
-        }
-      } catch {
-      }
-    }
-    if (_defiSyms.length) {
-      const { runCryptoShadowAll: runCryptoShadowAll2 } = await Promise.resolve().then(() => (init_crypto_shadow(), crypto_shadow_exports));
-      const { makePortRunners: makePortRunners2, runnerEnabled: runnerEnabled2 } = await Promise.resolve().then(() => (init_crypto_ports(), crypto_ports_exports));
-      const _shadowRunners = {
-        ...Object.fromEntries(Object.entries(STRATEGY_RUNNERS).filter(([id]) => runnerEnabled2(id))),
-        ...makePortRunners2(fetchBars, (sym) => getDefiUniverseEntry(sym, _chainS))
-      };
-      const _r2 = await runCryptoShadowAll2(userId, config, _defiSyms, _chainS, config.defiSlippageBps ?? 100, {
-        runners: _shadowRunners,
-        gate: (sym, r, c) => applySignalGates(sym, r, c),
-        universe: (sym) => getDefiUniverseEntry(sym, _chainS),
-        h1: (sym) => h1Atr(sym, _chainS, getDefiUniverseEntry(sym, _chainS)?.poolAddress)
-      });
-      if (_r2.opened > 0) await storage.createCryptocomEngineActivity({ userId, symbol: "\u2014", decision: "watching", strategy: "shadow_all", reasoning: `\u{1F576}\uFE0F SHADOW (all strategies): ${_r2.opened} virtual entr${_r2.opened > 1 ? "ies" : "y"} recorded \u2014 no wallet, not paper.`, score: null, price: null, dailyChangePercent: null, source: "cryptocom" }).catch(() => {
-      });
-      void (async () => {
-        try {
-          const aes = await Promise.resolve().then(() => (init_all_engine_strategies(), all_engine_strategies_exports));
-          if (!aes.allEngineStrategiesOn()) return;
-          for (const symbol of _defiSyms.slice(0, 12)) {
-            const uni = getDefiUniverseEntry(symbol, _chainS);
-            if (!uni?.poolAddress || uni.newToken) continue;
-            if (!aes.aesShouldRun("crypto", userId, symbol)) continue;
-            const bars = await fetchBars(symbol, "1h", 120, _chainS).catch(() => []);
-            if (bars.length < 35) continue;
-            const { underlyingOf: underlyingOf2 } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
-            await aes.runAllEngineShadowHook({
-              engine: "crypto",
-              userId,
-              symbol,
-              seriesKind: "ohlcv",
-              candles: bars.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })),
-              extra: { underlying: underlyingOf2(symbol), chain: _chainS, tokenAddress: uni.address, poolAddress: uni.poolAddress }
-            }).catch(() => ({ opened: 0, signals: 0 }));
-          }
-        } catch {
-        }
-      })();
-    }
-  } catch (e) {
-    console.error("[crypto-shadow] lane failed (non-fatal):", e?.message ?? e);
-  }
 }
 async function runInPool(items, limit, fn) {
   let next = 0;
@@ -51415,7 +51474,11 @@ async function runUserBounded(key, budgetMs, fn) {
     return;
   }
   userInFlight.add(key);
-  const work = fn().catch((e) => console.error(`[cryptocom-scanner] ${key} failed:`, e?.message ?? e)).finally(() => userInFlight.delete(key));
+  const work = fn().catch((e) => console.error(`[cryptocom-scanner] ${key} failed:`, e?.message ?? e)).finally(() => {
+    userInFlight.delete(key);
+    backgroundWork.delete(work);
+  });
+  backgroundWork.add(work);
   let timer;
   const timedOut = new Promise((r) => {
     timer = setTimeout(() => r("timeout"), budgetMs);
@@ -51714,7 +51777,7 @@ function startCryptocomEngineScanner() {
   };
   tryStart();
 }
-var MIN_SCAN_INTERVAL_MS, lastScanAt, scanCursor, defiUniverse, CRYPTO_SL_ATR_MULT, CRYPTO_MIN_RR, _modelUniverse, _gasStatus, ROTATE_AFTER_H, ROTATE_FLAT_PCT, ROTATE_MIN_SCORE, STRATEGY_RUNNERS, AUTO_STRATEGIES, sessionPeakEquity, EXIT_BUDGET_MS, ENTRY_BUDGET_MS, userInFlight, _cycleNo, USER_CONCURRENCY, started2, scanInFlight, _skippedTicks, _scansCompleted, WORKER_ID, _hbBooted, CRYPTO_RUN_LOCK_KEY, _holdsRunLock, STALE_AFTER_MS;
+var MIN_SCAN_INTERVAL_MS, lastScanAt, scanCursor, defiUniverse, CRYPTO_SL_ATR_MULT, CRYPTO_MIN_RR, _modelUniverse, _gasStatus, ROTATE_AFTER_H, ROTATE_FLAT_PCT, ROTATE_MIN_SCORE, STRATEGY_RUNNERS, AUTO_STRATEGIES, sessionPeakEquity, EXIT_BUDGET_MS, ENTRY_BUDGET_MS, userInFlight, backgroundWork, _cycleNo, USER_CONCURRENCY, started2, scanInFlight, _skippedTicks, _scansCompleted, WORKER_ID, _hbBooted, CRYPTO_RUN_LOCK_KEY, _holdsRunLock, STALE_AFTER_MS;
 var init_cryptocom_scanner = __esm({
   "server/services/cryptocom-scanner.ts"() {
     "use strict";
@@ -51756,6 +51819,7 @@ var init_cryptocom_scanner = __esm({
     EXIT_BUDGET_MS = 45e3;
     ENTRY_BUDGET_MS = 6e4;
     userInFlight = /* @__PURE__ */ new Set();
+    backgroundWork = /* @__PURE__ */ new Set();
     _cycleNo = 0;
     USER_CONCURRENCY = Math.max(1, Math.floor(Number(process.env.CRYPTO_USER_CONCURRENCY) || 4));
     started2 = false;

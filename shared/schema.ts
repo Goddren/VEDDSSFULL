@@ -2483,6 +2483,16 @@ export const solEnginePositions = pgTable("sol_engine_positions", {
   grossPnlPct: real("gross_pnl_pct"),
   // tp | sl | trail | max_hold | max_hold_unpriced | abandoned ... (2026-11-07)
   exitReason: text("exit_reason"),
+  // Exit state persisted (Dec 15 P1) so deploys don't reset peak /
+  // partial / trail / breakeven on open paper+shadow positions.
+  peakPrice: real("peak_price"),
+  troughPrice: real("trough_price"),
+  trailingActive: boolean("trailing_active"),
+  breakevenActive: boolean("breakeven_active"),
+  partialGainPct: real("partial_gain_pct"),
+  trailActivationPct: real("trail_activation_pct"),
+  trailDistancePct: real("trail_distance_pct"),
+  maxHoldMinutes: integer("max_hold_minutes"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 

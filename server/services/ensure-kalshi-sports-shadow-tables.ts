@@ -47,6 +47,13 @@ export function ensureKalshiSportsShadowTables(): Promise<void> {
       bookmaker text, odds_source text, commence_time timestamptz,
       captured_at timestamptz NOT NULL DEFAULT now())`))
       .then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_sports_shadow_obs_time ON kalshi_sports_shadow_observations (captured_at)`))
+      .then(() => pool.query(`CREATE TABLE IF NOT EXISTS kalshi_sports_shadow_cycles (
+      id serial PRIMARY KEY, user_id int NOT NULL, source text,
+      evaluated int NOT NULL DEFAULT 0, matched int NOT NULL DEFAULT 0,
+      opened int NOT NULL DEFAULT 0, resolved int NOT NULL DEFAULT 0,
+      reasons jsonb NOT NULL DEFAULT '[]', league_diag jsonb NOT NULL DEFAULT '{}',
+      created_at timestamptz NOT NULL DEFAULT now())`))
+      .then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_sports_shadow_cycles_user_time ON kalshi_sports_shadow_cycles (user_id, created_at DESC)`))
       .then(() => undefined)
       .catch((e) => { _ensured = null; throw e; });
   }

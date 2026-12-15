@@ -41,6 +41,16 @@ export function saveRuntimeState(scope: string, key: string, value: unknown): vo
   })();
 }
 
+/** Awaited save — for state that must survive a cron process.exit. */
+export async function saveRuntimeStateAsync(scope: string, key: string, value: unknown): Promise<void> {
+  await ensureRuntimeStateTable();
+  await pool.query(
+    `INSERT INTO runtime_state (scope, key, value, updated_at) VALUES ($1, $2, $3::jsonb, now())
+     ON CONFLICT (scope, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+    [scope, key, JSON.stringify(value)],
+  );
+}
+
 export async function loadRuntimeState(scope: string): Promise<Array<{ key: string; value: any }>> {
   try {
     await ensureRuntimeStateTable();

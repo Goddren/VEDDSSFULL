@@ -53,8 +53,12 @@ async function main(): Promise<void> {
     // Run exactly ONE scan cycle across all active users, then return. This is the
     // same function the always-on loop calls per tick — we just invoke it once
     // instead of on a setInterval, so the process can exit and free its memory.
-    const { runCryptocomEngineScan } = await import('./services/cryptocom-scanner');
+    const { runCryptocomEngineScan, drainCryptoBackgroundWork } = await import('./services/cryptocom-scanner');
     await runCryptocomEngineScan();
+    // Per-user budgets return early while work continues in background;
+    // drain it (bounded) so process.exit can't kill the shadow lane.
+    const drained = await drainCryptoBackgroundWork(120_000);
+    if (drained) console.log(`[crypto-cron] drained ${drained} background pass(es) before exit`);
   } catch (err: any) {
     console.error('[crypto-cron] scan failed:', err?.message ?? err);
     throw err;
