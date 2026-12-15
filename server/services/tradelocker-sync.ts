@@ -610,7 +610,7 @@ async function syncTradeLockerTrades(userId: number, conn: any, svc: any): Promi
           WHERE user_id = $1 AND mt5_ticket = $3 AND result = 'PENDING'`,
         [userId, upl, ticket]
       );
-    } catch { /* excursion tracking must never disturb the sync */ }
+    } catch (e:any) { console.error('[tradelocker] MAE/MFE update failed:', e?.message||e); }
   }
 
   // Positions that were open last cycle but are gone now → closed. Look up

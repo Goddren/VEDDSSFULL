@@ -148,6 +148,11 @@ export async function resolveDecisionShadow(): Promise<void> {
         const entry = Number(r.entry), sl = Number(r.sl), tp = Number(r.tp);
         const risk = Math.abs(entry - sl);
         if (!(risk > 0)) continue;
+        // bugscan: hallucinated levels (entry far from traded bars / risk <0.05% entry) -> unpriced, never a win
+        const _near = bars.filter((b:any)=>{const ts=Number(b.timestamp)<1e12?Number(b.timestamp)*1000:Number(b.timestamp); return ts>=t0-3600000 && ts<=t0+3600000;});
+        if (risk < Math.abs(entry)*0.0005 || (_near.length && !(_near.some((b:any)=>entry>=Math.min(b.low,b.high)*0.98 && entry<=Math.max(b.low,b.high)*1.02)))) {
+          await pool.query(`UPDATE fx_decision_shadow SET resolved_at=now(), outcome='unpriced' WHERE id=$1 AND resolved_at IS NULL`,[r.id]).catch(()=>{}); continue;
+        }
         const buy = String(r.direction).toUpperCase() === 'BUY';
         let outcome: string | null = null, exit = 0, mfe = 0, mae = 0, lastClose = entry;
         const horizon = t0 + 24 * 3_600_000;
@@ -158,7 +163,7 @@ export async function resolveDecisionShadow(): Promise<void> {
           lastClose = Number(b.close) || lastClose;
           const fav = buy ? b.high - entry : entry - b.low;
           const adv = buy ? entry - b.low : b.high - entry;
-          mfe = Math.max(mfe, fav / risk); mae = Math.max(mae, adv / risk);
+          mfe = Math.min(10, Math.max(mfe, fav / risk)); mae = Math.min(10, Math.max(mae, adv / risk)); // bugscan cap excursion
           const hitSl = buy ? b.low <= sl : b.high >= sl;
           const hitTp = buy ? b.high >= tp : b.low <= tp;
           if (hitSl) { outcome = 'sl'; exit = sl; break; }      // same-bar ambiguity → stop (conservative)

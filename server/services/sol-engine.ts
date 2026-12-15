@@ -2815,6 +2815,7 @@ async function runScan(userId: number, state: SolEngineState, triggerToken?: str
             return true;
           });
 
+        if (confirmingStrats.length === 0) continue; // bugscan S1: no fallback to paused/unconfirmed strategy
         if (confirmingStrats.length >= 2) {
           const names = confirmingStrats.map(s => `${s.icon}${s.name}`).join(' + ');
           addActivity(state, {

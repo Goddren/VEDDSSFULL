@@ -305,7 +305,7 @@ async function _closeTrade(userId: number, id: string, exitCents: number, reason
   s.closedTrades.unshift(t);
   if (s.closedTrades.length > 50) s.closedTrades.length = 50;
   s.totalRealizedPnl = Math.round((s.totalRealizedPnl + realized) * 100) / 100;
-  try { const { recordKalshiOutcome } = require('./kalshi-performance'); recordKalshiOutcome(userId, `pmus:${t.signal.strategy}`, realized); } catch {}
+  void import('./kalshi-performance').then(m=>m.recordKalshiOutcome(userId, `pmus:${t.signal.strategy}`, realized)).catch((e:any)=>console.error('[pmus] outcome record failed:',e?.message||e)); // bugscan ESM require fix
   recordPolymarketOutcome({ userId, strategy: t.signal.strategy, marketRef: t.marketSlug, side: t.signal.direction, entryProb: t.entryPriceCents, score: t.signal.direction === 'BUY' ? t.signal.confidence : 100 - t.signal.confidence, stake: t.stake, realizedPnl: realized, paper: t.paper, openedAt: t.openedAt });
 
   // Persist to aiTradeResults so the dashboard/mobile nav can display

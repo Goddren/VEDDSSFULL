@@ -1778,8 +1778,8 @@ export function convertToCandles(bars: Array<{ timestamp: number; open: number; 
 
 async function scanMarkets(userId: number): Promise<void> {
   const state = engineStates[userId];
-  if (!state || state.status !== 'running' || state.currentlyScanning) return;
-  if (!isFxLeader()) return; // another instance owns the FX engines — see fxLeader below
+  if (!state || state.status !== 'running' || state.currentlyScanning) { if (state && !(state as any)._scanSkipLoggedAt || Date.now()-((state as any)?._scanSkipLoggedAt||0)>3600000) { if(state)(state as any)._scanSkipLoggedAt=Date.now(); console.log(`[fx-scan] skip user=${userId} status=${state?.status} scanning=${state?.currentlyScanning}`); } return; }
+  if (!isFxLeader()) { console.log(`[fx-scan] skip user=${userId} not leader`); return; } // another instance owns the FX engines — see fxLeader below
 
   // Keep the TradeLocker balance cache live while the engine runs. The
   // tradelocker-sync loop only refreshes users marked active (UI or a trade in
@@ -8799,6 +8799,8 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
 // ── Self-scheduling scan loop ──────────────────────────────────────────
 function scheduleScan(userId: number): void {
   const state = engineStates[userId];
+  // bugscan independent heartbeat: watchdog inside timer can't see a dead chain
+  if (state && !(state as any)._scanHeartbeat) { (state as any)._scanHeartbeat = setInterval(()=>{ const st=engineStates[userId]; if(!st||st.status!=='running')return; const last=st.lastScanAt?new Date(st.lastScanAt).getTime():0; if(Date.now()-last>900000 && !st.currentlyScanning){ console.error(`[fx-scan] heartbeat: chain stale user=${userId} last=${st.lastScanAt}, re-arming`); recordProcessError('guardedJob',new Error('fx scan chain stale'),'fx-scan-heartbeat'); scheduleScan(userId);} },300000); (state as any)._scanHeartbeat.unref?.(); }
   if (!state || state.status !== 'running') return;
   const interval = getAdaptiveScanInterval(state.config);
   // Crash-hunt hardening (2026-11-16): the re-arm used to sit AFTER the
