@@ -1356,6 +1356,14 @@ async function withRetry<T>(
       await db.execute(sql`ALTER TABLE sol_engine_positions ADD COLUMN IF NOT EXISTS cost_pct real`);
       await db.execute(sql`ALTER TABLE sol_engine_positions ADD COLUMN IF NOT EXISTS gross_pnl_pct real`);
       await db.execute(sql`ALTER TABLE sol_engine_positions ADD COLUMN IF NOT EXISTS exit_reason text`);
+      await db.execute(sql`ALTER TABLE sol_engine_positions ADD COLUMN IF NOT EXISTS peak_price real`);
+      await db.execute(sql`ALTER TABLE sol_engine_positions ADD COLUMN IF NOT EXISTS trough_price real`);
+      await db.execute(sql`ALTER TABLE sol_engine_positions ADD COLUMN IF NOT EXISTS trailing_active boolean`);
+      await db.execute(sql`ALTER TABLE sol_engine_positions ADD COLUMN IF NOT EXISTS breakeven_active boolean`);
+      await db.execute(sql`ALTER TABLE sol_engine_positions ADD COLUMN IF NOT EXISTS partial_gain_pct real`);
+      await db.execute(sql`ALTER TABLE sol_engine_positions ADD COLUMN IF NOT EXISTS trail_activation_pct real`);
+      await db.execute(sql`ALTER TABLE sol_engine_positions ADD COLUMN IF NOT EXISTS trail_distance_pct real`);
+      await db.execute(sql`ALTER TABLE sol_engine_positions ADD COLUMN IF NOT EXISTS max_hold_minutes integer`);
       await import('./services/sol-shadow-stats').then((m) => m.ensureSolShadowContextTable());
       await import('./services/crypto-shadow').then((m) => m.ensureCryptoShadowTables()).catch((e: any) => console.error('[startup] crypto shadow tables (non-fatal):', e?.message ?? e));
       await import('./services/ensure-kalshi-perp-shadow-tables').then((m) => m.ensureKalshiPerpShadowTables()).catch((e: any) => console.error('[startup] kalshi perp shadow tables (non-fatal):', e?.message ?? e));
@@ -1769,6 +1777,17 @@ async function withRetry<T>(
     // trade/gate path reads it. Kill switch PROP_PNL_BRAIN=off.
     const { startPropPnlBrainLoop } = await import('./services/prop-pnl-brain');
     startPropPnlBrainLoop();
+
+    // Prediction-grade background resolver — due shadow grades resolve
+    // every 5 min without a page view; stale BTC grades expire honestly.
+    // Shadow only; kill switch PREDICTION_GRADES=off.
+    const { startPredictionGradeResolver } = await import('./services/prediction-grades');
+    startPredictionGradeResolver();
+
+    // FX brain writer backfill — DXtrade/MT5 closes reconcile into
+    // fx_brain_outcomes every 10 min. Learning only; FX_BRAIN_WRITER=off.
+    const { startFxBrainWriterLoop } = await import('./services/fx-brain-writer');
+    startFxBrainWriterLoop();
 
     // Kalshi stock-perp SHADOW lane — virtual positions on public Kalshi
     // margin market data for the owner account. No credentials, no orders;

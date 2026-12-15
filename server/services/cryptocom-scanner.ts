@@ -2049,11 +2049,96 @@ async function scanOneUser(userId: number): Promise<void> {
   let symbols = allSymbols;
   const maxPerCycle = maxSymbolsPerCycle();
   if (allSymbols.length > maxPerCycle) {
+    // Cursor persists across processes (runtime_state): in-memory only
+    // meant every cron restart rescanned the same first slice forever
+    // (only ATC+ELSA of 21 tokens ever scanned).
+    if (!scanCursor.has(userId)) {
+      try {
+        const { getRuntimeStateStrict } = await import('./runtime-state');
+        const saved = await getRuntimeStateStrict('crypto_scan_cursor', String(userId));
+        if (saved && Number.isFinite(Number(saved.cursor))) scanCursor.set(userId, Number(saved.cursor));
+      } catch { /* start at 0 this cycle */ }
+    }
     const start = (scanCursor.get(userId) || 0) % allSymbols.length;
     symbols = [];
     for (let i = 0; i < maxPerCycle; i++) symbols.push(allSymbols[(start + i) % allSymbols.length]);
-    scanCursor.set(userId, (start + maxPerCycle) % allSymbols.length);
+    const nextCursor = (start + maxPerCycle) % allSymbols.length;
+    scanCursor.set(userId, nextCursor);
+    try {
+      const { saveRuntimeStateAsync } = await import('./runtime-state');
+      await saveRuntimeStateAsync('crypto_scan_cursor', String(userId), { cursor: nextCursor, at: Date.now() });
+    } catch { /* in-memory cursor still advances this process */ }
   }
+
+  // Shadow lane runs BEFORE the entry loop (Dec 15 P1): it used to run
+  // last, past the 60s entry budget, so the cron's process.exit killed
+  // it every cycle — 0 shadow rows ever. Grading first, entries after;
+  // shadow is virtual only and touches no wallet/auto switch.
+  // ── All-strategy shadow lane (crypto-shadow.ts, 2026-11-07) ──────────────
+  // Every runner on this cycle's DeFi symbols, traded virtually into
+  // crypto_shadow_trades. Never live orders, never the paper table.
+  // CRYPTO_SHADOW_ALL=off disables. Non-fatal.
+  try {
+    const _chainS = (config as any).defiChain || 'base';
+    const _defiSyms = symbols.filter((s) => !!getDefiUniverseEntry(s, _chainS));
+    // Meme/new-token shadow test (step 4): new Base pools >= $25k liquidity,
+    // one shared GeckoTerminal call per discovery TTL. Registered in the
+    // universe flagged newToken so ONLY the meme runner evaluates them (the
+    // lane, crypto-shadow.ts) — never the main scan, paper or live.
+    if (process.env.CRYPTO_PORTS !== 'off' && process.env.CRYPTO_RUNNER_MEME_VELOCITY !== 'off') {
+      try {
+        const { discoverNewPoolTokens } = await import('./defi-market-data');
+        const { isTokenizedAsset: _rwa } = await import('./crypto-paper');
+        for (const t of await discoverNewPoolTokens(_chainS, Number(process.env.CRYPTO_MEME_MIN_LIQ_USD ?? 25_000))) {
+          const k = universeKey(_chainS, t.symbol);
+          if (_rwa(t.symbol) || (defiUniverse.has(k) && !defiUniverse.get(k)!.newToken)) continue;
+          defiUniverse.set(k, { chain: _chainS, address: t.address, poolAddress: t.poolAddress, priceUsd: t.priceUsd, liquidityUsd: t.liquidityUsd, volume24Usd: t.volume24Usd, flow: t.flow, newToken: true });
+          if (!_defiSyms.includes(t.symbol)) _defiSyms.push(t.symbol);
+        }
+      } catch { /* new-pool discovery is optional */ }
+    }
+    if (_defiSyms.length) {
+      const { runCryptoShadowAll } = await import('./crypto-shadow');
+      // Original runners + the step-3 ports (crypto-ports.ts). Ports live ONLY
+      // here — not in AUTO_STRATEGIES, paper or live. CRYPTO_PORTS=off drops
+      // the ports; CRYPTO_RUNNER_<ID>=off drops any one runner from the lane.
+      const { makePortRunners, runnerEnabled } = await import('./crypto-ports');
+      const _shadowRunners: Record<string, any> = {
+        ...Object.fromEntries(Object.entries(STRATEGY_RUNNERS).filter(([id]) => runnerEnabled(id))),
+        ...makePortRunners(fetchBars, (sym) => getDefiUniverseEntry(sym, _chainS)),
+      };
+      const _r = await runCryptoShadowAll(userId, config, _defiSyms, _chainS, (config as any).defiSlippageBps ?? 100, {
+        runners: _shadowRunners as any,
+        gate: (sym, r, c) => applySignalGates(sym, r as any, c) as any,
+        universe: (sym) => getDefiUniverseEntry(sym, _chainS) as any,
+        h1: (sym) => h1Atr(sym, _chainS, getDefiUniverseEntry(sym, _chainS)?.poolAddress) as any,
+      });
+      if (_r.opened > 0) await storage.createCryptocomEngineActivity({ userId, symbol: '—', decision: 'watching', strategy: 'shadow_all', reasoning: `🕶️ SHADOW (all strategies): ${_r.opened} virtual entr${_r.opened > 1 ? 'ies' : 'y'} recorded — no wallet, not paper.`, score: null, price: null, dailyChangePercent: null, source: 'cryptocom' }).catch(() => {});
+      // All-engine strategies (crypto): canonical strategies this engine
+      // didn't have run shadow-first on 120 H1 bars into
+      // crypto_shadow_trades (same book/resolver as the native lane).
+      // Throttled per symbol inside the runner; fire-and-forget.
+      await (async () => {
+        try {
+          const aes = await import('./all-engine-strategies');
+          if (!aes.allEngineStrategiesOn()) return;
+          for (const symbol of _defiSyms.slice(0, 12)) {
+            const uni = getDefiUniverseEntry(symbol, _chainS) as any;
+            if (!uni?.poolAddress || uni.newToken) continue;
+            if (!aes.aesShouldRun('crypto', userId, symbol)) continue;
+            const bars = await fetchBars(symbol, '1h', 120, _chainS).catch(() => []);
+            if (bars.length < 35) continue;
+            const { underlyingOf } = await import('./crypto-paper');
+            await aes.runAllEngineShadowHook({
+              engine: 'crypto', userId, symbol, seriesKind: 'ohlcv',
+              candles: bars.map((b: any) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })),
+              extra: { underlying: underlyingOf(symbol), chain: _chainS, tokenAddress: uni.address, poolAddress: uni.poolAddress },
+            }).catch(() => ({ opened: 0, signals: 0 }));
+          }
+        } catch { /* shadow lane never breaks the scan */ }
+      })();
+    }
+  } catch (e: any) { console.error('[crypto-shadow] lane failed (non-fatal):', e?.message ?? e); }
 
   for (const symbol of symbols) {
     try {
@@ -2138,71 +2223,7 @@ async function scanOneUser(userId: number): Promise<void> {
     }
   }
 
-  // ── All-strategy shadow lane (crypto-shadow.ts, 2026-11-07) ──────────────
-  // Every runner on this cycle's DeFi symbols, traded virtually into
-  // crypto_shadow_trades. Never live orders, never the paper table.
-  // CRYPTO_SHADOW_ALL=off disables. Non-fatal.
-  try {
-    const _chainS = (config as any).defiChain || 'base';
-    const _defiSyms = symbols.filter((s) => !!getDefiUniverseEntry(s, _chainS));
-    // Meme/new-token shadow test (step 4): new Base pools >= $25k liquidity,
-    // one shared GeckoTerminal call per discovery TTL. Registered in the
-    // universe flagged newToken so ONLY the meme runner evaluates them (the
-    // lane, crypto-shadow.ts) — never the main scan, paper or live.
-    if (process.env.CRYPTO_PORTS !== 'off' && process.env.CRYPTO_RUNNER_MEME_VELOCITY !== 'off') {
-      try {
-        const { discoverNewPoolTokens } = await import('./defi-market-data');
-        const { isTokenizedAsset: _rwa } = await import('./crypto-paper');
-        for (const t of await discoverNewPoolTokens(_chainS, Number(process.env.CRYPTO_MEME_MIN_LIQ_USD ?? 25_000))) {
-          const k = universeKey(_chainS, t.symbol);
-          if (_rwa(t.symbol) || (defiUniverse.has(k) && !defiUniverse.get(k)!.newToken)) continue;
-          defiUniverse.set(k, { chain: _chainS, address: t.address, poolAddress: t.poolAddress, priceUsd: t.priceUsd, liquidityUsd: t.liquidityUsd, volume24Usd: t.volume24Usd, flow: t.flow, newToken: true });
-          if (!_defiSyms.includes(t.symbol)) _defiSyms.push(t.symbol);
-        }
-      } catch { /* new-pool discovery is optional */ }
-    }
-    if (_defiSyms.length) {
-      const { runCryptoShadowAll } = await import('./crypto-shadow');
-      // Original runners + the step-3 ports (crypto-ports.ts). Ports live ONLY
-      // here — not in AUTO_STRATEGIES, paper or live. CRYPTO_PORTS=off drops
-      // the ports; CRYPTO_RUNNER_<ID>=off drops any one runner from the lane.
-      const { makePortRunners, runnerEnabled } = await import('./crypto-ports');
-      const _shadowRunners: Record<string, any> = {
-        ...Object.fromEntries(Object.entries(STRATEGY_RUNNERS).filter(([id]) => runnerEnabled(id))),
-        ...makePortRunners(fetchBars, (sym) => getDefiUniverseEntry(sym, _chainS)),
-      };
-      const _r = await runCryptoShadowAll(userId, config, _defiSyms, _chainS, (config as any).defiSlippageBps ?? 100, {
-        runners: _shadowRunners as any,
-        gate: (sym, r, c) => applySignalGates(sym, r as any, c) as any,
-        universe: (sym) => getDefiUniverseEntry(sym, _chainS) as any,
-        h1: (sym) => h1Atr(sym, _chainS, getDefiUniverseEntry(sym, _chainS)?.poolAddress) as any,
-      });
-      if (_r.opened > 0) await storage.createCryptocomEngineActivity({ userId, symbol: '—', decision: 'watching', strategy: 'shadow_all', reasoning: `🕶️ SHADOW (all strategies): ${_r.opened} virtual entr${_r.opened > 1 ? 'ies' : 'y'} recorded — no wallet, not paper.`, score: null, price: null, dailyChangePercent: null, source: 'cryptocom' }).catch(() => {});
-      // All-engine strategies (crypto): canonical strategies this engine
-      // didn't have run shadow-first on 120 H1 bars into
-      // crypto_shadow_trades (same book/resolver as the native lane).
-      // Throttled per symbol inside the runner; fire-and-forget.
-      void (async () => {
-        try {
-          const aes = await import('./all-engine-strategies');
-          if (!aes.allEngineStrategiesOn()) return;
-          for (const symbol of _defiSyms.slice(0, 12)) {
-            const uni = getDefiUniverseEntry(symbol, _chainS) as any;
-            if (!uni?.poolAddress || uni.newToken) continue;
-            if (!aes.aesShouldRun('crypto', userId, symbol)) continue;
-            const bars = await fetchBars(symbol, '1h', 120, _chainS).catch(() => []);
-            if (bars.length < 35) continue;
-            const { underlyingOf } = await import('./crypto-paper');
-            await aes.runAllEngineShadowHook({
-              engine: 'crypto', userId, symbol, seriesKind: 'ohlcv',
-              candles: bars.map((b: any) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })),
-              extra: { underlying: underlyingOf(symbol), chain: _chainS, tokenAddress: uni.address, poolAddress: uni.poolAddress },
-            }).catch(() => ({ opened: 0, signals: 0 }));
-          }
-        } catch { /* shadow lane never breaks the scan */ }
-      })();
-    }
-  } catch (e: any) { console.error('[crypto-shadow] lane failed (non-fatal):', e?.message ?? e); }
+
 }
 
 /**
@@ -2226,6 +2247,19 @@ async function scanOneUser(userId: number): Promise<void> {
 const EXIT_BUDGET_MS = 45_000;   // one user's exit pass
 const ENTRY_BUDGET_MS = 60_000;  // one user's entry scan
 const userInFlight = new Set<string>();
+const backgroundWork = new Set<Promise<void>>();
+/** Await work that outran its per-user budget (bounded). The cron entry
+ *  point calls this before process.exit so a timed-out shadow/entry
+ *  pass finishes instead of being killed mid-write. */
+export async function drainCryptoBackgroundWork(timeoutMs = 120_000): Promise<number> {
+  const pending = Array.from(backgroundWork);
+  if (!pending.length) return 0;
+  await Promise.race([
+    Promise.allSettled(pending),
+    new Promise((r) => setTimeout(r, timeoutMs)),
+  ]);
+  return pending.length;
+}
 let _cycleNo = 0;
 
 const USER_CONCURRENCY = Math.max(1, Math.floor(Number(process.env.CRYPTO_USER_CONCURRENCY) || 4));
@@ -2262,7 +2296,8 @@ async function runUserBounded(key: string, budgetMs: number, fn: () => Promise<v
   userInFlight.add(key);
   const work = fn()
     .catch((e: any) => console.error(`[cryptocom-scanner] ${key} failed:`, e?.message ?? e))
-    .finally(() => userInFlight.delete(key));
+    .finally(() => { userInFlight.delete(key); backgroundWork.delete(work); });
+  backgroundWork.add(work);
   let timer: NodeJS.Timeout | undefined;
   const timedOut = new Promise<'timeout'>((r) => { timer = setTimeout(() => r('timeout'), budgetMs); });
   const outcome = await Promise.race([work.then(() => 'done' as const), timedOut]);

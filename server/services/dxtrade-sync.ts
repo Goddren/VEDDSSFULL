@@ -86,6 +86,22 @@ async function syncUserDxtradeOutcomes(userId: number): Promise<number> {
             } as any);
             added++;
             await recordRealizedPnl(userId, dc.id, 'dxtrade', p, closedDateStr);
+            const { recordFxBrainClose } = await import('./fx-brain-writer');
+            await recordFxBrainClose({
+              userId, source: 'dxtrade', ticket: tk,
+              symbol: String((existing as any).symbol || o.symbol || ''),
+              direction: String((existing as any).direction || (/sell|short/i.test(o.side || o.direction || '') ? 'SELL' : 'BUY')),
+              entryPrice: (existing as any).entryPrice ?? o.openPrice ?? null,
+              exitPrice: o.closePrice || null,
+              stopLoss: (existing as any).stopLoss ?? null,
+              takeProfit: (existing as any).takeProfit ?? null,
+              result: label, profitLoss: p,
+              aiConfidence: (existing as any).aiConfidence ?? null,
+              notes: (existing as any).notes ?? null,
+              connectionId: dc.id, accountId: String(acct),
+              openedAt: (existing as any).createdAt ? new Date((existing as any).createdAt) : null,
+              closedAt: o.closeTime ? new Date(o.closeTime) : new Date(),
+            });
             const closedSym = (existing as any).symbol || o.symbol;
             if (closedSym) { try { await svc.cancelProtectiveOrders(acct, closedSym); } catch { /* best-effort */ } }
           } else if ((existing as any).connectionId == null) {
@@ -110,6 +126,17 @@ async function syncUserDxtradeOutcomes(userId: number): Promise<number> {
         } as any);
         added++;
         await recordRealizedPnl(userId, dc.id, 'dxtrade', p, closedDateStr);
+        const { recordFxBrainClose } = await import('./fx-brain-writer');
+        await recordFxBrainClose({
+          userId, source: 'dxtrade', ticket: tk,
+          symbol: String(o.symbol || o.instrument || ''),
+          direction: /sell|short/i.test(o.side || o.direction || '') ? 'SELL' : 'BUY',
+          entryPrice: o.openPrice || null, exitPrice: o.closePrice || null,
+          stopLoss: o.stopLoss ?? o.sl ?? null, takeProfit: o.takeProfit ?? o.tp ?? null,
+          result: label, profitLoss: p, connectionId: dc.id, accountId: String(acct),
+          openedAt: o.openTime ? new Date(o.openTime) : null,
+          closedAt: o.closeTime ? new Date(o.closeTime) : new Date(),
+        });
       }
     } catch { /* per-connection, non-fatal */ }
   }

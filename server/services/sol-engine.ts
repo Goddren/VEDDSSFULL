@@ -6,7 +6,7 @@ import { eq, sql } from 'drizzle-orm';
 import crypto from 'crypto';
 import { getOrRefreshSolBrain, solBrainSizeMultiplier, solBrainGate, recordSolBrainOutcome } from './sol-brain';
 import { weekendBoostActive, boostedMinConfidence, weekendBoostSizeMultiplier } from './weekend-boost';
-import { solLearnedRulesOn, SOL_LR, learnedExitStep, blendGain, cappedSlPct, isFallingEntry, isSolStrategyPaused } from './sol-learned-rules';
+import { solLearnedRulesOn, SOL_LR, learnedExitStep, blendGain, cappedSlPct, isFallingEntry, isSolStrategyPaused, solCostFloorOk } from './sol-learned-rules';
 import { solTrailGuardFor, type SolTrailProfile } from './trail-guards';
 import { trailBrainSolConsult, trailBrainDecide } from './trail-brain';
 import type { ExcursionState } from './win-side-brain';
@@ -68,7 +68,7 @@ async function fetchJupiterPrices(mints: string[]): Promise<Record<string, numbe
     const batch = unique.slice(i, i + 50);
     try {
       // v2 (lite-api.jup.ag/price/v2) returns 404 since ~2026-10; v3 keys by mint with `usdPrice`.
-      const resp = await fetch(`https://lite-api.jup.ag/price/v3?ids=${batch.join(',')}`);
+      const resp = await fetch(`https://lite-api.jup.ag/price/v3?ids=${batch.join(',')}`, { signal: AbortSignal.timeout(5000) });
       if (!resp.ok) continue;
       const data = await resp.json();
       for (const mint of batch) {
@@ -287,6 +287,8 @@ interface SolEngineState {
   currentPortfolioValue: number;
   shieldActive: boolean;
   scanTimer: NodeJS.Timeout | null;
+  exitTimer: NodeJS.Timeout | null;
+  exitMonitorInFlight: boolean;
   isScanning: boolean; // in-flight guard — prevents overlapping/surge-triggered parallel scans
   lastResults: TokenAnalysis[];
   lastMacro: CryptoMacroContext | null;
@@ -586,6 +588,14 @@ async function upsertPosition(userId: number, pos: SolAutoPosition): Promise<voi
       costPct: pos.costPct,
       grossPnlPct: pos.grossPnlPct,
       exitReason: pos.exitReason ?? pos.closeReason ?? null,
+      peakPrice: pos.peakPrice ?? null,
+      troughPrice: pos.troughPrice ?? null,
+      trailingActive: pos.trailingActive ?? null,
+      breakevenActive: pos.breakevenActive ?? null,
+      partialGainPct: pos.partialGainPct ?? null,
+      trailActivationPct: pos.trailActivationPct ?? null,
+      trailDistancePct: pos.trailDistancePct ?? null,
+      maxHoldMinutes: pos.maxHoldMinutes ?? null,
       updatedAt: new Date(),
     }).onConflictDoUpdate({
       target: solEnginePositions.positionId,
@@ -597,6 +607,14 @@ async function upsertPosition(userId: number, pos: SolAutoPosition): Promise<voi
         costPct: pos.costPct,
         grossPnlPct: pos.grossPnlPct,
         exitReason: pos.exitReason ?? pos.closeReason ?? null,
+        peakPrice: pos.peakPrice ?? null,
+        troughPrice: pos.troughPrice ?? null,
+        trailingActive: pos.trailingActive ?? null,
+        breakevenActive: pos.breakevenActive ?? null,
+        partialGainPct: pos.partialGainPct ?? null,
+        trailActivationPct: pos.trailActivationPct ?? null,
+        trailDistancePct: pos.trailDistancePct ?? null,
+        maxHoldMinutes: pos.maxHoldMinutes ?? null,
         tokenAmount: pos.tokenAmount,
         updatedAt: new Date(),
       },
@@ -672,6 +690,14 @@ async function loadEngineStateFromDb(userId: number, state: SolEngineState): Pro
         costPct: row.costPct ?? undefined,
         grossPnlPct: row.grossPnlPct ?? undefined,
         exitReason: row.exitReason ?? undefined,
+        peakPrice: (row as any).peakPrice ?? undefined,
+        troughPrice: (row as any).troughPrice ?? undefined,
+        trailingActive: (row as any).trailingActive ?? undefined,
+        breakevenActive: (row as any).breakevenActive ?? undefined,
+        partialGainPct: (row as any).partialGainPct ?? undefined,
+        trailActivationPct: (row as any).trailActivationPct ?? undefined,
+        trailDistancePct: (row as any).trailDistancePct ?? undefined,
+        maxHoldMinutes: (row as any).maxHoldMinutes ?? undefined,
       };
       if (pos.mode === 'paper') {
         if (pos.status === 'open') state.paperPositions.push(pos);
@@ -706,7 +732,7 @@ async function fetchPricesByMint(mints: string[]): Promise<Record<string, number
   for (let i = 0; i < unique.length; i += 30) {
     const batch = unique.slice(i, i + 30);
     try {
-      const resp = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${batch.join(',')}`);
+      const resp = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${batch.join(',')}`, { signal: AbortSignal.timeout(5000) });
       if (!resp.ok) continue;
       const data = await resp.json();
       const pairs: any[] = data?.pairs || [];
@@ -1314,6 +1340,8 @@ function createInitialState(config: SolEngineConfig): SolEngineState {
     currentPortfolioValue: 0,
     shieldActive: false,
     scanTimer: null,
+    exitTimer: null,
+    exitMonitorInFlight: false,
     isScanning: false,
     lastResults: [],
     lastMacro: null,
@@ -1787,6 +1815,36 @@ function getVolStatus(entryVol: number, currentVol: number): string {
   return 'average';
 }
 
+/** Independent exit pass (Dec 15 P1): paper+shadow exits on their own
+ *  timer, not only at the end of a scan cycle — SL overshoot came from
+ *  exits waiting on scan cadence. Overlap-guarded; live monitor is
+ *  deliberately NOT on this timer (live behavior unchanged). Open
+ *  positions are re-persisted so peak/partial/trail survive deploys. */
+export async function runSolExitMonitors(userId: number, state: SolEngineState): Promise<void> {
+  if (state.exitMonitorInFlight) return;
+  state.exitMonitorInFlight = true;
+  try {
+    await monitorPaperPositions(userId, state);
+    await monitorShadowPositions(userId, state);
+    for (const pos of [...state.paperPositions, ...state.shadowPositions]) {
+      if (pos.status === 'open') upsertPosition(userId, pos).catch(() => {});
+    }
+  } catch (e: any) {
+    console.error(`[SolEngine] exit monitor failed for user ${userId}:`, e?.message ?? e);
+  } finally {
+    state.exitMonitorInFlight = false;
+  }
+}
+function startSolExitTimer(userId: number, state: SolEngineState): void {
+  if (process.env.SOL_EXIT_TIMER === 'off') return;
+  if (state.exitTimer) clearInterval(state.exitTimer);
+  const everyMs = Math.max(5, Number(process.env.SOL_EXIT_EVERY_SEC) || 20) * 1000;
+  state.exitTimer = setInterval(() => {
+    if (state.isRunning) void runSolExitMonitors(userId, state);
+  }, everyMs);
+  state.exitTimer.unref?.();
+}
+
 async function monitorPaperPositions(userId: number, state: SolEngineState) {
   const openPositions = state.paperPositions.filter(p => p.status === 'open');
   if (openPositions.length === 0) return;
@@ -2138,6 +2196,7 @@ async function evaluateShadowEntries(userId: number, state: SolEngineState, scan
         entryVolume24h: tk.volume24h || 0,
         costPct: await solPaperCostPct(dexKey, SHADOW_SIZE_SOL, tk.liquidity),
       };
+      if (!solCostFloorOk(pos.slPct, pos.costPct)) continue; // stop can't outrun costs
       // Context for the learning table (sol-shadow-stats.ts).
       const h1Total = (tk.txnsH1?.buys ?? 0) + (tk.txnsH1?.sells ?? 0);
       const d1Total = (tk.txns24h?.buys ?? 0) + (tk.txns24h?.sells ?? 0);
@@ -2191,7 +2250,7 @@ async function evaluateShadowEntries(userId: number, state: SolEngineState, scan
           const own = stats.filter(s => s.strategy === strat.id && s.dim === 'all');
           const rec = own[0];
           const mult = wm.sizeByEdgeMultiplier(rec
-            ? { n: rec.n, winRate: rec.winRate, avgR: rec.medianNet / 10 } : null);
+            ? { n: rec.n, winRate: rec.winRate, avgR: rec.medianNet / Math.max(1, pos.slPct || 10) } : null);
           // Win-Mind ACTIVE shadow (Dec 14): size-by-edge actually sizes
           // the shadow position now. Live sizing never reads this.
           // WIN_MIND_ACTIVE=off restores record-only.
@@ -2905,6 +2964,9 @@ async function runScan(userId: number, state: SolEngineState, triggerToken?: str
               takeProfitPrice: paperTp,
               costPct: await solPaperCostPct(dexKey, paperSizeSOL, analysis.token.liquidity),
             };
+            if (!solCostFloorOk(pos.slPct, pos.costPct)) {
+              addActivity(state, { type: 'info', message: `⏭️ Paper skip ${pos.symbol}: stop ${pos.slPct.toFixed(1)}% can't outrun ${(pos.costPct ?? 0).toFixed(2)}% round-trip cost (cost floor)` });
+            } else {
             state.paperPositions.push(pos);
             // Persist paper positions (2026-10-30): they were in-memory only,
             // so every redeploy wiped open paper trades. Restored on start by
@@ -2919,6 +2981,7 @@ async function runScan(userId: number, state: SolEngineState, triggerToken?: str
               type: 'paper_buy',
               message: `📄 Paper BUY: ${analysis.token.symbol} — ${paperSizeSOL.toFixed(3)} SOL @ $${paperEntryPrice.toFixed(6)} [${topStrat.icon}${topStrat.name}]${stopNote} | Breakeven @+8% · Trail @+20% (vol-adjusted)${compoundNote}`,
             });
+            }
           }
         }
 
@@ -3053,14 +3116,14 @@ async function runScan(userId: number, state: SolEngineState, triggerToken?: str
     state.lastResults = scanResult;
 
     // Monitor paper and live positions for SL/TP
-    await monitorPaperPositions(userId, state);
+    await runSolExitMonitors(userId, state);
     await monitorLivePositions(userId, state);
 
     // Shadow-test lane (Pump Scalp 60): virtual entries + exits that only
     // feed the shadow ledger — no paper/live money, no stats, no counters.
     await evaluateShadowEntries(userId, state, scanResult);
     await evaluateAllEngineSolShadow(userId, scanResult);
-    await monitorShadowPositions(userId, state);
+    await runSolExitMonitors(userId, state);
 
     const label = triggerToken ? ` (trigger: ${triggerToken})` : '';
     const intervalSec = getAdaptiveScanInterval(state.config) / 1000;
@@ -3151,6 +3214,10 @@ export async function startSolEngine(userId: number, config: Partial<SolEngineCo
     state.closedPaperPositions = existing.closedPaperPositions;
     state.livePositions = existing.livePositions;
     state.closedLivePositions = existing.closedLivePositions;
+    state.shadowPositions = existing.shadowPositions;
+    state.closedShadowPositions = existing.closedShadowPositions;
+    state.autoTrailActivationPct = existing.autoTrailActivationPct;
+    state.autoTrailDistancePct = existing.autoTrailDistancePct;
     state.pendingExits = existing.pendingExits || [];
     state.autoTradeStats = existing.autoTradeStats;
     state.autoTradeTP = existing.autoTradeTP;
@@ -3237,6 +3304,7 @@ export async function startSolEngine(userId: number, config: Partial<SolEngineCo
     message: `⚡ Peace — Sol cipher activated. ${stratLabel} in rotation, dropping knowledge every ${intervalSec}s (${windowLabel})`,
   });
 
+  startSolExitTimer(userId, state);
   runScan(userId, state);
   } finally {
     startingSolUsers.delete(userId);
@@ -3248,6 +3316,7 @@ export function stopSolEngine(userId: number): void {
   if (!state) return;
   state.isRunning = false;
   if (state.scanTimer) { clearTimeout(state.scanTimer); state.scanTimer = null; }
+  if (state.exitTimer) { clearInterval(state.exitTimer); state.exitTimer = null; }
   addActivity(state, { type: 'info', message: '🛑 Engine at rest — knowledge preserved, cipher closed' });
 }
 

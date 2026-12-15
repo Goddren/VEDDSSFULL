@@ -197,7 +197,7 @@ const approx = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) <= eps;
   check('H11 panel rendered on the Kalshi page', page.includes('KalshiSportsShadowPanel'));
   check('H12 kill switch gates the cycle', lane.includes("process.env.KALSHI_SPORTS_ODDS !== 'off'"));
   check('H13 unmatched games are skipped by construction (match returns null → continue)',
-    lane.includes('if (!bg) continue'));
+    lane.includes('matchKalshiGameDiag') && lane.includes('diag.unmatched++'));
 }
 
 console.log(`\n${total - failures}/${total} checks passed`);

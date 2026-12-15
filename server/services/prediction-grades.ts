@@ -117,17 +117,27 @@ export function recordPredictionGrade(g: PredictionGradeInput): void {
   })();
 }
 
-let _lastResolve = 0;
-/** Resolve due grades vs real outcomes. Throttled; called from the
- *  display endpoints themselves (no new cron, no engine start). */
+const _lastResolveByUser = new Map<number, number>();
+/** Pure: a BTC grade resolved long after its window grades the wrong
+ *  move — past the grace it expires honestly (r null) instead of
+ *  booking a stale-price win/loss. Sports get a week to go final. */
+export function predictionExpired(kind: string, resolveAfterMs: number | null, createdMs: number, nowMs: number): boolean {
+  if (kind === 'sports_edge') return nowMs - createdMs > 7 * 24 * 3600_000;
+  const due = resolveAfterMs ?? createdMs;
+  return nowMs - due > 30 * 60_000;
+}
+/** Resolve due grades vs real outcomes. Throttled per user; called
+ *  from display endpoints AND the background loop below, so grades
+ *  resolve even when nobody opens the page. */
 export async function resolvePredictionGrades(userId: number): Promise<number> {
-  if (!predictionGradesOn() || Date.now() - _lastResolve < 60_000) return 0;
-  _lastResolve = Date.now();
+  if (!predictionGradesOn() || Date.now() - (_lastResolveByUser.get(userId) ?? 0) < 60_000) return 0;
+  _lastResolveByUser.set(userId, Date.now());
   let resolved = 0;
   try {
     await ensureTable();
     const { rows } = await pool.query(
       `SELECT * FROM prediction_grades WHERE user_id=$1 AND resolved_at IS NULL
+         AND kind IN ('btc5min','poly_btc_sentiment','kalshi_btc_bracket','sports_edge')
          AND (resolve_after IS NULL OR resolve_after <= now())
        ORDER BY created_at LIMIT 60`, [userId]);
     if (!rows.length) return 0;
@@ -135,6 +145,11 @@ export async function resolvePredictionGrades(userId: number): Promise<number> {
     let sports: any[] | null = null;
     for (const r of rows) {
       let outcome: string | null = null, rMult: number | null = null;
+      if (predictionExpired(String(r.kind),
+        r.resolve_after ? new Date(r.resolve_after).getTime() : null,
+        new Date(r.created_at).getTime(), Date.now())) {
+        outcome = 'expired'; rMult = null;
+      } else
       if (r.kind === 'btc5min' || r.kind === 'poly_btc_sentiment' || r.kind === 'kalshi_btc_bracket') {
         if (btcPrice == null) {
           try {
@@ -180,6 +195,34 @@ export async function resolvePredictionGrades(userId: number): Promise<number> {
   return resolved;
 }
 
+let _loopStarted = false;
+/** Background resolver: every 5 min, resolve due grades for every
+ *  user who has any — no page view required. Shadow grading only;
+ *  kill switch PREDICTION_GRADES=off (checked each tick). */
+export function startPredictionGradeResolver(): void {
+  if (_loopStarted) return;
+  _loopStarted = true;
+  const tick = async () => {
+    if (!predictionGradesOn()) return;
+    try {
+      await ensureTable();
+      const { rows } = await pool.query(
+        `SELECT DISTINCT user_id FROM prediction_grades
+          WHERE resolved_at IS NULL
+            AND kind IN ('btc5min','poly_btc_sentiment','kalshi_btc_bracket','sports_edge')
+            AND (resolve_after IS NULL OR resolve_after <= now())
+          LIMIT 50`);
+      for (const r of rows) {
+        // Bypass the display throttle: the loop is the resolver now.
+        _lastResolveByUser.delete(Number(r.user_id));
+        await resolvePredictionGrades(Number(r.user_id));
+      }
+    } catch { /* fail-soft; next tick retries */ }
+  };
+  setTimeout(() => void tick(), 45_000).unref?.();
+  setInterval(() => void tick(), 5 * 60_000).unref?.();
+}
+
 export interface PredictionGradeSummary {
   kind: string; graded: number; resolved: number; wins: number;
   winRate: number | null; avgR: number | null; lastAt: string | null;
@@ -189,9 +232,9 @@ export async function predictionGradeSummaries(userId: number): Promise<Predicti
     await ensureTable();
     const { rows } = await pool.query(
       `SELECT kind, count(*)::int AS graded,
-              count(*) FILTER (WHERE resolved_at IS NOT NULL)::int AS resolved,
+              count(*) FILTER (WHERE resolved_at IS NOT NULL AND outcome <> 'expired')::int AS resolved,
               count(*) FILTER (WHERE outcome='win')::int AS wins,
-              avg(r_multiple) FILTER (WHERE resolved_at IS NOT NULL) AS avg_r,
+              avg(r_multiple) FILTER (WHERE resolved_at IS NOT NULL AND outcome <> 'expired') AS avg_r,
               max(created_at) AS last_at
          FROM prediction_grades WHERE user_id=$1 GROUP BY kind`, [userId]);
     return rows.map((r: any) => ({

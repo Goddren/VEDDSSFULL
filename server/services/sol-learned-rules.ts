@@ -58,6 +58,9 @@ export function cappedSlPct(slPct: number): number {
 export interface LearnedExitState {
   entryPrice: number;
   peakPrice?: number;
+  /** Round-trip cost % — breakeven/trail floors sit ABOVE entry by
+   *  this much, so a 'breakeven' exit is actually net >= 0. */
+  costPct?: number;
   /** % gain locked on the partial already taken, or undefined. */
   partialGainPct?: number;
   breakevenActive?: boolean;
@@ -89,12 +92,13 @@ export function learnedExitStep(s: LearnedExitState, currentPrice: number, ov?: 
   if (partial == null && gain >= partialAtPct) { partial = gain; partialJustTaken = gain; }
   let be = !!s.breakevenActive;
   if (!be && peakGain >= breakevenAtPct) { be = true; breakevenJustSet = true; }
+  const costFloor = s.entryPrice * (1 + Math.max(0, s.costPct ?? 0) / 100);
   // Trail only once the partial is banked.
   if (partial != null && partialJustTaken == null) {
-    const floor = Math.max(peak * (1 - trailDistPct / 100), s.entryPrice);
+    const floor = Math.max(peak * (1 - trailDistPct / 100), costFloor);
     if (currentPrice <= floor) return { action: 'exit', reason: 'trail', blendedGainPct: blendGain(gain, partial) };
   }
-  if (be && partial == null && currentPrice <= s.entryPrice) {
+  if (be && partial == null && currentPrice <= costFloor) {
     return { action: 'exit', reason: 'breakeven', blendedGainPct: gain };
   }
   return { action: 'hold', partialJustTaken, breakevenJustSet };
@@ -105,4 +109,16 @@ export function blendGain(gainPct: number, partialGainPct?: number): number {
   if (partialGainPct == null) return gainPct;
   const f = SOL_LR.partialFraction;
   return f * partialGainPct + (1 - f) * gainPct;
+}
+
+/** Cost floor (Dec 15 P1): a stop must be wide enough to outrun round-
+ *  trip costs — cost 1.82% vs a 5% stop was a 0.36R drag on every
+ *  trade, the entire Sol loss. Paper/shadow entries only; live
+ *  untouched. Kill switch SOL_COST_FLOOR=off. */
+export function solCostFloorOk(slPct: number, costPct: number | null | undefined): boolean {
+  if (process.env.SOL_COST_FLOOR === 'off') return true;
+  const cost = Number(costPct);
+  if (!(cost > 0) || !(slPct > 0)) return true;
+  const mult = num('SOL_COST_FLOOR_MULT', 3);
+  return slPct >= mult * cost;
 }

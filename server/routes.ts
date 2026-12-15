@@ -8004,6 +8004,24 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               notes: 'MT5 EA closed trade',
             } as any);
           }
+          // FX brain writer (Dec 15 P1): idempotent on namespaced ticket,
+          // so replayed CLOSE posts can't double-book.
+          try {
+            const { recordFxBrainClose } = await import('./services/fx-brain-writer');
+            await recordFxBrainClose({
+              userId: token.userId, source: 'mt5_ea', ticket: ticketStr,
+              symbol: String(symbol || (existingResult as any)?.symbol || ''),
+              direction: String(direction || (existingResult as any)?.direction || 'BUY'),
+              entryPrice: closeEntry || (existingResult as any)?.entryPrice || null,
+              exitPrice: closeExit || null,
+              stopLoss: stopLoss || (existingResult as any)?.stopLoss || null,
+              takeProfit: takeProfit || (existingResult as any)?.takeProfit || null,
+              result: closeResult, profitLoss: closePnl,
+              notes: (existingResult as any)?.notes ?? null,
+              openedAt: (existingResult as any)?.createdAt ? new Date((existingResult as any).createdAt) : null,
+              closedAt: new Date(),
+            });
+          } catch { /* brain write never blocks the EA post */ }
         } catch (_closeErr) { /* non-fatal — don't block the response */ }
       }
 
@@ -8744,6 +8762,29 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
             // the daily-loss halt. A row already holding a final result was
             // counted when it closed; counting it again is the bug.
             const alreadyCounted = !!existingResult && !!existingResult.result && existingResult.result !== 'PENDING';
+            // FX brain writer (Dec 15 P1): MT5 closes feed fx_brain_outcomes
+            // with attribution, same as TradeLocker. Idempotent on ticket;
+            // fee legs excluded below via _feeLeg check at record time.
+            if (!alreadyCounted && (Number(closedTrade.openPrice) > 0 || Math.abs(Number(closedTrade.profit) || 0) >= 1)) {
+              try {
+                const { recordFxBrainClose } = await import('./services/fx-brain-writer');
+                await recordFxBrainClose({
+                  userId: token.userId, source: 'mt5_ea', ticket: closedTrade.ticket.toString(),
+                  symbol: tradeSymbol,
+                  direction: String(closedTrade.direction || existingResult?.direction || 'BUY'),
+                  entryPrice: closedTrade.openPrice || existingResult?.entryPrice || null,
+                  exitPrice: closedTrade.closePrice || null,
+                  stopLoss: closedTrade.sl > 0 ? closedTrade.sl : (existingResult as any)?.stopLoss ?? null,
+                  takeProfit: closedTrade.tp > 0 ? closedTrade.tp : (existingResult as any)?.takeProfit ?? null,
+                  result: tradeResult, profitLoss: closedTrade.profit || 0,
+                  aiConfidence: (existingResult as any)?.aiConfidence ?? null,
+                  notes: (existingResult as any)?.notes ?? null,
+                  openedAt: closedTrade.openTime ? new Date(closedTrade.openTime)
+                    : (existingResult as any)?.createdAt ? new Date((existingResult as any).createdAt) : null,
+                  closedAt: new Date(closedTrade.closeTime || closedTrade.timestamp || Date.now()),
+                });
+              } catch { /* brain write never breaks the EA post */ }
+            }
             // Fee/commission legs (no open price, under $1) are not trades.
             const _feeLeg = !(Number(closedTrade.openPrice) > 0) && Math.abs(Number(closedTrade.profit) || 0) < 1;
             if (recordEngineResult && !alreadyCounted && !_feeLeg) {

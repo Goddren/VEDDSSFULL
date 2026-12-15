@@ -243,9 +243,9 @@ export interface WinMindStamp {
 }
 
 /** Fire-and-forget stamp. Never throws into an entry path. */
-export function stampWinMind(s: WinMindStamp): void {
-  if (!winMindOn()) return;
-  ensureWinMindTable()
+export function stampWinMind(s: WinMindStamp): Promise<void> {
+  if (!winMindOn()) return Promise.resolve();
+  return ensureWinMindTable()
     .then(() => pool.query(
       `INSERT INTO win_mind_grades (lane, user_id, trade_ref, strategy, regime, family,
          regime_would_block, confluence, confluence_legs, spread_flag, expectancy_bucket, size_multiplier)
@@ -255,6 +255,7 @@ export function stampWinMind(s: WinMindStamp): void {
        s.regimeWouldBlock ?? null, s.confluence ?? null,
        s.confluenceLegs ? JSON.stringify(s.confluenceLegs) : null,
        s.spreadFlag ?? null, s.expectancyBucket ?? null, s.sizeMultiplier ?? null]))
+    .then(() => undefined)
     .catch(() => {});
 }
 
