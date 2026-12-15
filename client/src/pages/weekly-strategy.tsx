@@ -2396,8 +2396,10 @@ export default function WeeklyStrategyPage() {
                 <div className="mt-3 mx-0 flex items-center gap-3 rounded-xl border-2 border-red-500/70 bg-red-950/40 px-4 py-3">
                   <AlertCircle className="w-5 h-5 text-red-400 flex-shrink-0" />
                   <div>
-                    <p className="text-red-400 font-bold text-sm">Daily Loss Limit Hit — Engine Halted</p>
-                    <p className="text-red-400/70 text-xs">CLOSE ALL signal sent to MT5 EA at {liveEngineStatus.dailyLossHaltedAt ? new Date(liveEngineStatus.dailyLossHaltedAt).toLocaleTimeString() : 'N/A'}. Restart engine tomorrow.</p>
+                    <p className="text-red-400 font-bold text-sm">Daily Loss Halt — New Trades Blocked{liveEngineStatus.haltedButLearning ? ', Still Learning' : ''}</p>
+                    <p className="text-red-400/70 text-xs">{liveEngineStatus.haltedButLearning
+                      ? 'No new orders until UTC midnight, but scanning, shadow grading and brain learning keep running.'
+                      : `CLOSE ALL signal sent to MT5 EA at ${liveEngineStatus.dailyLossHaltedAt ? new Date(liveEngineStatus.dailyLossHaltedAt).toLocaleTimeString() : 'N/A'}. Restart engine tomorrow.`}</p>
                   </div>
                 </div>
               )}
@@ -2407,8 +2409,10 @@ export default function WeeklyStrategyPage() {
                 <div className="mt-3 mx-0 flex items-center gap-3 rounded-xl border-2 border-emerald-500/70 bg-emerald-950/40 px-4 py-3">
                   <span className="text-2xl flex-shrink-0">🏆</span>
                   <div>
-                    <p className="text-emerald-400 font-bold text-sm">Daily Profit Target Hit — Engine Locked</p>
-                    <p className="text-emerald-400/70 text-xs">Gains protected at {liveEngineStatus.dailyProfitHaltedAt ? new Date(liveEngineStatus.dailyProfitHaltedAt).toLocaleTimeString() : 'N/A'}. CLOSE ALL sent to MT5. No new trades until tomorrow. Well done.</p>
+                    <p className="text-emerald-400 font-bold text-sm">Trading Halted — Gains Protected{liveEngineStatus.haltedButLearning ? ', Still Learning' : ''}</p>
+                    <p className="text-emerald-400/70 text-xs">{liveEngineStatus.haltedButLearning
+                      ? 'No new orders until UTC midnight, but scanning, shadow grading and brain learning keep running. Well done.'
+                      : `Gains protected at ${liveEngineStatus.dailyProfitHaltedAt ? new Date(liveEngineStatus.dailyProfitHaltedAt).toLocaleTimeString() : 'N/A'}. CLOSE ALL sent to MT5. No new trades until tomorrow. Well done.`}</p>
                   </div>
                 </div>
               )}

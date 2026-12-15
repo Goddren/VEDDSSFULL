@@ -11,6 +11,7 @@ import { getMarkovSignal } from './markov-chain';
 import { computeOrderFlow } from './orderflow-strategy';
 import { getMoomooService, type MoomooOrderResult } from '../moomoo';
 import { loopTick } from '../crash-heartbeat';
+import { computeConsistency, consistencyDaysFromHistory, consistencyHaltVerdict } from './consistency-math';
 import { recordProcessError } from '../process-guards';
 
 // ── Default instruments to scan (most liquid) ─────────────────────────────────
@@ -475,13 +476,11 @@ async function checkFuturesSafetyGates(userId: number, cfg: FuturesScanConfig, e
       else if (mustWinRemaining > 0 && daysRemaining <= mustWinRemaining + 3) riskMultiplier = Math.min(riskMultiplier, 0.5);
 
       if (cfg.maxDailyProfitPctOfTotal > 0) {
-        const totalProfitAllTime = Object.values(history).reduce((s, v) => s + Math.max(0, v ?? 0), 0);
-        const todayProfit = Math.max(0, todayPnl);
-        if (totalProfitAllTime > 0 && todayProfit > 0) {
-          const todayPctOfTotal = (todayProfit / totalProfitAllTime) * 100;
-          if (todayPctOfTotal >= cfg.maxDailyProfitPctOfTotal) {
-            return { allowed: false, reason: `consistency rule — today's profit is already ${todayPctOfTotal.toFixed(0)}% of total challenge profit`, riskMultiplier: 1 };
-          }
+        // Net denominator, shared formula (consistency-math.ts, Dec 15).
+        const verdict = consistencyHaltVerdict(
+          computeConsistency(consistencyDaysFromHistory(history), today), cfg.maxDailyProfitPctOfTotal);
+        if (verdict.halt) {
+          return { allowed: false, reason: `consistency rule — ${verdict.reason}`, riskMultiplier: 1 };
         }
       }
     }

@@ -177,14 +177,33 @@ export function engineAiEstCentsPerCall(): number {
 }
 
 /** Budget lane for an engine AI call — three tiers (2026-12-14):
- *  'fx' (ONLY the MT5 chart-data confirmations in routes.ts) may spend
- *  the whole pool; 'protected' lanes (AI watch plans, the shadow AI
- *  judges, crypto/Kalshi watch plans, entry-variant proposals, the FX
- *  live scan) stop at cap − FX reserve; 'general' lanes (every other
- *  engine-marked call) stop at cap − reserve. Default everywhere is
- *  'general' — a call site climbs a tier only by opting in explicitly,
- *  and 'fx' is claimed by exactly the three chart-data branches. */
+ *  'fx' (the MT5 chart-data confirmations in routes.ts AND, since
+ *  Dec 15, the FX live scan's own analysis call) spends its session
+ *  allowance inside the session window; 'protected' lanes (AI watch
+ *  plans, the shadow AI judges, crypto/Kalshi watch plans, entry-
+ *  variant proposals) stop at cap − FX reserve; 'general' lanes (every
+ *  other engine-marked call) stop at cap − reserve. Default everywhere
+ *  is 'general' — a call site climbs a tier only by opting in
+ *  explicitly. Dec 15 flaw: the FX scan was 'protected' (economy-mode
+ *  Groq wrap was 'general'), so the London/NY session reserves froze
+ *  the very scan they exist to fund — 303 ai_call_failed/24h while only
+ *  MT5 confirms could spend the fx reserve. */
 export type EngineAiLane = 'fx' | 'protected' | 'general';
+
+/** Lane for the FX live scan's analysis call (runAILiveAnalysis).
+ *  Default 'fx': inside London it spends the $2.00 London allowance,
+ *  inside New York the $1.50 NY allowance, never borrowing across
+ *  sessions (engineAiBudgetGate enforces the per-session cap); outside
+ *  a window it spends released surplus only. When the session cap is
+ *  dry the gate's typed refusal degrades the scan to rules-only
+ *  (ai-budget-degrade.ts) — the pool stays a spend cap, never a trade
+ *  lock. Watch plans / judges / every other lane are unchanged.
+ *  Kill switch FX_SCAN_SESSION_LANE=off restores the prior lane the
+ *  caller passes as `fallback` ('protected' main client, 'general'
+ *  economy-Groq wrap — exactly the pre-Dec-15 classification). */
+export function fxScanAiLane(fallback: EngineAiLane = 'protected'): EngineAiLane {
+  return process.env.FX_SCAN_SESSION_LANE === 'off' ? fallback : 'fx';
+}
 
 /** Kill switch for the pool reserve. Default ON. When off, the pool is
  *  the single undifferentiated pool of PR #103 — lane is ignored. */

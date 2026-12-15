@@ -1,7 +1,10 @@
 // Shared FTMO-style consistency rule engine for prop-firm accounts.
 //
 // Rule: no single trading day's realized profit may exceed a set % of the
-// account's total realized profit (e.g. 20%). Real prop firms fail an
+// account's NET total realized profit (e.g. 20%) — denominator is net
+// challenge profit (red days included), computed by the shared
+// consistency-math.ts so this audit/monitor and the FX engine halt can
+// never disagree again (Dec 15: 77% halt vs 37.7% journal). Real prop firms fail an
 // evaluation (or reduce a payout) over this — it exists to prove profits
 // come from a repeatable process, not one lucky day.
 //
@@ -14,6 +17,7 @@
 // truth for Gate 0, the size-tapering logic, and the client-facing monitor.
 
 import { pool } from '../db';
+import { computeConsistency } from './consistency-math';
 
 export const DEFAULT_CONSISTENCY_THRESHOLD_PCT = 20;
 
@@ -31,7 +35,11 @@ export interface ConsistencyResult {
   thresholdPct: number;
   todayPnl: number;
   totalPositivePnl: number;
-  ratioPct: number; // today's (positive) profit as % of total positive profit
+  /** Net challenge profit (red days included) — the ratio denominator. */
+  netTotalPnl?: number;
+  /** False when net ≤ 0: ratio not measurable, never blocks. */
+  ratioMeasurable?: boolean;
+  ratioPct: number; // today's (positive) profit as % of NET challenge profit
   maxDayPnl?: number;       // biggest single positive day
   maxDayRatioPct?: number;  // maxDay / total — the REAL prop-firm consistency ratio
   dilutionActive?: boolean; // account is stuck (past big day breaches) → daily-cap dilution engaged
@@ -54,6 +62,7 @@ export interface ConsistencyPlan {
   passing: boolean;              // max-day ratio already ≤ threshold
   thresholdPct: number;
   totalPositivePnl: number;
+  netTotalPnl?: number;          // net challenge profit — the denominator
   maxDayPnl: number;             // the single biggest positive day (the binding day)
   maxDayDate: string | null;
   maxDayRatioPct: number;        // maxDay / total — the REAL prop-firm consistency ratio
@@ -102,22 +111,30 @@ export async function getConsistencyPlan(
     console.error('[Consistency] Plan read failed (defaulting to empty):', err?.message ?? err);
   }
 
-  let totalPositive = 0;
-  let maxDayPnl = 0;
-  let maxDayDate: string | null = null;
-  for (const r of rows) {
-    const pnl = typeof r.realized_pnl === 'number' ? r.realized_pnl : parseFloat(r.realized_pnl || '0');
-    if (!isFinite(pnl) || pnl <= 0) continue;
-    totalPositive += pnl;
-    if (pnl > maxDayPnl) { maxDayPnl = pnl; maxDayDate = r.trade_date; }
-  }
+  // Shared net-denominator math (consistency-math.ts) — the same
+  // computation the engine halt uses, over this ledger's day series.
+  const math = computeConsistency(
+    rows.map((r) => ({
+      date: String(r.trade_date).slice(0, 10),
+      pnl: typeof r.realized_pnl === 'number' ? r.realized_pnl : parseFloat(r.realized_pnl || '0'),
+    })),
+    todayUtcDateStr(),
+  );
+  const totalPositive = math.totalPositivePnl;
+  const netTotal = math.netTotalPnl;
+  const denominator = math.denominatorPnl;
+  const maxDayPnl = math.maxDayPnl;
+  const maxDayDate = math.maxDayDate;
 
-  const maxDayRatioPct = totalPositive > 0 ? (maxDayPnl / totalPositive) * 100 : 0;
-  const passing = totalPositive <= 0 || maxDayRatioPct <= threshold;
+  const maxDayRatioPct = math.maxDayRatioPct;
+  // Net ≤ 0 with a green day on record is NOT passing — there is no net
+  // profit yet for the biggest day to be a share of. It is also not a
+  // halt (ratio not measurable); the plan is to grow net to the target.
+  const passing = maxDayPnl <= 0 || (math.ratioMeasurable && maxDayRatioPct <= threshold);
 
-  // Total needed so the biggest day is exactly threshold% of it.
+  // Net total needed so the biggest day is exactly threshold% of it.
   const targetTotalPnl = maxDayPnl > 0 ? maxDayPnl / frac : 0;
-  const additionalProfitNeeded = Math.max(0, targetTotalPnl - totalPositive);
+  const additionalProfitNeeded = Math.max(0, targetTotalPnl - denominator);
   // Each dilution day capped below the historical max so it can't become a new
   // breach (and stays under threshold% of the eventual target total).
   const safeDailyProfitCap = maxDayPnl > 0 ? Math.max(1, round2(maxDayPnl * DILUTION_DAY_FRACTION)) : 0;
@@ -126,9 +143,10 @@ export async function getConsistencyPlan(
     : 0;
 
   // Feasibility: how many times total profit must grow to dilute the big day out.
-  const growthMultiple = totalPositive > 0 && targetTotalPnl > 0 ? targetTotalPnl / totalPositive : 0;
+  const growthMultiple = denominator > 0 && targetTotalPnl > 0 ? targetTotalPnl / denominator : 0;
   let feasibility: ConsistencyPlan['feasibility'];
   if (passing) feasibility = 'passing';
+  else if (!math.ratioMeasurable) feasibility = estDaysNeeded <= 10 ? 'achievable' : 'hard';
   else if (growthMultiple <= 1.5) feasibility = 'achievable';
   else if (growthMultiple <= 2.5) feasibility = 'hard';
   else feasibility = 'unrealistic';
@@ -140,22 +158,26 @@ export async function getConsistencyPlan(
     recommendation = `Keep VEDD's auto-dilution on — small green days at ≤ $${safeDailyProfitCap}/day will clear the cap in ~${estDaysNeeded} day(s).`;
   } else if (feasibility === 'hard') {
     recommendation = `Doable but slow: total profit must ${growthMultiple.toFixed(1)}× (grind ~${estDaysNeeded} days at ≤ $${safeDailyProfitCap}/day). Auto-dilution will handle it, but weigh the days against a fresh reset.`;
+  } else if (!math.ratioMeasurable) {
+    recommendation = `Net challenge profit is $${round2(netTotal)} (not positive yet), so the consistency ratio is not measurable and does not block trading. Grow net profit to ~$${round2(targetTotalPnl)} (about $${round2(additionalProfitNeeded)} more, in even green days at ≤ $${safeDailyProfitCap}/day) for the biggest day ($${round2(maxDayPnl)}) to sit at the ${threshold}% cap.`;
   } else {
-    recommendation = `⚠️ Impractical to dilute: your biggest day ($${round2(maxDayPnl)}) is so large that total profit would have to ${growthMultiple.toFixed(1)}× (to ~$${round2(targetTotalPnl)}) to get it under ${threshold}%. That's ~${estDaysNeeded} more grind days. Consider RESETTING this account and trading smaller, even days from the start so no single day dominates.`;
+    recommendation = `⚠️ Impractical to dilute: your biggest day ($${round2(maxDayPnl)}) is so large that net profit would have to ${growthMultiple.toFixed(1)}× (to ~$${round2(targetTotalPnl)}) to get it under ${threshold}%. That's ~${estDaysNeeded} more grind days. Consider RESETTING this account and trading smaller, even days from the start so no single day dominates.`;
   }
 
   let summary: string;
   if (passing) {
-    summary = totalPositive > 0
-      ? `Consistency PASSING: biggest day $${round2(maxDayPnl)} is ${maxDayRatioPct.toFixed(1)}% of $${round2(totalPositive)} total (cap ${threshold}%).`
-      : `No positive profit recorded yet — nothing to evaluate.`;
+    summary = math.ratioMeasurable
+      ? `Consistency PASSING: biggest day $${round2(maxDayPnl)} is ${maxDayRatioPct.toFixed(1)}% of $${round2(denominator)} net profit (cap ${threshold}%).`
+      : `No positive net profit recorded yet — nothing to evaluate.`;
   } else {
-    summary = `Consistency STUCK at ${maxDayRatioPct.toFixed(1)}% (cap ${threshold}%). Biggest day $${round2(maxDayPnl)} of $${round2(totalPositive)} total. `
-      + `To pass, grow total to $${round2(targetTotalPnl)} — about $${round2(additionalProfitNeeded)} more profit, spread across ~${estDaysNeeded} day(s) at ≤ $${safeDailyProfitCap}/day so no new day breaches the cap.`;
+    summary = math.ratioMeasurable
+      ? `Consistency STUCK at ${maxDayRatioPct.toFixed(1)}% (cap ${threshold}%). Biggest day $${round2(maxDayPnl)} of $${round2(denominator)} net profit. `
+        + `To pass, grow net to $${round2(targetTotalPnl)} — about $${round2(additionalProfitNeeded)} more profit, spread across ~${estDaysNeeded} day(s) at ≤ $${safeDailyProfitCap}/day so no new day breaches the cap.`
+      : `Consistency not measurable yet: net challenge profit is $${round2(netTotal)} (biggest day $${round2(maxDayPnl)}). No consistency block while net is not positive; grow net to ~$${round2(targetTotalPnl)} in even green days.`;
   }
 
   return {
-    passing, thresholdPct: threshold, totalPositivePnl: round2(totalPositive),
+    passing, thresholdPct: threshold, totalPositivePnl: round2(totalPositive), netTotalPnl: round2(netTotal),
     maxDayPnl: round2(maxDayPnl), maxDayDate, maxDayRatioPct: round2(maxDayRatioPct),
     targetTotalPnl: round2(targetTotalPnl), additionalProfitNeeded: round2(additionalProfitNeeded),
     safeDailyProfitCap, estDaysNeeded, growthMultiple: round2(growthMultiple),
@@ -183,7 +205,7 @@ export async function rebuildDailyLedgerFromClosedTrades(
   connectionType: string,
   closedTrades: Array<{ profit: number; closeTime: string | number | Date }>,
   opts?: { force?: boolean },
-): Promise<{ days: number; totalPositive: number; maxDay: number; maxDayDate: string | null; tradesUsed: number }> {
+): Promise<{ days: number; totalPositive: number; netTotal: number; maxDay: number; maxDayDate: string | null; tradesUsed: number }> {
   // Bucket realized P&L by UTC trading day.
   const byDay = new Map<string, number>();
   let used = 0;
@@ -263,12 +285,9 @@ export async function rebuildDailyLedgerFromClosedTrades(
     gradePropDailySoon(userId, connectionId, connectionType);
   } catch { /* learning hook must never break the ledger */ }
 
-  let totalPositive = 0, maxDay = 0, maxDayDate: string | null = null;
-  for (const [day, pnl] of Array.from(byDay)) {
-    if (pnl > 0) totalPositive += pnl;
-    if (pnl > maxDay) { maxDay = pnl; maxDayDate = day; }
-  }
-  return { days: byDay.size, totalPositive: round2(totalPositive), maxDay: round2(maxDay), maxDayDate, tradesUsed: used };
+  const math = computeConsistency(
+    Array.from(byDay.entries()).map(([date, pnl]) => ({ date, pnl })), todayUtcDateStr());
+  return { days: byDay.size, totalPositive: math.totalPositivePnl, netTotal: math.netTotalPnl, maxDay: math.maxDayPnl, maxDayDate: math.maxDayDate, tradesUsed: used };
 }
 
 /**
@@ -354,31 +373,25 @@ export async function getConsistencyStatus(
     };
   }
 
-  let todayPnl = 0;
-  let totalPositivePnl = 0;
-  for (const r of rows) {
-    const pnl = typeof r.realized_pnl === 'number' ? r.realized_pnl : parseFloat(r.realized_pnl || '0');
-    if (!isFinite(pnl)) continue;
-    if (r.trade_date === dateStr) todayPnl = pnl;
-    if (pnl > 0) totalPositivePnl += pnl;
-  }
-
-  const todayPositive = Math.max(0, todayPnl);
-  const ratioPct = totalPositivePnl > 0 ? (todayPositive / totalPositivePnl) * 100 : 0;
-
-  // Biggest single day across the whole ledger — this, not today alone, is the
-  // real prop-firm consistency ratio. An account can be "stuck" (a PAST big day
-  // already exceeds the cap) even on a fresh day when today's ratio is tiny.
-  let maxDayPnl = 0;
-  let maxDayDate: string | null = null;
-  let positiveDays = 0;
-  for (const r of rows) {
-    const pnl = typeof r.realized_pnl === 'number' ? r.realized_pnl : parseFloat(r.realized_pnl || '0');
-    if (!isFinite(pnl)) continue;
-    if (pnl > 0) positiveDays++;
-    if (pnl > maxDayPnl) { maxDayPnl = pnl; maxDayDate = r.trade_date; }
-  }
-  const maxDayRatioPct = totalPositivePnl > 0 ? (maxDayPnl / totalPositivePnl) * 100 : 0;
+  // Shared net-denominator math (consistency-math.ts): denominator is
+  // NET challenge profit (red days included), today included — the
+  // exact computation the FX engine halt runs, so Gate 0f, the audit
+  // loop, the monitor widget and the halt always agree.
+  const math = computeConsistency(
+    rows.map((r) => ({
+      date: String(r.trade_date).slice(0, 10),
+      pnl: typeof r.realized_pnl === 'number' ? r.realized_pnl : parseFloat(r.realized_pnl || '0'),
+    })),
+    dateStr,
+  );
+  const todayPnl = math.todayPnl;
+  const totalPositivePnl = math.totalPositivePnl;
+  const todayPositive = math.todayPositivePnl;
+  const ratioPct = math.ratioPct;
+  const maxDayPnl = math.maxDayPnl;
+  const maxDayDate = math.maxDayDate;
+  const positiveDays = math.positiveDays;
+  const maxDayRatioPct = math.maxDayRatioPct;
   // A PAST day already breaches → can only pass by diluting. Two guards keep
   // this from misfiring on young accounts (2026-09-17 audit):
   //  • With fewer than ceil(100/threshold) green days the ratio is mathematically
@@ -387,15 +400,18 @@ export async function getConsistencyStatus(
   //  • When TODAY is the max day, dailyCap = 0.8×maxDay is below today by
   //    construction → instant hard block whenever today becomes the new high.
   //    Today-is-max is handled by the normal today/total taper+breach below.
+  // Net ≤ 0: ratio not measurable → never stuck, never blocked (Dec 15).
   const minDaysForRule = Math.ceil(100 / threshold);
   const todayIsMax = maxDayDate === dateStr;
-  const stuck = maxDayRatioPct > threshold && positiveDays >= minDaysForRule && !todayIsMax;
+  const stuck = math.ratioMeasurable && maxDayRatioPct > threshold && positiveDays >= minDaysForRule && !todayIsMax;
 
   const taperStartPct = threshold * TAPER_START_FRACTION;
   let status: ConsistencyStatus = 'safe';
   let sizeMultiplier = 1;
   let hardBlocked = false;
-  let guidance = `Today's profit is ${ratioPct.toFixed(1)}% of total realized profit — well within the ${threshold}% consistency cap.`;
+  let guidance = math.ratioMeasurable
+    ? `Today's profit is ${ratioPct.toFixed(1)}% of net challenge profit ($${math.denominatorPnl.toFixed(2)}) — well within the ${threshold}% consistency cap.`
+    : `Net challenge profit is $${math.netTotalPnl.toFixed(2)} (not positive yet), so today's share of profit is not measurable — the consistency rule does not block trading. Other daily guards still apply.`;
 
   if (stuck) {
     // DILUTION MODE. The account can't pass by concentrating — it needs many
@@ -405,20 +421,20 @@ export async function getConsistencyStatus(
     // and let tomorrow keep growing the total.
     const dailyCap = Math.max(1, maxDayPnl * DILUTION_DAY_FRACTION);
     const targetTotal = maxDayPnl / (threshold / 100);
-    const addNeeded = Math.max(0, targetTotal - totalPositivePnl);
+    const addNeeded = Math.max(0, targetTotal - math.denominatorPnl);
     const daysLeft = dailyCap > 0 ? Math.ceil(addNeeded / dailyCap) : 0;
     if (todayPositive >= dailyCap) {
       status = 'breached';
       sizeMultiplier = 0;
       hardBlocked = true;
-      guidance = `Consistency dilution: today's profit ($${todayPositive.toFixed(2)}) hit the per-day cap ($${dailyCap.toFixed(2)}). Trading paused for today so this day doesn't become a new breach. Biggest day is ${maxDayRatioPct.toFixed(1)}% of total (cap ${threshold}%) — grow total to $${targetTotal.toFixed(0)} (~$${addNeeded.toFixed(0)} more, ~${daysLeft} day(s)) to pass.`;
+      guidance = `Consistency dilution: today's profit ($${todayPositive.toFixed(2)}) hit the per-day cap ($${dailyCap.toFixed(2)}). Trading paused for today so this day doesn't become a new breach. Biggest day is ${maxDayRatioPct.toFixed(1)}% of net profit (cap ${threshold}%) — grow net to $${targetTotal.toFixed(0)} (~$${addNeeded.toFixed(0)} more, ~${daysLeft} day(s)) to pass.`;
     } else {
       status = 'warning';
       const room = dailyCap - todayPositive;
       // Taper as today approaches the daily cap so it lands under it, not over.
       const progress = dailyCap > 0 ? todayPositive / dailyCap : 1;
       sizeMultiplier = Math.max(TAPER_FLOOR_MULTIPLIER, 1 - progress * (1 - TAPER_FLOOR_MULTIPLIER));
-      guidance = `Consistency dilution active: biggest day is ${maxDayRatioPct.toFixed(1)}% of total (cap ${threshold}%). Taking small green days — up to $${room.toFixed(2)} more today (cap $${dailyCap.toFixed(2)}). Need ~$${addNeeded.toFixed(0)} more total over ~${daysLeft} day(s) to pass.`;
+      guidance = `Consistency dilution active: biggest day is ${maxDayRatioPct.toFixed(1)}% of net profit (cap ${threshold}%). Taking small green days — up to $${room.toFixed(2)} more today (cap $${dailyCap.toFixed(2)}). Need ~$${addNeeded.toFixed(0)} more total over ~${daysLeft} day(s) to pass.`;
     }
   } else if (ratioPct >= threshold && positiveDays < minDaysForRule) {
     // Young account: with fewer than ceil(100/threshold) green days, today's
@@ -432,14 +448,14 @@ export async function getConsistencyStatus(
     status = 'breached';
     sizeMultiplier = 0;
     hardBlocked = true;
-    guidance = `Consistency cap breached: today's profit is ${ratioPct.toFixed(1)}% of total (cap ${threshold}%). New trades are blocked on this account until the next trading day. The ratio will come down as more profit accumulates on other days without adding to today's total.`;
+    guidance = `Consistency cap breached: today's profit is ${ratioPct.toFixed(1)}% of net challenge profit (cap ${threshold}%). New trades are blocked on this account until the next trading day. The ratio will come down as more profit accumulates on other days without adding to today's total.`;
   } else if (ratioPct >= taperStartPct) {
     status = 'warning';
     // Linear taper from 1.0 at taperStartPct down to TAPER_FLOOR_MULTIPLIER at threshold.
     const span = threshold - taperStartPct;
     const progress = span > 0 ? (ratioPct - taperStartPct) / span : 1;
     sizeMultiplier = Math.max(TAPER_FLOOR_MULTIPLIER, 1 - progress * (1 - TAPER_FLOOR_MULTIPLIER));
-    guidance = `Approaching the consistency cap: today's profit is ${ratioPct.toFixed(1)}% of total (cap ${threshold}%). Position sizing is being reduced (${Math.round(sizeMultiplier * 100)}% of normal) to avoid crossing the line today.`;
+    guidance = `Approaching the consistency cap: today's profit is ${ratioPct.toFixed(1)}% of net challenge profit (cap ${threshold}%). Position sizing is being reduced (${Math.round(sizeMultiplier * 100)}% of normal) to avoid crossing the line today.`;
   }
 
   return {
@@ -449,6 +465,8 @@ export async function getConsistencyStatus(
     thresholdPct: threshold,
     todayPnl,
     totalPositivePnl,
+    netTotalPnl: math.netTotalPnl,
+    ratioMeasurable: math.ratioMeasurable,
     ratioPct,
     maxDayPnl: round2(maxDayPnl),
     maxDayRatioPct: round2(maxDayRatioPct),

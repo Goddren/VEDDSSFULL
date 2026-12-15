@@ -7172,6 +7172,86 @@ var init_crash_heartbeat = __esm({
   }
 });
 
+// server/services/consistency-math.ts
+function consistencyNetDenominatorOn(env = process.env) {
+  return env.CONSISTENCY_NET_DENOMINATOR !== "off";
+}
+function computeConsistency(days, today, opts) {
+  const netDenominator = opts?.netDenominator ?? consistencyNetDenominatorOn();
+  const byDate = /* @__PURE__ */ new Map();
+  for (const d of days) {
+    if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d.date)) continue;
+    const pnl = Number(d.pnl);
+    if (!Number.isFinite(pnl)) continue;
+    byDate.set(d.date, round2((byDate.get(d.date) ?? 0) + pnl));
+  }
+  let netTotalPnl = 0;
+  let totalPositivePnl = 0;
+  let maxDayPnl = 0;
+  let maxDayDate = null;
+  let positiveDays = 0;
+  for (const [date2, pnl] of Array.from(byDate.entries()).sort((a, b) => a[0].localeCompare(b[0]))) {
+    netTotalPnl = round2(netTotalPnl + pnl);
+    if (pnl > 0) {
+      totalPositivePnl = round2(totalPositivePnl + pnl);
+      positiveDays++;
+      if (pnl > maxDayPnl) {
+        maxDayPnl = pnl;
+        maxDayDate = date2;
+      }
+    }
+  }
+  const denominatorPnl = netDenominator ? netTotalPnl : totalPositivePnl;
+  const ratioMeasurable = denominatorPnl > 0;
+  const todayPnl = round2(byDate.get(today) ?? 0);
+  const todayPositivePnl = Math.max(0, todayPnl);
+  return {
+    netTotalPnl,
+    totalPositivePnl,
+    denominatorPnl,
+    denominatorKind: netDenominator ? "net" : "positive",
+    ratioMeasurable,
+    todayPnl,
+    todayPositivePnl,
+    ratioPct: ratioMeasurable && todayPositivePnl > 0 ? round2(todayPositivePnl / denominatorPnl * 100) : 0,
+    maxDayPnl: round2(maxDayPnl),
+    maxDayDate,
+    maxDayRatioPct: ratioMeasurable && maxDayPnl > 0 ? round2(maxDayPnl / denominatorPnl * 100) : 0,
+    positiveDays,
+    tradingDays: byDate.size
+  };
+}
+function consistencyDaysFromHistory(history) {
+  if (!history) return [];
+  return Object.entries(history).map(([date2, pnl]) => ({ date: date2, pnl: Number(pnl) || 0 }));
+}
+function consistencyHaltVerdict(math, thresholdPct) {
+  if (!(thresholdPct > 0)) return { halt: false, reason: "consistency cap disabled (0%)" };
+  if (!math.ratioMeasurable) {
+    return {
+      halt: false,
+      reason: `net challenge profit is $${math.netTotalPnl.toFixed(2)} (not positive) \u2014 one day's share of profit is not measurable, so the consistency rule does not halt`
+    };
+  }
+  if (math.todayPositivePnl > 0 && math.ratioPct >= thresholdPct) {
+    return {
+      halt: true,
+      reason: `today's profit is ${math.ratioPct.toFixed(1)}% of net challenge profit $${math.denominatorPnl.toFixed(2)} (limit ${thresholdPct}%)`
+    };
+  }
+  return {
+    halt: false,
+    reason: `today's profit is ${math.ratioPct.toFixed(1)}% of net challenge profit $${math.denominatorPnl.toFixed(2)} (limit ${thresholdPct}%)`
+  };
+}
+var round2;
+var init_consistency_math = __esm({
+  "server/services/consistency-math.ts"() {
+    "use strict";
+    round2 = (n) => Math.round(n * 100) / 100;
+  }
+});
+
 // server/cryptocom.ts
 var cryptocom_exports = {};
 __export(cryptocom_exports, {
@@ -8378,22 +8458,23 @@ function gradePropDays(days, guard, todayUtc = (/* @__PURE__ */ new Date()).toIS
   let totalPositive = 0;
   let greenDays = 0;
   return sorted.map((d) => {
-    const pnl = round2(d.realizedPnl);
-    cumulative = round2(cumulative + pnl);
+    const pnl = round22(d.realizedPnl);
+    cumulative = round22(cumulative + pnl);
     if (cumulative > peak) peak = cumulative;
     if (pnl > 0) {
-      totalPositive = round2(totalPositive + pnl);
+      totalPositive = round22(totalPositive + pnl);
       greenDays++;
     }
     const result = pnl > 0 ? "WIN" : pnl < 0 ? "LOSS" : "FLAT";
-    const dayShare = pnl > 0 && totalPositive > 0 ? round2(pnl / totalPositive * 100) : 0;
-    const ddUsed = allowance && pnl < 0 ? round2(Math.abs(pnl) / allowance * 100) : allowance ? 0 : null;
+    const denominator = consistencyNetDenominatorOn() ? cumulative : totalPositive;
+    const dayShare = pnl > 0 && denominator > 0 ? round22(pnl / denominator * 100) : 0;
+    const ddUsed = allowance && pnl < 0 ? round22(Math.abs(pnl) / allowance * 100) : allowance ? 0 : null;
     let guardStatus = "safe";
     if (ddUsed != null && ddUsed >= 100) guardStatus = "breached";
     else if (consistencyOn && pnl > 0 && greenDays >= minGreenDaysForRule && dayShare >= threshold) guardStatus = "breached";
     else if (ddUsed != null && ddUsed >= 70 || consistencyOn && pnl > 0 && greenDays >= minGreenDaysForRule && dayShare >= threshold * 0.7) guardStatus = "warning";
     const provisional = d.tradeDate >= todayUtc;
-    const drawdownFromPeak = round2(Math.max(0, peak - cumulative));
+    const drawdownFromPeak = round22(Math.max(0, peak - cumulative));
     const bits = [
       result === "WIN" ? `Green day, ${money(pnl)} banked` : result === "LOSS" ? `Red day, ${money(pnl)} given back` : "Flat day, nothing banked, nothing lost"
     ];
@@ -8401,7 +8482,7 @@ function gradePropDays(days, guard, todayUtc = (/* @__PURE__ */ new Date()).toIS
     if (drawdownFromPeak > 0) bits.push(`${money(drawdownFromPeak)} under the running peak (${money(peak)})`);
     else if (cumulative > 0) bits.push(`new running peak at ${money(cumulative)}`);
     if (pnl > 0 && consistencyOn) {
-      bits.push(greenDays >= minGreenDaysForRule ? `that day is ${dayShare}% of total green profit (consistency cap ${threshold}%)` : `consistency cap not measurable yet (${greenDays}/${minGreenDaysForRule} green days)`);
+      bits.push(greenDays >= minGreenDaysForRule ? denominator > 0 ? `that day is ${dayShare}% of net profit (consistency cap ${threshold}%)` : `net profit is not positive yet \u2014 consistency share not measurable (cap ${threshold}%)` : `consistency cap not measurable yet (${greenDays}/${minGreenDaysForRule} green days)`);
     }
     if (ddUsed != null && pnl < 0) {
       bits.push(`used ${ddUsed}% of the daily-drawdown allowance${guardStatus === "breached" ? " \u2014 guard breached, that is the line that ends challenges" : guardStatus === "warning" ? " \u2014 close to the guard line" : ""}`);
@@ -8429,7 +8510,7 @@ function summarizePropDays(grades) {
   const wins = sorted.filter((g) => g.result === "WIN");
   const losses = sorted.filter((g) => g.result === "LOSS");
   const flats = sorted.filter((g) => g.result === "FLAT");
-  const totalPnl = round2(sorted.reduce((s, g) => s + g.realizedPnl, 0));
+  const totalPnl = round22(sorted.reduce((s, g) => s + g.realizedPnl, 0));
   const totalPositive = wins.reduce((s, g) => s + g.realizedPnl, 0);
   const best = wins.length ? wins.reduce((a, b) => b.realizedPnl > a.realizedPnl ? b : a) : null;
   const worst = losses.length ? losses.reduce((a, b) => b.realizedPnl < a.realizedPnl ? b : a) : null;
@@ -8444,17 +8525,18 @@ function summarizePropDays(grades) {
     winDays: wins.length,
     lossDays: losses.length,
     flatDays: flats.length,
-    dayWinRatePct: wins.length + losses.length ? round2(wins.length / (wins.length + losses.length) * 100) : null,
+    dayWinRatePct: wins.length + losses.length ? round22(wins.length / (wins.length + losses.length) * 100) : null,
     totalPnl,
-    avgWinDay: wins.length ? round2(totalPositive / wins.length) : null,
-    avgLossDay: losses.length ? round2(losses.reduce((s, g) => s + g.realizedPnl, 0) / losses.length) : null,
-    expectancyPerDay: sorted.length ? round2(totalPnl / sorted.length) : null,
+    avgWinDay: wins.length ? round22(totalPositive / wins.length) : null,
+    avgLossDay: losses.length ? round22(losses.reduce((s, g) => s + g.realizedPnl, 0) / losses.length) : null,
+    expectancyPerDay: sorted.length ? round22(totalPnl / sorted.length) : null,
     bestDay: best ? { tradeDate: best.tradeDate, pnl: best.realizedPnl } : null,
     worstDay: worst ? { tradeDate: worst.tradeDate, pnl: worst.realizedPnl } : null,
     currentStreak: streak,
     maxDrawdownFromPeak: sorted.length ? Math.max(...sorted.map((g) => g.drawdownFromPeak)) : 0,
     currentDrawdownFromPeak: sorted.length ? sorted[sorted.length - 1].drawdownFromPeak : 0,
-    maxDayShareOfProfitPct: best && totalPositive > 0 ? round2(best.realizedPnl / totalPositive * 100) : null,
+    // Net denominator, same as halt/audit: null when net ≤ 0 (not measurable).
+    maxDayShareOfProfitPct: best && (consistencyNetDenominatorOn() ? totalPnl : totalPositive) > 0 ? round22(best.realizedPnl / (consistencyNetDenominatorOn() ? totalPnl : totalPositive) * 100) : null,
     guardWarnings: sorted.filter((g) => g.guardStatus === "warning").length,
     guardBreaches: sorted.filter((g) => g.guardStatus === "breached").length,
     provisionalDays: sorted.filter((g) => g.provisional).length
@@ -8467,7 +8549,7 @@ function summarizePropDays(grades) {
   if (summary.avgWinDay != null && summary.avgLossDay != null) {
     const ratio = Math.abs(summary.avgLossDay) > 0 ? summary.avgWinDay / Math.abs(summary.avgLossDay) : null;
     lessons.push(
-      `Average green day ${money(summary.avgWinDay)} vs average red day ${money(summary.avgLossDay)}` + (ratio != null ? ` (${round2(ratio)}:1) \u2014 ${ratio >= 1 ? "green days outrun red days, protect that shape" : "red days are eating more than green days make; smaller red days matter more than bigger green ones"}.` : ".")
+      `Average green day ${money(summary.avgWinDay)} vs average red day ${money(summary.avgLossDay)}` + (ratio != null ? ` (${round22(ratio)}:1) \u2014 ${ratio >= 1 ? "green days outrun red days, protect that shape" : "red days are eating more than green days make; smaller red days matter more than bigger green ones"}.` : ".")
     );
   }
   if (summary.maxDrawdownFromPeak > 0) {
@@ -8477,7 +8559,7 @@ function summarizePropDays(grades) {
   }
   if (summary.maxDayShareOfProfitPct != null && best) {
     const cap = best.consistencyThresholdPct;
-    lessons.push(summary.maxDayShareOfProfitPct > cap && wins.length >= Math.ceil(100 / cap) ? `Consistency watch: the biggest day (${best.tradeDate}, ${money(best.realizedPnl)}) is ${summary.maxDayShareOfProfitPct}% of all green profit, over the ${cap}% cap \u2014 small even green days dilute it; another monster day makes it worse.` : `Biggest day (${best.tradeDate}, ${money(best.realizedPnl)}) is ${summary.maxDayShareOfProfitPct}% of all green profit (cap ${cap}%) \u2014 profit is spread across days, the way prop firms want to see it.`);
+    lessons.push(summary.maxDayShareOfProfitPct > cap && wins.length >= Math.ceil(100 / cap) ? `Consistency watch: the biggest day (${best.tradeDate}, ${money(best.realizedPnl)}) is ${summary.maxDayShareOfProfitPct}% of net profit, over the ${cap}% cap \u2014 small even green days dilute it; another monster day makes it worse.` : `Biggest day (${best.tradeDate}, ${money(best.realizedPnl)}) is ${summary.maxDayShareOfProfitPct}% of net profit (cap ${cap}%) \u2014 profit is spread across days, the way prop firms want to see it.`);
   }
   if (summary.guardBreaches > 0 || summary.guardWarnings > 0) {
     lessons.push(
@@ -8486,7 +8568,7 @@ function summarizePropDays(grades) {
   }
   const byDow = /* @__PURE__ */ new Map();
   for (const g of sorted) (byDow.get(g.dayOfWeek) ?? byDow.set(g.dayOfWeek, []).get(g.dayOfWeek)).push(g);
-  const dowStats = Array.from(byDow.entries()).filter(([, gs]) => gs.length >= 3).map(([dow, gs]) => ({ dow, days: gs.length, net: round2(gs.reduce((s, g) => s + g.realizedPnl, 0)) })).sort((a, b) => a.net - b.net);
+  const dowStats = Array.from(byDow.entries()).filter(([, gs]) => gs.length >= 3).map(([dow, gs]) => ({ dow, days: gs.length, net: round22(gs.reduce((s, g) => s + g.realizedPnl, 0)) })).sort((a, b) => a.net - b.net);
   if (dowStats.length >= 2 && dowStats[0].net < 0 && dowStats[dowStats.length - 1].net > 0) {
     const worstDow = dowStats[0];
     const bestDow = dowStats[dowStats.length - 1];
@@ -8763,18 +8845,19 @@ function startPropPnlBrainLoop() {
     void tick();
   }, hours * 36e5).unref?.();
 }
-var propPnlBrainOn, PROP_DAILY_SOURCE, FX_CONNECTION_TYPES, DEFAULT_CONSISTENCY_THRESHOLD_PCT, round2, DOW_NAMES, money, _tableReady, _lastReadSyncAt, _loopStarted;
+var propPnlBrainOn, PROP_DAILY_SOURCE, FX_CONNECTION_TYPES, DEFAULT_CONSISTENCY_THRESHOLD_PCT, round22, DOW_NAMES, money, _tableReady, _lastReadSyncAt, _loopStarted;
 var init_prop_pnl_brain = __esm({
   "server/services/prop-pnl-brain.ts"() {
     "use strict";
     init_db();
+    init_consistency_math();
     propPnlBrainOn = () => process.env.PROP_PNL_BRAIN !== "off";
     PROP_DAILY_SOURCE = "prop_daily";
     FX_CONNECTION_TYPES = ["tradelocker", "dxtrade", "mt5"];
     DEFAULT_CONSISTENCY_THRESHOLD_PCT = 20;
-    round2 = (n) => Math.round(n * 100) / 100;
+    round22 = (n) => Math.round(n * 100) / 100;
     DOW_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-    money = (n) => `${n < 0 ? "-" : ""}$${Math.abs(round2(n)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    money = (n) => `${n < 0 ? "-" : ""}$${Math.abs(round22(n)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     _tableReady = false;
     _lastReadSyncAt = /* @__PURE__ */ new Map();
     _loopStarted = false;
@@ -8806,27 +8889,28 @@ async function getConsistencyPlan(connectionId, connectionType, thresholdPct) {
   } catch (err) {
     console.error("[Consistency] Plan read failed (defaulting to empty):", err?.message ?? err);
   }
-  let totalPositive = 0;
-  let maxDayPnl = 0;
-  let maxDayDate = null;
-  for (const r of rows) {
-    const pnl = typeof r.realized_pnl === "number" ? r.realized_pnl : parseFloat(r.realized_pnl || "0");
-    if (!isFinite(pnl) || pnl <= 0) continue;
-    totalPositive += pnl;
-    if (pnl > maxDayPnl) {
-      maxDayPnl = pnl;
-      maxDayDate = r.trade_date;
-    }
-  }
-  const maxDayRatioPct = totalPositive > 0 ? maxDayPnl / totalPositive * 100 : 0;
-  const passing = totalPositive <= 0 || maxDayRatioPct <= threshold;
+  const math = computeConsistency(
+    rows.map((r) => ({
+      date: String(r.trade_date).slice(0, 10),
+      pnl: typeof r.realized_pnl === "number" ? r.realized_pnl : parseFloat(r.realized_pnl || "0")
+    })),
+    todayUtcDateStr()
+  );
+  const totalPositive = math.totalPositivePnl;
+  const netTotal = math.netTotalPnl;
+  const denominator = math.denominatorPnl;
+  const maxDayPnl = math.maxDayPnl;
+  const maxDayDate = math.maxDayDate;
+  const maxDayRatioPct = math.maxDayRatioPct;
+  const passing = maxDayPnl <= 0 || math.ratioMeasurable && maxDayRatioPct <= threshold;
   const targetTotalPnl = maxDayPnl > 0 ? maxDayPnl / frac : 0;
-  const additionalProfitNeeded = Math.max(0, targetTotalPnl - totalPositive);
-  const safeDailyProfitCap = maxDayPnl > 0 ? Math.max(1, round22(maxDayPnl * DILUTION_DAY_FRACTION)) : 0;
+  const additionalProfitNeeded = Math.max(0, targetTotalPnl - denominator);
+  const safeDailyProfitCap = maxDayPnl > 0 ? Math.max(1, round23(maxDayPnl * DILUTION_DAY_FRACTION)) : 0;
   const estDaysNeeded = additionalProfitNeeded > 0 && safeDailyProfitCap > 0 ? Math.ceil(additionalProfitNeeded / safeDailyProfitCap) : 0;
-  const growthMultiple = totalPositive > 0 && targetTotalPnl > 0 ? targetTotalPnl / totalPositive : 0;
+  const growthMultiple = denominator > 0 && targetTotalPnl > 0 ? targetTotalPnl / denominator : 0;
   let feasibility;
   if (passing) feasibility = "passing";
+  else if (!math.ratioMeasurable) feasibility = estDaysNeeded <= 10 ? "achievable" : "hard";
   else if (growthMultiple <= 1.5) feasibility = "achievable";
   else if (growthMultiple <= 2.5) feasibility = "hard";
   else feasibility = "unrealistic";
@@ -8837,33 +8921,36 @@ async function getConsistencyPlan(connectionId, connectionType, thresholdPct) {
     recommendation = `Keep VEDD's auto-dilution on \u2014 small green days at \u2264 $${safeDailyProfitCap}/day will clear the cap in ~${estDaysNeeded} day(s).`;
   } else if (feasibility === "hard") {
     recommendation = `Doable but slow: total profit must ${growthMultiple.toFixed(1)}\xD7 (grind ~${estDaysNeeded} days at \u2264 $${safeDailyProfitCap}/day). Auto-dilution will handle it, but weigh the days against a fresh reset.`;
+  } else if (!math.ratioMeasurable) {
+    recommendation = `Net challenge profit is $${round23(netTotal)} (not positive yet), so the consistency ratio is not measurable and does not block trading. Grow net profit to ~$${round23(targetTotalPnl)} (about $${round23(additionalProfitNeeded)} more, in even green days at \u2264 $${safeDailyProfitCap}/day) for the biggest day ($${round23(maxDayPnl)}) to sit at the ${threshold}% cap.`;
   } else {
-    recommendation = `\u26A0\uFE0F Impractical to dilute: your biggest day ($${round22(maxDayPnl)}) is so large that total profit would have to ${growthMultiple.toFixed(1)}\xD7 (to ~$${round22(targetTotalPnl)}) to get it under ${threshold}%. That's ~${estDaysNeeded} more grind days. Consider RESETTING this account and trading smaller, even days from the start so no single day dominates.`;
+    recommendation = `\u26A0\uFE0F Impractical to dilute: your biggest day ($${round23(maxDayPnl)}) is so large that net profit would have to ${growthMultiple.toFixed(1)}\xD7 (to ~$${round23(targetTotalPnl)}) to get it under ${threshold}%. That's ~${estDaysNeeded} more grind days. Consider RESETTING this account and trading smaller, even days from the start so no single day dominates.`;
   }
   let summary;
   if (passing) {
-    summary = totalPositive > 0 ? `Consistency PASSING: biggest day $${round22(maxDayPnl)} is ${maxDayRatioPct.toFixed(1)}% of $${round22(totalPositive)} total (cap ${threshold}%).` : `No positive profit recorded yet \u2014 nothing to evaluate.`;
+    summary = math.ratioMeasurable ? `Consistency PASSING: biggest day $${round23(maxDayPnl)} is ${maxDayRatioPct.toFixed(1)}% of $${round23(denominator)} net profit (cap ${threshold}%).` : `No positive net profit recorded yet \u2014 nothing to evaluate.`;
   } else {
-    summary = `Consistency STUCK at ${maxDayRatioPct.toFixed(1)}% (cap ${threshold}%). Biggest day $${round22(maxDayPnl)} of $${round22(totalPositive)} total. To pass, grow total to $${round22(targetTotalPnl)} \u2014 about $${round22(additionalProfitNeeded)} more profit, spread across ~${estDaysNeeded} day(s) at \u2264 $${safeDailyProfitCap}/day so no new day breaches the cap.`;
+    summary = math.ratioMeasurable ? `Consistency STUCK at ${maxDayRatioPct.toFixed(1)}% (cap ${threshold}%). Biggest day $${round23(maxDayPnl)} of $${round23(denominator)} net profit. To pass, grow net to $${round23(targetTotalPnl)} \u2014 about $${round23(additionalProfitNeeded)} more profit, spread across ~${estDaysNeeded} day(s) at \u2264 $${safeDailyProfitCap}/day so no new day breaches the cap.` : `Consistency not measurable yet: net challenge profit is $${round23(netTotal)} (biggest day $${round23(maxDayPnl)}). No consistency block while net is not positive; grow net to ~$${round23(targetTotalPnl)} in even green days.`;
   }
   return {
     passing,
     thresholdPct: threshold,
-    totalPositivePnl: round22(totalPositive),
-    maxDayPnl: round22(maxDayPnl),
+    totalPositivePnl: round23(totalPositive),
+    netTotalPnl: round23(netTotal),
+    maxDayPnl: round23(maxDayPnl),
     maxDayDate,
-    maxDayRatioPct: round22(maxDayRatioPct),
-    targetTotalPnl: round22(targetTotalPnl),
-    additionalProfitNeeded: round22(additionalProfitNeeded),
+    maxDayRatioPct: round23(maxDayRatioPct),
+    targetTotalPnl: round23(targetTotalPnl),
+    additionalProfitNeeded: round23(additionalProfitNeeded),
     safeDailyProfitCap,
     estDaysNeeded,
-    growthMultiple: round22(growthMultiple),
+    growthMultiple: round23(growthMultiple),
     feasibility,
     recommendation,
     summary
   };
 }
-function round22(n) {
+function round23(n) {
   return Math.round(n * 100) / 100;
 }
 async function rebuildDailyLedgerFromClosedTrades(userId, connectionId, connectionType, closedTrades, opts) {
@@ -8909,7 +8996,7 @@ async function rebuildDailyLedgerFromClosedTrades(userId, connectionId, connecti
          VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (connection_id, connection_type, trade_date)
          DO UPDATE SET realized_pnl = $5, updated_at = now()`,
-        [userId, connectionId, connectionType, day, round22(pnl)]
+        [userId, connectionId, connectionType, day, round23(pnl)]
       );
     }
     await client2.query("COMMIT");
@@ -8925,15 +9012,11 @@ async function rebuildDailyLedgerFromClosedTrades(userId, connectionId, connecti
     gradePropDailySoon2(userId, connectionId, connectionType);
   } catch {
   }
-  let totalPositive = 0, maxDay = 0, maxDayDate = null;
-  for (const [day, pnl] of Array.from(byDay)) {
-    if (pnl > 0) totalPositive += pnl;
-    if (pnl > maxDay) {
-      maxDay = pnl;
-      maxDayDate = day;
-    }
-  }
-  return { days: byDay.size, totalPositive: round22(totalPositive), maxDay: round22(maxDay), maxDayDate, tradesUsed: used };
+  const math = computeConsistency(
+    Array.from(byDay.entries()).map(([date2, pnl]) => ({ date: date2, pnl })),
+    todayUtcDateStr()
+  );
+  return { days: byDay.size, totalPositive: math.totalPositivePnl, netTotal: math.netTotalPnl, maxDay: math.maxDayPnl, maxDayDate: math.maxDayDate, tradesUsed: used };
 }
 async function recordRealizedPnl(userId, connectionId, connectionType, realizedPnlDelta, tradeDate) {
   if (!isFinite(realizedPnlDelta) || realizedPnlDelta === 0) return;
@@ -8996,53 +9079,45 @@ async function getConsistencyStatus(connectionId, connectionType, thresholdPct, 
       guidance: `Couldn't read this account's daily P&L ledger (${err?.message ?? "database error"}) \u2014 new trades are blocked on this account until it can be read, rather than trading blind on the consistency rule.`
     };
   }
-  let todayPnl = 0;
-  let totalPositivePnl = 0;
-  for (const r of rows) {
-    const pnl = typeof r.realized_pnl === "number" ? r.realized_pnl : parseFloat(r.realized_pnl || "0");
-    if (!isFinite(pnl)) continue;
-    if (r.trade_date === dateStr) todayPnl = pnl;
-    if (pnl > 0) totalPositivePnl += pnl;
-  }
-  const todayPositive = Math.max(0, todayPnl);
-  const ratioPct = totalPositivePnl > 0 ? todayPositive / totalPositivePnl * 100 : 0;
-  let maxDayPnl = 0;
-  let maxDayDate = null;
-  let positiveDays = 0;
-  for (const r of rows) {
-    const pnl = typeof r.realized_pnl === "number" ? r.realized_pnl : parseFloat(r.realized_pnl || "0");
-    if (!isFinite(pnl)) continue;
-    if (pnl > 0) positiveDays++;
-    if (pnl > maxDayPnl) {
-      maxDayPnl = pnl;
-      maxDayDate = r.trade_date;
-    }
-  }
-  const maxDayRatioPct = totalPositivePnl > 0 ? maxDayPnl / totalPositivePnl * 100 : 0;
+  const math = computeConsistency(
+    rows.map((r) => ({
+      date: String(r.trade_date).slice(0, 10),
+      pnl: typeof r.realized_pnl === "number" ? r.realized_pnl : parseFloat(r.realized_pnl || "0")
+    })),
+    dateStr
+  );
+  const todayPnl = math.todayPnl;
+  const totalPositivePnl = math.totalPositivePnl;
+  const todayPositive = math.todayPositivePnl;
+  const ratioPct = math.ratioPct;
+  const maxDayPnl = math.maxDayPnl;
+  const maxDayDate = math.maxDayDate;
+  const positiveDays = math.positiveDays;
+  const maxDayRatioPct = math.maxDayRatioPct;
   const minDaysForRule = Math.ceil(100 / threshold);
   const todayIsMax = maxDayDate === dateStr;
-  const stuck = maxDayRatioPct > threshold && positiveDays >= minDaysForRule && !todayIsMax;
+  const stuck = math.ratioMeasurable && maxDayRatioPct > threshold && positiveDays >= minDaysForRule && !todayIsMax;
   const taperStartPct = threshold * TAPER_START_FRACTION;
   let status = "safe";
   let sizeMultiplier = 1;
   let hardBlocked = false;
-  let guidance = `Today's profit is ${ratioPct.toFixed(1)}% of total realized profit \u2014 well within the ${threshold}% consistency cap.`;
+  let guidance = math.ratioMeasurable ? `Today's profit is ${ratioPct.toFixed(1)}% of net challenge profit ($${math.denominatorPnl.toFixed(2)}) \u2014 well within the ${threshold}% consistency cap.` : `Net challenge profit is $${math.netTotalPnl.toFixed(2)} (not positive yet), so today's share of profit is not measurable \u2014 the consistency rule does not block trading. Other daily guards still apply.`;
   if (stuck) {
     const dailyCap = Math.max(1, maxDayPnl * DILUTION_DAY_FRACTION);
     const targetTotal = maxDayPnl / (threshold / 100);
-    const addNeeded = Math.max(0, targetTotal - totalPositivePnl);
+    const addNeeded = Math.max(0, targetTotal - math.denominatorPnl);
     const daysLeft = dailyCap > 0 ? Math.ceil(addNeeded / dailyCap) : 0;
     if (todayPositive >= dailyCap) {
       status = "breached";
       sizeMultiplier = 0;
       hardBlocked = true;
-      guidance = `Consistency dilution: today's profit ($${todayPositive.toFixed(2)}) hit the per-day cap ($${dailyCap.toFixed(2)}). Trading paused for today so this day doesn't become a new breach. Biggest day is ${maxDayRatioPct.toFixed(1)}% of total (cap ${threshold}%) \u2014 grow total to $${targetTotal.toFixed(0)} (~$${addNeeded.toFixed(0)} more, ~${daysLeft} day(s)) to pass.`;
+      guidance = `Consistency dilution: today's profit ($${todayPositive.toFixed(2)}) hit the per-day cap ($${dailyCap.toFixed(2)}). Trading paused for today so this day doesn't become a new breach. Biggest day is ${maxDayRatioPct.toFixed(1)}% of net profit (cap ${threshold}%) \u2014 grow net to $${targetTotal.toFixed(0)} (~$${addNeeded.toFixed(0)} more, ~${daysLeft} day(s)) to pass.`;
     } else {
       status = "warning";
       const room = dailyCap - todayPositive;
       const progress = dailyCap > 0 ? todayPositive / dailyCap : 1;
       sizeMultiplier = Math.max(TAPER_FLOOR_MULTIPLIER, 1 - progress * (1 - TAPER_FLOOR_MULTIPLIER));
-      guidance = `Consistency dilution active: biggest day is ${maxDayRatioPct.toFixed(1)}% of total (cap ${threshold}%). Taking small green days \u2014 up to $${room.toFixed(2)} more today (cap $${dailyCap.toFixed(2)}). Need ~$${addNeeded.toFixed(0)} more total over ~${daysLeft} day(s) to pass.`;
+      guidance = `Consistency dilution active: biggest day is ${maxDayRatioPct.toFixed(1)}% of net profit (cap ${threshold}%). Taking small green days \u2014 up to $${room.toFixed(2)} more today (cap $${dailyCap.toFixed(2)}). Need ~$${addNeeded.toFixed(0)} more total over ~${daysLeft} day(s) to pass.`;
     }
   } else if (ratioPct >= threshold && positiveDays < minDaysForRule) {
     guidance = `Consistency rule not enforced yet: this account has ${positiveDays} green day${positiveDays === 1 ? "" : "s"} \u2014 the ${threshold}% cap starts after ${minDaysForRule}, when one day's share can actually be measured.`;
@@ -9050,13 +9125,13 @@ async function getConsistencyStatus(connectionId, connectionType, thresholdPct, 
     status = "breached";
     sizeMultiplier = 0;
     hardBlocked = true;
-    guidance = `Consistency cap breached: today's profit is ${ratioPct.toFixed(1)}% of total (cap ${threshold}%). New trades are blocked on this account until the next trading day. The ratio will come down as more profit accumulates on other days without adding to today's total.`;
+    guidance = `Consistency cap breached: today's profit is ${ratioPct.toFixed(1)}% of net challenge profit (cap ${threshold}%). New trades are blocked on this account until the next trading day. The ratio will come down as more profit accumulates on other days without adding to today's total.`;
   } else if (ratioPct >= taperStartPct) {
     status = "warning";
     const span = threshold - taperStartPct;
     const progress = span > 0 ? (ratioPct - taperStartPct) / span : 1;
     sizeMultiplier = Math.max(TAPER_FLOOR_MULTIPLIER, 1 - progress * (1 - TAPER_FLOOR_MULTIPLIER));
-    guidance = `Approaching the consistency cap: today's profit is ${ratioPct.toFixed(1)}% of total (cap ${threshold}%). Position sizing is being reduced (${Math.round(sizeMultiplier * 100)}% of normal) to avoid crossing the line today.`;
+    guidance = `Approaching the consistency cap: today's profit is ${ratioPct.toFixed(1)}% of net challenge profit (cap ${threshold}%). Position sizing is being reduced (${Math.round(sizeMultiplier * 100)}% of normal) to avoid crossing the line today.`;
   }
   return {
     connectionId,
@@ -9065,9 +9140,11 @@ async function getConsistencyStatus(connectionId, connectionType, thresholdPct, 
     thresholdPct: threshold,
     todayPnl,
     totalPositivePnl,
+    netTotalPnl: math.netTotalPnl,
+    ratioMeasurable: math.ratioMeasurable,
     ratioPct,
-    maxDayPnl: round22(maxDayPnl),
-    maxDayRatioPct: round22(maxDayRatioPct),
+    maxDayPnl: round23(maxDayPnl),
+    maxDayRatioPct: round23(maxDayRatioPct),
     dilutionActive: stuck,
     status,
     sizeMultiplier,
@@ -9080,6 +9157,7 @@ var init_prop_firm_consistency = __esm({
   "server/services/prop-firm-consistency.ts"() {
     "use strict";
     init_db();
+    init_consistency_math();
     DEFAULT_CONSISTENCY_THRESHOLD_PCT2 = 20;
     TAPER_START_FRACTION = 0.7;
     TAPER_FLOOR_MULTIPLIER = 0.25;
@@ -14506,6 +14584,7 @@ __export(ai_engine_budget_exports, {
   engineAiPoolStatus: () => engineAiPoolStatus,
   engineAiSpendToday: () => engineAiSpendToday,
   evaluateAiPoolWatchdog: () => evaluateAiPoolWatchdog,
+  fxScanAiLane: () => fxScanAiLane,
   meterEngineAiConfirmation: () => meterEngineAiConfirmation,
   noteEngineAiBudgetBlock: () => noteEngineAiBudgetBlock,
   runAiPoolWatchdogTick: () => runAiPoolWatchdogTick,
@@ -14539,6 +14618,9 @@ function engineAiBudgetCents() {
 function engineAiEstCentsPerCall() {
   const n = Number(process.env.AI_ENGINE_CONFIRM_EST_CENTS ?? 0.15);
   return Number.isFinite(n) && n > 0 ? n : 0.15;
+}
+function fxScanAiLane(fallback = "protected") {
+  return process.env.FX_SCAN_SESSION_LANE === "off" ? fallback : "fx";
 }
 function aiBudgetReserveEnabled() {
   return aiCostDisciplineEnabled() && process.env.AI_BUDGET_RESERVE !== "off";
@@ -16336,7 +16418,7 @@ async function dayStopInsightLine(userId, symbol) {
 }
 async function checkFxBrainHealth(windowHours = 24) {
   const { pool: pool2 } = await Promise.resolve().then(() => (init_db(), db_exports));
-  const [{ rows: closes2 }, { rows: brainRows }, { rows: lastRow }] = await Promise.all([
+  const [{ rows: closes2 }, { rows: brainRows }, { rows: lastRow }, { rows: lastReal }] = await Promise.all([
     pool2.query(
       // All engine close sources, not just TradeLocker: DXtrade/MT5 closes
       // never write fx_brain_outcomes at all, and a TradeLocker-only
@@ -16352,15 +16434,22 @@ async function checkFxBrainHealth(windowHours = 24) {
       `SELECT count(*)::int AS n FROM fx_brain_outcomes WHERE closed_at > now() - ($1 || ' hours')::interval`,
       [windowHours]
     ),
-    pool2.query(`SELECT max(closed_at) AS last_at FROM fx_brain_outcomes`)
+    pool2.query(`SELECT max(closed_at) AS last_at FROM fx_brain_outcomes`),
+    pool2.query(
+      `SELECT max(closed_at) AS last_at FROM ai_trade_results
+        WHERE source IN ('tradelocker','tradelocker_auto','dxtrade','mt5_ea','mt5_copier','manual','brain_autoexec')
+          AND result IN ('WIN','LOSS','BREAKEVEN')`
+    )
   ]);
   const realClosesInWindow = closes2[0]?.n ?? 0;
   const brainRowsInWindow = brainRows[0]?.n ?? 0;
   const lastAt = lastRow[0]?.last_at ? new Date(lastRow[0].last_at) : null;
   const hoursSinceLastBrainRow = lastAt ? Math.round((Date.now() - lastAt.getTime()) / 36e5 * 10) / 10 : null;
+  const lastRealAt = lastReal[0]?.last_at ? new Date(lastReal[0].last_at) : null;
+  const hoursSinceLastRealClose = lastRealAt ? Math.round((Date.now() - lastRealAt.getTime()) / 36e5 * 10) / 10 : null;
   const stalled = realClosesInWindow > 0 && brainRowsInWindow === 0 || realClosesInWindow >= 3 && brainRowsInWindow / realClosesInWindow < 0.5;
-  const message = stalled ? `FX BRAIN STALLED: ${realClosesInWindow} real close(s) in the last ${windowHours}h, only ${brainRowsInWindow} recorded to fx_brain_outcomes. Last successful brain row was ${hoursSinceLastBrainRow ?? "?"}h ago. The gate and AI prompt are running on stale data \u2014 check _recordFxBrainOutcome in tradelocker-sync.ts (note: DXtrade/MT5 closes currently have no brain writer).` : `FX brain OK \u2014 ${brainRowsInWindow}/${realClosesInWindow} closes recorded in the last ${windowHours}h.`;
-  return { stalled, windowHours, realClosesInWindow, brainRowsInWindow, lastBrainRowAt: lastAt?.toISOString() ?? null, hoursSinceLastBrainRow, message };
+  const message = stalled ? `FX BRAIN STALLED: ${realClosesInWindow} real close(s) in the last ${windowHours}h, only ${brainRowsInWindow} recorded to fx_brain_outcomes. Last successful brain row was ${hoursSinceLastBrainRow ?? "?"}h ago. The gate and AI prompt are running on stale data \u2014 check the FX brain writer sweep (fx-brain-writer.ts backfill/reconcile, FX_BRAIN_WRITER / PROP_DAILY_RECONCILE kill switches).` : `FX brain OK \u2014 ${brainRowsInWindow}/${realClosesInWindow} closes recorded in the last ${windowHours}h.`;
+  return { stalled, windowHours, realClosesInWindow, brainRowsInWindow, lastBrainRowAt: lastAt?.toISOString() ?? null, hoursSinceLastBrainRow, lastRealCloseAt: lastRealAt?.toISOString() ?? null, hoursSinceLastRealClose, message };
 }
 async function _logGateBlock(userId, symbol, direction, dimension, patternValue, reason, source) {
   try {
@@ -26216,6 +26305,28 @@ var init_tradelocker = __esm({
   }
 });
 
+// server/services/fx-brain-writer.ts
+function resolveCloseTime(args) {
+  const observed = args.observedAt && !isNaN(args.observedAt.getTime()) ? args.observedAt : /* @__PURE__ */ new Date();
+  const broker = args.brokerCloseTime != null ? new Date(args.brokerCloseTime) : null;
+  if (!broker || isNaN(broker.getTime())) return observed;
+  if (broker.getTime() > observed.getTime() + 6e4) return observed;
+  const opened = args.openedAt != null ? new Date(args.openedAt) : null;
+  if (opened && !isNaN(opened.getTime())) {
+    const sinceOpenMs = broker.getTime() - opened.getTime();
+    const observedAfterMs = observed.getTime() - broker.getTime();
+    if (sinceOpenMs <= 5 * 6e4 && observedAfterMs > 5 * 6e4) return observed;
+    if (sinceOpenMs <= 0) return observed;
+  }
+  return broker;
+}
+var init_fx_brain_writer = __esm({
+  "server/services/fx-brain-writer.ts"() {
+    "use strict";
+    init_db();
+  }
+});
+
 // server/services/signal-confidence.ts
 var signal_confidence_exports = {};
 __export(signal_confidence_exports, {
@@ -26278,12 +26389,11 @@ async function _recordOrBackfillConfirmationOutcome(userId, symbol, direction, r
   }
 }
 function _plausibleCloseTime(closeTime, existing) {
-  const now = /* @__PURE__ */ new Date();
-  if (!closeTime) return now;
-  const t = new Date(closeTime);
-  if (isNaN(t.getTime())) return now;
-  const opened = new Date(existing?.createdAt ?? existing?.created_at ?? 0).getTime();
-  return opened > 0 && t.getTime() <= opened ? now : t;
+  return resolveCloseTime({
+    brokerCloseTime: closeTime ?? null,
+    openedAt: existing?.createdAt ?? existing?.created_at ?? null,
+    observedAt: /* @__PURE__ */ new Date()
+  });
 }
 async function _invalidateDailyStop(userId) {
   try {
@@ -26318,7 +26428,11 @@ async function _classifyHoldRegime(conn, symbol, openedAt, closedAt) {
 async function _recordFxBrainOutcome(userId, conn, existing, match, result, profit) {
   try {
     const { pool: pool2 } = await Promise.resolve().then(() => (init_db(), db_exports));
-    const closedAt = match?.closeTime ? new Date(match.closeTime) : /* @__PURE__ */ new Date();
+    const closedAt = resolveCloseTime({
+      brokerCloseTime: match?.closeTime ?? null,
+      openedAt: existing.createdAt ?? existing.created_at ?? null,
+      observedAt: /* @__PURE__ */ new Date()
+    });
     const symbol = String(existing.symbol || "").toUpperCase().replace(/[^A-Z0-9.]/g, "");
     const direction = String(existing.direction || "").toUpperCase();
     const ticket = String(existing.mt5Ticket || "");
@@ -26663,10 +26777,11 @@ async function syncTradeLockerTrades(userId, conn, svc) {
           ...!(Number(existing.entryPrice) > 0) && Number(match.openPrice) > 0 ? { entryPrice: Number(match.openPrice) } : {},
           closedAt: _plausibleCloseTime(match.closeTime, existing)
         });
-        const dStr = match.closeTime ? new Date(match.closeTime).toISOString().slice(0, 10) : void 0;
+        const _closedAt = _plausibleCloseTime(match.closeTime, existing);
+        const dStr = _closedAt.toISOString().slice(0, 10);
         await recordRealizedPnl(userId, conn.id, "tradelocker", profit, dStr);
-        await _recordOrBackfillConfirmationOutcome(userId, existing.symbol, existing.direction, result, match.closeTime);
-        await _feedEngineBrain(userId, existing.symbol, profit, existing.direction, match.closeTime, ticket);
+        await _recordOrBackfillConfirmationOutcome(userId, existing.symbol, existing.direction, result, _closedAt);
+        await _feedEngineBrain(userId, existing.symbol, profit, existing.direction, _closedAt, ticket);
         await _recordFxBrainOutcome(userId, conn, existing, match, result, profit);
         await _invalidateDailyStop(userId);
       }
@@ -26701,7 +26816,8 @@ async function syncTradeLockerTrades(userId, conn, svc) {
         if (!isFinite(p) || p === 0) continue;
         const tk = o.positionId ? `tl_${conn.accountId}_${o.positionId}` : `tl_${o.id || o.orderId}`;
         if (!tk || tk === "tl_undefined") continue;
-        const reconDateStr = o.closeTime ? new Date(o.closeTime).toISOString().slice(0, 10) : void 0;
+        const reconClosedAt = _plausibleCloseTime(o.closeTime, null);
+        const reconDateStr = reconClosedAt.toISOString().slice(0, 10);
         const reconResult = p > 0 ? "WIN" : "LOSS";
         const existing = await storage.getAiTradeResultByTicket(userId, tk);
         if (existing) {
@@ -26724,9 +26840,10 @@ async function syncTradeLockerTrades(userId, conn, svc) {
             }).catch(() => {
             });
             if (needsResolve) {
-              await recordRealizedPnl(userId, conn.id, "tradelocker", p, reconDateStr);
-              await _recordOrBackfillConfirmationOutcome(userId, existing.symbol, existing.direction, reconResult, o.closeTime);
-              await _feedEngineBrain(userId, existing.symbol, p, existing.direction, o.closeTime, tk);
+              const _reconClosedAt = _plausibleCloseTime(o.closeTime, existing);
+              await recordRealizedPnl(userId, conn.id, "tradelocker", p, _reconClosedAt.toISOString().slice(0, 10));
+              await _recordOrBackfillConfirmationOutcome(userId, existing.symbol, existing.direction, reconResult, _reconClosedAt);
+              await _feedEngineBrain(userId, existing.symbol, p, existing.direction, _reconClosedAt, tk);
               await _invalidateDailyStop(userId);
               await _recordFxBrainOutcome(
                 userId,
@@ -26739,7 +26856,7 @@ async function syncTradeLockerTrades(userId, conn, svc) {
               brainTickets?.add(tk);
             }
           }
-          const _recent = o.closeTime && Date.now() - new Date(o.closeTime).getTime() < 3 * 864e5;
+          const _recent = Date.now() - _plausibleCloseTime(o.closeTime, existing).getTime() < 3 * 864e5 || existing.closedAt && Date.now() - new Date(existing.closedAt).getTime() < 3 * 864e5;
           if (brainTickets && _netBudget > 0 && _recent && !brainTickets.has(tk) && (existing.result === "WIN" || existing.result === "LOSS")) {
             _netBudget--;
             await _recordFxBrainOutcome(
@@ -26770,12 +26887,12 @@ async function syncTradeLockerTrades(userId, conn, svc) {
           connectionId: conn.id,
           mt5Ticket: tk,
           notes: "TradeLocker closed position (auto-reconciled)",
-          closedAt: o.closeTime ? new Date(o.closeTime) : /* @__PURE__ */ new Date()
+          closedAt: reconClosedAt
         }).catch(() => {
         });
         await recordRealizedPnl(userId, conn.id, "tradelocker", p, reconDateStr);
-        await _recordOrBackfillConfirmationOutcome(userId, reconSymbol, reconDirection, reconResult, o.closeTime);
-        await _feedEngineBrain(userId, reconSymbol, p, reconDirection, o.closeTime, tk);
+        await _recordOrBackfillConfirmationOutcome(userId, reconSymbol, reconDirection, reconResult, reconClosedAt);
+        await _feedEngineBrain(userId, reconSymbol, p, reconDirection, reconClosedAt, tk);
         await _invalidateDailyStop(userId);
         await _recordFxBrainOutcome(
           userId,
@@ -26952,6 +27069,7 @@ var init_tradelocker_sync = __esm({
     init_pipUtils();
     init_tradelocker();
     init_prop_firm_consistency();
+    init_fx_brain_writer();
     init_process_guards();
     lastOpenTickets = /* @__PURE__ */ new Map();
     lastOutcomeReconcile = /* @__PURE__ */ new Map();
@@ -34049,7 +34167,9 @@ __export(live_trading_engine_exports, {
   confirmMT5Signal: () => confirmMT5Signal,
   convertToCandles: () => convertToCandles,
   emergencyStopEngine: () => emergencyStopEngine,
+  fxHaltLearningOn: () => fxHaltLearningOn,
   fxMarketClosedFor: () => fxMarketClosedFor,
+  fxTradingHaltState: () => fxTradingHaltState,
   generateRuleBasedSignals: () => generateRuleBasedSignals,
   getAccountSafetySnapshot: () => getAccountSafetySnapshot,
   getAllMT5Signals: () => getAllMT5Signals,
@@ -34084,6 +34204,19 @@ __export(live_trading_engine_exports, {
   updateLiveEngineConfig: () => updateLiveEngineConfig
 });
 import { sql as sql4 } from "drizzle-orm";
+function fxHaltLearningOn(env = process.env) {
+  return env.FX_HALT_LEARNING !== "off";
+}
+function fxTradingHaltState(state) {
+  const profit = !!state?.dailyProfitHalted;
+  const loss = !!state?.dailyLossHalted;
+  const tradingHalted = profit || loss;
+  return {
+    tradingHalted,
+    haltedButLearning: tradingHalted && state?.status === "running" && fxHaltLearningOn(),
+    reason: !tradingHalted ? null : profit && loss ? "daily profit + daily loss halts active" : profit ? "daily profit / consistency halt active" : "daily loss halt active"
+  };
+}
 function computeVolumeMetrics(bars) {
   if (!bars || bars.length < 5) {
     return { currentVolume: 0, avgVolume: 0, relativeVolume: 0, volumeTrend: "below_average", volumeSpikes: 0, isHighActivity: false };
@@ -35159,9 +35292,26 @@ async function scanMarkets(userId) {
       if (_hadHalt) addActivity(userId, { type: "info", message: `\u{1F305} New trading day (${_todayDate} UTC) \u2014 yesterday's daily halt cleared, scanning resumes.` });
     }
   }
-  if (state.dailyProfitHalted || state.dailyLossHalted) {
-    clearScanningIfMine();
-    return;
+  {
+    const _halt = fxTradingHaltState(state);
+    state.tradingHalted = _halt.tradingHalted;
+    state.haltedButLearning = _halt.haltedButLearning;
+    state.tradingHaltReason = _halt.reason;
+    if (_halt.tradingHalted && !fxHaltLearningOn()) {
+      clearScanningIfMine();
+      return;
+    }
+    if (_halt.haltedButLearning) {
+      const _key = `halt-learning:${_halt.reason}:${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}`;
+      if (state._haltLearningKey !== _key || Date.now() - (state._haltLearningAt || 0) > 36e5) {
+        state._haltLearningKey = _key;
+        state._haltLearningAt = Date.now();
+        addActivity(userId, {
+          type: "info",
+          message: `\u23F8 Trading halted (${_halt.reason}) \u2014 new trades blocked until UTC midnight, but scanning, shadow grading and brain learning keep running.`
+        });
+      }
+    }
   }
   let consistencyRiskMultiplier = 1;
   if (state.config.consistencyEnforcementEnabled && state.config.propFirmMode) {
@@ -35198,18 +35348,24 @@ async function scanMarkets(userId) {
     delete state._consistencyRiskOverride;
   }
   if (state.config.propFirmMode) {
-    const totalProfitAllTime = Object.values(state.challengeDailyPnL).reduce((s, v) => s + Math.max(0, v ?? 0), 0);
-    const todayProfit = Math.max(0, state.pnlToday);
-    if ((state.config.maxDailyProfitPctOfTotal ?? 0) > 0 && totalProfitAllTime > 0 && todayProfit > 0) {
-      const todayPctOfTotal = todayProfit / totalProfitAllTime * 100;
-      if (todayPctOfTotal >= state.config.maxDailyProfitPctOfTotal && !state.dailyProfitHalted) {
-        state.dailyProfitHalted = true;
-        state.dailyProfitHaltedAt = (/* @__PURE__ */ new Date()).toISOString();
-        addActivity(userId, {
-          type: "info",
-          message: `\u2696\uFE0F Consistency Rule: today's profit is already ${todayPctOfTotal.toFixed(0)}% of total challenge profit (limit: ${state.config.maxDailyProfitPctOfTotal}%) \u2014 halting new trades today to protect payout eligibility.`
-        });
-      }
+    const _todayStr = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+    state.challengeDailyPnL[_todayStr] = state.pnlToday;
+    const _consMath = computeConsistency(
+      consistencyDaysFromHistory(state.challengeDailyPnL),
+      _todayStr
+    );
+    const _consVerdict = consistencyHaltVerdict(_consMath, state.config.maxDailyProfitPctOfTotal ?? 0);
+    state.consistencyMath = { ..._consMath, thresholdPct: state.config.maxDailyProfitPctOfTotal ?? 0, halt: _consVerdict.halt };
+    if (_consVerdict.halt && !state.dailyProfitHalted) {
+      state.dailyProfitHalted = true;
+      state.dailyProfitHaltedAt = (/* @__PURE__ */ new Date()).toISOString();
+      state.tradingHalted = true;
+      state.haltedButLearning = fxHaltLearningOn();
+      state.tradingHaltReason = "daily profit / consistency halt active";
+      addActivity(userId, {
+        type: "info",
+        message: `\u2696\uFE0F Consistency Rule: ${_consVerdict.reason} \u2014 new trades halted today to protect payout eligibility. Scanning, shadow grading and brain learning keep running until UTC midnight.`
+      });
     }
     if ((state.config.weeklyProfitTarget ?? 0) > 0 && consistencyRiskMultiplier === 1) {
       const _weekCutoff = new Date(Date.now() - 7 * 864e5).toISOString().split("T")[0];
@@ -37430,7 +37586,8 @@ async function runAILiveAnalysis(userId, marketAnalysis, brain, newsContext, cro
   try {
     const { getUniversalAIClientForUser: getUniversalAIClientForUser2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
     try {
-      openai2 = await getUniversalAIClientForUser2(userId, { critical: true, engine: true, engineLane: "protected" });
+      const { fxScanAiLane: fxScanAiLane2 } = await Promise.resolve().then(() => (init_ai_engine_budget(), ai_engine_budget_exports));
+      openai2 = await getUniversalAIClientForUser2(userId, { critical: true, engine: true, engineLane: fxScanAiLane2("protected") });
     } catch {
       addActivity(userId, { type: "error", message: "No AI API key configured. Cannot analyze." });
       if (_fxMode !== "ai" || _fxShadow) await _aiFailed("failed:no_client");
@@ -37451,7 +37608,8 @@ async function runAILiveAnalysis(userId, marketAnalysis, brain, newsContext, cro
         groqClient.defaultModel = "openai/gpt-oss-120b";
         groqClient.provider = "groq";
         const { wrapEngineAiClient: wrapEngineAiClient2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-        openai2 = wrapEngineAiClient2(groqClient, userId);
+        const { fxScanAiLane: _fxScanLane } = await Promise.resolve().then(() => (init_ai_engine_budget(), ai_engine_budget_exports));
+        openai2 = wrapEngineAiClient2(groqClient, userId, _fxScanLane("general"));
         _usingGroq = true;
         addActivity(userId, { type: "info", message: "\u{1F49A} Economy mode: routing to Groq Llama 3.3-70b (free tier) \u2014 cost reduced" });
       } catch {
@@ -38347,6 +38505,52 @@ async function processDecision(userId, decision, newsCtx) {
     return;
   }
   if (decision.action === "OPEN_TRADE") {
+    {
+      const _halt = fxTradingHaltState(state);
+      if (_halt.tradingHalted) {
+        const _dir = String(decision.direction || "").toUpperCase();
+        if ((_dir === "BUY" || _dir === "SELL") && state.config.brainShadowEnabled !== false) {
+          try {
+            recordShadow(userId, {
+              symbol: decision.symbol,
+              direction: _dir,
+              entry: Number(decision.entryPrice) || state.marketSnapshot?.[decision.symbol]?.price || 0,
+              atr: state._lastATR?.[decision.symbol] || 0,
+              stopLoss: decision.stopLoss || null,
+              takeProfit: decision.takeProfit || null,
+              source: "daily_halt",
+              reason: _halt.reason || "daily halt",
+              rule: "daily_halt"
+            });
+          } catch {
+          }
+        }
+        try {
+          recordBlockedTrade(userId, "daily_halt_skip", decision.symbol, {
+            direction: decision.direction,
+            entryPrice: decision.entryPrice,
+            stopLoss: decision.stopLoss,
+            takeProfit: decision.takeProfit,
+            confidence,
+            model: decision.fxModel || decision.model,
+            setup: decision.setup,
+            session: sessionForHour((/* @__PURE__ */ new Date()).getUTCHours())
+          }, _halt.reason || "daily halt");
+        } catch {
+        }
+        const _hk = `halt-block:${decision.symbol}:${(/* @__PURE__ */ new Date()).toISOString().slice(0, 13)}`;
+        if (state._haltBlockKey !== _hk) {
+          state._haltBlockKey = _hk;
+          addActivity(userId, {
+            type: "info",
+            symbol: decision.symbol,
+            message: `\u23F8 ${decision.symbol} ${_dir} blocked \u2014 trading halted (${_halt.reason}); setup shadow-recorded for grading, no order placed.`
+          });
+        }
+        state.signalsGenerated++;
+        return;
+      }
+    }
     if (decision.orbSetup === true && sniperOrbEnabled(config)) {
       const _orbStrat = String(decision.strategy || "").toLowerCase();
       if (_orbStrat === "sniper" || _orbStrat === "prop_firm_sniper") {
@@ -41378,7 +41582,7 @@ function startLiveEngine(userId, config) {
   const _dayStateRestore = (async () => {
     try {
       const { pool: _cPool } = await Promise.resolve().then(() => (init_db(), db_exports));
-      const days = Math.max(15, (fullConfig.consistencyPeriodDays || 15) + 5);
+      const days = Math.max(90, (fullConfig.consistencyPeriodDays || 15) + 5);
       const cutoff = new Date(Date.now() - days * 864e5).toISOString();
       try {
         const { getRuntimeStateStrict: getRuntimeStateStrict2 } = await Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports));
@@ -42039,6 +42243,7 @@ var init_live_trading_engine = __esm({
     init_fx_rules_score();
     init_ai_budget_degrade();
     init_mt5_risk_sizing();
+    init_consistency_math();
     init_sentiment_brief();
     init_tradelocker();
     init_tradelocker_sync();
@@ -43334,10 +43539,10 @@ function propSimulate(decisions, opts = {}) {
         sliceKey: sliceKey2,
         confidence,
         riskPct: Math.round(riskPct * 1e6) / 1e6,
-        riskDollars: round23(riskDollars),
+        riskDollars: round24(riskDollars),
         r,
-        pnl: round23(pnl),
-        balanceAfter: round23(balance),
+        pnl: round24(pnl),
+        balanceAfter: round24(balance),
         skipped: false
       });
     }
@@ -43349,14 +43554,14 @@ function propSimulate(decisions, opts = {}) {
   closeDay();
   const out = {
     startBalance,
-    endBalance: round23(balance),
-    totalReturnPct: round23((balance - startBalance) / startBalance * 100),
+    endBalance: round24(balance),
+    totalReturnPct: round24((balance - startBalance) / startBalance * 100),
     tradesTaken,
     tradesSkipped: skippedByDailyCap,
     skippedByDailyCap,
     blown,
     blownAt,
-    worstDayPct: round23(worstDayPct),
+    worstDayPct: round24(worstDayPct),
     daysActive: activeDays.size
   };
   if (opts.includeDetail) out.detail = detail;
@@ -44716,7 +44921,7 @@ async function getModelMastery(userId, opts = {}) {
     regimeStats: summarizeRegimeStats(regimeRows)
   };
 }
-var DDL4, ensured3, barsProviders, barsFor, pipSize, modelsEnrichOn, MODELS_EPOCH, PREVIOUS_MODELS_EPOCH, modelsEpochOn, modelsAiRegimeOn, currentModelsEpoch, aiRegimeMinConfidence, DAY_TYPES, scorecardIsBorderline, modelsLiftsOn, fxModelMarketplaceLiveOn, liftsActive, clampNum2, round23, d1CtxCache, orbCtxCache, lastShadowCandle, lastResolveAt2, M1_PAIRS_EXCLUDED, rangeCache, M2_PAIRS_EXCLUDED, M2_SESSIONS, M2_MAX_ADX, M2_MIN_RR, STRATEGY_NAME_ALIASES, _deadSliceCache, FX_MODEL_MIN_TO_LIST, DEFAULT_SETTINGS, LIVE_LEVELS, GO_LIVE, emaLast;
+var DDL4, ensured3, barsProviders, barsFor, pipSize, modelsEnrichOn, MODELS_EPOCH, PREVIOUS_MODELS_EPOCH, modelsEpochOn, modelsAiRegimeOn, currentModelsEpoch, aiRegimeMinConfidence, DAY_TYPES, scorecardIsBorderline, modelsLiftsOn, fxModelMarketplaceLiveOn, liftsActive, clampNum2, round24, d1CtxCache, orbCtxCache, lastShadowCandle, lastResolveAt2, M1_PAIRS_EXCLUDED, rangeCache, M2_PAIRS_EXCLUDED, M2_SESSIONS, M2_MAX_ADX, M2_MIN_RR, STRATEGY_NAME_ALIASES, _deadSliceCache, FX_MODEL_MIN_TO_LIST, DEFAULT_SETTINGS, LIVE_LEVELS, GO_LIVE, emaLast;
 var init_fx_models = __esm({
   "server/services/fx-models.ts"() {
     "use strict";
@@ -44801,7 +45006,7 @@ ALTER TABLE fx_day_regimes ADD COLUMN IF NOT EXISTS engine text NOT NULL DEFAULT
     fxModelMarketplaceLiveOn = () => process.env.FX_MODEL_MARKETPLACE_LIVE !== "off";
     liftsActive = () => modelsEnrichOn() && modelsLiftsOn();
     clampNum2 = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-    round23 = (x) => Math.round(x * 100) / 100;
+    round24 = (x) => Math.round(x * 100) / 100;
     d1CtxCache = /* @__PURE__ */ new Map();
     orbCtxCache = /* @__PURE__ */ new Map();
     lastShadowCandle = /* @__PURE__ */ new Map();
@@ -50637,13 +50842,12 @@ async function checkSafetyGates(userId, cfg, equity) {
       const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
       history[today] = todayPnl;
       if (cfg.maxDailyProfitPctOfTotal > 0) {
-        const totalProfitAllTime = Object.values(history).reduce((s, v) => s + Math.max(0, v ?? 0), 0);
-        const todayProfit = Math.max(0, todayPnl);
-        if (totalProfitAllTime > 0 && todayProfit > 0) {
-          const todayPctOfTotal = todayProfit / totalProfitAllTime * 100;
-          if (todayPctOfTotal >= cfg.maxDailyProfitPctOfTotal) {
-            return { allowed: false, reason: `consistency rule \u2014 today's profit already ${todayPctOfTotal.toFixed(0)}% of total`, riskMultiplier: 1 };
-          }
+        const verdict = consistencyHaltVerdict(
+          computeConsistency(consistencyDaysFromHistory(history), today),
+          cfg.maxDailyProfitPctOfTotal
+        );
+        if (verdict.halt) {
+          return { allowed: false, reason: `consistency rule \u2014 ${verdict.reason}`, riskMultiplier: 1 };
         }
       }
     }
@@ -51826,6 +52030,7 @@ var init_cryptocom_scanner = __esm({
     "use strict";
     init_storage();
     init_crash_heartbeat();
+    init_consistency_math();
     init_cryptocom();
     init_indicators();
     init_crypto_brain();
