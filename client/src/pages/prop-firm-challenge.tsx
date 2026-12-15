@@ -27,6 +27,10 @@ interface DashboardData {
   dailyLossUsedPct: number;
   dailyLossHalted: boolean;
   dailyProfitHalted: boolean;
+  tradingHalted?: boolean;
+  haltedButLearning?: boolean;
+  tradingHaltReason?: string | null;
+  consistencyMath?: { netTotalPnl: number; ratioPct: number; ratioMeasurable: boolean; thresholdPct: number } | null;
   dailyProfitTargetPct: number;
   dailyProfitTargetDollar: number | null;
   drawdownShieldActive: boolean;
@@ -377,7 +381,7 @@ export default function PropFirmChallengePage() {
 
                 <div className="space-y-2 p-4 bg-slate-800/50 rounded-xl border border-slate-700">
                   <Label className="text-sm font-semibold text-white">Max Single-Day Profit (Consistency Rule)</Label>
-                  <p className="text-xs text-slate-400">Halts new trades once today's profit reaches this % of your total challenge profit — protects payout eligibility on firms with a consistency rule</p>
+                  <p className="text-xs text-slate-400">Halts new trades once today's profit reaches this % of your NET challenge profit (red days included) — protects payout eligibility on firms with a consistency rule. Scanning and shadow learning keep running while halted.</p>
                   <div className="flex items-center gap-2">
                     <Input
                       type="number" min={0} max={100} step={5}
@@ -421,8 +425,10 @@ export default function PropFirmChallengePage() {
           <div className="flex items-center gap-3 p-4 bg-red-500/10 border border-red-500/30 rounded-xl">
             <XCircle className="w-5 h-5 text-red-400 shrink-0" />
             <div>
-              <p className="text-red-300 font-semibold text-sm">Daily Loss Limit Hit — Engine Halted</p>
-              <p className="text-red-400/70 text-xs">All new trades are blocked for the rest of today. Come back tomorrow.</p>
+              <p className="text-red-300 font-semibold text-sm">Daily Loss Halt — New Trades Blocked{d.haltedButLearning ? ', Still Learning' : ''}</p>
+              <p className="text-red-400/70 text-xs">{d.haltedButLearning
+                ? 'No new orders until UTC midnight, but scanning, shadow grading and brain learning keep running.'
+                : 'All new trades are blocked for the rest of today. Come back tomorrow.'}</p>
             </div>
           </div>
         )}
@@ -430,8 +436,10 @@ export default function PropFirmChallengePage() {
           <div className="flex items-center gap-3 p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-xl">
             <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
             <div>
-              <p className="text-emerald-300 font-semibold text-sm">Daily Profit Target Reached — Engine Stopped</p>
-              <p className="text-emerald-400/70 text-xs">Today's gains are locked in. The engine will resume scanning tomorrow.</p>
+              <p className="text-emerald-300 font-semibold text-sm">Trading Halted — Gains Protected{d.haltedButLearning ? ', Still Learning' : ''}</p>
+              <p className="text-emerald-400/70 text-xs">{d.haltedButLearning
+                ? `No new orders until UTC midnight (${d.tradingHaltReason || 'daily profit / consistency halt'}), but scanning, shadow grading and brain learning keep running.${d.consistencyMath?.ratioMeasurable ? ` Today is ${d.consistencyMath.ratioPct.toFixed(1)}% of net challenge profit (cap ${d.consistencyMath.thresholdPct}%).` : ''}`
+                : "Today's gains are locked in. The engine will resume scanning tomorrow."}</p>
             </div>
           </div>
         )}

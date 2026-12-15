@@ -66,7 +66,12 @@ export interface EngineWatchdogStatus {
   checkedAt: string;
   fx: {
     state: 'ok' | 'gated' | 'silent' | 'market_closed' | 'no_data';
+    /** Real last close (ai_trade_results observed close). */
     lastCloseAt: string | null;
+    /** Last fx_brain_outcomes row stamp — writer lag is visible when
+     *  this trails lastCloseAt (Dec 15: brain Dec 11, real close Dec 14). */
+    lastBrainRowAt: string | null;
+    brainWriterLagging: boolean;
     hoursSinceLastClose: number | null;
     marketHoursSinceLastClose: number | null;
     marketOpen: boolean;
@@ -108,8 +113,13 @@ async function computeStatus(): Promise<EngineWatchdogStatus> {
     aiDecisions24h = rows[0]?.n ?? 0;
   } catch { /* same */ }
 
-  const fxLast = fxHealth?.lastBrainRowAt ?? null;
-  const fxHours = fxHealth?.hoursSinceLastBrainRow ?? null;
+  // Real last close drives staleness; the brain row stamp only names
+  // writer lag. Reading the brain stamp as "last close" reported a
+  // live engine stale for days (Dec 15 audit).
+  const fxLast = fxHealth?.lastRealCloseAt ?? fxHealth?.lastBrainRowAt ?? null;
+  const fxHours = fxHealth?.hoursSinceLastRealClose ?? fxHealth?.hoursSinceLastBrainRow ?? null;
+  const fxBrainLast = fxHealth?.lastBrainRowAt ?? null;
+  const brainWriterLagging = !!fxHealth?.stalled;
   const marketOpen = isFxMarketOpenAt(new Date());
   const fxMarketHours = fxLast ? fxMarketHoursBetween(new Date(fxLast), new Date()) : null;
 
@@ -120,7 +130,7 @@ async function computeStatus(): Promise<EngineWatchdogStatus> {
     fxMessage = 'FX: no brain outcomes on record — nothing to watch yet.';
   } else if (fxMarketHours < FX_STALE_HOURS) {
     fxState = 'ok';
-    fxMessage = `FX OK — last close ${fxHours}h ago (${fxMarketHours} market-open hours).`;
+    fxMessage = `FX OK — last close ${fxHours}h ago (${fxMarketHours} market-open hours).${brainWriterLagging ? ` Brain writer is lagging the real closes (last brain row ${fxBrainLast ?? 'never'}) — the backfill sweep should reconcile it.` : ''}`;
   } else if (!marketOpen) {
     fxState = 'market_closed';
     fxMessage = `FX: no close for ${fxMarketHours} market-open hours, and the market is closed right now (Fri 21:00 – Sun 21:00 UTC) — no alert; the watchdog rechecks when the market reopens.`;
@@ -170,7 +180,7 @@ async function computeStatus(): Promise<EngineWatchdogStatus> {
 
   return {
     checkedAt: new Date().toISOString(),
-    fx: { state: fxState, lastCloseAt: fxLast, hoursSinceLastClose: fxHours, marketHoursSinceLastClose: fxMarketHours, marketOpen, guardEvents24h, aiDecisions24h, message: fxMessage },
+    fx: { state: fxState, lastCloseAt: fxLast, lastBrainRowAt: fxBrainLast, brainWriterLagging, hoursSinceLastClose: fxHours, marketHoursSinceLastClose: fxMarketHours, marketOpen, guardEvents24h, aiDecisions24h, message: fxMessage },
     sol: { state: solState, lastCloseAt: solLast, hoursSinceLastClose: solHours, message: solMessage },
     crypto: { state: cryptoState, lastActivityAt: cryptoLast, ageMinutes: cryptoAge, message: cryptoMessage },
   };

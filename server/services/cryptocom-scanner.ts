@@ -9,6 +9,7 @@
 
 import { storage } from '../storage';
 import { loopTick } from '../crash-heartbeat';
+import { computeConsistency, consistencyDaysFromHistory, consistencyHaltVerdict } from './consistency-math';
 import { CryptoComService, decryptApiSecret } from '../cryptocom';
 import { computeAllAdvancedIndicators, type CandleData } from '../indicators';
 import type { CryptocomEngineConfig, CryptocomConnection } from '../../shared/schema';
@@ -1206,13 +1207,11 @@ async function checkSafetyGates(userId: number, cfg: CryptocomEngineConfig, equi
       const today = new Date().toISOString().split('T')[0];
       history[today] = todayPnl;
       if (cfg.maxDailyProfitPctOfTotal > 0) {
-        const totalProfitAllTime = Object.values(history).reduce((s, v) => s + Math.max(0, v ?? 0), 0);
-        const todayProfit = Math.max(0, todayPnl);
-        if (totalProfitAllTime > 0 && todayProfit > 0) {
-          const todayPctOfTotal = (todayProfit / totalProfitAllTime) * 100;
-          if (todayPctOfTotal >= cfg.maxDailyProfitPctOfTotal) {
-            return { allowed: false, reason: `consistency rule — today's profit already ${todayPctOfTotal.toFixed(0)}% of total`, riskMultiplier: 1 };
-          }
+        // Net denominator, shared formula (consistency-math.ts, Dec 15).
+        const verdict = consistencyHaltVerdict(
+          computeConsistency(consistencyDaysFromHistory(history), today), cfg.maxDailyProfitPctOfTotal);
+        if (verdict.halt) {
+          return { allowed: false, reason: `consistency rule — ${verdict.reason}`, riskMultiplier: 1 };
         }
       }
     }

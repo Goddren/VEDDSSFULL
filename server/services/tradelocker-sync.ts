@@ -11,6 +11,7 @@ import { loopTick } from '../crash-heartbeat';
 import { computePips } from '../utils/pipUtils';
 import { getOrCreateService as tlGetOrCreateService } from '../tradelocker';
 import { recordRealizedPnl } from './prop-firm-consistency';
+import { resolveCloseTime } from './fx-brain-writer';
 import { safeInterval } from '../process-guards';
 
 // ── Self-learning Brain visibility for TradeLocker trades ──────────────────
@@ -84,12 +85,14 @@ async function _recordOrBackfillConfirmationOutcome(
  * close within one poll), which is the best honest bound we have.
  */
 function _plausibleCloseTime(closeTime: string | Date | null | undefined, existing: any): Date {
-  const now = new Date();
-  if (!closeTime) return now;
-  const t = new Date(closeTime);
-  if (isNaN(t.getTime())) return now;
-  const opened = new Date(existing?.createdAt ?? existing?.created_at ?? 0).getTime();
-  return opened > 0 && t.getTime() <= opened ? now : t;
+  // Placement-stamp aware (Dec 15): a broker stamp within 5 min of the
+  // open, observed much later, is the SL/TP placement time — the
+  // observed close wins. See resolveCloseTime in fx-brain-writer.ts.
+  return resolveCloseTime({
+    brokerCloseTime: closeTime ?? null,
+    openedAt: existing?.createdAt ?? existing?.created_at ?? null,
+    observedAt: new Date(),
+  });
 }
 
 async function _invalidateDailyStop(userId: number): Promise<void> {
@@ -174,7 +177,11 @@ async function _recordFxBrainOutcome(
 ): Promise<void> {
   try {
     const { pool } = await import('../db');
-    const closedAt = match?.closeTime ? new Date(match.closeTime) : new Date();
+    const closedAt = resolveCloseTime({
+      brokerCloseTime: match?.closeTime ?? null,
+      openedAt: (existing as any).createdAt ?? (existing as any).created_at ?? null,
+      observedAt: new Date(),
+    });
     const symbol = String(existing.symbol || '').toUpperCase().replace(/[^A-Z0-9.]/g, '');
     const direction = String(existing.direction || '').toUpperCase();
     const ticket = String((existing as any).mt5Ticket || '');
@@ -660,13 +667,14 @@ async function syncTradeLockerTrades(userId: number, conn: any, svc: any): Promi
           ...(!(Number((existing as any).entryPrice) > 0) && Number(match.openPrice) > 0 ? { entryPrice: Number(match.openPrice) } : {}),
           closedAt: _plausibleCloseTime(match.closeTime, existing),
         } as any);
-        const dStr = match.closeTime ? new Date(match.closeTime).toISOString().slice(0, 10) : undefined;
+        const _closedAt = _plausibleCloseTime(match.closeTime, existing);
+        const dStr = _closedAt.toISOString().slice(0, 10);
         await recordRealizedPnl(userId, conn.id, 'tradelocker', profit, dStr);
         // Resolve any matching PENDING 2nd-confirmation record — or backfill a
         // fresh one — so the Brain Dashboard reflects real TradeLocker outcomes
         // instead of silently dropping trades with no bot-opened PENDING match.
-        await _recordOrBackfillConfirmationOutcome(userId, existing.symbol, existing.direction, result, match.closeTime);
-        await _feedEngineBrain(userId, existing.symbol, profit, existing.direction, match.closeTime, ticket);
+        await _recordOrBackfillConfirmationOutcome(userId, existing.symbol, existing.direction, result, _closedAt);
+        await _feedEngineBrain(userId, existing.symbol, profit, existing.direction, _closedAt, ticket);
         await _recordFxBrainOutcome(userId, conn, existing, match, result, profit);
         await _invalidateDailyStop(userId);
       }
@@ -720,7 +728,10 @@ async function syncTradeLockerTrades(userId: number, conn: any, svc: any): Promi
         if (!isFinite(p) || p === 0) continue; // zero P&L = not actually closed
         const tk = o.positionId ? `tl_${conn.accountId}_${o.positionId}` : `tl_${o.id || o.orderId}`;
         if (!tk || tk === 'tl_undefined') continue;
-        const reconDateStr = o.closeTime ? new Date(o.closeTime).toISOString().slice(0, 10) : undefined;
+        // Daily-ledger date = plausible (observed) close, never the
+        // broker placement stamp (Dec 15 stale-writer root cause).
+        const reconClosedAt = _plausibleCloseTime(o.closeTime, null);
+        const reconDateStr = reconClosedAt.toISOString().slice(0, 10);
         const reconResult = p > 0 ? 'WIN' : 'LOSS';
         const existing = await storage.getAiTradeResultByTicket(userId, tk);
         if (existing) {
@@ -750,9 +761,10 @@ async function syncTradeLockerTrades(userId: number, conn: any, svc: any): Promi
               closedAt: _plausibleCloseTime(o.closeTime, existing),
             } as any).catch(() => {});
             if (needsResolve) {
-              await recordRealizedPnl(userId, conn.id, 'tradelocker', p, reconDateStr);
-              await _recordOrBackfillConfirmationOutcome(userId, existing.symbol, existing.direction, reconResult, o.closeTime);
-              await _feedEngineBrain(userId, existing.symbol, p, existing.direction, o.closeTime, tk);
+              const _reconClosedAt = _plausibleCloseTime(o.closeTime, existing);
+              await recordRealizedPnl(userId, conn.id, 'tradelocker', p, _reconClosedAt.toISOString().slice(0, 10));
+              await _recordOrBackfillConfirmationOutcome(userId, existing.symbol, existing.direction, reconResult, _reconClosedAt);
+              await _feedEngineBrain(userId, existing.symbol, p, existing.direction, _reconClosedAt, tk);
               // The brain must learn from EVERY close, not just the ones the
               // poller happened to witness. This path handles closes that
               // happened across a deploy or between polls — with deploys as
@@ -767,7 +779,11 @@ async function syncTradeLockerTrades(userId: number, conn: any, svc: any): Promi
           // recent closes only, and a few per pass — each record fetches broker
           // candles, and the daily 90-day pass must not turn into a history-wide
           // backfill that trips TradeLocker's rate limit.
-          const _recent = o.closeTime && Date.now() - new Date(o.closeTime).getTime() < 3 * 86400_000;
+          // Recency by the OBSERVED close (ai row closed_at), not the
+          // broker placement stamp — a position opened Dec 11 and closed
+          // Dec 14 is recent even though its stamp says Dec 11.
+          const _recent = Date.now() - _plausibleCloseTime(o.closeTime, existing).getTime() < 3 * 86400_000
+            || ((existing as any).closedAt && Date.now() - new Date((existing as any).closedAt).getTime() < 3 * 86400_000);
           if (brainTickets && _netBudget > 0 && _recent && !brainTickets.has(tk) && (existing.result === 'WIN' || existing.result === 'LOSS')) {
             _netBudget--;
             await _recordFxBrainOutcome(userId, conn, existing,
@@ -792,11 +808,11 @@ async function syncTradeLockerTrades(userId: number, conn: any, svc: any): Promi
           connectionId: conn.id,
           mt5Ticket: tk,
           notes: 'TradeLocker closed position (auto-reconciled)',
-          closedAt: o.closeTime ? new Date(o.closeTime) : new Date(),
+          closedAt: reconClosedAt,
         } as any).catch(() => {});
         await recordRealizedPnl(userId, conn.id, 'tradelocker', p, reconDateStr);
-        await _recordOrBackfillConfirmationOutcome(userId, reconSymbol, reconDirection, reconResult, o.closeTime);
-        await _feedEngineBrain(userId, reconSymbol, p, reconDirection, o.closeTime, tk);
+        await _recordOrBackfillConfirmationOutcome(userId, reconSymbol, reconDirection, reconResult, reconClosedAt);
+        await _feedEngineBrain(userId, reconSymbol, p, reconDirection, reconClosedAt, tk);
         // No open row ever existed for this one (the poller never saw it open),
         // so there is no stored SL/TP or excursion — but the outcome, pair,
         // direction and timing are real and the brain should not be blind to it.

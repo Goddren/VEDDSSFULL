@@ -20165,7 +20165,28 @@ Format each recommendation as a clear, concise action item.`;
         const rawProfit = o.profit ?? o.pnl ?? o.realizedPnl ?? o.realizedPnL ?? o.grossProfit ?? null;
         const p = typeof rawProfit === 'number' ? rawProfit : parseFloat(rawProfit || '');
         if (!isFinite(p)) return; // unparseable P&L → skip (a real breakeven is p===0 and IS logged)
-        const closedDateStr = (o.closeTime || o.closedAt) ? new Date(o.closeTime || o.closedAt).toISOString().slice(0, 10) : undefined;
+        // Placement-stamp aware close (Dec 15): broker closeTime is the
+        // SL/TP placement time ≈ open; the observed close wins for the
+        // daily ledger date and the brain row. resolveCloseTime is the
+        // shared rule (fx-brain-writer.ts).
+        const { resolveCloseTime, recordFxBrainClose } = await import('./services/fx-brain-writer');
+        const brainClose = async (existingRow: any, closedAt: Date) => {
+          try {
+            await recordFxBrainClose({
+              userId, source: 'tradelocker', ticket: tk,
+              symbol: String(existingRow?.symbol || o.symbol || o.instrument || ''),
+              direction: String(existingRow?.direction || (/sell|short/i.test(o.side || o.direction || '') ? 'SELL' : 'BUY')),
+              entryPrice: Number(existingRow?.entryPrice) || o.openPrice || o.entryPrice || null,
+              exitPrice: o.closePrice || o.exitPrice || null,
+              stopLoss: Number(existingRow?.stopLoss) || null,
+              takeProfit: Number(existingRow?.takeProfit) || null,
+              result: p > 0 ? 'WIN' : p < 0 ? 'LOSS' : 'BREAKEVEN', profitLoss: p,
+              notes: existingRow?.notes ?? null, connectionId: connId, accountId,
+              openedAt: existingRow?.createdAt ? new Date(existingRow.createdAt) : null,
+              closedAt,
+            });
+          } catch { /* brain write never blocks outcome sync */ }
+        };
         // Match the ticket format tradelocker-sync.ts uses when it first logs the
         // position as PENDING (`tl_<accountId>_<positionId>`) so this sync updates
         // that same row instead of creating a second, differently-keyed duplicate
@@ -20180,20 +20201,30 @@ Format each recommendation as a clear, concise action item.`;
         if (existing) {
           // Update if still PENDING
           if (existing.result === 'PENDING') {
+            const _closedAt = resolveCloseTime({
+              brokerCloseTime: o.closeTime || o.closedAt || null,
+              openedAt: (existing as any).createdAt ?? null, observedAt: new Date(),
+            });
             await storage.updateAiTradeResult(existing.id, userId, {
               result: p > 0 ? 'WIN' : p < 0 ? 'LOSS' : 'BREAKEVEN',
               profitLoss: p,
               connectionId: connId,
-              closedAt: (() => { const _t = (o.closeTime || o.closedAt ? new Date(o.closeTime || o.closedAt) : new Date()); const _op = new Date((existing as any).createdAt ?? 0).getTime(); return _op > 0 && _t.getTime() <= _op ? new Date() : _t; })(), // broker stamps order-placement time (2026-10-23)
+              exitPrice: o.closePrice || o.exitPrice || (existing as any).exitPrice || null,
+              closedAt: _closedAt,
             } as any);
             added++;
-            await recordRealizedPnl(userId, connId, 'tradelocker', p, closedDateStr);
+            await recordRealizedPnl(userId, connId, 'tradelocker', p, _closedAt.toISOString().slice(0, 10));
+            await brainClose(existing, _closedAt);
           } else if ((existing as any).connectionId == null) {
             // Backfill connectionId on already-closed trades so per-account stats work
             await storage.updateAiTradeResult(existing.id, userId, { connectionId: connId } as any).catch(() => {});
           }
           return;
         }
+        const _closedAtNew = resolveCloseTime({
+          brokerCloseTime: o.closeTime || o.closedAt || null,
+          openedAt: o.openTime || null, observedAt: new Date(),
+        });
         await storage.createAiTradeResult({
           userId,
           symbol: (o.symbol || o.instrument || 'UNKNOWN').toUpperCase().replace('/', ''),
@@ -20207,10 +20238,11 @@ Format each recommendation as a clear, concise action item.`;
           connectionId: connId,
           mt5Ticket: tk,
           notes: 'TradeLocker closed position (synced)',
-          closedAt: o.closeTime || o.closedAt ? new Date(o.closeTime || o.closedAt) : new Date(),
+          closedAt: _closedAtNew,
         } as any);
         added++;
-        await recordRealizedPnl(userId, connId, 'tradelocker', p, closedDateStr);
+        await recordRealizedPnl(userId, connId, 'tradelocker', p, _closedAtNew.toISOString().slice(0, 10));
+        await brainClose(null, _closedAtNew);
       };
 
       for (const conn of active) {
@@ -20274,7 +20306,9 @@ Format each recommendation as a clear, concise action item.`;
             const rawProfit = o.profit ?? o.pnl ?? o.realizedPnl ?? o.realizedPnL ?? o.grossProfit ?? null;
             const p = typeof rawProfit === 'number' ? rawProfit : parseFloat(rawProfit || '');
             if (!isFinite(p)) continue; // unparseable → skip (a true breakeven is p===0 and IS logged)
-            const closedDateStr = o.closeTime ? new Date(o.closeTime).toISOString().slice(0, 10) : undefined;
+            const { resolveCloseTime: _resolveDxClose } = await import('./services/fx-brain-writer');
+            const _dxClosedAt = _resolveDxClose({ brokerCloseTime: o.closeTime || null, openedAt: o.openTime || null, observedAt: new Date() });
+            const closedDateStr = _dxClosedAt.toISOString().slice(0, 10);
             const tk = o.positionId ? `dx_${acct}_${o.positionId}` : (o.id ? `dx_${acct}_${o.id}` : '');
             if (!tk || /undefined|null|_$/.test(tk)) continue;
             const label = p > 0 ? 'WIN' : p < 0 ? 'LOSS' : 'BREAKEVEN';
@@ -20286,7 +20320,7 @@ Format each recommendation as a clear, concise action item.`;
                   profitLoss: p,
                   connectionId: dc.id,
                   exitPrice: o.closePrice || 0,
-                  closedAt: (() => { const _t = (o.closeTime ? new Date(o.closeTime) : new Date()); const _op = new Date((existing as any).createdAt ?? 0).getTime(); return _op > 0 && _t.getTime() <= _op ? new Date() : _t; })(), // broker stamps order-placement time (2026-10-23)
+                  closedAt: _resolveDxClose({ brokerCloseTime: o.closeTime || null, openedAt: (existing as any).createdAt ?? null, observedAt: new Date() }), // broker stamps order-placement time (2026-10-23)
                 } as any);
                 added++;
                 await recordRealizedPnl(userId, dc.id, 'dxtrade', p, closedDateStr);
@@ -30469,6 +30503,11 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
       dailyLossUsedPct,
       dailyLossHalted: state.dailyLossHalted,
       dailyProfitHalted: state.dailyProfitHalted,
+      // Dec 15: halt blocks orders only — scanning/shadow/brain keep running.
+      tradingHalted: !!(state as any).tradingHalted || state.dailyLossHalted || state.dailyProfitHalted,
+      haltedButLearning: !!(state as any).haltedButLearning,
+      tradingHaltReason: (state as any).tradingHaltReason ?? null,
+      consistencyMath: (state as any).consistencyMath ?? null,
       dailyProfitTargetPct: cfg.dailyProfitTarget || 0,
       dailyProfitTargetDollar,
       drawdownShieldActive: state.drawdownShieldActive,

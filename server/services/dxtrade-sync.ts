@@ -24,6 +24,7 @@ import { pool } from '../db';
 import { loopTick } from '../crash-heartbeat';
 import { recordProcessError } from '../process-guards';
 import { storage } from '../storage';
+import { resolveCloseTime } from './fx-brain-writer';
 
 const SYNC_INTERVAL_MS = 90_000;
 const LOOKBACK_MS = 30 * 24 * 3600 * 1000;
@@ -70,7 +71,8 @@ async function syncUserDxtradeOutcomes(userId: number): Promise<number> {
         const rawProfit = o.profit ?? o.pnl ?? o.realizedPnl ?? o.realizedPnL ?? o.grossProfit ?? null;
         const p = typeof rawProfit === 'number' ? rawProfit : parseFloat(rawProfit || '');
         if (!isFinite(p)) continue;
-        const closedDateStr = o.closeTime ? new Date(o.closeTime).toISOString().slice(0, 10) : undefined;
+        const closedAtDx = resolveCloseTime({ brokerCloseTime: o.closeTime || null, openedAt: o.openTime || null, observedAt: new Date() });
+        const closedDateStr = closedAtDx.toISOString().slice(0, 10);
         const tk = o.positionId ? `dx_${acct}_${o.positionId}` : (o.id ? `dx_${acct}_${o.id}` : '');
         if (!tk || /undefined|null|_$/.test(tk)) continue;
         const label = p > 0 ? 'WIN' : p < 0 ? 'LOSS' : 'BREAKEVEN';
@@ -82,7 +84,7 @@ async function syncUserDxtradeOutcomes(userId: number): Promise<number> {
               profitLoss: p,
               connectionId: dc.id,
               exitPrice: o.closePrice || 0,
-              closedAt: (() => { const t = (o.closeTime ? new Date(o.closeTime) : new Date()); const op = new Date((existing as any).createdAt ?? 0).getTime(); return op > 0 && t.getTime() <= op ? new Date() : t; })(),
+              closedAt: resolveCloseTime({ brokerCloseTime: o.closeTime || null, openedAt: (existing as any).createdAt ?? null, observedAt: new Date() }),
             } as any);
             added++;
             await recordRealizedPnl(userId, dc.id, 'dxtrade', p, closedDateStr);
@@ -100,7 +102,7 @@ async function syncUserDxtradeOutcomes(userId: number): Promise<number> {
               notes: (existing as any).notes ?? null,
               connectionId: dc.id, accountId: String(acct),
               openedAt: (existing as any).createdAt ? new Date((existing as any).createdAt) : null,
-              closedAt: o.closeTime ? new Date(o.closeTime) : new Date(),
+              closedAt: closedAtDx,
             });
             const closedSym = (existing as any).symbol || o.symbol;
             if (closedSym) { try { await svc.cancelProtectiveOrders(acct, closedSym); } catch { /* best-effort */ } }
@@ -122,7 +124,7 @@ async function syncUserDxtradeOutcomes(userId: number): Promise<number> {
           connectionId: dc.id,
           mt5Ticket: tk,
           notes: 'DXtrade closed position (background sync)',
-          closedAt: o.closeTime ? new Date(o.closeTime) : new Date(),
+          closedAt: closedAtDx,
         } as any);
         added++;
         await recordRealizedPnl(userId, dc.id, 'dxtrade', p, closedDateStr);
@@ -135,7 +137,7 @@ async function syncUserDxtradeOutcomes(userId: number): Promise<number> {
           stopLoss: o.stopLoss ?? o.sl ?? null, takeProfit: o.takeProfit ?? o.tp ?? null,
           result: label, profitLoss: p, connectionId: dc.id, accountId: String(acct),
           openedAt: o.openTime ? new Date(o.openTime) : null,
-          closedAt: o.closeTime ? new Date(o.closeTime) : new Date(),
+          closedAt: closedAtDx,
         });
       }
     } catch { /* per-connection, non-fatal */ }

@@ -13,6 +13,7 @@ import { getAiLevelSync } from './ai-level';
 import { scoreFxPair, fxDecisionMode, fxRulesShadowOn, fxRulesMinScore, type RulesScore } from './fx-rules-score';
 import { aiBudgetDegradeEnabled, isBudgetRefusalError, AI_BUDGET_DEGRADED_MODE, AI_BUDGET_DEGRADED_REASON, FX_ENGINE_DEGRADED_ACTIVITY } from './ai-budget-degrade';
 import { mt5RiskPctSizingEnabled, resolveRiskPercentPerTrade, computeRiskPctLot, riskPctSizingLogLine, type RiskPctLotResult } from './mt5-risk-sizing';
+import { computeConsistency, consistencyDaysFromHistory, consistencyHaltVerdict } from './consistency-math';
 import { scoreHeadlineMood, getSentimentBrief, formatSentimentBriefLine, formatSentimentCrashWarning } from './sentiment-brief';
 import { executeMT5SignalOnTradeLocker, warmTradeLockerConnection, getTLAccountValue, getOrCreateService as getTradeLockerService, setUsdJpyRate } from '../tradelocker';
 import { refreshTlAfterTrade } from './tradelocker-sync';
@@ -29,6 +30,41 @@ import { buildTransitionMatrix } from './markov-chain';
 import { computeBreakoutScore } from '../utils/breakoutEngine';
 import { db } from '../db';
 import { sql } from 'drizzle-orm';
+
+
+// ── Halt-blocks-orders-only (Dec 15, 2026) ────────────────────────────────
+// A consistency halt (or soft daily-loss halt) used to early-return the
+// whole scan chain: no scanning, no shadow grading, no brain learning,
+// feed silent until UTC midnight. The halt's job is to stop NEW TRADES,
+// not to stop learning. Now the scan runs end to end — market data,
+// shadow recording/resolution, brain grading, position management —
+// and processDecision refuses OPEN_TRADE at the order gate (shadow-
+// recording the turned-away setup). Hard halts are unchanged: daily
+// loss limit / profit target / max drawdown still emergency-stop and
+// flatten (status 'stopped', so no scan runs at all).
+// Kill switch FX_HALT_LEARNING=off restores the old early return.
+export function fxHaltLearningOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.FX_HALT_LEARNING !== 'off';
+}
+export interface FxTradingHaltState {
+  tradingHalted: boolean;
+  /** True while halted-but-scanning: orders blocked, learning running. */
+  haltedButLearning: boolean;
+  reason: string | null;
+}
+export function fxTradingHaltState(state: any): FxTradingHaltState {
+  const profit = !!state?.dailyProfitHalted;
+  const loss = !!state?.dailyLossHalted;
+  const tradingHalted = profit || loss;
+  return {
+    tradingHalted,
+    haltedButLearning: tradingHalted && state?.status === 'running' && fxHaltLearningOn(),
+    reason: !tradingHalted ? null
+      : profit && loss ? 'daily profit + daily loss halts active'
+      : profit ? 'daily profit / consistency halt active'
+      : 'daily loss halt active',
+  };
+}
 
 interface HTFBiasData {
   trend: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
@@ -639,6 +675,11 @@ interface EngineState {
   dailyLossHaltedAt: string | null;
   dailyProfitHalted: boolean;
   dailyProfitHaltedAt: string | null;
+  /** Dec 15 halt-learning surface (plain names: serializer strips _*). */
+  tradingHalted?: boolean;
+  haltedButLearning?: boolean;
+  tradingHaltReason?: string | null;
+  consistencyMath?: Record<string, any> | null;
   // Consistency tracking: date → daily P&L for the current challenge period
   challengeDailyPnL: Record<string, number>;
   // Session filter: true when blocked outside London-NY overlap
@@ -1856,12 +1897,34 @@ async function scanMarkets(userId: number): Promise<void> {
     }
   }
 
-  // ── Daily profit target — early exit before AI call ───────────────────────
-  // checkDailyProfitTarget fires after trade close; this gate prevents new
-  // signals from being generated when the target is already hit intra-scan.
-  if (state.dailyProfitHalted || state.dailyLossHalted) {
-    clearScanningIfMine();
-    return;
+  // ── Daily halt: blocks ORDERS, not learning (Dec 15) ─────────────────────
+  // This used to early-return the whole scan, so a consistency halt also
+  // stopped shadow grading and brain learning and silenced the feed
+  // until UTC midnight. Now the scan continues (data, shadows, grading,
+  // position management) and processDecision refuses new entries at the
+  // order gate. FX_HALT_LEARNING=off restores the old early return.
+  {
+    const _halt = fxTradingHaltState(state);
+    (state as any).tradingHalted = _halt.tradingHalted;
+    (state as any).haltedButLearning = _halt.haltedButLearning;
+    (state as any).tradingHaltReason = _halt.reason;
+    if (_halt.tradingHalted && !fxHaltLearningOn()) {
+      clearScanningIfMine();
+      return;
+    }
+    if (_halt.haltedButLearning) {
+      // Dedupe: one feed line per halt episode per hour, not per scan.
+      const _key = `halt-learning:${_halt.reason}:${new Date().toISOString().slice(0, 10)}`;
+      if ((state as any)._haltLearningKey !== _key
+        || Date.now() - (((state as any)._haltLearningAt as number) || 0) > 3_600_000) {
+        (state as any)._haltLearningKey = _key;
+        (state as any)._haltLearningAt = Date.now();
+        addActivity(userId, {
+          type: 'info',
+          message: `⏸ Trading halted (${_halt.reason}) — new trades blocked until UTC midnight, but scanning, shadow grading and brain learning keep running.`,
+        });
+      }
+    }
   }
 
   // ── Consistency enforcement ───────────────────────────────────────────────
@@ -1917,19 +1980,28 @@ async function scanMarkets(userId: number): Promise<void> {
   // gain already accounts for too much of the total, an experienced prop
   // trader stops banking more today rather than jeopardize payout eligibility.
   if (state.config.propFirmMode) {
-    const totalProfitAllTime = Object.values(state.challengeDailyPnL).reduce((s, v) => s + Math.max(0, v ?? 0), 0);
-    const todayProfit = Math.max(0, state.pnlToday);
-
-    if ((state.config.maxDailyProfitPctOfTotal ?? 0) > 0 && totalProfitAllTime > 0 && todayProfit > 0) {
-      const todayPctOfTotal = (todayProfit / totalProfitAllTime) * 100;
-      if (todayPctOfTotal >= state.config.maxDailyProfitPctOfTotal && !state.dailyProfitHalted) {
-        state.dailyProfitHalted = true;
-        state.dailyProfitHaltedAt = new Date().toISOString();
-        addActivity(userId, {
-          type: 'info',
-          message: `⚖️ Consistency Rule: today's profit is already ${todayPctOfTotal.toFixed(0)}% of total challenge profit (limit: ${state.config.maxDailyProfitPctOfTotal}%) — halting new trades today to protect payout eligibility.`,
-        });
-      }
+    // Net denominator, shared formula (consistency-math.ts, Dec 15):
+    // ratio = today's positive profit / NET challenge profit (red days
+    // included, today included) — the same computation and day series
+    // the per-account audit/monitor runs over prop_firm_daily_pnl, so
+    // halt and audit can never disagree again. Net ≤ 0 → not
+    // measurable → no consistency halt. Threshold value unchanged.
+    const _todayStr = new Date().toISOString().split('T')[0];
+    state.challengeDailyPnL[_todayStr] = state.pnlToday;
+    const _consMath = computeConsistency(
+      consistencyDaysFromHistory(state.challengeDailyPnL), _todayStr);
+    const _consVerdict = consistencyHaltVerdict(_consMath, state.config.maxDailyProfitPctOfTotal ?? 0);
+    (state as any).consistencyMath = { ..._consMath, thresholdPct: state.config.maxDailyProfitPctOfTotal ?? 0, halt: _consVerdict.halt };
+    if (_consVerdict.halt && !state.dailyProfitHalted) {
+      state.dailyProfitHalted = true;
+      state.dailyProfitHaltedAt = new Date().toISOString();
+      (state as any).tradingHalted = true;
+      (state as any).haltedButLearning = fxHaltLearningOn();
+      (state as any).tradingHaltReason = 'daily profit / consistency halt active';
+      addActivity(userId, {
+        type: 'info',
+        message: `⚖️ Consistency Rule: ${_consVerdict.reason} — new trades halted today to protect payout eligibility. Scanning, shadow grading and brain learning keep running until UTC midnight.`,
+      });
     }
 
     // ── Phase-aware tightening: protect gains as the account nears its target ──
@@ -1937,7 +2009,7 @@ async function scanMarkets(userId: number): Promise<void> {
     // fewer, higher-conviction trades once most of the target is already banked.
     if ((state.config.weeklyProfitTarget ?? 0) > 0 && consistencyRiskMultiplier === 1.0) {
       // WEEKLY target → compare against the trailing 7 UTC days only. This used
-      // to divide by totalProfitAllTime (the whole restored ~20-day window), so a
+      // to divide by the whole restored history window, so a
       // $4k weekly target vs $11.5k cumulative read as "289% of target" and
       // pinned risk at 50% on every scan indefinitely (2026-09-17 audit).
       const _weekCutoff = new Date(Date.now() - 7 * 86400000).toISOString().split('T')[0];
@@ -4661,12 +4733,17 @@ async function runAILiveAnalysis(userId: number, marketAnalysis: Record<string, 
     try {
       // Critical: runAILiveAnalysis is the FX engine's live decision call.
       // Engine: gated + metered against the shared daily AI budget.
-      // Lane: PROTECTED (PR #111) — this is the FX engine's live decision
-      // call, so it may spend past the general fence; as 'general' it was
-      // fenced off once spend crossed cap − reserve and the analysis died
-      // every scan. Since 2026-12-14 it stops at cap − FX reserve: the
-      // last slice belongs to the MT5 chart-data confirmations alone.
-      openai = await getUniversalAIClientForUser(userId, { critical: true, engine: true, engineLane: 'protected' });
+      // Lane: FX SESSION lane (Dec 15) — the scan spends the session
+      // allowance it exists for: $2.00 inside London, $1.50 inside New
+      // York, no borrowing across sessions, released surplus only
+      // outside a window (engineAiBudgetGate enforces all of it, shared
+      // with the MT5 confirmations). It was 'protected' (economy Groq
+      // wrap 'general'), so the session reserves froze the scan itself —
+      // 303 ai_call_failed/24h. Session cap dry → typed budget refusal
+      // → rules-only degrade below, never a trade lock. Watch plans /
+      // judges unchanged. Kill switch FX_SCAN_SESSION_LANE=off.
+      const { fxScanAiLane } = await import('./ai-engine-budget');
+      openai = await getUniversalAIClientForUser(userId, { critical: true, engine: true, engineLane: fxScanAiLane('protected') });
     } catch {
       addActivity(userId, { type: 'error', message: 'No AI API key configured. Cannot analyze.' });
       if (_fxMode !== 'ai' || _fxShadow) await _aiFailed('failed:no_client');
@@ -4691,7 +4768,8 @@ async function runAILiveAnalysis(userId: number, marketAnalysis: Record<string, 
         // The raw Groq override bypasses the universal builders — wrap it
         // so its calls stay inside the shared budget gate + telemetry.
         const { wrapEngineAiClient } = await import('../openai');
-        openai = wrapEngineAiClient(groqClient as any, userId);
+        const { fxScanAiLane: _fxScanLane } = await import('./ai-engine-budget');
+        openai = wrapEngineAiClient(groqClient as any, userId, _fxScanLane('general'));
         _usingGroq = true;
         addActivity(userId, { type: 'info', message: '💚 Economy mode: routing to Groq Llama 3.3-70b (free tier) — cost reduced' });
       } catch {
@@ -5689,6 +5767,51 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
   }
 
   if (decision.action === 'OPEN_TRADE') {
+    // ── Daily halt order gate (Dec 15: halt blocks orders, not learning) ──
+    // The scan chain now runs while halted; THIS is where new trades stop.
+    // Every entry lane funnels through processDecision (AI scan, rules
+    // lane, ORB autonomous, model trades), so no lane can order around
+    // the halt. The turned-away setup is shadow-recorded + counterfactual-
+    // logged so the brain still grades what the halt refused. Position
+    // management / closes are unaffected (they never come through here).
+    {
+      const _halt = fxTradingHaltState(state);
+      // Gate applies even under FX_HALT_LEARNING=off (scan early-returns
+      // then, but external entry lanes must never order around a halt).
+      if (_halt.tradingHalted) {
+        const _dir = String(decision.direction || '').toUpperCase();
+        if ((_dir === 'BUY' || _dir === 'SELL') && (state.config as any).brainShadowEnabled !== false) {
+          try {
+            recordShadow(userId, {
+              symbol: decision.symbol, direction: _dir as 'BUY' | 'SELL',
+              entry: Number(decision.entryPrice) || state.marketSnapshot?.[decision.symbol]?.price || 0,
+              atr: (state as any)._lastATR?.[decision.symbol] || 0,
+              stopLoss: decision.stopLoss || null, takeProfit: decision.takeProfit || null,
+              source: 'daily_halt', reason: _halt.reason || 'daily halt', rule: 'daily_halt',
+            });
+          } catch { /* shadow never blocks the gate */ }
+        }
+        try {
+          recordBlockedTrade(userId, 'daily_halt_skip', decision.symbol, {
+            direction: decision.direction, entryPrice: decision.entryPrice,
+            stopLoss: decision.stopLoss, takeProfit: decision.takeProfit,
+            confidence, model: decision.fxModel || decision.model, setup: decision.setup,
+            session: sessionForHour(new Date().getUTCHours()),
+          }, _halt.reason || 'daily halt');
+        } catch { /* counterfactual log never blocks the gate */ }
+        // Dedupe feed: one line per symbol per hour while halted.
+        const _hk = `halt-block:${decision.symbol}:${new Date().toISOString().slice(0, 13)}`;
+        if ((state as any)._haltBlockKey !== _hk) {
+          (state as any)._haltBlockKey = _hk;
+          addActivity(userId, {
+            type: 'info', symbol: decision.symbol,
+            message: `⏸ ${decision.symbol} ${_dir} blocked — trading halted (${_halt.reason}); setup shadow-recorded for grading, no order placed.`,
+          });
+        }
+        state.signalsGenerated++;
+        return;
+      }
+    }
     // ── Sniper-ORB once-per-pair-per-day coordination ─────────────────────
     // A sniper / prop_firm_sniper decision carrying the ORB marker (set by
     // the AI prompt path or the rules lane when a confirmed breakout is being
@@ -9716,7 +9839,9 @@ export function startLiveEngine(userId: number, config?: Partial<LiveEngineConfi
   const _dayStateRestore = (async () => {
     try {
       const { pool: _cPool } = await import('../db');
-      const days = Math.max(15, (fullConfig.consistencyPeriodDays || 15) + 5);
+      // 90-day restore: the net-consistency denominator must cover the
+      // same challenge history the prop ledger audit reads, not ~20 days.
+      const days = Math.max(90, (fullConfig.consistencyPeriodDays || 15) + 5);
       const cutoff = new Date(Date.now() - days * 86400000).toISOString();
       // Once-per-day markers (ORB per pair, single-strategy lock) are
       // memory-only by default — hydrate the persisted marks so a restart

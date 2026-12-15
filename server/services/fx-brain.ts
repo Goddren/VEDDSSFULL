@@ -325,12 +325,18 @@ export interface FxBrainHealth {
   brainRowsInWindow: number;
   lastBrainRowAt: string | null;
   hoursSinceLastBrainRow: number | null;
+  /** Real last close from ai_trade_results (observed close), not the
+   *  brain row's stamp — Dec 15 the watchdog read the brain stamp
+   *  (a placement time, Dec 11) and reported the engine stale while a
+   *  real close had landed Dec 14/15. */
+  lastRealCloseAt: string | null;
+  hoursSinceLastRealClose: number | null;
   message: string;
 }
 
 export async function checkFxBrainHealth(windowHours = 24): Promise<FxBrainHealth> {
   const { pool } = await import('../db');
-  const [{ rows: closes }, { rows: brainRows }, { rows: lastRow }] = await Promise.all([
+  const [{ rows: closes }, { rows: brainRows }, { rows: lastRow }, { rows: lastReal }] = await Promise.all([
     pool.query(
       // All engine close sources, not just TradeLocker: DXtrade/MT5 closes
       // never write fx_brain_outcomes at all, and a TradeLocker-only
@@ -347,12 +353,18 @@ export async function checkFxBrainHealth(windowHours = 24): Promise<FxBrainHealt
       [windowHours],
     ),
     pool.query(`SELECT max(closed_at) AS last_at FROM fx_brain_outcomes`),
+    pool.query(
+      `SELECT max(closed_at) AS last_at FROM ai_trade_results
+        WHERE source IN ('tradelocker','tradelocker_auto','dxtrade','mt5_ea','mt5_copier','manual','brain_autoexec')
+          AND result IN ('WIN','LOSS','BREAKEVEN')`),
   ]);
 
   const realClosesInWindow = closes[0]?.n ?? 0;
   const brainRowsInWindow = brainRows[0]?.n ?? 0;
   const lastAt: Date | null = lastRow[0]?.last_at ? new Date(lastRow[0].last_at) : null;
   const hoursSinceLastBrainRow = lastAt ? Math.round((Date.now() - lastAt.getTime()) / 36e5 * 10) / 10 : null;
+  const lastRealAt: Date | null = lastReal[0]?.last_at ? new Date(lastReal[0].last_at) : null;
+  const hoursSinceLastRealClose = lastRealAt ? Math.round((Date.now() - lastRealAt.getTime()) / 36e5 * 10) / 10 : null;
 
   // Real trades closed, the brain recorded NONE of them. Unambiguous: this is
   // exactly the shape of the 4-day-silent failure, not a slow trading day.
@@ -363,10 +375,10 @@ export async function checkFxBrainHealth(windowHours = 24): Promise<FxBrainHealt
   const stalled = realClosesInWindow > 0 && brainRowsInWindow === 0
     || (realClosesInWindow >= 3 && brainRowsInWindow / realClosesInWindow < 0.5);
   const message = stalled
-    ? `FX BRAIN STALLED: ${realClosesInWindow} real close(s) in the last ${windowHours}h, only ${brainRowsInWindow} recorded to fx_brain_outcomes. Last successful brain row was ${hoursSinceLastBrainRow ?? '?'}h ago. The gate and AI prompt are running on stale data — check _recordFxBrainOutcome in tradelocker-sync.ts (note: DXtrade/MT5 closes currently have no brain writer).`
+    ? `FX BRAIN STALLED: ${realClosesInWindow} real close(s) in the last ${windowHours}h, only ${brainRowsInWindow} recorded to fx_brain_outcomes. Last successful brain row was ${hoursSinceLastBrainRow ?? '?'}h ago. The gate and AI prompt are running on stale data — check the FX brain writer sweep (fx-brain-writer.ts backfill/reconcile, FX_BRAIN_WRITER / PROP_DAILY_RECONCILE kill switches).`
     : `FX brain OK — ${brainRowsInWindow}/${realClosesInWindow} closes recorded in the last ${windowHours}h.`;
 
-  return { stalled, windowHours, realClosesInWindow, brainRowsInWindow, lastBrainRowAt: lastAt?.toISOString() ?? null, hoursSinceLastBrainRow, message };
+  return { stalled, windowHours, realClosesInWindow, brainRowsInWindow, lastBrainRowAt: lastAt?.toISOString() ?? null, hoursSinceLastBrainRow, lastRealCloseAt: lastRealAt?.toISOString() ?? null, hoursSinceLastRealClose, message };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

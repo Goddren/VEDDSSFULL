@@ -36,6 +36,7 @@
 // belong to their own lanes and are left out.
 // ─────────────────────────────────────────────────────────────────────────────
 import { pool } from '../db';
+import { consistencyNetDenominatorOn } from './consistency-math';
 
 export const propPnlBrainOn = () => process.env.PROP_PNL_BRAIN !== 'off';
 export const PROP_DAILY_SOURCE = 'prop_daily';
@@ -72,7 +73,7 @@ export interface PropDayGrade extends PropLedgerDay {
   cumulativePnl: number;
   peakCumulativePnl: number;
   drawdownFromPeak: number; // $ below the running peak after this day (>= 0)
-  dayShareOfProfitPct: number; // green day's share of total positive profit through this day
+  dayShareOfProfitPct: number; // green day's share of NET profit through this day (0 when net ≤ 0 — not measurable)
   consistencyThresholdPct: number;
   dailyDrawdownUsedPct: number | null; // red day vs the account's daily-drawdown allowance
   guardStatus: PropGuardStatus;
@@ -122,7 +123,11 @@ export function gradePropDays(
     if (cumulative > peak) peak = cumulative;
     if (pnl > 0) { totalPositive = round2(totalPositive + pnl); greenDays++; }
     const result: PropDayResult = pnl > 0 ? 'WIN' : pnl < 0 ? 'LOSS' : 'FLAT';
-    const dayShare = pnl > 0 && totalPositive > 0 ? round2((pnl / totalPositive) * 100) : 0;
+    // Net denominator (Dec 15, consistency-math.ts): share of NET profit
+    // through this day, red days included — same formula as the halt and
+    // the audit. Net ≤ 0 → share not measurable (0), never a breach.
+    const denominator = consistencyNetDenominatorOn() ? cumulative : totalPositive;
+    const dayShare = pnl > 0 && denominator > 0 ? round2((pnl / denominator) * 100) : 0;
     const ddUsed = allowance && pnl < 0 ? round2((Math.abs(pnl) / allowance) * 100) : allowance ? 0 : null;
 
     let guardStatus: PropGuardStatus = 'safe';
@@ -143,7 +148,7 @@ export function gradePropDays(
     else if (cumulative > 0) bits.push(`new running peak at ${money(cumulative)}`);
     if (pnl > 0 && consistencyOn) {
       bits.push(greenDays >= minGreenDaysForRule
-        ? `that day is ${dayShare}% of total green profit (consistency cap ${threshold}%)`
+        ? (denominator > 0 ? `that day is ${dayShare}% of net profit (consistency cap ${threshold}%)` : `net profit is not positive yet — consistency share not measurable (cap ${threshold}%)`)
         : `consistency cap not measurable yet (${greenDays}/${minGreenDaysForRule} green days)`);
     }
     if (ddUsed != null && pnl < 0) {
@@ -204,7 +209,9 @@ export function summarizePropDays(grades: PropDayGrade[]): { summary: PropDailyS
     currentStreak: streak,
     maxDrawdownFromPeak: sorted.length ? Math.max(...sorted.map((g) => g.drawdownFromPeak)) : 0,
     currentDrawdownFromPeak: sorted.length ? sorted[sorted.length - 1].drawdownFromPeak : 0,
-    maxDayShareOfProfitPct: best && totalPositive > 0 ? round2((best.realizedPnl / totalPositive) * 100) : null,
+    // Net denominator, same as halt/audit: null when net ≤ 0 (not measurable).
+    maxDayShareOfProfitPct: best && (consistencyNetDenominatorOn() ? totalPnl : totalPositive) > 0
+      ? round2((best.realizedPnl / (consistencyNetDenominatorOn() ? totalPnl : totalPositive)) * 100) : null,
     guardWarnings: sorted.filter((g) => g.guardStatus === 'warning').length,
     guardBreaches: sorted.filter((g) => g.guardStatus === 'breached').length,
     provisionalDays: sorted.filter((g) => g.provisional).length,
@@ -232,8 +239,8 @@ export function summarizePropDays(grades: PropDayGrade[]): { summary: PropDailyS
   if (summary.maxDayShareOfProfitPct != null && best) {
     const cap = best.consistencyThresholdPct;
     lessons.push(summary.maxDayShareOfProfitPct > cap && wins.length >= Math.ceil(100 / cap)
-      ? `Consistency watch: the biggest day (${best.tradeDate}, ${money(best.realizedPnl)}) is ${summary.maxDayShareOfProfitPct}% of all green profit, over the ${cap}% cap — small even green days dilute it; another monster day makes it worse.`
-      : `Biggest day (${best.tradeDate}, ${money(best.realizedPnl)}) is ${summary.maxDayShareOfProfitPct}% of all green profit (cap ${cap}%) — profit is spread across days, the way prop firms want to see it.`);
+      ? `Consistency watch: the biggest day (${best.tradeDate}, ${money(best.realizedPnl)}) is ${summary.maxDayShareOfProfitPct}% of net profit, over the ${cap}% cap — small even green days dilute it; another monster day makes it worse.`
+      : `Biggest day (${best.tradeDate}, ${money(best.realizedPnl)}) is ${summary.maxDayShareOfProfitPct}% of net profit (cap ${cap}%) — profit is spread across days, the way prop firms want to see it.`);
   }
   if (summary.guardBreaches > 0 || summary.guardWarnings > 0) {
     lessons.push(
