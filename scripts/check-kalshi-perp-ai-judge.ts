@@ -23,8 +23,8 @@
  *      bad-JSON reply both resolve to no_verdict results (never throw).
  *   D. Budget-blocked (402-shaped / budgetBlocked) → no_verdict with
  *      failure class 'budget', metered=false.
- *   E. Kill switch off → judgeKalshiPerpCandidate returns null and makes
- *      ZERO calls.
+ *   E. Kill switch off → no_verdict/'disabled' stamp and ZERO calls
+ *      (Dec 14: absence is explained on the row, never silent NULL).
  *   F. Blocked candidates are never judged: the only judge invocation in
  *      the lane sits after the brain/VP/earnings/throttle gates (their
  *      `continue`s precede it) — pinned by source position.
@@ -77,7 +77,9 @@ async function main(): Promise<void> {
   // A — placement + non-gating shape
   {
     const judgeIdx = lane.indexOf('judgeKalshiPerpCandidate({');
-    const insIdx = lane.indexOf('INSERT INTO kalshi_perp_shadow_trades');
+    // Parent entry insert (the variant-activation insert sits earlier in
+    // the file; the judge guards the parent candidate loop).
+    const insIdx = lane.lastIndexOf('INSERT INTO kalshi_perp_shadow_trades');
     const brainIdx = lane.indexOf('evaluatePerpBrainGate(stats');
     const vpIdx = lane.indexOf('vpValueEdgeBlock(sig.direction');
     const earnIdx = lane.indexOf('earningsBlockApplies(eInfo');
@@ -87,8 +89,9 @@ async function main(): Promise<void> {
       judgeIdx > brainIdx && judgeIdx > vpIdx && judgeIdx > earnIdx && judgeIdx > throttleIdx);
     check('A3 judge runs BEFORE the trade INSERT (pre-open)', judgeIdx > 0 && judgeIdx < insIdx);
     const between = lane.slice(judgeIdx, insIdx);
-    check('A4 nothing between the judge call and the open branches on the verdict',
-      !/if\s*\([^)]*judge/.test(between) && !between.includes('judge.verdict') && !between.includes('judge?.verdict'));
+    check('A4 nothing between the judge call and the open gates on the verdict (grade leg + stamps only)',
+      !/if\s*\([^)]*judge[^)]*\)\s*\{?\s*continue/.test(between)
+      && !between.includes("judge?.verdict === 'reject'"));
     clearJudgeDedupe();
     const r = await judgeKalshiPerpCandidate({ ...CAND, entryPrice: 999.01 }, { callAi: okReply('reject', 0.95) });
     check('A5 a confident REJECT is returned as a record, not a veto', r?.verdict === 'reject' && r.confidence === 0.95 && r.metered === true);
@@ -148,7 +151,7 @@ async function main(): Promise<void> {
       const off = await judgeKalshiPerpCandidate({ ...CAND, entryPrice: 999.06 }, {
         callAi: async () => { calls++; return { content: '{}', model: 'x' }; },
       });
-      check('E2 judge off → null result and ZERO calls', off === null && calls === 0);
+      check('E2 judge off → no_verdict/disabled stamp and ZERO calls', off?.verdict === 'no_verdict' && off.failure === 'disabled' && calls === 0);
     } finally { delete process.env.KALSHI_PERP_AI_JUDGE; }
     check('E3 judge defaults back on', kalshiPerpAiJudgeEnabled());
   }
@@ -196,7 +199,9 @@ async function main(): Promise<void> {
     const second = await judgeKalshiPerpCandidate({ ...CAND, entryPrice: 999.07 }, { callAi: counting });
     check('H3 identical repeat candidate in-cycle costs zero extra calls', calls === 1 && first?.metered === true && second?.deduped === true && second?.metered === false);
     const third = await judgeKalshiPerpCandidate({ ...CAND, entryPrice: 999.08 }, { callAi: counting });
-    check('H4 a different entry price is a new candidate (judged fresh)', calls === 2 && third?.deduped !== true);
+    check('H4 same setup at a different price dedupes (Dec 14 setup-keyed dedupe)', calls === 1 && third?.deduped === true);
+    const fourth = await judgeKalshiPerpCandidate({ ...CAND, strategy: 'breakout' }, { callAi: counting });
+    check('H5 a different setup is judged fresh', calls === 2 && fourth?.deduped !== true);
   }
 
   // I — parse + prompt hygiene
@@ -254,8 +259,8 @@ async function main(): Promise<void> {
       p.user.includes('BUCKET EVIDENCE') && p.user.includes('side=long: avoid (n=30, median net -1.90%)'));
     check('K7 prompt includes current context (earnings proximity)', p.user.includes('earnings within 48h: no'));
     check('K8 fully-enriched prompt stays under the size cap (< 2600 chars)', p.user.length < 2600, `${p.user.length} chars`);
-    check('K9 lane gathers history once per cycle, only when the judge is on',
-      lane.includes('if (judgeOn)') && lane.includes('judgeRowsByUnderlying') && lane.includes('LIMIT 500'));
+    check('K9 lane gathers history once per cycle, only when judge/plans on',
+      lane.includes('if (judgeOn || plansOn)') && lane.includes('judgeRowsByUnderlying') && lane.includes('LIMIT 500'));
     check('K10 lane passes ticker history, strategy record and bucket evidence into the judge call',
       lane.includes('tickerHistory,') && lane.includes('strategyRecord,') && lane.includes('bucketEvidence: bucketEvidenceFor(stats, sig.strategy, kalshiBucketsOf(ctx))'));
   }
@@ -265,7 +270,7 @@ async function main(): Promise<void> {
     const live = src('server/services/kalshi-perp-live.ts');
     check('J1 live perp path never references the judge', !live.includes('ai-judge') && !live.includes('AiJudge') && !live.includes('judgeKalshi'));
     check('J2 report exposes the aiJudge scoreboard', lane.includes('aggregateAiJudgeScoreboard') && lane.includes('aiJudge,'));
-    check('J3 sw bumped to vedd-v308', src('client/public/sw.js').includes("CACHE_VERSION = 'vedd-v308'"));
+    check('J3 sw bumped to vedd-v370', src('client/public/sw.js').includes("CACHE_VERSION = 'vedd-v370'"));
     const panel = src('client/src/components/kalshi-shadow-panel.tsx');
     check('J4 panel renders the AI judge section with honest copy', panel.includes('AI judge') && panel.includes('collecting evidence') && panel.includes('never blocking'));
   }

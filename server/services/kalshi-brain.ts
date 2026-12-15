@@ -15,7 +15,7 @@
  * brain is an in-memory cache (safe to lose — it just relearns from the rows).
  */
 
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, notLike, ne, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { kalshiBrainOutcomes, aiTradeResults } from '../../shared/schema';
 
@@ -81,7 +81,11 @@ function _valueWeight(winRate: number, trades: number): number {
  *  lack confidence/edge, so only coin/strategy/direction/result/pnl/hour seed. */
 async function _backfillIfEmpty(userId: number): Promise<void> {
   const [{ n }] = await db.select({ n: sql<number>`count(*)` })
-    .from(kalshiBrainOutcomes).where(eq(kalshiBrainOutcomes.userId, userId));
+    .from(kalshiBrainOutcomes).where(and(
+      eq(kalshiBrainOutcomes.userId, userId),
+      notLike(kalshiBrainOutcomes.source, 'event_shadow:%'),
+      ne(kalshiBrainOutcomes.source, 'paper'),
+    ));
   if (Number(n) > 0) return;
 
   const rows = await db.select().from(aiTradeResults)
@@ -117,8 +121,15 @@ async function _backfillIfEmpty(userId: number): Promise<void> {
 /** Recompute the brain from the durable feature store and cache it. */
 export async function learnFromKalshiTrades(userId: number): Promise<KalshiBrain> {
   await _backfillIfEmpty(userId).catch(() => {});
+  // Shadow/paper outcome rows (Dec 14 event grading) are a grading
+  // record, NOT live sizing input — excluded here so shadow evidence
+  // can never loosen (or tighten) live size/gates without Chris's tap.
   const rows = await db.select().from(kalshiBrainOutcomes)
-    .where(eq(kalshiBrainOutcomes.userId, userId))
+    .where(and(
+      eq(kalshiBrainOutcomes.userId, userId),
+      notLike(kalshiBrainOutcomes.source, 'event_shadow:%'),
+      ne(kalshiBrainOutcomes.source, 'paper'),
+    ))
     .orderBy(desc(kalshiBrainOutcomes.closedAt)).limit(2000);
 
   const coins: Record<string, KalshiCoinKnowledge> = {};

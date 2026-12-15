@@ -133,7 +133,7 @@ import {
   spreadCapBlocks, regimeShadowBlocks, confluenceSizeMultiplier,
   perpEffectiveSlPct, perpNetTargetPct, perpDedupeVerdict, trailProtectFloorPct,
 } from './win-mind';
-import { exploreAllowed, decayedVerdict } from './brain-self-teaching';
+import { exploreAllowed, exploreSelected, decayedVerdict } from './brain-self-teaching';
 import {
   entryVariantsOn, getActiveVariants, variantDefaultsCached, knownVariants, findVariant,
   variantClass, filterAccepts, parseVariantKnobs, parentBestSession, rotateVariantSlots,
@@ -167,6 +167,13 @@ import {
 import { loadKalshiCredentials, getKalshiMarginBalance } from './kalshi-trading';
 import { getSentimentBrief, formatSentimentBriefLine } from './sentiment-brief';
 import { AI_BUDGET_DEGRADED_MODE, KALSHI_PERP_DEGRADED_CONTEXT_LINE } from './ai-budget-degrade';
+import {
+  EXIT_MODEL_PARTIAL, exitModelForNewEntry, partialBankPrice, partialBankTriggered,
+  partialBankR, partialBankFrac, partialTrailFloorPct, blendedCloseMath,
+  htfStateOf, rankSignalsByHtf, htfGateDecision, htfExploresToday, htfExploreOneIn,
+  recalibratedGrade, gradeV2Enabled, backfillKalshiPerpGradeV2,
+  partialBankEnabled, htfGateEnabled,
+} from './kalshi-perp-upgrade';
 
 export const stockOrbEnabled = () => process.env.KALSHI_STOCK_ORB !== 'off';
 
@@ -548,6 +555,8 @@ export interface KalshiPerpBrainPanelReport {
    *  how many entries it skipped in the selected window. */
   earningsEnabled: boolean;
   earningsSkipsInWindow: number;
+  htfBlocksInWindow: number;
+  htfExploresInWindow: number;
   /** Current 60-day verdict map: setup buckets (the per-strategy 'all' row
    *  excluded) carrying a favor / avoid verdict right now. */
   favorBuckets: number;
@@ -629,6 +638,31 @@ export interface KalshiStockShadowReport {
   entryVariants?: import('./entry-variants').EntryVariantPanelReport;
   // Win-Mind v1 (win-mind.ts): regime/confluence/spread/expectancy proof.
   winMind?: import('./win-mind').WinMindPanelReport;
+  // Dec 14 exit/HTF upgrade proof (kalshi-perp-upgrade.ts): partial-bank
+  // closes vs their same-exit legacy comparison, recalibrated grade
+  // distribution, judge coverage, HTF block/explore counts.
+  upgrade?: KalshiPerpUpgradePanelReport;
+}
+
+export interface KalshiPerpUpgradePanelReport {
+  partialBankEnabled: boolean;
+  bankR: number;
+  /** Open trades that have banked their first half. */
+  openBanked: number;
+  /** Valid closes in window that banked (blended R booked). */
+  bankedCloses: number;
+  avgBlendedR: number | null;
+  avgLegacySameExitR: number | null;
+  /** Blended minus same-exit legacy, per banked close. */
+  avgBankDeltaR: number | null;
+  htfGateEnabled: boolean;
+  htfBlocksInWindow: number;
+  htfExploresInWindow: number;
+  /** Recalibrated grade distribution over valid closes in window. */
+  gradeV2: Array<{ grade: string; trades: number; winRate: number | null; avgR: number | null }>;
+  /** Judge coverage over valid closes: real verdict vs no_verdict vs
+   *  silent NULL (pre-build rows). */
+  judgeCoverage: { verdict: number; noVerdict: number; missing: number };
 }
 
 export interface KalshiPerpTrailBrainReport {
@@ -957,6 +991,8 @@ export async function getKalshiStockShadowReport(userId: number, days = 30): Pro
     vpSkipsInWindow: brainBlockSummary?.vpSkips ?? 0,
     earningsEnabled: perpEarningsEnabled(),
     earningsSkipsInWindow: brainBlockSummary?.earningsSkips ?? 0,
+    htfBlocksInWindow: brainBlockSummary?.htfBlocks ?? 0,
+    htfExploresInWindow: brainBlockSummary?.htfExplores ?? 0,
     favorBuckets,
     avoidBuckets,
     topBlocks: brainBlockSummary?.topBlocks ?? [],
@@ -1001,6 +1037,70 @@ export async function getKalshiStockShadowReport(userId: number, days = 30): Pro
   // Win-Mind v1 panel section: entry-quality grading proof.
   const winMind = await getWinMindPanelReport(userId).catch(() => undefined);
 
+  // Dec 14 upgrade proof — fail-soft like every section above.
+  const upgrade: KalshiPerpUpgradePanelReport | undefined = await (async () => {
+    try {
+      const [bankRes, gradeRes, judgeCovRes] = await Promise.all([
+        pool.query(
+          `SELECT
+             (SELECT count(*)::int FROM kalshi_perp_shadow_trades
+               WHERE user_id=$1 AND status='open' AND partial_banked_at IS NOT NULL) AS open_banked,
+             (count(*) FILTER (WHERE partial_banked_at IS NOT NULL))::int AS banked_closes,
+             avg(r_multiple) FILTER (WHERE partial_banked_at IS NOT NULL)::float AS avg_blended_r,
+             avg(legacy_same_exit_r) FILTER (WHERE partial_banked_at IS NOT NULL)::float AS avg_legacy_r,
+             avg(r_multiple - legacy_same_exit_r) FILTER (WHERE partial_banked_at IS NOT NULL AND legacy_same_exit_r IS NOT NULL)::float AS avg_delta_r
+           FROM kalshi_perp_shadow_trades WHERE ${validCloseWhere}`,
+          [userId, windowDays, returnBound, notionalCap, entryCeiling]),
+        pool.query(
+          `SELECT c.grade_v2 AS grade, count(*)::int AS trades,
+                  (count(*) FILTER (WHERE t.return_pct > 0))::float / count(*)::float AS win_rate,
+                  avg(t.r_multiple)::float AS avg_r
+             FROM kalshi_perp_shadow_trades t
+             JOIN kalshi_perp_shadow_context c ON c.trade_id=t.id AND c.user_id=t.user_id
+            WHERE t.user_id=$1 AND t.status='closed' AND t.exclude_from_stats IS NOT TRUE
+              AND c.grade_v2 IS NOT NULL AND t.return_pct IS NOT NULL AND abs(t.return_pct) <= $3::float
+              AND t.closed_at >= now() - ($2::int * interval '1 day')
+            GROUP BY c.grade_v2 ORDER BY c.grade_v2 ASC`,
+          [userId, windowDays, returnBound]),
+        pool.query(
+          `SELECT
+             (count(*) FILTER (WHERE c.ai_judge_verdict IN ('approve','reject','unsure')))::int AS verdict,
+             (count(*) FILTER (WHERE c.ai_judge_verdict = 'no_verdict'))::int AS no_verdict,
+             (count(*) FILTER (WHERE c.ai_judge_verdict IS NULL))::int AS missing
+           FROM kalshi_perp_shadow_trades t
+           LEFT JOIN kalshi_perp_shadow_context c ON c.trade_id=t.id AND c.user_id=t.user_id
+          WHERE t.user_id=$1 AND t.status='closed' AND t.exclude_from_stats IS NOT TRUE
+            AND t.return_pct IS NOT NULL AND abs(t.return_pct) <= $3::float
+            AND t.closed_at >= now() - ($2::int * interval '1 day')`,
+          [userId, windowDays, returnBound]),
+      ]);
+      const b = bankRes.rows[0] || {};
+      const jc = judgeCovRes.rows[0] || {};
+      const fnum = (v: any) => (v == null ? null : Number(v));
+      return {
+        partialBankEnabled: partialBankEnabled(),
+        bankR: partialBankR(),
+        openBanked: Number(b.open_banked) || 0,
+        bankedCloses: Number(b.banked_closes) || 0,
+        avgBlendedR: fnum(b.avg_blended_r),
+        avgLegacySameExitR: fnum(b.avg_legacy_r),
+        avgBankDeltaR: fnum(b.avg_delta_r),
+        htfGateEnabled: htfGateEnabled(),
+        htfBlocksInWindow: perpBrain.htfBlocksInWindow,
+        htfExploresInWindow: perpBrain.htfExploresInWindow,
+        gradeV2: (gradeRes.rows || []).map((r: any) => ({
+          grade: String(r.grade), trades: Number(r.trades) || 0,
+          winRate: fnum(r.win_rate), avgR: fnum(r.avg_r),
+        })),
+        judgeCoverage: {
+          verdict: Number(jc.verdict) || 0,
+          noVerdict: Number(jc.no_verdict) || 0,
+          missing: Number(jc.missing) || 0,
+        },
+      };
+    } catch { return undefined; }
+  })();
+
   return {
     days: windowDays,
     ...(accountSim ? { accountSim } : {}),
@@ -1011,6 +1111,7 @@ export async function getKalshiStockShadowReport(userId: number, days = 30): Pro
     ...(winSide ? { winSide } : {}),
     ...(entryVariants ? { entryVariants } : {}),
     ...(winMind ? { winMind } : {}),
+    ...(upgrade ? { upgrade } : {}),
     summary: {
       openCount: Number(s.open_count) || 0,
       closedCount: Number(s.closed_count) || 0,
@@ -1162,17 +1263,39 @@ async function accrueFundingDetailed(t: any): Promise<FundingAccrual> {
   const rates = hist ?? [];
   let accrued = Number(t.funding_accrued_usd) || 0;
   let through = since;
+  // Partial bank (Dec 14): funding accrues on the FULL contracts up to
+  // the bank and on the remaining fraction after it — the banked half
+  // no longer pays/receives funding. Unbanked trades are byte-identical
+  // to before (bankedMs null → one full-contract accrual).
+  const bankedMs = t.partial_banked_at ? new Date(t.partial_banked_at).getTime() : null;
+  const restFrac = bankedMs != null && Number.isFinite(bankedMs)
+    ? 1 - Math.max(0, Math.min(1, Number(t.partial_bank_frac ?? partialBankFrac()))) : 1;
   if (t.cost_model === COST_MODEL_EXACT) {
-    const r = accrueFundingFromPrints({
-      direction: t.direction, contracts: Number(t.contracts),
-      openedMs: new Date(t.opened_at).getTime(), throughMs: since, nowMs: Date.now(), prints: rates,
-    });
-    accrued += r.deltaUsd;
-    through = r.throughMs;
+    if (bankedMs != null && Number.isFinite(bankedMs) && bankedMs > since) {
+      const pre = accrueFundingFromPrints({
+        direction: t.direction, contracts: Number(t.contracts),
+        openedMs: new Date(t.opened_at).getTime(), throughMs: since, nowMs: Math.min(bankedMs, Date.now()), prints: rates,
+      });
+      accrued += pre.deltaUsd;
+      const post = accrueFundingFromPrints({
+        direction: t.direction, contracts: Number(t.contracts) * restFrac,
+        openedMs: new Date(t.opened_at).getTime(), throughMs: Math.max(since, pre.throughMs), nowMs: Date.now(), prints: rates,
+      });
+      accrued += post.deltaUsd;
+      through = post.throughMs;
+    } else {
+      const r = accrueFundingFromPrints({
+        direction: t.direction, contracts: Number(t.contracts) * restFrac,
+        openedMs: new Date(t.opened_at).getTime(), throughMs: since, nowMs: Date.now(), prints: rates,
+      });
+      accrued += r.deltaUsd;
+      through = r.throughMs;
+    }
   } else {
     for (const r of rates) {
       if (r.fundingTimeMs <= since || r.fundingTimeMs > Date.now()) continue;
-      const notionalAtFunding = r.markPrice * Number(t.contracts);
+      const fracAtPrint = bankedMs != null && r.fundingTimeMs > bankedMs ? restFrac : 1;
+      const notionalAtFunding = r.markPrice * Number(t.contracts) * fracAtPrint;
       accrued += (t.direction === 'long' ? -1 : 1) * r.rate * notionalAtFunding;
       through = Math.max(through, r.fundingTimeMs);
     }
@@ -1190,11 +1313,26 @@ async function accrueFunding(t: any): Promise<number> {
 // ── resolver ────────────────────────────────────────────────────────────────
 async function closeTrade(t: any, exit: number | null, why: string, fundingUsd: number, exclude: boolean, fundingModel?: string | null): Promise<boolean> {
   const short = t.direction === 'short';
-  const gross = exit != null ? ((short ? t.entry_price - exit : exit - t.entry_price) / t.entry_price) * 100 : null;
-  const fundingPct = gross != null && t.notional_usd > 0 ? (fundingUsd / t.notional_usd) * 100 : null;
-  const net = gross != null ? gross + (fundingPct ?? 0) - Number(t.cost_bps) / 100 : null;
-  const r = net != null && t.sl_pct > 0 ? net / t.sl_pct : null;
-  const grossR = gross != null && t.sl_pct > 0 ? gross / t.sl_pct : null;
+  const restGross = exit != null ? ((short ? t.entry_price - exit : exit - t.entry_price) / t.entry_price) * 100 : null;
+  const fundingPct = restGross != null && t.notional_usd > 0 ? (fundingUsd / t.notional_usd) * 100 : null;
+  // Partial bank (Dec 14): a banked trade books the BLENDED result —
+  // banked leg + trailed rest, full round-trip cost charged once,
+  // funding already accrued on the right contract count per period.
+  // legacy_same_exit_* keeps the old full-position number at this same
+  // exit for comparison. Unbanked trades book exactly as before.
+  const banked = t.partial_banked_at != null && restGross != null;
+  const blended = restGross != null ? blendedCloseMath({
+    banked,
+    bankFrac: t.partial_bank_frac, bankGrossPct: t.partial_bank_gross_pct,
+    restGrossPct: restGross, fundingPct: fundingPct ?? 0,
+    costBps: Number(t.cost_bps), slPct: Number(t.sl_pct),
+  }) : null;
+  const gross = blended ? blended.grossPct : restGross;
+  const net = blended ? blended.netPct : null;
+  const r = blended && t.sl_pct > 0 ? blended.rMultiple : null;
+  const grossR = blended && t.sl_pct > 0 ? blended.grossR : null;
+  const legacySameExitR = blended ? blended.legacySameExitR : null;
+  const legacySameExitPct = blended ? blended.legacySameExitPct : null;
   // Stats-validity quarantine (2026-11-16 blow-up fix): a close whose
   // computed values are physically impossible for this lane (see the
   // ±100 bound above shadowCloseInvalidReason) is corrupt evidence —
@@ -1228,8 +1366,9 @@ async function closeTrade(t: any, exit: number | null, why: string, fundingUsd: 
        funding_model=CASE WHEN $9::text IS NOT NULL THEN $9 ELSE funding_model END,
        stats_invalid_reason=$10,
        path_r=CASE WHEN $11::jsonb IS NOT NULL THEN $11 ELSE path_r END,
+       legacy_same_exit_r=$13, legacy_same_exit_pct=$14,
        closed_at=now() WHERE id=$1 AND status='open'`,
-    [t.id, exit, why, gross, net, r, fundingUsd, exclude, fundingModel ?? null, invalidReason, winPathJson, grossR]);
+    [t.id, exit, why, gross, net, r, fundingUsd, exclude, fundingModel ?? null, invalidReason, winPathJson, grossR, legacySameExitR, legacySameExitPct]);
   if (!upd.rowCount) return false;
   // Small-account mirror: compound the virtual wallet by this close's
   // net $ result (notional × net%). Excluded closes (corporate action,
@@ -1271,7 +1410,7 @@ export async function resolveKalshiStockShadowTrades(userId: number): Promise<nu
         const est = await getPerpFundingEstimate(t.ticker).catch(() => null);
         const touch = await getPerpTouch(t.ticker).catch(() => null);
         const mark = touch ? (touch.bid + touch.ask) / 2 : Number(t.entry_price);
-        if (est) funding += fundingPnlUsd(t.direction, est.rate, mark, Number(t.contracts));
+        if (est) funding += fundingPnlUsd(t.direction, est.rate, mark, Number(t.contracts) * (t.partial_banked_at ? 1 - Number(t.partial_bank_frac ?? partialBankFrac()) : 1));
       }
     }
     const openedMs = new Date(t.opened_at).getTime();
@@ -1349,6 +1488,44 @@ export async function resolveKalshiStockShadowTrades(userId: number): Promise<nu
         if (short ? cd.ask.h >= t.stop_loss : cd.bid.l <= t.stop_loss) {
           exit = short ? Math.max(t.stop_loss, cd.ask.o) : Math.min(t.stop_loss, cd.bid.o); why = 'stop'; break;
         }
+        // Partial bank (Dec 14 upgrade, kalshi-perp-upgrade.ts): trades
+        // stamped exit_model='partial_bank_v1' at entry bank 50% at
+        // +0.8R gross (limit convention — overshoot not booked), then
+        // the rest trails behind a floor of max(+0.2R, peak − 0.5R).
+        // The stop check above runs first, so a candle spanning both
+        // stop and bank trigger books the stop, never the bank
+        // (conservative intra-candle order, same as stop-vs-target).
+        // Variant books never bank (pure entry comparison). The bank
+        // persists immediately so a restart keeps the banked half.
+        if (t.exit_model === EXIT_MODEL_PARTIAL && !t.variant_id && Number(t.sl_pct) > 0) {
+          if (!t.partial_banked_at && partialBankTriggered(gain, Number(t.sl_pct))) {
+            const bankPx = partialBankPrice(String(t.direction), Number(t.entry_price), Number(t.sl_pct));
+            if (bankPx != null) {
+              const bankedAt = new Date(cd.t + 60_000).toISOString();
+              const bankGrossPct = partialBankR() * Number(t.sl_pct);
+              const upd = await pool.query(
+                `UPDATE kalshi_perp_shadow_trades
+                    SET partial_banked_at=$2, partial_bank_price=$3, partial_bank_frac=$4, partial_bank_gross_pct=$5
+                  WHERE id=$1 AND status='open' AND partial_banked_at IS NULL`,
+                [t.id, bankedAt, bankPx, partialBankFrac(), bankGrossPct]).catch(() => null);
+              if (upd?.rowCount) {
+                t.partial_banked_at = bankedAt;
+                t.partial_bank_price = bankPx;
+                t.partial_bank_frac = partialBankFrac();
+                t.partial_bank_gross_pct = bankGrossPct;
+              }
+            }
+          }
+          if (t.partial_banked_at) {
+            const floorPct = partialTrailFloorPct(Number(t.peak_gain_pct) || 0, Number(t.sl_pct));
+            if (floorPct != null) {
+              const floorPx = short ? Number(t.entry_price) * (1 - floorPct / 100) : Number(t.entry_price) * (1 + floorPct / 100);
+              if (short ? cd.ask.h >= floorPx : cd.bid.l <= floorPx) {
+                exit = short ? Math.max(floorPx, cd.ask.o) : Math.min(floorPx, cd.bid.o); why = 'partial_trail'; break;
+              }
+            }
+          }
+        }
         if (tb) {
           const ts = trailBrainStopPrice({ direction: String(t.direction), entryPrice: Number(t.entry_price), peakGainPct: Number(t.peak_gain_pct) || 0, currentGainPct: gain, slPct: Number(t.sl_pct), params: tb.params, rActivation: kalshiPerpTrailActivation({ entryPrice: Number(t.entry_price), takeProfit: Number(t.take_profit), slPct: Number(t.sl_pct) }) ?? undefined });
           if (ts) {
@@ -1425,7 +1602,7 @@ export async function resolveKalshiStockShadowTrades(userId: number): Promise<nu
       if (t.cost_model === COST_MODEL_EXACT) {
         const est = await getPerpFundingEstimate(t.ticker).catch(() => null);
         const mark = latest ? latest.c : Number(t.entry_price);
-        const estUsd = est ? fundingPnlUsd(t.direction, est.rate, mark, Number(t.contracts)) : 0;
+        const estUsd = est ? fundingPnlUsd(t.direction, est.rate, mark, Number(t.contracts) * (t.partial_banked_at ? 1 - Number(t.partial_bank_frac ?? partialBankFrac()) : 1)) : 0;
         await pool.query(`UPDATE kalshi_perp_shadow_trades SET funding_estimate_usd=$2 WHERE id=$1`, [t.id, estUsd]).catch(() => {});
       }
       continue;
@@ -1506,11 +1683,12 @@ async function openEntryVariantTrade(userId: number, p: any, entryPrice: number,
   const ins = await pool.query(
     `INSERT INTO kalshi_perp_shadow_trades (user_id, strategy, ticker, underlying, direction, entry_price, entry_bid, entry_ask,
        stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, funding_model, score, max_hours,
-       variant_id, exclude_from_stats)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
+       variant_id, exclude_from_stats, exit_model)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING id`,
     [userId, p.strategy, p.ticker, p.underlying, p.direction, entry, bid, ask, stop, target, slPct, contracts,
      notional, Number(p.cost_bps), p.cost_model, p.funding_model, p.score, Number(p.max_hours),
-     isParent ? null : String(p.variant_id), isParent ? false : true]).catch(() => null);
+     isParent ? null : String(p.variant_id), isParent ? false : true,
+     exitModelForNewEntry(!isParent)]).catch(() => null);
   const id = ins?.rows?.[0]?.id;
   if (!id) return false;
   const c = (p.context_json ?? {}) as Record<string, any>;
@@ -1521,8 +1699,9 @@ async function openEntryVariantTrade(userId: number, p: any, entryPrice: number,
        vp_poc, vp_vah, vp_val, vp_position,
        ai_judge_verdict, ai_judge_confidence, ai_judge_reason, ai_judge_model, ai_judge_failure, ai_judge_metered,
        sa_virtual_equity_usd, sa_mode,
-       setup_grade, grade_favor, grade_judge, grade_plan)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39) ON CONFLICT (trade_id) DO NOTHING`,
+       setup_grade, grade_favor, grade_judge, grade_plan,
+       grade_v2, grade_score_v2, grade_version, grade_v2_legs, htf_state)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43::jsonb,$44) ON CONFLICT (trade_id) DO NOTHING`,
     [id, userId, p.strategy, p.ticker, p.direction, c.spread_bps ?? null, c.volume_24h_usd ?? null, c.open_interest ?? null,
      c.atr_pct ?? null, c.h1_trend ?? null, c.h4_trend ?? null, c.htf_aligned ?? null, c.funding_rate_at_entry ?? null,
      c.session_et ?? null, c.hour_utc ?? null, c.hour_et ?? null, c.day_of_week ?? null,
@@ -1532,7 +1711,9 @@ async function openEntryVariantTrade(userId: number, p: any, entryPrice: number,
      c.ai_judge_verdict ?? null, c.ai_judge_confidence ?? null, c.ai_judge_reason ?? null,
      c.ai_judge_model ?? null, c.ai_judge_failure ?? null, c.ai_judge_metered ?? null,
      c.sa_virtual_equity_usd ?? null, c.sa_mode ?? null,
-     c.setup_grade ?? null, c.grade_favor ?? null, c.grade_judge ?? null, c.grade_plan ?? null]).catch(() => {});
+     c.setup_grade ?? null, c.grade_favor ?? null, c.grade_judge ?? null, c.grade_plan ?? null,
+     c.grade_v2 ?? null, c.grade_score_v2 ?? null, c.grade_version ?? null,
+     c.grade_v2_legs ? JSON.stringify(c.grade_v2_legs) : null, c.htf_state ?? null]).catch(() => {});
   if (c.win_mind) stampWinMind({ lane: 'kalshi_perp', userId, tradeRef: id, strategy: p.strategy, ...c.win_mind });
   return true;
 }
@@ -1599,10 +1780,18 @@ async function rotateEntryVariantSlots(userId: number): Promise<void> {
 interface Signal { strategy: string; direction: 'long' | 'short'; score: number | null }
 const _lastEntryRun = new Map<number, number>();
 
+const _gradeV2BackfillAt = new Map<number, number>();
+
 export async function runKalshiStockShadowCycle(userId: number): Promise<{ opened: number; closed: number }> {
   if (!stockShadowEnabled()) return { opened: 0, closed: 0 };
   await ensureKalshiPerpShadowTables();
   const closed = await resolveKalshiStockShadowTrades(userId).catch((e: any) => { console.error('[kalshi-stock-shadow] resolver failed (non-fatal):', e?.message ?? e); return 0; });
+  // Recalibrated-grade backfill (Dec 14): fill grade_v2 on historical
+  // context rows, bounded + hourly-throttled, NULL-only (idempotent).
+  if (Date.now() - (_gradeV2BackfillAt.get(userId) || 0) > 3_600_000) {
+    _gradeV2BackfillAt.set(userId, Date.now());
+    await backfillKalshiPerpGradeV2(userId, 200).catch(() => 0);
+  }
   if (Date.now() - (_lastEntryRun.get(userId) || 0) < EVERY_MS()) return { opened: 0, closed };
   _lastEntryRun.set(userId, Date.now());
 
@@ -1920,7 +2109,9 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
     // consulted by the blackout below and stamped on the context row.
     const eInfo: EarningsLookup | undefined = earningsByUnderlying.get(mkt.underlying);
 
-    for (const sig of signals) {
+    // HTF ranking (Dec 14): aligned candidates claim open slots first,
+    // neutral next, opposed last (score breaks ties).
+    for (const sig of rankSignalsByHtf(signals, h4Trend)) {
       if (open.length >= MAX_OPEN()) break;
       if (open.filter((o) => o.strategy === sig.strategy).length >= MAX_PER_STRAT()) continue;
       if (recent.some((o) => o.strategy === sig.strategy && o.underlying === mkt.underlying)) continue;
@@ -2027,6 +2218,52 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
       if (agreeing < 2) tags.push('single_runner_no_confluence');
       if (spreadBps > 25) tags.push('wide_spread');
       if (ctx.session_et === 'overnight') tags.push('overnight_session');
+      // ── HTF gate (Dec 14 upgrade): strictly-opposed entries (long
+      // into H4 BEARISH / short into H4 BULLISH; NEUTRAL is neutral,
+      // not opposed) block in shadow except a deterministic 1-in-10
+      // explore slice, daily-capped — aligned won 13.8% vs opposed
+      // 1.4% in the audit. Every block/explore is audit-logged and the
+      // block is Win-Mind graded so it accumulates proof. Kill switch:
+      // KALSHI_PERP_HTF_GATE=off. Shadow only; live untouched.
+      const htfState = htfStateOf(h4Trend, sig.direction);
+      tags.push(`htf_${htfState}`);
+      if (htfState === 'opposed') {
+        const selected = exploreSelected({
+          userId, lane: 'kalshi_perp_htf', strategy: sig.strategy,
+          ticker: mkt.ticker, direction: sig.direction, nowMs: now, oneIn: htfExploreOneIn(),
+        });
+        const decision = htfGateDecision({
+          state: htfState, exploreSelected: selected,
+          exploresToday: selected ? await htfExploresToday(userId) : 0,
+        });
+        if (decision.action === 'block') {
+          await logPerpBrainBlocks(userId, [{
+            strategy: sig.strategy, ticker: mkt.ticker, underlying: mkt.underlying, direction: sig.direction,
+            reason: 'htf_opposed', bucketDim: 'htf', bucketValue: `opposed:${h4Trend ?? 'unknown'}`,
+            medianNetPct: null, bucketN: null,
+          }]);
+          if (winMindOn()) {
+            const regime = classifyRegime({ h1Trend, h4Trend, atrPct });
+            const family = strategyFamily(sig.strategy);
+            const conf = confluenceScore({ viaPlan: null, htfAligned: aligned, direction: sig.direction, fundingRate: fundEst?.rate ?? null });
+            stampWinMind({
+              lane: 'kalshi_perp', userId, tradeRef: `blocked:${mkt.ticker}:${sig.strategy}:${now}`,
+              strategy: sig.strategy, regime, family, regimeWouldBlock: regimeWouldBlock(family, regime),
+              confluence: conf.score, confluenceLegs: { ...conf.legs, htf_opposed_block: true },
+              spreadFlag: spreadFlag({ spreadBps, slPct: effSlPct, targetR: RR() }), expectancyBucket: regime,
+            });
+          }
+          continue;
+        }
+        if (decision.action === 'explore') {
+          tags.push('htf_explore');
+          await logPerpBrainBlocks(userId, [{
+            strategy: sig.strategy, ticker: mkt.ticker, underlying: mkt.underlying, direction: sig.direction,
+            reason: 'htf_explore', bucketDim: 'htf', bucketValue: `opposed:${h4Trend ?? 'unknown'}`,
+            medianNetPct: null, bucketN: null,
+          }]);
+        }
+      }
       // ── Earnings blackout (build #3, kalshi-earnings-calendar.ts): a
       // KNOWN earnings report inside the window skips EVERY strategy on
       // this ticker — earnings gaps are not a setup any lane strategy is
@@ -2224,8 +2461,12 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
       // proceeds identically whatever it says (including 'no_verdict' on
       // any AI failure: judgeKalshiPerpCandidate never throws, and the
       // .catch is belt-and-braces).
+      // Always judged-or-explained (Dec 14): with the judge off or the
+      // daily cap hit, judgeKalshiPerpCandidate returns no_verdict with
+      // the reason class and buys no call — the context row never
+      // carries a silent NULL verdict again. Still score-only.
       let judge: PerpAiJudgeResult | null = null;
-      if (judgeOn) {
+      {
         judge = await judgeKalshiPerpCandidate({
           userId, strategy: sig.strategy, ticker: mkt.ticker, underlying: mkt.underlying,
           direction: sig.direction, entryPrice: entry, score: sig.score,
@@ -2299,6 +2540,19 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
           expectancyBucket: regime,
         };
       })() : null;
+      // ── Recalibrated grade (Dec 14, kalshi-perp-upgrade.ts): grade_v2
+      // separates where legacy grade C did not (364/366 C in the audit).
+      // Stamped beside the legacy grade; legacy setup_grade and its
+      // live-sizing role are untouched. Kill: KALSHI_PERP_GRADE_V2=off.
+      const gradeV2 = gradeV2Enabled() ? recalibratedGrade({
+        htfState,
+        regime: wm?.regime ?? classifyRegime({ h1Trend, h4Trend, atrPct }),
+        regimeWouldBlock: wm?.regimeWouldBlock ?? null,
+        confluence: wm?.confluence ?? null,
+        spreadFlag: wm?.spreadFlag ?? spreadFlag({ spreadBps, slPct: effSlPct, targetR: RR() }),
+        spreadBps,
+        strategyRecord: strategyRecord.overall,
+      }) : null;
       // ── Entry variants: Chris's default entry variant for this
       // strategy, if one is tapped. This candidate has passed EVERY
       // gate above — the default only changes HOW the parent takes it,
@@ -2357,6 +2611,9 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
                 sa_virtual_equity_usd: saOn && saWallet ? saWallet.equityUsd : null,
                 sa_mode: saOn && saWallet ? perpSaMode(saWallet.equityUsd) : null,
                 setup_grade: setupGrade, grade_favor: gradeFavor, grade_judge: gradeJudge, grade_plan: gradePlan,
+                grade_v2: gradeV2?.grade ?? null, grade_score_v2: gradeV2?.score ?? null,
+                grade_version: gradeV2?.version ?? null, grade_v2_legs: gradeV2?.legs ?? null,
+                htf_state: htfState,
                 win_mind: wm,
               },
             });
@@ -2370,9 +2627,9 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
       if (wmSizeMult !== 1) { contracts = Math.max(0.01, contracts * wmSizeMult); notional = contracts * entry; tags.push(`winmind_size_${wmSizeMult}x`); }
       const ins = await pool.query(
         `INSERT INTO kalshi_perp_shadow_trades (user_id, strategy, ticker, underlying, direction, entry_price, entry_bid, entry_ask,
-           stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, funding_model, score, max_hours)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
-        [userId, sig.strategy, mkt.ticker, mkt.underlying, sig.direction, entry, bid, ask, stop, target, effSlPct, contracts, notional, costBps, costModel, exactEra ? COST_MODEL_EXACT : 'legacy', sig.score, paperMaxHoursFor(sig.strategy)]);
+           stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, funding_model, score, max_hours, exit_model)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
+        [userId, sig.strategy, mkt.ticker, mkt.underlying, sig.direction, entry, bid, ask, stop, target, effSlPct, contracts, notional, costBps, costModel, exactEra ? COST_MODEL_EXACT : 'legacy', sig.score, paperMaxHoursFor(sig.strategy), exitModelForNewEntry(false)]);
       const id = ins.rows[0]?.id;
       if (!id) continue;
       await pool.query(
@@ -2382,8 +2639,9 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
            vp_poc, vp_vah, vp_val, vp_position,
            ai_judge_verdict, ai_judge_confidence, ai_judge_reason, ai_judge_model, ai_judge_failure, ai_judge_metered,
            sa_virtual_equity_usd, sa_mode,
-           setup_grade, grade_favor, grade_judge, grade_plan)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39) ON CONFLICT (trade_id) DO NOTHING`,
+           setup_grade, grade_favor, grade_judge, grade_plan,
+           grade_v2, grade_score_v2, grade_version, grade_v2_legs, htf_state)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43::jsonb,$44) ON CONFLICT (trade_id) DO NOTHING`,
         [id, userId, sig.strategy, mkt.ticker, sig.direction, spreadBps, mkt.volume24hNotionalUsd, mkt.openInterest,
          atrPct, h1Trend, h4Trend, aligned, fundEst?.rate ?? null, ctx.session_et, new Date(now).getUTCHours(), et.hour, et.dow,
          earnings48, pendingCa.has(mkt.ticker), agreeing < 2, mkt.leverageEstimate, tags, adviceAtEntry,
@@ -2391,7 +2649,9 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
          judge?.verdict ?? null, judge?.confidence ?? null, judge?.reason ?? null,
          judge?.model ?? null, judge?.failure ?? null, judge ? judge.metered : null,
          saOn && saWallet ? saWallet.equityUsd : null, saOn && saWallet ? perpSaMode(saWallet.equityUsd) : null,
-         setupGrade, gradeFavor, gradeJudge, gradePlan]).catch(() => {});
+         setupGrade, gradeFavor, gradeJudge, gradePlan,
+         gradeV2?.grade ?? null, gradeV2?.score ?? null, gradeV2?.version ?? null,
+         gradeV2 ? JSON.stringify(gradeV2.legs) : null, htfState]).catch(() => {});
       if (wm) stampWinMind({ lane: 'kalshi_perp', userId, tradeRef: id, strategy: sig.strategy, ...wm, sizeMultiplier: wmSizeMult });
       open.push({ strategy: sig.strategy, underlying: mkt.underlying, direction: sig.direction });
       if (viaPlan) notePerpPlanEntry(userId);
@@ -2432,6 +2692,9 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
               sa_virtual_equity_usd: saOn && saWallet ? saWallet.equityUsd : null,
               sa_mode: saOn && saWallet ? perpSaMode(saWallet.equityUsd) : null,
               setup_grade: setupGrade, grade_favor: gradeFavor, grade_judge: gradeJudge, grade_plan: gradePlan,
+              grade_v2: gradeV2?.grade ?? null, grade_score_v2: gradeV2?.score ?? null,
+              grade_version: gradeV2?.version ?? null, grade_v2_legs: gradeV2?.legs ?? null,
+              htf_state: htfState,
               win_mind: wm,
             },
           });

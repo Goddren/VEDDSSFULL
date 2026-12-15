@@ -1659,10 +1659,12 @@ function _finalizeKalshiClose(
   // retrigger learning so the very next trade reflects this outcome — win OR loss.
   Promise.resolve().then(async () => {
     try {
-      const { db } = await import('../db');
-      const { kalshiBrainOutcomes } = await import('../../shared/schema');
+      const { recordKalshiOutcome } = await import('./kalshi-event-outcomes');
       const openedMs = new Date(trade.openedAt).getTime();
-      await db.insert(kalshiBrainOutcomes).values({
+      // Idempotent on (user, source, source_ref); paper closes are
+      // labeled 'paper', never 'live' (Dec 14 audit) — and the brain
+      // learner excludes paper/shadow sources from live sizing.
+      await recordKalshiOutcome({
         userId,
         coin: trade.coin || 'BTC',
         timeframe: trade.timeframe || 'hourly',
@@ -1680,7 +1682,9 @@ function _finalizeKalshiClose(
         exitReason,
         result: realizedPnl > 0 ? 'WIN' : realizedPnl < 0 ? 'LOSS' : 'BREAKEVEN',
         profitLoss: Math.round(realizedPnl * 100) / 100,
-        source: 'live',
+        source: trade.paper ? 'paper' : 'live',
+        sourceRef: `engine:${trade.id}`,
+        closedAt: new Date(),
       });
       await learnFromKalshiTrades(userId);
     } catch { /* non-blocking */ }
