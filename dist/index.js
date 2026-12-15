@@ -31393,7 +31393,7 @@ function resolveShadows(userId, symbol, bars) {
       const _now = Date.now();
       const _last = bars.length ? Math.max(...bars.map((b) => b.timestamp)) : 0;
       const _shift = _last > _now + 6e4 ? Math.round((_last - _now) / 36e5) * 36e5 : 0;
-      const _bars = bars.map((b) => ({ ...b, timestamp: b.timestamp - _shift })).filter((b) => b.timestamp + 15 * 6e4 <= _now);
+      const _bars = bars.map((b) => ({ ...b, timestamp: b.timestamp - _shift })).filter((b) => b.timestamp + 15 * 6e4 <= _now).sort((a, b) => a.timestamp - b.timestamp);
       for (const s of r.rows) {
         const opened = new Date(s.created_at).getTime();
         const buy = s.direction === "BUY";
@@ -31968,8 +31968,8 @@ async function insertShadowRow(input, s) {
       const notional = 250;
       const { rows } = await pool.query(
         `INSERT INTO kalshi_perp_shadow_trades (user_id, strategy, ticker, underlying, direction, entry_price,
-           stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, score, max_hours)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'placeholder',$13,$14) RETURNING id`,
+           stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, score, max_hours, variant_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'placeholder',$13,$14,'aes') RETURNING id // bugscan AES excluded from native mastery stats (variant_id IS NULL filters)`,
         [
           userId,
           s.strategy,
@@ -34508,7 +34508,7 @@ var init_cryptocom_scanner = __esm({
       structure: runStructure,
       divergence: runDivergence
     };
-    AUTO_STRATEGIES = ["trend_following", "momentum", "order_flow", "volume_profile", "breakout", "structure", "divergence"];
+    AUTO_STRATEGIES = ["trend_following", "momentum", "volume_profile", "breakout", "structure", "divergence"];
     sessionPeakEquity = /* @__PURE__ */ new Map();
     EXIT_BUDGET_MS = 45e3;
     ENTRY_BUDGET_MS = 6e4;
@@ -46163,7 +46163,8 @@ async function syncTradeLockerTrades(userId, conn, svc) {
           WHERE user_id = $1 AND mt5_ticket = $3 AND result = 'PENDING'`,
         [userId, upl, ticket]
       );
-    } catch {
+    } catch (e) {
+      console.error("[tradelocker] MAE/MFE update failed:", e?.message || e);
     }
   }
   const previousTickets = lastOpenTickets.get(cacheKey);
@@ -46675,6 +46676,15 @@ async function resolveDecisionShadow() {
         const entry = Number(r.entry), sl = Number(r.sl), tp = Number(r.tp);
         const risk = Math.abs(entry - sl);
         if (!(risk > 0)) continue;
+        const _near = bars.filter((b) => {
+          const ts = Number(b.timestamp) < 1e12 ? Number(b.timestamp) * 1e3 : Number(b.timestamp);
+          return ts >= t0 - 36e5 && ts <= t0 + 36e5;
+        });
+        if (risk < Math.abs(entry) * 5e-4 || _near.length && !_near.some((b) => entry >= Math.min(b.low, b.high) * 0.98 && entry <= Math.max(b.low, b.high) * 1.02)) {
+          await pool.query(`UPDATE fx_decision_shadow SET resolved_at=now(), outcome='unpriced' WHERE id=$1 AND resolved_at IS NULL`, [r.id]).catch(() => {
+          });
+          continue;
+        }
         const buy = String(r.direction).toUpperCase() === "BUY";
         let outcome = null, exit = 0, mfe = 0, mae = 0, lastClose = entry;
         const horizon = t0 + 24 * 36e5;
@@ -46685,8 +46695,8 @@ async function resolveDecisionShadow() {
           lastClose = Number(b.close) || lastClose;
           const fav = buy ? b.high - entry : entry - b.low;
           const adv = buy ? entry - b.low : b.high - entry;
-          mfe = Math.max(mfe, fav / risk);
-          mae = Math.max(mae, adv / risk);
+          mfe = Math.min(10, Math.max(mfe, fav / risk));
+          mae = Math.min(10, Math.max(mae, adv / risk));
           const hitSl = buy ? b.low <= sl : b.high >= sl;
           const hitTp = buy ? b.high >= tp : b.low <= tp;
           if (hitSl) {
@@ -49915,8 +49925,17 @@ function convertToCandles2(bars) {
 }
 async function scanMarkets(userId) {
   const state = engineStates[userId];
-  if (!state || state.status !== "running" || state.currentlyScanning) return;
-  if (!isFxLeader()) return;
+  if (!state || state.status !== "running" || state.currentlyScanning) {
+    if (state && !state._scanSkipLoggedAt || Date.now() - (state?._scanSkipLoggedAt || 0) > 36e5) {
+      if (state) state._scanSkipLoggedAt = Date.now();
+      console.log(`[fx-scan] skip user=${userId} status=${state?.status} scanning=${state?.currentlyScanning}`);
+    }
+    return;
+  }
+  if (!isFxLeader()) {
+    console.log(`[fx-scan] skip user=${userId} not leader`);
+    return;
+  }
   Promise.resolve().then(() => (init_tradelocker_sync(), tradelocker_sync_exports)).then((m) => m.markTlUserActive(userId)).catch(() => {
   });
   state.currentlyScanning = true;
@@ -55525,6 +55544,19 @@ async function processDecision(userId, decision, newsCtx) {
 }
 function scheduleScan(userId) {
   const state = engineStates[userId];
+  if (state && !state._scanHeartbeat) {
+    state._scanHeartbeat = setInterval(() => {
+      const st = engineStates[userId];
+      if (!st || st.status !== "running") return;
+      const last3 = st.lastScanAt ? new Date(st.lastScanAt).getTime() : 0;
+      if (Date.now() - last3 > 9e5 && !st.currentlyScanning) {
+        console.error(`[fx-scan] heartbeat: chain stale user=${userId} last=${st.lastScanAt}, re-arming`);
+        recordProcessError("guardedJob", new Error("fx scan chain stale"), "fx-scan-heartbeat");
+        scheduleScan(userId);
+      }
+    }, 3e5);
+    state._scanHeartbeat.unref?.();
+  }
   if (!state || state.status !== "running") return;
   const interval = getAdaptiveScanInterval(state.config);
   engineTimers[userId] = setTimeout(async () => {
@@ -72437,6 +72469,7 @@ async function runScan(userId, state, triggerToken) {
           if (!passesStrategyFilter(analysis, s)) return false;
           return true;
         });
+        if (confirmingStrats.length === 0) continue;
         if (confirmingStrats.length >= 2) {
           const names = confirmingStrats.map((s) => `${s.icon}${s.name}`).join(" + ");
           addActivity2(state, {
@@ -80566,11 +80599,7 @@ async function _closeTrade(userId, id, exitCents, reason) {
   s.closedTrades.unshift(t);
   if (s.closedTrades.length > 50) s.closedTrades.length = 50;
   s.totalRealizedPnl = Math.round((s.totalRealizedPnl + realized) * 100) / 100;
-  try {
-    const { recordKalshiOutcome: recordKalshiOutcome3 } = (init_kalshi_performance(), __toCommonJS(kalshi_performance_exports));
-    recordKalshiOutcome3(userId, `pmus:${t.signal.strategy}`, realized);
-  } catch {
-  }
+  void Promise.resolve().then(() => (init_kalshi_performance(), kalshi_performance_exports)).then((m) => m.recordKalshiOutcome(userId, `pmus:${t.signal.strategy}`, realized)).catch((e) => console.error("[pmus] outcome record failed:", e?.message || e));
   recordPolymarketOutcome({ userId, strategy: t.signal.strategy, marketRef: t.marketSlug, side: t.signal.direction, entryProb: t.entryPriceCents, score: t.signal.direction === "BUY" ? t.signal.confidence : 100 - t.signal.confidence, stake: t.stake, realizedPnl: realized, paper: t.paper, openedAt: t.openedAt });
   Promise.resolve().then(async () => {
     try {
@@ -107540,9 +107569,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "4eb5d331";
-var BUILD_BRANCH = "feat/course14-ai-credit-stewardship";
-var BUILT_AT = "2026-12-15T03:14:56.734Z";
+var BUILD_COMMIT = "166b7258-dirty";
+var BUILD_BRANCH = "fix/engine-bugscan-brain-upgrades";
+var BUILT_AT = "2026-12-15T03:33:42.951Z";
 
 // server/stripe.ts
 init_db();
@@ -146464,7 +146493,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       console.error(`[startup] Kalshi init error (non-fatal):`, err?.message ?? err);
     }
   }
-  if (process.env.ENABLE_KALSHI === "true" || process.env.ENABLE_POLYMARKET === "true") {
+  if (true) {
     try {
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { engineRunState: engineRunState2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
@@ -146472,15 +146501,15 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       const runningRows = await db2.select().from(engineRunState2).where(eq23(engineRunState2.isRunning, true));
       if (runningRows.length > 0) {
         for (const row of runningRows) {
-          if (process.env.ENABLE_POLYMARKET === "true" && row.engine === "polymarket") {
+          if (row.isPaperMode !== false && row.engine === "polymarket") {
             const { restoreEngineStateFromDb: restoreEngineStateFromDb2 } = await Promise.resolve().then(() => (init_polymarket_autonomous_engine(), polymarket_autonomous_engine_exports));
             await restoreEngineStateFromDb2(row.userId);
           }
-          if (process.env.ENABLE_KALSHI === "true" && row.engine === "kalshi") {
+          if (row.isPaperMode === true && row.engine === "kalshi") {
             const { restoreKalshiEngineStateFromDb: restoreKalshiEngineStateFromDb2 } = await Promise.resolve().then(() => (init_kalshi_engine(), kalshi_engine_exports));
             await restoreKalshiEngineStateFromDb2(row.userId);
           }
-          if (process.env.ENABLE_POLYMARKET === "true" && row.engine === "polymarket-us") {
+          if (row.isPaperMode !== false && row.engine === "polymarket-us") {
             const { restorePmUsEngineStateFromDb: restorePmUsEngineStateFromDb2 } = await Promise.resolve().then(() => (init_polymarket_us_engine(), polymarket_us_engine_exports));
             await restorePmUsEngineStateFromDb2(row.userId);
           }
@@ -147172,6 +147201,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       await db.execute(sql18`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS prop_firm_account_size double precision`);
       await db.execute(sql18`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS weekly_profit_target double precision`);
       await db.execute(sql18`ALTER TABLE ai_trade_results ADD COLUMN IF NOT EXISTS connection_id integer`);
+      for (const c of ["mae_pnl double precision", "mfe_pnl double precision", "mae_at timestamp", "mfe_at timestamp"]) await db.execute(sql18.raw(`ALTER TABLE ai_trade_results ADD COLUMN IF NOT EXISTS ${c}`));
       await db.execute(sql18`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS last_balance double precision`);
       await db.execute(sql18`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS last_equity double precision`);
       await db.execute(sql18`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS last_balance_at timestamp`);
