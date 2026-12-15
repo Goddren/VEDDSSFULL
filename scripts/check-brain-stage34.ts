@@ -175,7 +175,7 @@ ok('panel: sol/fx real-gate honesty + crypto auto-off warning',
 const monitor = readFileSync('server/services/brain-self-teaching.ts', 'utf8');
 ok('monitor merges flags', monitor.includes('applyStageFlag') && monitor.includes('listStageFlags'));
 const sw = readFileSync('client/public/sw.js', 'utf8');
-ok('SW bumped v366', sw.includes("CACHE_VERSION = 'vedd-v366'"));
+ok('SW bumped v368', sw.includes("CACHE_VERSION = 'vedd-v368'"));
 const stage34 = readFileSync('server/services/brain-stage34.ts', 'utf8');
 ok('param $5 typed (live-switch bug)', stage34.includes('$5::int IS NOT NULL') && stage34.includes('$4::boolean'));
 ok('prop_confirm intent-only honesty', stage34.includes("startsWith('prop_confirm')") && stage34.includes('records intent only'));

@@ -6,7 +6,7 @@
 import { readFileSync } from 'fs';
 import {
   exploreSelected, exploreHash, decayedVerdict, promotionClears,
-  computeMastery, computeGameProgress, isStalled, MASTERY_BAR,
+  computeMastery, computeGameProgress, isStalled, MASTERY_BAR, winsorizeR, dedupeMasteryRows,
 } from '../server/services/brain-self-teaching';
 import { aggregateKalshiStats } from '../server/services/kalshi-stock-shadow';
 
@@ -37,6 +37,7 @@ ok('explore hash stable', exploreHash('abc') === exploreHash('abc') && exploreHa
 
 // B. Lesson decay
 const now = Date.UTC(2026, 11, 13);
+const day = 86_400_000;
 ok('fresh avoid stands', decayedVerdict('avoid', now - 3 * 86_400_000, now) === 'avoid');
 ok('stale avoid expires', decayedVerdict('avoid', now - 30 * 86_400_000, now) === 'learning');
 ok('stale favor expires', decayedVerdict('favor', now - 30 * 86_400_000, now) === 'learning');
@@ -78,13 +79,41 @@ ok('proving stage', proving.stage === 'proving');
 const oneDay = computeMastery('prop_confirm', Array.from({ length: 80 }, (_, i) => ({ r: i % 7 === 0 ? -1 : 2.9, closedAtMs: now - (80 - i) * 8 * 60_000 })), now, 'fx');
 ok(`one-day record not mastered (${oneDay.gaps.join(';')})`, oneDay.stage !== 'mastered' && oneDay.gaps.some((g) => g.includes('7-day')));
 
+// Dec 14 inflation audit fixtures: fx_rules ai-mode 498 rows were only
+// 19 distinct symbol/direction/day entries; prop_confirm 80 were 17.
+const mkDedup = (total: number, distinct: number) => Array.from({ length: total }, (_, i) => {
+  const k = i % distinct;
+  return { r: k % 3 === 0 ? -1 : 1.5, closedAtMs: now - (total - i) * 60_000,
+    dedupeKey: `SYM${k}|sell|2026-12-14` };
+});
+ok('fx_rules fixture 498 -> 19', dedupeMasteryRows(mkDedup(498, 19)).length === 19
+  && computeMastery('fx_rules', mkDedup(498, 19), now, 'fx').trades === 19);
+ok('prop_confirm fixture 80 -> 17', dedupeMasteryRows(mkDedup(80, 17)).length === 17
+  && computeMastery('prop_confirm', mkDedup(80, 17), now, 'fx').trades === 17);
+ok('deduped record not mastered', computeMastery('fx_rules', mkDedup(498, 19), now, 'fx').stage !== 'mastered');
+ok('rows without dedupeKey untouched', dedupeMasteryRows(winRows(60, 1)).length === 60);
+// Winsorize [-2,+5] all lanes: Sol outlier avgR deflated.
+ok('winsorize clamps', winsorizeR(16) === 5 && winsorizeR(-12) === -2 && winsorizeR(0.5) === 0.5);
+const outlier = computeMastery('momentum_surfer', [
+  { r: 16, closedAtMs: now - 9 * day }, { r: -12, closedAtMs: now - 8 * day },
+  ...Array.from({ length: 8 }, (_, i) => ({ r: 0, closedAtMs: now - (7 - i) * day })),
+], now, 'sol');
+ok(`outlier avgR winsorized (got ${outlier.avgR})`, outlier.avgR === 0.3);
+// >=5 active days + 7d span: 60 wins over 8d span but only 2 active days.
+const twoDays = computeMastery('s', Array.from({ length: 60 }, (_, i) => ({
+  r: i % 2 === 0 ? 1 : -0.5,
+  closedAtMs: (i < 30 ? now - 8 * day : now) + i * 60_000,
+})), now);
+ok(`2 active days not mastered (${twoDays.activeDays}, ${twoDays.gaps.join(';')})`,
+  twoDays.activeDays === 2 && twoDays.stage !== 'mastered' && twoDays.gaps.some((g) => g.includes('active day')));
+ok('mastered record activeDays >=5', mastered.activeDays >= 5);
+
 // E. Stall detection
 ok('stalled when blocking + no opens 48h', isStalled(now - 72 * 3_600_000, 10, now));
 ok('not stalled when opening', !isStalled(now - 2 * 3_600_000, 10, now));
 ok('not stalled when not blocking', !isStalled(now - 72 * 3_600_000, 0, now));
 
 // G. Gamified progress / ETA / checklist (deterministic pins)
-const day = 86_400_000;
 // Empty record: 0% everywhere, honest no-data ETA.
 const g0 = computeGameProgress({ stage: 'learning', trades: 0, avgR: null, winRate: null, losingWeeks: 0, maxDrawdownPct: null, firstClosedAtMs: null, lastClosedAtMs: null, nowMs: now });
 ok('empty record 0% live / 0% sell', g0.livePct === 0 && g0.sellPct === 0);
