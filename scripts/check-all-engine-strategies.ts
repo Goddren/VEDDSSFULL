@@ -16,7 +16,7 @@
  *   C. Dedupe verdicts + shadow levels geometry (price + event venues).
  *   D. Kill switch ALL_ENGINE_STRATEGIES=off.
  *   E. Shadow-only: no order/live APIs in the new modules, all six engine
- *      hooks present, SW bumped to v367 (v366 is #191's).
+ *      hooks present, SW bumped to v368 (v366 is #191's).
  */
 import { readFileSync } from 'node:fs';
 import {
@@ -258,7 +258,7 @@ for (const [file, needle] of hooks) {
 }
 check('matrix route present', read('server/routes.ts').includes('/api/brain-monitor/strategy-matrix'));
 check('matrix panel present', read('client/src/components/brain-monitor-panel.tsx').includes('StrategyMatrixSection'));
-check('SW bumped to v367 (v366 reserved by #191)', read('client/public/sw.js').includes("vedd-v367"));
+check('SW bumped to v368 (v367 on main)', read('client/public/sw.js').includes("vedd-v368"));
 check('win-mind kalshi_event lane', read('server/services/win-mind.ts').includes("'kalshi_event'"));
 
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nALL CHECKS PASSED');
