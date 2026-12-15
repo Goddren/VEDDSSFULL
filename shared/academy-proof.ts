@@ -9,8 +9,9 @@
 // Facts (verified Dec 14, 2026): Course 14 "AI for Business Owners" is live —
 // 90-minute flagship "Your First Employee Who Never Sleeps" + 3-session
 // series (Money/Paperwork, Customers/Growth, Team/Systems); 4 narrated
-// videos, 20 explainer cards, 6-question assessment at 80%, certificate.
-// Academy: 14 courses, 99 lessons with visuals/audio. Org is written
+// videos, 25 explainer cards, 7-question assessment at 80%, certificate.
+// Lesson 5 (AI credit stewardship, Dec 14 2026) carries G-voice audio + cards, no video.
+// Academy: 14 courses, 100 lessons with visuals/audio. Org is written
 // VEDDBUILD (no .com in org contexts); portfolio/proof link is veddbuild.xyz.
 // Testimonial slot is EMPTY — no invented testimonials or profit claims.
 
@@ -19,7 +20,7 @@ export const PORTFOLIO_ORIGIN = 'https://veddbuild.xyz';
 export const PORTFOLIO_HOST = 'veddbuild.xyz';
 
 export const ACADEMY_COURSES = 14;
-export const ACADEMY_LESSONS = 99;
+export const ACADEMY_LESSONS = 100;
 
 export const COURSE14 = {
   id: 14,
@@ -27,10 +28,10 @@ export const COURSE14 = {
   flagshipTitle: 'Your First Employee Who Never Sleeps',
   flagshipMinutes: 90,
   series: ['Money/Paperwork', 'Customers/Growth', 'Team/Systems'],
-  lessons: 4,
+  lessons: 5,
   narratedVideos: 4,
-  explainerCards: 20,
-  assessmentQuestions: 6,
+  explainerCards: 25,
+  assessmentQuestions: 7,
   passingScore: 80,
   certificate: true,
 } as const;

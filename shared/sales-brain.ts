@@ -125,7 +125,7 @@ export const INTEREST_SECTIONS: InterestSection[] = [
   {
     id: 'academy', label: 'Workforce Academy + Certification',
     discovery: 'You trying to learn a skill you can get paid for, or level up the trading side first?',
-    dmScript: `Respect — that's the builder lane. The Workforce Academy is free: 14 courses, 99 lessons with visuals, G-voice audio, practice and test-outs, all the way to certification-ready skills — including Course 14, AI for Business Owners. Learn first, earn while you learn: ${L}`,
+    dmScript: `Respect — that's the builder lane. The Workforce Academy is free: 14 courses, 100 lessons with visuals, G-voice audio, practice and test-outs, all the way to certification-ready skills — including Course 14, AI for Business Owners. Learn first, earn while you learn: ${L}`,
     voiceScript: 'The Academy is free and it\'s built like a real school: lessons with pictures that teach the exact subject, listen in my voice, do the work, test out. Finish courses, build the record, get certification-ready — that paper opens doors.',
     followUps: [
       { day: 1, text: 'Start with Course 1, lesson 1 — ten minutes. Every lesson pays VEDD tokens when you complete it, too.' },

@@ -3,14 +3,14 @@
  * Academy proof reads the same facts (Dec 14, 2026).
  *
  * Proves: shared/academy-proof.ts carries the verified facts (14 courses,
- * 99 lessons; Course 14 flagship 90m + 3-session series, 4 narrated videos,
- * 20 cards, 6-question assessment at 80%, certificate; org VEDDBUILD,
- * portfolio veddbuild.xyz); Academy catalog lesson counts sum to 99 with
+ * 100 lessons; Course 14 flagship 90m + 3-session series, 4 narrated videos,
+ * 25 cards, 7-question assessment at 80%, certificate; org VEDDBUILD,
+ * portfolio veddbuild.xyz); Academy catalog lesson counts sum to 100 with
  * course 14 at 4; no audited surface carries stale counts (12 courses,
  * 19 videos), fabricated outcome numbers (1,247 / 384 / 1,895), the dead
  * veddbuild.com domain, or invented testimonial quotes; testimonial and
  * outcome slots render honest empty states; cert verify reads the DB row
- * before the legacy flat file; SW is vedd-v366.
+ * before the legacy flat file; SW is vedd-v371.
  *
  * Run: npx tsx scripts/check-course14-proof-surfaces.ts
  */
@@ -31,22 +31,22 @@ const read = (p: string) => fs.readFileSync(p, 'utf8');
 console.log('── source of truth ──');
 check('org is VEDDBUILD (no .com)', ORG_NAME === 'VEDDBUILD');
 check('portfolio is veddbuild.xyz', PORTFOLIO_HOST === 'veddbuild.xyz');
-check('academy 14 courses / 99 lessons', ACADEMY_COURSES === 14 && ACADEMY_LESSONS === 99);
+check('academy 14 courses / 100 lessons', ACADEMY_COURSES === 14 && ACADEMY_LESSONS === 100);
 check('course14 flagship 90m + title', COURSE14.flagshipMinutes === 90 && COURSE14.flagshipTitle === 'Your First Employee Who Never Sleeps');
 check('course14 series', COURSE14.series.join('|') === 'Money/Paperwork|Customers/Growth|Team/Systems');
-check('course14 4 videos / 20 cards / 6q / 80% / cert',
-  COURSE14.narratedVideos === 4 && COURSE14.explainerCards === 20 &&
-  COURSE14.assessmentQuestions === 6 && COURSE14.passingScore === 80 && COURSE14.certificate);
-check('business manifest backs 4 videos / 20 cards',
-  BUSINESS_LESSONS.length === 4 && BUSINESS_LESSONS.reduce((n, l) => n + l.cards.length, 0) === 20);
-check('proof lines carry counts', ACADEMY_PROOF_LINE.includes('14 courses, 99 lessons') && COURSE14_PROOF_LINE.includes('90-minute'));
+check('course14 4 videos / 25 cards / 7q / 80% / cert',
+  COURSE14.narratedVideos === 4 && COURSE14.explainerCards === 25 &&
+  COURSE14.assessmentQuestions === 7 && COURSE14.passingScore === 80 && COURSE14.certificate);
+check('business manifest backs 5 lessons / 25 cards',
+  BUSINESS_LESSONS.length === 5 && BUSINESS_LESSONS.reduce((n, l) => n + l.cards.length, 0) === 25);
+check('proof lines carry counts', ACADEMY_PROOF_LINE.includes('14 courses, 100 lessons') && COURSE14_PROOF_LINE.includes('90-minute'));
 check('empty states are honest', TESTIMONIAL_EMPTY_STATE.includes('No testimonials yet') && OUTCOMES_EMPTY_STATE.includes('not reported yet'));
 
 console.log('── academy catalog ──');
 const academy = read('client/src/pages/workforce-academy.tsx');
 const catalog = [...academy.matchAll(/\{ id: (\d+), title: "[^"]+".*?lessons: (\d+), enrolled: 0 \}/g)];
 check('catalog has 14 courses', catalog.length === 14, `found ${catalog.length}`);
-check('catalog lessons sum to 99', catalog.reduce((n, m) => n + Number(m[2]), 0) === 99);
+check('catalog lessons sum to 100', catalog.reduce((n, m) => n + Number(m[2]), 0) === 100);
 check('course 14 catalog proof', academy.includes('90-minute flagship') && academy.includes('3-session series (Money/Paperwork, Customers/Growth, Team/Systems)'));
 check('course 14 accreditation entry', academy.includes('14: { code: "AIB"'));
 check('academy reads proof constants', academy.includes('@shared/academy-proof') && academy.includes('COURSE14_PROOF_LINE'));
@@ -82,7 +82,7 @@ for (const [name, path] of Object.entries(surfaces)) {
 check('vault-home renders academy proof', read(surfaces['vault-home/today']).includes('ACADEMY_PROOF_LINE'));
 check('about renders course14 proof + empty state',
   read(surfaces['about']).includes('COURSE14_PROOF_LINE') && read(surfaces['about']).includes('TESTIMONIAL_EMPTY_STATE'));
-check('landing states 14/99 + course 14', /14 courses, 99 lessons/.test(read(surfaces['landing'])) && read(surfaces['landing']).includes('AI for Business Owners'));
+check('landing states 14/100 + course 14', /14 courses, 100 lessons/.test(read(surfaces['landing'])) && read(surfaces['landing']).includes('AI for Business Owners'));
 check('sales script reads proof constants', read(surfaces['sales-script']).includes("from './academy-proof'"));
 check('impact export is honest proof summary', read(surfaces['impact']).includes('OUTCOMES_EMPTY_STATE') && read(surfaces['impact']).includes('VEDDBUILD_Academy_Proof_Summary'));
 check('ecosystem brief reads proof constants', read(surfaces['ecosystem']).includes('COURSE14_PROOF_LINE'));
@@ -98,7 +98,7 @@ check('no invented testimonial quotes', !routes.includes("Things people have sai
 check('share origin xyz', read('shared/share-links.ts').includes("SHARE_ORIGIN = 'https://veddbuild.xyz'"));
 
 console.log('── sw ──');
-check('sw vedd-v366', read('client/public/sw.js').includes("const CACHE_VERSION = 'vedd-v366';"));
+check('sw vedd-v371', read('client/public/sw.js').includes("const CACHE_VERSION = 'vedd-v371';"));
 
 console.log(`\ncheck-course14-proof-surfaces: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
