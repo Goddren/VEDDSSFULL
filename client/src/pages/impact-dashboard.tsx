@@ -44,6 +44,7 @@ import {
   BarChart3,
 } from "lucide-react";
 import { useState } from "react";
+import { ACADEMY_PROOF_LINE, COURSE14_PROOF_LINE, ORG_NAME, OUTCOMES_EMPTY_STATE, PORTFOLIO_HOST, TESTIMONIAL_EMPTY_STATE } from "@shared/academy-proof";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -83,166 +84,37 @@ const PERIODS: Period[] = [
   "Q2 2025",
 ];
 
+// Outcome metrics are NOT measured/reported yet — honest empty state.
+// Never fill these with estimates: they feed grant reporting surfaces.
 const KPIS: KPI[] = [
-  { label: "Total Participants", value: 1247, delta: "+18%", icon: Users, color: "#6366f1" },
-  { label: "Course Completions", value: 892, delta: "+24%", icon: CheckCircle2, color: "#22c55e" },
-  { label: "Certificates Issued", value: 384, delta: "+31%", icon: Award, color: "#f59e0b" },
-  { label: "Avg Skills Gain", value: "67%", delta: "+12pts", icon: TrendingUp, color: "#06b6d4" },
-  { label: "Job Placements", value: 43, delta: "+8", icon: Briefcase, color: "#a855f7" },
-  { label: "Community Partners", value: 28, delta: "+5", icon: HandshakeIcon, color: "#ef4444" },
+  { label: "Total Participants", value: "Not reported yet", delta: "—", icon: Users, color: "#6366f1" },
+  { label: "Course Completions", value: "Not reported yet", delta: "—", icon: CheckCircle2, color: "#22c55e" },
+  { label: "Certificates Issued", value: "Not reported yet", delta: "—", icon: Award, color: "#f59e0b" },
+  { label: "Avg Skills Gain", value: "Not measured yet", delta: "—", icon: TrendingUp, color: "#06b6d4" },
+  { label: "Job Placements", value: "Not reported yet", delta: "—", icon: Briefcase, color: "#a855f7" },
+  { label: "Community Partners", value: "Not reported yet", delta: "—", icon: HandshakeIcon, color: "#ef4444" },
 ];
 
-const PARTICIPANT_DATA = [
-  { month: "Jan", enrolled: 180, completed: 95, certified: 38 },
-  { month: "Feb", enrolled: 215, completed: 124, certified: 51 },
-  { month: "Mar", enrolled: 287, completed: 178, certified: 73 },
-  { month: "Apr", enrolled: 334, completed: 221, certified: 98 },
-  { month: "May", enrolled: 398, completed: 276, certified: 124 },
-  { month: "Jun", enrolled: 447, completed: 318, certified: 152 },
-];
+const PARTICIPANT_DATA: { month: string; enrolled: number; completed: number; certified: number }[] = [];
+const SKILLS_DATA: { category: string; prePct: number; postPct: number }[] = [];
+const AGE_DATA: { label: string; pct: number }[] = [];
+const GENDER_DATA: { label: string; pct: number }[] = [];
+const INCOME_DATA: { label: string; pct: number }[] = [];
+const GEO_DATA: { state: string; count: number }[] = [];
+const FUNNEL_DATA: { label: string; value: number; pct: string; color: string }[] = [];
+const PLACEMENTS: Placement[] = [];
 
-const SKILLS_DATA = [
-  { category: "AI Literacy", prePct: 22, postPct: 79 },
-  { category: "Digital Skills", prePct: 35, postPct: 81 },
-  { category: "Financial Literacy", prePct: 28, postPct: 74 },
-  { category: "Trading Fundamentals", prePct: 18, postPct: 72 },
-  { category: "Web3 Basics", prePct: 12, postPct: 68 },
-  { category: "STEM", prePct: 31, postPct: 77 },
-];
+const DRAFT_REPORT_TEXT = `${ORG_NAME} — WORKFORCE ACADEMY PROOF SUMMARY
+Live at ${PORTFOLIO_HOST}/workforce-academy
 
-const AGE_DATA = [
-  { label: "18–24", pct: 28 },
-  { label: "25–34", pct: 35 },
-  { label: "35–44", pct: 22 },
-  { label: "45+", pct: 15 },
-];
+${ACADEMY_PROOF_LINE}
+${COURSE14_PROOF_LINE}
 
-const GENDER_DATA = [
-  { label: "Female", pct: 54 },
-  { label: "Male", pct: 42 },
-  { label: "Non-binary", pct: 4 },
-];
+OUTCOMES
+${OUTCOMES_EMPTY_STATE}
 
-const INCOME_DATA = [
-  { label: "<$30k", pct: 41 },
-  { label: "$30–60k", pct: 35 },
-  { label: "$60k+", pct: 24 },
-];
-
-const GEO_DATA = [
-  { state: "Georgia", count: 287 },
-  { state: "Texas", count: 198 },
-  { state: "Illinois", count: 167 },
-  { state: "Florida", count: 142 },
-  { state: "New York", count: 134 },
-  { state: "California", count: 118 },
-  { state: "Ohio", count: 97 },
-  { state: "Michigan", count: 84 },
-  { state: "North Carolina", count: 76 },
-  { state: "Tennessee", count: 64 },
-];
-
-const FUNNEL_DATA = [
-  { label: "Enrolled in Program", value: 1247, pct: "100%", color: "#6366f1" },
-  { label: "Completed Course", value: 892, pct: "72%", color: "#22c55e" },
-  { label: "Received Certificate", value: 384, pct: "31%", color: "#f59e0b" },
-  { label: "Sought Employment", value: 187, pct: "15%", color: "#06b6d4" },
-  { label: "Placed in Job/Gig", value: 43, pct: "3.4%", color: "#a855f7" },
-];
-
-const PLACEMENTS: Placement[] = [
-  { id: "P-0847", program: "Trading Fundamentals", placement: "Freelance Trader", sector: "Finance", date: "Jun 12", wage: "+$14,200" },
-  { id: "P-0831", program: "Digital Skills", placement: "VA/Admin Assistant", sector: "Tech", date: "Jun 8", wage: "+$6,800" },
-  { id: "P-0819", program: "Financial Literacy", placement: "Bank Teller", sector: "Banking", date: "May 28", wage: "+$9,100" },
-  { id: "P-0802", program: "AI Literacy 101", placement: "Data Entry Analyst", sector: "Tech", date: "May 22", wage: "+$11,400" },
-  { id: "P-0794", program: "Job Readiness", placement: "Office Admin", sector: "Healthcare", date: "May 15", wage: "+$7,200" },
-];
-
-const DRAFT_REPORT_TEXT = `VEDD WORKFORCE DEVELOPMENT PROGRAM
-QUARTERLY IMPACT REPORT — Q2 2025
-U.S. Department of Labor Grant Reporting Format
-
-Organization: VEDD Trading AI
-Reporting Period: April 1 – June 30, 2025
-Submitted By: Program Administration
-Contact: admin@veddtradingai.com
-
-─────────────────────────────────────────────────────────
-SECTION 1: PARTICIPANT OUTCOMES SUMMARY
-─────────────────────────────────────────────────────────
-
-Total Participants Served (Cumulative): 1,247
-  - New Enrollments This Quarter: 447
-  - Course Completions: 892 (Completion Rate: 72%)
-  - Certificates Issued: 384 (31% of enrolled)
-  - Average Skills Proficiency Gain: +67 percentage points
-
-─────────────────────────────────────────────────────────
-SECTION 2: EMPLOYMENT OUTCOMES
-─────────────────────────────────────────────────────────
-
-Participants Seeking Employment: 187 (15% of enrolled)
-Job/Gig Placements Achieved: 43 (3.4% placement rate)
-Average Annual Wage Increase: $8,400
-Community Partners Engaged: 28
-
-─────────────────────────────────────────────────────────
-SECTION 3: SKILLS ASSESSMENT DATA
-─────────────────────────────────────────────────────────
-
-Pre/Post Assessment Results (Average % Proficiency):
-  AI Literacy:           22% → 79%  (+57 pts)
-  Digital Skills:        35% → 81%  (+46 pts)
-  Financial Literacy:    28% → 74%  (+46 pts)
-  Trading Fundamentals:  18% → 72%  (+54 pts)
-  Web3 Basics:           12% → 68%  (+56 pts)
-  STEM Fundamentals:     31% → 77%  (+46 pts)
-
-─────────────────────────────────────────────────────────
-SECTION 4: DEMOGRAPHIC BREAKDOWN
-─────────────────────────────────────────────────────────
-
-Age Distribution:
-  18–24: 28%  |  25–34: 35%  |  35–44: 22%  |  45+: 15%
-
-Gender Identity:
-  Female: 54%  |  Male: 42%  |  Non-binary/Other: 4%
-
-Household Income:
-  Under $30,000: 41%  |  $30,000–$60,000: 35%  |  Over $60,000: 24%
-
-Top States by Participation:
-  Georgia (287), Texas (198), Illinois (167), Florida (142),
-  New York (134), California (118), Ohio (97), Michigan (84),
-  North Carolina (76), Tennessee (64)
-
-─────────────────────────────────────────────────────────
-SECTION 5: PROGRAM NARRATIVE
-─────────────────────────────────────────────────────────
-
-VEDD Trading AI continues to serve underrepresented communities
-through its integrated workforce development curriculum. The
-Q2 2025 reporting period demonstrated significant growth across
-all key performance indicators, with a 24% increase in course
-completions and a 31% increase in certificates issued compared
-to Q2 2024.
-
-The program maintains strong alignment with DOL workforce
-development priorities, focusing on technology literacy,
-financial empowerment, and sustainable employment pathways
-for low-to-moderate income participants.
-
-─────────────────────────────────────────────────────────
-SECTION 6: NEXT QUARTER PROJECTIONS (Q3 2025)
-─────────────────────────────────────────────────────────
-
-Projected Enrollments: 520
-Projected Completions: 390
-Projected Certifications: 175
-Projected Job Placements: 58
-New Community Partnerships Target: 5
-
-Prepared by VEDD Administration | Generated: Q2 2025
+TESTIMONIALS
+${TESTIMONIAL_EMPTY_STATE}
 `;
 
 // ─── Helper: Export Function ──────────────────────────────────────────────────
@@ -252,7 +124,7 @@ function exportReport() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "VEDD_Impact_Report_Q2_2025.txt";
+  a.download = "VEDDBUILD_Academy_Proof_Summary.txt";
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -379,7 +251,7 @@ export default function ImpactDashboardPage() {
               </h1>
             </div>
             <p className={`text-sm ${grantMode ? "text-gray-500" : "text-white/50"}`}>
-              Real-time program outcomes tracking for grant reporting
+              {OUTCOMES_EMPTY_STATE}
             </p>
           </div>
 
@@ -403,7 +275,7 @@ export default function ImpactDashboardPage() {
               className="bg-indigo-600 hover:bg-indigo-500 text-white gap-2"
             >
               <Download size={15} />
-              Export Q2 2025 Report
+              Export proof summary
             </Button>
           </div>
         </motion.div>
@@ -548,7 +420,7 @@ export default function ImpactDashboardPage() {
               <CardContent>
                 <div className="space-y-2.5">
                   {GEO_DATA.map((g, i) => {
-                    const pct = Math.round((g.count / GEO_DATA[0].count) * 100);
+                    const pct = GEO_DATA[0]?.count ? Math.round((g.count / GEO_DATA[0].count) * 100) : 0;
                     return (
                       <div key={g.state}>
                         <div className="flex justify-between text-xs mb-1">

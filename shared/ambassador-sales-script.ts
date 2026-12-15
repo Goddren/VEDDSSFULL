@@ -1,6 +1,7 @@
 /* Ambassador sales script content — shared by the page and the
    G-voice narration endpoint so what you hear is exactly what you
-   read (Dec 13, 2026). */
+   read (Dec 13, 2026). Academy counts come from ./academy-proof. */
+import { ACADEMY_PROOF_LINE, COURSE14_PROOF_LINE } from './academy-proof';
 
 export const hooks = [
   {
@@ -93,7 +94,7 @@ export const demoPoints = [
   { step: '3. Live Trading Engine — Set It and Secure the Bag', detail: '"The Live Engine is on another level, fr. It monitors 20+ pairs 24/7 — while you sleep, while you\'re at work, while you\'re living your life. It computes indicators, pulls live news sentiment, and executes trades automatically via TradeLocker. Also syncs signals straight to your MT5 via a free EA. You don\'t have to be locked to a screen. The AI stays on go for you."' },
   { step: '4. EA Generator — No Code, No Cap', detail: '"This one is slept on. VEDD has 18 built-in trading strategies — scalping, breakout, momentum, sniper mode. You pick the one that fits your style, click generate, and it builds a full Expert Advisor for MT4 or MT5. Download it, drop it in MetaTrader, and it runs. No coding, no technical knowledge needed. Most people pay hundreds for custom EAs — VEDD does it with one click."' },
   { step: '5. Solana Scanner — Crypto Bag Alert', detail: '"For my crypto people — VEDD has an AI scanner that goes through trending Solana tokens and scores them. Sentiment, tokenomics, whale activity, on-chain data — all analyzed. You can paper trade first before putting any real money in. It\'s built so you can move smart in crypto without getting caught in a rug pull. IYKYK."' },
-  { step: '6. Workforce Academy — Level Up Your Knowledge', detail: '"VEDD isn\'t just a tool — it\'s a whole education ecosystem. The Workforce Academy has 12 full courses: AI trading, Web3, financial literacy, credit building, entrepreneurship. You complete courses, earn certificates that stack for grant eligibility, and level up your knowledge while you level up your bag. It\'s built for communities that been slept on."' },
+  { step: '6. Workforce Academy — Level Up Your Knowledge', detail: '"VEDD isn\'t just a tool — it\'s a whole education ecosystem. The Workforce Academy has 14 full courses and 99 lessons: AI trading, Web3, financial literacy, credit building, entrepreneurship — including Course 14, AI for Business Owners. You complete courses, earn certificates that stack for grant eligibility, and level up your knowledge while you level up your bag. It\'s built for communities that been slept on."' },
   { step: '7. VEDD Token Rewards — Earn While You Learn', detail: '"Every analysis you run, every EA you build, every trade that executes — you\'re earning VEDD tokens. Those tokens are redeemable for subscription credits, exclusive features, and governance votes in the ecosystem. You\'re not just using a platform — you\'re building equity in it. That\'s the difference."' },
   { step: '8. Strategy Studio & Shadow Mode — Build Your Own, Test It First', detail: '"Now this one is for the traders who got their OWN ideas. The Strategy Studio lets you build your own strategy — volume profile, ICT, opening range breakout, VWAP, Ichimoku, Supertrend, the serious blocks — no code, and there\'s 13 presets to start from. You backtest it on history first. Then you deploy it to Shadow mode: it trades live prices with VIRTUAL money and builds a real record — no real dollars at risk while you find out if your idea actually holds up. If the record proves out, you deploy it live on your own broker account — or you list it in the Brain Marketplace with the \'Proven in shadow\' label and charge a one-time price or a monthly subscription, and other traders deploy it the same way. Build it, backtest it, prove it in Shadow, then trade it or sell it. And I\'ma keep it real — Shadow is virtual money, so nobody\'s calling that earnings. It\'s proof of how the strategy behaves, and that proof is the whole point."' },
 ];
@@ -136,7 +137,7 @@ export const objections = [
   },
   {
     objection: "I'm new to trading / I don't know enough yet.",
-    response: `"Bro/sis that's literally the best time to get on VEDD — no cap. The AI does the heavy lifting for you. It tells you the direction, the entry, the stop loss, the take profit, AND explains the reasoning behind it in plain language. VEDD even has a whole Workforce Academy built in — 12 courses on trading, AI, financial literacy, crypto. You're not just getting a tool, you're getting an education. Start where you are and let VEDD level you up."`,
+    response: `"Bro/sis that's literally the best time to get on VEDD — no cap. The AI does the heavy lifting for you. It tells you the direction, the entry, the stop loss, the take profit, AND explains the reasoning behind it in plain language. VEDD even has a whole Workforce Academy built in — 14 courses, 99 lessons on trading, AI, financial literacy, crypto, and running a business with AI. You're not just getting a tool, you're getting an education. Start where you are and let VEDD level you up."`,
   },
   {
     objection: "I've been burned by trading platforms before.",
@@ -183,7 +184,7 @@ export const closingScripts = [
   },
   {
     title: 'Summary Close — Here\'s the Full Bag',
-    text: `"Aight let me break it down one more time — AI chart analysis, live trading engine running 24/7, EA generator with 18 strategies, Solana scanner, multi-timeframe analysis, Workforce Academy with 12 courses, VEDD token rewards — all of that for $49.95/month or free to start. You told me [their specific pain point] is the thing holding you back. VEDD directly solves that. So the real question is — are you gonna keep dealing with that, or are you ready to level up today?"`,
+    text: `"Aight let me break it down one more time — AI chart analysis, live trading engine running 24/7, EA generator with 18 strategies, Solana scanner, multi-timeframe analysis, Workforce Academy with 14 courses and 99 lessons, VEDD token rewards — all of that for $49.95/month or free to start. You told me [their specific pain point] is the thing holding you back. VEDD directly solves that. So the real question is — are you gonna keep dealing with that, or are you ready to level up today?"`,
   },
   {
     title: 'Soft Close — No Pressure, Just Facts',
@@ -336,7 +337,7 @@ export const SALES_FEATURE_SECTIONS: SalesFeatureSection[] = [
     id: 'feature-academy', title: 'Workforce Academy — Lessons + Certification Path',
     discovery: '"Be honest — is it the tools holding you back, or is it that nobody ever actually taught you this game right?"',
     pain: '"YouTube University leaves gaps, and the market charges full price for every gap."',
-    proof: '"The Workforce Academy is 14 courses, 99 lessons — trading, AI, credit, business — every lesson with concept visuals, G-voice Listen, practice, and test-out. Finish courses, stack certificates, build a real record of skills. Education backed by the Word and Supreme Mathematics, in language that sounds like us."',
+    proof: `"${ACADEMY_PROOF_LINE} ${COURSE14_PROOF_LINE} Finish courses, stack certificates, build a real record of skills. Education backed by the Word and Supreme Mathematics, in language that sounds like us."`,
     ladder: '"Free — start learning today, earn tokens as you complete lessons. Starter — full academy access with your trading tools in one home. Premium — everything unlocked plus the engines your lessons teach you to run. Ambassador — your students become your team; teach, certify, earn."',
     close: '"Start free with Lesson 1 today. By the weekend you\'ll know more than most people paying for signal groups."',
     objection: '"If they say \'I don\'t have time for courses\': lessons are phone-sized with Listen audio — learn on the drive, on break, wherever. Ten minutes a day compounds."',

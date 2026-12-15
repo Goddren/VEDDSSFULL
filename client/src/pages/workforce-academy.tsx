@@ -29,6 +29,7 @@ import { ACADEMY_PRACTICE } from "@shared/academy-practice";
 import { ZoomableCards } from "@/components/zoomable-cards";
 import { academyLessonVisualFor } from "@shared/academy-lesson-visuals";
 import { LessonVisualBlock } from "@/components/lesson-visual";
+import { ACADEMY_COURSES, ACADEMY_LESSONS, COURSE14, COURSE14_PROOF_LINE, ORG_NAME, PORTFOLIO_HOST, TESTIMONIAL_EMPTY_STATE } from "@shared/academy-proof";
 
 // ─── Real Lesson Content ─────────────────────────────────────────────────────
 
@@ -294,7 +295,7 @@ const LESSON_CONTENT: Record<number, CourseContent> = {
           { heading: "The 5 FICO Score Factors", content: "1. Payment History (35%) — On-time payments are the BIGGEST factor. One 30-day late can drop your score 100 points.\n2. Credit Utilization (30%) — How much of your available credit you're using. Keep under 30%, ideal under 10%.\n3. Length of Credit History (15%) — Older accounts help. Don't close your oldest card.\n4. Credit Mix (10%) — Having both revolving (credit cards) and installment (loans) helps.\n5. New Credit Inquiries (10%) — Each hard inquiry can drop score ~5 points temporarily." },
           { heading: "Real Score Impact Examples", content: "Scenario A: $5,000 credit limit, $4,500 balance = 90% utilization → Score drops significantly\nScenario B: Pay that down to $500 balance (10% utilization) → Score improves ~50-80 points in 30 days\n\nScenario C: Miss one payment (30 days late) → Score drops 80-110 points\nScenario D: Set up autopay for minimums → Never miss again, score rebuilds in 6-12 months", isExample: true },
           { heading: "Building Credit from Scratch", content: "If you have no credit:\n1. Secured Credit Card (Discover it Secured, Capital One Secured) — deposit becomes your limit, reports to all 3 bureaus\n2. Credit Builder Loan (Self, Credit Strong) — pay monthly, money goes to savings, builds history\n3. Become an authorized user on a family member's old, well-managed card\n4. Retail credit card (easier to get, but higher interest — pay in full monthly)" },
-          { heading: "The Business Credit Builder Connection", content: "VEDD's Business Credit Builder module shows how to build a SEPARATE business credit profile for VEDD Technologies LLC. Business credit allows you to access capital without personally guaranteeing every debt — protecting your personal assets. This is how companies scale." },
+          { heading: "The Business Credit Builder Connection", content: "VEDD's Business Credit Builder module shows how to build a SEPARATE business credit profile for VEDDBUILD. Business credit allows you to access capital without personally guaranteeing every debt — protecting your personal assets. This is how companies scale." },
         ],
         keyTakeaways: ["Payment history (35%) is the single biggest factor — set up autopay", "Keep utilization under 30% — paying down balances improves scores fast", "Don't close old accounts — length of history counts", "Business credit is separate from personal and essential for funding"],
       },
@@ -375,7 +376,7 @@ const LESSON_CONTENT: Record<number, CourseContent> = {
           { heading: "The Financial App Ecosystem", content: "There's an app for every financial job. The challenge isn't finding them — it's choosing the right ones and actually using them.\n\nCategories:\n• Budgeting & tracking: Mint, YNAB (You Need A Budget), Copilot\n• Investment tracking: Personal Capital, Empower\n• Credit monitoring: Credit Karma, Experian\n• Banking: Chime, Ally (online), traditional\n• Crypto: Phantom wallet, Coinbase, Kraken\n• Payments: Venmo, Cash App, Zelle" },
           { heading: "YNAB vs Mint: Which Budgeting App?", content: "YNAB (You Need A Budget) — $14.99/month or $99/year\n• Zero-based budgeting philosophy\n• Every dollar gets a job before you spend it\n• Forces intentional spending\n• Best for: people who want to change behavior\n\nMint (free, now sunset → use Monarch Money)\n• Automatic transaction tracking\n• Spending categories and alerts\n• Best for: people who want passive tracking\n\nVEDD recommendation: Start with Monarch Money (free tier) for passive tracking while you build the YNAB habit." },
           { heading: "Credit Monitoring Apps", content: "Check your credit monthly — for free.\n\nCredit Karma:\n• Free VantageScore (TransUnion + Equifax)\n• Shows factors hurting your score\n• Alerts for new accounts or inquiries\n\nExperian (free tier):\n• Shows your FICO score (lenders use FICO, not VantageScore)\n• Experian Boost: add on-time utilities/subscriptions\n\nAnnualCreditReport.com:\n• Free full credit report from all 3 bureaus annually\n• Look for errors — dispute them! 34% of credit reports have errors." },
-          { heading: "Phantom Wallet & VEDD Integration", content: "For VEDD members, Phantom Wallet is essential — it's your gateway to the Solana ecosystem where VEDD's AI trading operates.\n\nSetup:\n1. Install Phantom browser extension (phantom.app)\n2. Create new wallet — WRITE DOWN your 12-word seed phrase on paper\n3. Store seed phrase offline — never digital, never cloud\n4. Connect to veddbuild.com to access live trading features\n\nYour seed phrase = your entire wallet. Anyone with it owns your funds.", isWarning: true },
+          { heading: "Phantom Wallet & VEDD Integration", content: "For VEDD members, Phantom Wallet is essential — it's your gateway to the Solana ecosystem where VEDD's AI trading operates.\n\nSetup:\n1. Install Phantom browser extension (phantom.app)\n2. Create new wallet — WRITE DOWN your 12-word seed phrase on paper\n3. Store seed phrase offline — never digital, never cloud\n4. Connect to veddbuild.xyz to access live trading features\n\nYour seed phrase = your entire wallet. Anyone with it owns your funds.", isWarning: true },
         ],
         keyTakeaways: ["Use a budgeting app that matches your style — passive tracking or active assignment", "Monitor credit monthly with Credit Karma + annual full report at AnnualCreditReport.com", "Phantom Wallet seed phrase must be written on paper and stored safely — never digital"],
       },
@@ -453,7 +454,7 @@ const LESSON_CONTENT: Record<number, CourseContent> = {
         sections: [
           { heading: "What Is a Crypto Wallet?", content: "A crypto wallet doesn't store your crypto — it stores the KEYS that prove you own crypto on the blockchain.\n\n• Private key: Secret number that lets you sign transactions (spend your funds)\n• Public key: Your wallet address (like a bank account number — safe to share)\n• Seed phrase: 12-24 words that can regenerate your private key on any device\n\nYour crypto is always on the blockchain. The wallet is just your access credential." },
           { heading: "Types of Wallets", content: "Hot wallets (connected to internet):\n• Browser extension: Phantom (Solana), MetaMask (Ethereum)\n• Mobile app: Phantom Mobile, Trust Wallet\n• Exchange account: Coinbase, Kraken (custodial — they hold your keys)\n\nCold wallets (offline):\n• Hardware wallet: Ledger, Trezor — physical device, air-gapped\n• Paper wallet: Keys printed on paper\n\nSecurity principle: Use a hot wallet for daily transactions, cold storage for savings." },
-          { heading: "Setting Up Phantom Wallet", content: "1. Download from phantom.app (verify URL — many fake sites exist)\n2. Click 'Create New Wallet'\n3. Write down your 12-word seed phrase on paper — NEVER digital\n4. Verify the seed phrase when prompted\n5. Set a password for local device access\n6. Your wallet address starts with a random string of letters/numbers\n\nOnce set up, connect at veddbuild.com to access VEDD's Solana features.\n\nNever share your seed phrase with anyone — VEDD support will NEVER ask for it.", isWarning: true },
+          { heading: "Setting Up Phantom Wallet", content: "1. Download from phantom.app (verify URL — many fake sites exist)\n2. Click 'Create New Wallet'\n3. Write down your 12-word seed phrase on paper — NEVER digital\n4. Verify the seed phrase when prompted\n5. Set a password for local device access\n6. Your wallet address starts with a random string of letters/numbers\n\nOnce set up, connect at veddbuild.xyz to access VEDD's Solana features.\n\nNever share your seed phrase with anyone — VEDD support will NEVER ask for it.", isWarning: true },
           { heading: "Common Wallet Security Mistakes", content: "• Storing seed phrase in a text file, email, or photo\n• Using the same wallet for everything (use separate wallets for DeFi/trading vs savings)\n• Connecting wallet to unverified sites\n• Approving unlimited token allowances\n• Not verifying recipient address before sending (addresses are irreversible)\n\nVEDD security practice: Use a dedicated 'hot' trading wallet funded only with what you're actively trading. Keep long-term savings in a hardware wallet.", isWarning: true },
         ],
         keyTakeaways: ["Your seed phrase is your entire wallet — paper only, stored securely offline", "Hot wallets for trading, cold wallets for savings", "VEDD or Phantom support will never ask for your seed phrase"],
@@ -491,7 +492,7 @@ const LESSON_CONTENT: Record<number, CourseContent> = {
       {
         number: 6, title: "Getting Started: Your Web3 Action Plan", timeEstimate: "8 min",
         sections: [
-          { heading: "Your 30-Day Web3 Onboarding Checklist", content: "Week 1 — Setup:\n☐ Install Phantom wallet (phantom.app — verify URL)\n☐ Write seed phrase on paper, store securely\n☐ Connect to veddbuild.com and create account\n☐ Fund wallet with small test amount ($10)\n\nWeek 2 — Explore:\n☐ Make your first SOL transaction (send to your own address)\n☐ Look up your transaction on Solscan.io\n☐ Explore the VEDD paper trading feature\n☐ Research one Solana ecosystem project\n\nWeek 3-4 — Learn:\n☐ Try a small Jupiter swap on devnet or with tiny amount\n☐ Review your paper trading results\n☐ Complete this course and take the assessment" },
+          { heading: "Your 30-Day Web3 Onboarding Checklist", content: "Week 1 — Setup:\n☐ Install Phantom wallet (phantom.app — verify URL)\n☐ Write seed phrase on paper, store securely\n☐ Connect to veddbuild.xyz and create account\n☐ Fund wallet with small test amount ($10)\n\nWeek 2 — Explore:\n☐ Make your first SOL transaction (send to your own address)\n☐ Look up your transaction on Solscan.io\n☐ Explore the VEDD paper trading feature\n☐ Research one Solana ecosystem project\n\nWeek 3-4 — Learn:\n☐ Try a small Jupiter swap on devnet or with tiny amount\n☐ Review your paper trading results\n☐ Complete this course and take the assessment" },
           { heading: "Security Checklist Before Going Live", content: "Before using any real money:\n☐ Seed phrase stored on paper, offline, in secure location\n☐ Phantom app downloaded from official source only\n☐ 2FA enabled on VEDD account\n☐ Using a dedicated trading wallet (not your savings wallet)\n☐ You understand that crypto transactions are irreversible\n☐ You have only funded what you can afford to lose entirely\n\nNo shortcuts on security. One mistake = permanent loss.", isWarning: true },
           { heading: "Resources for Continued Learning", content: "• Solana.com/learn — official Solana educational content\n• Jupiter.ag — documentation on how swaps work\n• Helius.dev/blog — Solana development deep dives\n• Decrypt.co — crypto news without hype\n• The Block — professional crypto research\n• VEDD Workforce Academy — complete the Advanced AI Trading course next\n\nThe Web3 space moves fast. Allocate 30 minutes per week to staying current with legitimate sources." },
           { heading: "Paper Trading: Your Risk-Free Starting Point", content: "VEDD's paper trading feature lets you:\n• Execute simulated trades against real live prices\n• Experience the full trading workflow with zero real capital risk\n• Track your performance: win rate, average R, drawdown\n• Build confidence in the strategy before committing real funds\n\nRecommendation: Complete at least 50 paper trades with documented results before activating live trading. Treat paper trading like real trading — no revenge trades, respect your rules.", isExample: true },
@@ -1343,20 +1344,20 @@ const ICON_MAP: Record<string, React.ComponentType<any>> = {
 };
 
 const COURSES = [
-  { id: 1, title: "AI Literacy 101", category: "ai_literacy", difficulty: "beginner", minutes: 66, description: "Understand how AI works, bias, responsible use, and AI tools for nonprofits and your financial future.", grantTags: ["NSF", "DOL"], audience: "all", icon: "Brain", color: "#6366f1", lessons: 8, enrolled: 342 },
-  { id: 2, title: "Digital Skills Foundations", category: "digital_skills", difficulty: "beginner", minutes: 79, description: "Core digital literacy: internet safety, productivity tools, accessibility, remote work, and data basics.", grantTags: ["DOL", "CDFI"], audience: "community", icon: "Monitor", color: "#06b6d4", lessons: 7, enrolled: 218 },
-  { id: 3, title: "Trading Fundamentals", category: "trading_fundamentals", difficulty: "beginner", minutes: 113, description: "Forex market structure, candlestick charts, support/resistance, ICT methodology, risk management, and trading plans.", grantTags: ["SBA"], audience: "all", icon: "TrendingUp", color: "#22c55e", lessons: 7, enrolled: 567 },
-  { id: 4, title: "Financial Planning & Literacy", category: "financial_planning", difficulty: "beginner", minutes: 106, description: "Mindset, budgeting systems, credit scores, debt elimination, retirement investing, and insurance.", grantTags: ["CDFI", "DOL"], audience: "community", icon: "DollarSign", color: "#f59e0b", lessons: 6, enrolled: 423 },
-  { id: 5, title: "Web3 & Blockchain Basics", category: "web3_basics", difficulty: "intermediate", minutes: 84, description: "Cryptocurrency wallets, DeFi lending/staking, NFTs, Solana ecosystem, and VEDD token economics.", grantTags: ["NSF", "EDA"], audience: "all", icon: "Coins", color: "#a855f7", lessons: 8, enrolled: 189 },
-  { id: 6, title: "STEM for Young Traders", category: "stem", difficulty: "beginner", minutes: 49, description: "Math, statistics, probability, and fintech career paths for youth (ages 13-21) applied to markets and money.", grantTags: ["NSF", "DOL"], audience: "youth", icon: "GraduationCap", color: "#ec4899", lessons: 7, enrolled: 156 },
-  { id: 7, title: "AI Ethics in Finance", category: "ai_literacy", difficulty: "intermediate", minutes: 66, description: "Bias, fairness, transparency, real-world case studies, and building ethical AI policies for your organization.", grantTags: ["NSF", "NIST"], audience: "all", icon: "Shield", color: "#ef4444", lessons: 7, enrolled: 98 },
-  { id: 8, title: "Job Readiness & Portfolio Building", category: "digital_skills", difficulty: "beginner", minutes: 112, description: "Resume building, interview skills, salary negotiation, personal branding, and digital portfolio creation.", grantTags: ["DOL", "WIA"], audience: "community", icon: "Briefcase", color: "#06b6d4", lessons: 8, enrolled: 134 },
-  { id: 9, title: "Advanced AI Trading Strategies", category: "trading_fundamentals", difficulty: "advanced", minutes: 148, description: "ICT methodology deep dive, SMC order blocks, multi-timeframe confluence, custom indicators, and backtesting with AI.", grantTags: ["NSF", "EDA"], audience: "ambassador", icon: "LineChart", color: "#22c55e", lessons: 9, enrolled: 87 },
-  { id: 10, title: "Community Finance Leadership", category: "financial_planning", difficulty: "intermediate", minutes: 95, description: "Lead financial wellness workshops, credit co-ops, investment clubs, nonprofit formation, board governance, and grant writing.", grantTags: ["CDFI", "USDA"], audience: "ambassador", icon: "Users", color: "#f59e0b", lessons: 8, enrolled: 73 },
-  { id: 11, title: "Data Privacy & Cybersecurity", category: "digital_skills", difficulty: "intermediate", minutes: 64, description: "Protect personal data, understand GDPR/CCPA, spot phishing, respond to breaches, and secure a small business.", grantTags: ["NSF", "CISA"], audience: "all", icon: "Lock", color: "#06b6d4", lessons: 7, enrolled: 211 },
-  { id: 12, title: "Entrepreneurship & VEDD Business Launch", category: "financial_planning", difficulty: "intermediate", minutes: 111, description: "LLC formation, business credit, grants, bootstrap marketing, scaling your team, and the VEDD ambassador business model.", grantTags: ["SBA", "EDA"], audience: "ambassador", icon: "Rocket", color: "#f59e0b", lessons: 8, enrolled: 95 },
-  { id: 13, title: "VEDD Platform Power Features", category: "trading_fundamentals", difficulty: "intermediate", minutes: 56, description: "Automatic trade logging, the Brain Data Marketplace, copy trading with real-broker safety gates, Deep Reasoning Mode, and the prop firm consistency toolkit.", grantTags: ["SBA"], audience: "all", icon: "Brain", color: "#a855f7", lessons: 5, enrolled: 12 },
-  { id: 14, title: "AI for Business Owners", category: "ai_literacy", difficulty: "beginner", minutes: 90, description: "For owners who run the place: train AI on your business, clear the message pile, do a month of marketing in one sitting, and cut the paperwork hours — with narrated video lessons and explainer cards.", grantTags: ["SBA"], audience: "community", icon: "Briefcase", color: "#CE1621", lessons: 4, enrolled: 0 },
+  { id: 1, title: "AI Literacy 101", category: "ai_literacy", difficulty: "beginner", minutes: 66, description: "Understand how AI works, bias, responsible use, and AI tools for nonprofits and your financial future.", grantTags: ["NSF", "DOL"], audience: "all", icon: "Brain", color: "#6366f1", lessons: 8, enrolled: 0 },
+  { id: 2, title: "Digital Skills Foundations", category: "digital_skills", difficulty: "beginner", minutes: 79, description: "Core digital literacy: internet safety, productivity tools, accessibility, remote work, and data basics.", grantTags: ["DOL", "CDFI"], audience: "community", icon: "Monitor", color: "#06b6d4", lessons: 7, enrolled: 0 },
+  { id: 3, title: "Trading Fundamentals", category: "trading_fundamentals", difficulty: "beginner", minutes: 113, description: "Forex market structure, candlestick charts, support/resistance, ICT methodology, risk management, and trading plans.", grantTags: ["SBA"], audience: "all", icon: "TrendingUp", color: "#22c55e", lessons: 7, enrolled: 0 },
+  { id: 4, title: "Financial Planning & Literacy", category: "financial_planning", difficulty: "beginner", minutes: 106, description: "Mindset, budgeting systems, credit scores, debt elimination, retirement investing, and insurance.", grantTags: ["CDFI", "DOL"], audience: "community", icon: "DollarSign", color: "#f59e0b", lessons: 6, enrolled: 0 },
+  { id: 5, title: "Web3 & Blockchain Basics", category: "web3_basics", difficulty: "intermediate", minutes: 84, description: "Cryptocurrency wallets, DeFi lending/staking, NFTs, Solana ecosystem, and VEDD token economics.", grantTags: ["NSF", "EDA"], audience: "all", icon: "Coins", color: "#a855f7", lessons: 8, enrolled: 0 },
+  { id: 6, title: "STEM for Young Traders", category: "stem", difficulty: "beginner", minutes: 49, description: "Math, statistics, probability, and fintech career paths for youth (ages 13-21) applied to markets and money.", grantTags: ["NSF", "DOL"], audience: "youth", icon: "GraduationCap", color: "#ec4899", lessons: 7, enrolled: 0 },
+  { id: 7, title: "AI Ethics in Finance", category: "ai_literacy", difficulty: "intermediate", minutes: 66, description: "Bias, fairness, transparency, real-world case studies, and building ethical AI policies for your organization.", grantTags: ["NSF", "NIST"], audience: "all", icon: "Shield", color: "#ef4444", lessons: 7, enrolled: 0 },
+  { id: 8, title: "Job Readiness & Portfolio Building", category: "digital_skills", difficulty: "beginner", minutes: 112, description: "Resume building, interview skills, salary negotiation, personal branding, and digital portfolio creation.", grantTags: ["DOL", "WIA"], audience: "community", icon: "Briefcase", color: "#06b6d4", lessons: 8, enrolled: 0 },
+  { id: 9, title: "Advanced AI Trading Strategies", category: "trading_fundamentals", difficulty: "advanced", minutes: 148, description: "ICT methodology deep dive, SMC order blocks, multi-timeframe confluence, custom indicators, and backtesting with AI.", grantTags: ["NSF", "EDA"], audience: "ambassador", icon: "LineChart", color: "#22c55e", lessons: 9, enrolled: 0 },
+  { id: 10, title: "Community Finance Leadership", category: "financial_planning", difficulty: "intermediate", minutes: 95, description: "Lead financial wellness workshops, credit co-ops, investment clubs, nonprofit formation, board governance, and grant writing.", grantTags: ["CDFI", "USDA"], audience: "ambassador", icon: "Users", color: "#f59e0b", lessons: 8, enrolled: 0 },
+  { id: 11, title: "Data Privacy & Cybersecurity", category: "digital_skills", difficulty: "intermediate", minutes: 64, description: "Protect personal data, understand GDPR/CCPA, spot phishing, respond to breaches, and secure a small business.", grantTags: ["NSF", "CISA"], audience: "all", icon: "Lock", color: "#06b6d4", lessons: 7, enrolled: 0 },
+  { id: 12, title: "Entrepreneurship & VEDD Business Launch", category: "financial_planning", difficulty: "intermediate", minutes: 111, description: "LLC formation, business credit, grants, bootstrap marketing, scaling your team, and the VEDD ambassador business model.", grantTags: ["SBA", "EDA"], audience: "ambassador", icon: "Rocket", color: "#f59e0b", lessons: 8, enrolled: 0 },
+  { id: 13, title: "VEDD Platform Power Features", category: "trading_fundamentals", difficulty: "intermediate", minutes: 56, description: "Automatic trade logging, the Brain Data Marketplace, copy trading with real-broker safety gates, Deep Reasoning Mode, and the prop firm consistency toolkit.", grantTags: ["SBA"], audience: "all", icon: "Brain", color: "#a855f7", lessons: 5, enrolled: 0 },
+  { id: 14, title: "AI for Business Owners", category: "ai_literacy", difficulty: "beginner", minutes: 90, description: "90-minute flagship \"Your First Employee Who Never Sleeps\" + 3-session series (Money/Paperwork, Customers/Growth, Team/Systems). 4 narrated videos, 20 explainer cards, 6-question assessment at 80%, certificate.", grantTags: ["SBA"], audience: "community", icon: "Briefcase", color: "#CE1621", lessons: 4, enrolled: 0 },
 ];
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -1636,7 +1637,6 @@ function CourseCard({ course, enrolled, onEnroll, onOpenLesson }: {
           <div className="flex items-center gap-3 text-[11px] text-gray-500 mb-3">
             <span className="flex items-center gap-1"><Clock className="w-3 h-3" />{course.minutes} min</span>
             <span className="flex items-center gap-1"><BookOpen className="w-3 h-3" />{course.lessons} lessons</span>
-            <span className="flex items-center gap-1"><Users className="w-3 h-3" />{course.enrolled.toLocaleString()}</span>
           </div>
 
           <div className="flex gap-1 flex-wrap mb-4">
@@ -1685,6 +1685,7 @@ const COURSE_ACCREDITATION: Record<number, { code: string; ceu: string; framewor
   9:  { code: "ATS", ceu: "2.00", frameworks: ["NSF Convergence Accelerator", "EDA Build to Scale", "SBA Capital Access"], onet: "13-2099.01" },
   10: { code: "CFL", ceu: "1.00", frameworks: ["CDFI Fund Technical Assistance Grant", "USDA Rural Business Development"], onet: "13-2071.00" },
   11: { code: "DPC", ceu: "0.75", frameworks: ["NIST Cybersecurity Framework 2.0", "CISA Cyber Essentials", "NSF Cybersecurity Education"], onet: "15-1212.00" },
+  14: { code: "AIB", ceu: "1.50", frameworks: ["SBA Small Business AI Readiness", "VEDD Workforce Academy Standard"], onet: "11-1021.00" },
   12: { code: "ENT", ceu: "1.50", frameworks: ["SBA SCORE Entrepreneurship", "EDA Build to Scale", "CDFI Business Finance"], onet: "11-1021.00" },
 };
 
@@ -1708,7 +1709,7 @@ function CertificateCard({
   const acred = courseId ? COURSE_ACCREDITATION[courseId] : null;
   const ceu = ceuHours || acred?.ceu || "0.50";
   const frameworks = grantFrameworks || acred?.frameworks || ["DOL WIOA Title I", "VEDD Workforce Academy Standard"];
-  const verifyUrl = `https://veddbuild.com/verify/${certId}`;
+  const verifyUrl = `https://veddbuild.xyz/verify/${certId}`;
 
   // Valid for 2 years from issue date
   const issueDate = new Date(date);
@@ -1728,7 +1729,7 @@ function CertificateCard({
       <div className="p-5 pt-6">
         {/* Issuer header */}
         <div className="text-center mb-3">
-          <p className="text-[9px] font-black uppercase tracking-[0.2em] text-amber-400">VEDD Technologies, LLC</p>
+          <p className="text-[9px] font-black uppercase tracking-[0.2em] text-amber-400">VEDDBUILD</p>
           <p className="text-[9px] uppercase tracking-widest text-indigo-400 font-semibold">Workforce Academy</p>
           <div className="w-16 h-px mx-auto mt-2 mb-2" style={{ background: "linear-gradient(90deg, transparent, #f59e0b, transparent)" }} />
           <p className="text-xs text-gray-400 italic">Certificate of Completion</p>
@@ -1816,7 +1817,7 @@ function CertificateCard({
 </style></head><body>
 <div class="page"><div class="inner">
   <div>
-    <div class="issuer">VEDD Technologies, LLC</div>
+    <div class="issuer">VEDDBUILD</div>
     <div class="subtitle">Workforce Academy — Continuing Education</div>
   </div>
   <div class="divider"></div>
@@ -1833,12 +1834,12 @@ function CertificateCard({
   <div class="accred">Issued under IACET CEU guidelines • DOL WIOA Title I workforce training standards •<br>
   Continuing Education Units are recognized for grant reporting, workforce compliance documentation, and employer verification.</div>
   <div class="footer">
-    <div class="sig"><div class="sig-line"></div><div class="sig-name">Christopher Chism</div><div class="sig-title">CEO, VEDD Technologies, LLC</div></div>
+    <div class="sig"><div class="sig-line"></div><div class="sig-name">Christopher Chism</div><div class="sig-title">CEO, VEDDBUILD</div></div>
     <div class="seal">VEDD<br>CERTIFIED<br>${new Date().getFullYear()}</div>
     <div style="text-align:right">
       <div class="cert-id">Certificate ID: ${certId}</div>
       <div class="cert-id">Valid Through: ${expiryStr}</div>
-      <div class="cert-id">Verify: veddbuild.com/verify/${certId}</div>
+      <div class="cert-id">Verify: veddbuild.xyz/verify/${certId}</div>
     </div>
   </div>
 </div></div>
@@ -2193,13 +2194,20 @@ export default function WorkforceAcademyPage() {
           </div>
         </div>
 
+        {/* Course 14 proof — flagship + series, from @shared/academy-proof */}
+        <div className="mb-6 p-4 rounded-xl border" style={{ background: "linear-gradient(135deg, rgba(206,22,33,0.10), rgba(99,102,241,0.06))", borderColor: "rgba(206,22,33,0.35)" }}>
+          <p className="text-sm font-bold text-white mb-1">{ORG_NAME} · Course {COURSE14.id}: {COURSE14.title} — live at {PORTFOLIO_HOST}</p>
+          <p className="text-xs text-gray-300 leading-relaxed">{COURSE14_PROOF_LINE}</p>
+          <p className="text-xs text-gray-500 leading-relaxed mt-2 italic">{TESTIMONIAL_EMPTY_STATE}</p>
+        </div>
+
         {/* Stats */}
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.1 }}
           className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
           {[
-            { label: "Courses Available", value: String(COURSES.length), icon: BookOpen, color: "#6366f1" },
-            { label: "Total Enrollments", value: "1,895", icon: Users, color: "#22c55e" },
-            { label: "Certs Issued", value: certificates.length + 384, icon: Award, color: "#f59e0b" },
+            { label: "Courses Available", value: String(ACADEMY_COURSES), icon: BookOpen, color: "#6366f1" },
+            { label: "Lessons (visuals + audio)", value: String(ACADEMY_LESSONS), icon: Users, color: "#22c55e" },
+            { label: "Your Certificates", value: certificates.length, icon: Award, color: "#f59e0b" },
             { label: "Grant Tags", value: "7", icon: Star, color: "#06b6d4" },
           ].map((s, i) => (
             <Card key={i} className="bg-white/[0.03] border-white/10">

@@ -5587,7 +5587,7 @@ export async function generateWorkforceCurriculum(params: {
 }> {
   const client = await getUniversalAIClientForUser(params.userId || 0).catch(() => null);
 
-  const systemPrompt = `You are an expert workforce development curriculum designer for VEDD Technologies, LLC — an AI trading education and community finance platform. VEDD serves underrepresented communities, offering AI literacy, digital skills, financial planning, and trading education aligned with DOL WIOA, NSF AI Workforce, SBA, CDFI Fund, and EDA grant programs. All curricula must be inclusive, practical, and measurable for grant reporting.`;
+  const systemPrompt = `You are an expert workforce development curriculum designer for VEDDBUILD — an AI trading education and community finance platform. VEDD serves underrepresented communities, offering AI literacy, digital skills, financial planning, and trading education aligned with DOL WIOA, NSF AI Workforce, SBA, CDFI Fund, and EDA grant programs. All curricula must be inclusive, practical, and measurable for grant reporting.`;
 
   const userPrompt = `Design a complete workforce training curriculum with these parameters:
 

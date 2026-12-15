@@ -231,7 +231,7 @@ function InnovationReportGenerator({ project }: { project: typeof PROJECTS[0] })
     setTimeout(() => {
       setGenerating(false);
       setReport(`INNOVATION RESEARCH REPORT
-VEDD Technologies, LLC — Research & Innovation Lab
+VEDDBUILD — Research & Innovation Lab
 =======================================================
 Project: ${project.title}
 Category: ${project.category.replace(/_/g, " ").toUpperCase()}
@@ -270,7 +270,7 @@ Research output will be published in VEDD's annual innovation report.
 
 Next Review Date: ${new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toLocaleDateString()}
 =======================================================
-VEDD Technologies, LLC | veddbuild.com`);
+VEDDBUILD | veddbuild.xyz`);
       toast({ title: "Report Generated", description: "Innovation report ready to copy or download." });
     }, 2000);
   }

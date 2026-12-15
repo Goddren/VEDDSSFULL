@@ -85,7 +85,7 @@ export function ProposalPreview({ content, grantTitle, funder, applicationId }: 
               {renderContent(content)}
             </div>
             <div className="text-center mt-8 pt-4 border-t border-gray-700">
-              <div className="text-[10px] text-gray-500">veddbuild.com</div>
+              <div className="text-[10px] text-gray-500">veddbuild.xyz</div>
             </div>
           </div>
         ) : (

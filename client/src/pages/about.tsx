@@ -2,6 +2,7 @@ import React from 'react';
 import ContentPage from '@/components/layout/content-page';
 import { Card, CardContent } from '@/components/ui/card';
 import { BarChart3, Award, Cpu, LucideIcon, TrendingUp, LineChart, BarChart2 } from 'lucide-react';
+import { ACADEMY_PROOF_LINE, COURSE14_PROOF_LINE, ORG_NAME, PORTFOLIO_HOST, TESTIMONIAL_EMPTY_STATE } from '@shared/academy-proof';
 
 interface FeatureProps {
   title: string;
@@ -62,24 +63,14 @@ const AboutPage: React.FC = () => {
   const team = [
     {
       name: 'Christopher Don Chism II',
-      role: 'Founder, CEO & SEO',
-      bio: 'Visionary leader and trading expert with extensive experience in financial markets and algorithmic trading systems.',
-    },
-    {
-      name: 'Christopher Don Chism II',
-      role: 'Chief AI Officer',
-      bio: 'Expert in machine learning and AI systems with specialized knowledge in computer vision and pattern recognition for financial markets.',
-    },
-    {
-      name: 'Christopher Don Chism II',
-      role: 'Head of Trading Strategy',
-      bio: 'Seasoned trader with a proven track record of developing profitable systems and strategies across multiple market conditions.',
+      role: 'Founder, CEO & AI Engineer',
+      bio: 'Solo founder of VEDDBUILD (est. 2023), Tulsa, Oklahoma. Builds the AI trading vault and the free Workforce Academy, and teaches AI for local business owners.',
     },
   ];
 
   return (
     <ContentPage 
-      title="About VEDD" 
+      title="About VEDDBUILD" 
       subtitle="AI-powered trading chart analysis platform built for modern traders"
     >
       <section className="mb-12">
@@ -111,8 +102,8 @@ const AboutPage: React.FC = () => {
       </section>
       
       <section className="mb-12">
-        <h2 className="text-2xl font-bold mb-6">Our Team</h2>
-        <div className="grid gap-6 md:grid-cols-3">
+        <h2 className="text-2xl font-bold mb-6">Founder</h2>
+        <div className="grid gap-6 md:grid-cols-1 max-w-md">
           {team.map((member, index) => (
             <Card key={index}>
               <CardContent className="pt-6">
@@ -128,6 +119,16 @@ const AboutPage: React.FC = () => {
         </div>
       </section>
       
+      <section className="mb-12">
+        <h2 className="text-2xl font-bold mb-6">Workforce Academy — the proof</h2>
+        <p className="mb-4">{ACADEMY_PROOF_LINE}</p>
+        <p className="mb-4">{COURSE14_PROOF_LINE}</p>
+        <p className="mb-4">
+          {ORG_NAME} · live at <a href={`https://${PORTFOLIO_HOST}/workforce-academy`} className="text-primary underline">{PORTFOLIO_HOST}/workforce-academy</a>
+        </p>
+        <p className="text-muted-foreground italic">{TESTIMONIAL_EMPTY_STATE}</p>
+      </section>
+
       <section>
         <h2 className="text-2xl font-bold mb-6">Our Story</h2>
         <p className="mb-4">
@@ -141,9 +142,9 @@ const AboutPage: React.FC = () => {
           much faster than with traditional analysis methods, leading to consistently profitable trading strategies.
         </p>
         <p>
-          Today, under Christopher Don Chism II's leadership, VEDD has grown into a comprehensive trading analysis platform 
-          used by thousands of traders worldwide, from beginners to professional fund managers. We're constantly improving our 
-          AI models and adding new features based on user feedback to ensure VEDD remains at the cutting edge of trading technology.
+          Today VEDD is a live AI trading vault and free education platform at {PORTFOLIO_HOST},
+          built and run by its solo founder in Tulsa. Proof over promises: the product, the Academy,
+          and the record are public — nothing here is padded with invented numbers.
         </p>
       </section>
     </ContentPage>
