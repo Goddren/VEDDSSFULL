@@ -37,7 +37,27 @@ export interface PropConfirmInput {
   decision?: string | null;     // CONFIRMED | REJECTED | NULL
   stage?: string | null;        // ai_budget_blocked | gate_failed | ...
   gateBlock?: string | null;
+  patterns?: string[] | null;
+  timeframe?: string | null;
   candles?: Array<{ t?: any; h?: number; l?: number; c?: number }>;
+}
+
+/** Actual-strategy attribution from the confirm path's own pattern
+ *  votes (Dec 14: the 80-trade record was all "prop_confirm" with no
+ *  strategy stored — ORB/VP/breakout could not be broken out after
+ *  the fact). Priority: session-open ORB window > volume-profile
+ *  (VPALM) alignment > breakout > trend/momentum > mean-reversion >
+ *  plain MT5 composite. Stored as brain_shadow source
+ *  `prop_confirm:<label>` so mastery cards name the strategy. */
+export function propConfirmStrategy(patterns?: string[] | null): string {
+  const ps = (patterns ?? []).map((x) => String(x));
+  const has = (re: RegExp) => ps.some((x) => re.test(x));
+  if (has(/Breakout Window:/)) return 'orb_breakout';
+  if (has(/VPALM Aligned/)) return 'volume_profile';
+  if (has(/Breakout Volume Confirmed|\bBreakout\b/) && !has(/^Approaching/)) return 'breakout';
+  if (has(/ADX Very Strong|Price (above|below) all MAs|MTF Aligned/)) return 'trend_momentum';
+  if (has(/RSI (Overbought|Oversold)|Bollinger Band|Stochastic (OVERBOUGHT|OVERSOLD)/)) return 'mean_reversion';
+  return 'mt5_composite';
 }
 
 const DEDUPE_MS = 15 * 60_000;
@@ -96,7 +116,7 @@ export function gradePropConfirm(i: PropConfirmInput): void {
       symbol: i.symbol, acted: v.acted, picked: true,
       aiStatus: i.stage || null, direction: v.direction,
       score: i.confidence ?? null,
-      terms: { source: 'mt5_confirm', decision: i.decision ?? null, gateBlock: i.gateBlock ?? null },
+      terms: { source: 'mt5_confirm', decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null },
       entry: i.entry, sl: i.stopLoss, tp: i.takeProfit,
       gateResult: v.gateResult,
     });
@@ -104,7 +124,7 @@ export function gradePropConfirm(i: PropConfirmInput): void {
       recordShadow(i.userId, {
         symbol: i.symbol, direction: v.direction, entry: Number(i.entry),
         stopLoss: i.stopLoss, takeProfit: i.takeProfit,
-        source: 'prop_confirm',
+        source: `prop_confirm:${propConfirmStrategy(i.patterns)}`,
         reason: `prop confirm ${i.decision || 'rejected'} (${i.stage || 'unknown'})${i.gateBlock ? `: ${i.gateBlock}` : ''}`,
         rule: 'fx_brain_gate',
       });
@@ -127,7 +147,16 @@ export async function resolveDecisionShadowWithBars(
         WHERE user_id=$1 AND symbol=$2 AND resolved_at IS NULL AND picked
           AND entry IS NOT NULL AND sl IS NOT NULL AND tp IS NOT NULL
         ORDER BY created_at LIMIT 60`, [userId, symbol]);
-    const sorted = [...bars].sort((a, b) => a.timestamp - b.timestamp);
+    // Broker-time parity with brain-shadow resolveShadows: EA bars can
+    // be stamped UTC+2/+3, making already-known bars look future —
+    // walking them is lookahead (decision book hit 226 TP / 22 SL).
+    // Shift future bars back by whole hours; score closed bars only.
+    const _now = Date.now();
+    const _last = bars.length ? Math.max(...bars.map((b) => b.timestamp)) : 0;
+    const _shift = _last > _now + 60_000 ? Math.round((_last - _now) / 3_600_000) * 3_600_000 : 0;
+    const sorted = bars.map((b) => ({ ...b, timestamp: b.timestamp - _shift }))
+      .filter((b) => b.timestamp + 15 * 60_000 <= _now)
+      .sort((a, b) => a.timestamp - b.timestamp);
     for (const r of rows) {
       const t0 = new Date(r.created_at).getTime();
       const entry = Number(r.entry), sl = Number(r.sl), tp = Number(r.tp);

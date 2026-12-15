@@ -64,7 +64,7 @@ ok('promotion null delta no', !promotionClears({ shared: 100, deltaR: null }));
 
 // D. Mastery bar
 const winRows = (n: number, r: number) => Array.from({ length: n }, (_, i) => ({
-  r: i % 2 === 0 ? r : -0.5, closedAtMs: now - (n - i) * 3_600_000,
+  r: i % 2 === 0 ? r : -0.5, closedAtMs: now - (n - i) * 4 * 3_600_000, // 4h apart: 60 rows span 10d (7d mastery floor)
 }));
 const mastered = computeMastery('s', winRows(60, 1), now); // avg +0.25R, 50% wins
 ok(`mastered stage (avgR=${mastered.avgR}, gaps=${mastered.gaps.join(';')})`, mastered.stage === 'mastered');
@@ -74,6 +74,9 @@ const losing = computeMastery('s', Array.from({ length: 60 }, (_, i) => ({ r: -0
 ok('losing record never mastered', losing.stage === 'learning' && (losing.maxDrawdownPct ?? 0) > MASTERY_BAR.maxDrawdownPct);
 const proving = computeMastery('s', winRows(30, 0.8), now);
 ok('proving stage', proving.stage === 'proving');
+// Dec 14 prop_confirm audit: 80 closes in 11h must NOT master.
+const oneDay = computeMastery('prop_confirm', Array.from({ length: 80 }, (_, i) => ({ r: i % 7 === 0 ? -1 : 2.9, closedAtMs: now - (80 - i) * 8 * 60_000 })), now, 'fx');
+ok(`one-day record not mastered (${oneDay.gaps.join(';')})`, oneDay.stage !== 'mastered' && oneDay.gaps.some((g) => g.includes('7-day')));
 
 // E. Stall detection
 ok('stalled when blocking + no opens 48h', isStalled(now - 72 * 3_600_000, 10, now));

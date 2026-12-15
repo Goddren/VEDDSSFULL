@@ -12127,6 +12127,8 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
         entry: preConfirmEntry, stopLoss: preConfirmSL, takeProfit: preConfirmTP,
         decision: _cdiag.decision, stage: _cdiag.stage,
         gateBlock: _diagCap.gateBlock, candles,
+        patterns: Array.isArray(analysis.patterns) ? analysis.patterns : null,
+        timeframe: sanitizedTimeframe,
       })).catch(() => {});
 
       // Calculate position sizing — priority: EA override → live engine riskPerTrade → 1% default

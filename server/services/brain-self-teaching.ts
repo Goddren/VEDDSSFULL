@@ -417,6 +417,14 @@ export function computeMastery(
   if (winRate == null || winRate < MASTERY_BAR.winRate) gaps.push(`win rate ${winRate == null ? '—' : Math.round(winRate * 100) + '%'} vs 40% bar`);
   if (losingWeeks > 0) gaps.push(`${losingWeeks} losing week${losingWeeks > 1 ? 's' : ''} in last 4`);
   if (maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct) gaps.push(`drawdown ${maxDrawdownPct}% over 10% bar`);
+  // Record-span floor (Dec 14 audit): prop_confirm hit 80 closes / 86%
+  // wins in ~11 hours of one correlated move — re-entries on the same
+  // trend every hour are not 50 independent trades, and "no losing
+  // week" is vacuous inside a day. Mastery needs a 7-day span.
+  const spanStamps = clean.map((x) => x.at).filter((t) => t > 0);
+  const spanDays = spanStamps.length > 1 ? (Math.max(...spanStamps) - Math.min(...spanStamps)) / 86_400_000 : 0;
+  if (trades >= MASTERY_BAR.trades && spanDays < 7)
+    gaps.push(`record is only ${spanDays < 1 ? Math.max(1, Math.round(spanDays * 24)) + 'h' : spanDays.toFixed(1) + 'd'} old — mastery needs a 7-day record span, not one session's move`);
   const mastered = gaps.length === 0;
   const proving = !mastered && trades >= 25
     && (avgR ?? -Infinity) >= 0 && (winRate ?? 0) >= 0.3;
@@ -504,8 +512,14 @@ async function laneTradeRows(lane: BrainLane, userId: number): Promise<LaneRows>
       ] };
   }
   // FX: decision shadow (unacted picks) + brain shadow + live outcomes + paper.
+  // prop_confirm rows are EXCLUDED here: every rejected MT5 confirm is
+  // logged in BOTH books (decision fx_rules + brain prop_confirm) —
+  // counting both double-counts the same trades (Dec 14: 323 decision
+  // rows / 77 distinct entries vs 87 brain rows, all duplicated). The
+  // brain book is the single prop_confirm record (one-open dedupe,
+  // closed-bar resolver); the decision book keeps grading for audit.
   const decision = await q(`SELECT 'fx_' || lane AS strategy, r_multiple AS r, resolved_at AS closed_at FROM fx_decision_shadow
-    WHERE user_id=$1 AND picked AND NOT acted AND outcome IN ('tp','sl','timeout') AND r_multiple IS NOT NULL LIMIT 5000`);
+    WHERE user_id=$1 AND picked AND NOT acted AND coalesce(mode,'') <> 'prop_confirm' AND outcome IN ('tp','sl','timeout') AND r_multiple IS NOT NULL LIMIT 5000`);
   const shadow = await q(`SELECT coalesce(source,'fx_shadow') AS strategy, r_multiple AS r, resolved_at AS closed_at FROM brain_shadow_trades
     WHERE user_id=$1 AND status IN ('win','loss') AND r_multiple IS NOT NULL LIMIT 5000`);
   const outcomes = await q(`SELECT 'fx_live_outcomes' AS strategy, realised_rr AS r, closed_at FROM fx_brain_outcomes
@@ -521,7 +535,7 @@ async function laneTradeRows(lane: BrainLane, userId: number): Promise<LaneRows>
     coalesce((SELECT max(opened_at) FROM fx_paper_trades WHERE user_id=$1), '-infinity'::timestamptz)) AS last_open`);
   return { rows: [...map(decision), ...map(shadow), ...map(outcomes), ...map(paperClean)],
     lastOpenMs: last[0]?.last_open && new Date(last[0].last_open).getTime() > 0 ? ms(last[0].last_open) : null,
-    wired: true, sourceNote: 'FX decision shadow (unacted picks) + brain shadow + live outcomes + paper — labeled, no double count.',
+    wired: true, sourceNote: 'FX decision shadow (unacted picks, prop_confirm excluded — counted once in brain shadow) + brain shadow + live outcomes + paper — labeled, no double count.',
     sources: [
       { label: 'fx_decision_shadow', rows: decision.length, note: 'resolved unacted picks' },
       { label: 'brain_shadow_trades', rows: shadow.length, note: 'blocked-entry shadows' },

@@ -187,8 +187,8 @@ async function upsertStageFlag(
   const { rows } = await pool.query(
     `INSERT INTO brain_strategy_stage_flags
        (user_id, lane, strategy, live_enabled, live_since, listing_id, listed_at, updated_at)
-     VALUES ($1,$2,$3,$4, CASE WHEN $4 THEN now() ELSE NULL END,
-             $5, CASE WHEN $5 IS NOT NULL THEN now() ELSE NULL END, now())
+     VALUES ($1,$2,$3,$4::boolean, CASE WHEN $4::boolean THEN now() ELSE NULL END,
+             $5::int, CASE WHEN $5::int IS NOT NULL THEN now() ELSE NULL END, now())
      ON CONFLICT (user_id, lane, strategy) DO UPDATE SET
        live_enabled = EXCLUDED.live_enabled,
        live_since = CASE WHEN EXCLUDED.live_enabled AND NOT brain_strategy_stage_flags.live_enabled
@@ -392,7 +392,12 @@ export async function setLiveSwitch(input: {
     if (!solFxLiveGatesOn()) {
       blockers.push('per-strategy live gates are bypassed right now (BRAIN_SOL_FX_LIVE_GATES=off) — FX live entries run on the existing engine switches until that is unset');
     }
-    blockers.push(FX_GATE_NOTE);
+    if (strategy.startsWith('prop_confirm') || strategy.startsWith('fx_')) {
+      intentOnly = true;
+      blockers.push(`"${strategy}" is a shadow-book record key — no live FX decision carries it yet, so this records intent only and arms nothing until that strategy is wired to a live decision key`);
+    } else {
+      blockers.push(FX_GATE_NOTE);
+    }
     blockers.push(...getFxReadiness(userId).blockers);
   }
 

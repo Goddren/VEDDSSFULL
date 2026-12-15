@@ -23032,6 +23032,10 @@ function computeMastery(strategy, rows, nowMs = Date.now(), lane) {
   if (winRate == null || winRate < MASTERY_BAR.winRate) gaps.push(`win rate ${winRate == null ? "\u2014" : Math.round(winRate * 100) + "%"} vs 40% bar`);
   if (losingWeeks > 0) gaps.push(`${losingWeeks} losing week${losingWeeks > 1 ? "s" : ""} in last 4`);
   if (maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct) gaps.push(`drawdown ${maxDrawdownPct}% over 10% bar`);
+  const spanStamps = clean2.map((x) => x.at).filter((t) => t > 0);
+  const spanDays = spanStamps.length > 1 ? (Math.max(...spanStamps) - Math.min(...spanStamps)) / 864e5 : 0;
+  if (trades >= MASTERY_BAR.trades && spanDays < 7)
+    gaps.push(`record is only ${spanDays < 1 ? Math.max(1, Math.round(spanDays * 24)) + "h" : spanDays.toFixed(1) + "d"} old \u2014 mastery needs a 7-day record span, not one session's move`);
   const mastered = gaps.length === 0;
   const proving = !mastered && trades >= 25 && (avgR ?? -Infinity) >= 0 && (winRate ?? 0) >= 0.3;
   const stage = mastered ? "mastered" : proving ? "proving" : "learning";
@@ -23143,7 +23147,7 @@ async function laneTradeRows(lane, userId) {
     };
   }
   const decision = await q(`SELECT 'fx_' || lane AS strategy, r_multiple AS r, resolved_at AS closed_at FROM fx_decision_shadow
-    WHERE user_id=$1 AND picked AND NOT acted AND outcome IN ('tp','sl','timeout') AND r_multiple IS NOT NULL LIMIT 5000`);
+    WHERE user_id=$1 AND picked AND NOT acted AND coalesce(mode,'') <> 'prop_confirm' AND outcome IN ('tp','sl','timeout') AND r_multiple IS NOT NULL LIMIT 5000`);
   const shadow = await q(`SELECT coalesce(source,'fx_shadow') AS strategy, r_multiple AS r, resolved_at AS closed_at FROM brain_shadow_trades
     WHERE user_id=$1 AND status IN ('win','loss') AND r_multiple IS NOT NULL LIMIT 5000`);
   const outcomes = await q(`SELECT 'fx_live_outcomes' AS strategy, realised_rr AS r, closed_at FROM fx_brain_outcomes
@@ -23161,7 +23165,7 @@ async function laneTradeRows(lane, userId) {
     rows: [...map(decision), ...map(shadow), ...map(outcomes), ...map(paperClean)],
     lastOpenMs: last2[0]?.last_open && new Date(last2[0].last_open).getTime() > 0 ? ms(last2[0].last_open) : null,
     wired: true,
-    sourceNote: "FX decision shadow (unacted picks) + brain shadow + live outcomes + paper \u2014 labeled, no double count.",
+    sourceNote: "FX decision shadow (unacted picks, prop_confirm excluded \u2014 counted once in brain shadow) + brain shadow + live outcomes + paper \u2014 labeled, no double count.",
     sources: [
       { label: "fx_decision_shadow", rows: decision.length, note: "resolved unacted picks" },
       { label: "brain_shadow_trades", rows: shadow.length, note: "blocked-entry shadows" },
@@ -31396,8 +31400,8 @@ async function upsertStageFlag(userId, lane, strategy, patch) {
   const { rows } = await pool.query(
     `INSERT INTO brain_strategy_stage_flags
        (user_id, lane, strategy, live_enabled, live_since, listing_id, listed_at, updated_at)
-     VALUES ($1,$2,$3,$4, CASE WHEN $4 THEN now() ELSE NULL END,
-             $5, CASE WHEN $5 IS NOT NULL THEN now() ELSE NULL END, now())
+     VALUES ($1,$2,$3,$4::boolean, CASE WHEN $4::boolean THEN now() ELSE NULL END,
+             $5::int, CASE WHEN $5::int IS NOT NULL THEN now() ELSE NULL END, now())
      ON CONFLICT (user_id, lane, strategy) DO UPDATE SET
        live_enabled = EXCLUDED.live_enabled,
        live_since = CASE WHEN EXCLUDED.live_enabled AND NOT brain_strategy_stage_flags.live_enabled
@@ -31588,7 +31592,12 @@ async function setLiveSwitch(input) {
     if (!solFxLiveGatesOn2()) {
       blockers.push("per-strategy live gates are bypassed right now (BRAIN_SOL_FX_LIVE_GATES=off) \u2014 FX live entries run on the existing engine switches until that is unset");
     }
-    blockers.push(FX_GATE_NOTE);
+    if (strategy.startsWith("prop_confirm") || strategy.startsWith("fx_")) {
+      intentOnly = true;
+      blockers.push(`"${strategy}" is a shadow-book record key \u2014 no live FX decision carries it yet, so this records intent only and arms nothing until that strategy is wired to a live decision key`);
+    } else {
+      blockers.push(FX_GATE_NOTE);
+    }
     blockers.push(...getFxReadiness2(userId).blockers);
   }
   const flag = await upsertStageFlag(userId, lane, strategy, { liveEnabled: true });
