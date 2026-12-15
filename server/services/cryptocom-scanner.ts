@@ -2178,6 +2178,29 @@ async function scanOneUser(userId: number): Promise<void> {
         h1: (sym) => h1Atr(sym, _chainS, getDefiUniverseEntry(sym, _chainS)?.poolAddress) as any,
       });
       if (_r.opened > 0) await storage.createCryptocomEngineActivity({ userId, symbol: '—', decision: 'watching', strategy: 'shadow_all', reasoning: `🕶️ SHADOW (all strategies): ${_r.opened} virtual entr${_r.opened > 1 ? 'ies' : 'y'} recorded — no wallet, not paper.`, score: null, price: null, dailyChangePercent: null, source: 'cryptocom' }).catch(() => {});
+      // All-engine strategies (crypto): canonical strategies this engine
+      // didn't have run shadow-first on 120 H1 bars into
+      // crypto_shadow_trades (same book/resolver as the native lane).
+      // Throttled per symbol inside the runner; fire-and-forget.
+      void (async () => {
+        try {
+          const aes = await import('./all-engine-strategies');
+          if (!aes.allEngineStrategiesOn()) return;
+          for (const symbol of _defiSyms.slice(0, 12)) {
+            const uni = getDefiUniverseEntry(symbol, _chainS) as any;
+            if (!uni?.poolAddress || uni.newToken) continue;
+            if (!aes.aesShouldRun('crypto', userId, symbol)) continue;
+            const bars = await fetchBars(symbol, '1h', 120, _chainS).catch(() => []);
+            if (bars.length < 35) continue;
+            const { underlyingOf } = await import('./crypto-paper');
+            await aes.runAllEngineShadowHook({
+              engine: 'crypto', userId, symbol, seriesKind: 'ohlcv',
+              candles: bars.map((b: any) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })),
+              extra: { underlying: underlyingOf(symbol), chain: _chainS, tokenAddress: uni.address, poolAddress: uni.poolAddress },
+            }).catch(() => ({ opened: 0, signals: 0 }));
+          }
+        } catch { /* shadow lane never breaks the scan */ }
+      })();
     }
   } catch (e: any) { console.error('[crypto-shadow] lane failed (non-fatal):', e?.message ?? e); }
 }

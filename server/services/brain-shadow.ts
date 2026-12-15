@@ -55,6 +55,16 @@ const LOOKBACK_DAYS = 60;
 
 const norm = (s: string) => String(s || '').toUpperCase().replace('/', '');
 
+/** Exported for the all-engine strategies runner, which inserts its own
+ *  shadow rows (source = canonical strategy) into this same book. */
+export async function ensureBrainShadowTable(): Promise<void> { await ensureTable(); }
+
+/** Register an externally-inserted open shadow so resolveShadows walks it
+ *  in this process (the resolver early-returns on unknown symbol/direction). */
+export function noteShadowOpen(userId: number, symbol: string, direction: string): void {
+  _openKeys.add(`${userId}|${norm(symbol)}|${direction}`);
+}
+
 async function ensureTable(): Promise<any> {
   const { pool } = await import('../db');
   if (!_tableReady) {
@@ -209,7 +219,12 @@ export function resolveShadows(userId: number, symbol: string, bars: ShadowBar[]
            wsOn ? exc.peakGainPct : null, wsOn ? exc.peakLossPct : null,
            wsOn ? exc.peakGainAtMin : null, wsOn ? exc.peakLossAtMin : null,
            wsOn ? JSON.stringify(withCloseCheckpoint(exc.pathR, finalR) ?? {}) : null]);
-        _openKeys.delete(`${userId}|${sym}|${s.direction}`);
+        // Multiple strategies can now hold open shadows on one pair/direction
+        // (all-engine runner): keep the key while any row stays unresolved.
+        if (!r.rows.some((o: any) => o.direction === s.direction && o.id !== s.id && !(o as any)._resolvedNow)) {
+          _openKeys.delete(`${userId}|${sym}|${s.direction}`);
+        }
+        (s as any)._resolvedNow = true;
         _statsAt = 0; // refresh blended stats on next read
       }
     } catch (_) { /* non-fatal */ }

@@ -2164,6 +2164,17 @@ async function scanMarkets(userId: number): Promise<void> {
         // Shadow tracking (brain-shadow.ts): resolve open shadows on fresh bars, and
         // while ANY brain block rule is on (typed rule, Dec 14), shadow the H1+H4-aligned direction.
         resolveShadows(userId, symbol, confirmedBars);
+        // All-engine strategies (all-engine-strategies.ts): FX's missing
+        // canonical strategies (divergence / trend_following / funding_fade)
+        // shadow-first on the same confirmed bars. Deterministic, no AI
+        // spend, never an order. Kill: ALL_ENGINE_STRATEGIES=off.
+        void import('./all-engine-strategies').then(({ runAllEngineShadowHook, aesShouldRun }) => {
+          if (!aesShouldRun('fx', userId, symbol)) return;
+          return runAllEngineShadowHook({
+            engine: 'fx', userId, symbol, seriesKind: 'ohlcv',
+            candles: confirmedBars.map((b: any) => ({ t: b.timestamp, o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume })),
+          });
+        }).catch(() => {});
         if (_entryBlockedReason && shouldShadowFxBlock(_entryBlockRule, (state.config as any).brainShadowEnabled !== false)) {
           const { h1: _sh1, h4: _sh4 } = mtfStack(state, symbol);
           if (_sh1 && _sh4 && _sh1.trend !== 'NEUTRAL' && _sh1.trend === _sh4.trend) {

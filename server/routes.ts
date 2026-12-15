@@ -18567,6 +18567,17 @@ Rules:
       res.json(await getBrainMonitorReport((req.user as User).id));
     } catch (err: any) { res.status(500).json({ error: err.message }); }
   });
+  // All-engine strategies matrix (strategy-registry.ts +
+  // all-engine-strategies.ts): every canonical strategy × every engine,
+  // existing runner vs new shadow-first runner, with live shadow counts
+  // from each engine's own book. Read-only.
+  app.get("/api/brain-monitor/strategy-matrix", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const { getStrategyEngineMatrix } = await import('./services/all-engine-strategies');
+      res.json(await getStrategyEngineMatrix((req.user as User).id));
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
   // Polymarket paper/shadow book (Dec 14 standalone page): outcomes +
   // brain blocks from the ensured polymarket brain tables. Read-only;
   // honest not-wired state when nothing has recorded yet.

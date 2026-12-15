@@ -2219,6 +2219,36 @@ async function evaluateShadowEntries(userId: number, state: SolEngineState, scan
   }
 }
 
+// All-engine strategies (Sol): canonical strategies Sol didn't have run
+// shadow-first on a scan-price series built from successive scan prints
+// (Sol has no per-token candle feed — stamped scan_price_series, never
+// dressed up as candles). Long-only spot; rows land in sol_shadow_context
+// and resolve on later scan prices. Guards stay strategy/durable-only,
+// never per-token. Kill: ALL_ENGINE_STRATEGIES=off.
+async function evaluateAllEngineSolShadow(userId: number, scanResult: TokenAnalysis[]): Promise<void> {
+  try {
+    const aes = await import('./all-engine-strategies');
+    if (!aes.allEngineStrategiesOn()) return;
+    for (const analysis of scanResult.slice(0, 12)) {
+      const tk = analysis.token;
+      const price = parseFloat(tk.priceUsd) || 0;
+      if (!(price > 0) || !tk.symbol) continue;
+      const series = aes.notePriceSnapshot(`sol|${tk.address || tk.symbol}`, price, null) // no per-bar volume feed — unit weight, never faked;
+      await aes.resolveSolAesRows(userId, tk.symbol, price).catch(() => 0);
+      if (series.length < 35 || !aes.aesShouldRun('sol', userId, tk.symbol)) continue;
+      await aes.runAllEngineShadowHook({
+        engine: 'sol', userId, symbol: tk.symbol, seriesKind: 'scan_price_series',
+        candles: series,
+        extra: {
+          mint: tk.address, dex: (tk.dexId || '').toLowerCase().split('_')[0],
+          liquidityUsd: tk.liquidity ?? null, priceChange1h: tk.priceChange1h ?? null,
+          priceChange24h: tk.priceChange24h ?? null, volume24h: tk.volume24h ?? null,
+        },
+      }).catch(() => ({ opened: 0, signals: 0 }));
+    }
+  } catch { /* shadow lane never breaks a scan */ }
+}
+
 async function monitorShadowPositions(userId: number, state: SolEngineState) {
   const openPositions = state.shadowPositions.filter(p => p.status === 'open');
   if (openPositions.length === 0) return;
@@ -3028,6 +3058,7 @@ async function runScan(userId: number, state: SolEngineState, triggerToken?: str
     // Shadow-test lane (Pump Scalp 60): virtual entries + exits that only
     // feed the shadow ledger — no paper/live money, no stats, no counters.
     await evaluateShadowEntries(userId, state, scanResult);
+    await evaluateAllEngineSolShadow(userId, scanResult);
     await monitorShadowPositions(userId, state);
 
     const label = triggerToken ? ` (trigger: ${triggerToken})` : '';

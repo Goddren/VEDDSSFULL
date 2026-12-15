@@ -581,6 +581,74 @@ export function BrainRoadCard({ className = "" }: { className?: string }) {
   );
 }
 
+
+// All-engine strategies matrix: every canonical strategy × every engine.
+// E = that engine already had the runner · N = new shadow-first runner.
+// Counts come from each engine's own shadow book — nothing here is live.
+interface MatrixCell {
+  engine: string; strategy: string; status: "existing" | "new_shadow";
+  adaptation: string; open: number; closed: number; wins: number;
+  winRate: number | null; avgR: number | null;
+}
+interface StrategyMatrix {
+  on: boolean; generatedAt: string;
+  engines: Array<{ id: string; label: string }>;
+  strategies: Array<{ id: string; label: string; family: string }>;
+  cells: MatrixCell[]; note: string;
+}
+function StrategyMatrixSection() {
+  const { data } = useQuery<StrategyMatrix>({ queryKey: ["/api/brain-monitor/strategy-matrix"] });
+  const [showAll, setShowAll] = useState(false);
+  if (!data) return null;
+  const cellOf = (engine: string, strategy: string) =>
+    data.cells.find((c) => c.engine === engine && c.strategy === strategy);
+  const rows = showAll ? data.strategies : data.strategies.slice(0, 10);
+  return (
+    <div className="mt-3 rounded-lg border border-border/60 p-3">
+      <p className="text-sm font-bold">🧭 Every strategy × every engine {data.on ? "" : "(kill switch OFF)"}</p>
+      <p className="mt-0.5 text-[11px] text-muted-foreground">{data.note}</p>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full min-w-[560px] text-left text-[11px]">
+          <thead>
+            <tr className="text-muted-foreground">
+              <th className="py-1 pr-2 font-semibold">Strategy</th>
+              {data.engines.map((e) => <th key={e.id} className="px-1 py-1 text-center font-semibold">{e.label}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((s) => (
+              <tr key={s.id} className="border-t border-border/40">
+                <td className="py-1 pr-2 font-mono">{s.id}</td>
+                {data.engines.map((e) => {
+                  const c = cellOf(e.id, s.id);
+                  if (!c) return <td key={e.id} className="px-1 py-1 text-center">—</td>;
+                  const n = c.open + c.closed;
+                  return (
+                    <td key={e.id} className="px-1 py-1 text-center" title={`${c.adaptation}${c.closed ? ` · ${c.closed} closed, ${c.winRate == null ? "—" : Math.round(c.winRate * 100) + "% wins"}, ${c.avgR == null ? "—" : c.avgR.toFixed(2) + "R avg"}` : ""}`}>
+                      <span className={c.status === "existing" ? "font-semibold text-emerald-300" : "font-semibold text-sky-300"}>
+                        {c.status === "existing" ? "E" : "N"}
+                      </span>
+                      {n > 0 && <span className="text-muted-foreground"> {n}</span>}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <button type="button" onClick={() => setShowAll(!showAll)} className="mt-1 text-[11px] font-semibold text-sky-300">
+        {showAll ? "Show fewer strategies" : `Show all ${data.strategies.length} strategies`}
+      </button>
+      <p className="mt-1 text-[11px] text-muted-foreground">
+        Number = shadow rows in that engine's book (open + closed). Event engines run the same
+        plays on the contract's traded-price series — hover a cell for what the name honestly
+        means on that venue. New (N) lanes are shadow-only until mastery + your tap.
+      </p>
+    </div>
+  );
+}
+
 export function BrainMonitorPanel({ className = "" }: { className?: string }) {
   const { data } = useQuery<Monitor>({ queryKey: ["/api/brain-monitor"] });
   if (!data?.on) return null;
@@ -651,6 +719,7 @@ export function BrainMonitorPanel({ className = "" }: { className?: string }) {
           </div>
         ))}
       </div>
+      <StrategyMatrixSection />
       <PropDailySection propDaily={data.propDaily} />
       {data.promotions.length > 0 && (
         <div className="mt-3 text-xs text-muted-foreground">
