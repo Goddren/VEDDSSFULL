@@ -1,7 +1,7 @@
 // ── Academy Lesson Concept Visuals (Dec 13, 2026) ─────────────────────────
 // Chris: "visuals to better understand the subject in the lesson" + carousel
 // rule — the image must depict/explain the EXACT subject, not decorate.
-// Every Workforce Academy lesson (14 courses, 99 lessons) maps to one
+// Every Workforce Academy lesson (14 courses, 100 lessons) maps to one
 // subject-matched concept diagram with lesson-specific labels derived from
 // the lesson's own content. Drawn natively (SVG/React) — no AI images, no
 // fabricated screens or numbers; chart levels are labeled example-only.
@@ -159,6 +159,7 @@ export const ACADEMY_LESSON_VISUALS: Record<string, LessonVisual> = {
   "14:1": v("flow", "AI is a new hire", "Train it on your business, give it clear jobs, review its work. Onboard AI like staff, not magic.", [["Train", "Your docs + voice"], ["Assign", "Clear, small jobs"], ["Review", "You approve output"], ["Trust grows", "Bigger jobs follow"]]),
   "14:2": v("funnel", "Clearing the message pile", "AI sorts, drafts, and batches — you approve in minutes what used to eat the morning. Marketing rides the same sitting.", [["Pile in", "Inbox + DMs + reviews"], ["AI drafts", "Sorted + answered"], ["You approve", "Minutes, not hours"]]),
   "14:3": v("flow", "Money & paperwork flow", "Receipts in, categories sorted, invoices drafted, books reconciled. Paperwork becomes a flow, not a pile.", [["Receipts in", "Snap + send"], ["AI categorizes", "Books stay current"], ["Invoices out", "Drafted for you"], ["Reconciled", "Month-end in minutes"]]),
+  "14:5": v("split", "Steward the AI credit bag", "Split the daily AI budget by the hours that make money — reserves first, leftovers last. VEDD runs $2.00 London + $1.50 New York = $3.50/day; your shop splits its own bag the same way.", [["London reserve", "Money hours protected — $2.00", "57"], ["New York reserve", "Second session protected — $1.50", "43"], ["Everything else", "Released surplus only", "0"]]),
   "14:4": v("timeline", "Your 30-day plan", "Week one aim, week two speed, week three measure. Three tasks, one per week — growth with guardrails.", [["Week 1", "Aim: right customers"], ["Week 2", "Speed: faster answers"], ["Week 3", "Measure: hours saved"]]),
 };
 

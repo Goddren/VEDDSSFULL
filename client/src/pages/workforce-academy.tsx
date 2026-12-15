@@ -46,7 +46,7 @@ interface Lesson {
   timeEstimate: string;
   sections: LessonSection[];
   keyTakeaways: string[];
-  media?: { videoUrl?: string; cards: string[] };
+  media?: { videoUrl?: string; audioUrl?: string; cards: string[] };
 }
 
 interface AssessmentQuestion {
@@ -1320,6 +1320,18 @@ const LESSON_CONTENT: Record<number, CourseContent> = {
         ],
         keyTakeaways: ["Growth = aim (the right customers) + speed (answers when they ask)", "Guardrails: no private data in, every number checked, a human stands behind it", "The 30-day plan is three tasks, one per week — then measure the hours"],
       },
+      {
+        number: 5, title: "Stewardship of AI Credits", timeEstimate: "20 min",
+        media: { audioUrl: "/lesson-media/audio/academy/course-14/lesson-5.mp3", cards: BUSINESS_LESSONS[4].cards },
+        sections: [
+          { heading: "Credits Are Payroll for Your New Hire", content: "Lesson 1 said AI is a new hire. Well, every hire costs money — and AI gets paid in credits, a little meter running on every draft, every check, every answer. Owners who never look at the meter get one of two surprises: a bill they did not expect, or the tool going quiet right when they need it most.\n\nStewardship is simple: you decide what the hire may spend, when it may spend it, and what still gets done when the money for today is gone. The AI does not run your shop. You run the bag." },
+          { heading: "Rule 1 — Cap the Day", content: "Set a hard daily cap: the most AI credits can cost you in one day, no exceptions. In VEDD's own engine that cap is $3.50 a day — not because more would break the bank, but because a cap forces every job to earn its spend.\n\nHear this right: the cap is a SPEND limit, never a work lock. When the cap is hit, the business does not stop — it degrades (Rule 3). A cap with no degrade plan is just a wall. A cap with a plan is stewardship." },
+          { heading: "Rule 2 — Reserve for the Money Hours", content: "Real incident from VEDD, December 2026: the AI pool was one shared bag. Overnight helper jobs — watch plans, judges, background checks — spent the whole thing before the London market session even opened. The money hours arrived and the bag was empty. The trades that mattered got rules-only answers while low-value jobs had eaten first.\n\nThe fix is session reserves. VEDD now splits the $3.50: $2.00 reserved for London, $1.50 reserved for New York. Nothing else can touch those reserves; background work spends only what a finished session releases. London cannot borrow New York's money either.\n\nYour shop has a London and a New York too — maybe the morning rush and the evening orders, maybe quote hours and follow-up hours. Name them. Reserve for them first. Everything else eats leftovers.", isExample: true },
+          { heading: "Rule 3 — Degrade to Rules, Honestly", content: "When credits run dry, good systems do not fake it and do not freeze. They degrade: templates, checklists, and plain rules carry the work, and the output is labeled for what it is. In VEDD, a dry pool means deterministic rules-only decisions with honest labeling — never a pretend AI answer.\n\nWrite your degrade list now, while you are calm: which replies go out from saved templates, which checks become a human checklist, which jobs honestly wait until tomorrow. The worst day to design the fallback is the day you need it.", isWarning: true },
+          { heading: "Rule 4 — Grade Cost Per Outcome, With a Watchdog", content: "Total spend tells you almost nothing. Cost per outcome tells you everything: credits spent this week divided by outcomes that mattered — replies sent, quotes out the door, hours handed back to you. If that number climbs, the hire is busy, not productive.\n\nAnd somebody has to watch the bag BEFORE the money hours, not after. VEDD runs a pool watchdog: it projects the balance at London open, names which lane is draining it, and tightens the low-value lanes automatically. Your version can be a Friday five-minute check: balance, cost per outcome, one tweak. Steward the bag weekly and it never surprises you daily." },
+        ],
+        keyTakeaways: ["AI credits are payroll — cap the day hard; the cap limits spend, never the work", "Reserve for your money hours first ($2.00 London + $1.50 New York in VEDD); background jobs eat leftovers only", "When credits run dry, degrade to rules/templates and label it honestly — never fake an AI answer", "Grade cost per outcome weekly, with a watchdog check before the money hours"],
+      },
     ],
     assessment: {
       passingScore: 80,
@@ -1330,6 +1342,7 @@ const LESSON_CONTENT: Record<number, CourseContent> = {
         { q: "What is the rule for anything the AI drafts for your customers?", options: ["It can post automatically to save time", "Only use it on weekdays", "AI drafts, the owner approves — nothing goes out unread with your name on it", "Always tell customers a robot wrote it"], correct: 2, explanation: "Your name is on everything that leaves the business. AI does the typing; the owner reads and approves every message, post, and quote before it sends." },
         { q: "Which of these should NEVER be pasted into an AI tool?", options: ["Your business hours", "A customer's private information or your bank details", "Your menu or price list", "A photo of your storefront"], correct: 1, explanation: "Never paste private customer data, passwords, or financial details — anything you wouldn't read aloud in your own shop. Public business facts (hours, prices, services) are exactly what the tool should know." },
         { q: "In the published sign-shop example, what did AI do to the weekly vendor price check?", options: ["It raised the shop's prices", "It replaced the production specialist", "It cut the check from hours to about 15–20 minutes, saving 2–5 hours a week", "It ordered supplies automatically"], correct: 2, explanation: "Same work, same person — the checking itself got faster. That's the pattern everywhere in this course: the task shrinks, the human keeps the judgment." },
+        { q: "Your AI credits keep running out before your busiest hours. What is the stewardship fix?", options: ["Buy unlimited credits", "Cap the day and reserve part of the budget for the money hours — background jobs spend only leftovers, and dry days degrade to honest rules/templates", "Turn the AI off forever", "Let every job spend first-come, first-served"], correct: 1, explanation: "Lesson 5, from VEDD's own pool: $3.50/day split $2.00 London + $1.50 New York reserves. The cap limits spend, reserves protect the hours that pay, and a dry pool degrades to labeled rules-only work — never a fake answer." },
         { q: "What does the 30-Day Starter Plan ask you to change?", options: ["Everything, as fast as possible", "Three tasks — one message, one marketing, one paperwork — one per week, then measure the hours saved", "Hire an AI consultant", "Switch all your software in the first week"], correct: 1, explanation: "Three tasks, one rhythm. Week 4 is the review: count the hours you got back, keep what worked, drop what didn't. Small and finished beats big and abandoned." },
       ],
     },
@@ -1357,7 +1370,7 @@ const COURSES = [
   { id: 11, title: "Data Privacy & Cybersecurity", category: "digital_skills", difficulty: "intermediate", minutes: 64, description: "Protect personal data, understand GDPR/CCPA, spot phishing, respond to breaches, and secure a small business.", grantTags: ["NSF", "CISA"], audience: "all", icon: "Lock", color: "#06b6d4", lessons: 7, enrolled: 0 },
   { id: 12, title: "Entrepreneurship & VEDD Business Launch", category: "financial_planning", difficulty: "intermediate", minutes: 111, description: "LLC formation, business credit, grants, bootstrap marketing, scaling your team, and the VEDD ambassador business model.", grantTags: ["SBA", "EDA"], audience: "ambassador", icon: "Rocket", color: "#f59e0b", lessons: 8, enrolled: 0 },
   { id: 13, title: "VEDD Platform Power Features", category: "trading_fundamentals", difficulty: "intermediate", minutes: 56, description: "Automatic trade logging, the Brain Data Marketplace, copy trading with real-broker safety gates, Deep Reasoning Mode, and the prop firm consistency toolkit.", grantTags: ["SBA"], audience: "all", icon: "Brain", color: "#a855f7", lessons: 5, enrolled: 0 },
-  { id: 14, title: "AI for Business Owners", category: "ai_literacy", difficulty: "beginner", minutes: 90, description: "90-minute flagship \"Your First Employee Who Never Sleeps\" + 3-session series (Money/Paperwork, Customers/Growth, Team/Systems). 4 narrated videos, 20 explainer cards, 6-question assessment at 80%, certificate.", grantTags: ["SBA"], audience: "community", icon: "Briefcase", color: "#CE1621", lessons: 4, enrolled: 0 },
+  { id: 14, title: "AI for Business Owners", category: "ai_literacy", difficulty: "beginner", minutes: 110, description: "90-minute flagship \"Your First Employee Who Never Sleeps\" + 3-session series (Money/Paperwork, Customers/Growth, Team/Systems) + Stewardship of AI Credits. 4 narrated videos, 25 explainer cards, G-voice audio, 7-question assessment at 80%, certificate.", grantTags: ["SBA"], audience: "community", icon: "Briefcase", color: "#CE1621", lessons: 5, enrolled: 0 },
 ];
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -1458,7 +1471,7 @@ function LessonPlayer({
             <div className="flex items-center gap-3 mb-6 flex-wrap">
               <h2 className="text-xl font-bold text-white">{lesson.title}</h2>
               <span className="text-xs text-gray-500 flex items-center gap-1"><Clock className="w-3 h-3" />{lesson.timeEstimate}</span>
-              <ListenButton text={lessonListenText} audioUrl={academyAudioFor(courseId, lesson.number)} />
+              <ListenButton text={lessonListenText} audioUrl={lesson.media?.audioUrl ?? academyAudioFor(courseId, lesson.number)} />
               <ShareButton title={lesson.title}
                 text={lessonShareText(lesson.title, `${courseTitle} — Lesson ${lesson.number}. Read it or listen in G's voice.`)}
                 url={lessonShareUrl("academy", String(courseId), lesson.number)} />

@@ -8958,17 +8958,17 @@ var init_academy_proof = __esm({
     "use strict";
     ORG_NAME = "VEDDBUILD";
     ACADEMY_COURSES = 14;
-    ACADEMY_LESSONS = 99;
+    ACADEMY_LESSONS = 100;
     COURSE14 = {
       id: 14,
       title: "AI for Business Owners",
       flagshipTitle: "Your First Employee Who Never Sleeps",
       flagshipMinutes: 90,
       series: ["Money/Paperwork", "Customers/Growth", "Team/Systems"],
-      lessons: 4,
+      lessons: 5,
       narratedVideos: 4,
-      explainerCards: 20,
-      assessmentQuestions: 6,
+      explainerCards: 25,
+      assessmentQuestions: 7,
       passingScore: 80,
       certificate: true
     };
@@ -99842,7 +99842,7 @@ var init_ambassador_sales_script = __esm({
       { step: "3. Live Trading Engine \u2014 Set It and Secure the Bag", detail: `"The Live Engine is on another level, fr. It monitors 20+ pairs 24/7 \u2014 while you sleep, while you're at work, while you're living your life. It computes indicators, pulls live news sentiment, and executes trades automatically via TradeLocker. Also syncs signals straight to your MT5 via a free EA. You don't have to be locked to a screen. The AI stays on go for you."` },
       { step: "4. EA Generator \u2014 No Code, No Cap", detail: '"This one is slept on. VEDD has 18 built-in trading strategies \u2014 scalping, breakout, momentum, sniper mode. You pick the one that fits your style, click generate, and it builds a full Expert Advisor for MT4 or MT5. Download it, drop it in MetaTrader, and it runs. No coding, no technical knowledge needed. Most people pay hundreds for custom EAs \u2014 VEDD does it with one click."' },
       { step: "5. Solana Scanner \u2014 Crypto Bag Alert", detail: `"For my crypto people \u2014 VEDD has an AI scanner that goes through trending Solana tokens and scores them. Sentiment, tokenomics, whale activity, on-chain data \u2014 all analyzed. You can paper trade first before putting any real money in. It's built so you can move smart in crypto without getting caught in a rug pull. IYKYK."` },
-      { step: "6. Workforce Academy \u2014 Level Up Your Knowledge", detail: `"VEDD isn't just a tool \u2014 it's a whole education ecosystem. The Workforce Academy has 14 full courses and 99 lessons: AI trading, Web3, financial literacy, credit building, entrepreneurship \u2014 including Course 14, AI for Business Owners. You complete courses, earn certificates that stack for grant eligibility, and level up your knowledge while you level up your bag. It's built for communities that been slept on."` },
+      { step: "6. Workforce Academy \u2014 Level Up Your Knowledge", detail: `"VEDD isn't just a tool \u2014 it's a whole education ecosystem. The Workforce Academy has 14 full courses and 100 lessons: AI trading, Web3, financial literacy, credit building, entrepreneurship \u2014 including Course 14, AI for Business Owners. You complete courses, earn certificates that stack for grant eligibility, and level up your knowledge while you level up your bag. It's built for communities that been slept on."` },
       { step: "7. VEDD Token Rewards \u2014 Earn While You Learn", detail: `"Every analysis you run, every EA you build, every trade that executes \u2014 you're earning VEDD tokens. Those tokens are redeemable for subscription credits, exclusive features, and governance votes in the ecosystem. You're not just using a platform \u2014 you're building equity in it. That's the difference."` },
       { step: "8. Strategy Studio & Shadow Mode \u2014 Build Your Own, Test It First", detail: `"Now this one is for the traders who got their OWN ideas. The Strategy Studio lets you build your own strategy \u2014 volume profile, ICT, opening range breakout, VWAP, Ichimoku, Supertrend, the serious blocks \u2014 no code, and there's 13 presets to start from. You backtest it on history first. Then you deploy it to Shadow mode: it trades live prices with VIRTUAL money and builds a real record \u2014 no real dollars at risk while you find out if your idea actually holds up. If the record proves out, you deploy it live on your own broker account \u2014 or you list it in the Brain Marketplace with the 'Proven in shadow' label and charge a one-time price or a monthly subscription, and other traders deploy it the same way. Build it, backtest it, prove it in Shadow, then trade it or sell it. And I'ma keep it real \u2014 Shadow is virtual money, so nobody's calling that earnings. It's proof of how the strategy behaves, and that proof is the whole point."` }
     ];
@@ -99883,7 +99883,7 @@ var init_ambassador_sales_script = __esm({
       },
       {
         objection: "I'm new to trading / I don't know enough yet.",
-        response: `"Bro/sis that's literally the best time to get on VEDD \u2014 no cap. The AI does the heavy lifting for you. It tells you the direction, the entry, the stop loss, the take profit, AND explains the reasoning behind it in plain language. VEDD even has a whole Workforce Academy built in \u2014 14 courses, 99 lessons on trading, AI, financial literacy, crypto, and running a business with AI. You're not just getting a tool, you're getting an education. Start where you are and let VEDD level you up."`
+        response: `"Bro/sis that's literally the best time to get on VEDD \u2014 no cap. The AI does the heavy lifting for you. It tells you the direction, the entry, the stop loss, the take profit, AND explains the reasoning behind it in plain language. VEDD even has a whole Workforce Academy built in \u2014 14 courses, 100 lessons on trading, AI, financial literacy, crypto, and running a business with AI. You're not just getting a tool, you're getting an education. Start where you are and let VEDD level you up."`
       },
       {
         objection: "I've been burned by trading platforms before.",
@@ -99929,7 +99929,7 @@ var init_ambassador_sales_script = __esm({
       },
       {
         title: "Summary Close \u2014 Here's the Full Bag",
-        text: `"Aight let me break it down one more time \u2014 AI chart analysis, live trading engine running 24/7, EA generator with 18 strategies, Solana scanner, multi-timeframe analysis, Workforce Academy with 14 courses and 99 lessons, VEDD token rewards \u2014 all of that for $49.95/month or free to start. You told me [their specific pain point] is the thing holding you back. VEDD directly solves that. So the real question is \u2014 are you gonna keep dealing with that, or are you ready to level up today?"`
+        text: `"Aight let me break it down one more time \u2014 AI chart analysis, live trading engine running 24/7, EA generator with 18 strategies, Solana scanner, multi-timeframe analysis, Workforce Academy with 14 courses and 100 lessons, VEDD token rewards \u2014 all of that for $49.95/month or free to start. You told me [their specific pain point] is the thing holding you back. VEDD directly solves that. So the real question is \u2014 are you gonna keep dealing with that, or are you ready to level up today?"`
       },
       {
         title: "Soft Close \u2014 No Pressure, Just Facts",
@@ -107540,9 +107540,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "b45e6cf7";
-var BUILD_BRANCH = "feat/kalshi-exit-htf-upgrade";
-var BUILT_AT = "2026-12-15T02:56:15.712Z";
+var BUILD_COMMIT = "4eb5d331";
+var BUILD_BRANCH = "feat/course14-ai-credit-stewardship";
+var BUILT_AT = "2026-12-15T03:14:56.734Z";
 
 // server/stripe.ts
 init_db();
@@ -108721,7 +108721,8 @@ var BUSINESS_LESSONS = [
   businessLesson(1, "new-hire", "AI Is a New Hire", "The frame", "Train it once on your business \u2014 then it works like staff"),
   businessLesson(2, "messages-marketing", "The Message Pile & Marketing in One Sitting", "The daily hours", "A day of messages in minutes; a month of marketing in one sitting"),
   businessLesson(3, "money-paperwork", "Money & Paperwork", "The invisible hours", "Invoices, billing errors, price checks \u2014 the paperwork that eats the week"),
-  businessLesson(4, "growth-30-day", "Customers, Growth & Your 30-Day Plan", "The plan", "Three tasks, one per week \u2014 then count the hours you got back")
+  businessLesson(4, "growth-30-day", "Customers, Growth & Your 30-Day Plan", "The plan", "Three tasks, one per week \u2014 then count the hours you got back"),
+  businessLesson(5, "credit-stewardship", "Stewardship of AI Credits", "The budget", "Cap it, reserve it for the money hours, degrade to rules \u2014 never let the meter run the shop")
 ];
 function lessonForPathDay(track, pathDay) {
   const idx = ((Math.max(1, pathDay) - 1) % track.length + track.length) % track.length;
@@ -111532,7 +111533,7 @@ var INTEREST_SECTIONS = [
     id: "academy",
     label: "Workforce Academy + Certification",
     discovery: "You trying to learn a skill you can get paid for, or level up the trading side first?",
-    dmScript: `Respect \u2014 that's the builder lane. The Workforce Academy is free: 14 courses, 99 lessons with visuals, G-voice audio, practice and test-outs, all the way to certification-ready skills \u2014 including Course 14, AI for Business Owners. Learn first, earn while you learn: ${L2}`,
+    dmScript: `Respect \u2014 that's the builder lane. The Workforce Academy is free: 14 courses, 100 lessons with visuals, G-voice audio, practice and test-outs, all the way to certification-ready skills \u2014 including Course 14, AI for Business Owners. Learn first, earn while you learn: ${L2}`,
     voiceScript: "The Academy is free and it's built like a real school: lessons with pictures that teach the exact subject, listen in my voice, do the work, test out. Finish courses, build the record, get certification-ready \u2014 that paper opens doors.",
     followUps: [
       { day: 1, text: "Start with Course 1, lesson 1 \u2014 ten minutes. Every lesson pays VEDD tokens when you complete it, too." },

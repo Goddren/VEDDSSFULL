@@ -101,6 +101,7 @@ export const BUSINESS_LESSONS: VaultLesson[] = [
   businessLesson(2, 'messages-marketing', 'The Message Pile & Marketing in One Sitting', 'The daily hours', 'A day of messages in minutes; a month of marketing in one sitting'),
   businessLesson(3, 'money-paperwork', 'Money & Paperwork', 'The invisible hours', 'Invoices, billing errors, price checks — the paperwork that eats the week'),
   businessLesson(4, 'growth-30-day', 'Customers, Growth & Your 30-Day Plan', 'The plan', 'Three tasks, one per week — then count the hours you got back'),
+  businessLesson(5, 'credit-stewardship', 'Stewardship of AI Credits', 'The budget', 'Cap it, reserve it for the money hours, degrade to rules — never let the meter run the shop'),
 ];
 
 /** The lesson a Path Day is served from a track (1-based Path Days). */

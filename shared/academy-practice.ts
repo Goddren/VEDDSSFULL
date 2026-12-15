@@ -1524,4 +1524,19 @@ export const ACADEMY_PRACTICE: Record<string, LessonPractice> = {
       { q: "How does the 30-day plan work?", choices: ["Hire an agency", "Change everything at once", "Pick three tasks — one message, one marketing, one paperwork — one per week, then in week 4 count the hours you got back and keep what worked", "Wait 30 days before starting"], answer: 2, why: "The lesson's starter plan: Week 1 profile + messages, Week 2 one marketing sitting, Week 3 one paperwork task, Week 4 measure the hours." },
     ],
   },
+  "14:5": {
+    actionTitle: "Set Your AI Credit Budget + Reserves",
+    actionSteps: [
+      "Write your daily AI cap in dollars — the most the meter can spend in a day, no exceptions. A cap is a spend limit, never a stop sign on the work itself.",
+      "Name your money hours (your London and New York — the times AI help actually makes or saves money) and reserve part of the cap for each. Everything else only spends what is left over.",
+      "Write your degrade rule: when credits run dry, what still runs on plain rules/templates with no AI, and what honestly waits until tomorrow? Label it — never fake an AI answer.",
+      "Pick your cost-per-outcome number: credits spent this week divided by outcomes that mattered (replies sent, quotes out, hours saved). Write where you will check it weekly, and who/what watches the pool before your money hours — your watchdog.",
+    ],
+    actionMinutes: 20,
+    quiz: [
+      { q: "What is a budget cap in AI credit stewardship?", choices: ["A target to spend up to every day", "A hard daily spend limit — when it is hit, work degrades to rules-only instead of the meter running free", "A suggestion the AI can ignore", "Only for big companies"], answer: 1, why: "The lesson: the cap is a spend limit, never a trade/work lock. VEDD's $3.50/day pool degrades to deterministic rules when dry, honestly labeled." },
+      { q: "Why reserve credits by session, like $2.00 London + $1.50 New York?", choices: ["To spend more overall", "So low-value overnight jobs cannot eat the budget before the money hours arrive", "Reserves are just accounting decoration", "To make the bill bigger"], answer: 1, why: "The lesson's incident: the whole pool drained before London opened. Session reserves protect the hours that pay; other work spends only released surplus." },
+      { q: "What does cost per outcome tell you that total spend does not?", choices: ["Nothing, spend is spend", "Whether each dollar bought a result — replies, quotes, hours saved — or just bought activity", "The AI's favorite color", "How to avoid budgets"], answer: 1, why: "The lesson: stewardship grades the bag by outcomes per dollar, and a watchdog projects the balance before your money hours so a drain gets flagged, not discovered." },
+    ],
+  },
 };
