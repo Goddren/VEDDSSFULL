@@ -251,6 +251,8 @@ export interface GameProgress {
 export interface MasteryScore {
   strategy: string; trades: number; avgR: number | null; winRate: number | null;
   losingWeeks: number; maxDrawdownPct: number | null; stage: MasteryStage;
+  /** Distinct UTC days with a close (deduped record). */
+  activeDays: number;
   /** Plain-language distance to the bar, e.g. "needs 12 more trades". */
   gaps: string[];
   firstClosedAtMs: number | null; lastClosedAtMs: number | null;
@@ -263,7 +265,25 @@ export interface MasteryScore {
   } | null;
 }
 
-export const MASTERY_BAR = { trades: 50, avgR: 0.2, winRate: 0.4, maxDrawdownPct: 10 };
+export const MASTERY_BAR = { trades: 50, avgR: 0.2, winRate: 0.4, maxDrawdownPct: 10, activeDays: 5, spanDays: 7 };
+/** Winsorize R for mastery in ALL lanes (Dec 14 audit): Sol R =
+ *  net%/sl fixed produced -12R..+16R outliers that inflated avgR
+ *  (momentum_surfer +0.374 uncapped -> +0.074 capped). One moonshot
+ *  or blowup must not carry a mastery record. */
+export const winsorizeR = (r: number) => Math.max(-2, Math.min(5, r));
+export interface MasteryRow { r: number | null; closedAtMs: number | null;
+  /** FX decision/brain-shadow only: symbol|direction|UTC entry day.
+   *  First row per key counts; hourly re-scans of the same setup on
+   *  the same day are one trade, not many (fx_rules 498 -> 19). */
+  dedupeKey?: string | null }
+export function dedupeMasteryRows<T extends MasteryRow>(rows: T[]): T[] {
+  const seen = new Set<string>(); const out: T[] = [];
+  for (const row of [...rows].sort((a, b) => (a.closedAtMs ?? 0) - (b.closedAtMs ?? 0))) {
+    if (row.dedupeKey) { if (seen.has(row.dedupeKey)) continue; seen.add(row.dedupeKey); }
+    out.push(row);
+  }
+  return out;
+}
 
 /**
  * Mastery from the real shadow record. Drawdown: peak-to-trough of
@@ -292,7 +312,7 @@ export function computeGameProgress(input: {
   avgR: number | null; winRate: number | null; losingWeeks: number;
   maxDrawdownPct: number | null;
   firstClosedAtMs: number | null; lastClosedAtMs: number | null;
-  nowMs?: number; live?: boolean; listed?: boolean;
+  nowMs?: number; live?: boolean; listed?: boolean; activeDays?: number;
 }): GameProgress {
   const { trades, avgR, winRate, losingWeeks, maxDrawdownPct } = input;
   const mastered = input.stage === 'mastered';
@@ -356,6 +376,8 @@ export function computeGameProgress(input: {
     else if (losingWeeks > 1) needed.push(`${losingWeeks} clean weeks to roll the losing ones off`);
     if (maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct)
       needed.push(`drawdown gotta cool under 10% (sitting at ${maxDrawdownPct}%)`);
+    if (input.activeDays != null && input.activeDays < MASTERY_BAR.activeDays && trades >= MASTERY_BAR.trades)
+      needed.push(`record needs ${MASTERY_BAR.activeDays - input.activeDays} more active day${MASTERY_BAR.activeDays - input.activeDays === 1 ? '' : 's'} (5-day floor, sitting at ${input.activeDays})`);
   } else {
     if (input.lane === 'kalshi_perp') needed.push('margin check on Kalshi');
     if (input.lane === 'polymarket') needed.push('Polymarket wallet/key connected + venue picked');
@@ -391,13 +413,13 @@ export function computeGameProgress(input: {
 
 export function computeMastery(
   strategy: string,
-  rows: Array<{ r: number | null; closedAtMs: number | null }>,
+  rows: MasteryRow[],
   nowMs: number = Date.now(),
   lane?: string,
 ): MasteryScore {
-  const clean = rows
+  const clean = dedupeMasteryRows(rows)
     .filter((x) => x.r != null && Number.isFinite(Number(x.r)))
-    .map((x) => ({ r: Number(x.r), at: x.closedAtMs ?? 0 }))
+    .map((x) => ({ r: winsorizeR(Number(x.r)), at: x.closedAtMs ?? 0 }))
     .sort((a, b) => a.at - b.at);
   const trades = clean.length;
   const avgR = trades ? clean.reduce((a, x) => a + x.r, 0) / trades : null;
@@ -423,8 +445,11 @@ export function computeMastery(
   // week" is vacuous inside a day. Mastery needs a 7-day span.
   const spanStamps = clean.map((x) => x.at).filter((t) => t > 0);
   const spanDays = spanStamps.length > 1 ? (Math.max(...spanStamps) - Math.min(...spanStamps)) / 86_400_000 : 0;
-  if (trades >= MASTERY_BAR.trades && spanDays < 7)
+  if (trades >= MASTERY_BAR.trades && spanDays < MASTERY_BAR.spanDays)
     gaps.push(`record is only ${spanDays < 1 ? Math.max(1, Math.round(spanDays * 24)) + 'h' : spanDays.toFixed(1) + 'd'} old — mastery needs a 7-day record span, not one session's move`);
+  const activeDays = new Set(clean.filter((x) => x.at > 0).map((x) => new Date(x.at).toISOString().slice(0, 10))).size;
+  if (trades >= MASTERY_BAR.trades && activeDays < MASTERY_BAR.activeDays)
+    gaps.push(`record covers only ${activeDays} active day${activeDays === 1 ? '' : 's'} — mastery needs ${MASTERY_BAR.activeDays}+ active days, not one trend counted over and over`);
   const mastered = gaps.length === 0;
   const proving = !mastered && trades >= 25
     && (avgR ?? -Infinity) >= 0 && (winRate ?? 0) >= 0.3;
@@ -433,11 +458,11 @@ export function computeMastery(
   const firstClosedAtMs = stamps.length ? Math.min(...stamps) : null;
   const lastClosedAtMs = stamps.length ? Math.max(...stamps) : null;
   return {
-    strategy, trades, avgR, winRate, losingWeeks, maxDrawdownPct,
+    strategy, trades, avgR, winRate, losingWeeks, maxDrawdownPct, activeDays,
     stage, gaps, firstClosedAtMs, lastClosedAtMs,
     game: computeGameProgress({
       lane, stage, trades, avgR, winRate, losingWeeks, maxDrawdownPct,
-      firstClosedAtMs, lastClosedAtMs, nowMs,
+      firstClosedAtMs, lastClosedAtMs, nowMs, activeDays,
     }),
   };
 }
@@ -447,7 +472,7 @@ export type BrainLane = 'kalshi_perp' | 'sol' | 'crypto' | 'fx' | 'polymarket';
 export const BRAIN_LANES: BrainLane[] = ['kalshi_perp', 'sol', 'crypto', 'fx', 'polymarket'];
 
 export interface LaneSource { label: string; rows: number; note: string }
-interface LaneRows { rows: Array<{ strategy: string; r: number | null; closedAtMs: number | null }>; sources: LaneSource[]; lastOpenMs: number | null; wired: boolean; sourceNote: string }
+interface LaneRows { rows: Array<{ strategy: string } & MasteryRow>; sources: LaneSource[]; lastOpenMs: number | null; wired: boolean; sourceNote: string }
 
 /** Real books per lane (Dec 14 audit): crypto read the EMPTY
  *  crypto_shadow_trades while crypto_paper had 22 closes; FX read the
@@ -518,9 +543,9 @@ async function laneTradeRows(lane: BrainLane, userId: number): Promise<LaneRows>
   // rows / 77 distinct entries vs 87 brain rows, all duplicated). The
   // brain book is the single prop_confirm record (one-open dedupe,
   // closed-bar resolver); the decision book keeps grading for audit.
-  const decision = await q(`SELECT 'fx_' || lane AS strategy, r_multiple AS r, resolved_at AS closed_at FROM fx_decision_shadow
+  const decision = await q(`SELECT 'fx_' || lane AS strategy, r_multiple AS r, resolved_at AS closed_at, symbol, direction, created_at FROM fx_decision_shadow
     WHERE user_id=$1 AND picked AND NOT acted AND coalesce(mode,'') <> 'prop_confirm' AND outcome IN ('tp','sl','timeout') AND r_multiple IS NOT NULL LIMIT 5000`);
-  const shadow = await q(`SELECT coalesce(source,'fx_shadow') AS strategy, r_multiple AS r, resolved_at AS closed_at FROM brain_shadow_trades
+  const shadow = await q(`SELECT coalesce(source,'fx_shadow') AS strategy, r_multiple AS r, resolved_at AS closed_at, symbol, direction, created_at FROM brain_shadow_trades
     WHERE user_id=$1 AND status IN ('win','loss') AND r_multiple IS NOT NULL LIMIT 5000`);
   const outcomes = await q(`SELECT 'fx_live_outcomes' AS strategy, realised_rr AS r, closed_at FROM fx_brain_outcomes
     WHERE user_id=$1 AND realised_rr IS NOT NULL LIMIT 5000`);
@@ -533,7 +558,9 @@ async function laneTradeRows(lane: BrainLane, userId: number): Promise<LaneRows>
     coalesce((SELECT max(created_at) FROM fx_decision_shadow WHERE user_id=$1), '-infinity'::timestamptz),
     coalesce((SELECT max(created_at) FROM brain_shadow_trades WHERE user_id=$1), '-infinity'::timestamptz),
     coalesce((SELECT max(opened_at) FROM fx_paper_trades WHERE user_id=$1), '-infinity'::timestamptz)) AS last_open`);
-  return { rows: [...map(decision), ...map(shadow), ...map(outcomes), ...map(paperClean)],
+  const dedupeMap = (rows: any[]) => rows.map((r: any) => ({ strategy: String(r.strategy || 'unknown'), r: Number(r.r), closedAtMs: ms(r.closed_at),
+    dedupeKey: r.symbol && r.direction ? `${String(r.symbol).toUpperCase()}|${String(r.direction).toLowerCase()}|${new Date(r.created_at ?? r.closed_at).toISOString().slice(0, 10)}` : null }));
+  return { rows: [...dedupeMap(decision), ...dedupeMap(shadow), ...map(outcomes), ...map(paperClean)],
     lastOpenMs: last[0]?.last_open && new Date(last[0].last_open).getTime() > 0 ? ms(last[0].last_open) : null,
     wired: true, sourceNote: 'FX decision shadow (unacted picks, prop_confirm excluded — counted once in brain shadow) + brain shadow + live outcomes + paper — labeled, no double count.',
     sources: [
@@ -546,7 +573,7 @@ async function laneTradeRows(lane: BrainLane, userId: number): Promise<LaneRows>
 
 export async function laneMastery(lane: BrainLane, userId: number): Promise<MasteryScore[]> {
   const { rows } = await laneTradeRows(lane, userId);
-  const by = new Map<string, Array<{ r: number | null; closedAtMs: number | null }>>();
+  const by = new Map<string, MasteryRow[]>();
   for (const r of rows) (by.get(r.strategy) ?? by.set(r.strategy, []).get(r.strategy)!).push(r);
   return Array.from(by.entries())
     .map(([strategy, rs]) => computeMastery(strategy, rs, Date.now(), lane))
@@ -679,7 +706,7 @@ export async function getBrainMonitorReport(userId: number): Promise<BrainMonito
   for (const lane of BRAIN_LANES) {
     const laneMeta = await laneTradeRows(lane, userId).catch(() => null);
     const rawMastery = laneMeta
-      ? (() => { const by = new Map<string, Array<{ r: number | null; closedAtMs: number | null }>>();
+      ? (() => { const by = new Map<string, MasteryRow[]>();
           for (const r of laneMeta.rows) (by.get(r.strategy) ?? by.set(r.strategy, []).get(r.strategy)!).push(r);
           return Array.from(by.entries()).map(([strategy, rs]) => computeMastery(strategy, rs, Date.now(), lane))
             .sort((a, b) => b.game.livePct - a.game.livePct || b.trades - a.trades); })()

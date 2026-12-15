@@ -41464,6 +41464,7 @@ __export(brain_self_teaching_exports, {
   computeGameProgress: () => computeGameProgress,
   computeMastery: () => computeMastery,
   decayedVerdict: () => decayedVerdict,
+  dedupeMasteryRows: () => dedupeMasteryRows,
   exploreAllowed: () => exploreAllowed,
   exploreDailyCap: () => exploreDailyCap,
   exploreHash: () => exploreHash,
@@ -41478,7 +41479,8 @@ __export(brain_self_teaching_exports, {
   promotionClears: () => promotionClears,
   readTradesLearned: () => readTradesLearned,
   runAutoPromotions: () => runAutoPromotions,
-  startBrainMonitorLoop: () => startBrainMonitorLoop
+  startBrainMonitorLoop: () => startBrainMonitorLoop,
+  winsorizeR: () => winsorizeR
 });
 function exploreHash(key) {
   let h = 2166136261;
@@ -41595,6 +41597,18 @@ async function runAutoPromotions(userId) {
   }
   return out;
 }
+function dedupeMasteryRows(rows) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const row of [...rows].sort((a, b) => (a.closedAtMs ?? 0) - (b.closedAtMs ?? 0))) {
+    if (row.dedupeKey) {
+      if (seen.has(row.dedupeKey)) continue;
+      seen.add(row.dedupeKey);
+    }
+    out.push(row);
+  }
+  return out;
+}
 function computeGameProgress(input) {
   const { trades, avgR, winRate: winRate2, losingWeeks, maxDrawdownPct } = input;
   const mastered = input.stage === "mastered";
@@ -41646,6 +41660,8 @@ function computeGameProgress(input) {
     else if (losingWeeks > 1) needed.push(`${losingWeeks} clean weeks to roll the losing ones off`);
     if (maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct)
       needed.push(`drawdown gotta cool under 10% (sitting at ${maxDrawdownPct}%)`);
+    if (input.activeDays != null && input.activeDays < MASTERY_BAR.activeDays && trades >= MASTERY_BAR.trades)
+      needed.push(`record needs ${MASTERY_BAR.activeDays - input.activeDays} more active day${MASTERY_BAR.activeDays - input.activeDays === 1 ? "" : "s"} (5-day floor, sitting at ${input.activeDays})`);
   } else {
     if (input.lane === "kalshi_perp") needed.push("margin check on Kalshi");
     if (input.lane === "polymarket") needed.push("Polymarket wallet/key connected + venue picked");
@@ -41688,7 +41704,7 @@ function computeGameProgress(input) {
   };
 }
 function computeMastery(strategy, rows, nowMs = Date.now(), lane) {
-  const clean2 = rows.filter((x) => x.r != null && Number.isFinite(Number(x.r))).map((x) => ({ r: Number(x.r), at: x.closedAtMs ?? 0 })).sort((a, b) => a.at - b.at);
+  const clean2 = dedupeMasteryRows(rows).filter((x) => x.r != null && Number.isFinite(Number(x.r))).map((x) => ({ r: winsorizeR(Number(x.r)), at: x.closedAtMs ?? 0 })).sort((a, b) => a.at - b.at);
   const trades = clean2.length;
   const avgR = trades ? clean2.reduce((a, x) => a + x.r, 0) / trades : null;
   const winRate2 = trades ? clean2.filter((x) => x.r > 0).length / trades : null;
@@ -41713,8 +41729,11 @@ function computeMastery(strategy, rows, nowMs = Date.now(), lane) {
   if (maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct) gaps.push(`drawdown ${maxDrawdownPct}% over 10% bar`);
   const spanStamps = clean2.map((x) => x.at).filter((t) => t > 0);
   const spanDays = spanStamps.length > 1 ? (Math.max(...spanStamps) - Math.min(...spanStamps)) / 864e5 : 0;
-  if (trades >= MASTERY_BAR.trades && spanDays < 7)
+  if (trades >= MASTERY_BAR.trades && spanDays < MASTERY_BAR.spanDays)
     gaps.push(`record is only ${spanDays < 1 ? Math.max(1, Math.round(spanDays * 24)) + "h" : spanDays.toFixed(1) + "d"} old \u2014 mastery needs a 7-day record span, not one session's move`);
+  const activeDays = new Set(clean2.filter((x) => x.at > 0).map((x) => new Date(x.at).toISOString().slice(0, 10))).size;
+  if (trades >= MASTERY_BAR.trades && activeDays < MASTERY_BAR.activeDays)
+    gaps.push(`record covers only ${activeDays} active day${activeDays === 1 ? "" : "s"} \u2014 mastery needs ${MASTERY_BAR.activeDays}+ active days, not one trend counted over and over`);
   const mastered = gaps.length === 0;
   const proving = !mastered && trades >= 25 && (avgR ?? -Infinity) >= 0 && (winRate2 ?? 0) >= 0.3;
   const stage = mastered ? "mastered" : proving ? "proving" : "learning";
@@ -41728,6 +41747,7 @@ function computeMastery(strategy, rows, nowMs = Date.now(), lane) {
     winRate: winRate2,
     losingWeeks,
     maxDrawdownPct,
+    activeDays,
     stage,
     gaps,
     firstClosedAtMs,
@@ -41742,7 +41762,8 @@ function computeMastery(strategy, rows, nowMs = Date.now(), lane) {
       maxDrawdownPct,
       firstClosedAtMs,
       lastClosedAtMs,
-      nowMs
+      nowMs,
+      activeDays
     })
   };
 }
@@ -41825,9 +41846,9 @@ async function laneTradeRows(lane, userId) {
       ]
     };
   }
-  const decision = await q(`SELECT 'fx_' || lane AS strategy, r_multiple AS r, resolved_at AS closed_at FROM fx_decision_shadow
+  const decision = await q(`SELECT 'fx_' || lane AS strategy, r_multiple AS r, resolved_at AS closed_at, symbol, direction, created_at FROM fx_decision_shadow
     WHERE user_id=$1 AND picked AND NOT acted AND coalesce(mode,'') <> 'prop_confirm' AND outcome IN ('tp','sl','timeout') AND r_multiple IS NOT NULL LIMIT 5000`);
-  const shadow = await q(`SELECT coalesce(source,'fx_shadow') AS strategy, r_multiple AS r, resolved_at AS closed_at FROM brain_shadow_trades
+  const shadow = await q(`SELECT coalesce(source,'fx_shadow') AS strategy, r_multiple AS r, resolved_at AS closed_at, symbol, direction, created_at FROM brain_shadow_trades
     WHERE user_id=$1 AND status IN ('win','loss') AND r_multiple IS NOT NULL LIMIT 5000`);
   const outcomes = await q(`SELECT 'fx_live_outcomes' AS strategy, realised_rr AS r, closed_at FROM fx_brain_outcomes
     WHERE user_id=$1 AND realised_rr IS NOT NULL LIMIT 5000`);
@@ -41840,8 +41861,14 @@ async function laneTradeRows(lane, userId) {
     coalesce((SELECT max(created_at) FROM fx_decision_shadow WHERE user_id=$1), '-infinity'::timestamptz),
     coalesce((SELECT max(created_at) FROM brain_shadow_trades WHERE user_id=$1), '-infinity'::timestamptz),
     coalesce((SELECT max(opened_at) FROM fx_paper_trades WHERE user_id=$1), '-infinity'::timestamptz)) AS last_open`);
+  const dedupeMap = (rows) => rows.map((r) => ({
+    strategy: String(r.strategy || "unknown"),
+    r: Number(r.r),
+    closedAtMs: ms(r.closed_at),
+    dedupeKey: r.symbol && r.direction ? `${String(r.symbol).toUpperCase()}|${String(r.direction).toLowerCase()}|${new Date(r.created_at ?? r.closed_at).toISOString().slice(0, 10)}` : null
+  }));
   return {
-    rows: [...map(decision), ...map(shadow), ...map(outcomes), ...map(paperClean)],
+    rows: [...dedupeMap(decision), ...dedupeMap(shadow), ...map(outcomes), ...map(paperClean)],
     lastOpenMs: last3[0]?.last_open && new Date(last3[0].last_open).getTime() > 0 ? ms(last3[0].last_open) : null,
     wired: true,
     sourceNote: "FX decision shadow (unacted picks, prop_confirm excluded \u2014 counted once in brain shadow) + brain shadow + live outcomes + paper \u2014 labeled, no double count.",
@@ -42022,7 +42049,7 @@ function startBrainMonitorLoop() {
     void tick3();
   }, 6 * 36e5).unref?.();
 }
-var num13, brainExploreOn, brainLessonDecayOn, brainAutoPromoteOn, brainMonitorOn, exploreDailyCap, exploreOneIn, lessonDecayDays, PROMOTE_MIN_SHARED, PROMOTE_MIN_DELTA_R, _promoEnsured, MASTERY_BAR, clamp01, BRAIN_LANES, LANE_LABELS, _loopStarted2;
+var num13, brainExploreOn, brainLessonDecayOn, brainAutoPromoteOn, brainMonitorOn, exploreDailyCap, exploreOneIn, lessonDecayDays, PROMOTE_MIN_SHARED, PROMOTE_MIN_DELTA_R, _promoEnsured, MASTERY_BAR, winsorizeR, clamp01, BRAIN_LANES, LANE_LABELS, _loopStarted2;
 var init_brain_self_teaching = __esm({
   "server/services/brain-self-teaching.ts"() {
     "use strict";
@@ -42041,7 +42068,8 @@ var init_brain_self_teaching = __esm({
     PROMOTE_MIN_SHARED = 50;
     PROMOTE_MIN_DELTA_R = 0.15;
     _promoEnsured = null;
-    MASTERY_BAR = { trades: 50, avgR: 0.2, winRate: 0.4, maxDrawdownPct: 10 };
+    MASTERY_BAR = { trades: 50, avgR: 0.2, winRate: 0.4, maxDrawdownPct: 10, activeDays: 5, spanDays: 7 };
+    winsorizeR = (r) => Math.max(-2, Math.min(5, r));
     clamp01 = (v2) => Math.max(0, Math.min(1, v2));
     BRAIN_LANES = ["kalshi_perp", "sol", "crypto", "fx", "polymarket"];
     LANE_LABELS = {
@@ -106629,9 +106657,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "3296bfbc-dirty";
-var BUILD_BRANCH = "feat/all-engines-strategies";
-var BUILT_AT = "2026-12-15T02:14:21.571Z";
+var BUILD_COMMIT = "f3b29cce-dirty";
+var BUILD_BRANCH = "HEAD";
+var BUILT_AT = "2026-12-15T02:17:59.428Z";
 
 // server/stripe.ts
 init_db();
