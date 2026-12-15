@@ -766,6 +766,51 @@ async function _runKalshiScan(userId: number, manual = false): Promise<{ fired: 
   const s = getKalshiEngineState(userId);
   s.lastScanAt = new Date().toISOString();
 
+  // All-engine strategies (Kalshi event): canonical strategies this engine
+  // didn't have run shadow-first on the CONTRACT's traded-price series
+  // (nearest-to-money bracket, stitched across successive hourly contracts;
+  // underlying-proxy until 30 snapshots exist — stamped honestly). Rows go
+  // to prediction_grades, Win-Mind lane kalshi_event. Fire-and-forget,
+  // before every early return below so the shadow book keeps learning even
+  // when the live/paper lane is capped or cooling down. No orders, no AI.
+  void (async () => {
+    try {
+      const aes = await import('./all-engine-strategies');
+      if (!aes.allEngineStrategiesOn()) return;
+      const coins = (s.config.symbols?.length ? s.config.symbols : (['BTC'] as KalshiCryptoCoin[])).slice(0, 3);
+      for (const coin of coins) {
+        const { candles } = await getCryptoCandles(coin, 100).catch(() => ({ candles: [] as any[] }));
+        const underlying = candles.map((c: any) => ({ t: c.openTime, o: c.open, h: c.high, l: c.low, c: c.close, v: c.volume }));
+        const spot = underlying.length ? underlying[underlying.length - 1].c : 0;
+        let contractSeries: any[] = [];
+        let minutesToClose: number | null = null;
+        if (spot > 0) {
+          const seriesTicker = s.config.timeframe === 'fifteen_min' ? KALSHI_SERIES_MAP[coin].fifteenMin : KALSHI_SERIES_MAP[coin].hourly;
+          const event = await getKalshiCryptoEvent(seriesTicker, spot).catch(() => null);
+          const brackets = (event?.brackets || []).filter((b: any) => b.yesProbability > 0 && b.yesProbability < 100);
+          if (brackets.length) {
+            const near = brackets.slice().sort((a: any, b: any) =>
+              Math.abs((a.floorStrike ?? spot) - spot) - Math.abs((b.floorStrike ?? spot) - spot))[0];
+            contractSeries = aes.notePriceSnapshot(`kalshi_event|${coin}|${seriesTicker}`, near.yesProbability, near.volume || null);
+            minutesToClose = event?.msUntilClose != null ? event.msUntilClose / 60000 : null;
+          }
+        }
+        const useContract = contractSeries.length >= 30;
+        const series = useContract ? contractSeries : underlying;
+        if (series.length) {
+          await aes.resolveEventAesRows('kalshi_event', userId, coin, series[series.length - 1].c, useContract ? 'contract_price_series' : 'underlying_proxy').catch(() => 0);
+        }
+        if (series.length >= 35 && aes.aesShouldRun('kalshi_event', userId, coin)) {
+          await aes.runAllEngineShadowHook({
+            engine: 'kalshi_event', userId, symbol: coin,
+            seriesKind: useContract ? 'contract_price_series' : 'underlying_proxy',
+            candles: series, context: { minutesToClose },
+          }).catch(() => ({ opened: 0, signals: 0 }));
+        }
+      }
+    } catch { /* shadow lane never breaks the scan */ }
+  })();
+
   // Refresh live prices + run take-profit/stop-loss auto-exits first
   await _updateOpenTradePrices(userId, s);
 

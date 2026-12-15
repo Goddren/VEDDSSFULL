@@ -1770,6 +1770,19 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
     // Corporate-action / bad-print backstop on the candle feed itself.
     const bars15 = await getPerpBars(mkt.ticker, '15m', 40).catch(() => []);
     if (bars15.length >= 3 && assessPriceAnomaly(bars15).suspect) continue;
+    // All-engine strategies: this lane's missing canonical strategies
+    // shadow-first into kalshi_perp_shadow_trades (same book/resolver).
+    // Fire-and-forget + throttled inside; never blocks the native lane.
+    void import('./all-engine-strategies').then(async ({ runAllEngineShadowHook, aesShouldRun }) => {
+      if (!aesShouldRun('kalshi_perp', userId, mkt.ticker)) return;
+      const bars = await getPerpBars(mkt.ticker, '15m', 120).catch(() => bars15);
+      if (bars.length < 35) return;
+      return runAllEngineShadowHook({
+        engine: 'kalshi_perp', userId, symbol: mkt.ticker, seriesKind: 'ohlcv',
+        candles: bars.map((b: any) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })),
+        extra: { underlying: mkt.underlying },
+      });
+    }).catch(() => {});
 
     const signals: Signal[] = [];
     // ORB — canonical opening-range breakout (kalshi-orb.ts): today's

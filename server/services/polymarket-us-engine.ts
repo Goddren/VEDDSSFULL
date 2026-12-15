@@ -349,6 +349,45 @@ async function _runScan(userId: number, manual = false): Promise<{ fired: boolea
   s.lastScanAt = new Date().toISOString();
   await _updateOpenTrades(userId, s);
 
+  // All-engine strategies (Polymarket): canonical strategies this engine
+  // didn't have run shadow-first on the contract's traded-price series
+  // (stitched YES-price snapshots; underlying-proxy until 30 exist —
+  // stamped honestly). Rows go to prediction_grades, Win-Mind lane
+  // polymarket. Fire-and-forget before the early returns; no orders, no AI.
+  void (async () => {
+    try {
+      const aes = await import('./all-engine-strategies');
+      if (!aes.allEngineStrategiesOn()) return;
+      const coin = s.config.asset === 'ethereum' ? 'ETH' : 'BTC';
+      const { getCryptoCandles } = await import('./btc-5min-predictor');
+      const { candles } = await getCryptoCandles(coin as any, 100).catch(() => ({ candles: [] as any[] }));
+      const underlying = candles.map((c: any) => ({ t: c.openTime, o: c.open, h: c.high, l: c.low, c: c.close, v: c.volume }));
+      let contractSeries: any[] = [];
+      const market = await findPmUsCryptoMarket(s.config.asset).catch(() => null);
+      if (market?.slug) {
+        const bbo = await getPmUsBbo(market.slug).catch(() => null);
+        const bid = bbo && bbo.bestBid > 0 ? bbo.bestBid * 100 : toPmUsNum(market.bestBid) * 100;
+        const ask = bbo && bbo.bestAsk > 0 ? bbo.bestAsk * 100 : toPmUsNum(market.bestAsk) * 100;
+        const mid = bid > 0 && ask > 0 ? (bid + ask) / 2 : Math.max(bid, ask);
+        if (mid > 0 && mid < 100) {
+          contractSeries = aes.notePriceSnapshot(`polymarket|${s.config.asset}`, mid, null);
+        }
+      }
+      const useContract = contractSeries.length >= 30;
+      const series = useContract ? contractSeries : underlying;
+      if (series.length) {
+        await aes.resolveEventAesRows('polymarket', userId, coin, series[series.length - 1].c, useContract ? 'contract_price_series' : 'underlying_proxy').catch(() => 0);
+      }
+      if (series.length >= 35 && aes.aesShouldRun('polymarket', userId, coin)) {
+        await aes.runAllEngineShadowHook({
+          engine: 'polymarket', userId, symbol: coin,
+          seriesKind: useContract ? 'contract_price_series' : 'underlying_proxy',
+          candles: series,
+        }).catch(() => ({ opened: 0, signals: 0 }));
+      }
+    } catch { /* shadow lane never breaks the scan */ }
+  })();
+
   if (s.openTrades.length >= s.config.maxOpenTrades) {
     const r = `Max open trades (${s.config.maxOpenTrades}) reached`; s.lastScanResult = r; return { fired: false, reason: r };
   }
