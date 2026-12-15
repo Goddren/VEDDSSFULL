@@ -27144,6 +27144,38 @@ var init_tl_risk_settings = __esm({
   }
 });
 
+// server/services/engine-state-serialize.ts
+function serializeEngineState(state) {
+  if (!state) return null;
+  const seen = /* @__PURE__ */ new WeakSet();
+  const clean2 = (v) => {
+    if (v === null || v === void 0) return v;
+    if (typeof v === "function") return void 0;
+    if (typeof v !== "object") return v;
+    if (v instanceof Date) return v.toISOString();
+    if (v instanceof Set) return Array.from(v).map(clean2);
+    if (v instanceof Map) return Object.fromEntries(Array.from(v.entries()).map(([k, val]) => [k, clean2(val)]));
+    const proto = Object.getPrototypeOf(v);
+    if (!Array.isArray(v) && proto !== Object.prototype && proto !== null) return void 0;
+    if (seen.has(v)) return void 0;
+    seen.add(v);
+    if (Array.isArray(v)) return v.map(clean2);
+    const out = {};
+    for (const [k, val] of Object.entries(v)) {
+      if (k.startsWith("_")) continue;
+      const c = clean2(val);
+      if (c !== void 0) out[k] = c;
+    }
+    return out;
+  };
+  return clean2(state);
+}
+var init_engine_state_serialize = __esm({
+  "server/services/engine-state-serialize.ts"() {
+    "use strict";
+  }
+});
+
 // server/services/strategy-registry.ts
 function canonicalStrategyId(raw) {
   const key = String(raw ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
@@ -34191,6 +34223,7 @@ __export(live_trading_engine_exports, {
   recordTradeResult: () => recordTradeResult,
   registerMT5Account: () => registerMT5Account,
   restoreFxEngineStateFromDb: () => restoreFxEngineStateFromDb,
+  serializeEngineState: () => serializeEngineState,
   setMT5AccountReceiveSignals: () => setMT5AccountReceiveSignals,
   setModelLock: () => setModelLock,
   startFxLeaderElection: () => startFxLeaderElection,
@@ -40835,8 +40868,8 @@ async function processDecision(userId, decision, newsCtx) {
 }
 function scheduleScan(userId) {
   const state = engineStates[userId];
-  if (state && !state._scanHeartbeat) {
-    state._scanHeartbeat = setInterval(() => {
+  if (state && !scanHeartbeatIntervals[userId]) {
+    scanHeartbeatIntervals[userId] = setInterval(() => {
       const st = engineStates[userId];
       if (!st || st.status !== "running") return;
       const last3 = st.lastScanAt ? new Date(st.lastScanAt).getTime() : 0;
@@ -40846,7 +40879,7 @@ function scheduleScan(userId) {
         scheduleScan(userId);
       }
     }, 3e5);
-    state._scanHeartbeat.unref?.();
+    scanHeartbeatIntervals[userId].unref?.();
   }
   if (!state || state.status !== "running") return;
   const interval = getAdaptiveScanInterval(state.config);
@@ -41748,6 +41781,10 @@ function emergencyStopEngine(userId) {
     delete brainLearningIntervals[userId];
   }
   _persistFxRunState(userId, false);
+  if (scanHeartbeatIntervals[userId]) {
+    clearInterval(scanHeartbeatIntervals[userId]);
+    delete scanHeartbeatIntervals[userId];
+  }
   const state = engineStates[userId];
   if (state) {
     state.status = "stopped";
@@ -41975,6 +42012,10 @@ function checkFloatingDrawdown(userId, floating) {
 }
 function stopLiveEngine(userId) {
   _persistFxRunState(userId, false);
+  if (scanHeartbeatIntervals[userId]) {
+    clearInterval(scanHeartbeatIntervals[userId]);
+    delete scanHeartbeatIntervals[userId];
+  }
   if (engineIntervals[userId]) {
     clearInterval(engineIntervals[userId]);
     delete engineIntervals[userId];
@@ -42128,7 +42169,7 @@ function getModelLockStatus(userId) {
   if (!state) return { locked: false, openPositions: 0 };
   return { locked: state.modelLocked, openPositions: state.openPositionCount };
 }
-var MAJOR_RELEASE_KEYWORDS, FX_MAX_OPEN_PER_SYMBOL, FX_SYMBOL_COOLDOWN_MS, mt5AccountQueues, mt5AccountRegistry, engineStates, engineIntervals, engineTimers, brainLearningIntervals, positionMonitorIntervals, _monitorBusy, persistedConfigOverrides, goalTrackerCache, ALL_STRATEGY_KEYS, _activityTableReady, _activityLastPrune, _activitySeen, _dxSkipTableReady, countedTradeKeys, h4BiasCache, H4_REFRESH_MS, TRAIL_METHOD_LABELS, xauPeakPts, xauLockedPts, btcInitialStop, btcLastStop, tlStopLatest, tlStopInitial, dxLockInitial, _fxTrailAppliedSl, _modelIdeaCache, NY_TIME_FMT, INDEX_BROKER_ALIASES, _orbChartCache, _sniperOrbCache, FX_LEADER_LOCK_KEY, FX_LEADER_STALE_MS, _fxLeaderClient, _fxIsLeader, _fxLeaderLoop, hardHalted;
+var MAJOR_RELEASE_KEYWORDS, FX_MAX_OPEN_PER_SYMBOL, FX_SYMBOL_COOLDOWN_MS, mt5AccountQueues, mt5AccountRegistry, engineStates, engineIntervals, engineTimers, brainLearningIntervals, positionMonitorIntervals, _monitorBusy, scanHeartbeatIntervals, persistedConfigOverrides, goalTrackerCache, ALL_STRATEGY_KEYS, _activityTableReady, _activityLastPrune, _activitySeen, _dxSkipTableReady, countedTradeKeys, h4BiasCache, H4_REFRESH_MS, TRAIL_METHOD_LABELS, xauPeakPts, xauLockedPts, btcInitialStop, btcLastStop, tlStopLatest, tlStopInitial, dxLockInitial, _fxTrailAppliedSl, _modelIdeaCache, NY_TIME_FMT, INDEX_BROKER_ALIASES, _orbChartCache, _sniperOrbCache, FX_LEADER_LOCK_KEY, FX_LEADER_STALE_MS, _fxLeaderClient, _fxIsLeader, _fxLeaderLoop, hardHalted;
 var init_live_trading_engine = __esm({
   "server/services/live-trading-engine.ts"() {
     "use strict";
@@ -42162,6 +42203,7 @@ var init_live_trading_engine = __esm({
     init_markov_chain();
     init_breakoutEngine();
     init_db();
+    init_engine_state_serialize();
     MAJOR_RELEASE_KEYWORDS = [
       "cpi",
       "consumer price",
@@ -42189,6 +42231,7 @@ var init_live_trading_engine = __esm({
     brainLearningIntervals = {};
     positionMonitorIntervals = {};
     _monitorBusy = {};
+    scanHeartbeatIntervals = {};
     persistedConfigOverrides = {};
     goalTrackerCache = {};
     ALL_STRATEGY_KEYS = [

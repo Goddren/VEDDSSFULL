@@ -1696,10 +1696,18 @@ export default function WeeklyStrategyPage() {
       });
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (data: any) => {
+      // Flip the screen from the state the server just returned — do not
+      // wait on the status refetch (Dec 15: status serialization hung and
+      // the screen stayed on Ignite while the engine was running).
+      if (data?.state?.status === 'running') {
+        queryClient.setQueryData(['/api/vedd-live-engine/status'], data.state);
+        toast({ title: "VEDD AI Live Engine ACTIVATED", description: "AI is now monitoring markets and trading in real-time" });
+      } else {
+        toast({ title: "Engine did not confirm running", description: "Server replied without a running state — check status before tapping again.", variant: "destructive" });
+      }
       queryClient.invalidateQueries({ queryKey: ['/api/vedd-live-engine/status'] });
       queryClient.invalidateQueries({ queryKey: ['/api/vedd-live-engine/activity'] });
-      toast({ title: "VEDD AI Live Engine ACTIVATED", description: "AI is now monitoring markets and trading in real-time" });
     },
     onError: (err: any) => {
       toast({ title: "Engine Start Failed", description: err.message, variant: "destructive" });
@@ -1711,7 +1719,8 @@ export default function WeeklyStrategyPage() {
       const res = await apiRequest('POST', '/api/vedd-live-engine/stop', {});
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (data: any) => {
+      if (data?.state) queryClient.setQueryData(['/api/vedd-live-engine/status'], data.state);
       queryClient.invalidateQueries({ queryKey: ['/api/vedd-live-engine/status'] });
       toast({ title: "Live Engine Stopped" });
     },
