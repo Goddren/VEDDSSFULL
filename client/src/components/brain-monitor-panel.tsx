@@ -91,6 +91,23 @@ interface Monitor {
   summary: string[];
 }
 
+// Strategy display names (Dec 14): shadow-book keys like prop_confirm
+// are not strategy names — show the actual strategy, keep the raw key
+// visible small so nothing is hidden.
+const STRATEGY_LABELS: Record<string, string> = {
+  prop_confirm: "MT5 Composite — prop-confirm (unattributed record)",
+  "prop_confirm:orb_breakout": "ORB Breakout — MT5 prop-confirm",
+  "prop_confirm:volume_profile": "Volume Profile — MT5 prop-confirm",
+  "prop_confirm:breakout": "Breakout — MT5 prop-confirm",
+  "prop_confirm:trend_momentum": "Trend / Momentum — MT5 prop-confirm",
+  "prop_confirm:mean_reversion": "Mean Reversion — MT5 prop-confirm",
+  "prop_confirm:mt5_composite": "MT5 Composite — prop-confirm",
+  fx_rules: "FX Rules lane (decision shadow)",
+  fx_ai: "FX AI lane (decision shadow)",
+  fx_live_outcomes: "FX Live Outcomes",
+};
+export const strategyLabel = (k: string) => STRATEGY_LABELS[k] ?? k;
+
 const LADDER: Array<{ key: GameStage; label: string }> = [
   { key: "learning", label: "📚 Learning" },
   { key: "proving", label: "🔥 Proving" },
@@ -227,7 +244,7 @@ function StrategyCard({ lane, laneLabel, m, liveSwitchOn }: {
   return (
     <li className="rounded-lg border border-border/60 bg-background/40 p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <span className="break-all font-mono text-sm font-semibold">{m.strategy}</span>
+        <span className="text-sm font-semibold">{strategyLabel(m.strategy)} <span className="break-all font-mono text-[11px] font-normal text-muted-foreground">({m.strategy})</span></span>
         <span className="text-xs text-muted-foreground">{recordLine(m)}</span>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -301,10 +318,10 @@ function StrategyCard({ lane, laneLabel, m, liveSwitchOn }: {
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Switch {m.strategy} live?</DialogTitle>
+            <DialogTitle>Switch {strategyLabel(m.strategy)} live?</DialogTitle>
             <DialogDescription>
               {laneLabel} lane · the real record: {recordLine(m)}. It cleared the mastery bar —
-              50+ trades, +0.2R avg, 40%+ wins, no losing week in the last 4, drawdown under 10%.
+              50+ trades over a 7+ day record, +0.2R avg, 40%+ wins, no losing week in the last 4, drawdown under 10%.
               Past shadow results don't guarantee future results; live money can lose.
             </DialogDescription>
           </DialogHeader>
@@ -322,7 +339,7 @@ function StrategyCard({ lane, laneLabel, m, liveSwitchOn }: {
       <Dialog open={listOpen} onOpenChange={setListOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>List {m.strategy} in the Marketplace?</DialogTitle>
+            <DialogTitle>List {strategyLabel(m.strategy)} in the Marketplace?</DialogTitle>
             <DialogDescription>
               {laneLabel} lane · {recordLine(m)}. Buyers get the frozen record, stage history, and
               lessons snapshot — not a deployable copy, no trades merged into their brain, and no
@@ -584,7 +601,7 @@ export function BrainMonitorPanel({ className = "" }: { className?: string }) {
         Self-teaching {data.switches.explore ? "on (explore tests running)" : "explore off"} ·
         lessons fade without fresh proof {data.switches.lessonDecay ? "on" : "off"} ·
         proven recipes promote themselves in shadow {data.switches.autoPromote ? "on" : "off"}.
-        Mastered = 50+ trades, +0.2R avg, 40%+ wins, no losing week in the last 4, drawdown under 10%.
+        Mastered = 50+ trades over a 7+ day record, +0.2R avg, 40%+ wins, no losing week in the last 4, drawdown under 10%.
         Sellable = mastered + a full 4-week record + listing ready. ETAs are pace estimates, not promises.
         Going live and listing are your taps on each card — nothing flips itself, and the kill switch is always instant.
       </p>
