@@ -10864,6 +10864,8 @@ __export(ai_engine_budget_exports, {
   noteEngineAiBudgetBlock: () => noteEngineAiBudgetBlock,
   runAiPoolWatchdogTick: () => runAiPoolWatchdogTick,
   sessionProtectedReserveCents: () => sessionProtectedReserveCents,
+  sessionReleasedSurplusCents: () => sessionReleasedSurplusCents,
+  sessionSurplusSpendCents: () => sessionSurplusSpendCents,
   shouldLogBudgetBlock: () => shouldLogBudgetBlock,
   startAiPoolWatchdog: () => startAiPoolWatchdog
 });
@@ -11076,6 +11078,26 @@ function sessionProtectedReserveCents(s, now = /* @__PURE__ */ new Date()) {
       return 0;
   }
 }
+function sessionSurplusSpendCents(s) {
+  return Math.max(0, (s.cents || 0) - (s.londonFxCents || 0) - (s.nyFxCents || 0));
+}
+function sessionReleasedSurplusCents(s, now = /* @__PURE__ */ new Date()) {
+  const london = engineAiBudgetLondonReserveCents();
+  const ny = engineAiBudgetNyReserveCents();
+  const londonLeft = Math.max(0, london - (s.londonFxCents || 0));
+  const nyLeft = Math.max(0, ny - (s.nyFxCents || 0));
+  const extra = Math.max(0, engineAiBudgetCents() - london - ny);
+  switch (aiPoolSessionPhase(now)) {
+    case "pre-london":
+    case "london":
+      return extra;
+    case "pre-new-york":
+    case "new-york":
+      return extra + londonLeft;
+    case "post-new-york":
+      return extra + londonLeft + nyLeft;
+  }
+}
 function aiPoolSessionBalances(s, now = /* @__PURE__ */ new Date()) {
   const londonReserveCents = engineAiBudgetLondonReserveCents();
   const nyReserveCents = engineAiBudgetNyReserveCents();
@@ -11090,6 +11112,12 @@ function aiPoolSessionBalances(s, now = /* @__PURE__ */ new Date()) {
     londonRemainingCents: round3(Math.max(0, londonReserveCents - (s.londonFxCents || 0))),
     nyRemainingCents: round3(Math.max(0, nyReserveCents - (s.nyFxCents || 0))),
     protectedReserveCents: round3(sessionProtectedReserveCents(s, now)),
+    surplusSpendCents: round3(sessionSurplusSpendCents(s)),
+    releasedSurplusCents: round3(sessionReleasedSurplusCents(s, now)),
+    surplusRemainingCents: round3(Math.max(
+      0,
+      sessionReleasedSurplusCents(s, now) - sessionSurplusSpendCents(s)
+    )),
     sessionBlocked: s.sessionBlocked || 0
   };
 }
@@ -11246,7 +11274,9 @@ async function engineAiBudgetGate(userId, lane = "general", now = /* @__PURE__ *
     if (cap <= 0) return { allowed: false, reserveBlocked: false, sessionBlocked: false, blockedBy: "cap" };
     await ensureLoaded(userId);
     const s = currentSpend(userId);
-    if (s.cents >= cap) return { allowed: false, reserveBlocked: false, sessionBlocked: false, blockedBy: "cap" };
+    if (!aiPoolSessionReservesEnabled() && s.cents >= cap) {
+      return { allowed: false, reserveBlocked: false, sessionBlocked: false, blockedBy: "cap" };
+    }
     if (aiPoolSessionReservesEnabled()) {
       if (aiPoolWatchdogEnabled() && now.getTime() - (s.watchdogLastEvalAt || 0) >= 5 * 6e4) {
         try {
@@ -11262,16 +11292,17 @@ async function engineAiBudgetGate(userId, lane = "general", now = /* @__PURE__ *
       if (lane === "fx" && phase2 === "new-york") {
         return session3.nyFxSpendCents >= session3.nyReserveCents ? { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy: "ny-session-cap" } : { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
       }
-      let threshold = cap - session3.protectedReserveCents;
+      const released = sessionReleasedSurplusCents(s, now);
+      const surplusSpend = sessionSurplusSpendCents(s);
+      const fxHold = lane === "fx" ? 0 : Math.min(engineAiBudgetFxReserveCents(), released);
       let blockedBy = phase2 === "pre-london" || phase2 === "london" ? "london-reserve" : "ny-reserve";
       if (lane !== "fx" && aiPoolWatchdogEnabled() && s.watchdogUntil && s.watchdogUntil > now.getTime()) {
         const tightened = lane === "protected" ? s.watchdogProtectedCapCents : s.watchdogGeneralCapCents;
-        if (tightened !== null && tightened < threshold) {
-          threshold = tightened;
-          blockedBy = "watchdog";
+        if (tightened !== null && s.cents >= tightened) {
+          return { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy: "watchdog" };
         }
       }
-      if (s.cents >= threshold) {
+      if (surplusSpend >= released - fxHold) {
         return { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy };
       }
       return { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
@@ -11347,10 +11378,10 @@ function engineAiSpendToday(userId, now = /* @__PURE__ */ new Date()) {
     reserveEnabled: aiBudgetReserveEnabled(),
     fxReserveCents: fxReserve,
     fxReserveEnabled: aiBudgetFxReserveEnabled(),
-    fxReserveRemainingCents: round3(Math.max(0, Math.min(
-      sessionOn ? session3.protectedReserveCents : fxReserve,
-      remaining
-    ))),
+    // Session mode: the reserve remaining IS the bucket balance FX
+    // can still spend in-window — not min(bucket, cap − total),
+    // which read 0 on Dec 15 while 344¢ of bucket sat unusable.
+    fxReserveRemainingCents: round3(sessionOn ? session3.protectedReserveCents : Math.max(0, Math.min(fxReserve, remaining))),
     sessionReservesEnabled: sessionOn,
     session: session3,
     sessionPhase: session3.phase,
@@ -11360,6 +11391,9 @@ function engineAiSpendToday(userId, now = /* @__PURE__ */ new Date()) {
     nyFxCents: session3.nyFxSpendCents,
     londonRemainingCents: session3.londonRemainingCents,
     nyRemainingCents: session3.nyRemainingCents,
+    surplusSpendCents: session3.surplusSpendCents,
+    releasedSurplusCents: session3.releasedSurplusCents,
+    surplusRemainingCents: session3.surplusRemainingCents,
     sessionBlocked: session3.sessionBlocked,
     laneThresholdCents: laneThresholds(cap, s, now),
     watchdog: evaluateAiPoolWatchdog(userId, now, { dryRun: true })
@@ -11410,6 +11444,7 @@ function engineAiBudgetSummary() {
   let users2 = 0, cents = 0, calls = 0, blocked = 0, reserveBlocked = 0, fxReserveBlocked = 0;
   let fxCents = 0, protectedCents = 0, generalCents = 0;
   let londonFxCents = 0, nyFxCents = 0, sessionBlocked = 0, sessionReserveRemaining = 0;
+  let surplusSpend = 0, releasedSurplus = 0;
   let watchdogUsersTightened = 0, watchdogMaxLevel = 0, watchdogAlertsToday = 0;
   let watchdogLastAlert = null;
   spendByUser.forEach((s) => {
@@ -11426,10 +11461,9 @@ function engineAiBudgetSummary() {
     londonFxCents += s.londonFxCents || 0;
     nyFxCents += s.nyFxCents || 0;
     sessionBlocked += s.sessionBlocked || 0;
-    sessionReserveRemaining += Math.max(0, Math.min(
-      sessionProtectedReserveCents(s),
-      engineAiBudgetCents() - s.cents
-    ));
+    sessionReserveRemaining += sessionProtectedReserveCents(s);
+    surplusSpend += sessionSurplusSpendCents(s);
+    releasedSurplus += sessionReleasedSurplusCents(s);
     if ((s.watchdogLevel || 0) > 0 && s.watchdogUntil && s.watchdogUntil > Date.now()) watchdogUsersTightened++;
     watchdogMaxLevel = Math.max(watchdogMaxLevel, s.watchdogLevel || 0);
     watchdogAlertsToday += s.watchdogAlertCount || 0;
@@ -11465,6 +11499,9 @@ function engineAiBudgetSummary() {
     londonRemainingCentsPerUser: round3(Math.max(0, engineAiBudgetLondonReserveCents() - (users2 ? londonFxCents / users2 : 0))),
     nyRemainingCentsPerUser: round3(Math.max(0, engineAiBudgetNyReserveCents() - (users2 ? nyFxCents / users2 : 0))),
     sessionBlockedToday: sessionBlocked,
+    surplusSpendCentsToday: round3(surplusSpend),
+    releasedSurplusCentsToday: round3(releasedSurplus),
+    surplusRemainingCentsToday: round3(Math.max(0, releasedSurplus - surplusSpend)),
     fxSpendCentsToday: round3(fxCents),
     protectedSpendCentsToday: round3(protectedCents),
     generalSpendCentsToday: round3(generalCents),
@@ -108539,9 +108576,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "72d5b59d-dirty";
+var BUILD_COMMIT = "98d0123f-dirty";
 var BUILD_BRANCH = "fix/consistency-halt-learning-writer";
-var BUILT_AT = "2026-12-15T18:04:53.997Z";
+var BUILT_AT = "2026-12-15T23:37:10.836Z";
 
 // server/stripe.ts
 init_db();

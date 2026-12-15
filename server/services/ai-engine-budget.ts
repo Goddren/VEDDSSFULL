@@ -109,6 +109,27 @@
 // AI_POOL_SESSION_RESERVES=off reverts to the prior $2.00/day pool
 // with the 50¢ FX reserve and the three static tiers above.
 //
+// BUCKET ACCOUNTING (2026-12-15): Dec 15 live pool read spend
+// 351¢/350¢, fx 150¢ / general 191¢ / protected 9¢, yet London
+// "remaining" 199.55¢ and NY 144.75¢ with pool remaining 0 — the
+// reserves were allowances, not segregated money. Two leaks: (1)
+// the gate checked total spend ≥ cap BEFORE the session allowance,
+// so spend accrued outside the buckets (legacy pre-#195 evening
+// spend, then general lanes racing the post-NY release) made the
+// session money unusable in-session; (2) released surplus was
+// first-come-first-served, so 24/7 general lanes burned ~140¢ of
+// the noon release by 17:00 CT and MT5 confirmations degraded to
+// rules-only. Fix: three real buckets — London, New York, surplus
+// (all non-session spend). FX in-window spends ONLY its bucket and
+// is never blocked by total spend; surplus lanes spend only
+// RELEASED surplus (unused London once NY opens, both leftovers
+// post-NY, any cap above the reserve sum), and non-FX lanes stop
+// 50¢ short of the released surplus (the old FX reserve) so FX
+// confirmations outside a window keep priority on the tail. With
+// the fences armed from day start the buckets sum to the cap;
+// total can exceed it only by spend that leaked before the fences
+// (legacy rows), never by new gated spend.
+//
 // PERSISTENCE: in-process counters (authoritative for the single web process
 // that serves chart-data), debounced into runtime_state scope
 // 'ai_engine_budget' so a mid-day restart does not reset the day's spend.
@@ -497,6 +518,38 @@ export function sessionProtectedReserveCents(s: { londonFxCents?: number; nyFxCe
   }
 }
 
+/** Surplus-bucket spend: every metered cent that did NOT draw a
+ *  session bucket (general + protected + FX outside its window +
+ *  any legacy pre-session spend). Derived, never stored — the lane
+ *  and session counters already partition the total. */
+export function sessionSurplusSpendCents(s: { cents?: number; londonFxCents?: number; nyFxCents?: number }): number {
+  return Math.max(0, (s.cents || 0) - (s.londonFxCents || 0) - (s.nyFxCents || 0));
+}
+
+/** Surplus actually RELEASED for spending at this moment: any cap
+ *  above the reserve sum is surplus from day start; unused London
+ *  money releases once New York opens (pre-new-york gap included);
+ *  both leftovers release post-New York. Before that, released = 0
+ *  (at the default $3.50 cap) — general lanes cannot eat the cap
+ *  ahead of the sessions, by construction. */
+export function sessionReleasedSurplusCents(
+  s: { londonFxCents?: number; nyFxCents?: number },
+  now: Date = new Date(),
+): number {
+  const london = engineAiBudgetLondonReserveCents();
+  const ny = engineAiBudgetNyReserveCents();
+  const londonLeft = Math.max(0, london - (s.londonFxCents || 0));
+  const nyLeft = Math.max(0, ny - (s.nyFxCents || 0));
+  const extra = Math.max(0, engineAiBudgetCents() - london - ny);
+  switch (aiPoolSessionPhase(now)) {
+    case 'pre-london':
+    case 'london': return extra;
+    case 'pre-new-york':
+    case 'new-york': return extra + londonLeft;
+    case 'post-new-york': return extra + londonLeft + nyLeft;
+  }
+}
+
 /** Session balances for one user's spend record (health/feed/UI). */
 export function aiPoolSessionBalances(s: EngineAiSpend, now: Date = new Date()) {
   const londonReserveCents = engineAiBudgetLondonReserveCents();
@@ -512,6 +565,10 @@ export function aiPoolSessionBalances(s: EngineAiSpend, now: Date = new Date()) 
     londonRemainingCents: round3(Math.max(0, londonReserveCents - (s.londonFxCents || 0))),
     nyRemainingCents: round3(Math.max(0, nyReserveCents - (s.nyFxCents || 0))),
     protectedReserveCents: round3(sessionProtectedReserveCents(s, now)),
+    surplusSpendCents: round3(sessionSurplusSpendCents(s)),
+    releasedSurplusCents: round3(sessionReleasedSurplusCents(s, now)),
+    surplusRemainingCents: round3(Math.max(0,
+      sessionReleasedSurplusCents(s, now) - sessionSurplusSpendCents(s))),
     sessionBlocked: s.sessionBlocked || 0,
   };
 }
@@ -812,7 +869,12 @@ export async function engineAiBudgetGate(userId: number, lane: EngineAiLane = 'g
     if (cap <= 0) return { allowed: false, reserveBlocked: false, sessionBlocked: false, blockedBy: 'cap' };
     await ensureLoaded(userId);
     const s = currentSpend(userId);
-    if (s.cents >= cap) return { allowed: false, reserveBlocked: false, sessionBlocked: false, blockedBy: 'cap' };
+    // Session mode has NO total-spend pre-check: the buckets are the
+    // accounting (Dec 15 — a total ≥ cap from surplus/legacy spend
+    // must not strand the London/NY money). Legacy mode keeps it.
+    if (!aiPoolSessionReservesEnabled() && s.cents >= cap) {
+      return { allowed: false, reserveBlocked: false, sessionBlocked: false, blockedBy: 'cap' };
+    }
     if (aiPoolSessionReservesEnabled()) {
       if (aiPoolWatchdogEnabled() && now.getTime() - (s.watchdogLastEvalAt || 0) >= 5 * 60_000) {
         try { evaluateAiPoolWatchdog(userId, now); } catch { /* gate still applies the session fences */ }
@@ -829,19 +891,24 @@ export async function engineAiBudgetGate(userId: number, lane: EngineAiLane = 'g
           ? { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy: 'ny-session-cap' }
           : { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
       }
-      // Non-FX lanes always, FX outside its window: released surplus
-      // only. The fence is cap − money still reserved for sessions.
-      let threshold = cap - session.protectedReserveCents;
+      // Non-FX lanes always, FX outside its window: the SURPLUS
+      // bucket only, and only the part already released. Non-FX
+      // lanes stop the FX-priority hold (50¢, the old FX reserve)
+      // short of the released surplus so out-of-window MT5
+      // confirmations are never starved by the 24/7 lanes racing a
+      // release (Dec 15: general burned the noon release by 17:00).
+      const released = sessionReleasedSurplusCents(s, now);
+      const surplusSpend = sessionSurplusSpendCents(s);
+      const fxHold = lane === 'fx' ? 0 : Math.min(engineAiBudgetFxReserveCents(), released);
       let blockedBy: EngineAiBudgetGateResult['blockedBy'] =
         phase === 'pre-london' || phase === 'london' ? 'london-reserve' : 'ny-reserve';
       if (lane !== 'fx' && aiPoolWatchdogEnabled() && s.watchdogUntil && s.watchdogUntil > now.getTime()) {
         const tightened = lane === 'protected' ? s.watchdogProtectedCapCents : s.watchdogGeneralCapCents;
-        if (tightened !== null && tightened < threshold) {
-          threshold = tightened;
-          blockedBy = 'watchdog';
+        if (tightened !== null && s.cents >= tightened) {
+          return { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy: 'watchdog' };
         }
       }
-      if (s.cents >= threshold) {
+      if (surplusSpend >= released - fxHold) {
         return { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy };
       }
       return { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
@@ -936,8 +1003,12 @@ export function engineAiSpendToday(userId: number, now: Date = new Date()) {
     reserveEnabled: aiBudgetReserveEnabled(),
     fxReserveCents: fxReserve,
     fxReserveEnabled: aiBudgetFxReserveEnabled(),
-    fxReserveRemainingCents: round3(Math.max(0, Math.min(
-      sessionOn ? session.protectedReserveCents : fxReserve, remaining))),
+    // Session mode: the reserve remaining IS the bucket balance FX
+    // can still spend in-window — not min(bucket, cap − total),
+    // which read 0 on Dec 15 while 344¢ of bucket sat unusable.
+    fxReserveRemainingCents: round3(sessionOn
+      ? session.protectedReserveCents
+      : Math.max(0, Math.min(fxReserve, remaining))),
     sessionReservesEnabled: sessionOn,
     session,
     sessionPhase: session.phase,
@@ -947,6 +1018,9 @@ export function engineAiSpendToday(userId: number, now: Date = new Date()) {
     nyFxCents: session.nyFxSpendCents,
     londonRemainingCents: session.londonRemainingCents,
     nyRemainingCents: session.nyRemainingCents,
+    surplusSpendCents: session.surplusSpendCents,
+    releasedSurplusCents: session.releasedSurplusCents,
+    surplusRemainingCents: session.surplusRemainingCents,
     sessionBlocked: session.sessionBlocked,
     laneThresholdCents: laneThresholds(cap, s, now),
     watchdog: evaluateAiPoolWatchdog(userId, now, { dryRun: true }),
@@ -1029,6 +1103,7 @@ export function engineAiBudgetSummary() {
   let users = 0, cents = 0, calls = 0, blocked = 0, reserveBlocked = 0, fxReserveBlocked = 0;
   let fxCents = 0, protectedCents = 0, generalCents = 0;
   let londonFxCents = 0, nyFxCents = 0, sessionBlocked = 0, sessionReserveRemaining = 0;
+  let surplusSpend = 0, releasedSurplus = 0;
   let watchdogUsersTightened = 0, watchdogMaxLevel = 0, watchdogAlertsToday = 0;
   let watchdogLastAlert: string | null = null;
   spendByUser.forEach((s) => {
@@ -1045,8 +1120,9 @@ export function engineAiBudgetSummary() {
     londonFxCents += s.londonFxCents || 0;
     nyFxCents += s.nyFxCents || 0;
     sessionBlocked += s.sessionBlocked || 0;
-    sessionReserveRemaining += Math.max(0, Math.min(
-      sessionProtectedReserveCents(s), engineAiBudgetCents() - s.cents));
+    sessionReserveRemaining += sessionProtectedReserveCents(s);
+    surplusSpend += sessionSurplusSpendCents(s);
+    releasedSurplus += sessionReleasedSurplusCents(s);
     if ((s.watchdogLevel || 0) > 0 && s.watchdogUntil && s.watchdogUntil > Date.now()) watchdogUsersTightened++;
     watchdogMaxLevel = Math.max(watchdogMaxLevel, s.watchdogLevel || 0);
     watchdogAlertsToday += s.watchdogAlertCount || 0;
@@ -1086,6 +1162,9 @@ export function engineAiBudgetSummary() {
     londonRemainingCentsPerUser: round3(Math.max(0, engineAiBudgetLondonReserveCents() - (users ? londonFxCents / users : 0))),
     nyRemainingCentsPerUser: round3(Math.max(0, engineAiBudgetNyReserveCents() - (users ? nyFxCents / users : 0))),
     sessionBlockedToday: sessionBlocked,
+    surplusSpendCentsToday: round3(surplusSpend),
+    releasedSurplusCentsToday: round3(releasedSurplus),
+    surplusRemainingCentsToday: round3(Math.max(0, releasedSurplus - surplusSpend)),
     fxSpendCentsToday: round3(fxCents),
     protectedSpendCentsToday: round3(protectedCents),
     generalSpendCentsToday: round3(generalCents),
