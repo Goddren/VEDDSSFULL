@@ -259,6 +259,22 @@ interface KalshiShadowReport {
   winSide?: KalshiWinSide;
   entryVariants?: KalshiEntryVariants;
   winMind?: KalshiWinMind;
+  upgrade?: KalshiPerpUpgrade;
+}
+
+interface KalshiPerpUpgrade {
+  partialBankEnabled: boolean;
+  bankR: number;
+  openBanked: number;
+  bankedCloses: number;
+  avgBlendedR: number | null;
+  avgLegacySameExitR: number | null;
+  avgBankDeltaR: number | null;
+  htfGateEnabled: boolean;
+  htfBlocksInWindow: number;
+  htfExploresInWindow: number;
+  gradeV2: Array<{ grade: string; trades: number; winRate: number | null; avgR: number | null }>;
+  judgeCoverage: { verdict: number; noVerdict: number; missing: number };
 }
 
 const RECIPE_PLAIN: Record<string, string> = {
@@ -347,6 +363,10 @@ function exitReasonLabel(reason: string | null | undefined): string {
     case "target": return "hit its target";
     case "time limit": return "time limit reached";
     case "no price": return "closed — no price available";
+    case "partial_trail": return "banked half, rest trailed out";
+    case "trail_protect": return "trail protect locked the win";
+    case "trail": return "trailed out";
+    case "recipe_trail": return "recipe trail (break-even)";
     default: return reason || "—";
   }
 }
@@ -1387,6 +1407,38 @@ export function KalshiShadowPanel({ className = "" }: { className?: string }) {
           <BrainLearningSection data={data} />
 
           {data.winSide ? <WinSideSection winSide={data.winSide} days={days} /> : null}
+
+          {data.upgrade ? (
+            <div className="mt-2 rounded-lg bg-black/20 px-3 py-2.5">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <h3 className="text-[11px] font-bold text-gray-100">Exit + HTF upgrade</h3>
+                <span className="text-[9px] font-bold uppercase tracking-wider text-gray-500">
+                  shadow proof — live untouched
+                </span>
+              </div>
+              <p className="mt-1 text-[10px] leading-snug text-gray-400">
+                New shadow trades bank half at +{data.upgrade.bankR.toFixed(1)}R and trail the rest with a locked floor, so winners stop handing it all back. Entries fighting the higher-timeframe trend are blocked except a 1-in-10 explore slice. Grades below are the recalibrated grade — the old grade put nearly everything in C.
+              </p>
+              <p className="mt-1.5 text-[10px] leading-snug tabular-nums text-gray-400">
+                <span className="font-semibold text-gray-200">{data.upgrade.bankedCloses} banked closes</span>
+                {data.upgrade.bankedCloses > 0 ? <>{" · "}blended avg {fmtR(data.upgrade.avgBlendedR)} vs old-exit avg {fmtR(data.upgrade.avgLegacySameExitR)} (Δ {fmtR(data.upgrade.avgBankDeltaR)})</> : null}
+                {" · "}{data.upgrade.openBanked} open with half banked
+                {" · "}{data.upgrade.htfBlocksInWindow} HTF-opposed blocked, {data.upgrade.htfExploresInWindow} explores let through
+              </p>
+              {data.upgrade.gradeV2.length ? (
+                <p className="mt-1 text-[10px] leading-snug tabular-nums text-gray-400">
+                  {data.upgrade.gradeV2.map((g) => (
+                    <span key={g.grade} className="mr-2">
+                      <span className="font-semibold text-gray-200">Grade {g.grade}</span> {g.trades} · {fmtWinRate(g.winRate)} wins · avg {fmtR(g.avgR)}
+                    </span>
+                  ))}
+                </p>
+              ) : null}
+              <p className="mt-1 text-[10px] leading-snug tabular-nums text-gray-500">
+                Judge coverage on closes: {data.upgrade.judgeCoverage.verdict} real verdicts · {data.upgrade.judgeCoverage.noVerdict} no-verdict (explained) · {data.upgrade.judgeCoverage.missing} missing (pre-upgrade rows)
+              </p>
+            </div>
+          ) : null}
 
           <EntryVariantsSection entryVariants={data.entryVariants} days={days} />
 

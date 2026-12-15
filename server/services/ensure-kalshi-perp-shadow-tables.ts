@@ -123,6 +123,26 @@ export function ensureKalshiPerpShadowTables(): Promise<void> {
       // Dec 14 loss-cap audit: gross R beside net R (r_multiple) so the
       // fee drag is visible per trade, not inferred.
       .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS gross_r_multiple double precision`))
+      // Dec 14 exit/HTF upgrade (kalshi-perp-upgrade.ts): partial-bank
+      // state on the TRADES row. exit_model is stamped at entry
+      // ('partial_bank_v1' | 'legacy', default legacy so every pre-build
+      // and variant row keeps the old exit); partial_bank_* record the
+      // banked leg when it fills; legacy_same_exit_* is the same-exit
+      // comparison booked at close. Recalibrated grade columns live on
+      // the CONTEXT row beside the legacy setup_grade (untouched — it
+      // still feeds live sizing; grade_v2 is shadow proof only).
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS exit_model text NOT NULL DEFAULT 'legacy'`))
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_banked_at timestamptz`))
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_bank_price double precision`))
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_bank_frac double precision`))
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_bank_gross_pct double precision`))
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS legacy_same_exit_r double precision`))
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS legacy_same_exit_pct double precision`))
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_v2 text`))
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_score_v2 double precision`))
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_version text`))
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_v2_legs jsonb`))
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS htf_state text`))
       .then(() => undefined)
       .catch((e) => { _ensured = null; throw e; });
   }

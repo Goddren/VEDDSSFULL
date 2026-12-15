@@ -36,6 +36,7 @@
 import { pool } from '../db';
 import { loopTick } from '../crash-heartbeat';
 import { ensureKalshiWeatherShadowTables } from './ensure-kalshi-weather-shadow-tables';
+import { syncClosedKalshiEventOutcomes } from './kalshi-event-outcomes';
 import {
   WEATHER_CITIES, fetchEnsembleDailyMax, bucketProbFromMembers, type WeatherCity,
 } from './kalshi-weather';
@@ -207,6 +208,10 @@ export async function runKalshiWeatherShadowCycle(userId: number): Promise<Weath
   await ensureKalshiWeatherShadowTables();
 
   result.resolved = await resolveWeatherShadowTrades(userId).catch(() => 0);
+  // Event outcome grading (Dec 14): closed shadow trades write
+  // kalshi_brain_outcomes idempotently; expired rows get their
+  // late-settlement re-check inside the sync. Shadow record only.
+  await syncClosedKalshiEventOutcomes(userId).catch(() => 0);
   await pruneKalshiPriceSnapshots().catch(() => -1);
 
   const { rows: openCountRows } = await pool.query(

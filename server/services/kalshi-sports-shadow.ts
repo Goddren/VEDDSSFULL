@@ -30,6 +30,7 @@
 import { pool } from '../db';
 import { loopTick } from '../crash-heartbeat';
 import { ensureKalshiSportsShadowTables } from './ensure-kalshi-sports-shadow-tables';
+import { syncClosedKalshiEventOutcomes } from './kalshi-event-outcomes';
 import { getKalshiMarketStatus } from './kalshi';
 import {
   recordKalshiPriceSnapshots, countKalshiPriceSnapshots, pruneKalshiPriceSnapshots,
@@ -384,6 +385,10 @@ export async function runKalshiSportsShadowCycle(userId: number): Promise<Sports
   await ensureKalshiSportsShadowTables();
 
   result.resolved = await resolveSportsShadowTrades(userId).catch(() => 0);
+  // Event outcome grading (Dec 14): closed shadow trades write
+  // kalshi_brain_outcomes idempotently; expired rows get their
+  // late-settlement re-check inside the sync. Shadow record only.
+  await syncClosedKalshiEventOutcomes(userId).catch(() => 0);
   await pruneKalshiPriceSnapshots().catch(() => -1);
 
   const source = configuredOddsSource();

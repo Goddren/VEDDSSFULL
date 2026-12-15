@@ -3877,7 +3877,8 @@ export const kalshiBrainOutcomes = pgTable("kalshi_brain_outcomes", {
   exitReason: text("exit_reason"),                  // take_profit/stop_loss/settlement/manual
   result: text("result").notNull(),                 // WIN | LOSS | BREAKEVEN
   profitLoss: doublePrecision("profit_loss").notNull(),
-  source: text("source").notNull().default('live'), // 'live' | 'backfill' | 'purchased_brain'
+  source: text("source").notNull().default('live'), // 'live' | 'backfill' | 'purchased_brain' | 'paper' | 'event_shadow:<lane>'
+  sourceRef: text("source_ref"),                    // idempotency key for shadow/paper writes (partial unique index)
   closedAt: timestamp("closed_at").defaultNow().notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });

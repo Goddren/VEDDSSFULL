@@ -30,6 +30,14 @@ CREATE TABLE IF NOT EXISTS "kalshi_brain_outcomes" (
   "created_at" timestamp NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS "idx_kalshi_brain_outcomes_user_coin" ON "kalshi_brain_outcomes" ("user_id", "coin");
+-- Dec 14 event-outcome grading: source_ref is the idempotency key for
+-- shadow/paper outcome writes ('weather:123', 'engine:kalshi-…'). The
+-- partial unique index makes replays write nothing; legacy live rows
+-- (source_ref NULL) are untouched by it.
+ALTER TABLE "kalshi_brain_outcomes" ADD COLUMN IF NOT EXISTS "source_ref" text;
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_kalshi_brain_outcomes_source_ref"
+  ON "kalshi_brain_outcomes" ("user_id", "source", "source_ref")
+  WHERE "source_ref" IS NOT NULL;
 `;
 
 export async function ensureKalshiBrainTables(): Promise<void> {

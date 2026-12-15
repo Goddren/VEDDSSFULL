@@ -33,9 +33,22 @@
 // (check-pinned size cap) — thousands of tokens per call was the
 // original FX cost bug this pool exists to prevent.
 //
-// Kill switch: KALSHI_PERP_AI_JUDGE=off → no judge calls, no verdicts,
-// the lane behaves exactly as today. SHADOW LANE ONLY: nothing in the
-// live perp execution path imports this module.
+// Kill switch: KALSHI_PERP_AI_JUDGE=off → no judge calls; the entry is
+// stamped no_verdict/'disabled' so the absence is explained on the row,
+// never silent (Dec 14 audit: 362/366 closes had no usable verdict and
+// the record could not say why). SHADOW LANE ONLY: nothing in the live
+// perp execution path imports this module.
+//
+// Dec 14 stewardship caps (inside the existing pool, no new budget):
+// at most KALSHI_PERP_AI_JUDGE_DAILY_CAP real calls per user per UTC day
+// (default 24 — the lane opens ~a dozen shadow trades a day, so the cap
+// binds only on a flood), dedupe on user|strategy|ticker|direction for
+// KALSHI_PERP_AI_JUDGE_DEDUPE_MIN minutes (default 60; entry price no
+// longer busts the dedupe — the same setup re-firing at a tick-different
+// price is the same setup), and max_tokens trimmed 300 → 180 (the reply
+// is one JSON line). The call still rides the 'protected' lane tier of
+// the shared pool — lane caps and reserves are the pool's, untouched
+// here. Score-only, fail-open, exactly as before.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { getUniversalAIClientForUser } from '../openai';
@@ -54,7 +67,7 @@ export const judgeTimeoutMs = () => {
 };
 
 export type PerpAiJudgeVerdict = 'approve' | 'reject' | 'unsure' | 'no_verdict';
-export type PerpAiJudgeFailure = 'budget' | 'timeout' | 'provider' | 'bad_json' | 'disabled' | null;
+export type PerpAiJudgeFailure = 'budget' | 'timeout' | 'provider' | 'bad_json' | 'disabled' | 'daily_cap' | null;
 
 export interface PerpJudgeCandidate {
   userId: number;
@@ -323,11 +336,30 @@ export function buildJudgePrompt(c: PerpJudgeCandidate): { system: string; user:
 // a later cycle's genuinely new candidate at the same price is judged
 // fresh.
 const _judged = new Map<string, { at: number; result: PerpAiJudgeResult }>();
-const DEDUPE_TTL_MS = 10 * 60_000;
+export const judgeDedupeTtlMs = (): number => {
+  const n = Number(process.env.KALSHI_PERP_AI_JUDGE_DEDUPE_MIN ?? 60);
+  return (Number.isFinite(n) && n > 0 ? Math.min(n, 24 * 60) : 60) * 60_000;
+};
+/** Dedupe identity: the setup, not the tick. Entry price is deliberately
+ *  absent (Dec 14) — the same strategy/ticker/direction re-firing inside
+ *  the TTL reuses the verdict and buys no second call. */
 export function judgeCandidateKey(c: PerpJudgeCandidate): string {
-  return `${c.userId}|${c.strategy}|${c.ticker}|${c.direction}|${c.entryPrice}`;
+  return `${c.userId}|${c.strategy}|${c.ticker}|${c.direction}`;
 }
 export function clearJudgeDedupe(): void { _judged.clear(); }
+
+// ── daily call cap (in-process; the pool cap is the hard ceiling) ───────────
+export const judgeDailyCap = (): number => {
+  const n = Number(process.env.KALSHI_PERP_AI_JUDGE_DAILY_CAP ?? 24);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(Math.min(n, 500)) : 24;
+};
+const _judgeCallsToday = new Map<string, number>();
+const judgeDayKey = (userId: number, nowMs: number) =>
+  `${userId}|${new Date(nowMs).toISOString().slice(0, 10)}`;
+export function judgeCallsToday(userId: number, nowMs: number = Date.now()): number {
+  return _judgeCallsToday.get(judgeDayKey(userId, nowMs)) ?? 0;
+}
+export function clearJudgeDailyCap(): void { _judgeCallsToday.clear(); }
 
 /** Injectable call seam for the check script: the real implementation
  *  buys one engine-marked AI call; checks substitute a fake and count
@@ -351,7 +383,7 @@ async function realJudgeCall(c: PerpJudgeCandidate): Promise<{ content: string; 
     ],
     response_format: { type: 'json_object' },
     temperature: 0.3,
-    max_tokens: 300,
+    max_tokens: 180,
   });
   const timeout = new Promise<never>((_, reject) => {
     const t = setTimeout(() => reject(new Error(`judge call timed out after ${judgeTimeoutMs()}ms`)), judgeTimeoutMs());
@@ -365,18 +397,27 @@ async function realJudgeCall(c: PerpJudgeCandidate): Promise<{ content: string; 
  * Judge one candidate. NEVER throws and NEVER returns anything the lane
  * could gate on accidentally — the result is a record, not a decision:
  * callers stamp it on the context row and open the trade regardless.
- * Returns null only when the judge is switched off (no verdict recorded).
+ * Always returns a result: switched off or daily-capped candidates get
+ * no_verdict with the reason class, so every opened trade's context row
+ * explains its verdict state (Dec 14 — silent NULLs hid why 362/366
+ * closes had no verdict).
  */
 export async function judgeKalshiPerpCandidate(
   c: PerpJudgeCandidate,
   deps: JudgeCallDeps = {},
-): Promise<PerpAiJudgeResult | null> {
-  if (!kalshiPerpAiJudgeEnabled()) return null;
+): Promise<PerpAiJudgeResult> {
+  if (!kalshiPerpAiJudgeEnabled()) {
+    return noVerdict('disabled', 'judge switched off (KALSHI_PERP_AI_JUDGE=off) — entry not scored');
+  }
   const key = judgeCandidateKey(c);
   const hit = _judged.get(key);
-  if (hit && Date.now() - hit.at < DEDUPE_TTL_MS) {
+  if (hit && Date.now() - hit.at < judgeDedupeTtlMs()) {
     return { ...hit.result, metered: false, deduped: true };
   }
+  if (judgeCallsToday(c.userId) >= judgeDailyCap()) {
+    return noVerdict('daily_cap', `judge daily cap reached (${judgeDailyCap()} calls) — entry not scored, pool preserved`);
+  }
+  _judgeCallsToday.set(judgeDayKey(c.userId, Date.now()), judgeCallsToday(c.userId) + 1);
   let result: PerpAiJudgeResult;
   try {
     const callAi = deps.callAi ?? realJudgeCall;
@@ -394,9 +435,18 @@ export async function judgeKalshiPerpCandidate(
       console.warn(`[kalshi-perp-ai-judge] ${c.ticker} ${c.strategy}: ${String(e?.message || e).slice(0, 160)}`);
     }
   }
-  _judged.set(key, { at: Date.now(), result });
+  // Only real verdicts dedupe-cache: a no_verdict (budget/provider)
+  // must not suppress a retry for the whole TTL once the pool refills,
+  // and a budget refusal bought nothing, so it does not consume the
+  // daily cap either.
+  if (result.verdict !== 'no_verdict') {
+    _judged.set(key, { at: Date.now(), result });
+  } else if (result.failure === 'budget') {
+    const k = judgeDayKey(c.userId, Date.now());
+    _judgeCallsToday.set(k, Math.max(0, judgeCallsToday(c.userId) - 1));
+  }
   if (_judged.size > 500) {
-    const cutoff = Date.now() - DEDUPE_TTL_MS;
+    const cutoff = Date.now() - judgeDedupeTtlMs();
     _judged.forEach((v, k) => { if (v.at < cutoff) _judged.delete(k); });
   }
   return result;

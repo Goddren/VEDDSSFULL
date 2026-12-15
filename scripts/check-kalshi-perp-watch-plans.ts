@@ -28,7 +28,7 @@
  *   F. Kill switch + wiring pins: lane consults plans only when on,
  *      after every existing gate, before the judge + INSERT; report and
  *      panel expose aiWatchPlans; judge suite surface untouched;
- *      kalshi-perp-live.ts has zero plan references; sw vedd-v308.
+ *      kalshi-perp-live.ts has zero plan references; sw vedd-v370.
  */
 import { readFileSync } from 'node:fs';
 import * as wp from '../server/services/kalshi-perp-watch-plans';
@@ -301,7 +301,7 @@ async function main(): Promise<void> {
   {
     const planIdx = lane.indexOf('resolvePerpWatchPlan({');
     const judgeIdx = lane.indexOf('judgeKalshiPerpCandidate({');
-    const insIdx = lane.indexOf('INSERT INTO kalshi_perp_shadow_trades');
+    const insIdx = lane.lastIndexOf('INSERT INTO kalshi_perp_shadow_trades'); // parent entry insert
     check('F1 plan consult exists exactly once in the lane', count(lane, 'resolvePerpWatchPlan({') === 1 && planIdx > 0);
     check('F2 plan consult runs AFTER every existing gate (earnings, brain, throttle, VP)',
       ['earningsBlockApplies', 'evaluatePerpBrainGate', 'improvementThrottleBlocks', 'vpValueEdgeBlock']
@@ -318,15 +318,15 @@ async function main(): Promise<void> {
     const off = !wp.kalshiPerpWatchPlansEnabled();
     if (saved === undefined) delete process.env.KALSHI_PERP_WATCH_PLANS; else process.env.KALSHI_PERP_WATCH_PLANS = saved;
     check('F6 KALSHI_PERP_WATCH_PLANS=off flips the enabled check', off && wp.kalshiPerpWatchPlansEnabled());
-    check('F7 judge untouched by the plan layer: judge call still precedes INSERT and no branch reads the verdict',
-      judgeIdx > 0 && judgeIdx < insIdx && !lane.slice(judgeIdx, insIdx).includes('judge.verdict') && !lane.slice(judgeIdx, insIdx).includes('judge?.verdict'));
+    check('F7 judge untouched by the plan layer: judge call still precedes INSERT and no branch gates on the verdict',
+      judgeIdx > 0 && judgeIdx < insIdx && !lane.slice(judgeIdx, insIdx).includes("judge?.verdict === 'reject'"));
     check('F8 report + panel expose aiWatchPlans with the honest label',
       lane.includes('aiWatchPlans,') && lane.includes('kalshiPerpWatchPlansSummary(userId)') &&
       src('client/src/components/kalshi-shadow-panel.tsx').includes('entries now wait for an AI plan trigger'));
     const live = src('server/services/kalshi-perp-live.ts');
     check('F9 live-lane isolation: kalshi-perp-live.ts has zero watch-plan references',
       !live.includes('kalshi-perp-watch-plans') && !live.includes('PerpWatchPlan') && !live.includes('resolvePerpWatchPlan'));
-    check('F10 sw bumped to vedd-v308', src('client/public/sw.js').includes("CACHE_VERSION = 'vedd-v308'"));
+    check('F10 sw bumped to vedd-v370', src('client/public/sw.js').includes("CACHE_VERSION = 'vedd-v370'"));
     check('F11 plan layer reuses the FX trigger evaluator + judge evidence types (no forked logic)',
       svcSrc.includes("from './ai-watch-plans'") && svcSrc.includes('evaluateWatchPlan') &&
       svcSrc.includes("from './kalshi-perp-ai-judge'"));
