@@ -683,6 +683,11 @@ const brainLearningIntervals: Record<number, ReturnType<typeof setInterval>> = {
 // independent of the full market scan, so open positions are protected quickly.
 const positionMonitorIntervals: Record<number, ReturnType<typeof setInterval>> = {};
 const _monitorBusy: Record<number, boolean> = {};
+// Scan-chain heartbeat timers. NEVER store these on EngineState: the status
+// route serializes state to JSON and a Timeout is circular — res.json threw,
+// the status response hung, and the dashboard stayed on "Ignite Engine"
+// forever while the engine was actually running (Dec 15, 2026).
+const scanHeartbeatIntervals: Record<number, ReturnType<typeof setInterval>> = {};
 
 // Durable mirror of per-user LiveEngineConfig overrides (propFirmMode,
 // consistency-rule settings, etc.) — this whole module otherwise holds
@@ -8800,7 +8805,7 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
 function scheduleScan(userId: number): void {
   const state = engineStates[userId];
   // bugscan independent heartbeat: watchdog inside timer can't see a dead chain
-  if (state && !(state as any)._scanHeartbeat) { (state as any)._scanHeartbeat = setInterval(()=>{ const st=engineStates[userId]; if(!st||st.status!=='running')return; const last=st.lastScanAt?new Date(st.lastScanAt).getTime():0; if(Date.now()-last>900000 && !st.currentlyScanning){ console.error(`[fx-scan] heartbeat: chain stale user=${userId} last=${st.lastScanAt}, re-arming`); recordProcessError('guardedJob',new Error('fx scan chain stale'),'fx-scan-heartbeat'); scheduleScan(userId);} },300000); (state as any)._scanHeartbeat.unref?.(); }
+  if (state && !scanHeartbeatIntervals[userId]) { scanHeartbeatIntervals[userId] = setInterval(()=>{ const st=engineStates[userId]; if(!st||st.status!=='running')return; const last=st.lastScanAt?new Date(st.lastScanAt).getTime():0; if(Date.now()-last>900000 && !st.currentlyScanning){ console.error(`[fx-scan] heartbeat: chain stale user=${userId} last=${st.lastScanAt}, re-arming`); recordProcessError('guardedJob',new Error('fx scan chain stale'),'fx-scan-heartbeat'); scheduleScan(userId);} },300000); (scanHeartbeatIntervals[userId] as any).unref?.(); }
   if (!state || state.status !== 'running') return;
   const interval = getAdaptiveScanInterval(state.config);
   // Crash-hunt hardening (2026-11-16): the re-arm used to sit AFTER the
@@ -10019,6 +10024,10 @@ export function emergencyStopEngine(userId: number): EngineState | null {
   // Persist STOPPED before anything else: an emergency stop must survive a
   // deploy. A breached account must not quietly resume trading on restart.
   _persistFxRunState(userId, false);
+  if (scanHeartbeatIntervals[userId]) {
+    clearInterval(scanHeartbeatIntervals[userId]);
+    delete scanHeartbeatIntervals[userId];
+  }
 
   const state = engineStates[userId];
   if (state) {
@@ -10318,6 +10327,10 @@ export function stopLiveEngine(userId: number): EngineState | null {
   // A deliberate stop must persist — otherwise the next deploy would restore an
   // engine the user intentionally turned off.
   _persistFxRunState(userId, false);
+  if (scanHeartbeatIntervals[userId]) {
+    clearInterval(scanHeartbeatIntervals[userId]);
+    delete scanHeartbeatIntervals[userId];
+  }
   if (engineIntervals[userId]) {
     clearInterval(engineIntervals[userId]);
     delete engineIntervals[userId];
@@ -10362,6 +10375,7 @@ export function getLiveEngineState(userId: number): EngineState | null {
   return s || null;
 }
 
+export { serializeEngineState } from './engine-state-serialize';
 export function getLiveEngineActivity(userId: number, limit: number = 50): LiveActivity[] {
   const state = engineStates[userId];
   if (!state) return [];

@@ -21862,7 +21862,7 @@ Respond with ONLY valid JSON:
   });
 
   // ==================== VEDD AI LIVE TRADING ENGINE ====================
-  const { startLiveEngine, stopLiveEngine, emergencyStopEngine, getLiveEngineState, getLiveEngineActivity, updateLiveEngineConfig, getPendingMT5Signals, confirmMT5Signal, getAllMT5Signals, recordTradeResult, registerMT5Account, heartbeatMT5Account, getMT5Accounts, setMT5AccountReceiveSignals } = await import('./services/live-trading-engine');
+  const { startLiveEngine, stopLiveEngine, emergencyStopEngine, getLiveEngineState, serializeEngineState, getLiveEngineActivity, updateLiveEngineConfig, getPendingMT5Signals, confirmMT5Signal, getAllMT5Signals, recordTradeResult, registerMT5Account, heartbeatMT5Account, getMT5Accounts, setMT5AccountReceiveSignals } = await import('./services/live-trading-engine');
 
   // ==================== STRATEGY WIZARD (spec / backtest / saved strategies) ====================
   // The wizard's strategies are StrategySpec objects (strategy-spec.ts):
@@ -22679,7 +22679,7 @@ Respond with ONLY valid JSON:
           ? Object.fromEntries(Object.entries(pairLotOverrides).map(([k, v]) => [k, Number(v)]).filter(([, v]) => !isNaN(v as number)))
           : undefined,
       });
-      res.json({ success: true, state });
+      res.json({ success: true, state: serializeEngineState(state) });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -22689,7 +22689,7 @@ Respond with ONLY valid JSON:
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
     const userId = (req.user as User).id;
     const state = stopLiveEngine(userId);
-    res.json({ success: true, state });
+    res.json({ success: true, state: serializeEngineState(state) });
   });
 
   app.post("/api/vedd-live-engine/emergency-stop", async (req: Request, res: Response) => {
@@ -22704,7 +22704,7 @@ Respond with ONLY valid JSON:
       userId = (req.user as User).id;
     }
     const state = emergencyStopEngine(userId);
-    res.json({ success: true, halted: true, message: 'Emergency stop executed. CLOSE_ALL signal queued for MT5 EA.', state });
+    res.json({ success: true, halted: true, message: 'Emergency stop executed. CLOSE_ALL signal queued for MT5 EA.', state: serializeEngineState(state) });
   });
 
   app.get("/api/vedd-live-engine/status", async (req: Request, res: Response) => {
@@ -22722,7 +22722,7 @@ Respond with ONLY valid JSON:
       progressPct:   gt.progressPercent ?? (gt.weeklyTarget > 0 ? Math.round((gt.currentProfit / gt.weeklyTarget) * 100) : 0),
     } : undefined;
 
-    res.json({ ...state, weeklyProgress });
+    res.json({ ...serializeEngineState(state), weeklyProgress });
   });
 
   app.get("/api/vedd-live-engine/activity", async (req: Request, res: Response) => {
@@ -22756,7 +22756,7 @@ Respond with ONLY valid JSON:
     const userId = (req.user as User).id;
     const state = updateLiveEngineConfig(userId, req.body);
     if (!state) return res.status(400).json({ error: 'Engine not running' });
-    res.json({ success: true, state });
+    res.json({ success: true, state: serializeEngineState(state) });
   });
 
   // ── Markov Chain Probability Routes ──────────────────────────────────────
@@ -23112,7 +23112,7 @@ Respond with ONLY valid JSON:
       res.json({
         success: true,
         message: 'All trading engines stopped. MT5 EA will receive CLOSE_ALL signal on next poll. Kalshi/Polymarket engines stopped opening new positions — existing open positions are NOT auto-closed by kill-all; close them from their respective panels.',
-        forex: { isRunning: forexState?.isRunning ?? false },
+        forex: { isRunning: forexState?.status === 'running' },
         polymarket: { isRunning: polyState.isRunning },
         polymarketUs: { isRunning: pmUsState.isRunning },
         kalshi: { isRunning: kalshiState.isRunning },

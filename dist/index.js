@@ -46645,6 +46645,38 @@ var init_tl_risk_settings = __esm({
   }
 });
 
+// server/services/engine-state-serialize.ts
+function serializeEngineState(state) {
+  if (!state) return null;
+  const seen = /* @__PURE__ */ new WeakSet();
+  const clean2 = (v2) => {
+    if (v2 === null || v2 === void 0) return v2;
+    if (typeof v2 === "function") return void 0;
+    if (typeof v2 !== "object") return v2;
+    if (v2 instanceof Date) return v2.toISOString();
+    if (v2 instanceof Set) return Array.from(v2).map(clean2);
+    if (v2 instanceof Map) return Object.fromEntries(Array.from(v2.entries()).map(([k2, val]) => [k2, clean2(val)]));
+    const proto = Object.getPrototypeOf(v2);
+    if (!Array.isArray(v2) && proto !== Object.prototype && proto !== null) return void 0;
+    if (seen.has(v2)) return void 0;
+    seen.add(v2);
+    if (Array.isArray(v2)) return v2.map(clean2);
+    const out = {};
+    for (const [k2, val] of Object.entries(v2)) {
+      if (k2.startsWith("_")) continue;
+      const c = clean2(val);
+      if (c !== void 0) out[k2] = c;
+    }
+    return out;
+  };
+  return clean2(state);
+}
+var init_engine_state_serialize = __esm({
+  "server/services/engine-state-serialize.ts"() {
+    "use strict";
+  }
+});
+
 // server/services/fx-decision-shadow.ts
 var fx_decision_shadow_exports = {};
 __export(fx_decision_shadow_exports, {
@@ -48982,6 +49014,7 @@ __export(live_trading_engine_exports, {
   recordTradeResult: () => recordTradeResult,
   registerMT5Account: () => registerMT5Account,
   restoreFxEngineStateFromDb: () => restoreFxEngineStateFromDb,
+  serializeEngineState: () => serializeEngineState,
   setMT5AccountReceiveSignals: () => setMT5AccountReceiveSignals,
   setModelLock: () => setModelLock,
   startFxLeaderElection: () => startFxLeaderElection,
@@ -55626,8 +55659,8 @@ async function processDecision(userId, decision, newsCtx) {
 }
 function scheduleScan(userId) {
   const state = engineStates[userId];
-  if (state && !state._scanHeartbeat) {
-    state._scanHeartbeat = setInterval(() => {
+  if (state && !scanHeartbeatIntervals[userId]) {
+    scanHeartbeatIntervals[userId] = setInterval(() => {
       const st = engineStates[userId];
       if (!st || st.status !== "running") return;
       const last3 = st.lastScanAt ? new Date(st.lastScanAt).getTime() : 0;
@@ -55637,7 +55670,7 @@ function scheduleScan(userId) {
         scheduleScan(userId);
       }
     }, 3e5);
-    state._scanHeartbeat.unref?.();
+    scanHeartbeatIntervals[userId].unref?.();
   }
   if (!state || state.status !== "running") return;
   const interval = getAdaptiveScanInterval(state.config);
@@ -56539,6 +56572,10 @@ function emergencyStopEngine(userId) {
     delete brainLearningIntervals[userId];
   }
   _persistFxRunState(userId, false);
+  if (scanHeartbeatIntervals[userId]) {
+    clearInterval(scanHeartbeatIntervals[userId]);
+    delete scanHeartbeatIntervals[userId];
+  }
   const state = engineStates[userId];
   if (state) {
     state.status = "stopped";
@@ -56766,6 +56803,10 @@ function checkFloatingDrawdown(userId, floating) {
 }
 function stopLiveEngine(userId) {
   _persistFxRunState(userId, false);
+  if (scanHeartbeatIntervals[userId]) {
+    clearInterval(scanHeartbeatIntervals[userId]);
+    delete scanHeartbeatIntervals[userId];
+  }
   if (engineIntervals[userId]) {
     clearInterval(engineIntervals[userId]);
     delete engineIntervals[userId];
@@ -56919,7 +56960,7 @@ function getModelLockStatus(userId) {
   if (!state) return { locked: false, openPositions: 0 };
   return { locked: state.modelLocked, openPositions: state.openPositionCount };
 }
-var MAJOR_RELEASE_KEYWORDS, FX_MAX_OPEN_PER_SYMBOL, FX_SYMBOL_COOLDOWN_MS, mt5AccountQueues, mt5AccountRegistry, engineStates, engineIntervals, engineTimers, brainLearningIntervals, positionMonitorIntervals, _monitorBusy, persistedConfigOverrides, goalTrackerCache, ALL_STRATEGY_KEYS, _activityTableReady, _activityLastPrune, _activitySeen, _dxSkipTableReady, countedTradeKeys, h4BiasCache, H4_REFRESH_MS, TRAIL_METHOD_LABELS, xauPeakPts, xauLockedPts, btcInitialStop, btcLastStop, tlStopLatest, tlStopInitial, dxLockInitial, _fxTrailAppliedSl, _modelIdeaCache, NY_TIME_FMT, INDEX_BROKER_ALIASES, _orbChartCache, _sniperOrbCache, FX_LEADER_LOCK_KEY, FX_LEADER_STALE_MS, _fxLeaderClient, _fxIsLeader, _fxLeaderLoop, hardHalted;
+var MAJOR_RELEASE_KEYWORDS, FX_MAX_OPEN_PER_SYMBOL, FX_SYMBOL_COOLDOWN_MS, mt5AccountQueues, mt5AccountRegistry, engineStates, engineIntervals, engineTimers, brainLearningIntervals, positionMonitorIntervals, _monitorBusy, scanHeartbeatIntervals, persistedConfigOverrides, goalTrackerCache, ALL_STRATEGY_KEYS, _activityTableReady, _activityLastPrune, _activitySeen, _dxSkipTableReady, countedTradeKeys, h4BiasCache, H4_REFRESH_MS, TRAIL_METHOD_LABELS, xauPeakPts, xauLockedPts, btcInitialStop, btcLastStop, tlStopLatest, tlStopInitial, dxLockInitial, _fxTrailAppliedSl, _modelIdeaCache, NY_TIME_FMT, INDEX_BROKER_ALIASES, _orbChartCache, _sniperOrbCache, FX_LEADER_LOCK_KEY, FX_LEADER_STALE_MS, _fxLeaderClient, _fxIsLeader, _fxLeaderLoop, hardHalted;
 var init_live_trading_engine = __esm({
   "server/services/live-trading-engine.ts"() {
     "use strict";
@@ -56953,6 +56994,7 @@ var init_live_trading_engine = __esm({
     init_markov_chain();
     init_breakoutEngine();
     init_db();
+    init_engine_state_serialize();
     MAJOR_RELEASE_KEYWORDS = [
       "cpi",
       "consumer price",
@@ -56980,6 +57022,7 @@ var init_live_trading_engine = __esm({
     brainLearningIntervals = {};
     positionMonitorIntervals = {};
     _monitorBusy = {};
+    scanHeartbeatIntervals = {};
     persistedConfigOverrides = {};
     goalTrackerCache = {};
     ALL_STRATEGY_KEYS = [
@@ -108119,9 +108162,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "fdbe2aae-dirty";
-var BUILD_BRANCH = "fix/engine-p1-followups";
-var BUILT_AT = "2026-12-15T09:18:51.504Z";
+var BUILD_COMMIT = "9ba1060f-dirty";
+var BUILD_BRANCH = "fix/ignite-status-circular";
+var BUILT_AT = "2026-12-15T09:49:02.222Z";
 
 // server/stripe.ts
 init_db();
@@ -132723,7 +132766,7 @@ Respond with ONLY valid JSON:
       res2.status(500).json({ error: "Failed to load brain summary" });
     }
   });
-  const { startLiveEngine: startLiveEngine2, stopLiveEngine: stopLiveEngine2, emergencyStopEngine: emergencyStopEngine2, getLiveEngineState: getLiveEngineState2, getLiveEngineActivity: getLiveEngineActivity2, updateLiveEngineConfig: updateLiveEngineConfig2, getPendingMT5Signals: getPendingMT5Signals2, confirmMT5Signal: confirmMT5Signal2, getAllMT5Signals: getAllMT5Signals2, recordTradeResult: recordTradeResult2, registerMT5Account: registerMT5Account2, heartbeatMT5Account: heartbeatMT5Account2, getMT5Accounts: getMT5Accounts2, setMT5AccountReceiveSignals: setMT5AccountReceiveSignals2 } = await Promise.resolve().then(() => (init_live_trading_engine(), live_trading_engine_exports));
+  const { startLiveEngine: startLiveEngine2, stopLiveEngine: stopLiveEngine2, emergencyStopEngine: emergencyStopEngine2, getLiveEngineState: getLiveEngineState2, serializeEngineState: serializeEngineState2, getLiveEngineActivity: getLiveEngineActivity2, updateLiveEngineConfig: updateLiveEngineConfig2, getPendingMT5Signals: getPendingMT5Signals2, confirmMT5Signal: confirmMT5Signal2, getAllMT5Signals: getAllMT5Signals2, recordTradeResult: recordTradeResult2, registerMT5Account: registerMT5Account2, heartbeatMT5Account: heartbeatMT5Account2, getMT5Accounts: getMT5Accounts2, setMT5AccountReceiveSignals: setMT5AccountReceiveSignals2 } = await Promise.resolve().then(() => (init_live_trading_engine(), live_trading_engine_exports));
   const wizardTfMap = { M1: "1min", M5: "5min", M15: "15min", M30: "30min", H1: "1h", H4: "4h", D1: "1day" };
   app2.post("/api/strategy-wizard/spec-backtest", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
@@ -133386,7 +133429,7 @@ Respond with ONLY valid JSON:
         volatileCapMode: ["risk_scaled", "user_only"].includes(volatileCapMode) ? volatileCapMode : void 0,
         pairLotOverrides: pairLotOverrides && typeof pairLotOverrides === "object" ? Object.fromEntries(Object.entries(pairLotOverrides).map(([k2, v2]) => [k2, Number(v2)]).filter(([, v2]) => !isNaN(v2))) : void 0
       });
-      res2.json({ success: true, state });
+      res2.json({ success: true, state: serializeEngineState2(state) });
     } catch (err) {
       res2.status(500).json({ error: err.message });
     }
@@ -133395,7 +133438,7 @@ Respond with ONLY valid JSON:
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     const userId = req.user.id;
     const state = stopLiveEngine2(userId);
-    res2.json({ success: true, state });
+    res2.json({ success: true, state: serializeEngineState2(state) });
   });
   app2.post("/api/vedd-live-engine/emergency-stop", async (req, res2) => {
     const apiKey = req.headers["x-api-key"] || req.body?.apiKey;
@@ -133409,7 +133452,7 @@ Respond with ONLY valid JSON:
       userId = req.user.id;
     }
     const state = emergencyStopEngine2(userId);
-    res2.json({ success: true, halted: true, message: "Emergency stop executed. CLOSE_ALL signal queued for MT5 EA.", state });
+    res2.json({ success: true, halted: true, message: "Emergency stop executed. CLOSE_ALL signal queued for MT5 EA.", state: serializeEngineState2(state) });
   });
   app2.get("/api/vedd-live-engine/status", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
@@ -133422,7 +133465,7 @@ Respond with ONLY valid JSON:
       targetProfit: gt2.weeklyTarget ?? 0,
       progressPct: gt2.progressPercent ?? (gt2.weeklyTarget > 0 ? Math.round(gt2.currentProfit / gt2.weeklyTarget * 100) : 0)
     } : void 0;
-    res2.json({ ...state, weeklyProgress });
+    res2.json({ ...serializeEngineState2(state), weeklyProgress });
   });
   app2.get("/api/vedd-live-engine/activity", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
@@ -133450,7 +133493,7 @@ Respond with ONLY valid JSON:
     const userId = req.user.id;
     const state = updateLiveEngineConfig2(userId, req.body);
     if (!state) return res2.status(400).json({ error: "Engine not running" });
-    res2.json({ success: true, state });
+    res2.json({ success: true, state: serializeEngineState2(state) });
   });
   app2.get("/api/markov/overview", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
@@ -133772,7 +133815,7 @@ Respond with ONLY valid JSON:
       res2.json({
         success: true,
         message: "All trading engines stopped. MT5 EA will receive CLOSE_ALL signal on next poll. Kalshi/Polymarket engines stopped opening new positions \u2014 existing open positions are NOT auto-closed by kill-all; close them from their respective panels.",
-        forex: { isRunning: forexState?.isRunning ?? false },
+        forex: { isRunning: forexState?.status === "running" },
         polymarket: { isRunning: polyState.isRunning },
         polymarketUs: { isRunning: pmUsState.isRunning },
         kalshi: { isRunning: kalshiState.isRunning }
