@@ -134,7 +134,7 @@ export default function AIGovernancePage() {
 
   function exportAuditLog() {
     const lines = [
-      "VEDD Technologies, LLC — AI Ethics & Governance Audit Log",
+      "VEDDBUILD — AI Ethics & Governance Audit Log",
       "Generated: " + new Date().toLocaleString(),
       "=".repeat(60),
       "",

@@ -3793,7 +3793,7 @@ var init_schema = __esm({
       userId: integer("user_id").references(() => users.id).notNull(),
       moduleId: integer("module_id").references(() => workforceModules.id),
       courseId: integer("course_id"),
-      // client-side Workforce Academy COURSES[] id (1-13) — the actual course this certificate was earned for
+      // client-side Workforce Academy COURSES[] id (1-14) — the actual course this certificate was earned for
       certificateType: text("certificate_type").default("module"),
       // 'module'|'program'|'ambassador'|'workforce'
       certificateId: text("certificate_id").notNull().unique(),
@@ -47114,7 +47114,7 @@ Return ONLY valid JSON, no markdown, no extra text.`;
 }
 async function generateWorkforceCurriculum(params) {
   const client2 = await getUniversalAIClientForUser(params.userId || 0).catch(() => null);
-  const systemPrompt = `You are an expert workforce development curriculum designer for VEDD Technologies, LLC \u2014 an AI trading education and community finance platform. VEDD serves underrepresented communities, offering AI literacy, digital skills, financial planning, and trading education aligned with DOL WIOA, NSF AI Workforce, SBA, CDFI Fund, and EDA grant programs. All curricula must be inclusive, practical, and measurable for grant reporting.`;
+  const systemPrompt = `You are an expert workforce development curriculum designer for VEDDBUILD \u2014 an AI trading education and community finance platform. VEDD serves underrepresented communities, offering AI literacy, digital skills, financial planning, and trading education aligned with DOL WIOA, NSF AI Workforce, SBA, CDFI Fund, and EDA grant programs. All curricula must be inclusive, practical, and measurable for grant reporting.`;
   const userPrompt = `Design a complete workforce training curriculum with these parameters:
 
 Title: ${params.title}

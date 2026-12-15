@@ -115,13 +115,13 @@ export default function CompliancePage() {
     setTimeout(() => {
       setGenerating(false);
       setGeneratedPolicy(`${selectedPolicyType.toUpperCase()}
-VEDD Technologies, LLC
+VEDDBUILD
 Version: Current | Effective Date: ${new Date().toLocaleDateString()}
 =======================================================
 
 1. PURPOSE
 ----------
-This policy establishes VEDD Technologies, LLC's commitment to responsible operations
+This policy establishes VEDDBUILD's commitment to responsible operations
 in accordance with applicable federal, state, and grant compliance requirements.
 This policy supports VEDD's eligibility for federal grant programs including those
 administered by the NSF, DOL, SBA, EDA, and CDFI Fund.
@@ -129,11 +129,11 @@ administered by the NSF, DOL, SBA, EDA, and CDFI Fund.
 2. SCOPE
 --------
 This policy applies to all VEDD employees, contractors, ambassadors, and technology
-systems operated by or on behalf of VEDD Technologies, LLC.
+systems operated by or on behalf of VEDDBUILD.
 
 3. POLICY STATEMENT
 -------------------
-VEDD Technologies is committed to operating with the highest standards of integrity,
+VEDDBUILD is committed to operating with the highest standards of integrity,
 transparency, and accountability. All operations shall comply with applicable law,
 grant award conditions, and the ethical guidelines established by VEDD's governance
 committee.
@@ -161,11 +161,11 @@ termination, and/or notification to relevant grant authorities.
 This policy is reviewed annually and updated as needed to reflect changes in law,
 grant requirements, or organizational needs.
 
-Approved by: VEDD Technologies Governance Committee
+Approved by: VEDDBUILD Governance Committee
 Effective: ${new Date().toLocaleDateString()}
 Next Review: ${new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toLocaleDateString()}
 =======================================================
-VEDD Technologies, LLC | veddbuild.com`);
+VEDDBUILD | veddbuild.xyz`);
       toast({ title: "Policy Generated", description: "Download or copy to your document management system." });
     }, 2200);
   }

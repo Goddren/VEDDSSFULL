@@ -7,7 +7,7 @@
  * in the catalog AND in LESSON_CONTENT with 4 lessons whose media comes
  * from the manifest; the lesson player renders the video + cards block;
  * the assessment exists; the produced media files exist (non-empty) in
- * the production folders; sw is bumped to vedd-v322.
+ * the production folders; sw cache version is current.
  *
  * Media dir: BUSINESS_MEDIA_DIR env, default ~/workspace/lesson-videos/business-track.
  * Run: npx tsx scripts/check-business-course.ts
@@ -41,14 +41,14 @@ check('LESSON_CONTENT has course 14', /\n  14: \{/.test(page));
 for (let i = 0; i < 4; i++) {
   check(`lesson ${i + 1} media wired from manifest`, page.includes(`media: { videoUrl: BUSINESS_LESSONS[${i}].videoUrl, cards: BUSINESS_LESSONS[${i}].cards }`));
 }
-check('Lesson type has optional media', page.includes('media?: { videoUrl: string; cards: string[] };'));
-check('player renders a video for lesson media', page.includes('src={lesson.media.videoUrl}'));
-check('player renders the card strip', page.includes('lesson.media.cards.map'));
+check('Lesson type has optional media', page.includes('media?: { videoUrl?: string; cards: string[] };'));
+check('player renders a video for lesson media', page.includes('src={lessonVisuals.videoUrl}'));
+check('player renders the card strip', page.includes('lessonVisuals.cards'));
 check('assessment cert title', page.includes('certTitle: "AI for Business Owners — VEDD Workforce Academy Certified"'));
 check('assessment passing score 80', page.includes('passingScore: 80'));
 
 console.log('── sw ──');
-check('sw bumped to vedd-v322', read('client/public/sw.js').includes("const CACHE_VERSION = 'vedd-v322';"));
+check('sw bumped (vedd-v366+)', /const CACHE_VERSION = 'vedd-v(3[6-9][0-9]|[4-9][0-9][0-9])';/.test(read('client/public/sw.js')));
 
 console.log('── produced media ──');
 const mediaRoot = process.env.BUSINESS_MEDIA_DIR || path.join(os.homedir(), 'workspace/lesson-videos/business-track');

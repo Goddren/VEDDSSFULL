@@ -14,6 +14,7 @@ import { getRequestCookie } from "./utils/cookies";
 import { storage } from "./storage";
 import { User, userApiKeys, users, subscriptionPlans, optionsEngineTrades } from "@shared/schema";
 import { TOKEN_REWARDS, REFERRAL_SUBSCRIPTION_BASE_CREDITS, tierCommissionCredits, resolveAmbassadorTier } from "@shared/token-rewards";
+import { ACADEMY_COURSES, ACADEMY_LESSONS, ACADEMY_PROOF_LINE, COURSE14_PROOF_LINE, ORG_NAME, OUTCOMES_EMPTY_STATE, TESTIMONIAL_EMPTY_STATE } from "@shared/academy-proof";
 import { creditWalletWithCap } from "./services/wallet-cap";
 import { eq, and, sql, desc } from "drizzle-orm";
 import { db } from "./db";
@@ -854,10 +855,10 @@ const DAY_PLANS: Record<number, Omit<DayPlan,'day'|'week'|'platform'|'contentTyp
   },
   43: {
     theme:"Testimonials & Social Proof — The Power of Community",
-    mainPost:{ caption:"43 days in and the messages are coming in 💬 Things people have said after trying VEDD: 'I finally feel like I understand what I'm looking at on a chart' 'The confidence score changed how I evaluate setups' 'I didn't realise a platform could do all this' 'Got my first referral commission — this actually works' These aren't overnight transformations. They're 30-44 days of consistent use, learning, and action. The platform works. The system works. The only variable is whether YOU show up. Tomorrow is Day 44 — the graduation post. 44 days of showing up changes something in you. See you there 🏁", hashtags:["#VEDDtestimonials","#socialproof","#VEDD","#tradingresults","#communityvoices","#day43","#almostthere","#tradingplatform"], visualIdea:"Screenshot compilation of real DMs/comments from followers about VEDD or your content", ctaText:"Drop a 🙌 if you've been following this 44-day journey" },
-    storyIdea:"'Here's what people said after trying VEDD' — social proof story with real quotes",
+    mainPost:{ caption:"43 days in 💬 Real talk on proof: we don't invent testimonials. If VEDD helped you learn something real, say it in your own words and we'll quote you with permission — until then this slot stays honest and empty. Tomorrow is Day 44 — the graduation post. The only variable is whether YOU show up. See you there 🏁", hashtags:["#VEDD","#communityvoices","#day43","#almostthere","#tradingplatform"], visualIdea:"Only real DMs/comments from followers, shared with permission — no invented quotes", ctaText:"Drop a 🙌 if you've been following this 44-day journey" },
+    storyIdea:"Ask for real words from real learners — social proof only with permission, never invented",
     commentExamples:[{context:"Someone posting about being on the fence about VEDD",comment:"The best way to stop being on the fence is a 15-minute live walkthrough. After you see the analysis engine work on a real chart you've been watching, the fence disappears. Want me to book one?"},{context:"Someone who started using VEDD from your content",comment:"You MADE it! Seeing you go from skeptical to using it daily is what this whole 44-day thing is about. What's your favourite feature so far?"},{context:"Someone asking if it's worth the subscription",comment:"The question I'd ask is: if VEDD improved your trading by even 10% — is that worth $50/month? For most traders who are losing money on bad entries, the platform pays for itself quickly"}],
-    dmScript:"Hey [Name]! Day 43 — almost at the end of this 44-day journey. I collected testimonials from the community today and the results people are seeing are real. Want me to share a few stories from people who started where you are now?",
+    dmScript:"Hey [Name]! Day 43 — almost at the end of this 44-day journey. No invented testimonials here: if you want, I'll walk you through the free Academy myself and you can judge it firsthand.",
     dailyGoal:"Collect 5 real testimonials from your audience to share — social proof is your strongest close",
     tokensAvailable:10, proTip:"User-generated testimonials convert 5x better than your own claims. DM your engaged followers and ask: 'What's one thing that changed for you since following my content?' Compile and post",
   },
@@ -34354,7 +34355,7 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
       const dataFile = path.join(process.cwd(), "data", "curricula.json");
       let saved: any[] = [];
       try { saved = JSON.parse(fs.readFileSync(dataFile, "utf-8")); } catch {}
-      res.json({ modules: saved, total: saved.length + 12 });
+      res.json({ modules: saved, total: saved.length + ACADEMY_COURSES, academyCourses: ACADEMY_COURSES, academyLessons: ACADEMY_LESSONS });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -34461,6 +34462,22 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
   // GET /api/verify/:certId — PUBLIC certificate verification endpoint
   app.get("/api/verify/:certId", async (req: Request, res: Response) => {
     try {
+      // Persisted DB row is the source of truth; the legacy flat file is
+      // only a fallback for pre-DB certificates and must never shadow it.
+      const dbCert = await storage.getWorkforceCertificateByCertId(req.params.certId);
+      if (dbCert) {
+        return res.json({
+          valid: true,
+          certId: dbCert.certificateId,
+          recipientName: dbCert.recipientName,
+          courseTitle: dbCert.title,
+          score: dbCert.score,
+          issuedDate: dbCert.issuedAt,
+          issuer: `${ORG_NAME} — Workforce Academy`,
+          ceuHours: dbCert.ceuHours,
+          grantFrameworks: dbCert.grantFrameworks,
+        });
+      }
       const dataFile = path.join(process.cwd(), "data", "certificates.json");
       let certs: any[] = [];
       try { certs = JSON.parse(fs.readFileSync(dataFile, "utf-8")); } catch {}
@@ -34473,7 +34490,7 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
         courseTitle: cert.title,
         score: cert.score,
         issuedDate: cert.date,
-        issuer: "VEDD Technologies, LLC — Workforce Academy",
+        issuer: `${ORG_NAME} — Workforce Academy`,
         ceuHours: cert.ceuHours,
         grantFrameworks: cert.grantFrameworks,
       });
@@ -34489,13 +34506,15 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Unauthorized" });
     try {
       res.json({
-        participants: 1247,
-        completions: 892,
-        certificates: 384,
-        avgSkillsGain: 67,
-        jobPlacements: 43,
-        communityPartners: 28,
-        period: "Q2_2025",
+        participants: null,
+        completions: null,
+        certificates: null,
+        avgSkillsGain: null,
+        jobPlacements: null,
+        communityPartners: null,
+        outcomesNote: OUTCOMES_EMPTY_STATE,
+        academyProof: ACADEMY_PROOF_LINE,
+        course14Proof: COURSE14_PROOF_LINE,
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -34544,9 +34563,12 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
           { name: "Impact Measurement", score: 75, status: "active" },
           { name: "Compliance & Governance", score: 82, status: "active" },
         ],
-        grantOpportunities: 24,
-        certificatesIssued: 384,
-        activeParticipants: 1247,
+        grantOpportunities: null,
+        certificatesIssued: null,
+        activeParticipants: null,
+        outcomesNote: OUTCOMES_EMPTY_STATE,
+        academyProof: ACADEMY_PROOF_LINE,
+        course14Proof: COURSE14_PROOF_LINE,
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message });

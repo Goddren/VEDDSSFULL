@@ -3483,7 +3483,7 @@ export default function AmbassadorTrainingPage() {
 
   const copyVerificationLink = () => {
     if (certification) {
-      navigator.clipboard.writeText(`https://veddbuild.com/verify/${certification.certificateNumber}`);
+      navigator.clipboard.writeText(`https://veddbuild.xyz/verify/${certification.certificateNumber}`);
       toast({
         title: 'Copied!',
         description: 'Verification link copied to clipboard.'

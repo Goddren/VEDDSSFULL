@@ -3532,7 +3532,7 @@ export const workforceCertificates = pgTable("workforce_certificates", {
   id: serial("id").primaryKey(),
   userId: integer("user_id").references(() => users.id).notNull(),
   moduleId: integer("module_id").references(() => workforceModules.id),
-  courseId: integer("course_id"), // client-side Workforce Academy COURSES[] id (1-13) — the actual course this certificate was earned for
+  courseId: integer("course_id"), // client-side Workforce Academy COURSES[] id (1-14) — the actual course this certificate was earned for
   certificateType: text("certificate_type").default("module"), // 'module'|'program'|'ambassador'|'workforce'
   certificateId: text("certificate_id").notNull().unique(), // VEDD-CERT-XXXXX
   title: text("title").notNull(),

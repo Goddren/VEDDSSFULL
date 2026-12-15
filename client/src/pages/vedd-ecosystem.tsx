@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { Link, Redirect } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
+import { ACADEMY_COURSES, ACADEMY_LESSONS, ACADEMY_PROOF_LINE, COURSE14_PROOF_LINE, ORG_NAME, OUTCOMES_EMPTY_STATE, PORTFOLIO_HOST, TESTIMONIAL_EMPTY_STATE } from "@shared/academy-proof";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -216,46 +217,25 @@ function PillarCard({
 
 // ─── Grant Brief Dialog Content ───────────────────────────────────────────────
 
-const grantBriefTemplate = `VEDD TECHNOLOGIES, LLC
+const grantBriefTemplate = `${ORG_NAME}
 GRANT BRIEF — WORKFORCE DEVELOPMENT INITIATIVE
 Prepared: ${new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}
+Platform: ${PORTFOLIO_HOST}
 
 ORGANIZATION OVERVIEW
-VEDD Technologies, LLC is an AI-powered workforce development and community finance platform dedicated to closing the digital skills gap in underserved communities. Our seven-pillar ecosystem integrates AI literacy training, ethics governance, community impact measurement, and nonprofit integration to deliver measurable workforce outcomes.
+${ORG_NAME} (est. 2023, Tulsa, Oklahoma; solo founder Christopher Don Chism II) runs a live AI trading vault and a free Workforce Academy. ${ACADEMY_PROOF_LINE}
 
-MISSION STATEMENT
-To democratize access to AI skills training, financial literacy, and economic opportunity through technology-driven education, ensuring every community participant gains the competencies required for the 21st-century labor market.
+COURSE 14 — AI FOR BUSINESS OWNERS
+${COURSE14_PROOF_LINE}
 
-PROGRAM HIGHLIGHTS
-• 1,247 active program participants across workforce cohorts
-• 384 certificates issued to date through our AI Literacy curriculum
-• 28 community and employer partners including municipal workforce development boards
-• 6 active grant programs currently in reporting phase
-• 78% Grant Readiness Score on federal compliance and outcome-tracking systems
+OUTCOMES
+${OUTCOMES_EMPTY_STATE}
 
-WORKFORCE DEVELOPMENT PILLARS
-1. Workforce Academy Engine — AI literacy, skills assessments, job readiness
-2. Community Impact Layer — Digital equity, youth STEM, financial literacy
-3. AI Ethics & Data Governance — Bias detection, privacy enforcement, audit logging
-4. Research & Innovation Lab — Algorithm sandbox, wearable AI identity research
-5. Nonprofit Integration Hooks — Grant reporting, impact metrics, partnership management
-6. Impact Measurement System — Participant progress, skills gain, job placement tracking
-7. Compliance & Governance Layer — Cybersecurity posture, risk framework, audit logs
-
-ALIGNMENT WITH FEDERAL PRIORITIES
-VEDD Technologies directly addresses workforce transformation priorities outlined in the CHIPS and Science Act, DOL WIOA Title I, NSF INCLUDES, and EDA Tech Hub Program. Our data-driven impact measurement infrastructure ensures full compliance with OMB Uniform Guidance (2 CFR Part 200).
-
-REQUESTED FUNDING USE
-• Curriculum development and AI training content: 35%
-• Community outreach and participant support services: 30%
-• Technology infrastructure and platform development: 20%
-• Program evaluation and reporting: 10%
-• Administrative and indirect costs: 5%
+TESTIMONIALS
+${TESTIMONIAL_EMPTY_STATE}
 
 CONTACT
-VEDD Technologies, LLC
-Email: chris@madetomaximize.com
-Platform: vedd.ai`;
+${ORG_NAME} · ${PORTFOLIO_HOST}`;
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
@@ -412,16 +392,9 @@ const grantMatrix = [
 ];
 
 const activityFeed = [
-  { icon: "🎓", time: "2 min ago", action: "New enrollment in AI Literacy 101 — User #1,247 joined" },
-  { icon: "🏆", time: "14 min ago", action: "Certificate issued to User #384 — AI Fundamentals Completion" },
-  { icon: "🔍", time: "31 min ago", action: "Bias scan completed — 2 findings flagged in module output" },
-  { icon: "🤝", time: "1 hr ago", action: "Partner MOU signed: City of Atlanta Workforce Dev Board" },
-  { icon: "📊", time: "2 hr ago", action: "Impact report generated — Q1 2026 cohort outcomes exported" },
-  { icon: "🛡️", time: "3 hr ago", action: "Ethics guardrail triggered — decision audit log updated" },
-  { icon: "📝", time: "4 hr ago", action: "Grant brief submitted for NSF AI Workforce Initiative" },
-  { icon: "🌐", time: "5 hr ago", action: "New community partner onboarded: Atlanta Tech Village" },
-  { icon: "⚡", time: "6 hr ago", action: "Skills assessment completed — 12 participants, avg score 84%" },
-  { icon: "🔒", time: "8 hr ago", action: "Cybersecurity posture scan completed — 0 critical findings" },
+  { icon: "🎓", time: "Live", action: `Workforce Academy: ${ACADEMY_COURSES} courses, ${ACADEMY_LESSONS} lessons with visuals and audio` },
+  { icon: "🏆", time: "Live", action: "Course 14, AI for Business Owners — flagship + 3-session series, assessment and certificate" },
+  { icon: "📝", time: "Note", action: OUTCOMES_EMPTY_STATE },
 ];
 
 export default function VeddEcosystemPage() {
@@ -448,7 +421,7 @@ export default function VeddEcosystemPage() {
             <div className="flex items-center gap-2">
               <Sparkles className="h-5 w-5 text-amber-400" />
               <span className="text-amber-400 text-sm font-medium uppercase tracking-widest">
-                VEDD Technologies, LLC
+                VEDDBUILD
               </span>
             </div>
             <h1 className="text-4xl font-bold text-white leading-tight">
@@ -491,29 +464,29 @@ export default function VeddEcosystemPage() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <ImpactCard
             icon={Users}
-            value="1,247"
-            label="Total Participants"
+            value={String(ACADEMY_COURSES)}
+            label="Academy Courses"
             color="bg-blue-500"
             delay={0.1}
           />
           <ImpactCard
             icon={Award}
-            value="384"
-            label="Certificates Issued"
+            value={String(ACADEMY_LESSONS)}
+            label="Academy Lessons"
             color="bg-emerald-500"
             delay={0.15}
           />
           <ImpactCard
             icon={Globe}
-            value="28"
-            label="Community Partners"
+            value="—"
+            label="Partners (not reported yet)"
             color="bg-purple-500"
             delay={0.2}
           />
           <ImpactCard
             icon={TrendingUp}
-            value="6"
-            label="Active Grants"
+            value="—"
+            label="Active Grants (not reported yet)"
             color="bg-amber-500"
             delay={0.25}
           />
@@ -746,7 +719,7 @@ export default function VeddEcosystemPage() {
           transition={{ delay: 0.8 }}
           className="text-center text-white/20 text-xs pb-4"
         >
-          VEDD Technologies, LLC · AI-Powered Workforce Development Platform · Grant-Ready Infrastructure
+          VEDDBUILD · AI-Powered Workforce Development Platform · Grant-Ready Infrastructure
         </motion.p>
 
       </div>
