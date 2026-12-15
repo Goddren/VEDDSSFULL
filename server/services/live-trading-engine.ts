@@ -1790,6 +1790,19 @@ async function scanMarkets(userId: number): Promise<void> {
   state.currentlyScanning = true;
   state.scanCount++;
   state.lastScanAt = new Date().toISOString();
+  // ── Scan generation token (Dec 14 scan-hang fix) ─────────────────────────
+  // The watchdog abandons a scan that exceeds its cap and clears
+  // currentlyScanning so the chain can reschedule — but the abandoned scan
+  // kept running and its finally then cleared the flag of the NEXT scan,
+  // letting scans overlap and compete for the rate limiter / AI pool. Each
+  // scan now owns a generation; only the current generation may clear the
+  // flag, and a scan whose generation was superseded (watchdog bump) aborts
+  // before the news/AI/trade steps instead of interfering with its successor.
+  const scanGen = ((state as any)._scanGen = (((state as any)._scanGen as number) || 0) + 1);
+  const scanStartedAt = Date.now();
+  const scanStats = { ok: 0, failed: 0, timedOut: 0, skipped: 0, total: 0, started: false };
+  const isStaleScan = () => (state as any)._scanGen !== scanGen;
+  const clearScanningIfMine = () => { if (!isStaleScan()) state.currentlyScanning = false; };
 
   // ── Challenge session filter ──────────────────────────────────────────────
   // When enabled, only scan during the London–NY overlap (13:00–17:00 UTC).
@@ -1805,7 +1818,7 @@ async function scanMarkets(userId: number): Promise<void> {
           message: `🔒 Challenge Session Filter: outside London–NY overlap (13:00–17:00 UTC). Scans paused until 13:00 UTC. Current UTC hour: ${utcHour}:00`,
         });
       }
-      state.currentlyScanning = false;
+      clearScanningIfMine();
       return;
     } else if (state.sessionFilterBlocked) {
       state.sessionFilterBlocked = false;
@@ -1842,7 +1855,7 @@ async function scanMarkets(userId: number): Promise<void> {
   // checkDailyProfitTarget fires after trade close; this gate prevents new
   // signals from being generated when the target is already hit intra-scan.
   if (state.dailyProfitHalted || state.dailyLossHalted) {
-    state.currentlyScanning = false;
+    clearScanningIfMine();
     return;
   }
 
@@ -1868,10 +1881,17 @@ async function scanMarkets(userId: number): Promise<void> {
     if (mustWinRemaining > 0 && daysRemaining <= mustWinRemaining + 1) {
       // Critical: must win every remaining day — switch to micro risk
       consistencyRiskMultiplier = 0.25;
-      addActivity(userId, {
-        type: 'info',
-        message: `⚖️ Consistency Alert: ${profitableDays}/${state.config.consistencyMinProfitableDays} profitable days so far. Need ${mustWinRemaining} more in ${daysRemaining} remaining days — risk capped at 25% of normal to protect consistency requirement.`,
-      });
+      // Dedupe (Dec 14): this fired on EVERY scan, flooding the feed with the
+      // identical alert. Post only when the numbers change or hourly.
+      const _consKey = `${profitableDays}/${state.config.consistencyMinProfitableDays}:${mustWinRemaining}:${daysRemaining}:0.25`;
+      if ((state as any)._consistencyAlertKey !== _consKey || Date.now() - (((state as any)._consistencyAlertAt as number) || 0) > 3_600_000) {
+        (state as any)._consistencyAlertKey = _consKey;
+        (state as any)._consistencyAlertAt = Date.now();
+        addActivity(userId, {
+          type: 'info',
+          message: `⚖️ Consistency Alert: ${profitableDays}/${state.config.consistencyMinProfitableDays} profitable days so far. Need ${mustWinRemaining} more in ${daysRemaining} remaining days — risk capped at 25% of normal to protect consistency requirement.`,
+        });
+      }
     } else if (mustWinRemaining > 0 && daysRemaining <= mustWinRemaining + 3) {
       // Warning: getting tight — half risk
       consistencyRiskMultiplier = 0.5;
@@ -1923,10 +1943,16 @@ async function scanMarkets(userId: number): Promise<void> {
       if (pctOfTarget >= 80) {
         consistencyRiskMultiplier = 0.5;
         (state as any)._consistencyRiskOverride = consistencyRiskMultiplier;
-        addActivity(userId, {
-          type: 'info',
-          message: `🎯 Near Target: ${pctOfTarget.toFixed(0)}% of profit target reached — risk trimmed to 50% to protect gains.`,
-        });
+        // Same dedupe as the consistency alert: on change or hourly, not per scan.
+        const _ntKey = `near-target:${Math.round(pctOfTarget / 5) * 5}`;
+        if ((state as any)._nearTargetAlertKey !== _ntKey || Date.now() - (((state as any)._nearTargetAlertAt as number) || 0) > 3_600_000) {
+          (state as any)._nearTargetAlertKey = _ntKey;
+          (state as any)._nearTargetAlertAt = Date.now();
+          addActivity(userId, {
+            type: 'info',
+            message: `🎯 Near Target: ${pctOfTarget.toFixed(0)}% of profit target reached — risk trimmed to 50% to protect gains.`,
+          });
+        }
       }
     }
   }
@@ -1943,7 +1969,7 @@ async function scanMarkets(userId: number): Promise<void> {
         message: `⏸ Mind cool-off active — ${remainingMin} min remaining. Engine protecting capital after consecutive losses.`,
       });
     }
-    state.currentlyScanning = false;
+    clearScanningIfMine();
     return;
   }
 
@@ -1981,7 +2007,7 @@ async function scanMarkets(userId: number): Promise<void> {
   try {
     if (!marketDataService.isInitialized()) {
       addActivity(userId, { type: 'error', message: 'Market data service not initialized. Check TWELVE_DATA_API_KEY.' });
-      state.currentlyScanning = false;
+      clearScanningIfMine();
       return;
     }
 
@@ -2020,7 +2046,20 @@ async function scanMarkets(userId: number): Promise<void> {
     // local htfMarketData temp object and only replace the live cache once
     // we confirm at least one pair came back successfully (line ~1143 below).
 
-    for (const symbol of pairsToScan) {
+    // ── Parallel per-pair scan (Dec 14 scan-hang fix) ─────────────────────
+    // Was: sequential 8 pairs + an unconditional 8.5s sleep after EVERY pair
+    // (68s even on pure cache hits), on top of an unbounded rate-limiter
+    // queue and timeout-less provider fetches — scans blew the 300s watchdog
+    // repeatedly (~17min apart live). Now: bounded-concurrency pool
+    // (FX_SCAN_CONCURRENCY, default 4; FX_SCAN_PARALLEL=off = sequential
+    // pool of 1, still without the sleep), each pair raced against
+    // FX_PAIR_TIMEOUT_MS (default 20s). A timed-out/failed pair is skipped
+    // and counted honestly; the rest proceed. Pair bodies only write
+    // per-symbol keys (marketSnapshot/marketAnalysis/HTF list), so parallel
+    // execution does not change any gate, sizing, or trade decision.
+    scanStats.total = pairsToScan.length;
+    scanStats.started = true;
+    const scanOnePair = async (symbol: string): Promise<'ok' | 'failed' | 'skipped'> => {
       try {
         const assetType = marketDataService.detectAssetType(symbol);
         const result = await marketDataService.fetchMarketData({
@@ -2030,7 +2069,7 @@ async function scanMarkets(userId: number): Promise<void> {
           limit: 50,
         });
 
-        if (!result.bars || result.bars.length < 20) continue;
+        if (!result.bars || result.bars.length < 20) return 'skipped';
 
         // ── Candle-close confirmation: drop the last (live/partial) bar ──────────
         // The final bar in the feed is the CURRENT unfinished M15 candle. It can be
@@ -2039,7 +2078,7 @@ async function scanMarkets(userId: number): Promise<void> {
         // closes bearish and the trade is already onside for the wrong direction.
         // Using only confirmed closed bars eliminates this class of false signals.
         const confirmedBars = result.bars.slice(0, -1); // all except live partial candle
-        if (confirmedBars.length < 20) continue;
+        if (confirmedBars.length < 20) return 'skipped';
 
         const candles = convertToCandles(confirmedBars);
         const indicators = computeAllAdvancedIndicators(candles, 0, symbol, 'M15');
@@ -2230,10 +2269,37 @@ async function scanMarkets(userId: number): Promise<void> {
           } catch { /* HTF fetch failed — skip silently */ }
         })());
 
-        await new Promise(r => setTimeout(r, 8500));
+        return 'ok';
       } catch (err: any) {
         addActivity(userId, { type: 'error', symbol, message: `Scan failed: ${err.message}` });
+        return 'failed';
       }
+    };
+    {
+      const pairTimeoutMs = Number(process.env.FX_PAIR_TIMEOUT_MS) || 20_000;
+      const concurrency = process.env.FX_SCAN_PARALLEL === 'off'
+        ? 1
+        : Math.max(1, Math.min(8, Number(process.env.FX_SCAN_CONCURRENCY) || 4));
+      let nextPairIdx = 0;
+      const runPairWorker = async (): Promise<void> => {
+        while (nextPairIdx < pairsToScan.length) {
+          const symbol = pairsToScan[nextPairIdx++];
+          let timer: any;
+          const outcome = await Promise.race([
+            scanOnePair(symbol),
+            new Promise<'timedOut'>(r => { timer = setTimeout(() => r('timedOut'), pairTimeoutMs); }),
+          ]);
+          clearTimeout(timer);
+          if (outcome === 'ok') scanStats.ok++;
+          else if (outcome === 'failed') scanStats.failed++;
+          else if (outcome === 'skipped') scanStats.skipped++;
+          else {
+            scanStats.timedOut++;
+            addActivity(userId, { type: 'error', symbol, message: `⏱ ${symbol} scan timed out after ${Math.round(pairTimeoutMs / 1000)}s — pair skipped this cycle, others continue.` });
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(concurrency, pairsToScan.length) }, () => runPairWorker()));
     }
 
     // ── Friday close capture ───────────────────────────────────────────
@@ -2245,25 +2311,36 @@ async function scanMarkets(userId: number): Promise<void> {
 
     // ── Cross-Asset Leading Indicators ─────────────────────────────────
     const crossAssets: Record<string, any> = {};
-    for (const crossSym of ['USDI', 'XAUUSD', 'US30']) {
-      if (pairsToScan.includes(crossSym)) continue; // already have it
-      try {
-        const assetType = marketDataService.detectAssetType(crossSym);
-        const result = await marketDataService.fetchMarketData({ symbol: crossSym, assetType, timeframe: '15m', limit: 25 });
-        if (result.bars && result.bars.length >= 10) {
-          const bars = result.bars;
-          const current = bars[bars.length - 1].close;
-          const ma10 = bars.slice(-10).reduce((s: number, b: any) => s + b.close, 0) / 10;
-          crossAssets[crossSym] = { price: current, trend: current > ma10 * 1.001 ? 'UP' : current < ma10 * 0.999 ? 'DOWN' : 'FLAT' };
-        }
-        await new Promise(r => setTimeout(r, 3000));
-      } catch { /* skip if unavailable */ }
-    }
+    // Parallel + bounded (Dec 14): was sequential with a 3s sleep each.
+    await Promise.all(['USDI', 'XAUUSD', 'US30']
+      .filter(crossSym => !pairsToScan.includes(crossSym))
+      .map(async (crossSym) => {
+        try {
+          const assetType = marketDataService.detectAssetType(crossSym);
+          const result = await Promise.race([
+            marketDataService.fetchMarketData({ symbol: crossSym, assetType, timeframe: '15m', limit: 25 }),
+            new Promise<never>((_, reject) => setTimeout(() => reject(new Error('cross-asset fetch timeout')), Number(process.env.FX_PAIR_TIMEOUT_MS) || 20_000)),
+          ]);
+          if (result.bars && result.bars.length >= 10) {
+            const bars = result.bars;
+            const current = bars[bars.length - 1].close;
+            const ma10 = bars.slice(-10).reduce((s: number, b: any) => s + b.close, 0) / 10;
+            crossAssets[crossSym] = { price: current, trend: current > ma10 * 1.001 ? 'UP' : current < ma10 * 0.999 ? 'DOWN' : 'FLAT' };
+          }
+        } catch { /* skip if unavailable */ }
+      }));
 
     // ── Settle any in-flight HTF fetches (fired in parallel during M15 loop) ──
     const htfLabel = ((config as any).primaryTimeframe || 'M15') === 'H1' ? 'H4' : 'H1';
     if (htfPendingPromises.length > 0) {
-      await Promise.allSettled(htfPendingPromises);
+      // Bounded settle (Dec 14): proceed with whatever HTF landed within
+      // FX_HTF_TIMEOUT_MS (default 25s) instead of waiting unbounded.
+      const htfTimeoutMs = Number(process.env.FX_HTF_TIMEOUT_MS) || 25_000;
+      const htfSettled = await Promise.race([
+        Promise.allSettled(htfPendingPromises).then(() => true),
+        new Promise<boolean>(r => setTimeout(() => r(false), htfTimeoutMs)),
+      ]);
+      if (!htfSettled) addActivity(userId, { type: 'info', message: `📊 HTF bias: settle timed out after ${Math.round(htfTimeoutMs / 1000)}s — proceeding with ${Object.keys(htfMarketData).length}/${pairsToScan.length} pairs landed so far.` });
       const htfCount = Object.keys(htfMarketData).length;
       if (htfCount > 0) {
         state.htfBiasCache = htfMarketData;
@@ -2329,13 +2406,38 @@ async function scanMarkets(userId: number): Promise<void> {
     const analyzedPairs = Object.keys(marketAnalysis);
     if (analyzedPairs.length === 0) {
       addActivity(userId, { type: 'info', message: 'No market data available for any pair. Waiting for next scan.' });
-      state.currentlyScanning = false;
+      clearScanningIfMine();
       return;
     }
 
     addActivity(userId, { type: 'info', message: `Market data collected for ${analyzedPairs.length} pairs. Fetching news & volume context...` });
 
-    const newsContext = await fetchNewsContext(pairsToScan);
+    // Watchdog-abandoned scan: a newer scan owns the engine now. Abort before
+    // news/AI/trades so the abandoned scan cannot compete with or trade
+    // alongside its successor (generation token, Dec 14).
+    if (isStaleScan()) {
+      addActivity(userId, { type: 'info', message: '⏱ Abandoned scan superseded by a newer scan — stopping before news/AI so scans do not overlap.' });
+      return;
+    }
+
+    // Bounded news fetch (Dec 14): was unbounded. On timeout, proceed with an
+    // empty headline/event context but FAIL CLOSED on the blackout verdict
+    // (highImpactSoon=true) — unknown news state must hold new entries for
+    // this one cycle, never silently waive the news blackout. Position
+    // management and shadow grading below still run.
+    const newsTimeoutMs = Number(process.env.FX_NEWS_TIMEOUT_MS) || 15_000;
+    const newsContext: NewsContext = await Promise.race([
+      fetchNewsContext(pairsToScan),
+      new Promise<NewsContext>(r => setTimeout(() => r({
+        headlines: [],
+        economicEvents: [],
+        highImpactSoon: true,
+        highImpactSoonOrb: true,
+        marketSentiment: 'neutral',
+        tradingWindowWarning: `News fetch timed out after ${Math.round(newsTimeoutMs / 1000)}s — blackout status unknown, new entries held this cycle.`,
+        lastEventAt: null,
+      }), newsTimeoutMs)),
+    ]);
     if (newsContext.tradingWindowWarning) {
       addActivity(userId, { type: 'info', message: `⚠ ${newsContext.tradingWindowWarning}` });
     }
@@ -2375,6 +2477,14 @@ async function scanMarkets(userId: number): Promise<void> {
     // the standalone Polymarket Engine (/polymarket-engine page). It no longer
     // fires trades on TradeLocker/MT5 from this engine.
 
+    // Second stale check (Dec 14): if the watchdog abandoned this scan while
+    // it was in position management, do not go on to ORB/AI trading steps
+    // alongside the successor scan.
+    if (isStaleScan()) {
+      addActivity(userId, { type: 'info', message: '⏱ Abandoned scan superseded by a newer scan — stopping before ORB/AI so scans do not overlap.' });
+      return;
+    }
+
     // ── ORB Autonomous Scan ────────────────────────────────────────────────────
     // Runs only during 9:30 AM – 2:00 PM EST. Fires breakout+retest trades
     // when SS AI Bot score ≥ 70. One trade per pair per day.
@@ -2412,7 +2522,13 @@ async function scanMarkets(userId: number): Promise<void> {
   } catch (err: any) {
     addActivity(userId, { type: 'error', message: `Scan cycle error: ${err.message}` });
   } finally {
-    state.currentlyScanning = false;
+    // Honest scan-complete feed (Dec 14): duration + per-pair outcome counts,
+    // so a slow/hung scan is visible in the feed instead of silent gaps.
+    if (scanStats.started) {
+      const durS = ((Date.now() - scanStartedAt) / 1000).toFixed(1);
+      addActivity(userId, { type: 'scan', message: `✅ Scan complete in ${durS}s — ${scanStats.ok}/${scanStats.total} pairs ok${scanStats.failed ? `, ${scanStats.failed} failed` : ''}${scanStats.timedOut ? `, ${scanStats.timedOut} timed out` : ''}${scanStats.skipped ? `, ${scanStats.skipped} skipped (insufficient bars)` : ''}.` });
+    }
+    clearScanningIfMine();
   }
 }
 
@@ -8688,14 +8804,24 @@ function scheduleScan(userId: number): void {
       // harmless, and shadow grading no longer depends on this chain.
       const capMs = Number(process.env.FX_SCAN_CAP_MS) || 300_000;
       let timer: any;
+      const scanPromise = scanMarkets(userId);
+      // scanMarkets stamps its generation synchronously before its first
+      // await, so this reads the generation of the scan just started.
+      const watchdogGen = (state as any)._scanGen as number | undefined;
       const capped = await Promise.race([
-        scanMarkets(userId).then(() => 'done' as const),
+        scanPromise.then(() => 'done' as const),
         new Promise<'timeout'>(r => { timer = setTimeout(() => r('timeout'), capMs); }),
       ]);
       clearTimeout(timer);
       if (capped === 'timeout') {
         const st = engineStates[userId];
-        if (st) st.currentlyScanning = false;
+        // Only abandon the scan this watchdog started: bump its generation
+        // (making it stale — it will abort before news/AI and its finally
+        // cannot clear a newer scan's flag), then clear the flag to reschedule.
+        if (st && (st as any)._scanGen === watchdogGen) {
+          (st as any)._scanGen = (watchdogGen || 0) + 1;
+          st.currentlyScanning = false;
+        }
         addActivity(userId, { type: 'error', message: `⏱ Scan watchdog: scan exceeded ${Math.round(capMs / 1000)}s — flag cleared, chain rescheduled (hung scan abandoned).` });
         recordProcessError('guardedJob', new Error(`fx scan exceeded ${capMs}ms cap`), 'fx-engine-scan-watchdog');
       }

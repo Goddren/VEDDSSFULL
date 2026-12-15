@@ -79,8 +79,16 @@ export class TwelveDataProvider implements MarketDataProvider {
   
   constructor(apiKey: string) {
     this.apiKey = apiKey;
+    // Dec 14 scan-hang fix: this was hardcoded to the FREE tier (8 req/min)
+    // while the account is on a PAID plan (renewed Dec 14, $29/mo; key
+    // verified working, only DJI/US30 404 as plan-excluded). One FX scan
+    // needs up to ~24 calls on cache expiry (8 pairs x M15/H1/H4), so 8/min
+    // guaranteed a multi-minute queue every cold scan. Default 30/min is
+    // paid-plan-safe headroom for one scan burst; TWELVE_DATA_RPM overrides
+    // (set 8 to restore free-tier pacing). A real 429 still throws below and
+    // the pair is skipped honestly that cycle.
     rateLimiter.registerProvider(this.name, {
-      maxRequests: 8,
+      maxRequests: Number(process.env.TWELVE_DATA_RPM) || 30,
       windowMs: 60 * 1000,
       retryAfterMs: 8000
     });
@@ -175,14 +183,14 @@ export class TwelveDataProvider implements MarketDataProvider {
     try {
       rateLimiter.recordRequest(this.name);
       
-      const response = await fetch(url.toString());
+      const response = await fetch(url.toString(), { signal: AbortSignal.timeout(Number(process.env.TWELVE_DATA_FETCH_TIMEOUT_MS) || 15_000) }); // Dec 14: no timeout = hung socket hangs the whole scan
       
       // Handle HTTP errors first
       if (response.status === 401) {
         throw new Error('Twelve Data API key is invalid or expired. Please check your TWELVE_DATA_API_KEY in secrets.');
       }
       if (response.status === 429) {
-        throw new Error('Twelve Data rate limit exceeded. Free tier: 8 requests/minute. Wait a moment and try again.');
+        throw new Error('Twelve Data rate limit exceeded (HTTP 429). Wait a moment and try again.');
       }
       if (!response.ok) {
         throw new Error(`Twelve Data API error: ${response.status} ${response.statusText}`);
@@ -305,9 +313,10 @@ export class TwelveDataProvider implements MarketDataProvider {
     try {
       rateLimiter.recordRequest(this.name);
       
+      const _tdTimeoutMs = Number(process.env.TWELVE_DATA_FETCH_TIMEOUT_MS) || 15_000;
       const [atrResponse, priceResponse] = await Promise.all([
-        fetch(atrUrl.toString()),
-        fetch(priceUrl.toString())
+        fetch(atrUrl.toString(), { signal: AbortSignal.timeout(_tdTimeoutMs) }),
+        fetch(priceUrl.toString(), { signal: AbortSignal.timeout(_tdTimeoutMs) })
       ]);
       
       // Handle HTTP errors with specific messaging
@@ -315,7 +324,7 @@ export class TwelveDataProvider implements MarketDataProvider {
         throw new Error('Twelve Data API key is invalid or expired. Please check your TWELVE_DATA_API_KEY in secrets.');
       }
       if (atrResponse.status === 429 || priceResponse.status === 429) {
-        throw new Error('Twelve Data rate limit exceeded. Free tier: 8 requests/minute. Wait a moment and try again.');
+        throw new Error('Twelve Data rate limit exceeded (HTTP 429). Wait a moment and try again.');
       }
       if (!atrResponse.ok || !priceResponse.ok) {
         throw new Error(`Twelve Data API error: ATR ${atrResponse.status}, Price ${priceResponse.status}`);
