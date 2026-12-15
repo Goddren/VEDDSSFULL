@@ -512,7 +512,7 @@ export const STRATEGY_RUNNERS: Record<string, (sym: string, cfg: CryptocomEngine
   divergence: runDivergence,
 };
 
-const AUTO_STRATEGIES = ['trend_following', 'momentum', 'order_flow', 'volume_profile', 'breakout', 'structure', 'divergence'];
+const AUTO_STRATEGIES = ['trend_following', 'momentum', 'volume_profile', 'breakout', 'structure', 'divergence']; // bugscan: order_flow paused (0/6, -0.914R)
 
 /**
  * Gates every signal before it can become an order.

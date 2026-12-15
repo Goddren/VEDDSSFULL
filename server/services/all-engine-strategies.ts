@@ -254,8 +254,8 @@ async function insertShadowRow(input: AllEngineHookInput, s: AesSignal): Promise
       const notional = 250;
       const { rows } = await pool.query(
         `INSERT INTO kalshi_perp_shadow_trades (user_id, strategy, ticker, underlying, direction, entry_price,
-           stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, score, max_hours)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'placeholder',$13,$14) RETURNING id`,
+           stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, score, max_hours, variant_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'placeholder',$13,$14,'aes') RETURNING id // bugscan AES excluded from native mastery stats (variant_id IS NULL filters)`,
         [userId, s.strategy, symbol, String(input.extra?.underlying || symbol),
          s.direction === 'BUY' ? 'long' : 'short', s.entry, lv.sl, lv.tp, lv.slPct,
          Math.max(0.01, notional / s.entry), notional, 24, s.score, maxHours]);

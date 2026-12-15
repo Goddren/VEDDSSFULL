@@ -181,7 +181,7 @@ export function resolveShadows(userId: number, symbol: string, bars: ShadowBar[]
       const _now = Date.now();
       const _last = bars.length ? Math.max(...bars.map(b => b.timestamp)) : 0;
       const _shift = _last > _now + 60_000 ? Math.round((_last - _now) / 3_600_000) * 3_600_000 : 0;
-      const _bars = bars.map(b => ({ ...b, timestamp: b.timestamp - _shift })).filter(b => b.timestamp + 15 * 60_000 <= _now);
+      const _bars = bars.map(b => ({ ...b, timestamp: b.timestamp - _shift })).filter(b => b.timestamp + 15 * 60_000 <= _now).sort((a,b)=>a.timestamp-b.timestamp); // bugscan: chronological walk, excursion stops at exit bar
       for (const s of r.rows) {
         const opened = new Date(s.created_at).getTime();
         const buy = s.direction === 'BUY';

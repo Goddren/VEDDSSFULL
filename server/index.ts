@@ -250,7 +250,7 @@ async function withRetry<T>(
   // Restore Polymarket/Kalshi engine run-state — only when those engines are
   // enabled (ENABLE_KALSHI / ENABLE_POLYMARKET). Skipped entirely otherwise so
   // those heavy engine modules are never imported on this instance.
-  if (process.env.ENABLE_KALSHI === 'true' || process.env.ENABLE_POLYMARKET === 'true') {
+  if (true) { // bugscan: restore paper/shadow rows only below; ENABLE_* env remains Chris's call for live
     try {
       const { db } = await import('./db');
       const { engineRunState } = await import('../shared/schema');
@@ -258,9 +258,9 @@ async function withRetry<T>(
       const runningRows = await db.select().from(engineRunState).where(eq(engineRunState.isRunning, true));
       if (runningRows.length > 0) {
         for (const row of runningRows) {
-          if (process.env.ENABLE_POLYMARKET === 'true' && row.engine === 'polymarket')    { const { restoreEngineStateFromDb } = await import('./services/polymarket-autonomous-engine'); await restoreEngineStateFromDb(row.userId); }
-          if (process.env.ENABLE_KALSHI === 'true' && row.engine === 'kalshi')             { const { restoreKalshiEngineStateFromDb } = await import('./services/kalshi-engine'); await restoreKalshiEngineStateFromDb(row.userId); }
-          if (process.env.ENABLE_POLYMARKET === 'true' && row.engine === 'polymarket-us')  { const { restorePmUsEngineStateFromDb } = await import('./services/polymarket-us-engine'); await restorePmUsEngineStateFromDb(row.userId); }
+          if (row.isPaperMode !== false && row.engine === 'polymarket')    { const { restoreEngineStateFromDb } = await import('./services/polymarket-autonomous-engine'); await restoreEngineStateFromDb(row.userId); }
+          if (row.isPaperMode === true && row.engine === 'kalshi') { const { restoreKalshiEngineStateFromDb } = await import('./services/kalshi-engine'); await restoreKalshiEngineStateFromDb(row.userId); }
+          if (row.isPaperMode !== false && row.engine === 'polymarket-us')  { const { restorePmUsEngineStateFromDb } = await import('./services/polymarket-us-engine'); await restorePmUsEngineStateFromDb(row.userId); }
         }
         console.log(`[startup] Restored engine(s) from DB (gated)`);
       }
@@ -1087,6 +1087,7 @@ async function withRetry<T>(
       await db.execute(sql`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS prop_firm_account_size double precision`);
       await db.execute(sql`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS weekly_profit_target double precision`);
       await db.execute(sql`ALTER TABLE ai_trade_results ADD COLUMN IF NOT EXISTS connection_id integer`);
+      for (const c of ['mae_pnl double precision','mfe_pnl double precision','mae_at timestamp','mfe_at timestamp']) await db.execute(sql.raw(`ALTER TABLE ai_trade_results ADD COLUMN IF NOT EXISTS ${c}`)); // bugscan MAE/MFE columns
       // Last-known balance snapshot so the UI shows real figures across restarts / while re-authing
       await db.execute(sql`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS last_balance double precision`);
       await db.execute(sql`ALTER TABLE tradelocker_connections ADD COLUMN IF NOT EXISTS last_equity double precision`);
