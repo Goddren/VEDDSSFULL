@@ -1720,12 +1720,15 @@ async function withRetry<T>(
     const { startEngineWatchdog } = await import('./services/engine-watchdog');
     startEngineWatchdog();
 
-    // AI pool watchdog (2026-12-14) — every 5 min, projects the $2/day
-    // engine AI pool's remaining balance at London open from per-lane
-    // burn; tightens general/protected gates early and alerts with the
-    // culprit lane if London coverage is threatened. Never raises the
-    // cap, never tightens MT5 FX confirmations. Kill switches:
-    // AI_POOL_WATCHDOG=off (watchdog), AI_BUDGET_FX_RESERVE=off (tier).
+    // AI pool watchdog (2026-12-14) — every 5 min, projects the
+    // $3.50/day engine AI pool's remaining balance at London AND New
+    // York open from per-lane burn ($2.00 London / $1.50 New York
+    // session reserves); tightens non-FX gates early and alerts with
+    // the culprit lane if session coverage is threatened. Never
+    // raises the cap, never tightens MT5 FX session allowances. Kill
+    // switches: AI_POOL_WATCHDOG=off (watchdog),
+    // AI_POOL_SESSION_RESERVES=off (reverts to the $2 pool / 50¢ FX
+    // reserve), AI_BUDGET_FX_RESERVE=off (tier).
     const { startAiPoolWatchdog } = await import('./services/ai-engine-budget');
     startAiPoolWatchdog();
 

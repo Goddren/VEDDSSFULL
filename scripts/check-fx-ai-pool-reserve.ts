@@ -35,7 +35,8 @@ process.env.AI_ENGINE_DAILY_BUDGET_CENTS = '200';
 process.env.AI_BUDGET_RESERVE_CENTS = '100';
 process.env.AI_BUDGET_FX_RESERVE_CENTS = '50';
 process.env.AI_ENGINE_CONFIRM_EST_CENTS = '10';
-process.env.AI_POOL_WATCHDOG = 'off'; // A–C test static tiers; D re-arms it
+process.env.AI_POOL_WATCHDOG = 'off';
+process.env.AI_POOL_SESSION_RESERVES = 'off'; // legacy $2 pool suite; session reserves in check-ai-pool-session-reserves // A–C test static tiers; D re-arms it
 
 let failures = 0;
 let passes = 0;

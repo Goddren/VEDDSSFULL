@@ -550,7 +550,7 @@ export function newPerpPlanCycle(): PerpPlanCycle {
 export async function runPerpDeepStudy(input: PerpDeepStudyInput, client: any): Promise<{ content: string; model: string | null }> {
   const _poolGate = await engineAiBudgetGate(input.userId, 'protected');
   if (!_poolGate.allowed) {
-    noteEngineAiBudgetBlock(input.userId, { reserve: _poolGate.reserveBlocked, fxReserve: _poolGate.blockedBy === 'fx-reserve' || _poolGate.blockedBy === 'watchdog' });
+    noteEngineAiBudgetBlock(input.userId, { reserve: _poolGate.reserveBlocked, fxReserve: _poolGate.blockedBy === 'fx-reserve' || _poolGate.blockedBy === 'watchdog' || _poolGate.sessionBlocked, session: _poolGate.sessionBlocked });
     throw engineAiBudgetError();
   }
   const { system, user } = buildPerpWatchPlanPrompt(input);

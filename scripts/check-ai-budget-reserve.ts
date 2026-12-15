@@ -58,6 +58,7 @@ process.env.AI_ENGINE_CONFIRM_EST_CENTS = '10';
 // Static-tier suite: the watchdog (burn projection / early tightening)
 // is pinned off here and exercised in check-fx-ai-pool-reserve.ts.
 process.env.AI_POOL_WATCHDOG = 'off';
+process.env.AI_POOL_SESSION_RESERVES = 'off'; // legacy $2 pool suite; session reserves in check-ai-pool-session-reserves
 
 let failures = 0;
 let passes = 0;

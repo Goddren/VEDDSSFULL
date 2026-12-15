@@ -290,6 +290,7 @@ async function main(): Promise<void> {
     process.env.AI_ENGINE_DAILY_BUDGET_CENTS = '200';
     process.env.AI_BUDGET_RESERVE_CENTS = '100';
     process.env.AI_POOL_WATCHDOG = 'off'; // static tiers here; watchdog in check-fx-ai-pool-reserve
+    process.env.AI_POOL_SESSION_RESERVES = 'off'; // legacy tiers here; session reserves in check-ai-pool-session-reserves
     const est = budget.engineAiEstCentsPerCall();
     const unitsFor100c = Math.ceil(100 / est);
     budget.meterEngineAiConfirmation(u, unitsFor100c, 'general');
@@ -300,6 +301,7 @@ async function main(): Promise<void> {
     const fxDryAtCap = await budget.engineAiBudgetAllows(u, 'fx');
     delete process.env.AI_ENGINE_DAILY_BUDGET_CENTS;
     delete process.env.AI_BUDGET_RESERVE_CENTS;
+    delete process.env.AI_POOL_SESSION_RESERVES;
     check('G1 reserve fence unchanged: general lane stops at cap − reserve while protected is still served',
       generalFenced === false && protectedStillServed === true, `est/call=${est}¢`);
     check('G2 spend hard-stops at the cap for EVERY lane — the degrade buys nothing and changes no metering',

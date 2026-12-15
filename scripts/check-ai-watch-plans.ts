@@ -42,6 +42,10 @@
  */
 import { readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
+// Session reserves fence watch plans off the London/NY money by design;
+// this suite pins watch-plan behavior, so it runs the legacy pool.
+process.env.AI_POOL_SESSION_RESERVES = 'off';
+
 
 let failures = 0;
 let passes = 0;

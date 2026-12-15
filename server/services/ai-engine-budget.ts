@@ -90,6 +90,25 @@
 // tightened. A tightened/reserve stop throws the same 402 budget shape,
 // so every lane still degrades to rules only when truly dry.
 //
+// SESSION RESERVES (2026-12-14, Chris): the pool is now $3.50/day,
+// split by FX session — $2.00 reserved for London, $1.50 reserved for
+// New York. Windows (UTC, fixed like the existing London watchdog
+// hour): London 08:00–13:00 (02:00–07:00 CT in winter), New York
+// 13:00–18:00 (07:00–12:00 CT in winter). The reserves SUM to the
+// cap, so there is no unreserved slice: every non-FX lane (general,
+// protected, watch plans, judges) and FX confirmations outside a
+// session window may spend ONLY released surplus — London money left
+// unspent is released once New York opens, and any leftover is
+// released after New York closes. Inside London, FX confirmations
+// may spend up to the $2.00 London allowance and cannot borrow the
+// New York $1.50; inside New York they may spend up to $1.50. A
+// session cap stop is the same typed 402 budget refusal as every
+// other fence, so lanes degrade to rules-only (ai-budget-degrade.ts)
+// — spend is capped, trading/brain/strategies are untouched. The
+// watchdog now projects coverage at BOTH session opens. Kill switch
+// AI_POOL_SESSION_RESERVES=off reverts to the prior $2.00/day pool
+// with the 50¢ FX reserve and the three static tiers above.
+//
 // PERSISTENCE: in-process counters (authoritative for the single web process
 // that serves chart-data), debounced into runtime_state scope
 // 'ai_engine_budget' so a mid-day restart does not reset the day's spend.
@@ -119,14 +138,36 @@ export function aiBudgetAllEnginesEnabled(): boolean {
   return aiCostDisciplineEnabled() && process.env.AI_BUDGET_ALL_ENGINES !== 'off';
 }
 
-/** Daily per-user cap for engine confirmations, in cents. Default $2.00/day.
- *  An explicit 0 is honored (hard stop). A non-numeric value falls back to
- *  the default rather than silently disabling or zeroing the cap. */
+/** Daily per-user cap for engine confirmations, in cents. Default
+ *  $3.50/day in session-reserve mode (London $2.00 + New York $1.50);
+ *  $2.00/day with AI_POOL_SESSION_RESERVES=off (the prior pool). An
+ *  explicit AI_ENGINE_DAILY_BUDGET_CENTS is honored subject to the
+ *  session-reserve floor below (0 = hard stop); a non-numeric value
+ *  falls back to the mode default rather
+ *  than silently disabling or zeroing the cap. */
+let staleCapWarned = false;
 export function engineAiBudgetCents(): number {
+  const sessionOn = aiPoolSessionReservesEnabled();
+  const reserveSum = engineAiBudgetLondonReserveCents() + engineAiBudgetNyReserveCents();
+  const fallback = sessionOn ? reserveSum : 200;
   const raw = process.env.AI_ENGINE_DAILY_BUDGET_CENTS;
-  if (raw === undefined) return 200;
+  if (raw === undefined) return fallback;
   const n = Number(raw);
-  return Number.isFinite(n) && n >= 0 ? n : 200;
+  if (!Number.isFinite(n) || n < 0) return fallback;
+  // A stale $2-era explicit cap must not silently unfund the session
+  // reserves Chris ordered: in session mode a positive cap below the
+  // reserve sum floors at the sum (warned once). An explicit 0 is
+  // still a hard stop, and a cap above the sum leaves the excess as
+  // spendable surplus. AI_POOL_SESSION_RESERVES=off honors the
+  // explicit cap exactly, as before.
+  if (sessionOn && n > 0 && n < reserveSum) {
+    if (!staleCapWarned) {
+      staleCapWarned = true;
+      console.warn(`[AI Budget] AI_ENGINE_DAILY_BUDGET_CENTS (${n}) is below the London+New York session reserves (${reserveSum}) — flooring the pool cap at ${reserveSum}¢ so both sessions stay funded. Unset it, raise it, or set AI_POOL_SESSION_RESERVES=off for the prior $2 pool.`);
+    }
+    return reserveSum;
+  }
+  return n;
 }
 
 /** Estimated cost of one confirmation call, in cents. See header. */
@@ -190,6 +231,71 @@ export function engineAiBudgetFxReserveCents(): number {
   return Number.isFinite(n) && n >= 0 ? n : 50;
 }
 
+/** Kill switch for the $3.50 session-reserve pool. Default ON.
+ *  AI_POOL_SESSION_RESERVES=off reverts to the prior $2.00/day pool,
+ *  50¢ FX reserve and static fx/protected/general tiers. Turning the
+ *  reserve system (AI_BUDGET_RESERVE / AI_BUDGET_FX_RESERVE) off also
+ *  turns session reserves off — there is no fence left to hold them. */
+export function aiPoolSessionReservesEnabled(): boolean {
+  return aiBudgetFxReserveEnabled() && process.env.AI_POOL_SESSION_RESERVES !== 'off';
+}
+
+function sessionReserveCents(raw: string | undefined, fallback: number): number {
+  if (raw === undefined) return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+/** London session reserve, in cents. Default $2.00. */
+export function engineAiBudgetLondonReserveCents(): number {
+  return sessionReserveCents(process.env.AI_POOL_LONDON_RESERVE_CENTS, 200);
+}
+
+/** New York session reserve, in cents. Default $1.50. */
+export function engineAiBudgetNyReserveCents(): number {
+  return sessionReserveCents(process.env.AI_POOL_NY_RESERVE_CENTS, 150);
+}
+
+export interface AiPoolSessionWindows {
+  londonStartUtcHour: number; londonEndUtcHour: number;
+  nyStartUtcHour: number; nyEndUtcHour: number;
+}
+
+/** Session windows in UTC hours. Defaults London 08–13, New York
+ *  13–18 (02:00–07:00 / 07:00–12:00 CT in winter; fixed UTC like the
+ *  existing London watchdog hour, so CT clock times shift an hour in
+ *  daylight time). Env overrides are accepted only as a sane ordered
+ *  set (0 ≤ London start < London end ≤ NY start < NY end ≤ 24);
+ *  anything else falls back to the defaults whole, never a half-
+ *  applied window that could strand a reserve. */
+export function aiPoolSessionWindows(): AiPoolSessionWindows {
+  const w: AiPoolSessionWindows = {
+    londonStartUtcHour: aiPoolLondonUtcHour(),
+    londonEndUtcHour: Math.floor(Number(process.env.AI_POOL_LONDON_END_UTC_HOUR ?? 13)),
+    nyStartUtcHour: Math.floor(Number(process.env.AI_POOL_NY_UTC_HOUR ?? 13)),
+    nyEndUtcHour: Math.floor(Number(process.env.AI_POOL_NY_END_UTC_HOUR ?? 18)),
+  };
+  const ok = [w.londonStartUtcHour, w.londonEndUtcHour, w.nyStartUtcHour, w.nyEndUtcHour]
+    .every((h) => Number.isFinite(h))
+    && w.londonStartUtcHour >= 0 && w.londonStartUtcHour < w.londonEndUtcHour
+    && w.londonEndUtcHour <= w.nyStartUtcHour && w.nyStartUtcHour < w.nyEndUtcHour
+    && w.nyEndUtcHour <= 24;
+  return ok ? w : { londonStartUtcHour: 8, londonEndUtcHour: 13, nyStartUtcHour: 13, nyEndUtcHour: 18 };
+}
+
+export type AiPoolSessionPhase = 'pre-london' | 'london' | 'pre-new-york' | 'new-york' | 'post-new-york';
+
+/** Which session phase a moment falls in (UTC windows above). */
+export function aiPoolSessionPhase(now: Date = new Date()): AiPoolSessionPhase {
+  const w = aiPoolSessionWindows();
+  const h = now.getUTCHours() + now.getUTCMinutes() / 60 + now.getUTCSeconds() / 3600;
+  if (h < w.londonStartUtcHour) return 'pre-london';
+  if (h < w.londonEndUtcHour) return 'london';
+  if (h < w.nyStartUtcHour) return 'pre-new-york';
+  if (h < w.nyEndUtcHour) return 'new-york';
+  return 'post-new-york';
+}
+
 /** Kill switch for the pool watchdog. Default ON. When off, no burn
  *  projection, no early tightening, no watchdog alerts — the static
  *  three tiers still apply. */
@@ -221,6 +327,12 @@ interface EngineAiSpend {
    *  always their sum (modulo rows saved before the lanes existed;
    *  pre-FX-tier rows have the chart-data spend inside protectedCents). */
   fxCents: number; protectedCents: number; generalCents: number;
+  /** FX confirmation spend inside each session window (the session
+   *  allowances are spent against these, not against fxCents). */
+  londonFxCents: number; nyFxCents: number;
+  /** Calls stopped by a session reserve / session cap (subset of
+   *  blocked + reserveBlocked, for /api/health). */
+  sessionBlocked: number;
   samples: EngineAiBurnSample[];
   /** Watchdog state: 0 normal, 1 tightened, 2 frozen (general +
    *  protected held at the spend when it triggered, until London). */
@@ -238,7 +350,8 @@ interface EngineAiSpend {
 function freshSpend(day: string): EngineAiSpend {
   return {
     day, cents: 0, calls: 0, blocked: 0, reserveBlocked: 0, fxReserveBlocked: 0,
-    fxCents: 0, protectedCents: 0, generalCents: 0, samples: [],
+    fxCents: 0, protectedCents: 0, generalCents: 0,
+    londonFxCents: 0, nyFxCents: 0, sessionBlocked: 0, samples: [],
     watchdogLevel: 0, watchdogGeneralCapCents: null, watchdogProtectedCapCents: null,
     watchdogUntil: null, watchdogCulpritLane: null, watchdogLastEvalAt: 0,
     watchdogLastAlertAt: 0, watchdogAlertCount: 0, watchdogLastAlert: null,
@@ -282,6 +395,12 @@ export function applySavedEngineAiSpend(s: EngineAiSpend, saved: any): void {
   s.fxCents = Math.max(s.fxCents || 0, Number(saved.fxCents) || 0);
   s.protectedCents = Math.max(s.protectedCents, Number(saved.protectedCents) || 0);
   s.generalCents = Math.max(s.generalCents, Number(saved.generalCents) || 0);
+  // Pre-session rows have no session split: it starts at 0 and the
+  // total cap still bounds the day (a mid-session upgrade can grant
+  // at most the remaining pool, never more than the $3.50 cap).
+  s.londonFxCents = Math.max(s.londonFxCents || 0, Number(saved.londonFxCents) || 0);
+  s.nyFxCents = Math.max(s.nyFxCents || 0, Number(saved.nyFxCents) || 0);
+  s.sessionBlocked = Math.max(s.sessionBlocked || 0, Number(saved.sessionBlocked) || 0);
   if (Array.isArray(saved.samples) && saved.samples.length > (s.samples?.length || 0)) {
     s.samples = saved.samples.filter((x: any) => x && Number.isFinite(Number(x.t))).slice(-240);
   }
@@ -326,11 +445,56 @@ const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /** Static tier thresholds (spend level at which each lane stops),
  *  before any watchdog tightening. 'fx' = the whole cap. */
-function laneThresholds(cap: number): { fx: number; protected: number; general: number } {
+function laneThresholds(cap: number, s?: EngineAiSpend, now: Date = new Date()): { fx: number; protected: number; general: number } {
+  if (aiPoolSessionReservesEnabled() && s) {
+    // Session mode: both non-FX tiers share one fence — total spend
+    // may not cross into the money still reserved for the current /
+    // upcoming sessions. Only released surplus is spendable.
+    const fence = cap - sessionProtectedReserveCents(s, now);
+    return { fx: cap, protected: fence, general: fence };
+  }
   const reserve = aiBudgetReserveEnabled() ? engineAiBudgetReserveCents() : 0;
   const fxReserve = aiBudgetFxReserveEnabled() ? engineAiBudgetFxReserveCents() : 0;
   noteReserveConfig(reserve, cap);
   return { fx: cap, protected: cap - fxReserve, general: cap - reserve };
+}
+
+/** Cents still reserved for FX sessions at this moment — the money
+ *  non-FX lanes (and FX outside its window) may not eat. Pre-London:
+ *  both reserves. London: unspent London allowance + all of New
+ *  York. Between sessions: New York. New York: unspent NY allowance
+ *  (London surplus is released). After New York: nothing held. */
+export function sessionProtectedReserveCents(s: { londonFxCents?: number; nyFxCents?: number }, now: Date = new Date()): number {
+  const london = engineAiBudgetLondonReserveCents();
+  const ny = engineAiBudgetNyReserveCents();
+  const londonLeft = Math.max(0, london - (s.londonFxCents || 0));
+  const nyLeft = Math.max(0, ny - (s.nyFxCents || 0));
+  switch (aiPoolSessionPhase(now)) {
+    case 'pre-london': return london + ny;
+    case 'london': return londonLeft + ny;
+    case 'pre-new-york': return ny;
+    case 'new-york': return nyLeft;
+    case 'post-new-york': return 0;
+  }
+}
+
+/** Session balances for one user's spend record (health/feed/UI). */
+export function aiPoolSessionBalances(s: EngineAiSpend, now: Date = new Date()) {
+  const londonReserveCents = engineAiBudgetLondonReserveCents();
+  const nyReserveCents = engineAiBudgetNyReserveCents();
+  return {
+    enabled: aiPoolSessionReservesEnabled(),
+    phase: aiPoolSessionPhase(now),
+    windows: aiPoolSessionWindows(),
+    londonReserveCents,
+    nyReserveCents,
+    londonFxSpendCents: round3(s.londonFxCents || 0),
+    nyFxSpendCents: round3(s.nyFxCents || 0),
+    londonRemainingCents: round3(Math.max(0, londonReserveCents - (s.londonFxCents || 0))),
+    nyRemainingCents: round3(Math.max(0, nyReserveCents - (s.nyFxCents || 0))),
+    protectedReserveCents: round3(sessionProtectedReserveCents(s, now)),
+    sessionBlocked: s.sessionBlocked || 0,
+  };
 }
 
 export interface AiPoolWatchdogStatus {
@@ -342,6 +506,19 @@ export interface AiPoolWatchdogStatus {
   hoursToLondon: number | null; // null once London has opened today
   londonOpenUtcHour: number;
   projectedRemainingAtLondonCents: number | null;
+  /** Session-reserve mode (2026-12-14): both session projections +
+   *  balances. projectedRemainingAtNewYorkCents assumes London spends
+   *  its full remaining allowance — the honest NY-coverage number. */
+  sessionReservesEnabled: boolean;
+  sessionPhase: AiPoolSessionPhase;
+  londonReserveCents: number;
+  nyReserveCents: number;
+  londonRemainingCents: number;
+  nyRemainingCents: number;
+  hoursToNewYork: number | null; // null once New York has opened today
+  projectedRemainingAtNewYorkCents: number | null;
+  projectedLondonFxSpendCents: number | null;
+  projectedNyFxSpendCents: number | null;
   poolRemainingCents: number;
   fxReserveRemainingCents: number;
   tightenedUntil: string | null;
@@ -373,6 +550,18 @@ function nonFxBurnPerHour(s: EngineAiSpend, nowMs: number): number {
   return hoursSinceReset >= 0.5 ? Math.max(0, nonFx / hoursSinceReset) : 0;
 }
 
+/** FX confirmation burn rate (¢/hour) from metering samples, for the
+ *  session-spend projections. Falls back to the current session's
+ *  spend over its elapsed window when samples are thin. */
+function fxBurnPerHour(s: EngineAiSpend, nowMs: number): number {
+  const samples = (s.samples || []).filter((x) => x.t <= nowMs && nowMs - x.t <= 2 * 3_600_000);
+  if (samples.length >= 2) {
+    const spanH = (nowMs - samples[0].t) / 3_600_000;
+    if (spanH >= 1 / 6) return Math.max(0, ((s.fxCents || 0) - samples[0].fx) / spanH);
+  }
+  return 0;
+}
+
 /** The pool watchdog evaluation (2026-12-14). Projects the pool's
  *  remaining balance at London open from the non-FX burn rate; when
  *  London coverage is threatened it tightens the general/protected
@@ -392,7 +581,11 @@ export function evaluateAiPoolWatchdog(userId: number, now: Date = new Date(), o
   const londonHour = aiPoolLondonUtcHour();
   const nowMs = now.getTime();
   const remaining = Math.max(0, cap - s.cents);
-  const fxRemaining = Math.max(0, Math.min(fxReserve, remaining));
+  const sessionOn = aiPoolSessionReservesEnabled();
+  const session = aiPoolSessionBalances(s, now);
+  const fxRemaining = sessionOn
+    ? Math.max(0, Math.min(session.protectedReserveCents, remaining))
+    : Math.max(0, Math.min(fxReserve, remaining));
   const culprit = culpritOf(s);
   const burn = nonFxBurnPerHour(s, nowMs);
   const londonMs = Date.parse(`${s.day}T${String(londonHour).padStart(2, '0')}:00:00.000Z`);
@@ -400,6 +593,23 @@ export function evaluateAiPoolWatchdog(userId: number, now: Date = new Date(), o
   const hoursToLondon = preLondon ? (londonMs - nowMs) / 3_600_000 : null;
   const projectedRemaining = preLondon
     ? cap - (s.cents + burn * (hoursToLondon as number))
+    : null;
+  const w = session.windows;
+  const nyMs = Date.parse(`${s.day}T${String(w.nyStartUtcHour).padStart(2, '0')}:00:00.000Z`);
+  const hoursToNy = nowMs < nyMs ? (nyMs - nowMs) / 3_600_000 : null;
+  // NY coverage projection: non-FX burn until NY open, plus London
+  // spending its full remaining allowance (its money to spend).
+  const projectedAtNy = hoursToNy === null ? null
+    : cap - s.cents - burn * hoursToNy
+      - (session.phase === 'pre-london' || session.phase === 'london' ? session.londonRemainingCents : 0);
+  const fxBurn = fxBurnPerHour(s, nowMs);
+  const hoursLeftIn = (endHour: number) => Math.max(0,
+    (Date.parse(`${s.day}T${String(endHour).padStart(2, '0')}:00:00.000Z`) - nowMs) / 3_600_000);
+  const projectedLondonFx = session.phase === 'london'
+    ? Math.min(session.londonReserveCents, session.londonFxSpendCents + fxBurn * hoursLeftIn(w.londonEndUtcHour))
+    : null;
+  const projectedNyFx = session.phase === 'new-york'
+    ? Math.min(session.nyReserveCents, session.nyFxSpendCents + fxBurn * hoursLeftIn(w.nyEndUtcHour))
     : null;
 
   const status = (message: string): AiPoolWatchdogStatus => ({
@@ -411,6 +621,16 @@ export function evaluateAiPoolWatchdog(userId: number, now: Date = new Date(), o
     hoursToLondon: hoursToLondon === null ? null : round3(hoursToLondon),
     londonOpenUtcHour: londonHour,
     projectedRemainingAtLondonCents: projectedRemaining === null ? null : round3(projectedRemaining),
+    sessionReservesEnabled: sessionOn,
+    sessionPhase: session.phase,
+    londonReserveCents: session.londonReserveCents,
+    nyReserveCents: session.nyReserveCents,
+    londonRemainingCents: session.londonRemainingCents,
+    nyRemainingCents: session.nyRemainingCents,
+    hoursToNewYork: hoursToNy === null ? null : round3(hoursToNy),
+    projectedRemainingAtNewYorkCents: projectedAtNy === null ? null : round3(projectedAtNy),
+    projectedLondonFxSpendCents: projectedLondonFx === null ? null : round3(projectedLondonFx),
+    projectedNyFxSpendCents: projectedNyFx === null ? null : round3(projectedNyFx),
     poolRemainingCents: round3(remaining),
     fxReserveRemainingCents: round3(fxRemaining),
     tightenedUntil: s.watchdogUntil && s.watchdogUntil > nowMs ? new Date(s.watchdogUntil).toISOString() : null,
@@ -419,15 +639,19 @@ export function evaluateAiPoolWatchdog(userId: number, now: Date = new Date(), o
     message,
   });
 
-  if (!aiPoolWatchdogEnabled() || cap < fxReserve * 2) return status('pool watchdog off — static FX/protected/general tiers apply');
-  if (opts?.dryRun) return status(s.watchdogLevel > 0
-    ? `watchdog level ${s.watchdogLevel}: general/protected tightened until London; culprit lane ${s.watchdogCulpritLane || culprit.lane}; FX reserve ${round3(fxRemaining)}¢ intact`
-    : `pool healthy: ${round3(remaining)}¢ left, FX reserve ${round3(fxRemaining)}¢ intact, non-FX burn ${round3(burn)}¢/h`);
+  if (!aiPoolWatchdogEnabled() || (!sessionOn && cap < fxReserve * 2)) return status('pool watchdog off — static FX/protected/general tiers apply');
+  if (opts?.dryRun) return status(sessionOn
+    ? (s.watchdogLevel > 0 && s.watchdogUntil && s.watchdogUntil > nowMs
+      ? `watchdog level ${s.watchdogLevel}: non-FX lanes frozen to protect session reserves; culprit lane ${s.watchdogCulpritLane || culprit.lane}; London ${session.londonRemainingCents}¢ / New York ${session.nyRemainingCents}¢ remaining`
+      : `pool healthy: ${round3(remaining)}¢ of ${cap}¢ left; London reserve ${session.londonRemainingCents}¢ of ${session.londonReserveCents}¢, New York reserve ${session.nyRemainingCents}¢ of ${session.nyReserveCents}¢ (${session.phase}), non-FX burn ${round3(burn)}¢/h`)
+    : (s.watchdogLevel > 0
+      ? `watchdog level ${s.watchdogLevel}: general/protected tightened until London; culprit lane ${s.watchdogCulpritLane || culprit.lane}; FX reserve ${round3(fxRemaining)}¢ intact`
+      : `pool healthy: ${round3(remaining)}¢ left, FX reserve ${round3(fxRemaining)}¢ intact, non-FX burn ${round3(burn)}¢/h`));
   s.watchdogLastEvalAt = nowMs;
 
   // London has opened: any pre-London tightening expires; the tiers
   // (protected stops at cap − FX reserve) guard the rest of the day.
-  if (!preLondon && s.watchdogUntil && nowMs >= s.watchdogUntil) {
+  if (s.watchdogUntil && nowMs >= s.watchdogUntil) {
     s.watchdogLevel = 0;
     s.watchdogGeneralCapCents = null;
     s.watchdogProtectedCapCents = null;
@@ -436,19 +660,37 @@ export function evaluateAiPoolWatchdog(userId: number, now: Date = new Date(), o
   }
 
   const target = fxReserve * 1.5; // London coverage we want in hand
+  // Session mode: coverage is threatened when the projection at the
+  // next session open falls below that session's reserve (London:
+  // both reserves must be in hand; New York: its $1.50, assuming
+  // London spends its full allowance). The static session fence
+  // already blocks non-FX lanes from the reserves — the watchdog
+  // freeze + alert is the belt on top, and it names the culprit when
+  // legacy/pre-upgrade spend has already eaten into a reserve.
+  const sessionThreatened = sessionOn && (
+    (session.phase === 'pre-london'
+      && ((projectedRemaining as number) < session.londonReserveCents + session.nyReserveCents
+        || remaining < session.londonReserveCents + session.nyReserveCents))
+    || ((session.phase === 'london' || session.phase === 'pre-new-york')
+      && ((projectedAtNy as number) < session.nyReserveCents
+        || remaining < session.protectedReserveCents)));
+  const nextSessionMs = session.phase === 'pre-london' ? londonMs
+    : (session.phase === 'london' || session.phase === 'pre-new-york') ? nyMs : null;
   let wantLevel = 0;
-  if (preLondon && s.cents >= cap * 0.4) {
+  if (sessionOn) {
+    if (sessionThreatened && nextSessionMs !== null) wantLevel = 2;
+  } else if (preLondon && s.cents >= cap * 0.4) {
     if ((projectedRemaining as number) < fxReserve || remaining < target) wantLevel = 2;
     else if ((projectedRemaining as number) < target) wantLevel = 1;
   }
   const escalated = wantLevel > (s.watchdogLevel || 0);
   if (escalated) {
     s.watchdogLevel = wantLevel;
-    s.watchdogUntil = londonMs;
+    s.watchdogUntil = sessionOn && nextSessionMs !== null ? nextSessionMs : londonMs;
     s.watchdogCulpritLane = culprit.lane;
     // Freeze at today's spend — but never LOOSEN past the tier
     // threshold, and never raise a freeze already in force.
-    const t = laneThresholds(cap);
+    const t = laneThresholds(cap, s, now);
     const freeze = (current: number | null, ceiling: number) =>
       Math.min(current ?? Number.POSITIVE_INFINITY, ceiling, s.cents);
     if (wantLevel >= 1) {
@@ -460,24 +702,36 @@ export function evaluateAiPoolWatchdog(userId: number, now: Date = new Date(), o
     persistSoon(userId);
   }
 
-  const drained = remaining < fxReserve / 2;
-  const lowBeforeLondon = preLondon && remaining < target;
+  const drained = sessionOn ? remaining < session.protectedReserveCents / 2 : remaining < fxReserve / 2;
+  const lowBeforeLondon = sessionOn ? sessionThreatened : (preLondon && remaining < target);
   if ((escalated || lowBeforeLondon || drained) && nowMs - (s.watchdogLastAlertAt || 0) >= 3_600_000) {
     s.watchdogLastAlertAt = nowMs;
     s.watchdogAlertCount = (s.watchdogAlertCount || 0) + 1;
-    const msg = `[ai-pool-watchdog] user ${userId}: pool ${round3(s.cents)}¢/${cap}¢ spent, ${round3(remaining)}¢ left (FX reserve intact: ${round3(fxRemaining)}¢ of ${fxReserve}¢); `
-      + `lane spend fx=${round3(s.fxCents)}¢ protected=${round3(s.protectedCents)}¢ general=${round3(s.generalCents)}¢ — culprit lane: ${culprit.lane} (${round3(culprit.cents)}¢); `
-      + `non-FX burn ${round3(burn)}¢/h`
-      + (preLondon ? `, projected ${round3(projectedRemaining as number)}¢ left at London (${String(londonHour).padStart(2, '0')}:00 UTC, ${round3(hoursToLondon as number)}h away)` : ', London already open')
-      + (s.watchdogLevel > 0 ? `; watchdog level ${s.watchdogLevel} — general/protected tightened until London, FX confirmations untouched, cap unchanged` : '; no tightening yet');
+    const msg = sessionOn
+      ? `[ai-pool-watchdog] user ${userId}: pool ${round3(s.cents)}¢/${cap}¢ spent, ${round3(remaining)}¢ left; `
+        + `London reserve ${session.londonRemainingCents}¢ of ${session.londonReserveCents}¢, New York reserve ${session.nyRemainingCents}¢ of ${session.nyReserveCents}¢ (${session.phase}); `
+        + `lane spend fx=${round3(s.fxCents)}¢ (London ${session.londonFxSpendCents}¢ / NY ${session.nyFxSpendCents}¢) protected=${round3(s.protectedCents)}¢ general=${round3(s.generalCents)}¢ — culprit lane: ${culprit.lane} (${round3(culprit.cents)}¢); `
+        + `non-FX burn ${round3(burn)}¢/h`
+        + (preLondon ? `, projected ${round3(projectedRemaining as number)}¢ left at London (${String(londonHour).padStart(2, '0')}:00 UTC)` : '')
+        + (projectedAtNy !== null ? `, projected ${round3(projectedAtNy)}¢ left at New York (${String(w.nyStartUtcHour).padStart(2, '0')}:00 UTC, London spending its full allowance)` : '')
+        + (s.watchdogLevel > 0 ? `; watchdog level ${s.watchdogLevel} — non-FX lanes frozen until the next session, FX session allowances untouched, cap unchanged` : '; no tightening yet')
+      : `[ai-pool-watchdog] user ${userId}: pool ${round3(s.cents)}¢/${cap}¢ spent, ${round3(remaining)}¢ left (FX reserve intact: ${round3(fxRemaining)}¢ of ${fxReserve}¢); `
+        + `lane spend fx=${round3(s.fxCents)}¢ protected=${round3(s.protectedCents)}¢ general=${round3(s.generalCents)}¢ — culprit lane: ${culprit.lane} (${round3(culprit.cents)}¢); `
+        + `non-FX burn ${round3(burn)}¢/h`
+        + (preLondon ? `, projected ${round3(projectedRemaining as number)}¢ left at London (${String(londonHour).padStart(2, '0')}:00 UTC, ${round3(hoursToLondon as number)}h away)` : ', London already open')
+        + (s.watchdogLevel > 0 ? `; watchdog level ${s.watchdogLevel} — general/protected tightened until London, FX confirmations untouched, cap unchanged` : '; no tightening yet');
     s.watchdogLastAlert = msg;
     console.warn(msg);
     persistSoon(userId);
     return status(msg);
   }
-  return status(s.watchdogLevel > 0
-    ? `watchdog level ${s.watchdogLevel}: general/protected tightened until London (${String(londonHour).padStart(2, '0')}:00 UTC); culprit lane ${s.watchdogCulpritLane || culprit.lane}; FX reserve ${round3(fxRemaining)}¢ intact`
-    : `pool healthy: ${round3(remaining)}¢ left, FX reserve ${round3(fxRemaining)}¢ intact, non-FX burn ${round3(burn)}¢/h`);
+  return status(sessionOn
+    ? (s.watchdogLevel > 0 && s.watchdogUntil && s.watchdogUntil > nowMs
+      ? `watchdog level ${s.watchdogLevel}: non-FX lanes frozen to protect session reserves; culprit lane ${s.watchdogCulpritLane || culprit.lane}; London ${session.londonRemainingCents}¢ / New York ${session.nyRemainingCents}¢ remaining`
+      : `pool healthy: ${round3(remaining)}¢ of ${cap}¢ left; London reserve ${session.londonRemainingCents}¢ of ${session.londonReserveCents}¢, New York reserve ${session.nyRemainingCents}¢ of ${session.nyReserveCents}¢ (${session.phase}), non-FX burn ${round3(burn)}¢/h`)
+    : (s.watchdogLevel > 0
+      ? `watchdog level ${s.watchdogLevel}: general/protected tightened until London (${String(londonHour).padStart(2, '0')}:00 UTC); culprit lane ${s.watchdogCulpritLane || culprit.lane}; FX reserve ${round3(fxRemaining)}¢ intact`
+      : `pool healthy: ${round3(remaining)}¢ left, FX reserve ${round3(fxRemaining)}¢ intact, non-FX burn ${round3(burn)}¢/h`));
 }
 
 /** One watchdog sweep over every tracked user (the 5-min timer and
@@ -501,7 +755,7 @@ export function startAiPoolWatchdog(): void {
   const tick = () => { try { runAiPoolWatchdogTick(); } catch (e: any) { console.error('[ai-pool-watchdog] tick failed (non-fatal):', e?.message || e); } };
   const t = setInterval(tick, 5 * 60_000);
   if (typeof (t as any).unref === 'function') (t as any).unref();
-  console.log('[ai-pool-watchdog] started — FX reserve / London coverage checks every 5 min (AI_POOL_WATCHDOG=off kills it).');
+  console.log('[ai-pool-watchdog] started — session reserve (London $2.00 / New York $1.50) coverage checks every 5 min (AI_POOL_WATCHDOG=off kills it; AI_POOL_SESSION_RESERVES=off reverts to the $2 pool).');
 }
 
 /** The gate verdict for one prospective engine AI call. reserveBlocked
@@ -512,31 +766,74 @@ export function startAiPoolWatchdog(): void {
  *  fence stopped it, for logs. */
 export interface EngineAiBudgetGateResult {
   allowed: boolean; reserveBlocked: boolean;
-  blockedBy: 'cap' | 'reserve' | 'fx-reserve' | 'watchdog' | null;
+  /** True when a session reserve / session cap stopped the call. */
+  sessionBlocked: boolean;
+  blockedBy: 'cap' | 'reserve' | 'fx-reserve' | 'watchdog'
+    | 'london-reserve' | 'ny-reserve' | 'london-session-cap' | 'ny-session-cap' | null;
 }
 
 /** Full gate: may this user buy another engine AI call in this lane
- *  today? Three tiers (see header): 'fx' spends the whole pool,
- *  'protected' stops at cap − FX reserve, 'general' at cap − reserve,
- *  and an armed watchdog tightens general/protected earlier still.
- *  Always allowed when the kill switch is off. Fails OPEN on any
- *  internal error — a budget-store hiccup must never halt confirmations;
- *  only a positively-known exhausted budget (or reserve) blocks. */
+ *  today? Session mode (default, see header): FX confirmations spend
+ *  their session allowance inside its window ($2.00 London / $1.50
+ *  New York, no borrowing across sessions); every other lane — and
+ *  FX outside a window — may spend only released surplus, never the
+ *  money still reserved for a current/upcoming session. Legacy mode
+ *  (AI_POOL_SESSION_RESERVES=off): three tiers, 'fx' spends the whole
+ *  $2 pool, 'protected' stops at cap − FX reserve, 'general' at
+ *  cap − reserve. An armed watchdog tightens non-FX gates earlier
+ *  still in both modes. Always allowed when the kill switch is off.
+ *  Fails OPEN on any internal error — a budget-store hiccup must
+ *  never halt confirmations; only a positively-known exhausted
+ *  budget (or reserve) blocks, and every block is the same typed
+ *  budget refusal the degrade layer turns into rules-only. */
 export async function engineAiBudgetGate(userId: number, lane: EngineAiLane = 'general', now: Date = new Date()): Promise<EngineAiBudgetGateResult> {
-  if (!aiCostDisciplineEnabled()) return { allowed: true, reserveBlocked: false, blockedBy: null };
+  if (!aiCostDisciplineEnabled()) return { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
   try {
     const cap = engineAiBudgetCents();
-    if (cap <= 0) return { allowed: false, reserveBlocked: false, blockedBy: 'cap' };
+    if (cap <= 0) return { allowed: false, reserveBlocked: false, sessionBlocked: false, blockedBy: 'cap' };
     await ensureLoaded(userId);
     const s = currentSpend(userId);
-    if (s.cents >= cap) return { allowed: false, reserveBlocked: false, blockedBy: 'cap' };
+    if (s.cents >= cap) return { allowed: false, reserveBlocked: false, sessionBlocked: false, blockedBy: 'cap' };
+    if (aiPoolSessionReservesEnabled()) {
+      if (aiPoolWatchdogEnabled() && now.getTime() - (s.watchdogLastEvalAt || 0) >= 5 * 60_000) {
+        try { evaluateAiPoolWatchdog(userId, now); } catch { /* gate still applies the session fences */ }
+      }
+      const phase = aiPoolSessionPhase(now);
+      const session = aiPoolSessionBalances(s, now);
+      if (lane === 'fx' && phase === 'london') {
+        return session.londonFxSpendCents >= session.londonReserveCents
+          ? { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy: 'london-session-cap' }
+          : { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
+      }
+      if (lane === 'fx' && phase === 'new-york') {
+        return session.nyFxSpendCents >= session.nyReserveCents
+          ? { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy: 'ny-session-cap' }
+          : { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
+      }
+      // Non-FX lanes always, FX outside its window: released surplus
+      // only. The fence is cap − money still reserved for sessions.
+      let threshold = cap - session.protectedReserveCents;
+      let blockedBy: EngineAiBudgetGateResult['blockedBy'] =
+        phase === 'pre-london' || phase === 'london' ? 'london-reserve' : 'ny-reserve';
+      if (lane !== 'fx' && aiPoolWatchdogEnabled() && s.watchdogUntil && s.watchdogUntil > now.getTime()) {
+        const tightened = lane === 'protected' ? s.watchdogProtectedCapCents : s.watchdogGeneralCapCents;
+        if (tightened !== null && tightened < threshold) {
+          threshold = tightened;
+          blockedBy = 'watchdog';
+        }
+      }
+      if (s.cents >= threshold) {
+        return { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy };
+      }
+      return { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
+    }
     if (lane !== 'fx' && aiBudgetReserveEnabled()) {
       // Lazy watchdog evaluation (throttled) so tightening arms even
       // between timer ticks; the timer covers idle users/alerts.
       if (aiPoolWatchdogEnabled() && now.getTime() - (s.watchdogLastEvalAt || 0) >= 5 * 60_000) {
         try { evaluateAiPoolWatchdog(userId, now); } catch { /* gate still applies the static tiers */ }
       }
-      const t = laneThresholds(cap);
+      const t = laneThresholds(cap, s, now);
       let threshold = lane === 'protected' ? t.protected : t.general;
       let blockedBy: EngineAiBudgetGateResult['blockedBy'] = lane === 'protected' ? 'fx-reserve' : 'reserve';
       const tightened = lane === 'protected' ? s.watchdogProtectedCapCents : s.watchdogGeneralCapCents;
@@ -544,11 +841,11 @@ export async function engineAiBudgetGate(userId: number, lane: EngineAiLane = 'g
         threshold = tightened;
         blockedBy = 'watchdog';
       }
-      if (s.cents >= threshold) return { allowed: false, reserveBlocked: true, blockedBy };
+      if (s.cents >= threshold) return { allowed: false, reserveBlocked: true, sessionBlocked: false, blockedBy };
     }
-    return { allowed: true, reserveBlocked: false, blockedBy: null };
+    return { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
   } catch {
-    return { allowed: true, reserveBlocked: false, blockedBy: null };
+    return { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
   }
 }
 
@@ -566,17 +863,24 @@ export async function engineAiBudgetAllows(userId: number, lane: EngineAiLane = 
  *  the per-lane spend split (culprit attribution) and the watchdog's
  *  burn samples; the pool total (cents/calls) is identical whichever
  *  lane meters. */
-export function meterEngineAiConfirmation(userId: number, units = 1, lane: EngineAiLane = 'general'): void {
+export function meterEngineAiConfirmation(userId: number, units = 1, lane: EngineAiLane = 'general', now: Date = new Date()): void {
   if (!aiCostDisciplineEnabled()) return;
   const u = Math.max(1, Math.floor(Number(units) || 1));
   const s = currentSpend(userId);
   const cost = engineAiEstCentsPerCall() * u;
   s.cents += cost;
   s.calls += u;
-  if (lane === 'fx') s.fxCents += cost;
+  if (lane === 'fx') {
+    s.fxCents += cost;
+    // Session attribution: FX spend inside a window draws that
+    // session's allowance down; outside a window it draws surplus.
+    const phase = aiPoolSessionPhase(now);
+    if (phase === 'london') s.londonFxCents = (s.londonFxCents || 0) + cost;
+    else if (phase === 'new-york') s.nyFxCents = (s.nyFxCents || 0) + cost;
+  }
   else if (lane === 'protected') s.protectedCents += cost;
   else s.generalCents += cost;
-  const nowMs = Date.now();
+  const nowMs = now.getTime();
   if (!Array.isArray(s.samples)) s.samples = [];
   const last = s.samples[s.samples.length - 1];
   if (!last || nowMs - last.t >= 30_000) {
@@ -590,11 +894,15 @@ export function meterEngineAiConfirmation(userId: number, units = 1, lane: Engin
  *  the MT5 decision feed, checks): pool remaining, FX reserve
  *  remaining, the per-lane spend split, tier thresholds, and the
  *  watchdog status. */
-export function engineAiSpendToday(userId: number) {
+export function engineAiSpendToday(userId: number, now: Date = new Date()) {
   const s = currentSpend(userId);
   const cap = engineAiBudgetCents();
   const remaining = Math.max(0, cap - s.cents);
-  const fxReserve = engineAiBudgetFxReserveCents();
+  const sessionOn = aiPoolSessionReservesEnabled();
+  const session = aiPoolSessionBalances(s, now);
+  const fxReserve = sessionOn
+    ? session.londonReserveCents + session.nyReserveCents
+    : engineAiBudgetFxReserveCents();
   return {
     cents: round3(s.cents), calls: s.calls, blocked: s.blocked,
     capCents: cap,
@@ -609,9 +917,20 @@ export function engineAiSpendToday(userId: number) {
     reserveEnabled: aiBudgetReserveEnabled(),
     fxReserveCents: fxReserve,
     fxReserveEnabled: aiBudgetFxReserveEnabled(),
-    fxReserveRemainingCents: round3(Math.max(0, Math.min(fxReserve, remaining))),
-    laneThresholdCents: laneThresholds(cap),
-    watchdog: evaluateAiPoolWatchdog(userId, new Date(), { dryRun: true }),
+    fxReserveRemainingCents: round3(Math.max(0, Math.min(
+      sessionOn ? session.protectedReserveCents : fxReserve, remaining))),
+    sessionReservesEnabled: sessionOn,
+    session,
+    sessionPhase: session.phase,
+    londonReserveCents: session.londonReserveCents,
+    nyReserveCents: session.nyReserveCents,
+    londonFxCents: session.londonFxSpendCents,
+    nyFxCents: session.nyFxSpendCents,
+    londonRemainingCents: session.londonRemainingCents,
+    nyRemainingCents: session.nyRemainingCents,
+    sessionBlocked: session.sessionBlocked,
+    laneThresholdCents: laneThresholds(cap, s, now),
+    watchdog: evaluateAiPoolWatchdog(userId, now, { dryRun: true }),
   };
 }
 
@@ -628,6 +947,13 @@ export async function engineAiPoolStatus(userId: number) {
 export function aiPoolDailyReportLine(userId: number): string {
   const p = engineAiSpendToday(userId);
   const wd = p.watchdog;
+  if (p.sessionReservesEnabled) {
+    return `AI pool: $${(p.poolRemainingCents / 100).toFixed(2)} of $${(p.capCents / 100).toFixed(2)} left `
+      + `(London $${(p.londonRemainingCents / 100).toFixed(2)} of $${(p.londonReserveCents / 100).toFixed(2)} / New York $${(p.nyRemainingCents / 100).toFixed(2)} of $${(p.nyReserveCents / 100).toFixed(2)} remaining, ${p.sessionPhase}; `
+      + `lane spend fx ${p.fxCents}¢ / protected ${p.protectedCents}¢ / general ${p.generalCents}¢; `
+      + `${p.blocked} budget-blocked calls today)`
+      + (wd.level > 0 ? ` — watchdog level ${wd.level}, culprit lane ${wd.culpritLane}, non-FX lanes frozen to protect session reserves` : ' — watchdog normal');
+  }
   return `AI pool: $${(p.poolRemainingCents / 100).toFixed(2)} of $${(p.capCents / 100).toFixed(2)} left `
     + `(FX reserve $${(p.fxReserveRemainingCents / 100).toFixed(2)} intact; lane spend fx ${p.fxCents}¢ / protected ${p.protectedCents}¢ / general ${p.generalCents}¢; `
     + `${p.blocked} budget-blocked calls today)`
@@ -641,12 +967,13 @@ export function aiPoolDailyReportLine(userId: number): string {
  *  lower-tier call stopped by a reserve while a higher tier still had
  *  room; opts.fxReserve marks the FX-reserve/watchdog subset. Both
  *  count in blocked too (reserveBlocked is the subset). */
-export function noteEngineAiBudgetBlock(userId: number, opts?: { reserve?: boolean; fxReserve?: boolean }): void {
+export function noteEngineAiBudgetBlock(userId: number, opts?: { reserve?: boolean; fxReserve?: boolean; session?: boolean }): void {
   if (!aiCostDisciplineEnabled()) return;
   const s = currentSpend(userId);
   s.blocked += 1;
   if (opts?.reserve) s.reserveBlocked += 1;
   if (opts?.fxReserve) s.fxReserveBlocked = (s.fxReserveBlocked || 0) + 1;
+  if (opts?.session) s.sessionBlocked = (s.sessionBlocked || 0) + 1;
   persistSoon(userId);
 }
 
@@ -658,9 +985,15 @@ export function noteEngineAiBudgetBlock(userId: number, opts?: { reserve?: boole
  *  fail-open, and fail-closed behavior applies unchanged. The marker
  *  properties (aiErrorStatus 'budget', budgetBlocked) are for logs and
  *  telemetry only; they do not change caller control flow. */
+function poolSplitLabel(): string {
+  return aiPoolSessionReservesEnabled()
+    ? ` — London $${(engineAiBudgetLondonReserveCents() / 100).toFixed(2)} / New York $${(engineAiBudgetNyReserveCents() / 100).toFixed(2)} session reserves`
+    : '';
+}
+
 export function engineAiBudgetError(): Error & { status: number; aiErrorStatus: string; budgetBlocked: boolean } {
   const err: any = new Error(
-    `402 Insufficient credits — daily AI budget reached (engine AI spend cap of $${(engineAiBudgetCents() / 100).toFixed(2)}/day across all engines). Engine AI calls resume at 00:00 UTC.`,
+    `402 Insufficient credits — daily AI budget reached (engine AI spend cap of $${(engineAiBudgetCents() / 100).toFixed(2)}/day across all engines${poolSplitLabel()}). Engine AI calls resume at 00:00 UTC.`,
   );
   err.status = 402;
   err.aiErrorStatus = 'budget';
@@ -676,6 +1009,7 @@ export function engineAiBudgetSummary() {
   const day = utcDay();
   let users = 0, cents = 0, calls = 0, blocked = 0, reserveBlocked = 0, fxReserveBlocked = 0;
   let fxCents = 0, protectedCents = 0, generalCents = 0;
+  let londonFxCents = 0, nyFxCents = 0, sessionBlocked = 0, sessionReserveRemaining = 0;
   let watchdogUsersTightened = 0, watchdogMaxLevel = 0, watchdogAlertsToday = 0;
   let watchdogLastAlert: string | null = null;
   spendByUser.forEach((s) => {
@@ -689,13 +1023,21 @@ export function engineAiBudgetSummary() {
     fxCents += s.fxCents || 0;
     protectedCents += s.protectedCents;
     generalCents += s.generalCents;
+    londonFxCents += s.londonFxCents || 0;
+    nyFxCents += s.nyFxCents || 0;
+    sessionBlocked += s.sessionBlocked || 0;
+    sessionReserveRemaining += Math.max(0, Math.min(
+      sessionProtectedReserveCents(s), engineAiBudgetCents() - s.cents));
     if ((s.watchdogLevel || 0) > 0 && s.watchdogUntil && s.watchdogUntil > Date.now()) watchdogUsersTightened++;
     watchdogMaxLevel = Math.max(watchdogMaxLevel, s.watchdogLevel || 0);
     watchdogAlertsToday += s.watchdogAlertCount || 0;
     if (s.watchdogLastAlert) watchdogLastAlert = s.watchdogLastAlert;
   });
   const cap = engineAiBudgetCents();
-  const fxReserve = engineAiBudgetFxReserveCents();
+  const sessionOn = aiPoolSessionReservesEnabled();
+  const fxReserve = sessionOn
+    ? engineAiBudgetLondonReserveCents() + engineAiBudgetNyReserveCents()
+    : engineAiBudgetFxReserveCents();
   return {
     enabled: aiCostDisciplineEnabled(),
     allEngines: aiBudgetAllEnginesEnabled(),
@@ -712,15 +1054,28 @@ export function engineAiBudgetSummary() {
     fxReserveCents: fxReserve,
     fxReserveEnabled: aiBudgetFxReserveEnabled(),
     fxReserveBlockedToday: fxReserveBlocked,
-    fxReserveRemainingCentsToday: round3(Math.max(0, Math.min(fxReserve * users, cap * users - cents))),
+    fxReserveRemainingCentsToday: round3(sessionOn
+      ? sessionReserveRemaining
+      : Math.max(0, Math.min(fxReserve * users, cap * users - cents))),
+    sessionReservesEnabled: sessionOn,
+    sessionPhase: aiPoolSessionPhase(),
+    sessionWindows: aiPoolSessionWindows(),
+    londonReserveCents: engineAiBudgetLondonReserveCents(),
+    nyReserveCents: engineAiBudgetNyReserveCents(),
+    londonFxSpendCentsToday: round3(londonFxCents),
+    nyFxSpendCentsToday: round3(nyFxCents),
+    londonRemainingCentsPerUser: round3(Math.max(0, engineAiBudgetLondonReserveCents() - (users ? londonFxCents / users : 0))),
+    nyRemainingCentsPerUser: round3(Math.max(0, engineAiBudgetNyReserveCents() - (users ? nyFxCents / users : 0))),
+    sessionBlockedToday: sessionBlocked,
     fxSpendCentsToday: round3(fxCents),
     protectedSpendCentsToday: round3(protectedCents),
     generalSpendCentsToday: round3(generalCents),
     laneSpendCentsToday: { fx: round3(fxCents), protected: round3(protectedCents), general: round3(generalCents) },
-    laneThresholdCents: laneThresholds(cap),
+    laneThresholdCents: laneThresholds(cap, freshSpend(day)),
     watchdog: {
       enabled: aiPoolWatchdogEnabled(),
       londonOpenUtcHour: aiPoolLondonUtcHour(),
+      nyOpenUtcHour: aiPoolSessionWindows().nyStartUtcHour,
       usersTightened: watchdogUsersTightened,
       maxLevel: watchdogMaxLevel,
       alertsToday: watchdogAlertsToday,
@@ -739,7 +1094,7 @@ export function engineAiBudgetVerdict(): any {
     confirmed: false,
     aiDirection: 'NEUTRAL',
     aiConfidence: 0,
-    reasoning: `AI confirmation unavailable — daily AI budget reached (engine confirmation spend cap of $${(engineAiBudgetCents() / 100).toFixed(2)}/day). Confirmations resume at 00:00 UTC; no trade will be taken on an unverified signal.`,
+    reasoning: `AI confirmation unavailable — daily AI budget reached (engine confirmation spend cap of $${(engineAiBudgetCents() / 100).toFixed(2)}/day${poolSplitLabel()}). Confirmations resume at 00:00 UTC; no trade will be taken on an unverified signal.`,
     aiError: true,
     aiErrorStatus: 'budget',
     modelUsed: 'ai-budget-gate',
