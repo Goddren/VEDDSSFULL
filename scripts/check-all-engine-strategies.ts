@@ -258,7 +258,7 @@ for (const [file, needle] of hooks) {
 }
 check('matrix route present', read('server/routes.ts').includes('/api/brain-monitor/strategy-matrix'));
 check('matrix panel present', read('client/src/components/brain-monitor-panel.tsx').includes('StrategyMatrixSection'));
-check('SW bumped to v368 (v367 on main)', read('client/public/sw.js').includes("vedd-v368"));
+check('SW bumped past v368 (session-reserve dashboard labels)', /vedd-v(36[9]|3[7-9][0-9]|[4-9][0-9][0-9])/.test(read('client/public/sw.js')));
 check('win-mind kalshi_event lane', read('server/services/win-mind.ts').includes("'kalshi_event'"));
 
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nALL CHECKS PASSED');

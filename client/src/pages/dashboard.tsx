@@ -2682,31 +2682,52 @@ const Dashboard: React.FC = () => {
               </div>
             </div>
 
-            {/* AI pool balances (2026-12-14): pool + FX reserve remaining,
-                per-lane spend, watchdog state — so a drained pool is seen
-                before London, not via REJECTED signals. */}
+            {/* AI pool balances (2026-12-14): $3.50 pool with London
+                $2.00 / New York $1.50 session reserves remaining,
+                per-lane spend, watchdog state — so a drained pool is
+                seen before London, not via REJECTED signals. */}
             {decisionFeed?.aiPool && (
               <div className="px-4 py-2 border-b border-gray-800 bg-gray-950/40 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]">
                 <span className="text-gray-400">
                   AI pool{' '}
-                  <span className={`font-bold ${(decisionFeed.aiPool.poolRemainingCents ?? 0) < (decisionFeed.aiPool.fxReserveCents ?? 50) ? 'text-red-400' : 'text-emerald-400'}`}>
+                  <span className={`font-bold ${(decisionFeed.aiPool.poolRemainingCents ?? 0) < (decisionFeed.aiPool.session?.protectedReserveCents ?? decisionFeed.aiPool.fxReserveCents ?? 50) ? 'text-red-400' : 'text-emerald-400'}`}>
                     ${((decisionFeed.aiPool.poolRemainingCents ?? 0) / 100).toFixed(2)}
                   </span>
-                  {' '}of ${((decisionFeed.aiPool.capCents ?? 200) / 100).toFixed(2)} left
+                  {' '}of ${((decisionFeed.aiPool.capCents ?? 350) / 100).toFixed(2)} left
                 </span>
-                <span className="text-gray-400">
-                  FX reserve{' '}
-                  <span className={`font-bold ${(decisionFeed.aiPool.fxReserveRemainingCents ?? 0) <= 0 ? 'text-red-400' : 'text-sky-400'}`}>
-                    ${((decisionFeed.aiPool.fxReserveRemainingCents ?? 0) / 100).toFixed(2)}
+                {decisionFeed.aiPool.sessionReservesEnabled ? (
+                  <>
+                    <span className="text-gray-400">
+                      London{' '}
+                      <span className={`font-bold ${(decisionFeed.aiPool.londonRemainingCents ?? 0) <= 0 ? 'text-red-400' : 'text-sky-400'}`}>
+                        ${((decisionFeed.aiPool.londonRemainingCents ?? 0) / 100).toFixed(2)}
+                      </span>
+                      {' '}of ${((decisionFeed.aiPool.londonReserveCents ?? 200) / 100).toFixed(2)} left
+                    </span>
+                    <span className="text-gray-400">
+                      New York{' '}
+                      <span className={`font-bold ${(decisionFeed.aiPool.nyRemainingCents ?? 0) <= 0 ? 'text-red-400' : 'text-sky-400'}`}>
+                        ${((decisionFeed.aiPool.nyRemainingCents ?? 0) / 100).toFixed(2)}
+                      </span>
+                      {' '}of ${((decisionFeed.aiPool.nyReserveCents ?? 150) / 100).toFixed(2)} left
+                    </span>
+                    <span className="text-gray-500">{decisionFeed.aiPool.sessionPhase}</span>
+                  </>
+                ) : (
+                  <span className="text-gray-400">
+                    FX reserve{' '}
+                    <span className={`font-bold ${(decisionFeed.aiPool.fxReserveRemainingCents ?? 0) <= 0 ? 'text-red-400' : 'text-sky-400'}`}>
+                      ${((decisionFeed.aiPool.fxReserveRemainingCents ?? 0) / 100).toFixed(2)}
+                    </span>
+                    {' '}for MT5
                   </span>
-                  {' '}for MT5
-                </span>
+                )}
                 <span className="text-gray-500">
                   fx {decisionFeed.aiPool.fxCents ?? 0}¢ · protected {decisionFeed.aiPool.protectedCents ?? 0}¢ · general {decisionFeed.aiPool.generalCents ?? 0}¢
                 </span>
                 {(decisionFeed.aiPool.watchdog?.level ?? 0) > 0 ? (
                   <span className="bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded px-1.5 py-0.5 font-bold">
-                    ⚠ watchdog L{decisionFeed.aiPool.watchdog.level} — {decisionFeed.aiPool.watchdog.culpritLane} lane tightened till London
+                    ⚠ watchdog L{decisionFeed.aiPool.watchdog.level} — {decisionFeed.aiPool.watchdog.culpritLane} lane tightened to protect session reserves
                   </span>
                 ) : (
                   <span className="text-gray-600">watchdog normal</span>

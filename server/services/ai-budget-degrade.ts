@@ -1,8 +1,9 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // AI budget DEGRADE-DON'T-BLOCK (2026-11-26).
 //
-// Chris's correction, verbatim intent: the $2/day AI pool (ai-engine-
-// budget.ts) is a SPEND cap, never a trade lock. He wanted lower AI credit
+// Chris's correction, verbatim intent: the AI pool (ai-engine-
+// budget.ts; $3.50/day session reserves since 2026-12-14, $2/day
+// before) is a SPEND cap, never a trade lock. He wanted lower AI credit
 // spend — not engines that refuse to trade when the pool runs dry. Before
 // this build, a dry pool hard-blocked lanes: the FX chart-data gate
 // rejected every decision with "AI confirmation unavailable (budget) —

@@ -40,7 +40,8 @@ process.env.AI_ENGINE_CONFIRM_EST_CENTS = '0.15';
 // keep their original meaning. The reserve itself is covered by
 // check-ai-budget-reserve.ts.
 process.env.AI_BUDGET_RESERVE_CENTS = '0';
-process.env.AI_POOL_WATCHDOG = 'off'; // static-pool suite; watchdog in check-fx-ai-pool-reserve
+process.env.AI_POOL_WATCHDOG = 'off';
+process.env.AI_POOL_SESSION_RESERVES = 'off'; // legacy $2 pool suite; session reserves in check-ai-pool-session-reserves // static-pool suite; watchdog in check-fx-ai-pool-reserve
 
 let failures = 0;
 let passes = 0;

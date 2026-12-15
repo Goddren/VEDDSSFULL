@@ -3341,12 +3341,12 @@ function makeFailoverClient(clients: UniversalAIClient[], userId?: number, opts?
           if (engineBudget) {
             const gate = await engineAiBudgetGate(userId!, engineLane);
             if (!gate.allowed) {
-              noteEngineAiBudgetBlock(userId!, { reserve: gate.reserveBlocked, fxReserve: gate.blockedBy === 'fx-reserve' || gate.blockedBy === 'watchdog' });
+              noteEngineAiBudgetBlock(userId!, { reserve: gate.reserveBlocked, fxReserve: gate.blockedBy === 'fx-reserve' || gate.blockedBy === 'watchdog' || gate.sessionBlocked, session: gate.sessionBlocked });
               if (shouldLogBudgetBlock(userId!)) {
                 void import('./services/guard-events').then(({ logGuard }) => logGuard(
                   userId!, 'ai_call_failed', null,
                   gate.reserveBlocked
-                    ? `daily AI budget reserve held — ${engineLane} engine AI calls paused to protect the ${gate.blockedBy === 'reserve' ? 'protected/FX reserve' : 'FX reserve for MT5 confirmations'} until 00:00 UTC (cap $${(engineAiBudgetCents() / 100).toFixed(2)}/day, ${gate.blockedBy === 'watchdog' ? 'pool watchdog tightening' : 'AI_BUDGET_FX_RESERVE_CENTS'})`
+                    ? `daily AI budget reserve held — ${engineLane} engine AI calls paused to protect the ${gate.sessionBlocked ? 'London $2.00 / New York $1.50 session reserves for MT5 confirmations' : gate.blockedBy === 'reserve' ? 'protected/FX reserve' : 'FX reserve for MT5 confirmations'} until 00:00 UTC (cap $${(engineAiBudgetCents() / 100).toFixed(2)}/day, ${gate.blockedBy === 'watchdog' ? 'pool watchdog tightening' : gate.sessionBlocked ? 'AI_POOL_SESSION_RESERVES' : 'AI_BUDGET_FX_RESERVE_CENTS'})`
                     : `daily AI budget reached — engine AI calls paused until 00:00 UTC (cap $${(engineAiBudgetCents() / 100).toFixed(2)}/day, AI_ENGINE_DAILY_BUDGET_CENTS)`,
                   { reason: gate.reserveBlocked ? 'daily_ai_budget_reserve' : 'daily_ai_budget', scope: 'all_engines' }, 'ai',
                 )).catch(() => { /* logging only */ });

@@ -34,6 +34,10 @@ import { readFileSync } from 'node:fs';
 import * as wp from '../server/services/kalshi-perp-watch-plans';
 import * as budget from '../server/services/ai-engine-budget';
 import type { PlanCandle } from '../server/services/ai-watch-plans';
+// Session reserves fence watch plans off the London/NY money by design;
+// this suite pins watch-plan behavior, so it runs the legacy pool.
+process.env.AI_POOL_SESSION_RESERVES = 'off';
+
 
 let failures = 0;
 let total = 0;
