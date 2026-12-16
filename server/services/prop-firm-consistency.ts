@@ -13,11 +13,13 @@
 // cryptocom-scanner.ts) that each reset to zero on every deploy/restart — a real
 // compliance risk for a live funded account mid-challenge. This module is
 // backed by the durable `prop_firm_daily_pnl` table (one row per connection per
-// UTC trading day) so the ratio survives restarts and is the single source of
+// prop trading day — 5 PM America/New_York boundary from Dec 17, 2026,
+// see prop-trading-day.ts) so the ratio survives restarts and is the single source of
 // truth for Gate 0, the size-tapering logic, and the client-facing monitor.
 
 import { pool } from '../db';
 import { computeConsistency } from './consistency-math';
+import { propTradingDayKey, todayPropTradingDayKey } from './prop-trading-day';
 
 export const DEFAULT_CONSISTENCY_THRESHOLD_PCT = 20;
 
@@ -50,7 +52,9 @@ export interface ConsistencyResult {
 }
 
 function todayUtcDateStr(): string {
-  return new Date().toISOString().slice(0, 10); // 'YYYY-MM-DD'
+  // Name kept for call-site stability; value is the prop trading-day key
+  // (5 PM ET boundary, prop-trading-day.ts).
+  return todayPropTradingDayKey();
 }
 
 // When an account is "stuck" (a past big day already exceeds the cap), each new
@@ -206,7 +210,8 @@ export async function rebuildDailyLedgerFromClosedTrades(
   closedTrades: Array<{ profit: number; closeTime: string | number | Date }>,
   opts?: { force?: boolean },
 ): Promise<{ days: number; totalPositive: number; netTotal: number; maxDay: number; maxDayDate: string | null; tradesUsed: number }> {
-  // Bucket realized P&L by UTC trading day.
+  // Bucket realized P&L by prop trading day (5 PM ET boundary;
+  // pre-Dec-17-2026 closes keep their legacy UTC bucket — no history rewrite).
   const byDay = new Map<string, number>();
   let used = 0;
   for (const t of closedTrades) {
@@ -214,7 +219,7 @@ export async function rebuildDailyLedgerFromClosedTrades(
     if (!isFinite(pnl) || pnl === 0) continue;
     const d = new Date(t.closeTime);
     if (isNaN(d.getTime())) continue;
-    const day = d.toISOString().slice(0, 10);
+    const day = propTradingDayKey(d);
     byDay.set(day, (byDay.get(day) ?? 0) + pnl);
     used++;
   }

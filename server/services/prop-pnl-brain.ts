@@ -37,6 +37,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { pool } from '../db';
 import { consistencyNetDenominatorOn } from './consistency-math';
+import { todayPropTradingDayKey } from './prop-trading-day';
 
 export const propPnlBrainOn = () => process.env.PROP_PNL_BRAIN !== 'off';
 export const PROP_DAILY_SOURCE = 'prop_daily';
@@ -69,7 +70,7 @@ export interface PropDayGrade extends PropLedgerDay {
   source: typeof PROP_DAILY_SOURCE;
   result: PropDayResult;
   dayOfWeek: number;
-  provisional: boolean; // today (UTC) — the day is still accumulating
+  provisional: boolean; // current prop trading day — still accumulating
   cumulativePnl: number;
   peakCumulativePnl: number;
   drawdownFromPeak: number; // $ below the running peak after this day (>= 0)
@@ -98,7 +99,7 @@ const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(round2(n)).toLocale
 export function gradePropDays(
   days: PropLedgerDay[],
   guard: PropAccountGuard | null,
-  todayUtc: string = new Date().toISOString().slice(0, 10),
+  todayUtc: string = todayPropTradingDayKey(),
 ): PropDayGrade[] {
   const sorted = [...days]
     .filter((d) => Number.isFinite(d.realizedPnl) && /^\d{4}-\d{2}-\d{2}$/.test(d.tradeDate))
