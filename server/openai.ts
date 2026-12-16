@@ -2618,6 +2618,7 @@ export async function getAiVisionConfirmation(
     // metered by the routes convention; 0 = free first pass stood;
     // 1 = escalated to the selected model).
     let answeringModel = selectedModel;
+    let answeringProvider = provider;
     let aiCallsBought: number | undefined;
 
     try {
@@ -2752,15 +2753,22 @@ export async function getAiVisionConfirmation(
       // hard-fail the confirmation (confirmed:false → trade blocked with no
       // recovery). On a failover-eligible error, retry ONCE on the platform
       // OpenAI vision model before giving up.
-      // AI COST DISCIPLINE: while AI_COST_DISCIPLINE is on (the default) this
-      // paid cross-provider re-buy is skipped — the failed confirmation fails
-      // closed instead, exactly as a 402 does. =off restores the failover.
-      if (process.env.AI_COST_DISCIPLINE !== 'off' && isFailoverError(branchErr)) {
-        console.warn(`[AI Vision] ${provider} failed (${branchErr?.status ?? branchErr?.message}); AI cost discipline on — no paid cross-provider failover for a confirmation, failing closed`);
+      // FX PRIORITY FAILOVER (Dec 16, 2026): this vision confirmation is
+      // the prop entry gate and the caller already budget-gated it on the
+      // 'fx' session bucket (London $2.00 / New York $1.50) before buying.
+      // Cost discipline used to block this paid re-buy, so an OpenRouter
+      // 429 streak (98 confirms today, 0 real verdicts) failed every
+      // confirm closed while the session buckets sat unspent and general
+      // lanes burned the surplus. One failover buy is the priority lane
+      // spending its own bucket — metered as 1 fx unit by the caller via
+      // aiCallsBought. Pool cap unchanged. FX_CONFIRM_FAILOVER=off
+      // restores fail-closed under cost discipline.
+      if (process.env.AI_COST_DISCIPLINE !== 'off' && process.env.FX_CONFIRM_FAILOVER === 'off' && isFailoverError(branchErr)) {
+        console.warn(`[AI Vision] ${provider} failed (${branchErr?.status ?? branchErr?.message}); FX_CONFIRM_FAILOVER=off — no paid cross-provider failover for a confirmation, failing closed`);
         throw branchErr;
       }
       if (isFailoverError(branchErr) && process.env.OPENAI_API_KEY) {
-        console.warn(`[AI Vision] ${provider} failed (${branchErr?.status ?? branchErr?.message}); failing over to platform OpenAI gpt-4o-mini`);
+        console.warn(`[AI Vision] ${provider} failed (${branchErr?.status ?? branchErr?.message}); FX priority failover to platform OpenAI gpt-4o-mini (session-bucket gated by caller)`);
         const vc = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, maxRetries: 3, timeout: 90000 });
         const r = await vc.chat.completions.create({
           model: 'gpt-4o-mini',
@@ -2768,6 +2776,9 @@ export async function getAiVisionConfirmation(
           response_format: { type: 'json_object' }, max_tokens: 1000, temperature: 0.3,
         });
         content = r.choices[0]?.message?.content || '';
+        answeringModel = 'gpt-4o-mini';
+        answeringProvider = 'openai';
+        aiCallsBought = Math.max(aiCallsBought ?? 0, 1);
       } else {
         throw branchErr;
       }
@@ -2806,7 +2817,7 @@ export async function getAiVisionConfirmation(
       newsBlocked: false,
       newsProximityMinutes: null,
       modelUsed: answeringModel,
-      providerUsed: provider,
+      providerUsed: answeringProvider,
       ...(typeof aiCallsBought === 'number' ? { aiCallsBought } : {}),
       thinkingTrace,
     };

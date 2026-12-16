@@ -62223,6 +62223,7 @@ async function getAiVisionConfirmation(candleData, indicators, proposedSignal, p
     let content = "";
     let thinkingTrace = null;
     let answeringModel = selectedModel;
+    let answeringProvider = provider;
     let aiCallsBought;
     try {
       if (provider === "openai") {
@@ -62334,12 +62335,12 @@ async function getAiVisionConfirmation(candleData, indicators, proposedSignal, p
         content = await callOpenAIConfirmation(prompt, "gpt-4o-mini");
       }
     } catch (branchErr) {
-      if (process.env.AI_COST_DISCIPLINE !== "off" && isFailoverError(branchErr)) {
-        console.warn(`[AI Vision] ${provider} failed (${branchErr?.status ?? branchErr?.message}); AI cost discipline on \u2014 no paid cross-provider failover for a confirmation, failing closed`);
+      if (process.env.AI_COST_DISCIPLINE !== "off" && process.env.FX_CONFIRM_FAILOVER === "off" && isFailoverError(branchErr)) {
+        console.warn(`[AI Vision] ${provider} failed (${branchErr?.status ?? branchErr?.message}); FX_CONFIRM_FAILOVER=off \u2014 no paid cross-provider failover for a confirmation, failing closed`);
         throw branchErr;
       }
       if (isFailoverError(branchErr) && process.env.OPENAI_API_KEY) {
-        console.warn(`[AI Vision] ${provider} failed (${branchErr?.status ?? branchErr?.message}); failing over to platform OpenAI gpt-4o-mini`);
+        console.warn(`[AI Vision] ${provider} failed (${branchErr?.status ?? branchErr?.message}); FX priority failover to platform OpenAI gpt-4o-mini (session-bucket gated by caller)`);
         const vc = new OpenAI3({ apiKey: process.env.OPENAI_API_KEY, maxRetries: 3, timeout: 9e4 });
         const r = await vc.chat.completions.create({
           model: "gpt-4o-mini",
@@ -62349,6 +62350,9 @@ async function getAiVisionConfirmation(candleData, indicators, proposedSignal, p
           temperature: 0.3
         });
         content = r.choices[0]?.message?.content || "";
+        answeringModel = "gpt-4o-mini";
+        answeringProvider = "openai";
+        aiCallsBought = Math.max(aiCallsBought ?? 0, 1);
       } else {
         throw branchErr;
       }
@@ -62384,7 +62388,7 @@ async function getAiVisionConfirmation(candleData, indicators, proposedSignal, p
       newsBlocked: false,
       newsProximityMinutes: null,
       modelUsed: answeringModel,
-      providerUsed: provider,
+      providerUsed: answeringProvider,
       ...typeof aiCallsBought === "number" ? { aiCallsBought } : {},
       thinkingTrace
     };
@@ -88025,6 +88029,67 @@ var init_chart_data_ai_availability = __esm({
   }
 });
 
+// server/services/fx-confirm-attempt.ts
+var fx_confirm_attempt_exports = {};
+__export(fx_confirm_attempt_exports, {
+  _resetConfirmAttempts: () => _resetConfirmAttempts,
+  beginConfirmAttempt: () => beginConfirmAttempt,
+  confirmAttemptGate: () => confirmAttemptGate,
+  endConfirmAttempt: () => endConfirmAttempt,
+  fxConfirmRetryCooldownMs: () => fxConfirmRetryCooldownMs,
+  fxConfirmRetryOn: () => fxConfirmRetryOn,
+  shouldRecordCandleCheck: () => shouldRecordCandleCheck
+});
+function fxConfirmRetryCooldownMs() {
+  const n = Number(process.env.FX_CONFIRM_RETRY_COOLDOWN_MS);
+  if (!Number.isFinite(n) || n <= 0) return 5 * 6e4;
+  return Math.min(15 * 6e4, Math.max(6e4, Math.floor(n)));
+}
+function shouldRecordCandleCheck(verdict, stage) {
+  if (!fxConfirmRetryOn()) return true;
+  if (stage !== "ai_returned" && stage !== "ai_cached") return false;
+  if (!verdict || verdict.aiError) return false;
+  return Number(verdict.aiConfidence) > 0;
+}
+function confirmAttemptGate(key, now = Date.now()) {
+  if (!fxConfirmRetryOn()) return { allow: true, reason: null };
+  const started10 = _inFlight.get(key) || 0;
+  if (started10 && now - started10 < 3 * 6e4) {
+    return { allow: false, reason: "ai_skipped_confirm_inflight (a confirmation for this setup is already running)" };
+  }
+  const last3 = _lastFailedAt.get(key) || 0;
+  const wait = fxConfirmRetryCooldownMs() - (now - last3);
+  if (last3 && wait > 0) {
+    return { allow: false, reason: `ai_skipped_confirm_retry_cooldown (last confirmation failed; retry in ${Math.ceil(wait / 1e3)}s)` };
+  }
+  return { allow: true, reason: null };
+}
+function beginConfirmAttempt(key, now = Date.now()) {
+  if (fxConfirmRetryOn()) _inFlight.set(key, now);
+}
+function endConfirmAttempt(key, realVerdict, now = Date.now()) {
+  _inFlight.delete(key);
+  if (!fxConfirmRetryOn()) return;
+  if (realVerdict) _lastFailedAt.delete(key);
+  else {
+    _lastFailedAt.set(key, now);
+    if (_lastFailedAt.size > 5e3) _lastFailedAt.clear();
+  }
+}
+function _resetConfirmAttempts() {
+  _inFlight.clear();
+  _lastFailedAt.clear();
+}
+var fxConfirmRetryOn, _inFlight, _lastFailedAt;
+var init_fx_confirm_attempt = __esm({
+  "server/services/fx-confirm-attempt.ts"() {
+    "use strict";
+    fxConfirmRetryOn = () => process.env.FX_CONFIRM_RETRY !== "off";
+    _inFlight = /* @__PURE__ */ new Map();
+    _lastFailedAt = /* @__PURE__ */ new Map();
+  }
+});
+
 // server/services/ai-verdict-fidelity.ts
 var ai_verdict_fidelity_exports = {};
 __export(ai_verdict_fidelity_exports, {
@@ -108639,9 +108704,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "ab4868e0-dirty";
-var BUILD_BRANCH = "fix/kalshi-htf-leg";
-var BUILT_AT = "2026-12-16T17:57:56.195Z";
+var BUILD_COMMIT = "b0e74b5e-dirty";
+var BUILD_BRANCH = "fix/fx-prop-confirm-failover";
+var BUILT_AT = "2026-12-16T19:39:57.024Z";
 
 // server/stripe.ts
 init_db();
@@ -124071,7 +124136,15 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
             _g.__chartAiCandle = _g.__chartAiCandle || /* @__PURE__ */ new Map();
             const _k = `${token.userId}|${sanitizedSymbol}|${sanitizedTimeframe}|${analysis.signal}`;
             if (_g.__chartAiCandle.get(_k) === _candle) _saverReason = "ai_skipped_same_candle (already checked this candle)";
-            else _cdiag._candleKey = { k: _k, c: _candle };
+            else {
+              try {
+                const _attempt = await Promise.resolve().then(() => (init_fx_confirm_attempt(), fx_confirm_attempt_exports));
+                const _gate = _attempt.confirmAttemptGate(_k);
+                if (!_gate.allow) _saverReason = _gate.reason;
+              } catch {
+              }
+              if (!_saverReason) _cdiag._candleKey = { k: _k, c: _candle };
+            }
           }
         }
       }
@@ -124517,6 +124590,11 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                 console.log(`[AI Confirmation] ${sanitizedSymbol}: reused verdict \u2014 ${_ccHit.reason}`);
               } else if (await _costDiscipline.engineAiBudgetAllows(token.userId, "fx")) {
                 _cdiag.stage = "ai_called";
+                try {
+                  const _attempt = await Promise.resolve().then(() => (init_fx_confirm_attempt(), fx_confirm_attempt_exports));
+                  if (_cdiag._candleKey) _attempt.beginConfirmAttempt(_cdiag._candleKey.k);
+                } catch {
+                }
                 aiConfirmation = await getAiVisionConfirmation2(
                   candles,
                   analysis.indicators,
@@ -124553,7 +124631,15 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               _cdiag.stage = _cdiag.stage === "ai_cached" ? "ai_cached" : _cdiag.stage === "ai_budget_blocked" ? "ai_budget_blocked" : _cdiag.stage === "ai_gray_zone_skip" ? "ai_gray_zone_skip" : "ai_returned";
               if (_cdiag._candleKey) {
                 const _ck = _cdiag._candleKey;
-                globalThis.__chartAiCandle?.set(_ck.k, _ck.c);
+                let _record = true;
+                try {
+                  const _attempt = await Promise.resolve().then(() => (init_fx_confirm_attempt(), fx_confirm_attempt_exports));
+                  _record = _attempt.shouldRecordCandleCheck(aiConfirmation, _cdiag.stage);
+                  _attempt.endConfirmAttempt(_ck.k, _record);
+                  if (!_record) console.log(`[AI Confirm Retry] ${sanitizedSymbol}: no real verdict (${_cdiag.stage}) \u2014 candle check NOT consumed, retry after cooldown`);
+                } catch {
+                }
+                if (_record) globalThis.__chartAiCandle?.set(_ck.k, _ck.c);
               }
               _cdiag.decision = aiConfirmation ? aiConfirmation.confirmed ? "CONFIRMED" : "REJECTED" : "NULL";
               _cdiag.model = aiConfirmation?.modelUsed || getUserModelPreference2(token.userId);

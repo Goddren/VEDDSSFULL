@@ -47152,6 +47152,7 @@ async function getAiVisionConfirmation(candleData, indicators, proposedSignal, p
     let content = "";
     let thinkingTrace = null;
     let answeringModel = selectedModel;
+    let answeringProvider = provider;
     let aiCallsBought;
     try {
       if (provider === "openai") {
@@ -47263,12 +47264,12 @@ async function getAiVisionConfirmation(candleData, indicators, proposedSignal, p
         content = await callOpenAIConfirmation(prompt, "gpt-4o-mini");
       }
     } catch (branchErr) {
-      if (process.env.AI_COST_DISCIPLINE !== "off" && isFailoverError(branchErr)) {
-        console.warn(`[AI Vision] ${provider} failed (${branchErr?.status ?? branchErr?.message}); AI cost discipline on \u2014 no paid cross-provider failover for a confirmation, failing closed`);
+      if (process.env.AI_COST_DISCIPLINE !== "off" && process.env.FX_CONFIRM_FAILOVER === "off" && isFailoverError(branchErr)) {
+        console.warn(`[AI Vision] ${provider} failed (${branchErr?.status ?? branchErr?.message}); FX_CONFIRM_FAILOVER=off \u2014 no paid cross-provider failover for a confirmation, failing closed`);
         throw branchErr;
       }
       if (isFailoverError(branchErr) && process.env.OPENAI_API_KEY) {
-        console.warn(`[AI Vision] ${provider} failed (${branchErr?.status ?? branchErr?.message}); failing over to platform OpenAI gpt-4o-mini`);
+        console.warn(`[AI Vision] ${provider} failed (${branchErr?.status ?? branchErr?.message}); FX priority failover to platform OpenAI gpt-4o-mini (session-bucket gated by caller)`);
         const vc = new OpenAI3({ apiKey: process.env.OPENAI_API_KEY, maxRetries: 3, timeout: 9e4 });
         const r = await vc.chat.completions.create({
           model: "gpt-4o-mini",
@@ -47278,6 +47279,9 @@ async function getAiVisionConfirmation(candleData, indicators, proposedSignal, p
           temperature: 0.3
         });
         content = r.choices[0]?.message?.content || "";
+        answeringModel = "gpt-4o-mini";
+        answeringProvider = "openai";
+        aiCallsBought = Math.max(aiCallsBought ?? 0, 1);
       } else {
         throw branchErr;
       }
@@ -47313,7 +47317,7 @@ async function getAiVisionConfirmation(candleData, indicators, proposedSignal, p
       newsBlocked: false,
       newsProximityMinutes: null,
       modelUsed: answeringModel,
-      providerUsed: provider,
+      providerUsed: answeringProvider,
       ...typeof aiCallsBought === "number" ? { aiCallsBought } : {},
       thinkingTrace
     };
