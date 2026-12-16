@@ -26,6 +26,9 @@
  *   G. Kill switch reverts to $2.00 / 50¢ / static tiers.
  *   H. Persistence merge (session fields + pre-session rows).
  *   I. Surfaces: dashboard labels, health summary, daily line, error.
+ *   J. Dec 15 bucket accounting: surplus/legacy spend cannot strand
+ *      session money; general cannot eat cap pre-session or the
+ *      FX-priority tail of a release.
  */
 import { readFileSync } from 'node:fs';
 
@@ -133,8 +136,8 @@ const budget = await import('../server/services/ai-engine-budget');
   check('D3 FX allowed in New York', (await budget.engineAiBudgetGate(U, 'fx', atUtc('14:30'))).allowed === true);
   budget.meterEngineAiConfirmation(U, 15, 'fx', atUtc('14:30')); // NY 150 spent, total 350
   const gFx = await budget.engineAiBudgetGate(U, 'fx', atUtc('15:00'));
-  check('D4 total hard-stops at $3.50 for every lane (plain cap stop)',
-    !gFx.allowed && gFx.blockedBy === 'cap'
+  check('D4 buckets exhausted hard-stop every lane (NY bucket cap, surplus fenced)',
+    !gFx.allowed && gFx.blockedBy === 'ny-session-cap'
     && !(await budget.engineAiBudgetGate(U, 'general', atUtc('15:00'))).allowed
     && !(await budget.engineAiBudgetGate(U, 'protected', atUtc('15:00'))).allowed);
   const p = budget.engineAiSpendToday(U, atUtc('15:00'));
@@ -268,7 +271,44 @@ const budget = await import('../server/services/ai-engine-budget');
     && budgetSrc.includes('AI_POOL_LONDON_RESERVE_CENTS')
     && budgetSrc.includes('AI_POOL_NY_RESERVE_CENTS'));
   check('I6 SW bumped for the dashboard label change',
-    src('../client/public/sw.js').includes("CACHE_VERSION = 'vedd-v369'"));
+    src('../client/public/sw.js').includes("CACHE_VERSION = 'vedd-v376'"));
+}
+
+// ── J. Dec 15 bucket accounting ───────────────────────────────────────────
+{
+  // Replay: 345¢ of surplus/legacy spend accrued outside the buckets
+  // (live Dec 15: total 351, London fx 0.45, NY fx 5.25, general 191).
+  const U = 970401;
+  budget.meterEngineAiConfirmation(U, 34, 'general', atUtc('05:00')); // 340 surplus, pre-London
+  budget.meterEngineAiConfirmation(U, 1, 'fx', atUtc('05:30')); // +10 fx outside window = surplus
+  check('J1 session money still usable in London despite total ≥ cap',
+    (await budget.engineAiBudgetGate(U, 'fx', atUtc('09:00'))).allowed === true);
+  check('J2 session money still usable in New York despite total ≥ cap',
+    (await budget.engineAiBudgetGate(U, 'fx', atUtc('14:00'))).allowed === true);
+  check('J3 general fenced pre-London even with cap already eaten',
+    !(await budget.engineAiBudgetGate(U, 'general', atUtc('05:45'))).allowed);
+  const p = budget.engineAiSpendToday(U, atUtc('19:00'));
+  check('J4 post-NY surplus accounting reconciles (released 350, surplus spend 350, remaining 0)',
+    p.releasedSurplusCents === 350 && p.surplusSpendCents === 350 && p.surplusRemainingCents === 0,
+    JSON.stringify({ r: p.releasedSurplusCents, s: p.surplusSpendCents, rem: p.surplusRemainingCents }));
+
+  // Post-NY release race: general stops 50¢ short, FX keeps the tail.
+  const U2 = 970402;
+  budget.meterEngineAiConfirmation(U2, 5, 'fx', atUtc('09:00')); // London 50, leftovers 300 post-NY
+  budget.meterEngineAiConfirmation(U2, 25, 'general', atUtc('19:00')); // general burns 250 of release
+  check('J5 general blocked at FX-priority tail of released surplus',
+    !(await budget.engineAiBudgetGate(U2, 'general', atUtc('20:00'))).allowed
+    && !(await budget.engineAiBudgetGate(U2, 'protected', atUtc('20:00'))).allowed);
+  check('J6 FX confirmation still served from the priority tail',
+    (await budget.engineAiBudgetGate(U2, 'fx', atUtc('20:00'))).allowed === true);
+
+  // Clean day invariant: buckets sum to cap, general gets nothing pre-session.
+  const U3 = 970403;
+  check('J7 clean day: no released surplus pre-London or in London',
+    budget.sessionReleasedSurplusCents({ londonFxCents: 0, nyFxCents: 0 }, atUtc('05:00')) === 0
+    && budget.sessionReleasedSurplusCents({ londonFxCents: 50, nyFxCents: 0 }, atUtc('10:00')) === 0
+    && budget.sessionReleasedSurplusCents({ londonFxCents: 50, nyFxCents: 0 }, atUtc('14:00')) === 150
+    && budget.sessionReleasedSurplusCents({ londonFxCents: 50, nyFxCents: 50 }, atUtc('19:00')) === 250);
 }
 
 console.log(`\n${passes} passed, ${failures} failed`);
