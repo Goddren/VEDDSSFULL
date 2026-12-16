@@ -191,7 +191,7 @@ export default function UniversityPage() {
       <div className="container mx-auto px-4 py-8 max-w-5xl">
         {/* Crest header */}
         <div className="text-center mb-8">
-          <div className="flex justify-center mb-2"><UniversityCrest size={132} /></div>
+          <div className="flex justify-center mb-2"><UniversityCrest size={190} /></div>
           <div className="flex justify-center mb-1"><VeddLogo height={34} /></div>
           <h1 className="text-3xl md:text-4xl font-black tracking-wide" style={{ color: "#f5cf6b" }}>
             VEDD UNIVERSITY

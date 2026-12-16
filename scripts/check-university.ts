@@ -16,8 +16,8 @@ const sw = read("client/public/sw.js");
 
 check("route /university", app.includes('path="/university"'));
 check("existing routes preserved", ["/workforce-academy", "/ambassador-training", "/devotional", "/ambassador/free-path", "/vault-home"].every((r) => app.includes(`path="${r}"`)));
-check("crest has 3 lions", (crest.match(/<Lion /g) ?? []).length === 3);
-check("crest gold shield + banner", crest.includes("vu-gold") && crest.includes("LEARN"));
+check("crest family-crest artwork", crest.includes("/university-crest.png"));
+check("crest shield icon + banner text", crest.includes("/university-crest-shield.png") && crest.includes("VOUS ETES") && crest.includes("DIEUX"));
 check("menu shortcut desktop button", header.includes('data-testid="button-university"'));
 check("menu shortcut dropdown", header.includes("VEDD University") && header.includes("UniversityCrestIcon"));
 check("menu shortcut mobile", header.includes('data-testid="mobile-nav-university"'));
@@ -34,7 +34,7 @@ check("disclaimer", page.includes("Not financial advice"));
 check("SW bumped past v377", !sw.includes("vedd-v377"));
 
 const orientation = read("client/src/components/university-orientation.tsx");
-check("Chris lion crest x3 stacked", crest.includes("/university-lion.png") && (crest.match(/<Lion /g) || []).length === 3);
+check("clean family crest badge: cream shield/2 lions", crest.includes("cream") && crest.includes("TWO gold lions"));
 check("orientation popup first-visit + replay", page.includes("ORIENTATION_SEEN_KEY") && page.includes("button-watch-orientation"));
 check("orientation video + chapters", orientation.includes("/university-orientation.mp4") && orientation.includes("ORIENTATION_CHAPTERS") && orientation.includes("Register free") && orientation.includes("Climb & teach"));
 check("orientation transcript + disclaimer", orientation.includes("TRANSCRIPT") && orientation.includes("Not financial advice"));
