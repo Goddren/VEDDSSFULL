@@ -241,9 +241,15 @@ export async function getPerpCandles(ticker: string, intervalMin: 1 | 60 | 1440,
   return bars;
 }
 
-export function aggregateBars(bars: PerpBar[], factor: number): PerpBar[] {
+/**
+ * Aggregate consecutive bars into factor-sized buckets. barMinutes is the
+ * INPUT bar length (default 1): the old span assumed 1-minute input, so
+ * aggregating hourly bars by 4 bucketed every hour separately and
+ * returned hourly bars mislabeled as 4h.
+ */
+export function aggregateBars(bars: PerpBar[], factor: number, barMinutes = 1): PerpBar[] {
   if (factor <= 1) return bars;
-  const span = factor * 60_000;
+  const span = factor * barMinutes * 60_000;
   const out: PerpBar[] = [];
   let cur: PerpBar | null = null;
   let bucket = -1;
@@ -281,8 +287,8 @@ export async function getPerpBars(ticker: string, timeframe: string, count: numb
     return strip(bars);
   }
   if (tf === 240) {
-    const bars = await getPerpCandles(ticker, 60, (Math.ceil(count / 4) + 6) * 60);
-    return strip(aggregateBars(bars, 4));
+    const bars = await getPerpCandles(ticker, 60, (count * 4 + 8) * 60);
+    return strip(aggregateBars(bars, 4, 60));
   }
   let minutes = Math.min(5000, Math.ceil(count * tf * 2));
   let bars = aggregateBars(await getPerpCandles(ticker, 1, minutes), tf);
