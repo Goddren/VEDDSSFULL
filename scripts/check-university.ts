@@ -33,5 +33,11 @@ check("real token balance wired", page.includes("/api/vedd/vault-home") && page.
 check("disclaimer", page.includes("Not financial advice"));
 check("SW bumped past v377", !sw.includes("vedd-v377"));
 
+const orientation = read("client/src/components/university-orientation.tsx");
+check("medieval heraldic lions", crest.includes("medieval") && crest.includes("LION_PATH"));
+check("orientation popup first-visit + replay", page.includes("ORIENTATION_SEEN_KEY") && page.includes("button-watch-orientation"));
+check("orientation video + chapters", orientation.includes("/university-orientation.mp4") && orientation.includes("ORIENTATION_CHAPTERS") && orientation.includes("Register free") && orientation.includes("Climb & teach"));
+check("orientation transcript + disclaimer", orientation.includes("TRANSCRIPT") && orientation.includes("Not financial advice"));
+
 console.log(`check-university: ${pass}/${pass + fail}`);
 process.exit(fail ? 1 : 0);

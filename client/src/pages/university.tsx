@@ -3,11 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
   Bell, BookOpen, CalendarDays, Check, ChevronRight, Flame, Globe,
-  Coins, GraduationCap, Heart, Lock, Sparkles, Trophy, Users,
+  Coins, GraduationCap, Heart, Lock, Play, Sparkles, Trophy, Users,
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
 import { UniversityCrest } from "@/components/university-crest";
+import { UniversityOrientation, ORIENTATION_SEEN_KEY } from "@/components/university-orientation";
 import VeddLogo from "@/components/ui/vedd-logo";
 import { TOKEN_REWARDS, DAILY_VEDD_CAP, WEEKLY_VEDD_CAP, JOURNEY_FREE_MONTH_TOKENS } from "@shared/token-rewards";
 
@@ -63,6 +64,18 @@ export default function UniversityPage() {
   const { user } = useAuth();
   const [reminder, setReminder] = useState<Reminder>(loadReminder);
   const [now, setNow] = useState(new Date());
+  const [orientationOpen, setOrientationOpen] = useState(false);
+
+  // First visit: orientation popup opens once; dismissing remembers on device.
+  useEffect(() => {
+    try {
+      if (!localStorage.getItem(ORIENTATION_SEEN_KEY)) setOrientationOpen(true);
+    } catch { /* private mode — Watch button still works */ }
+  }, []);
+  const closeOrientation = () => {
+    setOrientationOpen(false);
+    try { localStorage.setItem(ORIENTATION_SEEN_KEY, new Date().toISOString()); } catch { /* private mode */ }
+  };
 
   useEffect(() => {
     try { localStorage.setItem(REMINDER_KEY, JSON.stringify(reminder)); } catch { /* private mode */ }
@@ -187,7 +200,15 @@ export default function UniversityPage() {
             Every training in one house — courses, devotional, ambassador training, and the
             44-day journey. Learn it plain, practice it on paper, then teach somebody else.
           </p>
+          <button
+            onClick={() => setOrientationOpen(true)}
+            data-testid="button-watch-orientation"
+            className="mt-4 inline-flex items-center gap-2 rounded-full bg-amber-400 text-black text-sm font-bold px-5 py-2.5"
+          >
+            <Play className="h-4 w-4" /> Watch Orientation — free start to ambassador rankings
+          </button>
         </div>
+        <UniversityOrientation open={orientationOpen} onClose={closeOrientation} />
 
         {reminderDue && (
           <div className="mb-6 rounded-2xl border border-amber-400/40 bg-amber-400/10 p-4 flex items-center gap-3">
