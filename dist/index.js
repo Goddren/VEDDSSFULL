@@ -15069,6 +15069,8 @@ __export(win_mind_exports, {
   perpNetTargetPct: () => perpNetTargetPct,
   regimeShadowBlocks: () => regimeShadowBlocks,
   regimeWouldBlock: () => regimeWouldBlock,
+  selectiveGateDecision: () => selectiveGateDecision,
+  selectiveGateOn: () => selectiveGateOn,
   sizeByEdgeMultiplier: () => sizeByEdgeMultiplier,
   spreadCapBlocks: () => spreadCapBlocks,
   spreadFlag: () => spreadFlag,
@@ -15161,6 +15163,13 @@ function confluenceSizeMultiplier(score) {
 }
 function regimeShadowBlocks(family, regime) {
   return winMindActiveOn() && regimeWouldBlock(family, regime);
+}
+function selectiveGateDecision(input) {
+  if (input.spreadBlock) return { action: "block", reason: "winmind_spread", exploreEligible: false };
+  if (!(input.confluence >= 2)) return { action: "block", reason: "winmind_low_confluence", exploreEligible: true };
+  if (input.htfAligned === true) return { action: "pass", reason: "selective_pass_htf", exploreEligible: false };
+  if (!regimeWouldBlock(input.family, input.regime)) return { action: "pass", reason: "regime_fit", exploreEligible: false };
+  return { action: "block", reason: "winmind_regime", exploreEligible: true };
 }
 function perpCostFloorSlPct(costBps, mult = 6) {
   const c = Number(costBps);
@@ -15401,13 +15410,14 @@ async function getWinMindMonitorReport(userId) {
   }
   return out;
 }
-var winMindOn, winMindActiveOn, _ensured, agg, WINMIND_LANES, LANE_R_SQL;
+var winMindOn, winMindActiveOn, selectiveGateOn, _ensured, agg, WINMIND_LANES, LANE_R_SQL;
 var init_win_mind = __esm({
   "server/services/win-mind.ts"() {
     "use strict";
     init_db();
     winMindOn = () => process.env.WIN_MIND !== "off";
     winMindActiveOn = () => winMindOn() && process.env.WIN_MIND_ACTIVE !== "off";
+    selectiveGateOn = () => process.env.KALSHI_SELECTIVE_GATE !== "off";
     _ensured = null;
     agg = (rows) => {
       const rs = rows.map((r) => Number(r.r)).filter(Number.isFinite);
@@ -32089,8 +32099,8 @@ async function insertShadowRow(input, s) {
       const notional = 250;
       const { rows } = await pool.query(
         `INSERT INTO kalshi_perp_shadow_trades (user_id, strategy, ticker, underlying, direction, entry_price,
-           stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, score, max_hours, variant_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'placeholder',$13,$14,'aes') RETURNING id // bugscan AES excluded from native mastery stats (variant_id IS NULL filters)`,
+           stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, score, max_hours, variant_id, exit_model)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'placeholder',$13,$14,'aes','legacy') RETURNING id // bugscan AES excluded from native mastery stats (variant_id IS NULL filters)`,
         [
           userId,
           s.strategy,
@@ -38851,6 +38861,7 @@ async function resolveKalshiStockShadowTrades(userId) {
                 [t.id, bankedAt, bankPx, partialBankFrac(), bankGrossPct]
               ).catch(() => null);
               if (upd?.rowCount) {
+                console.log(`[kalshi-perp] partial bank fired trade=${t.id} ${t.ticker} ${t.direction} bankR=${partialBankR()} frac=${partialBankFrac()}`);
                 t.partial_banked_at = bankedAt;
                 t.partial_bank_price = bankPx;
                 t.partial_bank_frac = partialBankFrac();
@@ -39424,38 +39435,63 @@ async function runKalshiStockShadowCycle(userId) {
         }
         continue;
       }
+      let selectiveTag = null;
       if (winMindActiveOn()) {
         const regime = classifyRegime({ h1Trend, h4Trend, atrPct });
         const family = strategyFamily(sig2.strategy);
         const spreadBlock = spreadCapBlocks({ spreadBps, slPct, targetR: RR() });
-        const regimeBlock = !spreadBlock && regimeShadowBlocks(family, regime);
-        if (spreadBlock || regimeBlock) {
-          await logPerpBrainBlocks(userId, [{
+        const conf = confluenceScore({ viaPlan: null, htfAligned: aligned0(h4Trend, sig2.direction), direction: sig2.direction, fundingRate: fundEst?.rate ?? null });
+        const decision = selectiveGateOn() ? selectiveGateDecision({ family, regime, htfAligned: aligned0(h4Trend, sig2.direction), confluence: conf.score, spreadBlock }) : spreadBlock || regimeShadowBlocks(family, regime) ? { action: "block", reason: spreadBlock ? "winmind_spread" : "winmind_regime", exploreEligible: false } : { action: "pass", reason: "regime_fit", exploreEligible: false };
+        if (decision.action === "pass" && decision.reason === "selective_pass_htf") selectiveTag = "selective_pass_htf";
+        if (decision.action === "block") {
+          const exploring = decision.exploreEligible && await exploreAllowed({
+            userId,
+            lane: "kalshi_perp_selective",
             strategy: sig2.strategy,
             ticker: mkt.ticker,
-            underlying: mkt.underlying,
             direction: sig2.direction,
-            reason: spreadBlock ? "winmind_spread" : "winmind_regime",
-            bucketDim: spreadBlock ? "spread" : "regime",
-            bucketValue: spreadBlock ? `${Math.round(spreadBps)}bps` : regime,
-            medianNetPct: null,
-            bucketN: null
-          }]);
-          const conf = confluenceScore({ viaPlan: null, htfAligned: aligned0(h4Trend, sig2.direction), direction: sig2.direction, fundingRate: fundEst?.rate ?? null });
-          stampWinMind({
-            lane: "kalshi_perp",
-            userId,
-            tradeRef: `blocked:${mkt.ticker}:${sig2.strategy}:${Date.now()}`,
-            strategy: sig2.strategy,
-            regime,
-            family,
-            regimeWouldBlock: regimeWouldBlock(family, regime),
-            confluence: conf.score,
-            confluenceLegs: { ...conf.legs, winmind_active_block: true, winmind_spread_block: spreadBlock },
-            spreadFlag: spreadFlag({ spreadBps, slPct, targetR: RR() }),
-            expectancyBucket: regime
+            nowMs: now
           });
-          continue;
+          if (exploring) {
+            selectiveTag = "winmind_explore";
+            await logPerpBrainBlocks(userId, [{
+              strategy: sig2.strategy,
+              ticker: mkt.ticker,
+              underlying: mkt.underlying,
+              direction: sig2.direction,
+              reason: "winmind_selective_explore",
+              bucketDim: "regime",
+              bucketValue: `${regime}:conf${conf.score}`,
+              medianNetPct: null,
+              bucketN: null
+            }]);
+          } else {
+            await logPerpBrainBlocks(userId, [{
+              strategy: sig2.strategy,
+              ticker: mkt.ticker,
+              underlying: mkt.underlying,
+              direction: sig2.direction,
+              reason: decision.reason,
+              bucketDim: decision.reason === "winmind_spread" ? "spread" : decision.reason === "winmind_low_confluence" ? "confluence" : "regime",
+              bucketValue: decision.reason === "winmind_spread" ? `${Math.round(spreadBps)}bps` : decision.reason === "winmind_low_confluence" ? `conf${conf.score}` : regime,
+              medianNetPct: null,
+              bucketN: null
+            }]);
+            stampWinMind({
+              lane: "kalshi_perp",
+              userId,
+              tradeRef: `blocked:${mkt.ticker}:${sig2.strategy}:${Date.now()}`,
+              strategy: sig2.strategy,
+              regime,
+              family,
+              regimeWouldBlock: regimeWouldBlock(family, regime),
+              confluence: conf.score,
+              confluenceLegs: { ...conf.legs, winmind_active_block: true, winmind_spread_block: spreadBlock, selective_reason: decision.reason },
+              spreadFlag: spreadFlag({ spreadBps, slPct, targetR: RR() }),
+              expectancyBucket: regime
+            });
+            continue;
+          }
         }
       }
       const short = sig2.direction === "short";
@@ -39498,6 +39534,7 @@ async function runKalshiStockShadowCycle(userId) {
         vp_position: vpPos
       };
       const tags = [];
+      if (selectiveTag) tags.push(selectiveTag);
       if (aligned === false) tags.push("against_htf");
       if (aligned === true) tags.push("htf_aligned");
       if (agreeing < 2) tags.push("single_runner_no_confluence");
@@ -42371,7 +42408,7 @@ async function exploresToday(userId) {
   try {
     const { rows } = await pool.query(
       `SELECT count(*)::int AS n FROM kalshi_perp_brain_blocks
-        WHERE user_id=$1 AND reason='brain_explore'
+        WHERE user_id=$1 AND reason IN ('brain_explore','winmind_selective_explore')
           AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`,
       [userId]
     );
@@ -84328,8 +84365,8 @@ async function mimicTick() {
            (user_id, strategy, ticker, underlying, direction, entry_price,
             entry_bid, entry_ask, stop_loss, take_profit, sl_pct, contracts,
             notional_usd, cost_bps, cost_model, score, max_hours,
-            exclude_from_stats)
-         VALUES ($1, 'mimic', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, true)
+            exclude_from_stats, exit_model)
+         VALUES ($1, 'mimic', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, true, $17)
          RETURNING id`,
         [
           link.mimicker_user_id,
@@ -84347,7 +84384,8 @@ async function mimicTick() {
           t.cost_bps,
           t.cost_model,
           t.score,
-          t.max_hours
+          t.max_hours,
+          t.exit_model ?? "legacy"
         ]
       );
       const mimicId = inserted.rows?.[0]?.id;
@@ -108591,9 +108629,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "7e04bd7a-dirty";
-var BUILD_BRANCH = "feat/vedd-university";
-var BUILT_AT = "2026-12-16T04:39:00.379Z";
+var BUILD_COMMIT = "7c0c9bc7-dirty";
+var BUILD_BRANCH = "fix/kalshi-partial-bank-selective-gate";
+var BUILT_AT = "2026-12-16T13:34:19.523Z";
 
 // server/stripe.ts
 init_db();

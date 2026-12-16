@@ -85,12 +85,12 @@ async function mimicTick(): Promise<void> {
            (user_id, strategy, ticker, underlying, direction, entry_price,
             entry_bid, entry_ask, stop_loss, take_profit, sl_pct, contracts,
             notional_usd, cost_bps, cost_model, score, max_hours,
-            exclude_from_stats)
-         VALUES ($1, 'mimic', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, true)
+            exclude_from_stats, exit_model)
+         VALUES ($1, 'mimic', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, true, $17)
          RETURNING id`,
         [link.mimicker_user_id, t.ticker, t.underlying, t.direction, t.entry_price,
          t.entry_bid, t.entry_ask, t.stop_loss, t.take_profit, t.sl_pct, t.contracts,
-         t.notional_usd, t.cost_bps, t.cost_model, t.score, t.max_hours]);
+         t.notional_usd, t.cost_bps, t.cost_model, t.score, t.max_hours, t.exit_model ?? 'legacy']);
       const mimicId = inserted.rows?.[0]?.id;
       if (mimicId) {
         await pool.query(

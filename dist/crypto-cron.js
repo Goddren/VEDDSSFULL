@@ -11160,6 +11160,8 @@ __export(win_mind_exports, {
   perpNetTargetPct: () => perpNetTargetPct,
   regimeShadowBlocks: () => regimeShadowBlocks,
   regimeWouldBlock: () => regimeWouldBlock,
+  selectiveGateDecision: () => selectiveGateDecision,
+  selectiveGateOn: () => selectiveGateOn,
   sizeByEdgeMultiplier: () => sizeByEdgeMultiplier,
   spreadCapBlocks: () => spreadCapBlocks,
   spreadFlag: () => spreadFlag,
@@ -11252,6 +11254,13 @@ function confluenceSizeMultiplier(score) {
 }
 function regimeShadowBlocks(family, regime) {
   return winMindActiveOn() && regimeWouldBlock(family, regime);
+}
+function selectiveGateDecision(input) {
+  if (input.spreadBlock) return { action: "block", reason: "winmind_spread", exploreEligible: false };
+  if (!(input.confluence >= 2)) return { action: "block", reason: "winmind_low_confluence", exploreEligible: true };
+  if (input.htfAligned === true) return { action: "pass", reason: "selective_pass_htf", exploreEligible: false };
+  if (!regimeWouldBlock(input.family, input.regime)) return { action: "pass", reason: "regime_fit", exploreEligible: false };
+  return { action: "block", reason: "winmind_regime", exploreEligible: true };
 }
 function perpCostFloorSlPct(costBps, mult = 6) {
   const c = Number(costBps);
@@ -11492,13 +11501,14 @@ async function getWinMindMonitorReport(userId) {
   }
   return out;
 }
-var winMindOn, winMindActiveOn, _ensured, agg, WINMIND_LANES, LANE_R_SQL;
+var winMindOn, winMindActiveOn, selectiveGateOn, _ensured, agg, WINMIND_LANES, LANE_R_SQL;
 var init_win_mind = __esm({
   "server/services/win-mind.ts"() {
     "use strict";
     init_db();
     winMindOn = () => process.env.WIN_MIND !== "off";
     winMindActiveOn = () => winMindOn() && process.env.WIN_MIND_ACTIVE !== "off";
+    selectiveGateOn = () => process.env.KALSHI_SELECTIVE_GATE !== "off";
     _ensured = null;
     agg = (rows) => {
       const rs = rows.map((r) => Number(r.r)).filter(Number.isFinite);
@@ -28669,8 +28679,8 @@ async function insertShadowRow(input, s) {
       const notional = 250;
       const { rows } = await pool.query(
         `INSERT INTO kalshi_perp_shadow_trades (user_id, strategy, ticker, underlying, direction, entry_price,
-           stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, score, max_hours, variant_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'placeholder',$13,$14,'aes') RETURNING id // bugscan AES excluded from native mastery stats (variant_id IS NULL filters)`,
+           stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, score, max_hours, variant_id, exit_model)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'placeholder',$13,$14,'aes','legacy') RETURNING id // bugscan AES excluded from native mastery stats (variant_id IS NULL filters)`,
         [
           userId,
           s.strategy,

@@ -97,7 +97,7 @@ export async function exploresToday(userId: number): Promise<number> {
   try {
     const { rows } = await pool.query(
       `SELECT count(*)::int AS n FROM kalshi_perp_brain_blocks
-        WHERE user_id=$1 AND reason='brain_explore'
+        WHERE user_id=$1 AND reason IN ('brain_explore','winmind_selective_explore')
           AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`,
       [userId]);
     return Number(rows[0]?.n ?? 0);

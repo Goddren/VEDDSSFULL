@@ -130,7 +130,7 @@ import {
 import {
   winMindOn, winMindActiveOn, classifyRegime, strategyFamily, regimeWouldBlock, confluenceScore,
   spreadFlag, stampWinMind, getWinMindPanelReport,
-  spreadCapBlocks, regimeShadowBlocks, confluenceSizeMultiplier,
+  spreadCapBlocks, regimeShadowBlocks, confluenceSizeMultiplier, selectiveGateOn, selectiveGateDecision,
   perpEffectiveSlPct, perpNetTargetPct, perpDedupeVerdict, trailProtectFloorPct,
 } from './win-mind';
 import { exploreAllowed, exploreSelected, decayedVerdict } from './brain-self-teaching';
@@ -1509,6 +1509,7 @@ export async function resolveKalshiStockShadowTrades(userId: number): Promise<nu
                   WHERE id=$1 AND status='open' AND partial_banked_at IS NULL`,
                 [t.id, bankedAt, bankPx, partialBankFrac(), bankGrossPct]).catch(() => null);
               if (upd?.rowCount) {
+                console.log(`[kalshi-perp] partial bank fired trade=${t.id} ${t.ticker} ${t.direction} bankR=${partialBankR()} frac=${partialBankFrac()}`);
                 t.partial_banked_at = bankedAt;
                 t.partial_bank_price = bankPx;
                 t.partial_bank_frac = partialBankFrac();
@@ -2138,29 +2139,54 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
         }
         continue;
       }
-      // Win-Mind ACTIVE shadow (Dec 14, WIN_MIND_ACTIVE=off kills):
-      // spread cap + regime skip shape the practice book now, graded
-      // blocked: so each skip accumulates proof. Live untouched.
+      // Win-Mind ACTIVE shadow (Dec 14; selective gate Dec 15 night,
+      // KALSHI_SELECTIVE_GATE=off restores the blanket block,
+      // WIN_MIND_ACTIVE=off kills both): spread cap hard-blocks;
+      // confluence <2 never trades; HTF-aligned + ≥2 legs passes even
+      // on a regime mismatch (the blanket regime block hit 98% and
+      // starved the lane — zero opens, partial bank never stamped).
+      // Blocked candidates are explore-eligible (1-in-10, shared
+      // daily cap) so the lane keeps learning. Live untouched.
+      let selectiveTag: string | null = null;
       if (winMindActiveOn()) {
         const regime = classifyRegime({ h1Trend, h4Trend, atrPct });
         const family = strategyFamily(sig.strategy);
         const spreadBlock = spreadCapBlocks({ spreadBps, slPct, targetR: RR() });
-        const regimeBlock = !spreadBlock && regimeShadowBlocks(family, regime);
-        if (spreadBlock || regimeBlock) {
-          await logPerpBrainBlocks(userId, [{
-            strategy: sig.strategy, ticker: mkt.ticker, underlying: mkt.underlying, direction: sig.direction,
-            reason: spreadBlock ? 'winmind_spread' : 'winmind_regime',
-            bucketDim: spreadBlock ? 'spread' : 'regime', bucketValue: spreadBlock ? `${Math.round(spreadBps)}bps` : regime,
-            medianNetPct: null, bucketN: null,
-          }]);
-          const conf = confluenceScore({ viaPlan: null, htfAligned: aligned0(h4Trend, sig.direction), direction: sig.direction, fundingRate: fundEst?.rate ?? null });
-          stampWinMind({
-            lane: 'kalshi_perp', userId, tradeRef: `blocked:${mkt.ticker}:${sig.strategy}:${Date.now()}`,
-            strategy: sig.strategy, regime, family, regimeWouldBlock: regimeWouldBlock(family, regime),
-            confluence: conf.score, confluenceLegs: { ...conf.legs, winmind_active_block: true, winmind_spread_block: spreadBlock },
-            spreadFlag: spreadFlag({ spreadBps, slPct, targetR: RR() }), expectancyBucket: regime,
+        const conf = confluenceScore({ viaPlan: null, htfAligned: aligned0(h4Trend, sig.direction), direction: sig.direction, fundingRate: fundEst?.rate ?? null });
+        const decision = selectiveGateOn()
+          ? selectiveGateDecision({ family, regime, htfAligned: aligned0(h4Trend, sig.direction), confluence: conf.score, spreadBlock })
+          : (spreadBlock || regimeShadowBlocks(family, regime)
+              ? { action: 'block' as const, reason: spreadBlock ? 'winmind_spread' as const : 'winmind_regime' as const, exploreEligible: false }
+              : { action: 'pass' as const, reason: 'regime_fit' as const, exploreEligible: false });
+        if (decision.action === 'pass' && decision.reason === 'selective_pass_htf') selectiveTag = 'selective_pass_htf';
+        if (decision.action === 'block') {
+          const exploring = decision.exploreEligible && await exploreAllowed({
+            userId, lane: 'kalshi_perp_selective', strategy: sig.strategy,
+            ticker: mkt.ticker, direction: sig.direction, nowMs: now,
           });
-          continue;
+          if (exploring) {
+            selectiveTag = 'winmind_explore';
+            await logPerpBrainBlocks(userId, [{
+              strategy: sig.strategy, ticker: mkt.ticker, underlying: mkt.underlying, direction: sig.direction,
+              reason: 'winmind_selective_explore', bucketDim: 'regime', bucketValue: `${regime}:conf${conf.score}`,
+              medianNetPct: null, bucketN: null,
+            }]);
+          } else {
+            await logPerpBrainBlocks(userId, [{
+              strategy: sig.strategy, ticker: mkt.ticker, underlying: mkt.underlying, direction: sig.direction,
+              reason: decision.reason,
+              bucketDim: decision.reason === 'winmind_spread' ? 'spread' : decision.reason === 'winmind_low_confluence' ? 'confluence' : 'regime',
+              bucketValue: decision.reason === 'winmind_spread' ? `${Math.round(spreadBps)}bps` : decision.reason === 'winmind_low_confluence' ? `conf${conf.score}` : regime,
+              medianNetPct: null, bucketN: null,
+            }]);
+            stampWinMind({
+              lane: 'kalshi_perp', userId, tradeRef: `blocked:${mkt.ticker}:${sig.strategy}:${Date.now()}`,
+              strategy: sig.strategy, regime, family, regimeWouldBlock: regimeWouldBlock(family, regime),
+              confluence: conf.score, confluenceLegs: { ...conf.legs, winmind_active_block: true, winmind_spread_block: spreadBlock, selective_reason: decision.reason },
+              spreadFlag: spreadFlag({ spreadBps, slPct, targetR: RR() }), expectancyBucket: regime,
+            });
+            continue;
+          }
         }
       }
       const short = sig.direction === 'short';
@@ -2213,6 +2239,7 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
         vp_position: vpPos,
       };
       const tags: string[] = [];
+      if (selectiveTag) tags.push(selectiveTag);
       if (aligned === false) tags.push('against_htf');
       if (aligned === true) tags.push('htf_aligned');
       if (agreeing < 2) tags.push('single_runner_no_confluence');
