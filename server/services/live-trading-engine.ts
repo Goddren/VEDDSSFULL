@@ -5,7 +5,7 @@ import { trailBrainOn, trailBrainConsult, trailBrainDecide, noteTrailBrainFxGove
 import { lookupPairKnowledge } from '../utils/pair-key';
 import { marketDataService } from '../market-data/service';
 import { logGuard, recordBlockedTrade } from './guard-events';
-import { maybeFxGuardPaperExplore, classifyMtfWhy } from './fx-guard-explore';
+import { maybeFxGuardPaperExplore, classifyMtfWhy, mtfEntryVerdict } from './fx-guard-explore';
 import { getGateCalibrationOverridesFor, resolveGateThresholds } from './gate-calibration';
 import { recordShadow, resolveShadows, getShadowSessionStat, SHADOW_WEIGHT, shouldShadowFxBlock, type FxBrainBlockRule } from './brain-shadow';
 import { getPacePlan, paceWindowFor, pacePromptSection, computePacePlan } from './goal-pace';
@@ -2431,7 +2431,9 @@ async function scanMarkets(userId: number): Promise<void> {
       if (!htfSettled) addActivity(userId, { type: 'info', message: `📊 HTF bias: settle timed out after ${Math.round(htfTimeoutMs / 1000)}s — proceeding with ${Object.keys(htfMarketData).length}/${pairsToScan.length} pairs landed so far.` });
       const htfCount = Object.keys(htfMarketData).length;
       if (htfCount > 0) {
-        state.htfBiasCache = htfMarketData;
+        // Merge, never replace: a partial settle must not wipe the previous
+        // good read for pairs that didn't land this cycle (they'd go n/a).
+        state.htfBiasCache = { ...(state.htfBiasCache || {}), ...htfMarketData };
         addActivity(userId, { type: 'info', message: `📊 HTF bias loaded for ${htfCount}/${pairsToScan.length} pairs (${htfLabel} structure)` });
         // Model 1 / Model 2 shadow cycle — records day type + what each model
         // would trade. Never places orders; leader only; fire-and-forget.
@@ -6124,18 +6126,21 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
       // box, edge, sweep, no fading a trending H4) in fx-models.ts.
       if (_rule !== 'off' && decision.direction && decision.fxModel !== 'M1') {
         const _dir = decision.direction.toUpperCase();
-        const _want = _dir === 'BUY' ? 'BULLISH' : 'BEARISH';
-        const _opp = _dir === 'BUY' ? 'BEARISH' : 'BULLISH';
         const { h1, h4 } = mtfStack(state, decision.symbol);
         const _primaryH1 = (config as any).primaryTimeframe === 'H1';
         const _tfs = ([['H1', h1], ['H4', h4]] as Array<[string, HTFBiasData | null]>).filter(([lbl]) => !(lbl === 'H1' && _primaryH1));
         const _desc = _tfs.map(([l, b]) => `${l} ${b ? b.trend : 'n/a'}`).join(', ');
-        const _fail = _rule === 'no_conflict'
-          ? _tfs.some(([, b]) => !!b && b.trend === _opp)
-          : _tfs.some(([, b]) => !b || b.trend !== _want);
-        if (_fail) {
-          const _why = _tfs.some(([, b]) => b && b.trend === _opp) ? 'opposed'
-            : _tfs.some(([, b]) => !b) ? 'data missing' : 'neutral';
+        // Missing-only (no opposed/neutral TF) warns and proceeds to the
+        // remaining gates — no data is not opposition (Dec 15 audit:
+        // missing-only +0.83R deduped vs neutral -0.65R, opposed -1.00R).
+        // MTF_MISSING_WARN=off restores the strict missing-block.
+        const _verdict = mtfEntryVerdict({ rule: _rule, direction: _dir, trends: _tfs.map(([, b]) => b?.trend ?? null) });
+        if (_verdict.action === 'warn') {
+          addActivity(userId, { type: 'info', symbol: decision.symbol, message: `🧭 MTF WARN (data missing): ${_dir} ${decision.symbol} (${_desc}) — missing read is not opposition; remaining gates still apply.` });
+          logGuard(userId, 'mtf_missing_warn', decision.symbol, `${_dir} proceeded with missing MTF read (${_desc})`);
+          recordBlockedTrade(userId, 'mtf_missing_warn', decision.symbol, { direction: _dir, entryPrice: decision.entryPrice, stopLoss: decision.stopLoss, takeProfit: decision.takeProfit, confidence: decision.confidence, model: decision.fxModel || decision.model, setup: decision.setup }, _desc);
+        } else if (_verdict.action === 'block') {
+          const _why = _verdict.why;
           addActivity(userId, { type: 'info', symbol: decision.symbol, message: `🧭 MTF BLOCK (${_why}): ${_dir} ${decision.symbol} (${_rule === 'strict' ? 'H1 and H4 must both agree' : 'H1/H4 oppose it'}: ${_desc}). Not entering.` });
           logGuard(userId, 'mtf_skip', decision.symbol, `${_dir} skipped — ${_rule === 'strict' ? 'H1 and H4 must both agree' : 'H1/H4 oppose it'} (${_desc})`);
           recordBlockedTrade(userId, 'mtf_skip', decision.symbol, { direction: _dir, entryPrice: decision.entryPrice, stopLoss: decision.stopLoss, takeProfit: decision.takeProfit, confidence: decision.confidence, model: decision.fxModel || decision.model, setup: decision.setup }, _desc);
@@ -6146,7 +6151,7 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
           state.signalsGenerated++;
           return;
         }
-        addActivity(userId, { type: 'info', symbol: decision.symbol, message: `🧭 MTF aligned for ${_dir} ${decision.symbol} (${_desc}).` });
+        if (_verdict.action === 'pass') addActivity(userId, { type: 'info', symbol: decision.symbol, message: `🧭 MTF aligned for ${_dir} ${decision.symbol} (${_desc}).` });
       }
     }
 
