@@ -62,6 +62,7 @@ import AmbassadorAgentPage from "@/pages/ambassador-agent";
 import AmbassadorPropFirmEventPage from "@/pages/ambassador-propfirm-event";
 import CertificationsPage from "@/pages/certifications";
 import WorkforceAcademyPage from "@/pages/workforce-academy";
+import UniversityPage from "@/pages/university";
 import AmbassadorSalesScriptPage from "@/pages/ambassador-sales-script";
 import TrainingCalendar from "@/pages/training-calendar";
 import TrainingDay from "@/pages/training-day";
@@ -264,6 +265,7 @@ function AppLayout() {
             <ProtectedRoute path="/ambassador/local-outreach" component={AmbassadorLocalOutreachPage} />
             <ProtectedRoute path="/ambassador/propfirm-event" component={AmbassadorPropFirmEventPage} />
             <ProtectedRoute path="/certifications" component={CertificationsPage} />
+            <Route path="/university" component={UniversityPage} />
             <Route path="/workforce-academy" component={WorkforceAcademyPage} />
             <Route path="/training-calendar" component={TrainingCalendar} />
             <Route path="/training-calendar/day/:dayNumber" component={TrainingDay} />

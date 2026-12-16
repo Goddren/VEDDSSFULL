@@ -5,6 +5,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
 import { apiRequest, queryClient } from '@/lib/queryClient';
 import VeddLogo from '@/components/ui/vedd-logo';
+import { UniversityCrestIcon } from '@/components/university-crest';
 import { GlobalWalletIndicator } from '@/components/wallet/global-wallet-indicator';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -317,6 +318,7 @@ const Header: React.FC = () => {
 
   // Secondary nav items shown in "More" dropdown
   const moreNavItems = [
+    { name: 'VEDD University', path: '/university', active: location === '/university', icon: <UniversityCrestIcon className="mr-2" /> },
     { name: 'Copy Trading', path: '/copy-trading', active: location === '/copy-trading', icon: <Copy className="h-4 w-4 mr-2" /> },
     { name: 'Activity Hub', path: '/activity', active: location === '/activity', icon: <Flame className="h-4 w-4 mr-2" /> },
     { name: 'Multi-TF EA', path: '/multi-timeframe', active: location === '/multi-timeframe', icon: <Clock className="h-4 w-4 mr-2" /> },
@@ -436,6 +438,7 @@ const Header: React.FC = () => {
       { name: 'Subscriptions', path: '/my-subscriptions', Icon: CreditCard, color: '#ef4444' },
     ]},
     { title: 'Community & Learn', items: [
+      { name: 'VEDD University', path: '/university', Icon: UniversityCrestIcon, color: '#f5c451' },
       { name: 'Community', path: '/community', Icon: Users, color: '#8b5cf6' },
       { name: 'Activity Hub', path: '/activity', Icon: Flame, color: '#ef4444' },
       { name: 'Workforce Acad.', path: '/workforce-academy', Icon: GraduationCap, color: '#06b6d4' },
@@ -622,6 +625,15 @@ const Header: React.FC = () => {
                   Guide
                 </span>
               </Link>
+              <Link href="/university">
+                <span
+                  className="text-xs font-bold rounded-xl px-3 py-1.5 bg-amber-400/15 text-amber-300 border border-amber-400/30 hover:bg-amber-400/25 transition-all cursor-pointer inline-flex items-center gap-1.5"
+                  data-testid="button-university"
+                >
+                  <UniversityCrestIcon />
+                  University
+                </span>
+              </Link>
               <Link href="/ambassador-training">
                 <span
                   className="text-xs font-medium rounded-xl px-3 py-1.5 bg-amber-500/10 text-amber-400 hover:bg-amber-500/15 transition-all cursor-pointer inline-flex items-center gap-1"
@@ -803,6 +815,14 @@ const Header: React.FC = () => {
                       <div className="flex items-center w-full">
                         <BookOpen className="mr-2 h-4 w-4" />
                         <span>User Guide</span>
+                      </div>
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="cursor-pointer" asChild>
+                    <Link href="/university">
+                      <div className="flex items-center w-full text-amber-300">
+                        <UniversityCrestIcon className="mr-2" />
+                        <span>VEDD University</span>
                       </div>
                     </Link>
                   </DropdownMenuItem>
@@ -1086,6 +1106,15 @@ const Header: React.FC = () => {
                       User Guide
                     </Link>
                   </div>
+                  <Link
+                    href="/university"
+                    onClick={handleMobileNavClick}
+                    className={`text-lg font-bold transition-colors flex items-center ${location === '/university' ? 'text-amber-300' : 'text-amber-400 hover:text-amber-300'}`}
+                    data-testid="mobile-nav-university"
+                  >
+                    <UniversityCrestIcon className="mr-2" />
+                    VEDD University
+                  </Link>
                   <Link
                     href="/ambassador-training"
                     onClick={handleMobileNavClick}
