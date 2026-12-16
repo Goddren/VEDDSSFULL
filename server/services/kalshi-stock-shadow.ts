@@ -132,6 +132,7 @@ import {
   spreadFlag, stampWinMind, getWinMindPanelReport,
   spreadCapBlocks, regimeShadowBlocks, confluenceSizeMultiplier, selectiveGateOn, selectiveGateDecision,
   perpEffectiveSlPct, perpNetTargetPct, perpDedupeVerdict, trailProtectFloorPct,
+  htfAlignedOf, h4ClosesFromHourly,
 } from './win-mind';
 import { exploreAllowed, exploreSelected, decayedVerdict } from './brain-self-teaching';
 import {
@@ -206,8 +207,8 @@ const SL_LO = () => num('KALSHI_STOCK_SHADOW_SL_MIN_PCT', 0.8);
 const SL_HI = () => num('KALSHI_STOCK_SHADOW_SL_MAX_PCT', 4);
 const ATR_MULT = () => num('KALSHI_STOCK_SHADOW_SL_ATR_MULT', 1.5);
 const RR = () => num('KALSHI_STOCK_SHADOW_RR', 2);
-const aligned0 = (h4Trend: string | null, direction: string): boolean | null =>
-  h4Trend == null ? null : direction === 'short' ? h4Trend === 'BEARISH' : h4Trend === 'BULLISH';
+// HTF leg: NEUTRAL/unknown = null (no confirmation), never false/opposed.
+const aligned0 = htfAlignedOf;
 
 // ── stats validity (2026-11-16 stats blow-up fix) ──────────────────────────
 // A close in this lane resolves through the resolver's own candle walk:
@@ -2042,14 +2043,18 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
     if (!signals.length) continue;
 
     // Shared per-ticker context: H1 ATR + trends, touch, funding estimate.
-    const h1Bars = await getPerpBars(mkt.ticker, '1h', 60).catch(() => []);
+    // 80 hourly bars in ONE fetch: H1 trend/ATR plus H4 derived from the
+    // same bars. The old second hourly-candle fetch per ticker failed
+    // soft to [] under rate limiting, so h4Trend read null on ~90% of
+    // grades and the selective gate's HTF pass could never fire.
+    const h1Bars = await getPerpBars(mkt.ticker, '1h', 80).catch(() => []);
     if (h1Bars.length < 16) continue;
     const lastClose = h1Bars[h1Bars.length - 1].c;
     const atr = atrOf(h1Bars);
     if (!atr || !(lastClose > 0)) continue;
     const atrPct = (atr / lastClose) * 100;
     const h1Trend = trendOf(h1Bars.map((b) => b.c), 9, 21);
-    const h4Closes = aggregateBars(await getPerpCandles(mkt.ticker, 60, 60 * 60).catch(() => []), 4).map((b) => b.c);
+    const h4Closes = h4ClosesFromHourly(h1Bars.map((b) => b.c));
     const h4Trend = trendOf(h4Closes, 5, 10);
     const touch = await getPerpTouch(mkt.ticker).catch(() => null);
     const bid = touch?.bid ?? mkt.bid, ask = touch?.ask ?? mkt.ask;
@@ -2227,7 +2232,7 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
         contracts = Math.max(1, Math.round(NOTIONAL() / entry));
         notional = contracts * entry;
       }
-      const aligned = h4Trend == null ? null : short ? h4Trend === 'BEARISH' : h4Trend === 'BULLISH';
+      const aligned = htfAlignedOf(h4Trend, sig.direction);
       const agreeing = signals.filter((s) => s.direction === sig.direction).length;
       // This candidate's volume-profile position (null when no profile
       // could be built or the VP filter is off) — recorded on the context

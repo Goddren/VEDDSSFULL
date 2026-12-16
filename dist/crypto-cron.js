@@ -10490,9 +10490,9 @@ async function getPerpCandles(ticker, intervalMin, minutesBack) {
   _candleCache.set(key, { at: Date.now(), bars });
   return bars;
 }
-function aggregateBars(bars, factor) {
+function aggregateBars(bars, factor, barMinutes = 1) {
   if (factor <= 1) return bars;
-  const span = factor * 6e4;
+  const span = factor * barMinutes * 6e4;
   const out = [];
   let cur = null;
   let bucket = -1;
@@ -10527,8 +10527,8 @@ async function getPerpBars(ticker, timeframe, count) {
     return strip(bars2);
   }
   if (tf === 240) {
-    const bars2 = await getPerpCandles(ticker, 60, (Math.ceil(count / 4) + 6) * 60);
-    return strip(aggregateBars(bars2, 4));
+    const bars2 = await getPerpCandles(ticker, 60, (count * 4 + 8) * 60);
+    return strip(aggregateBars(bars2, 4, 60));
   }
   let minutes = Math.min(5e3, Math.ceil(count * tf * 2));
   let bars = aggregateBars(await getPerpCandles(ticker, 1, minutes), tf);
@@ -11154,6 +11154,8 @@ __export(win_mind_exports, {
   expectancyBuckets: () => expectancyBuckets,
   getWinMindMonitorReport: () => getWinMindMonitorReport,
   getWinMindPanelReport: () => getWinMindPanelReport,
+  h4ClosesFromHourly: () => h4ClosesFromHourly,
+  htfAlignedOf: () => htfAlignedOf,
   perpCostFloorSlPct: () => perpCostFloorSlPct,
   perpDedupeVerdict: () => perpDedupeVerdict,
   perpEffectiveSlPct: () => perpEffectiveSlPct,
@@ -11196,6 +11198,14 @@ function regimeWouldBlock(family, regime) {
   if (family === "momentum") return regime !== "trend";
   if (family === "fade") return regime === "trend";
   return regime === "dead";
+}
+function htfAlignedOf(h4Trend, direction) {
+  const t = String(h4Trend || "").toUpperCase();
+  if (t !== "BULLISH" && t !== "BEARISH") return null;
+  return direction === "short" ? t === "BEARISH" : t === "BULLISH";
+}
+function h4ClosesFromHourly(hourlyCloses) {
+  return hourlyCloses.filter((_, i) => (hourlyCloses.length - 1 - i) % 4 === 0);
 }
 function confluenceScore(input) {
   const fr = input.fundingRate == null ? null : Number(input.fundingRate);

@@ -69,6 +69,30 @@ export function regimeWouldBlock(family: StrategyFamily, regime: Regime): boolea
   return regime === 'dead';
 }
 
+/**
+ * HTF alignment leg (Dec 16 fix): true only when the H4 trend actually
+ * agrees with the trade direction, false only when it strictly opposes,
+ * null when H4 is NEUTRAL/unknown — neutral is missing confirmation,
+ * never counted as opposed (the old inline read stamped NEUTRAL false).
+ */
+export function htfAlignedOf(h4Trend: string | null | undefined, direction: string): boolean | null {
+  const t = String(h4Trend || '').toUpperCase();
+  if (t !== 'BULLISH' && t !== 'BEARISH') return null;
+  return direction === 'short' ? t === 'BEARISH' : t === 'BULLISH';
+}
+
+/**
+ * H4 closes from the H1 closes already in hand (Dec 16 fix): every 4th
+ * hourly close, anchored on the latest bar — same derivation the crypto
+ * lane uses. The perp lane used to re-fetch hourly candles in a second
+ * API call per ticker and swallow failures to [], so the HTF leg read
+ * null on ~90% of grades (122/133 after #207) and selective_pass_htf
+ * could never fire. Deriving from fetched bars removes that call.
+ */
+export function h4ClosesFromHourly(hourlyCloses: number[]): number[] {
+  return hourlyCloses.filter((_, i) => (hourlyCloses.length - 1 - i) % 4 === 0);
+}
+
 /** Confluence 0-4: signal (always true at entry) + plan + HTF + funding. */
 export function confluenceScore(input: {
   viaPlan?: boolean | null; htfAligned?: boolean | null;

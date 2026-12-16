@@ -15063,6 +15063,8 @@ __export(win_mind_exports, {
   expectancyBuckets: () => expectancyBuckets,
   getWinMindMonitorReport: () => getWinMindMonitorReport,
   getWinMindPanelReport: () => getWinMindPanelReport,
+  h4ClosesFromHourly: () => h4ClosesFromHourly,
+  htfAlignedOf: () => htfAlignedOf,
   perpCostFloorSlPct: () => perpCostFloorSlPct,
   perpDedupeVerdict: () => perpDedupeVerdict,
   perpEffectiveSlPct: () => perpEffectiveSlPct,
@@ -15105,6 +15107,14 @@ function regimeWouldBlock(family, regime) {
   if (family === "momentum") return regime !== "trend";
   if (family === "fade") return regime === "trend";
   return regime === "dead";
+}
+function htfAlignedOf(h4Trend, direction) {
+  const t = String(h4Trend || "").toUpperCase();
+  if (t !== "BULLISH" && t !== "BEARISH") return null;
+  return direction === "short" ? t === "BEARISH" : t === "BULLISH";
+}
+function h4ClosesFromHourly(hourlyCloses) {
+  return hourlyCloses.filter((_, i) => (hourlyCloses.length - 1 - i) % 4 === 0);
 }
 function confluenceScore(input) {
   const fr = input.fundingRate == null ? null : Number(input.fundingRate);
@@ -24777,9 +24787,9 @@ async function getPerpCandles(ticker, intervalMin, minutesBack) {
   _candleCache.set(key, { at: Date.now(), bars });
   return bars;
 }
-function aggregateBars(bars, factor) {
+function aggregateBars(bars, factor, barMinutes = 1) {
   if (factor <= 1) return bars;
-  const span = factor * 6e4;
+  const span = factor * barMinutes * 6e4;
   const out = [];
   let cur = null;
   let bucket = -1;
@@ -24814,8 +24824,8 @@ async function getPerpBars(ticker, timeframe, count) {
     return strip(bars2);
   }
   if (tf === 240) {
-    const bars2 = await getPerpCandles(ticker, 60, (Math.ceil(count / 4) + 6) * 60);
-    return strip(aggregateBars(bars2, 4));
+    const bars2 = await getPerpCandles(ticker, 60, (count * 4 + 8) * 60);
+    return strip(aggregateBars(bars2, 4, 60));
   }
   let minutes = Math.min(5e3, Math.ceil(count * tf * 2));
   let bars = aggregateBars(await getPerpCandles(ticker, 1, minutes), tf);
@@ -39355,14 +39365,14 @@ async function runKalshiStockShadowCycle(userId) {
       if (ff) signals.push({ strategy: "funding_fade", direction: ff.direction, score: null });
     }
     if (!signals.length) continue;
-    const h1Bars = await getPerpBars(mkt.ticker, "1h", 60).catch(() => []);
+    const h1Bars = await getPerpBars(mkt.ticker, "1h", 80).catch(() => []);
     if (h1Bars.length < 16) continue;
     const lastClose = h1Bars[h1Bars.length - 1].c;
     const atr3 = atrOf2(h1Bars);
     if (!atr3 || !(lastClose > 0)) continue;
     const atrPct = atr3 / lastClose * 100;
     const h1Trend = trendOf2(h1Bars.map((b) => b.c), 9, 21);
-    const h4Closes = aggregateBars(await getPerpCandles(mkt.ticker, 60, 60 * 60).catch(() => []), 4).map((b) => b.c);
+    const h4Closes = h4ClosesFromHourly(h1Bars.map((b) => b.c));
     const h4Trend = trendOf2(h4Closes, 5, 10);
     const touch = await getPerpTouch(mkt.ticker).catch(() => null);
     const bid = touch?.bid ?? mkt.bid, ask = touch?.ask ?? mkt.ask;
@@ -39519,7 +39529,7 @@ async function runKalshiStockShadowCycle(userId) {
         contracts = Math.max(1, Math.round(NOTIONAL2() / entry));
         notional = contracts * entry;
       }
-      const aligned = h4Trend == null ? null : short ? h4Trend === "BEARISH" : h4Trend === "BULLISH";
+      const aligned = htfAlignedOf(h4Trend, sig2.direction);
       const agreeing = signals.filter((s) => s.direction === sig2.direction).length;
       const vpPos = vpProfile ? classifyVpPosition(entry, vpProfile.vah, vpProfile.val) : null;
       const ctx = {
@@ -40207,7 +40217,7 @@ var init_kalshi_stock_shadow = __esm({
     SL_HI = () => num11("KALSHI_STOCK_SHADOW_SL_MAX_PCT", 4);
     ATR_MULT = () => num11("KALSHI_STOCK_SHADOW_SL_ATR_MULT", 1.5);
     RR = () => num11("KALSHI_STOCK_SHADOW_RR", 2);
-    aligned0 = (h4Trend, direction) => h4Trend == null ? null : direction === "short" ? h4Trend === "BEARISH" : h4Trend === "BULLISH";
+    aligned0 = htfAlignedOf;
     maxValidReturnPct = () => num11("KALSHI_STOCK_SHADOW_MAX_VALID_RETURN_PCT", 100);
     maxValidEntryUsd = () => num11("KALSHI_STOCK_SHADOW_MAX_VALID_ENTRY_USD", 1e6);
     statsRepairEnabled = () => process.env.KALSHI_PERP_STATS_REPAIR !== "off";
@@ -108629,9 +108639,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "7c0c9bc7-dirty";
-var BUILD_BRANCH = "fix/kalshi-partial-bank-selective-gate";
-var BUILT_AT = "2026-12-16T13:34:19.523Z";
+var BUILD_COMMIT = "ab4868e0-dirty";
+var BUILD_BRANCH = "fix/kalshi-htf-leg";
+var BUILT_AT = "2026-12-16T17:57:56.195Z";
 
 // server/stripe.ts
 init_db();
