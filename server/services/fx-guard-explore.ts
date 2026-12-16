@@ -35,6 +35,31 @@ export function classifyMtfWhy(why: string): FxGuardClass {
   return why === 'opposed' ? 'specific' : 'generic';
 }
 
+/**
+ * MTF entry verdict (Dec 15, 2026). Missing H1/H4 data is not opposition:
+ * deduped counterfactuals for missing-only blocks were +0.83R, while neutral
+ * was -0.65R and any opposed TF -1.00R. So under strict, missing-only warns
+ * and proceeds to the remaining gates; opposed/neutral still hard-block.
+ * Kill switch MTF_MISSING_WARN=off restores strict missing-block.
+ */
+export function mtfEntryVerdict(input: {
+  rule: string; direction: string; trends: Array<string | null | undefined>;
+}): { action: 'pass' | 'warn' | 'block'; why: 'aligned' | 'opposed' | 'neutral' | 'data missing' } {
+  const rule = String(input.rule || 'strict').toLowerCase();
+  if (rule === 'off') return { action: 'pass', why: 'aligned' };
+  const want = String(input.direction || '').toUpperCase() === 'BUY' ? 'BULLISH' : 'BEARISH';
+  const opp = want === 'BULLISH' ? 'BEARISH' : 'BULLISH';
+  if (input.trends.some(t => t === opp)) return { action: 'block', why: 'opposed' };
+  if (rule === 'no_conflict') return { action: 'pass', why: 'aligned' };
+  if (input.trends.some(t => t === 'NEUTRAL')) return { action: 'block', why: 'neutral' };
+  if (input.trends.some(t => !t)) {
+    return process.env.MTF_MISSING_WARN === 'off'
+      ? { action: 'block', why: 'data missing' }
+      : { action: 'warn', why: 'data missing' };
+  }
+  return { action: 'pass', why: 'aligned' };
+}
+
 /** Pure explore decision. Generic = warn-only paper (cap still applies
  *  downstream); specific = starved + hash pick only. */
 export function fxGuardExploreDecision(input: {

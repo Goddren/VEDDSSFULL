@@ -23459,6 +23459,19 @@ var init_brain_self_teaching = __esm({
 function classifyMtfWhy(why) {
   return why === "opposed" ? "specific" : "generic";
 }
+function mtfEntryVerdict(input) {
+  const rule = String(input.rule || "strict").toLowerCase();
+  if (rule === "off") return { action: "pass", why: "aligned" };
+  const want = String(input.direction || "").toUpperCase() === "BUY" ? "BULLISH" : "BEARISH";
+  const opp = want === "BULLISH" ? "BEARISH" : "BULLISH";
+  if (input.trends.some((t) => t === opp)) return { action: "block", why: "opposed" };
+  if (rule === "no_conflict") return { action: "pass", why: "aligned" };
+  if (input.trends.some((t) => t === "NEUTRAL")) return { action: "block", why: "neutral" };
+  if (input.trends.some((t) => !t)) {
+    return process.env.MTF_MISSING_WARN === "off" ? { action: "block", why: "data missing" } : { action: "warn", why: "data missing" };
+  }
+  return { action: "pass", why: "aligned" };
+}
 function fxGuardExploreDecision(input) {
   if (!fxGuardExploreOn()) return { explore: false, reason: "kill_switch" };
   if (input.cls === "generic") return { explore: true, reason: "generic_warn_paper" };
@@ -35729,7 +35742,7 @@ async function scanMarkets(userId) {
       if (!htfSettled) addActivity(userId, { type: "info", message: `\u{1F4CA} HTF bias: settle timed out after ${Math.round(htfTimeoutMs / 1e3)}s \u2014 proceeding with ${Object.keys(htfMarketData).length}/${pairsToScan.length} pairs landed so far.` });
       const htfCount = Object.keys(htfMarketData).length;
       if (htfCount > 0) {
-        state.htfBiasCache = htfMarketData;
+        state.htfBiasCache = { ...state.htfBiasCache || {}, ...htfMarketData };
         addActivity(userId, { type: "info", message: `\u{1F4CA} HTF bias loaded for ${htfCount}/${pairsToScan.length} pairs (${htfLabel} structure)` });
         if (isFxLeader()) {
           void Promise.resolve().then(() => (init_fx_models(), fx_models_exports)).then((m) => m.runFxModelsCycle(userId, {
@@ -38830,15 +38843,17 @@ async function processDecision(userId, decision, newsCtx) {
       const _rule = (process.env.MTF_ENTRY_RULE || "strict").toLowerCase();
       if (_rule !== "off" && decision.direction && decision.fxModel !== "M1") {
         const _dir = decision.direction.toUpperCase();
-        const _want = _dir === "BUY" ? "BULLISH" : "BEARISH";
-        const _opp = _dir === "BUY" ? "BEARISH" : "BULLISH";
         const { h1, h4 } = mtfStack(state, decision.symbol);
         const _primaryH1 = config.primaryTimeframe === "H1";
         const _tfs = [["H1", h1], ["H4", h4]].filter(([lbl]) => !(lbl === "H1" && _primaryH1));
         const _desc = _tfs.map(([l, b]) => `${l} ${b ? b.trend : "n/a"}`).join(", ");
-        const _fail = _rule === "no_conflict" ? _tfs.some(([, b]) => !!b && b.trend === _opp) : _tfs.some(([, b]) => !b || b.trend !== _want);
-        if (_fail) {
-          const _why = _tfs.some(([, b]) => b && b.trend === _opp) ? "opposed" : _tfs.some(([, b]) => !b) ? "data missing" : "neutral";
+        const _verdict = mtfEntryVerdict({ rule: _rule, direction: _dir, trends: _tfs.map(([, b]) => b?.trend ?? null) });
+        if (_verdict.action === "warn") {
+          addActivity(userId, { type: "info", symbol: decision.symbol, message: `\u{1F9ED} MTF WARN (data missing): ${_dir} ${decision.symbol} (${_desc}) \u2014 missing read is not opposition; remaining gates still apply.` });
+          logGuard(userId, "mtf_missing_warn", decision.symbol, `${_dir} proceeded with missing MTF read (${_desc})`);
+          recordBlockedTrade(userId, "mtf_missing_warn", decision.symbol, { direction: _dir, entryPrice: decision.entryPrice, stopLoss: decision.stopLoss, takeProfit: decision.takeProfit, confidence: decision.confidence, model: decision.fxModel || decision.model, setup: decision.setup }, _desc);
+        } else if (_verdict.action === "block") {
+          const _why = _verdict.why;
           addActivity(userId, { type: "info", symbol: decision.symbol, message: `\u{1F9ED} MTF BLOCK (${_why}): ${_dir} ${decision.symbol} (${_rule === "strict" ? "H1 and H4 must both agree" : "H1/H4 oppose it"}: ${_desc}). Not entering.` });
           logGuard(userId, "mtf_skip", decision.symbol, `${_dir} skipped \u2014 ${_rule === "strict" ? "H1 and H4 must both agree" : "H1/H4 oppose it"} (${_desc})`);
           recordBlockedTrade(userId, "mtf_skip", decision.symbol, { direction: _dir, entryPrice: decision.entryPrice, stopLoss: decision.stopLoss, takeProfit: decision.takeProfit, confidence: decision.confidence, model: decision.fxModel || decision.model, setup: decision.setup }, _desc);
@@ -38846,7 +38861,7 @@ async function processDecision(userId, decision, newsCtx) {
           state.signalsGenerated++;
           return;
         }
-        addActivity(userId, { type: "info", symbol: decision.symbol, message: `\u{1F9ED} MTF aligned for ${_dir} ${decision.symbol} (${_desc}).` });
+        if (_verdict.action === "pass") addActivity(userId, { type: "info", symbol: decision.symbol, message: `\u{1F9ED} MTF aligned for ${_dir} ${decision.symbol} (${_desc}).` });
       }
     }
     if (decision.direction && decision.fxModel !== "M1" && decision.strategy !== "orb_breakout" && process.env.NO_CHASE !== "off") {
