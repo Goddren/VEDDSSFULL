@@ -162,6 +162,38 @@ export function confluenceSizeMultiplier(score: number | null | undefined): numb
 export function regimeShadowBlocks(family: StrategyFamily, regime: Regime): boolean {
   return winMindActiveOn() && regimeWouldBlock(family, regime);
 }
+
+// ── selective gate (Dec 15 night audit, Chris fix #2) ─────────────────────
+// The blanket regime block choked the perp lane shut: 98% of grades
+// blocked, zero opens since Dec 14, so the #197 partial bank never got
+// a stamped entry to fire on. Selective replacement, shadow only:
+//   • spread cap stays a hard block (cost, not opinion) — never explored
+//   • confluence < 2 (signal alone) never trades — 1-leg entries are
+//     where the 5% win rate was born; explore-eligible for proof
+//   • HTF-aligned + confluence ≥2 PASSES even on a regime mismatch —
+//     the higher timeframe agreeing is the confirmation that matters
+//   • regime-fit + confluence ≥2 passes (HTF-opposed still faces the
+//     HTF gate downstream, with its own explore slice)
+//   • everything else blocks, explore-eligible (deterministic 1-in-10,
+//     daily-capped, shared cap) so the lane keeps learning
+// Kill switch: KALSHI_SELECTIVE_GATE=off restores the blanket
+// spread/regime block exactly.
+export const selectiveGateOn = (): boolean => process.env.KALSHI_SELECTIVE_GATE !== 'off';
+export interface SelectiveGateDecision {
+  action: 'pass' | 'block';
+  reason: 'selective_pass_htf' | 'regime_fit' | 'winmind_spread' | 'winmind_low_confluence' | 'winmind_regime';
+  exploreEligible: boolean;
+}
+export function selectiveGateDecision(input: {
+  family: StrategyFamily; regime: Regime;
+  htfAligned: boolean | null; confluence: number; spreadBlock: boolean;
+}): SelectiveGateDecision {
+  if (input.spreadBlock) return { action: 'block', reason: 'winmind_spread', exploreEligible: false };
+  if (!(input.confluence >= 2)) return { action: 'block', reason: 'winmind_low_confluence', exploreEligible: true };
+  if (input.htfAligned === true) return { action: 'pass', reason: 'selective_pass_htf', exploreEligible: false };
+  if (!regimeWouldBlock(input.family, input.regime)) return { action: 'pass', reason: 'regime_fit', exploreEligible: false };
+  return { action: 'block', reason: 'winmind_regime', exploreEligible: true };
+}
 /** Perp cost floor, real this time (Dec 14 audit): 24bps round trip on a
  *  0.8% stop = -1.30R at the stop. Stop must be >= 6x round-trip cost so
  *  a stop-out books ~-1.17R worst case, target side nets a true 2R.
