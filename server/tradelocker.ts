@@ -2536,7 +2536,7 @@ export async function executeMT5SignalOnTradeLocker(
     /** 'market' = immediate fill | 'stop_entry' = BUY/SELL STOP at entryPrice | 'limit_entry' = BUY/SELL LIMIT at entryPrice */
     orderType?: 'market' | 'stop_entry' | 'limit_entry';
   }
-): Promise<{ success: boolean; orderId?: string; error?: string; message?: string; volume?: number }> {
+): Promise<{ success: boolean; orderId?: string; error?: string; message?: string; volume?: number; filledQuantity?: number; filledPrice?: number }> {
   console.log('[TradeLocker Execute] Starting trade execution:', {
     accountType: connection.accountType,
     accountId: connection.accountId,
@@ -2723,6 +2723,10 @@ export async function executeMT5SignalOnTradeLocker(
         orderId: orderResult.orderId,
         error: orderResult.status === 'rejected' ? orderResult.message : undefined,
         volume: signal.volume, // size ACTUALLY sent (after caps) — log this, not the request
+        // Broker-reported fill (Dec 17 size stamp): intended 4.16 lots
+        // filled qty 0.79 and nothing recorded the broker number.
+        filledQuantity: Number(orderResult.filledQuantity) > 0 ? Number(orderResult.filledQuantity) : undefined,
+        filledPrice: Number(orderResult.filledPrice) > 0 ? Number(orderResult.filledPrice) : undefined,
       };
     } else if (signal.action === 'CLOSE' || signal.action.toUpperCase() === 'CLOSE') {
       console.log('[TradeLocker Execute] Closing position:', signal.positionId);

@@ -24891,8 +24891,12 @@ async function executeMT5SignalOnTradeLocker(connection, signal) {
         success: orderResult.status !== "rejected",
         orderId: orderResult.orderId,
         error: orderResult.status === "rejected" ? orderResult.message : void 0,
-        volume: signal.volume
+        volume: signal.volume,
         // size ACTUALLY sent (after caps) — log this, not the request
+        // Broker-reported fill (Dec 17 size stamp): intended 4.16 lots
+        // filled qty 0.79 and nothing recorded the broker number.
+        filledQuantity: Number(orderResult.filledQuantity) > 0 ? Number(orderResult.filledQuantity) : void 0,
+        filledPrice: Number(orderResult.filledPrice) > 0 ? Number(orderResult.filledPrice) : void 0
       };
     } else if (signal.action === "CLOSE" || signal.action.toUpperCase() === "CLOSE") {
       console.log("[TradeLocker Execute] Closing position:", signal.positionId);

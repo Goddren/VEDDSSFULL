@@ -69,7 +69,7 @@ const prop = src('server/services/fx-prop-shadow.ts');
 check('C10 prop terms carry tl_gate_block', prop.includes('tl_gate_block: null'));
 check('C11 stamp merges tl_gate_block + gate_result', prop.includes("jsonb_build_object('tl_gate_block'")
   && prop.includes("gate_result = 'blocked:tl_gate'"));
-check('C12 SW v389', src('client/public/sw.js').includes('vedd-v389'));
+check('C12 SW v390', src('client/public/sw.js').includes('vedd-v390'));
 
 console.log(`\n${total - failures}/${total} passed`);
 if (failures) process.exit(1);
