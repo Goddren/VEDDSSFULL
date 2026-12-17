@@ -10,6 +10,7 @@ import { solLearnedRulesOn, SOL_LR, learnedExitStep, blendGain, cappedSlPct, isF
 import { solTrailGuardFor, type SolTrailProfile } from './trail-guards';
 import { trailBrainSolConsult, trailBrainDecide } from './trail-brain';
 import type { ExcursionState } from './win-side-brain';
+import { solMechanicsOn, solCoinAlreadyOpen, solReentryBlocked, solEntryPriceFresh, solStopVelocityExit, solGapPrintNeedsConfirm } from './sol-mechanics';
 
 // ── Sol-engine "edge" config (ported from the proven crypto engine) ──────────
 // Brain + gating default ON to match the crypto engine. Confluence gate applies
@@ -90,6 +91,14 @@ async function confirmBigUpMove(mint: string, sample: number, lastGood: number):
   return !!jp && pctApart(sample, jp) <= SOL_SOURCE_AGREE_PCT;
 }
 
+/** Mechanics fix: a gap-down print beyond 3x the stop must be confirmed
+ *  by Jupiter before it records as the exit (junk-pool -52% prints). */
+async function confirmGapDownPrint(pos: { mint: string; entryPrice: number; slPct: number }, sample: number, lastGood: number): Promise<boolean> {
+  if (!solGapPrintNeedsConfirm({ entryPrice: pos.entryPrice, lastPrice: lastGood, currentPrice: sample, slPct: pos.slPct })) return true;
+  const jp = (await fetchJupiterPrices([pos.mint]).catch(() => ({} as Record<string, number>)))[pos.mint];
+  return !!jp && pctApart(sample, jp) <= SOL_SOURCE_AGREE_PCT;
+}
+
 /** Reference entry price for a paper/shadow entry, or null (skip the entry). */
 async function referenceEntryPrice(state: SolEngineState, symbol: string, mint: string, scanPrice: number): Promise<number | null> {
   if (!mint || !(scanPrice > 0)) return null;
@@ -101,6 +110,14 @@ async function referenceEntryPrice(state: SolEngineState, symbol: string, mint: 
   if (pctApart(scanPrice, ref) > SOL_ENTRY_PRICE_MAX_DIFF_PCT) {
     addActivity(state, { type: 'info', message: `⚠️ ${symbol}: scan price $${scanPrice} vs reference $${ref} (${pctApart(scanPrice, ref).toFixed(0)}% apart) — entry skipped` });
     return null;
+  }
+  // Mechanics fix: tight freshness band + second-source agreement.
+  if (solMechanicsOn()) {
+    const second = (await fetchJupiterPrices([mint]).catch(() => ({} as Record<string, number>)))[mint] ?? null;
+    if (!solEntryPriceFresh(scanPrice, ref, second)) {
+      addActivity(state, { type: 'info', message: `⚠️ ${symbol}: entry price not fresh (scan $${scanPrice} vs ref $${ref}${second ? ` vs jupiter $${second}` : ''}) — entry skipped` });
+      return null;
+    }
   }
   return ref;
 }
@@ -1880,6 +1897,12 @@ async function monitorPaperPositions(userId: number, state: SolEngineState) {
       addActivity(state, { type: 'info', message: `⚠️ ${pos.symbol}: +${(((fresh - lastGood) / lastGood) * 100).toFixed(0)}% jump ($${lastGood} → $${fresh}) not confirmed by a second source — ignored this cycle` });
       continue;
     }
+    // Mechanics fix: gap-down print beyond 3x stop needs second-source
+    // confirmation before it records as the exit.
+    if (fresh && !(await confirmGapDownPrint(pos, fresh, lastGood))) {
+      addActivity(state, { type: 'info', message: `⚠️ ${pos.symbol}: gap-down print $${fresh} vs last $${lastGood} not confirmed by a second source — ignored this cycle` });
+      continue;
+    }
 
     pos.currentPrice = currentPrice;
     const gainPct = ((currentPrice - pos.entryPrice) / pos.entryPrice) * 100;
@@ -1931,7 +1954,10 @@ async function monitorPaperPositions(userId: number, state: SolEngineState) {
     }
 
     const isWin = gainPct >= pos.targetPct;
-    const isLoss = gainPct <= -pos.slPct;
+    // Mechanics fix: velocity exit — falling fast toward the stop exits
+    // early instead of gapping through it between polls.
+    const isVelocity = !!fresh && solStopVelocityExit({ entryPrice: pos.entryPrice, lastPrice: lastGood, currentPrice, slPct: pos.slPct });
+    const isLoss = gainPct <= -pos.slPct || isVelocity;
 
     // Learned rules: breakeven floor, half off at +15%, trail the rest.
     let lrBreakeven = false;
@@ -1980,7 +2006,7 @@ async function monitorPaperPositions(userId: number, state: SolEngineState) {
       pos.grossPnlPct = wholeGain;
       pos.closePnlPct = netPct;
       pos.closeReason = reason;
-      pos.exitReason = reason;
+      pos.exitReason = isVelocity && reason === 'sl' ? 'sl_velocity' : reason;
 
       if (unpriced) {
         // Close it (frees the slot) but record NO result: close_pnl_pct stays
@@ -2163,7 +2189,12 @@ async function evaluateShadowEntries(userId: number, state: SolEngineState, scan
       const mint = analysis.token.address;
       if (!mint) continue;
       if (openAll.some(p => p.mint === mint && p.strategyId === strat.id)) continue;
+      // Mechanics fix: one shadow position per coin across ALL strategies
+      // (was per-strategy — same coin stacked correlated duplicates).
+      if (solCoinAlreadyOpen(openAll, mint, analysis.token.symbol)) continue;
       if (state.closedShadowPositions.some(p => p.mint === mint && p.strategyId === strat.id && !!p.closedAt && Date.now() - new Date(p.closedAt).getTime() < SOL_REENTRY_COOLDOWN_MS)) continue;
+      // Mechanics fix: cooldown across strategies, 2h after a losing close.
+      if (solReentryBlocked(state.closedShadowPositions, mint)) continue;
       const scanPrice = parseFloat(analysis.token.priceUsd) || 0;
       if (scanPrice <= 0) continue;
       // Price from the by-mint reference, not the scan's search-result pool.
@@ -2326,6 +2357,8 @@ async function monitorShadowPositions(userId: number, state: SolEngineState) {
     const lastGood = pos.currentPrice > 0 ? pos.currentPrice : pos.entryPrice;
     if (isBadPriceSample(currentPrice, lastGood)) continue;
     if (fresh && !(await confirmBigUpMove(pos.mint, fresh, lastGood))) continue;
+    // Mechanics fix: gap-down beyond 3x stop needs second-source confirm.
+    if (fresh && !(await confirmGapDownPrint(pos, fresh, lastGood))) continue;
     pos.currentPrice = currentPrice;
     if (!pos.peakPrice || currentPrice > pos.peakPrice) pos.peakPrice = currentPrice;
     const rawGainPct = ((currentPrice - pos.entryPrice) / pos.entryPrice) * 100;
@@ -2345,7 +2378,9 @@ async function monitorShadowPositions(userId: number, state: SolEngineState) {
       });
     }
     const isWin = rawGainPct >= pos.targetPct;
-    const isLoss = rawGainPct <= -pos.slPct;
+    // Mechanics fix: velocity exit before the gap through the stop.
+    const isVelocity = !!fresh && solStopVelocityExit({ entryPrice: pos.entryPrice, lastPrice: lastGood, currentPrice, slPct: pos.slPct });
+    const isLoss = rawGainPct <= -pos.slPct || isVelocity;
     // Learned rules: breakeven floor, half off at +15%, trail the rest.
     let lrReason: 'breakeven' | 'trail' | null = null;
     if (solLearnedRulesOn() && !isWin && !isLoss && !isMaxHold) {
@@ -2382,7 +2417,7 @@ async function monitorShadowPositions(userId: number, state: SolEngineState) {
       // NET of the round-trip cost stamped at entry; NULL = no result (shadow_ledger skips it).
       pos.grossPnlPct = unpriced ? undefined : gainPct;
       pos.closePnlPct = unpriced ? undefined : gainPct - (pos.costPct ?? 0);
-      pos.exitReason = unpriced ? 'max_hold_unpriced' : reason;
+      pos.exitReason = unpriced ? 'max_hold_unpriced' : (isVelocity && reason === 'sl' ? 'sl_velocity' : reason);
       pos.closeReason = reason as SolAutoPosition['closeReason'];
       import('./sol-shadow-stats').then((m) => m.recordSolShadowClose({
         positionId: pos.id, exitReason: pos.exitReason || reason,
@@ -2928,7 +2963,9 @@ async function runScan(userId: number, state: SolEngineState, triggerToken?: str
           // Same mint closed moments ago → don't churn straight back in (RAY was
           // entered 3× in 4 min, each closed instantly on a bad print).
           const recentlyClosed = state.closedPaperPositions.some(p =>
-            p.mint === tokenMint && !!p.closedAt && Date.now() - new Date(p.closedAt).getTime() < SOL_REENTRY_COOLDOWN_MS);
+            p.mint === tokenMint && !!p.closedAt && Date.now() - new Date(p.closedAt).getTime() < SOL_REENTRY_COOLDOWN_MS)
+            // Mechanics fix: 2h cooldown after a losing paper close.
+            || solReentryBlocked(state.closedPaperPositions, tokenMint);
           const paperEntryPrice = (!alreadyOpen && !recentlyClosed)
             ? await referenceEntryPrice(state, analysis.token.symbol, tokenMint, tokenPrice)
             : null;
@@ -2987,8 +3024,12 @@ async function runScan(userId: number, state: SolEngineState, triggerToken?: str
 
         // Live auto-trade: try server-side execution first, then queue for Phantom
         if (state.liveTradeEnabled && sizeSOL > 0 && tokenPrice > 0) {
-          const alreadyOpen = state.livePositions.some(p => p.symbol === analysis.token.symbol && p.status === 'open');
-          const alreadyQueued = state.pendingSignals.some(s => s.symbol === analysis.token.symbol);
+          const alreadyOpen = state.livePositions.some(p => p.symbol === analysis.token.symbol && p.status === 'open')
+            // Mechanics fix: one live position per coin by mint, plus
+            // re-entry cooldown after a live close. Live gates unchanged.
+            || solCoinAlreadyOpen(state.livePositions, tokenMint, analysis.token.symbol)
+            || solReentryBlocked(state.closedLivePositions, tokenMint);
+          const alreadyQueued = state.pendingSignals.some(s => s.symbol === analysis.token.symbol || (!!tokenMint && s.mint === tokenMint));
           const SIGNAL_COOLDOWN_MS = 5 * 60 * 1000;
           const lastRejected = state.signalCooldowns.get(tokenMint);
           const onCooldown = lastRejected && (Date.now() - lastRejected) < SIGNAL_COOLDOWN_MS;
