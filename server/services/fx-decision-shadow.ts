@@ -94,7 +94,7 @@ export function logDecisionShadow(r: ShadowRow): void {
 }
 
 // ── Resolver ─────────────────────────────────────────────────────────────────
-const costPrice = (sym: string) => {
+export const fxShadowCostPrice = (sym: string) => {
   const s = sym.toUpperCase();
   const env = Number(process.env.FX_SHADOW_COST_PIPS);
   const pips = Number.isFinite(env) && process.env.FX_SHADOW_COST_PIPS ? env : /^XAU/.test(s) ? 3.5 : 1.5;
@@ -142,7 +142,7 @@ export async function resolveDecisionShadow(): Promise<void> {
       let bars: any[] = [];
       try { bars = await barsFor('fx')(symbol, '15m', 200); } catch { continue; }
       if (!bars.length) continue;
-      const cost = costPrice(symbol);
+      const cost = fxShadowCostPrice(symbol);
       for (const r of list) {
         const t0 = new Date(r.created_at).getTime();
         const entry = Number(r.entry), sl = Number(r.sl), tp = Number(r.tp);

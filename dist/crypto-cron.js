@@ -29148,6 +29148,7 @@ var fx_decision_shadow_exports = {};
 __export(fx_decision_shadow_exports, {
   decisionShadowReport: () => decisionShadowReport,
   ensureDecisionShadowTable: () => ensureDecisionShadowTable,
+  fxShadowCostPrice: () => fxShadowCostPrice,
   logDecisionShadow: () => logDecisionShadow,
   resolveDecisionShadow: () => resolveDecisionShadow
 });
@@ -29250,7 +29251,7 @@ async function resolveDecisionShadow() {
         continue;
       }
       if (!bars.length) continue;
-      const cost = costPrice(symbol);
+      const cost = fxShadowCostPrice(symbol);
       for (const r of list) {
         const t0 = new Date(r.created_at).getTime();
         const entry = Number(r.entry), sl = Number(r.sl), tp = Number(r.tp);
@@ -29353,7 +29354,7 @@ async function decisionShadowReport(userId, days = 14) {
   ]);
   return { days: d, coverage: coverage[0], lanes, agreement: agreement[0], disagreement, deciles, bySession, byPair };
 }
-var DDL4, ensured2, _seen, NONPICK_DEDUPE_MS, costPrice, lastResolveAt, lastPruneAt, resolving;
+var DDL4, ensured2, _seen, NONPICK_DEDUPE_MS, fxShadowCostPrice, lastResolveAt, lastPruneAt, resolving;
 var init_fx_decision_shadow = __esm({
   "server/services/fx-decision-shadow.ts"() {
     "use strict";
@@ -29390,7 +29391,7 @@ CREATE INDEX IF NOT EXISTS fx_decision_shadow_open_idx ON fx_decision_shadow (cr
     ensured2 = null;
     _seen = /* @__PURE__ */ new Map();
     NONPICK_DEDUPE_MS = 15 * 6e4;
-    costPrice = (sym) => {
+    fxShadowCostPrice = (sym) => {
       const s = sym.toUpperCase();
       const env = Number(process.env.FX_SHADOW_COST_PIPS);
       const pips = Number.isFinite(env) && process.env.FX_SHADOW_COST_PIPS ? env : /^XAU/.test(s) ? 3.5 : 1.5;
