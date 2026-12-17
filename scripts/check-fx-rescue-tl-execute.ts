@@ -74,7 +74,7 @@ check('D9 stamp merges execution_outcome/tl_opened_total/ea_execute/tl_skip',
   prop.includes("'execution_outcome'") && prop.includes("'tl_opened_total'") && prop.includes("'ea_execute'") && prop.includes("'tl_skip'"));
 check('D10 grade terms carry execution fields null initially',
   prop.includes('execution_outcome: null, tl_opened_total: null'));
-check('D11 SW v389', src('client/public/sw.js').includes('vedd-v389'));
+check('D11 SW v390', src('client/public/sw.js').includes('vedd-v390'));
 
 console.log(`\n${total - failures}/${total} passed`);
 if (failures) process.exit(1);

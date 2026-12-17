@@ -44534,8 +44534,12 @@ async function executeMT5SignalOnTradeLocker(connection2, signal) {
         success: orderResult.status !== "rejected",
         orderId: orderResult.orderId,
         error: orderResult.status === "rejected" ? orderResult.message : void 0,
-        volume: signal.volume
+        volume: signal.volume,
         // size ACTUALLY sent (after caps) — log this, not the request
+        // Broker-reported fill (Dec 17 size stamp): intended 4.16 lots
+        // filled qty 0.79 and nothing recorded the broker number.
+        filledQuantity: Number(orderResult.filledQuantity) > 0 ? Number(orderResult.filledQuantity) : void 0,
+        filledPrice: Number(orderResult.filledPrice) > 0 ? Number(orderResult.filledPrice) : void 0
       };
     } else if (signal.action === "CLOSE" || signal.action.toUpperCase() === "CLOSE") {
       console.log("[TradeLocker Execute] Closing position:", signal.positionId);
@@ -88405,7 +88409,7 @@ function gradePropConfirm(i) {
       aiStatus: i.stage || null,
       direction: v2.direction,
       score: i.confidence ?? null,
-      terms: { source: "mt5_confirm", decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, tl_gate_block: null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue, bos_type: i.bosType ?? null, bos_direction: i.bosDirection ?? null, confluence_conflict: !!i.confluenceConflict, bos_candles_ago: i.bosCandlesAgo ?? null, execution_outcome: null, tl_opened_total: null, ea_execute: null, tl_skip: null },
+      terms: { source: "mt5_confirm", decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, tl_gate_block: null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue, bos_type: i.bosType ?? null, bos_direction: i.bosDirection ?? null, confluence_conflict: !!i.confluenceConflict, bos_candles_ago: i.bosCandlesAgo ?? null, execution_outcome: null, tl_opened_total: null, ea_execute: null, tl_skip: null, stale_guard: null, size_stamp: null },
       entry: i.entry,
       sl: i.stopLoss,
       tp: i.takeProfit,
@@ -88478,6 +88482,8 @@ function stampPropConfirmExecution(i) {
                              'tl_opened_total', $7::int,
                              'ea_execute', $8::boolean,
                              'tl_skip', $9::text,
+                             'stale_guard', $10::jsonb,
+                             'size_stamp', $11::jsonb,
                              'tl_gate_block', CASE WHEN $4::boolean THEN NULL ELSE $9::text END)
           WHERE id = (SELECT id FROM fx_decision_shadow
                        WHERE user_id=$1 AND symbol=$2 AND direction=$3
@@ -88485,7 +88491,7 @@ function stampPropConfirmExecution(i) {
                          AND terms->>'advisoryRescue' = 'true'
                          AND created_at > now() - interval '20 minutes'
                        ORDER BY created_at DESC LIMIT 1)`,
-        [i.userId, i.symbol, dir, opened > 0, gate, outcome, opened, !!i.eaExecute, skip]
+        [i.userId, i.symbol, dir, opened > 0, gate, outcome, opened, !!i.eaExecute, skip, i.staleGuard ? JSON.stringify(i.staleGuard) : null, i.sizeStamp ? JSON.stringify(i.sizeStamp) : null]
       );
       return (r.rowCount ?? 0) > 0;
     } catch {
@@ -108103,6 +108109,89 @@ function advisoryReducedLots(lots) {
   return Math.max(0.01, Math.floor(v2 * 0.5 * 100) / 100);
 }
 
+// server/services/fx-stale-entry-guard.ts
+var STALE_DRIFT_FRACTION = 0.5;
+var STALE_CANDLE_MAX_AGE_MS = 18e4;
+function staleEntryGuardEnabled() {
+  return process.env.FX_STALE_ENTRY_GUARD !== "off";
+}
+function staleEntryDecision(i) {
+  if (!staleEntryGuardEnabled()) {
+    return { allow: true, reason: "kill_switch_off", detail: "FX_STALE_ENTRY_GUARD=off", driftFraction: null };
+  }
+  const dir = String(i.direction || "").toUpperCase();
+  const entry = Number(i.entry), sl = Number(i.stopLoss), tp = Number(i.takeProfit);
+  const fresh = Number(i.freshPrice);
+  if (dir !== "BUY" && dir !== "SELL") {
+    return { allow: false, reason: "no_direction", detail: `direction=${i.direction}`, driftFraction: null };
+  }
+  if (!(entry > 0) || !(sl > 0) || entry === sl) {
+    return { allow: false, reason: "invalid_levels", detail: `entry=${i.entry} sl=${i.stopLoss}`, driftFraction: null };
+  }
+  if (!Number.isFinite(fresh) || fresh <= 0) {
+    return { allow: false, reason: "fresh_price_unreadable", detail: "no fresh broker price \u2014 trade not sent", driftFraction: null };
+  }
+  if (i.freshAgeMs != null && Number.isFinite(Number(i.freshAgeMs)) && Number(i.freshAgeMs) > STALE_CANDLE_MAX_AGE_MS) {
+    return { allow: false, reason: "fresh_price_stale", detail: `freshest candle ${Math.round(Number(i.freshAgeMs) / 1e3)}s old (>180s) \u2014 trade not sent`, driftFraction: null };
+  }
+  const buy = dir === "BUY";
+  const risk = Math.abs(entry - sl);
+  const drift = (buy ? fresh - entry : entry - fresh) / risk;
+  const throughSl = buy ? fresh <= sl : fresh >= sl;
+  if (throughSl) {
+    return {
+      allow: false,
+      reason: "market_through_stop",
+      driftFraction: drift,
+      detail: `market ${fresh} already through SL ${sl} (plan entry ${entry}) \u2014 stale entry skipped`
+    };
+  }
+  if (tp > 0 && (buy ? fresh >= tp : fresh <= tp)) {
+    return {
+      allow: false,
+      reason: "market_through_target",
+      driftFraction: drift,
+      detail: `market ${fresh} already through TP ${tp} (plan entry ${entry}) \u2014 move done, not chasing`
+    };
+  }
+  if (drift <= -STALE_DRIFT_FRACTION) {
+    return {
+      allow: false,
+      reason: "adverse_drift",
+      driftFraction: drift,
+      detail: `market ${fresh} drifted ${(Math.abs(drift) * 100).toFixed(0)}% of stop distance against plan entry ${entry} (SL ${sl}) \u2014 stale entry skipped`
+    };
+  }
+  const isLimit = String(i.orderType || "").toLowerCase().includes("limit");
+  if (!isLimit && drift >= STALE_DRIFT_FRACTION) {
+    return {
+      allow: false,
+      reason: "chase_drift",
+      driftFraction: drift,
+      detail: `market ${fresh} ran ${(drift * 100).toFixed(0)}% of stop distance past plan entry ${entry} \u2014 not chasing at market`
+    };
+  }
+  return {
+    allow: true,
+    reason: "fresh",
+    driftFraction: drift,
+    detail: `market ${fresh} vs plan ${entry} (drift ${(drift * 100).toFixed(0)}% of risk)`
+  };
+}
+function sizeMismatch(i) {
+  const num23 = (v2) => Number.isFinite(Number(v2)) && Number(v2) > 0 ? Number(v2) : null;
+  const intended = num23(i.intendedLots), sent = num23(i.sentLots), broker = num23(i.brokerQty);
+  const actual = broker ?? sent;
+  const ratio = intended != null && actual != null ? actual / intended : null;
+  return {
+    mismatch: ratio != null && Math.abs(ratio - 1) > 0.01,
+    intended,
+    sent,
+    broker,
+    ratio
+  };
+}
+
 // server/services/brain-trade-time.ts
 function brainBucketDate(closedAt, createdAt) {
   for (const v2 of [closedAt, createdAt]) {
@@ -108900,9 +108989,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "0611bc38-dirty";
-var BUILD_BRANCH = "fix/fx-rescue-tl-execute";
-var BUILT_AT = "2026-12-17T19:10:35.664Z";
+var BUILD_COMMIT = "4ce84955-dirty";
+var BUILD_BRANCH = "fix/fx-stale-entry-guard";
+var BUILT_AT = "2026-12-17T22:20:11.456Z";
 
 // server/stripe.ts
 init_db();
@@ -125497,6 +125586,8 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
       let tlGateBlocked = false;
       let tlGateReason = "";
       let _tlOpenedTotal = 0;
+      let _staleGuardStamp = null;
+      let _sizeStamp = null;
       let mt5PerTradeCapBlocked = false;
       let mt5PerTradeCapReason = "";
       if (analysis.signal !== "NEUTRAL") {
@@ -126299,6 +126390,39 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
                     _markTlSkip(String(tlConn.accountId), `no valid stop loss on the plan (no naked entries) \u2014 sl=${analysis.tradePlan?.stopLoss} noLevels=${!!analysis.tradePlan?._noLevels}`);
                     continue;
                   }
+                  if (staleEntryGuardEnabled()) {
+                    let _freshPrice = null;
+                    let _freshAgeMs = null;
+                    try {
+                      const _pxSvc = await getOrCreateService(tlConn);
+                      const _nowSec = Math.floor(Date.now() / 1e3);
+                      const _bars = await _pxSvc.getCandlesticks(sanitizedSymbol, 1, _nowSec - 600, _nowSec);
+                      const _last = (_bars || []).filter((b) => Number(b.c) > 0).sort((a, b) => a.t - b.t).pop();
+                      if (_last) {
+                        _freshPrice = Number(_last.c);
+                        _freshAgeMs = Date.now() - (Number(_last.t) * 1e3 + 6e4);
+                      }
+                    } catch (_pxErr) {
+                      console.warn(`[StaleGuard] ${tlConn.accountId} ${sanitizedSymbol}: fresh price unreadable (${_pxErr?.message}) \u2014 failing closed.`);
+                    }
+                    const _stale = staleEntryDecision({
+                      direction: analysis.signal,
+                      entry: _entryPrice,
+                      stopLoss: analysis.tradePlan.stopLoss,
+                      takeProfit: analysis.tradePlan.takeProfit,
+                      freshPrice: _freshPrice,
+                      freshAgeMs: _freshAgeMs,
+                      orderType: _eaOrderType
+                    });
+                    _staleGuardStamp = { reason: _stale.reason, detail: _stale.detail, freshPrice: _freshPrice };
+                    if (!_stale.allow) {
+                      console.warn(`[StaleGuard] ${tlConn.accountId} ${sanitizedSymbol} ${analysis.signal} SKIPPED \u2014 ${_stale.detail}`);
+                      analysis.alerts.push(`STALE ENTRY SKIPPED: ${_stale.detail}`);
+                      _markTlSkip(String(tlConn.accountId), `STALE ENTRY: ${_stale.detail}`);
+                      continue;
+                    }
+                    console.log(`[StaleGuard] ${tlConn.accountId} ${sanitizedSymbol} fresh \u2014 ${_stale.detail}`);
+                  }
                   try {
                     const connResult = await executeMT5SignalOnTradeLocker(tlConn, {
                       action: "OPEN",
@@ -126310,6 +126434,15 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
                       takeProfit: analysis.tradePlan.takeProfit,
                       orderType: _eaOrderType
                     });
+                    _sizeStamp = sizeMismatch({
+                      intendedLots: connLot,
+                      sentLots: connResult.volume ?? null,
+                      brokerQty: connResult.filledQuantity ?? null
+                    });
+                    if (_sizeStamp.mismatch) {
+                      console.warn(`[SizeStamp] ${tlConn.accountId} ${sanitizedSymbol}: intended ${_sizeStamp.intended} lots, sent ${_sizeStamp.sent}, broker qty ${_sizeStamp.broker} (ratio ${_sizeStamp.ratio?.toFixed(2)})`);
+                      analysis.alerts.push(`SIZE MISMATCH: intended ${_sizeStamp.intended} lots, broker filled ${_sizeStamp.broker ?? _sizeStamp.sent} \u2014 stamped for audit.`);
+                    }
                     tradelockerResult = connResult;
                     await storage.createTradelockerTradeLog({
                       connectionId: tlConn.id,
@@ -126318,7 +126451,7 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
                       action: "OPEN",
                       symbol: sanitizedSymbol,
                       direction: analysis.signal,
-                      volume: connLot,
+                      volume: connResult.volume ?? connLot,
                       entryPrice: analysis.tradePlan.entry,
                       stopLoss: analysis.tradePlan.stopLoss,
                       takeProfit: analysis.tradePlan.takeProfit,
@@ -126504,7 +126637,9 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
           tlOpenedTotal: _tlOpenedTotal,
           eaExecute: shouldMT5Execute,
           tlSkipReason: _tlOpenedTotal > 0 ? null : _downstreamReason || _tlSkips.join(" | ") || null,
-          gateResult: _tlOpenedTotal > 0 ? "filled" : tlGateBlocked || tlFullGatesBlocked ? "blocked:tl_gate" : "blocked:no_tl_fill"
+          gateResult: _tlOpenedTotal > 0 ? "filled" : tlGateBlocked || tlFullGatesBlocked ? "blocked:tl_gate" : "blocked:no_tl_fill",
+          staleGuard: _staleGuardStamp,
+          sizeStamp: _sizeStamp
         })).catch(() => {
         });
       }

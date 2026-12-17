@@ -131,7 +131,7 @@ export function gradePropConfirm(i: PropConfirmInput): void {
       symbol: i.symbol, acted: v.acted, picked: true,
       aiStatus: i.stage || null, direction: v.direction,
       score: i.confidence ?? null,
-      terms: { source: 'mt5_confirm', decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, tl_gate_block: null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue, bos_type: i.bosType ?? null, bos_direction: i.bosDirection ?? null, confluence_conflict: !!i.confluenceConflict, bos_candles_ago: i.bosCandlesAgo ?? null, execution_outcome: null, tl_opened_total: null, ea_execute: null, tl_skip: null },
+      terms: { source: 'mt5_confirm', decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, tl_gate_block: null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue, bos_type: i.bosType ?? null, bos_direction: i.bosDirection ?? null, confluence_conflict: !!i.confluenceConflict, bos_candles_ago: i.bosCandlesAgo ?? null, execution_outcome: null, tl_opened_total: null, ea_execute: null, tl_skip: null, stale_guard: null, size_stamp: null },
       entry: i.entry, sl: i.stopLoss, tp: i.takeProfit,
       gateResult: v.gateResult,
     });
@@ -201,6 +201,8 @@ export function stampPropConfirmExecution(i: {
   userId: number; symbol: string; direction: string;
   tlOpenedTotal: number; eaExecute: boolean;
   tlSkipReason?: string | null; gateResult?: string | null;
+  staleGuard?: { reason: string; detail: string; freshPrice: number | null } | null;
+  sizeStamp?: { mismatch: boolean; intended: number | null; sent: number | null; broker: number | null; ratio: number | null } | null;
 }): void {
   const dir = String(i.direction || '').toUpperCase();
   if (dir !== 'BUY' && dir !== 'SELL') return;
@@ -222,6 +224,8 @@ export function stampPropConfirmExecution(i: {
                              'tl_opened_total', $7::int,
                              'ea_execute', $8::boolean,
                              'tl_skip', $9::text,
+                             'stale_guard', $10::jsonb,
+                             'size_stamp', $11::jsonb,
                              'tl_gate_block', CASE WHEN $4::boolean THEN NULL ELSE $9::text END)
           WHERE id = (SELECT id FROM fx_decision_shadow
                        WHERE user_id=$1 AND symbol=$2 AND direction=$3
@@ -229,7 +233,7 @@ export function stampPropConfirmExecution(i: {
                          AND terms->>'advisoryRescue' = 'true'
                          AND created_at > now() - interval '20 minutes'
                        ORDER BY created_at DESC LIMIT 1)`,
-        [i.userId, i.symbol, dir, opened > 0, gate, outcome, opened, !!i.eaExecute, skip]);
+        [i.userId, i.symbol, dir, opened > 0, gate, outcome, opened, !!i.eaExecute, skip, i.staleGuard ? JSON.stringify(i.staleGuard) : null, i.sizeStamp ? JSON.stringify(i.sizeStamp) : null]);
       return (r.rowCount ?? 0) > 0;
     } catch { return false; }
   };

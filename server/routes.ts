@@ -2,6 +2,7 @@
 import { effectiveStreakView } from './services/streak-view';
 import { propTradingDayKey, todayPropTradingDayKey } from './services/prop-trading-day';
 import { advisoryRescueDecision, claimAdvisoryBasket, releaseAdvisoryBasket, advisoryReducedLots, rescueTlFanoutAllowed, rescueTlExecuteEnabled, shouldReleaseRescueBasket } from './services/fx-advisory-rescue';
+import { staleEntryDecision, staleEntryGuardEnabled, sizeMismatch } from './services/fx-stale-entry-guard';
 import { brainBucketHour, brainBucketDay } from './services/brain-trade-time';
 import { aiKeyHealthEnabled, probeProviderKey, noteProbeResult, maybeProbeUserKeys, keyHealthView, keyFingerprint, effectiveKeyHealth, pickActiveSourceProvider, warmKeyHealth } from './services/ai-key-health';
 import { summarizeClosed } from './services/closed-trade-stats';
@@ -12412,6 +12413,10 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
       let tlGateBlocked = false;
       let tlGateReason = '';
       let _tlOpenedTotal = 0; // fills across all TL accounts this signal (basket release check)
+      // Stale-entry guard + size stamp (Dec 17): last per-account verdict /
+      // intended-vs-actual lots, stamped onto the rescue prop_confirm row.
+      let _staleGuardStamp: { reason: string; detail: string; freshPrice: number | null } | null = null;
+      let _sizeStamp: ReturnType<typeof sizeMismatch> | null = null;
       // Blocks the EA/MT5 destination ONLY — never the TradeLocker fan-out, which
       // is capped per connection against each account's own balance.
       let mt5PerTradeCapBlocked = false;
@@ -13581,6 +13586,48 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                 _markTlSkip(String(tlConn.accountId), `no valid stop loss on the plan (no naked entries) — sl=${analysis.tradePlan?.stopLoss} noLevels=${!!(analysis.tradePlan as any)?._noLevels}`);
                 continue;
               }
+              // ── Stale-entry guard (Dec 17, Chris tap) ──────────────────
+              // First rescue fill landed past its stop: plan was ~2 min
+              // old at placement and nothing re-read live price. Re-read
+              // the freshest 1m close from TradeLocker right before
+              // placement; market through SL/TP or drift >=50% of risk
+              // skips this account (basket release downstream frees the
+              // slot). Unreadable/stale fresh price fails closed.
+              // Kill switch FX_STALE_ENTRY_GUARD=off.
+              if (staleEntryGuardEnabled()) {
+                let _freshPrice: number | null = null;
+                let _freshAgeMs: number | null = null;
+                try {
+                  const _pxSvc = await tlGetOrCreateService(tlConn);
+                  const _nowSec = Math.floor(Date.now() / 1000);
+                  const _bars = await _pxSvc.getCandlesticks(sanitizedSymbol, 1, _nowSec - 600, _nowSec);
+                  const _last = (_bars || []).filter((b: any) => Number(b.c) > 0).sort((a: any, b: any) => a.t - b.t).pop();
+                  if (_last) {
+                    _freshPrice = Number(_last.c);
+                    // Bar t = open time (sec); close is t+60s.
+                    _freshAgeMs = Date.now() - (Number(_last.t) * 1000 + 60_000);
+                  }
+                } catch (_pxErr: any) {
+                  console.warn(`[StaleGuard] ${tlConn.accountId} ${sanitizedSymbol}: fresh price unreadable (${_pxErr?.message}) — failing closed.`);
+                }
+                const _stale = staleEntryDecision({
+                  direction: analysis.signal,
+                  entry: _entryPrice,
+                  stopLoss: analysis.tradePlan.stopLoss,
+                  takeProfit: analysis.tradePlan.takeProfit,
+                  freshPrice: _freshPrice,
+                  freshAgeMs: _freshAgeMs,
+                  orderType: _eaOrderType,
+                });
+                _staleGuardStamp = { reason: _stale.reason, detail: _stale.detail, freshPrice: _freshPrice };
+                if (!_stale.allow) {
+                  console.warn(`[StaleGuard] ${tlConn.accountId} ${sanitizedSymbol} ${analysis.signal} SKIPPED — ${_stale.detail}`);
+                  analysis.alerts.push(`STALE ENTRY SKIPPED: ${_stale.detail}`);
+                  _markTlSkip(String(tlConn.accountId), `STALE ENTRY: ${_stale.detail}`);
+                  continue;
+                }
+                console.log(`[StaleGuard] ${tlConn.accountId} ${sanitizedSymbol} fresh — ${_stale.detail}`);
+              }
               try {
                 const connResult = await executeMT5SignalOnTradeLocker(tlConn, {
                   action: 'OPEN',
@@ -13592,6 +13639,18 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                   takeProfit: analysis.tradePlan.takeProfit,
                   orderType: _eaOrderType,
                 });
+                // Size stamp: intended (connLot) vs sent (after broker-path
+                // clamps) vs broker filled qty — Dec 17 intended 4.16,
+                // broker 0.79, recorded nowhere.
+                _sizeStamp = sizeMismatch({
+                  intendedLots: connLot,
+                  sentLots: (connResult as any).volume ?? null,
+                  brokerQty: (connResult as any).filledQuantity ?? null,
+                });
+                if (_sizeStamp.mismatch) {
+                  console.warn(`[SizeStamp] ${tlConn.accountId} ${sanitizedSymbol}: intended ${_sizeStamp.intended} lots, sent ${_sizeStamp.sent}, broker qty ${_sizeStamp.broker} (ratio ${_sizeStamp.ratio?.toFixed(2)})`);
+                  analysis.alerts.push(`SIZE MISMATCH: intended ${_sizeStamp.intended} lots, broker filled ${_sizeStamp.broker ?? _sizeStamp.sent} — stamped for audit.`);
+                }
                 tradelockerResult = connResult; // keep last result for response compat
 
                 // Log the trade attempt per connection
@@ -13602,7 +13661,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                   action: 'OPEN',
                   symbol: sanitizedSymbol,
                   direction: analysis.signal,
-                  volume: connLot,
+                  volume: (connResult as any).volume ?? connLot,
                   entryPrice: analysis.tradePlan.entry,
                   stopLoss: analysis.tradePlan.stopLoss,
                   takeProfit: analysis.tradePlan.takeProfit,
@@ -13861,6 +13920,8 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
           gateResult: _tlOpenedTotal > 0 ? 'filled'
             : (tlGateBlocked || tlFullGatesBlocked) ? 'blocked:tl_gate'
             : 'blocked:no_tl_fill',
+          staleGuard: _staleGuardStamp,
+          sizeStamp: _sizeStamp,
         })).catch(() => {});
       }
       
