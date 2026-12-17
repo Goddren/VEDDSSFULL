@@ -21,7 +21,7 @@
 // resolve open shadows from the EA's own posted candles. No paper check, no
 // AI spend, no orders. Kill switch FX_PROP_SHADOW=off.
 import { pool } from '../db';
-import { logDecisionShadow } from './fx-decision-shadow';
+import { logDecisionShadow, fxShadowCostPrice } from './fx-decision-shadow';
 import { recordShadow, resolveShadows } from './brain-shadow';
 
 export const fxPropShadowOn = () => process.env.FX_PROP_SHADOW !== 'off';
@@ -39,6 +39,13 @@ export interface PropConfirmInput {
   gateBlock?: string | null;
   patterns?: string[] | null;
   timeframe?: string | null;
+  // Dec 17 advisory-rescue audit stamps: the model's own confidence and
+  // SMC verdict ride the prop_confirm row directly (previously only the
+  // proposed score was stored, so the counterfactual audit needed a
+  // time-join against confirmation logs).
+  aiConfidence?: number | null;
+  smcVerdict?: string | null;
+  advisoryRescue?: boolean;
   candles?: Array<{ t?: any; h?: number; l?: number; c?: number }>;
 }
 
@@ -116,7 +123,7 @@ export function gradePropConfirm(i: PropConfirmInput): void {
       symbol: i.symbol, acted: v.acted, picked: true,
       aiStatus: i.stage || null, direction: v.direction,
       score: i.confidence ?? null,
-      terms: { source: 'mt5_confirm', decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null },
+      terms: { source: 'mt5_confirm', decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue },
       entry: i.entry, sl: i.stopLoss, tp: i.takeProfit,
       gateResult: v.gateResult,
     });
@@ -136,7 +143,7 @@ let _resolving = false;
 /** Resolve open decision-shadow rows for one symbol from EA-posted bars. */
 export async function resolveDecisionShadowWithBars(
   userId: number, symbol: string,
-  bars: Array<{ timestamp: number; high: number; low: number }>,
+  bars: Array<{ timestamp: number; high: number; low: number; close?: number }>,
 ): Promise<number> {
   if (_resolving || !bars.length) return 0;
   _resolving = true;
@@ -163,17 +170,23 @@ export async function resolveDecisionShadowWithBars(
       const risk = Math.abs(entry - sl);
       if (!(risk > 0)) continue;
       const buy = String(r.direction).toUpperCase() === 'BUY';
-      let outcome: string | null = null, exit = 0;
+      let outcome: string | null = null, exit = 0, lastClose = entry;
       for (const b of sorted) {
         if (b.timestamp < t0) continue;
+        if (Number(b.close) > 0) lastClose = Number(b.close);
         const hitSl = buy ? b.low <= sl : b.high >= sl;
         const hitTp = buy ? b.high >= tp : b.low <= tp;
-        if (hitSl) { outcome = 'sl'; exit = sl; break; }
+        if (hitSl) { outcome = 'sl'; exit = sl; break; } // same-bar ambiguity -> stop
         if (hitTp) { outcome = 'tp'; exit = tp; break; }
       }
-      if (!outcome && Date.now() - t0 > 24 * 3_600_000) { outcome = 'timeout'; exit = entry; }
+      // Timeout exits at the last known close, not entry (Dec 17: the
+      // old exit=entry scored every timeout exactly 0R, flattering the
+      // prop_confirm book the counterfactual audit read).
+      if (!outcome && Date.now() - t0 > 24 * 3_600_000) { outcome = 'timeout'; exit = lastClose; }
       if (!outcome) continue;
-      const move = buy ? exit - entry : entry - exit;
+      // Spread cost charged in R, same model as the decision-shadow
+      // resolver (Dec 17: prop resolver charged none).
+      const move = (buy ? exit - entry : entry - exit) - fxShadowCostPrice(symbol);
       const upd = await pool.query(
         `UPDATE fx_decision_shadow SET resolved_at=now(), outcome=$2, r_multiple=$3
           WHERE id=$1 AND resolved_at IS NULL`, [r.id, outcome, move / risk]);

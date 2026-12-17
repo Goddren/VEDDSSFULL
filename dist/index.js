@@ -47416,6 +47416,7 @@ var fx_decision_shadow_exports = {};
 __export(fx_decision_shadow_exports, {
   decisionShadowReport: () => decisionShadowReport,
   ensureDecisionShadowTable: () => ensureDecisionShadowTable,
+  fxShadowCostPrice: () => fxShadowCostPrice,
   logDecisionShadow: () => logDecisionShadow,
   resolveDecisionShadow: () => resolveDecisionShadow
 });
@@ -47518,7 +47519,7 @@ async function resolveDecisionShadow() {
         continue;
       }
       if (!bars.length) continue;
-      const cost = costPrice(symbol);
+      const cost = fxShadowCostPrice(symbol);
       for (const r of list) {
         const t0 = new Date(r.created_at).getTime();
         const entry = Number(r.entry), sl = Number(r.sl), tp = Number(r.tp);
@@ -47621,7 +47622,7 @@ async function decisionShadowReport(userId, days = 14) {
   ]);
   return { days: d, coverage: coverage[0], lanes, agreement: agreement[0], disagreement, deciles, bySession, byPair };
 }
-var DDL4, ensured2, _seen, NONPICK_DEDUPE_MS, costPrice, lastResolveAt, lastPruneAt, resolving;
+var DDL4, ensured2, _seen, NONPICK_DEDUPE_MS, fxShadowCostPrice, lastResolveAt, lastPruneAt, resolving;
 var init_fx_decision_shadow = __esm({
   "server/services/fx-decision-shadow.ts"() {
     "use strict";
@@ -47658,7 +47659,7 @@ CREATE INDEX IF NOT EXISTS fx_decision_shadow_open_idx ON fx_decision_shadow (cr
     ensured2 = null;
     _seen = /* @__PURE__ */ new Map();
     NONPICK_DEDUPE_MS = 15 * 6e4;
-    costPrice = (sym2) => {
+    fxShadowCostPrice = (sym2) => {
       const s = sym2.toUpperCase();
       const env = Number(process.env.FX_SHADOW_COST_PIPS);
       const pips = Number.isFinite(env) && process.env.FX_SHADOW_COST_PIPS ? env : /^XAU/.test(s) ? 3.5 : 1.5;
@@ -88406,7 +88407,7 @@ function gradePropConfirm(i) {
       aiStatus: i.stage || null,
       direction: v2.direction,
       score: i.confidence ?? null,
-      terms: { source: "mt5_confirm", decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null },
+      terms: { source: "mt5_confirm", decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue },
       entry: i.entry,
       sl: i.stopLoss,
       tp: i.takeProfit,
@@ -88449,9 +88450,10 @@ async function resolveDecisionShadowWithBars(userId, symbol, bars) {
       const risk = Math.abs(entry - sl);
       if (!(risk > 0)) continue;
       const buy = String(r.direction).toUpperCase() === "BUY";
-      let outcome = null, exit = 0;
+      let outcome = null, exit = 0, lastClose = entry;
       for (const b of sorted) {
         if (b.timestamp < t0) continue;
+        if (Number(b.close) > 0) lastClose = Number(b.close);
         const hitSl = buy ? b.low <= sl : b.high >= sl;
         const hitTp = buy ? b.high >= tp : b.low <= tp;
         if (hitSl) {
@@ -88467,10 +88469,10 @@ async function resolveDecisionShadowWithBars(userId, symbol, bars) {
       }
       if (!outcome && Date.now() - t0 > 24 * 36e5) {
         outcome = "timeout";
-        exit = entry;
+        exit = lastClose;
       }
       if (!outcome) continue;
-      const move = buy ? exit - entry : entry - exit;
+      const move = (buy ? exit - entry : entry - exit) - fxShadowCostPrice(symbol);
       const upd = await pool.query(
         `UPDATE fx_decision_shadow SET resolved_at=now(), outcome=$2, r_multiple=$3
           WHERE id=$1 AND resolved_at IS NULL`,
@@ -107975,6 +107977,41 @@ function effectiveStreakView(row, now = /* @__PURE__ */ new Date()) {
 
 // server/routes.ts
 init_prop_trading_day();
+
+// server/services/fx-advisory-rescue.ts
+var ADVISORY_RESCUE_FLOOR = 88;
+function advisoryRescueEnabled() {
+  return process.env.FX_ADVISORY_RESCUE !== "off";
+}
+function advisoryRescueDecision(i) {
+  if (!advisoryRescueEnabled()) return { eligible: false, reason: "kill_switch_off" };
+  let prop = Number(i.proposedConfidence) || 0;
+  if (prop > 0 && prop <= 1) prop *= 100;
+  if (prop < ADVISORY_RESCUE_FLOOR) return { eligible: false, reason: `score_below_${ADVISORY_RESCUE_FLOOR}` };
+  if (i.aiErrored) return { eligible: false, reason: "ai_errored_not_clean" };
+  const aiConf = Number(i.aiConfidence);
+  if (!Number.isFinite(aiConf) || aiConf <= 0) return { eligible: false, reason: "no_clean_verdict" };
+  if (i.smcVerdict !== "PASS") return { eligible: false, reason: "smc_not_pass_no_veto_to_exempt" };
+  if (i.confluenceConflicts) return { eligible: false, reason: "bos_choch_conflict" };
+  return { eligible: true, reason: "advisory_rescue" };
+}
+var _claims = /* @__PURE__ */ new Map();
+function claimAdvisoryBasket(userId, direction, dayKey) {
+  const dir = String(direction || "").toUpperCase();
+  if (dir !== "BUY" && dir !== "SELL") return false;
+  const k2 = `${userId}|${dir}`;
+  if (_claims.get(k2) === dayKey) return false;
+  _claims.set(k2, dayKey);
+  if (_claims.size > 5e3) _claims.clear();
+  return true;
+}
+function advisoryReducedLots(lots) {
+  const v2 = Number(lots);
+  if (!Number.isFinite(v2) || v2 <= 0) return 0.01;
+  return Math.max(0.01, Math.floor(v2 * 0.5 * 100) / 100);
+}
+
+// server/routes.ts
 init_ai_key_health();
 
 // server/services/closed-trade-stats.ts
@@ -108755,9 +108792,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "5fa50485-dirty";
-var BUILD_BRANCH = "HEAD";
-var BUILT_AT = "2026-12-16T19:47:10.777Z";
+var BUILD_COMMIT = "db25155a-dirty";
+var BUILD_BRANCH = "fix/fx-advisory-rescue";
+var BUILT_AT = "2026-12-17T13:12:22.797Z";
 
 // server/stripe.ts
 init_db();
@@ -124791,7 +124828,20 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
             }
             const _smcOn = isSMCStrategyEnabled2(token.userId);
             const _smcSaysNo = _smcOn && aiConfirmation.smcVerdict === "PASS";
-            if (_smcSaysNo) {
+            const _rescueDecision = advisoryRescueDecision({
+              proposedConfidence: _propConf,
+              aiConfidence: aiConfirmation.aiConfidence,
+              aiErrored: _aiErrored,
+              smcVerdict: aiConfirmation.smcVerdict,
+              confluenceConflicts: _confluenceConflicts
+            });
+            const _advisoryRescue = _rescueDecision.eligible && claimAdvisoryBasket(token.userId, preConfirmSignal, todayPropTradingDayKey());
+            aiConfirmation.advisoryRescue = _advisoryRescue;
+            const _effectiveAdvisory = _advisoryOverride || _advisoryRescue;
+            if (_rescueDecision.eligible && !_advisoryRescue) {
+              console.log(`[AI Gate] ${sanitizedSymbol} advisory rescue eligible (proposed ${_propConf}%) but basket cap already claimed for ${preConfirmSignal} today \u2014 blocked, no correlated second fill.`);
+            }
+            if (_smcSaysNo && !_advisoryRescue) {
               console.log(`[AI Gate] ${sanitizedSymbol} BLOCKED \u2014 SMC is ON and the model returned smcVerdict=PASS (against structure / into liquidity) while also setting confirmed=${aiConfirmation.confirmed}, confidence=${aiConfirmation.aiConfidence}. The verdict wins.`);
             }
             const _wpDiag = _cdiag.watchPlan;
@@ -124801,8 +124851,8 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               ..._budgetDegraded ? { aiMode: _budgetDegrade.AI_BUDGET_DEGRADED_MODE } : {},
               ..._wpDiag ? { watchPlanId: String(_wpDiag.id), watchPlanTriggered: !!_wpDiag.triggered } : {}
             };
-            const tradeAllowed = !_smcSaysNo && (consensusLabel !== "STRONG_SKIP" && aiPasses && !overrideTooWeak || _advisoryOverride || _degradedDecision.allowed);
-            if (_advisoryOverride) {
+            const tradeAllowed = (!_smcSaysNo || _advisoryRescue) && (consensusLabel !== "STRONG_SKIP" && aiPasses && !overrideTooWeak || _effectiveAdvisory || _degradedDecision.allowed);
+            if (_effectiveAdvisory) {
               aiConfirmation.confirmed = true;
               aiConfirmation.advisoryOverride = true;
               if (_verdictFidelity.verdictFidelityEnabled()) {
@@ -124811,11 +124861,11 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               } else {
                 aiConfirmation.aiConfidence = Math.max(60, Math.min(preConfirmConfidence, 75));
               }
-              console.log(`[SS Consensus] ${sanitizedSymbol} \u2014 \u2696\uFE0F ADVISORY OVERRIDE: strong signal ${preConfirmConfidence}% + no structural conflict \u2192 trading despite low ICT confluence (was STRONG_SKIP)`);
+              console.log(`[SS Consensus] ${sanitizedSymbol} \u2014 \u2696\uFE0F ADVISORY OVERRIDE${_advisoryRescue ? " (RESCUE: SMC PASS veto exempted, basket slot claimed)" : ""}: strong signal ${preConfirmConfidence}% + no structural conflict \u2192 trading at reduced size despite ${_advisoryRescue ? "SMC PASS verdict" : "low ICT confluence (was STRONG_SKIP)"}`);
               analysis.alerts.push(`\u2696\uFE0F ADVISORY ENTRY: strong ${preConfirmConfidence}% signal, no structural conflict \u2014 traded at reduced size despite low ICT confluence.`);
             }
             if (!tradeAllowed) {
-              const reason = _budgetDegraded ? _degradedDecision.blockReason : _aiErrored ? `AI confirmation unavailable (${aiConfirmation.aiErrorStatus ?? "error"}) \u2014 refusing to trade an unverified signal` : consensusLabel === "STRONG_SKIP" ? `Dual-agent STRONG_SKIP \u2014 Quant:${quantResult.verdict}(${quantResult.score}) + AI:${aiVerdict}(${aiConfirmation.aiConfidence}%) both reject` : overrideTooWeak ? `AI override blocked \u2014 weak confluence (Grade ${breakoutGrade || "?"}${Number.isFinite(_alignedVotes) ? `, ${_alignedVotes} aligned` : ""}); override requires Grade B / \u22652 aligned. EA ${preConfirmConfidence}% < ${EA_MIN_CONFIDENCE_FOR_AI_GATE}%` : useBreakoutMode ? `Breakout grade insufficient (Grade ${breakoutGrade || "PASS"} \u2014 Grade A (\u226570%) or B (\u226550%) required to CONFIRM)` : !eaPasses ? `Both below threshold (AI: ${aiConfirmation.aiConfidence}% < ${AI_MIN_CONFIDENCE}%, EA: ${preConfirmConfidence}% < ${EA_MIN_CONFIDENCE_FOR_AI_GATE}%)` : `AI confidence too low (AI: ${aiConfirmation.aiConfidence}% < ${AI_MIN_CONFIDENCE}%, EA: ${preConfirmConfidence}%)`;
+              const reason = _budgetDegraded ? _degradedDecision.blockReason : _rescueDecision.eligible ? `Advisory basket cap \u2014 1 rescue entry per direction per prop day already claimed (${preConfirmSignal}); correlated second fill refused` : _aiErrored ? `AI confirmation unavailable (${aiConfirmation.aiErrorStatus ?? "error"}) \u2014 refusing to trade an unverified signal` : consensusLabel === "STRONG_SKIP" ? `Dual-agent STRONG_SKIP \u2014 Quant:${quantResult.verdict}(${quantResult.score}) + AI:${aiVerdict}(${aiConfirmation.aiConfidence}%) both reject` : overrideTooWeak ? `AI override blocked \u2014 weak confluence (Grade ${breakoutGrade || "?"}${Number.isFinite(_alignedVotes) ? `, ${_alignedVotes} aligned` : ""}); override requires Grade B / \u22652 aligned. EA ${preConfirmConfidence}% < ${EA_MIN_CONFIDENCE_FOR_AI_GATE}%` : useBreakoutMode ? `Breakout grade insufficient (Grade ${breakoutGrade || "PASS"} \u2014 Grade A (\u226570%) or B (\u226550%) required to CONFIRM)` : !eaPasses ? `Both below threshold (AI: ${aiConfirmation.aiConfidence}% < ${AI_MIN_CONFIDENCE}%, EA: ${preConfirmConfidence}% < ${EA_MIN_CONFIDENCE_FOR_AI_GATE}%)` : `AI confidence too low (AI: ${aiConfirmation.aiConfidence}% < ${AI_MIN_CONFIDENCE}%, EA: ${preConfirmConfidence}%)`;
               console.log(`[AI Vision Confirmation] BLOCKED trade on ${sanitizedSymbol} - ${reason}: ${aiConfirmation.reasoning}`);
               const _feedReasoning = _budgetDegraded ? reason : `${reason} | ${aiConfirmation.reasoning}`;
               analysis.alerts.push(_budgetDegraded ? `TRADE BLOCKED [${consensusLabel}]: ${reason}` : `TRADE BLOCKED [${consensusLabel}]: ${reason} - ${aiConfirmation.reasoning}`);
@@ -124891,7 +124941,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               }
             } else {
               const isAiOverride = aiPasses && !eaPasses;
-              const _advisoryLabel = _verdictFidelity.verdictFidelityEnabled() && _advisoryOverride;
+              const _advisoryLabel = _verdictFidelity.verdictFidelityEnabled() && _effectiveAdvisory;
               const approvalLabel = _budgetDegraded ? "SOLO PLAYBOOK" : _advisoryLabel ? "ADVISORY OVERRIDE" : consensusLabel === "STRONG_CONFIRM" ? "STRONG CONFIRM" : isAiOverride ? "AI OVERRIDE" : "APPROVED";
               if (_budgetDegraded) {
                 aiConfirmation.budgetDegraded = true;
@@ -125206,7 +125256,10 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
         gateBlock: _diagCap.gateBlock,
         candles,
         patterns: Array.isArray(analysis.patterns) ? analysis.patterns : null,
-        timeframe: sanitizedTimeframe
+        timeframe: sanitizedTimeframe,
+        aiConfidence: aiConfirmation?.aiConfidence ?? null,
+        smcVerdict: aiConfirmation?.smcVerdict ?? null,
+        advisoryRescue: !!aiConfirmation?.advisoryRescue
       })).catch(() => {
       });
       const useRiskPercent = matchingEA?.useRiskPercent ?? true;
@@ -125290,6 +125343,11 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
         const _goalMaxLot2 = effectiveMaxLot(_liveState?.config?.maxLotSize, accountBalance, sanitizedSymbol);
         mt5Volume = Math.max(0.01, Math.min(_goalMaxLot2, Math.round(mt5Volume * goalLotMultiplier * 100) / 100));
         console.log(`[VEDD Goal Intelligence] Plan lot override adjusted (${goalPaceMode}): ${preMult} \u2192 ${mt5Volume} lots (\xD7${goalLotMultiplier.toFixed(2)})`);
+      }
+      if (aiConfirmation?.advisoryRescue && analysis.signal !== "NEUTRAL") {
+        const _preRescueLots = mt5Volume;
+        mt5Volume = advisoryReducedLots(mt5Volume);
+        console.log(`[AI Gate] ${sanitizedSymbol} advisory rescue reduced size: ${_preRescueLots} \u2192 ${mt5Volume} lots (half)`);
       }
       if (_acctBalKnown && analysis.signal !== "NEUTRAL" && analysis.tradePlan?.entry && analysis.tradePlan?.stopLoss) {
         const _maxRiskPct = _liveState?.config?.maxRiskPerTradePct ?? 0;

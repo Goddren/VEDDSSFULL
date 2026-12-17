@@ -1,6 +1,7 @@
 ﻿import { livePlanRulesText } from './services/engine-plan-rules';
 import { effectiveStreakView } from './services/streak-view';
 import { propTradingDayKey, todayPropTradingDayKey } from './services/prop-trading-day';
+import { advisoryRescueDecision, claimAdvisoryBasket, advisoryReducedLots } from './services/fx-advisory-rescue';
 import { aiKeyHealthEnabled, probeProviderKey, noteProbeResult, maybeProbeUserKeys, keyHealthView, keyFingerprint, effectiveKeyHealth, pickActiveSourceProvider, warmKeyHealth } from './services/ai-key-health';
 import { summarizeClosed } from './services/closed-trade-stats';
 import {
@@ -11687,7 +11688,31 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
             // separately.
             const _smcOn = isSMCStrategyEnabled(token.userId);
             const _smcSaysNo = _smcOn && aiConfirmation.smcVerdict === 'PASS';
-            if (_smcSaysNo) {
+            // ── Advisory rescue (Dec 17, Chris tap) ─────────────────────
+            // Counterfactual audit: proposed >=88 rejects won 96.2% /
+            // +3.45R deduped; <88 won 5.3% / -0.87R. The SMC PASS veto
+            // above killed the advisory override on 92% of clean rejects.
+            // A >=88 setup with a CLEAN verdict (model answered, not
+            // error/budget) and no BOS/CHOCH conflict is exempt from the
+            // PASS veto and trades reduced-size ADVISORY_OVERRIDE, max 1
+            // per direction per prop day (basket cap vs correlated
+            // fills). <88 stays blocked; MTF/AI threshold untouched.
+            // Kill switch FX_ADVISORY_RESCUE=off.
+            const _rescueDecision = advisoryRescueDecision({
+              proposedConfidence: _propConf,
+              aiConfidence: aiConfirmation.aiConfidence,
+              aiErrored: _aiErrored,
+              smcVerdict: aiConfirmation.smcVerdict,
+              confluenceConflicts: _confluenceConflicts,
+            });
+            const _advisoryRescue = _rescueDecision.eligible
+              && claimAdvisoryBasket(token.userId, preConfirmSignal, todayPropTradingDayKey());
+            (aiConfirmation as any).advisoryRescue = _advisoryRescue;
+            const _effectiveAdvisory = _advisoryOverride || _advisoryRescue;
+            if (_rescueDecision.eligible && !_advisoryRescue) {
+              console.log(`[AI Gate] ${sanitizedSymbol} advisory rescue eligible (proposed ${_propConf}%) but basket cap already claimed for ${preConfirmSignal} today — blocked, no correlated second fill.`);
+            }
+            if (_smcSaysNo && !_advisoryRescue) {
               console.log(`[AI Gate] ${sanitizedSymbol} BLOCKED — SMC is ON and the model returned smcVerdict=PASS (against structure / into liquidity) while also setting confirmed=${aiConfirmation.confirmed}, confidence=${aiConfirmation.aiConfidence}. The verdict wins.`);
             }
             // Raw-verdict + watch-plan linkage fields stamped on BOTH
@@ -11704,9 +11729,9 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               ...(_budgetDegraded ? { aiMode: _budgetDegrade.AI_BUDGET_DEGRADED_MODE } : {}),
               ...(_wpDiag ? { watchPlanId: String(_wpDiag.id), watchPlanTriggered: !!_wpDiag.triggered } : {}),
             };
-            const tradeAllowed = !_smcSaysNo
-              && ((consensusLabel !== 'STRONG_SKIP' && aiPasses && !overrideTooWeak) || _advisoryOverride || _degradedDecision.allowed);
-            if (_advisoryOverride) {
+            const tradeAllowed = (!_smcSaysNo || _advisoryRescue)
+              && ((consensusLabel !== 'STRONG_SKIP' && aiPasses && !overrideTooWeak) || _effectiveAdvisory || _degradedDecision.allowed);
+            if (_effectiveAdvisory) {
               // Trade proceeds on the strong signal-gen call; confluence was absent
               // (not conflicting). Confirm + temper the sizing confidence since it
               // lacks full ICT confluence → reduced-size advisory entry.
@@ -11727,13 +11752,15 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               } else {
                 aiConfirmation.aiConfidence = Math.max(60, Math.min(preConfirmConfidence, 75));
               }
-              console.log(`[SS Consensus] ${sanitizedSymbol} — ⚖️ ADVISORY OVERRIDE: strong signal ${preConfirmConfidence}% + no structural conflict → trading despite low ICT confluence (was STRONG_SKIP)`);
+              console.log(`[SS Consensus] ${sanitizedSymbol} — ⚖️ ADVISORY OVERRIDE${_advisoryRescue ? ' (RESCUE: SMC PASS veto exempted, basket slot claimed)' : ''}: strong signal ${preConfirmConfidence}% + no structural conflict → trading at reduced size despite ${_advisoryRescue ? 'SMC PASS verdict' : 'low ICT confluence (was STRONG_SKIP)'}`);
               analysis.alerts.push(`⚖️ ADVISORY ENTRY: strong ${preConfirmConfidence}% signal, no structural conflict — traded at reduced size despite low ICT confluence.`);
             }
 
             if (!tradeAllowed) {
               const reason = _budgetDegraded
                 ? _degradedDecision.blockReason
+                : _rescueDecision.eligible
+                ? `Advisory basket cap — 1 rescue entry per direction per prop day already claimed (${preConfirmSignal}); correlated second fill refused`
                 : _aiErrored
                 ? `AI confirmation unavailable (${(aiConfirmation as any).aiErrorStatus ?? 'error'}) — refusing to trade an unverified signal`
                 : consensusLabel === 'STRONG_SKIP'
@@ -11835,7 +11862,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               // An advisory-override rescue is labelled as what it is, never
               // as a clean approval (verdict fidelity; =off restores the old
               // labels along with the old confidence rewrite).
-              const _advisoryLabel = _verdictFidelity.verdictFidelityEnabled() && _advisoryOverride;
+              const _advisoryLabel = _verdictFidelity.verdictFidelityEnabled() && _effectiveAdvisory;
               const approvalLabel = _budgetDegraded ? 'SOLO PLAYBOOK' : _advisoryLabel ? 'ADVISORY OVERRIDE' : consensusLabel === 'STRONG_CONFIRM' ? 'STRONG CONFIRM' : isAiOverride ? 'AI OVERRIDE' : 'APPROVED';
               if (_budgetDegraded) {
                 // Honest degraded stamp BEFORE anything renders the
@@ -12199,6 +12226,9 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
         gateBlock: _diagCap.gateBlock, candles,
         patterns: Array.isArray(analysis.patterns) ? analysis.patterns : null,
         timeframe: sanitizedTimeframe,
+        aiConfidence: aiConfirmation?.aiConfidence ?? null,
+        smcVerdict: aiConfirmation?.smcVerdict ?? null,
+        advisoryRescue: !!(aiConfirmation as any)?.advisoryRescue,
       })).catch(() => {});
 
       // Calculate position sizing — priority: EA override → live engine riskPerTrade → 1% default
@@ -12312,6 +12342,16 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
         const _goalMaxLot2 = effectiveMaxLot(_liveState?.config?.maxLotSize, accountBalance, sanitizedSymbol);
         mt5Volume = Math.max(0.01, Math.min(_goalMaxLot2, Math.round(mt5Volume * goalLotMultiplier * 100) / 100));
         console.log(`[VEDD Goal Intelligence] Plan lot override adjusted (${goalPaceMode}): ${preMult} → ${mt5Volume} lots (×${goalLotMultiplier.toFixed(2)})`);
+      }
+
+      // Advisory rescue = reduced size (Dec 17): half the computed lots,
+      // floored to the 0.01 step. Applies whatever sizing path produced
+      // mt5Volume (risk-%, fixed, plan override) so the rescue can never
+      // silently trade full size.
+      if ((aiConfirmation as any)?.advisoryRescue && analysis.signal !== 'NEUTRAL') {
+        const _preRescueLots = mt5Volume;
+        mt5Volume = advisoryReducedLots(mt5Volume);
+        console.log(`[AI Gate] ${sanitizedSymbol} advisory rescue reduced size: ${_preRescueLots} → ${mt5Volume} lots (half)`);
       }
 
       // ── Hard per-trade risk cap — RESIZE (don't just block) so a single trade
