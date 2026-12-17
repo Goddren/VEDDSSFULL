@@ -28,7 +28,11 @@ check('A4 score 87 blocked', !advisoryRescueDecision({ ...base, proposedConfiden
 check('A5 score 0.98 fraction eligible', advisoryRescueDecision({ ...base, proposedConfidence: 0.98 }).eligible);
 check('A6 AI errored not clean', !advisoryRescueDecision({ ...base, aiErrored: true }).eligible);
 check('A7 zero AI confidence no clean verdict', !advisoryRescueDecision({ ...base, aiConfidence: 0 }).eligible);
-check('A8 BOS/CHOCH conflict blocked', !advisoryRescueDecision({ ...base, confluenceConflicts: true }).eligible);
+check('A8 BOS-only conflict eligible (audit 7/8 +2.76R)', advisoryRescueDecision({ ...base, confluenceConflicts: true, conflictType: 'BOS' }).eligible);
+check('A8b CHOCH conflict blocked', !advisoryRescueDecision({ ...base, confluenceConflicts: true, conflictType: 'CHOCH' }).eligible);
+check('A8c unknown-type conflict fails closed', !advisoryRescueDecision({ ...base, confluenceConflicts: true }).eligible);
+check('A8d BOS conflict reason labeled', advisoryRescueDecision({ ...base, confluenceConflicts: true, conflictType: 'BOS' }).reason === 'advisory_rescue_bos_conflict');
+check('A8e BOS conflict score 87 still blocked', !advisoryRescueDecision({ ...base, proposedConfidence: 87, confluenceConflicts: true, conflictType: 'BOS' }).eligible);
 check('A9 SMC CONFIRM needs no rescue', !advisoryRescueDecision({ ...base, smcVerdict: 'CONFIRM' }).eligible);
 check('A10 SMC null needs no rescue', !advisoryRescueDecision({ ...base, smcVerdict: null }).eligible);
 process.env.FX_ADVISORY_RESCUE = 'off';
@@ -67,7 +71,11 @@ const prop = src('server/services/fx-prop-shadow.ts');
 check('E7 prop terms stamp ai_confidence+smc_verdict', prop.includes('ai_confidence: i.aiConfidence') && prop.includes('smc_verdict: i.smcVerdict'));
 check('E8 prop resolver charges spread', prop.includes('- fxShadowCostPrice(symbol)'));
 check('E9 timeout exits last close not entry', prop.includes("outcome = 'timeout'; exit = lastClose"));
-check('E10 SW v386', src('client/public/sw.js').includes('vedd-v386'));
+check('E10 SW v387', src('client/public/sw.js').includes('vedd-v387'));
+check('E11 conflictType wired from bosCHOCH', routes.includes("conflictType: _confluenceConflicts ? (_bos?.type ?? null) : null"));
+check('E12 confirmation log stamps bos fields', routes.includes('bosType: (aiConfirmation as any).bosType') && routes.includes('confluenceConflict: !!(aiConfirmation as any).confluenceConflict'));
+check('E13 prop terms stamp bos_type/conflict/candles_ago', prop.includes('bos_type: i.bosType') && prop.includes('confluence_conflict: !!i.confluenceConflict') && prop.includes('bos_candles_ago: i.bosCandlesAgo'));
+check('E14 detector untouched (symmetry separate shadow change)', !src('server/services/fx-advisory-rescue.ts').includes('detectBOSCHOCH'));
 
 console.log(`\n${total - failures}/${total} passed`);
 if (failures) process.exit(1);

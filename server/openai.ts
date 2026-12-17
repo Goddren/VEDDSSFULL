@@ -935,6 +935,10 @@ export interface AiConfirmationLogEntry {
   smcVerdict?: 'CONFIRM' | 'REQUIRE_BETTER_PRICE' | 'PASS' | null;
   smcQuality?: 'HIGH' | 'MEDIUM' | 'LOW' | null;
   smcReason?: string;
+  bosType?: 'BOS' | 'CHOCH' | null;
+  bosDirection?: 'BULLISH' | 'BEARISH' | null;
+  confluenceConflict?: boolean;
+  bosCandlesAgo?: number | null;
 }
 
 const aiConfirmationLogs: Map<number, AiConfirmationLogEntry[]> = new Map();
