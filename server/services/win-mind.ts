@@ -203,6 +203,26 @@ export function regimeShadowBlocks(family: StrategyFamily, regime: Regime): bool
 // Kill switch: KALSHI_SELECTIVE_GATE=off restores the blanket
 // spread/regime block exactly.
 export const selectiveGateOn = (): boolean => process.env.KALSHI_SELECTIVE_GATE !== 'off';
+// Spread-explore (Dec 17 audit): cap mostly right — 300+bps overnight
+// spreads eat the whole target and stay hard-blocked forever (>100bps
+// never explores). Marginal band only: spread 10-20% of target AND
+// <=75bps absolute AND HTF-aligned AND confluence >=2 may take the
+// shared 1-in-10 daily-capped explore slice, stamped spread_explore,
+// shadow only. Kill switch: KALSHI_SPREAD_EXPLORE=off.
+export const spreadExploreOn = (): boolean => process.env.KALSHI_SPREAD_EXPLORE !== 'off';
+export function spreadExploreEligible(input: {
+  spreadBps?: number | null; slPct?: number | null; targetR?: number | null;
+  htfAligned?: boolean | null; confluence?: number | null;
+}): boolean {
+  if (!spreadExploreOn()) return false;
+  const bps = Number(input.spreadBps);
+  if (!Number.isFinite(bps) || bps > 75) return false; // >100 hard-blocked; 75 is the explore ceiling
+  if (input.htfAligned !== true || !(Number(input.confluence) >= 2)) return false;
+  const targetPct = Number(input.slPct) * (Number(input.targetR) || 2);
+  if (!Number.isFinite(targetPct) || targetPct <= 0) return false;
+  const ratio = (bps / 100) / targetPct;
+  return ratio > 0.10 && ratio <= 0.20;
+}
 export interface SelectiveGateDecision {
   action: 'pass' | 'block';
   reason: 'selective_pass_htf' | 'regime_fit' | 'winmind_spread' | 'winmind_low_confluence' | 'winmind_regime';
@@ -211,8 +231,9 @@ export interface SelectiveGateDecision {
 export function selectiveGateDecision(input: {
   family: StrategyFamily; regime: Regime;
   htfAligned: boolean | null; confluence: number; spreadBlock: boolean;
+  spreadExploreEligible?: boolean;
 }): SelectiveGateDecision {
-  if (input.spreadBlock) return { action: 'block', reason: 'winmind_spread', exploreEligible: false };
+  if (input.spreadBlock) return { action: 'block', reason: 'winmind_spread', exploreEligible: input.spreadExploreEligible === true };
   if (!(input.confluence >= 2)) return { action: 'block', reason: 'winmind_low_confluence', exploreEligible: true };
   if (input.htfAligned === true) return { action: 'pass', reason: 'selective_pass_htf', exploreEligible: false };
   if (!regimeWouldBlock(input.family, input.regime)) return { action: 'pass', reason: 'regime_fit', exploreEligible: false };
@@ -279,11 +300,13 @@ function ensureWinMindTable(): Promise<any> {
       confluence INTEGER,
       confluence_legs JSONB,
       spread_flag BOOLEAN,
+      spread_bps DOUBLE PRECISION,
       expectancy_bucket TEXT,
       size_multiplier DOUBLE PRECISION,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       UNIQUE (lane, trade_ref)
-    )`).catch((e: any) => { _ensured = null; throw e; });
+    )`).then(() => pool.query(`ALTER TABLE win_mind_grades ADD COLUMN IF NOT EXISTS spread_bps DOUBLE PRECISION`))
+      .catch((e: any) => { _ensured = null; throw e; });
   }
   return _ensured;
 }
@@ -294,7 +317,7 @@ export interface WinMindStamp {
   regime?: Regime | null; family?: StrategyFamily | null;
   regimeWouldBlock?: boolean | null; confluence?: number | null;
   confluenceLegs?: Record<string, boolean | null> | null;
-  spreadFlag?: boolean | null; expectancyBucket?: string | null;
+  spreadFlag?: boolean | null; spreadBps?: number | null; expectancyBucket?: string | null;
   sizeMultiplier?: number | null;
 }
 
@@ -304,13 +327,14 @@ export function stampWinMind(s: WinMindStamp): Promise<void> {
   return ensureWinMindTable()
     .then(() => pool.query(
       `INSERT INTO win_mind_grades (lane, user_id, trade_ref, strategy, regime, family,
-         regime_would_block, confluence, confluence_legs, spread_flag, expectancy_bucket, size_multiplier)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12)
+         regime_would_block, confluence, confluence_legs, spread_flag, expectancy_bucket, size_multiplier, spread_bps)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13)
        ON CONFLICT (lane, trade_ref) DO NOTHING`,
       [s.lane, s.userId, String(s.tradeRef), s.strategy, s.regime ?? null, s.family ?? null,
        s.regimeWouldBlock ?? null, s.confluence ?? null,
        s.confluenceLegs ? JSON.stringify(s.confluenceLegs) : null,
-       s.spreadFlag ?? null, s.expectancyBucket ?? null, s.sizeMultiplier ?? null]))
+       s.spreadFlag ?? null, s.expectancyBucket ?? null, s.sizeMultiplier ?? null,
+       s.spreadBps != null && Number.isFinite(Number(s.spreadBps)) ? Number(s.spreadBps) : null]))
     .then(() => undefined)
     .catch(() => {});
 }

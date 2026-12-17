@@ -11214,6 +11214,8 @@ __export(win_mind_exports, {
   selectiveGateOn: () => selectiveGateOn,
   sizeByEdgeMultiplier: () => sizeByEdgeMultiplier,
   spreadCapBlocks: () => spreadCapBlocks,
+  spreadExploreEligible: () => spreadExploreEligible,
+  spreadExploreOn: () => spreadExploreOn,
   spreadFlag: () => spreadFlag,
   stampWinMind: () => stampWinMind,
   strategyFamily: () => strategyFamily,
@@ -11313,8 +11315,18 @@ function confluenceSizeMultiplier(score) {
 function regimeShadowBlocks(family, regime) {
   return winMindActiveOn() && regimeWouldBlock(family, regime);
 }
+function spreadExploreEligible(input) {
+  if (!spreadExploreOn()) return false;
+  const bps = Number(input.spreadBps);
+  if (!Number.isFinite(bps) || bps > 75) return false;
+  if (input.htfAligned !== true || !(Number(input.confluence) >= 2)) return false;
+  const targetPct = Number(input.slPct) * (Number(input.targetR) || 2);
+  if (!Number.isFinite(targetPct) || targetPct <= 0) return false;
+  const ratio = bps / 100 / targetPct;
+  return ratio > 0.1 && ratio <= 0.2;
+}
 function selectiveGateDecision(input) {
-  if (input.spreadBlock) return { action: "block", reason: "winmind_spread", exploreEligible: false };
+  if (input.spreadBlock) return { action: "block", reason: "winmind_spread", exploreEligible: input.spreadExploreEligible === true };
   if (!(input.confluence >= 2)) return { action: "block", reason: "winmind_low_confluence", exploreEligible: true };
   if (input.htfAligned === true) return { action: "pass", reason: "selective_pass_htf", exploreEligible: false };
   if (!regimeWouldBlock(input.family, input.regime)) return { action: "pass", reason: "regime_fit", exploreEligible: false };
@@ -11360,11 +11372,12 @@ function ensureWinMindTable() {
       confluence INTEGER,
       confluence_legs JSONB,
       spread_flag BOOLEAN,
+      spread_bps DOUBLE PRECISION,
       expectancy_bucket TEXT,
       size_multiplier DOUBLE PRECISION,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       UNIQUE (lane, trade_ref)
-    )`).catch((e) => {
+    )`).then(() => pool.query(`ALTER TABLE win_mind_grades ADD COLUMN IF NOT EXISTS spread_bps DOUBLE PRECISION`)).catch((e) => {
       _ensured = null;
       throw e;
     });
@@ -11375,8 +11388,8 @@ function stampWinMind(s) {
   if (!winMindOn()) return Promise.resolve();
   return ensureWinMindTable().then(() => pool.query(
     `INSERT INTO win_mind_grades (lane, user_id, trade_ref, strategy, regime, family,
-         regime_would_block, confluence, confluence_legs, spread_flag, expectancy_bucket, size_multiplier)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12)
+         regime_would_block, confluence, confluence_legs, spread_flag, expectancy_bucket, size_multiplier, spread_bps)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13)
        ON CONFLICT (lane, trade_ref) DO NOTHING`,
     [
       s.lane,
@@ -11390,7 +11403,8 @@ function stampWinMind(s) {
       s.confluenceLegs ? JSON.stringify(s.confluenceLegs) : null,
       s.spreadFlag ?? null,
       s.expectancyBucket ?? null,
-      s.sizeMultiplier ?? null
+      s.sizeMultiplier ?? null,
+      s.spreadBps != null && Number.isFinite(Number(s.spreadBps)) ? Number(s.spreadBps) : null
     ]
   )).then(() => void 0).catch(() => {
   });
@@ -11559,7 +11573,7 @@ async function getWinMindMonitorReport(userId) {
   }
   return out;
 }
-var winMindOn, winMindActiveOn, selectiveGateOn, _ensured, agg, WINMIND_LANES, LANE_R_SQL;
+var winMindOn, winMindActiveOn, selectiveGateOn, spreadExploreOn, _ensured, agg, WINMIND_LANES, LANE_R_SQL;
 var init_win_mind = __esm({
   "server/services/win-mind.ts"() {
     "use strict";
@@ -11567,6 +11581,7 @@ var init_win_mind = __esm({
     winMindOn = () => process.env.WIN_MIND !== "off";
     winMindActiveOn = () => winMindOn() && process.env.WIN_MIND_ACTIVE !== "off";
     selectiveGateOn = () => process.env.KALSHI_SELECTIVE_GATE !== "off";
+    spreadExploreOn = () => process.env.KALSHI_SPREAD_EXPLORE !== "off";
     _ensured = null;
     agg = (rows) => {
       const rs = rows.map((r) => Number(r.r)).filter(Number.isFinite);

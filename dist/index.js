@@ -15122,6 +15122,8 @@ __export(win_mind_exports, {
   selectiveGateOn: () => selectiveGateOn,
   sizeByEdgeMultiplier: () => sizeByEdgeMultiplier,
   spreadCapBlocks: () => spreadCapBlocks,
+  spreadExploreEligible: () => spreadExploreEligible,
+  spreadExploreOn: () => spreadExploreOn,
   spreadFlag: () => spreadFlag,
   stampWinMind: () => stampWinMind,
   strategyFamily: () => strategyFamily,
@@ -15221,8 +15223,18 @@ function confluenceSizeMultiplier(score) {
 function regimeShadowBlocks(family, regime) {
   return winMindActiveOn() && regimeWouldBlock(family, regime);
 }
+function spreadExploreEligible(input) {
+  if (!spreadExploreOn()) return false;
+  const bps = Number(input.spreadBps);
+  if (!Number.isFinite(bps) || bps > 75) return false;
+  if (input.htfAligned !== true || !(Number(input.confluence) >= 2)) return false;
+  const targetPct = Number(input.slPct) * (Number(input.targetR) || 2);
+  if (!Number.isFinite(targetPct) || targetPct <= 0) return false;
+  const ratio = bps / 100 / targetPct;
+  return ratio > 0.1 && ratio <= 0.2;
+}
 function selectiveGateDecision(input) {
-  if (input.spreadBlock) return { action: "block", reason: "winmind_spread", exploreEligible: false };
+  if (input.spreadBlock) return { action: "block", reason: "winmind_spread", exploreEligible: input.spreadExploreEligible === true };
   if (!(input.confluence >= 2)) return { action: "block", reason: "winmind_low_confluence", exploreEligible: true };
   if (input.htfAligned === true) return { action: "pass", reason: "selective_pass_htf", exploreEligible: false };
   if (!regimeWouldBlock(input.family, input.regime)) return { action: "pass", reason: "regime_fit", exploreEligible: false };
@@ -15268,11 +15280,12 @@ function ensureWinMindTable() {
       confluence INTEGER,
       confluence_legs JSONB,
       spread_flag BOOLEAN,
+      spread_bps DOUBLE PRECISION,
       expectancy_bucket TEXT,
       size_multiplier DOUBLE PRECISION,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       UNIQUE (lane, trade_ref)
-    )`).catch((e) => {
+    )`).then(() => pool.query(`ALTER TABLE win_mind_grades ADD COLUMN IF NOT EXISTS spread_bps DOUBLE PRECISION`)).catch((e) => {
       _ensured = null;
       throw e;
     });
@@ -15283,8 +15296,8 @@ function stampWinMind(s) {
   if (!winMindOn()) return Promise.resolve();
   return ensureWinMindTable().then(() => pool.query(
     `INSERT INTO win_mind_grades (lane, user_id, trade_ref, strategy, regime, family,
-         regime_would_block, confluence, confluence_legs, spread_flag, expectancy_bucket, size_multiplier)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12)
+         regime_would_block, confluence, confluence_legs, spread_flag, expectancy_bucket, size_multiplier, spread_bps)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13)
        ON CONFLICT (lane, trade_ref) DO NOTHING`,
     [
       s.lane,
@@ -15298,7 +15311,8 @@ function stampWinMind(s) {
       s.confluenceLegs ? JSON.stringify(s.confluenceLegs) : null,
       s.spreadFlag ?? null,
       s.expectancyBucket ?? null,
-      s.sizeMultiplier ?? null
+      s.sizeMultiplier ?? null,
+      s.spreadBps != null && Number.isFinite(Number(s.spreadBps)) ? Number(s.spreadBps) : null
     ]
   )).then(() => void 0).catch(() => {
   });
@@ -15467,7 +15481,7 @@ async function getWinMindMonitorReport(userId) {
   }
   return out;
 }
-var winMindOn, winMindActiveOn, selectiveGateOn, _ensured, agg, WINMIND_LANES, LANE_R_SQL;
+var winMindOn, winMindActiveOn, selectiveGateOn, spreadExploreOn, _ensured, agg, WINMIND_LANES, LANE_R_SQL;
 var init_win_mind = __esm({
   "server/services/win-mind.ts"() {
     "use strict";
@@ -15475,6 +15489,7 @@ var init_win_mind = __esm({
     winMindOn = () => process.env.WIN_MIND !== "off";
     winMindActiveOn = () => winMindOn() && process.env.WIN_MIND_ACTIVE !== "off";
     selectiveGateOn = () => process.env.KALSHI_SELECTIVE_GATE !== "off";
+    spreadExploreOn = () => process.env.KALSHI_SPREAD_EXPLORE !== "off";
     _ensured = null;
     agg = (rows) => {
       const rs = rows.map((r) => Number(r.r)).filter(Number.isFinite);
@@ -39488,6 +39503,7 @@ async function runKalshiStockShadowCycle(userId) {
             confluence: conf.score,
             confluenceLegs: { ...conf.legs, dedupe: true, opposing: dedupe === "opposing" },
             spreadFlag: spreadFlag({ spreadBps, slPct, targetR: RR() }),
+            spreadBps,
             expectancyBucket: regime
           });
         }
@@ -39499,7 +39515,14 @@ async function runKalshiStockShadowCycle(userId) {
         const family = strategyFamily(sig2.strategy);
         const spreadBlock = spreadCapBlocks({ spreadBps, slPct, targetR: RR() });
         const conf = confluenceScore({ viaPlan: null, htfAligned: aligned0(h4Trend, sig2.direction), direction: sig2.direction, fundingRate: fundEst?.rate ?? null });
-        const decision = selectiveGateOn() ? selectiveGateDecision({ family, regime, htfAligned: aligned0(h4Trend, sig2.direction), confluence: conf.score, spreadBlock }) : spreadBlock || regimeShadowBlocks(family, regime) ? { action: "block", reason: spreadBlock ? "winmind_spread" : "winmind_regime", exploreEligible: false } : { action: "pass", reason: "regime_fit", exploreEligible: false };
+        const decision = selectiveGateOn() ? selectiveGateDecision({
+          family,
+          regime,
+          htfAligned: aligned0(h4Trend, sig2.direction),
+          confluence: conf.score,
+          spreadBlock,
+          spreadExploreEligible: spreadExploreEligible({ spreadBps, slPct, targetR: RR(), htfAligned: aligned0(h4Trend, sig2.direction), confluence: conf.score })
+        }) : spreadBlock || regimeShadowBlocks(family, regime) ? { action: "block", reason: spreadBlock ? "winmind_spread" : "winmind_regime", exploreEligible: false } : { action: "pass", reason: "regime_fit", exploreEligible: false };
         if (decision.action === "pass" && decision.reason === "selective_pass_htf") selectiveTag = "selective_pass_htf";
         if (decision.action === "block") {
           const exploring = decision.exploreEligible && await exploreAllowed({
@@ -39511,15 +39534,16 @@ async function runKalshiStockShadowCycle(userId) {
             nowMs: now
           });
           if (exploring) {
-            selectiveTag = "winmind_explore";
+            const isSpreadExplore = decision.reason === "winmind_spread";
+            selectiveTag = isSpreadExplore ? "spread_explore" : "winmind_explore";
             await logPerpBrainBlocks(userId, [{
               strategy: sig2.strategy,
               ticker: mkt.ticker,
               underlying: mkt.underlying,
               direction: sig2.direction,
-              reason: "winmind_selective_explore",
-              bucketDim: "regime",
-              bucketValue: `${regime}:conf${conf.score}`,
+              reason: isSpreadExplore ? "spread_explore" : "winmind_selective_explore",
+              bucketDim: isSpreadExplore ? "spread" : "regime",
+              bucketValue: isSpreadExplore ? `${Math.round(spreadBps)}bps` : `${regime}:conf${conf.score}`,
               medianNetPct: null,
               bucketN: null
             }]);
@@ -39546,6 +39570,7 @@ async function runKalshiStockShadowCycle(userId) {
               confluence: conf.score,
               confluenceLegs: { ...conf.legs, winmind_active_block: true, winmind_spread_block: spreadBlock, selective_reason: decision.reason },
               spreadFlag: spreadFlag({ spreadBps, slPct, targetR: RR() }),
+              spreadBps,
               expectancyBucket: regime
             });
             continue;
@@ -39642,6 +39667,7 @@ async function runKalshiStockShadowCycle(userId) {
               confluence: conf.score,
               confluenceLegs: { ...conf.legs, htf_opposed_block: true },
               spreadFlag: spreadFlag({ spreadBps, slPct: effSlPct, targetR: RR() }),
+              spreadBps,
               expectancyBucket: regime
             });
           }
@@ -39920,6 +39946,7 @@ async function runKalshiStockShadowCycle(userId) {
           confluence: conf.score,
           confluenceLegs: { ...conf.legs, brain_warn: brainWarnDims.length > 0, explore: tags.includes("explore") },
           spreadFlag: spreadFlag({ spreadBps, slPct: effSlPct, targetR: RR() }),
+          spreadBps,
           expectancyBucket: regime
         };
       })() : null;
@@ -108989,9 +109016,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "4ce84955-dirty";
-var BUILD_BRANCH = "fix/fx-stale-entry-guard";
-var BUILT_AT = "2026-12-17T22:20:11.456Z";
+var BUILD_COMMIT = "4ae87c67-dirty";
+var BUILD_BRANCH = "fix/kalshi-spread-explore";
+var BUILT_AT = "2026-12-17T22:28:39.723Z";
 
 // server/stripe.ts
 init_db();
