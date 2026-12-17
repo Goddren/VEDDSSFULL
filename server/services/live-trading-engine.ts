@@ -14,6 +14,7 @@ import { scoreFxPair, fxDecisionMode, fxRulesShadowOn, fxRulesMinScore, type Rul
 import { aiBudgetDegradeEnabled, isBudgetRefusalError, AI_BUDGET_DEGRADED_MODE, AI_BUDGET_DEGRADED_REASON, FX_ENGINE_DEGRADED_ACTIVITY } from './ai-budget-degrade';
 import { mt5RiskPctSizingEnabled, resolveRiskPercentPerTrade, computeRiskPctLot, riskPctSizingLogLine, type RiskPctLotResult } from './mt5-risk-sizing';
 import { computeConsistency, consistencyDaysFromHistory, consistencyHaltVerdict } from './consistency-math';
+import { propTradingDayKey, todayPropTradingDayKey } from './prop-trading-day';
 import { scoreHeadlineMood, getSentimentBrief, formatSentimentBriefLine, formatSentimentCrashWarning } from './sentiment-brief';
 import { executeMT5SignalOnTradeLocker, warmTradeLockerConnection, getTLAccountValue, getOrCreateService as getTradeLockerService, setUsdJpyRate } from '../tradelocker';
 import { refreshTlAfterTrade } from './tradelocker-sync';
@@ -1540,7 +1541,7 @@ export function recordTradeResult(userId: number, result: {
     ? Math.min(100, Math.max(0, Math.round((tracker.currentProfit / tracker.weeklyTarget) * 100)))
     : 0;
 
-  const today = new Date().toISOString().split('T')[0];
+  const today = todayPropTradingDayKey();
   tracker.dailyPnL[today] = Math.round(((tracker.dailyPnL[today] || 0) + result.profit) * 100) / 100;
 
   if (result.profit > 0) {
@@ -1645,7 +1646,7 @@ export function recordTradeResult(userId: number, result: {
   // so yesterday's peak permanently tripped today's shield from the first
   // trade. Reset both the watermark and shield at each calendar day boundary.
   {
-    const shieldDate = new Date().toISOString().split('T')[0];
+    const shieldDate = todayPropTradingDayKey();
     if ((state as any)._shieldResetDate !== shieldDate) {
       (state as any)._shieldResetDate = shieldDate;
       state.sessionHighWatermark = 0;
@@ -1676,7 +1677,7 @@ export function recordTradeResult(userId: number, result: {
 
   // ── Daily P&L tracking for loss limit ─────────────────────────────
   // Reset pnlToday on calendar day change (prevent yesterday's losses counting toward today's limit)
-  const todayDate = new Date().toISOString().split('T')[0];
+  const todayDate = todayPropTradingDayKey();
   if ((state as any)._pnlTodayDate !== todayDate) {
     (state as any)._pnlTodayDate = todayDate;
     state.pnlToday = 0;
@@ -1694,7 +1695,7 @@ export function recordTradeResult(userId: number, result: {
 
   // ── Update challenge daily P&L history on trade close ─────────────
   if (state.config.consistencyEnforcementEnabled && state.config.propFirmMode) {
-    const today = new Date().toISOString().split('T')[0];
+    const today = todayPropTradingDayKey();
     state.challengeDailyPnL[today] = state.pnlToday;
   }
 
@@ -1875,14 +1876,14 @@ async function scanMarkets(userId: number): Promise<void> {
     }
   }
 
-  // ── UTC day rollover: clear yesterday's halts ─────────────────────────────
+  // ── Prop-day rollover (5 PM ET): clear yesterday's halts ──────────────────
   // dailyProfitHalted / dailyLossHalted were only ever set back to false at
   // engine creation, so a daily-profit-target hit, a consistency-% halt or a
   // daily-loss halt silently stopped ALL scanning until the next redeploy.
   // Roll the day here (scan start) as well as on trade close so the reset
   // happens even when no trade closes overnight.
   {
-    const _todayDate = new Date().toISOString().split('T')[0];
+    const _todayDate = todayPropTradingDayKey();
     if ((state as any)._pnlTodayDate !== _todayDate) {
       const _hadHalt = state.dailyProfitHalted || state.dailyLossHalted;
       (state as any)._pnlTodayDate = _todayDate;
@@ -1893,7 +1894,7 @@ async function scanMarkets(userId: number): Promise<void> {
       (state as any)._softLossHalt = false;
     (state as any)._softLossHalt = false;
       state.dailyLossHaltedAt = null;
-      if (_hadHalt) addActivity(userId, { type: 'info', message: `🌅 New trading day (${_todayDate} UTC) — yesterday's daily halt cleared, scanning resumes.` });
+      if (_hadHalt) addActivity(userId, { type: 'info', message: `🌅 New prop trading day (${_todayDate}, 5 PM ET boundary) — yesterday's daily halt cleared, scanning resumes.` });
     }
   }
 
@@ -1914,14 +1915,14 @@ async function scanMarkets(userId: number): Promise<void> {
     }
     if (_halt.haltedButLearning) {
       // Dedupe: one feed line per halt episode per hour, not per scan.
-      const _key = `halt-learning:${_halt.reason}:${new Date().toISOString().slice(0, 10)}`;
+      const _key = `halt-learning:${_halt.reason}:${todayPropTradingDayKey()}`;
       if ((state as any)._haltLearningKey !== _key
         || Date.now() - (((state as any)._haltLearningAt as number) || 0) > 3_600_000) {
         (state as any)._haltLearningKey = _key;
         (state as any)._haltLearningAt = Date.now();
         addActivity(userId, {
           type: 'info',
-          message: `⏸ Trading halted (${_halt.reason}) — new trades blocked until UTC midnight, but scanning, shadow grading and brain learning keep running.`,
+          message: `⏸ Trading halted (${_halt.reason}) — new trades blocked until the 5 PM ET prop-day reset, but scanning, shadow grading and brain learning keep running.`,
         });
       }
     }
@@ -1933,7 +1934,7 @@ async function scanMarkets(userId: number): Promise<void> {
   // consistency requirement (e.g. Earn2Trade: 10 of 15 profitable days).
   let consistencyRiskMultiplier = 1.0;
   if (state.config.consistencyEnforcementEnabled && state.config.propFirmMode) {
-    const today = new Date().toISOString().split('T')[0];
+    const today = todayPropTradingDayKey();
     // Record today's running P&L in the challenge history
     state.challengeDailyPnL[today] = state.pnlToday;
     const periodKeys = Object.keys(state.challengeDailyPnL).sort();
@@ -1986,7 +1987,7 @@ async function scanMarkets(userId: number): Promise<void> {
     // the per-account audit/monitor runs over prop_firm_daily_pnl, so
     // halt and audit can never disagree again. Net ≤ 0 → not
     // measurable → no consistency halt. Threshold value unchanged.
-    const _todayStr = new Date().toISOString().split('T')[0];
+    const _todayStr = todayPropTradingDayKey();
     state.challengeDailyPnL[_todayStr] = state.pnlToday;
     const _consMath = computeConsistency(
       consistencyDaysFromHistory(state.challengeDailyPnL), _todayStr);
@@ -2000,7 +2001,7 @@ async function scanMarkets(userId: number): Promise<void> {
       (state as any).tradingHaltReason = 'daily profit / consistency halt active';
       addActivity(userId, {
         type: 'info',
-        message: `⚖️ Consistency Rule: ${_consVerdict.reason} — new trades halted today to protect payout eligibility. Scanning, shadow grading and brain learning keep running until UTC midnight.`,
+        message: `⚖️ Consistency Rule: ${_consVerdict.reason} — new trades halted today to protect payout eligibility. Scanning, shadow grading and brain learning keep running until the 5 PM ET prop-day reset.`,
       });
     }
 
@@ -2936,7 +2937,7 @@ export function getAccountSafetySnapshot(userId: number, state: any, only?: 'mt5
     // Accept a slightly wider staleness window than MT5: this cache is seeded
     // from the DB on boot, so it is valid before the first live refresh lands.
     if (seen > 0 && balance > 0 && (!freshest || Date.now() - freshest < 30 * 60 * 1000)) {
-      const today = new Date().toISOString().split('T')[0];
+      const today = todayPropTradingDayKey();
       const realizedToday = Number(state?.challengeDailyPnL?.[today] ?? state?.pnlToday ?? 0) || 0;
       return {
         balance, equity,
@@ -4973,7 +4974,7 @@ WEEKLY PROFIT GOAL SYSTEM:
 - Weekly Target: $${config.weeklyProfitTarget} | Current Profit: $${tracker.currentProfit} | Progress: ${tracker.progressPercent}%
 - Account Balance: $${config.accountBalance} | Goal Balance: $${config.accountBalance + config.weeklyProfitTarget}
 - Days Remaining: ${daysLeft} trading days | Daily Target: $${dailyTarget}/day to stay on track
-- Today's P&L: $${tracker.dailyPnL[new Date().toISOString().split('T')[0]] || 0}
+- Today's P&L: $${tracker.dailyPnL[todayPropTradingDayKey()] || 0}
 - Win Rate: ${tracker.winRate}% (${tracker.wins}W / ${tracker.losses}L) | Streak: ${tracker.consecutiveWins > 0 ? tracker.consecutiveWins + ' wins' : tracker.consecutiveLosses + ' losses'}
 - Phase: ${tracker.currentPhase.toUpperCase()} | Compound Multiplier: ${compMult}x
 - Base Lot: ${config.baseLotSize} → Adjusted: ${adjustedBaseLot} (after compounding)
@@ -5501,7 +5502,7 @@ ${config.propFirmMode ? `
 - NO SCALPING — every trade must have minimum 1:2 Risk:Reward ratio. No exceptions
 - PREFERRED STRATEGIES: prop_firm_sniper, sniper, ict_order_blocks, smc_demand_supply only
 - ALL SIGNALS must use strategy label: prop_firm_sniper
-- DAILY DRAWDOWN LIMIT: ${config.propFirmDailyDrawdownLimit}% of account. Today's P&L is $${tracker.dailyPnL[new Date().toISOString().substring(0, 10)] || 0}. If you are at or near this limit, output NO_ACTION for all pairs
+- DAILY DRAWDOWN LIMIT: ${config.propFirmDailyDrawdownLimit}% of account. Today's P&L is $${tracker.dailyPnL[todayPropTradingDayKey()] || 0}. If you are at or near this limit, output NO_ACTION for all pairs
 - VIOLATION = FAILING THE CHALLENGE. Be surgical, patient, and precise. Quality beats quantity every time in a prop firm challenge
 ` : ''}
 Respond ONLY with valid JSON. Generate MULTIPLE decisions when opportunities exist - don't hold back:
@@ -9867,20 +9868,23 @@ export function startLiveEngine(userId: number, config?: Partial<LiveEngineConfi
       // every DXtrade result invisible — a day that breached the loss limit
       // on DX alone restarted un-halted with caps reset.
       const _sources = `('tradelocker','tradelocker_auto','mt5_ea','mt5_copier','manual','brain_autoexec','dxtrade')`;
+      // Bucket closes by prop trading day in JS (5 PM ET boundary,
+      // prop-trading-day.ts) — SQL UTC-date grouping put 4-6 PM CT closes
+      // in the wrong firm day. Pre-Dec-17-2026 closes keep UTC buckets.
       const rows = (await _cPool.query(
-        `SELECT (closed_at AT TIME ZONE 'UTC')::date AS d, COALESCE(SUM(profit_loss),0) AS pnl
+        `SELECT closed_at, profit_loss
            FROM ai_trade_results
           WHERE user_id=$1 AND source IN ${_sources}
-            AND closed_at IS NOT NULL AND result IN ('WIN','LOSS','BREAKEVEN') AND closed_at > $2
-          GROUP BY 1`, [userId, cutoff])
+            AND closed_at IS NOT NULL AND result IN ('WIN','LOSS','BREAKEVEN') AND closed_at > $2`,
+        [userId, cutoff])
       ).rows;
       const st = engineStates[userId];
       if (!st) return;
 
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = todayPropTradingDayKey();
       for (const r of rows) {
-        const dstr = new Date(r.d).toISOString().split('T')[0];
-        st.challengeDailyPnL[dstr] = Math.round(Number(r.pnl) * 100) / 100;
+        const dstr = propTradingDayKey(new Date(r.closed_at));
+        st.challengeDailyPnL[dstr] = Math.round(((st.challengeDailyPnL[dstr] || 0) + Number(r.profit_loss || 0)) * 100) / 100;
       }
       if (st.challengeDailyPnL[todayStr] !== undefined) {
         st.pnlToday = st.challengeDailyPnL[todayStr];
@@ -9892,7 +9896,7 @@ export function startLiveEngine(userId: number, config?: Partial<LiveEngineConfi
       // closes. Rebuild W/L, P&L and per-day P&L for this trading week.
       try {
         const wk = (await _cPool.query(
-          `SELECT result, profit_loss, (closed_at AT TIME ZONE 'UTC')::date AS d
+          `SELECT result, profit_loss, closed_at
              FROM ai_trade_results
             WHERE user_id=$1 AND source IN ${_sources} AND closed_at >= $2
               AND result IN ('WIN','LOSS') AND COALESCE(entry_price,0) > 0
@@ -9902,7 +9906,7 @@ export function startLiveEngine(userId: number, config?: Partial<LiveEngineConfi
           tr.wins = 0; tr.losses = 0; tr.consecutiveWins = 0; tr.consecutiveLosses = 0; tr.currentProfit = 0; tr.dailyPnL = {};
           for (const r of wk) {
             const p = Number(r.profit_loss) || 0;
-            const dk = new Date(r.d).toISOString().split('T')[0];
+            const dk = propTradingDayKey(new Date(r.closed_at));
             tr.currentProfit += p;
             tr.dailyPnL[dk] = Math.round(((tr.dailyPnL[dk] || 0) + p) * 100) / 100;
             if (p > 0) { tr.wins++; tr.consecutiveWins++; tr.consecutiveLosses = 0; }

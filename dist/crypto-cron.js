@@ -8578,6 +8578,52 @@ var init_crypto_brain = __esm({
   }
 });
 
+// server/services/prop-trading-day.ts
+function propDayBoundaryEtOn() {
+  return process.env.PROP_DAY_BOUNDARY_ET !== "off";
+}
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+function propTradingDayKey(input = /* @__PURE__ */ new Date()) {
+  const d = input instanceof Date ? input : new Date(input);
+  const ms = d.getTime();
+  if (!Number.isFinite(ms)) return (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  if (!propDayBoundaryEtOn() || ms < PROP_DAY_BOUNDARY_EFFECTIVE_MS) {
+    return d.toISOString().slice(0, 10);
+  }
+  const parts = {};
+  for (const p of etPartsFmt.formatToParts(d)) parts[p.type] = p.value;
+  let y = Number(parts.year), m = Number(parts.month), day = Number(parts.day);
+  const hour = Number(parts.hour) % 24;
+  if (hour >= PROP_DAY_BOUNDARY_ET_HOUR) {
+    const next = new Date(Date.UTC(y, m - 1, day + 1));
+    y = next.getUTCFullYear();
+    m = next.getUTCMonth() + 1;
+    day = next.getUTCDate();
+  }
+  return `${y}-${pad2(m)}-${pad2(day)}`;
+}
+function todayPropTradingDayKey() {
+  return propTradingDayKey(/* @__PURE__ */ new Date());
+}
+var PROP_DAY_BOUNDARY_ET_HOUR, PROP_DAY_BOUNDARY_EFFECTIVE_MS, etPartsFmt;
+var init_prop_trading_day = __esm({
+  "server/services/prop-trading-day.ts"() {
+    "use strict";
+    PROP_DAY_BOUNDARY_ET_HOUR = 17;
+    PROP_DAY_BOUNDARY_EFFECTIVE_MS = Date.UTC(2026, 11, 17, 22, 0, 0);
+    etPartsFmt = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/New_York",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      hourCycle: "h23"
+    });
+  }
+});
+
 // server/services/prop-pnl-brain.ts
 var prop_pnl_brain_exports = {};
 __export(prop_pnl_brain_exports, {
@@ -8596,7 +8642,7 @@ function dowOf(tradeDate) {
   const d = /* @__PURE__ */ new Date(`${tradeDate}T00:00:00Z`);
   return Number.isNaN(d.getTime()) ? 0 : d.getUTCDay();
 }
-function gradePropDays(days, guard, todayUtc = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)) {
+function gradePropDays(days, guard, todayUtc = todayPropTradingDayKey()) {
   const sorted = [...days].filter((d) => Number.isFinite(d.realizedPnl) && /^\d{4}-\d{2}-\d{2}$/.test(d.tradeDate)).sort((a, b) => a.tradeDate.localeCompare(b.tradeDate));
   const threshold = guard?.consistencyThresholdPct && guard.consistencyThresholdPct > 0 ? guard.consistencyThresholdPct : DEFAULT_CONSISTENCY_THRESHOLD_PCT;
   const consistencyOn = guard ? guard.consistencyEnabled : true;
@@ -9000,6 +9046,7 @@ var init_prop_pnl_brain = __esm({
     "use strict";
     init_db();
     init_consistency_math();
+    init_prop_trading_day();
     propPnlBrainOn = () => process.env.PROP_PNL_BRAIN !== "off";
     PROP_DAILY_SOURCE = "prop_daily";
     FX_CONNECTION_TYPES = ["tradelocker", "dxtrade", "mt5"];
@@ -9023,7 +9070,7 @@ __export(prop_firm_consistency_exports, {
   recordRealizedPnl: () => recordRealizedPnl
 });
 function todayUtcDateStr() {
-  return (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  return todayPropTradingDayKey();
 }
 async function getConsistencyPlan(connectionId, connectionType, thresholdPct) {
   const threshold = typeof thresholdPct === "number" && thresholdPct > 0 ? thresholdPct : DEFAULT_CONSISTENCY_THRESHOLD_PCT2;
@@ -9110,7 +9157,7 @@ async function rebuildDailyLedgerFromClosedTrades(userId, connectionId, connecti
     if (!isFinite(pnl) || pnl === 0) continue;
     const d = new Date(t.closeTime);
     if (isNaN(d.getTime())) continue;
-    const day = d.toISOString().slice(0, 10);
+    const day = propTradingDayKey(d);
     byDay.set(day, (byDay.get(day) ?? 0) + pnl);
     used++;
   }
@@ -9307,6 +9354,7 @@ var init_prop_firm_consistency = __esm({
     "use strict";
     init_db();
     init_consistency_math();
+    init_prop_trading_day();
     DEFAULT_CONSISTENCY_THRESHOLD_PCT2 = 20;
     TAPER_START_FRACTION = 0.7;
     TAPER_FLOOR_MULTIPLIER = 0.25;
@@ -26997,7 +27045,7 @@ async function syncTradeLockerTrades(userId, conn, svc) {
           closedAt: _plausibleCloseTime(match.closeTime, existing)
         });
         const _closedAt = _plausibleCloseTime(match.closeTime, existing);
-        const dStr = _closedAt.toISOString().slice(0, 10);
+        const dStr = propTradingDayKey(_closedAt);
         await recordRealizedPnl(userId, conn.id, "tradelocker", profit, dStr);
         await _recordOrBackfillConfirmationOutcome(userId, existing.symbol, existing.direction, result, _closedAt);
         await _feedEngineBrain(userId, existing.symbol, profit, existing.direction, _closedAt, ticket);
@@ -27036,7 +27084,7 @@ async function syncTradeLockerTrades(userId, conn, svc) {
         const tk = o.positionId ? `tl_${conn.accountId}_${o.positionId}` : `tl_${o.id || o.orderId}`;
         if (!tk || tk === "tl_undefined") continue;
         const reconClosedAt = _plausibleCloseTime(o.closeTime, null);
-        const reconDateStr = reconClosedAt.toISOString().slice(0, 10);
+        const reconDateStr = propTradingDayKey(reconClosedAt);
         const reconResult = p > 0 ? "WIN" : "LOSS";
         const existing = await storage.getAiTradeResultByTicket(userId, tk);
         if (existing) {
@@ -27060,7 +27108,7 @@ async function syncTradeLockerTrades(userId, conn, svc) {
             });
             if (needsResolve) {
               const _reconClosedAt = _plausibleCloseTime(o.closeTime, existing);
-              await recordRealizedPnl(userId, conn.id, "tradelocker", p, _reconClosedAt.toISOString().slice(0, 10));
+              await recordRealizedPnl(userId, conn.id, "tradelocker", p, propTradingDayKey(_reconClosedAt));
               await _recordOrBackfillConfirmationOutcome(userId, existing.symbol, existing.direction, reconResult, _reconClosedAt);
               await _feedEngineBrain(userId, existing.symbol, p, existing.direction, _reconClosedAt, tk);
               await _invalidateDailyStop(userId);
@@ -27288,6 +27336,7 @@ var init_tradelocker_sync = __esm({
     init_pipUtils();
     init_tradelocker();
     init_prop_firm_consistency();
+    init_prop_trading_day();
     init_fx_brain_writer();
     init_process_guards();
     lastOpenTickets = /* @__PURE__ */ new Map();
@@ -31933,12 +31982,12 @@ var init_kalshi_trading = __esm({
 });
 
 // server/services/kalshi-orb.ts
-var etDateFmt2, etPartsFmt, ORB_OPEN_MIN_ET, ORB_RANGE_END_MIN_ET, ORB_CLOSE_MIN_ET;
+var etDateFmt2, etPartsFmt2, ORB_OPEN_MIN_ET, ORB_RANGE_END_MIN_ET, ORB_CLOSE_MIN_ET;
 var init_kalshi_orb = __esm({
   "server/services/kalshi-orb.ts"() {
     "use strict";
     etDateFmt2 = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
-    etPartsFmt = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour12: false, hour: "2-digit", minute: "2-digit", weekday: "short" });
+    etPartsFmt2 = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour12: false, hour: "2-digit", minute: "2-digit", weekday: "short" });
     ORB_OPEN_MIN_ET = 9 * 60 + 30;
     ORB_RANGE_END_MIN_ET = 9 * 60 + 45;
     ORB_CLOSE_MIN_ET = 15 * 60;
@@ -31982,12 +32031,12 @@ var init_entry_variants = __esm({
 });
 
 // server/services/kalshi-earnings-calendar.ts
-var etPartsFmt2;
+var etPartsFmt3;
 var init_kalshi_earnings_calendar = __esm({
   "server/services/kalshi-earnings-calendar.ts"() {
     "use strict";
     init_runtime_state();
-    etPartsFmt2 = new Intl.DateTimeFormat("en-US", {
+    etPartsFmt3 = new Intl.DateTimeFormat("en-US", {
       timeZone: "America/New_York",
       hour12: false,
       year: "numeric",
@@ -35243,7 +35292,7 @@ function recordTradeResult(userId, result) {
   const tracker = state.goalTracker;
   tracker.currentProfit = Math.round((tracker.currentProfit + result.profit) * 100) / 100;
   tracker.progressPercent = tracker.weeklyTarget > 0 ? Math.min(100, Math.max(0, Math.round(tracker.currentProfit / tracker.weeklyTarget * 100))) : 0;
-  const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+  const today = todayPropTradingDayKey();
   tracker.dailyPnL[today] = Math.round(((tracker.dailyPnL[today] || 0) + result.profit) * 100) / 100;
   if (result.profit > 0) {
     tracker.wins++;
@@ -35327,7 +35376,7 @@ function recordTradeResult(userId, result) {
   }
   if (!state.sessionHighWatermark) state.sessionHighWatermark = 0;
   {
-    const shieldDate = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+    const shieldDate = todayPropTradingDayKey();
     if (state._shieldResetDate !== shieldDate) {
       state._shieldResetDate = shieldDate;
       state.sessionHighWatermark = 0;
@@ -35355,7 +35404,7 @@ function recordTradeResult(userId, result) {
       message: `\u2705 Drawdown shield disengaged \u2014 session P&L recovered. Full strategy arsenal resuming.`
     });
   }
-  const todayDate = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+  const todayDate = todayPropTradingDayKey();
   if (state._pnlTodayDate !== todayDate) {
     state._pnlTodayDate = todayDate;
     state.pnlToday = 0;
@@ -35370,7 +35419,7 @@ function recordTradeResult(userId, result) {
   checkDailyProfitTarget(userId);
   checkMaxDrawdownBreakers(userId);
   if (state.config.consistencyEnforcementEnabled && state.config.propFirmMode) {
-    const today2 = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+    const today2 = todayPropTradingDayKey();
     state.challengeDailyPnL[today2] = state.pnlToday;
   }
   if (state.openPositionCount > 0) {
@@ -35497,7 +35546,7 @@ async function scanMarkets(userId) {
     }
   }
   {
-    const _todayDate = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+    const _todayDate = todayPropTradingDayKey();
     if (state._pnlTodayDate !== _todayDate) {
       const _hadHalt = state.dailyProfitHalted || state.dailyLossHalted;
       state._pnlTodayDate = _todayDate;
@@ -35508,7 +35557,7 @@ async function scanMarkets(userId) {
       state._softLossHalt = false;
       state._softLossHalt = false;
       state.dailyLossHaltedAt = null;
-      if (_hadHalt) addActivity(userId, { type: "info", message: `\u{1F305} New trading day (${_todayDate} UTC) \u2014 yesterday's daily halt cleared, scanning resumes.` });
+      if (_hadHalt) addActivity(userId, { type: "info", message: `\u{1F305} New prop trading day (${_todayDate}, 5 PM ET boundary) \u2014 yesterday's daily halt cleared, scanning resumes.` });
     }
   }
   {
@@ -35521,20 +35570,20 @@ async function scanMarkets(userId) {
       return;
     }
     if (_halt.haltedButLearning) {
-      const _key = `halt-learning:${_halt.reason}:${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}`;
+      const _key = `halt-learning:${_halt.reason}:${todayPropTradingDayKey()}`;
       if (state._haltLearningKey !== _key || Date.now() - (state._haltLearningAt || 0) > 36e5) {
         state._haltLearningKey = _key;
         state._haltLearningAt = Date.now();
         addActivity(userId, {
           type: "info",
-          message: `\u23F8 Trading halted (${_halt.reason}) \u2014 new trades blocked until UTC midnight, but scanning, shadow grading and brain learning keep running.`
+          message: `\u23F8 Trading halted (${_halt.reason}) \u2014 new trades blocked until the 5 PM ET prop-day reset, but scanning, shadow grading and brain learning keep running.`
         });
       }
     }
   }
   let consistencyRiskMultiplier = 1;
   if (state.config.consistencyEnforcementEnabled && state.config.propFirmMode) {
-    const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+    const today = todayPropTradingDayKey();
     state.challengeDailyPnL[today] = state.pnlToday;
     const periodKeys = Object.keys(state.challengeDailyPnL).sort();
     const recentKeys = periodKeys.slice(-state.config.consistencyPeriodDays);
@@ -35567,7 +35616,7 @@ async function scanMarkets(userId) {
     delete state._consistencyRiskOverride;
   }
   if (state.config.propFirmMode) {
-    const _todayStr = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+    const _todayStr = todayPropTradingDayKey();
     state.challengeDailyPnL[_todayStr] = state.pnlToday;
     const _consMath = computeConsistency(
       consistencyDaysFromHistory(state.challengeDailyPnL),
@@ -35583,7 +35632,7 @@ async function scanMarkets(userId) {
       state.tradingHaltReason = "daily profit / consistency halt active";
       addActivity(userId, {
         type: "info",
-        message: `\u2696\uFE0F Consistency Rule: ${_consVerdict.reason} \u2014 new trades halted today to protect payout eligibility. Scanning, shadow grading and brain learning keep running until UTC midnight.`
+        message: `\u2696\uFE0F Consistency Rule: ${_consVerdict.reason} \u2014 new trades halted today to protect payout eligibility. Scanning, shadow grading and brain learning keep running until the 5 PM ET prop-day reset.`
       });
     }
     if ((state.config.weeklyProfitTarget ?? 0) > 0 && consistencyRiskMultiplier === 1) {
@@ -36235,7 +36284,7 @@ function getAccountSafetySnapshot(userId, state, only) {
       if (t > freshest) freshest = t;
     }
     if (seen > 0 && balance > 0 && (!freshest || Date.now() - freshest < 30 * 60 * 1e3)) {
-      const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+      const today = todayPropTradingDayKey();
       const realizedToday = Number(state?.challengeDailyPnL?.[today] ?? state?.pnlToday ?? 0) || 0;
       return {
         balance,
@@ -37982,7 +38031,7 @@ WEEKLY PROFIT GOAL SYSTEM:
 - Weekly Target: $${config.weeklyProfitTarget} | Current Profit: $${tracker.currentProfit} | Progress: ${tracker.progressPercent}%
 - Account Balance: $${config.accountBalance} | Goal Balance: $${config.accountBalance + config.weeklyProfitTarget}
 - Days Remaining: ${daysLeft} trading days | Daily Target: $${dailyTarget}/day to stay on track
-- Today's P&L: $${tracker.dailyPnL[(/* @__PURE__ */ new Date()).toISOString().split("T")[0]] || 0}
+- Today's P&L: $${tracker.dailyPnL[todayPropTradingDayKey()] || 0}
 - Win Rate: ${tracker.winRate}% (${tracker.wins}W / ${tracker.losses}L) | Streak: ${tracker.consecutiveWins > 0 ? tracker.consecutiveWins + " wins" : tracker.consecutiveLosses + " losses"}
 - Phase: ${tracker.currentPhase.toUpperCase()} | Compound Multiplier: ${compMult}x
 - Base Lot: ${config.baseLotSize} \u2192 Adjusted: ${adjustedBaseLot} (after compounding)
@@ -38472,7 +38521,7 @@ ${config.propFirmMode ? `
 - NO SCALPING \u2014 every trade must have minimum 1:2 Risk:Reward ratio. No exceptions
 - PREFERRED STRATEGIES: prop_firm_sniper, sniper, ict_order_blocks, smc_demand_supply only
 - ALL SIGNALS must use strategy label: prop_firm_sniper
-- DAILY DRAWDOWN LIMIT: ${config.propFirmDailyDrawdownLimit}% of account. Today's P&L is $${tracker.dailyPnL[(/* @__PURE__ */ new Date()).toISOString().substring(0, 10)] || 0}. If you are at or near this limit, output NO_ACTION for all pairs
+- DAILY DRAWDOWN LIMIT: ${config.propFirmDailyDrawdownLimit}% of account. Today's P&L is $${tracker.dailyPnL[todayPropTradingDayKey()] || 0}. If you are at or near this limit, output NO_ACTION for all pairs
 - VIOLATION = FAILING THE CHALLENGE. Be surgical, patient, and precise. Quality beats quantity every time in a prop firm challenge
 ` : ""}
 Respond ONLY with valid JSON. Generate MULTIPLE decisions when opportunities exist - don't hold back:
@@ -41818,19 +41867,18 @@ function startLiveEngine(userId, config) {
       }
       const _sources = `('tradelocker','tradelocker_auto','mt5_ea','mt5_copier','manual','brain_autoexec','dxtrade')`;
       const rows = (await _cPool.query(
-        `SELECT (closed_at AT TIME ZONE 'UTC')::date AS d, COALESCE(SUM(profit_loss),0) AS pnl
+        `SELECT closed_at, profit_loss
            FROM ai_trade_results
           WHERE user_id=$1 AND source IN ${_sources}
-            AND closed_at IS NOT NULL AND result IN ('WIN','LOSS','BREAKEVEN') AND closed_at > $2
-          GROUP BY 1`,
+            AND closed_at IS NOT NULL AND result IN ('WIN','LOSS','BREAKEVEN') AND closed_at > $2`,
         [userId, cutoff]
       )).rows;
       const st = engineStates[userId];
       if (!st) return;
-      const todayStr = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+      const todayStr = todayPropTradingDayKey();
       for (const r of rows) {
-        const dstr = new Date(r.d).toISOString().split("T")[0];
-        st.challengeDailyPnL[dstr] = Math.round(Number(r.pnl) * 100) / 100;
+        const dstr = propTradingDayKey(new Date(r.closed_at));
+        st.challengeDailyPnL[dstr] = Math.round(((st.challengeDailyPnL[dstr] || 0) + Number(r.profit_loss || 0)) * 100) / 100;
       }
       if (st.challengeDailyPnL[todayStr] !== void 0) {
         st.pnlToday = st.challengeDailyPnL[todayStr];
@@ -41838,7 +41886,7 @@ function startLiveEngine(userId, config) {
       }
       try {
         const wk = (await _cPool.query(
-          `SELECT result, profit_loss, (closed_at AT TIME ZONE 'UTC')::date AS d
+          `SELECT result, profit_loss, closed_at
              FROM ai_trade_results
             WHERE user_id=$1 AND source IN ${_sources} AND closed_at >= $2
               AND result IN ('WIN','LOSS') AND COALESCE(entry_price,0) > 0
@@ -41855,7 +41903,7 @@ function startLiveEngine(userId, config) {
           tr.dailyPnL = {};
           for (const r of wk) {
             const p = Number(r.profit_loss) || 0;
-            const dk = new Date(r.d).toISOString().split("T")[0];
+            const dk = propTradingDayKey(new Date(r.closed_at));
             tr.currentProfit += p;
             tr.dailyPnL[dk] = Math.round(((tr.dailyPnL[dk] || 0) + p) * 100) / 100;
             if (p > 0) {
@@ -42465,6 +42513,7 @@ var init_live_trading_engine = __esm({
     init_ai_budget_degrade();
     init_mt5_risk_sizing();
     init_consistency_math();
+    init_prop_trading_day();
     init_sentiment_brief();
     init_tradelocker();
     init_tradelocker_sync();

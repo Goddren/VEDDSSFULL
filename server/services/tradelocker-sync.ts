@@ -11,6 +11,7 @@ import { loopTick } from '../crash-heartbeat';
 import { computePips } from '../utils/pipUtils';
 import { getOrCreateService as tlGetOrCreateService } from '../tradelocker';
 import { recordRealizedPnl } from './prop-firm-consistency';
+import { propTradingDayKey } from './prop-trading-day';
 import { resolveCloseTime } from './fx-brain-writer';
 import { safeInterval } from '../process-guards';
 
@@ -668,7 +669,7 @@ async function syncTradeLockerTrades(userId: number, conn: any, svc: any): Promi
           closedAt: _plausibleCloseTime(match.closeTime, existing),
         } as any);
         const _closedAt = _plausibleCloseTime(match.closeTime, existing);
-        const dStr = _closedAt.toISOString().slice(0, 10);
+        const dStr = propTradingDayKey(_closedAt);
         await recordRealizedPnl(userId, conn.id, 'tradelocker', profit, dStr);
         // Resolve any matching PENDING 2nd-confirmation record — or backfill a
         // fresh one — so the Brain Dashboard reflects real TradeLocker outcomes
@@ -731,7 +732,7 @@ async function syncTradeLockerTrades(userId: number, conn: any, svc: any): Promi
         // Daily-ledger date = plausible (observed) close, never the
         // broker placement stamp (Dec 15 stale-writer root cause).
         const reconClosedAt = _plausibleCloseTime(o.closeTime, null);
-        const reconDateStr = reconClosedAt.toISOString().slice(0, 10);
+        const reconDateStr = propTradingDayKey(reconClosedAt);
         const reconResult = p > 0 ? 'WIN' : 'LOSS';
         const existing = await storage.getAiTradeResultByTicket(userId, tk);
         if (existing) {
@@ -762,7 +763,7 @@ async function syncTradeLockerTrades(userId: number, conn: any, svc: any): Promi
             } as any).catch(() => {});
             if (needsResolve) {
               const _reconClosedAt = _plausibleCloseTime(o.closeTime, existing);
-              await recordRealizedPnl(userId, conn.id, 'tradelocker', p, _reconClosedAt.toISOString().slice(0, 10));
+              await recordRealizedPnl(userId, conn.id, 'tradelocker', p, propTradingDayKey(_reconClosedAt));
               await _recordOrBackfillConfirmationOutcome(userId, existing.symbol, existing.direction, reconResult, _reconClosedAt);
               await _feedEngineBrain(userId, existing.symbol, p, existing.direction, _reconClosedAt, tk);
               // The brain must learn from EVERY close, not just the ones the

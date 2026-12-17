@@ -25,6 +25,7 @@ import { loopTick } from '../crash-heartbeat';
 import { recordProcessError } from '../process-guards';
 import { storage } from '../storage';
 import { resolveCloseTime } from './fx-brain-writer';
+import { propTradingDayKey } from './prop-trading-day';
 
 const SYNC_INTERVAL_MS = 90_000;
 const LOOKBACK_MS = 30 * 24 * 3600 * 1000;
@@ -72,7 +73,7 @@ async function syncUserDxtradeOutcomes(userId: number): Promise<number> {
         const p = typeof rawProfit === 'number' ? rawProfit : parseFloat(rawProfit || '');
         if (!isFinite(p)) continue;
         const closedAtDx = resolveCloseTime({ brokerCloseTime: o.closeTime || null, openedAt: o.openTime || null, observedAt: new Date() });
-        const closedDateStr = closedAtDx.toISOString().slice(0, 10);
+        const closedDateStr = propTradingDayKey(closedAtDx);
         const tk = o.positionId ? `dx_${acct}_${o.positionId}` : (o.id ? `dx_${acct}_${o.id}` : '');
         if (!tk || /undefined|null|_$/.test(tk)) continue;
         const label = p > 0 ? 'WIN' : p < 0 ? 'LOSS' : 'BREAKEVEN';

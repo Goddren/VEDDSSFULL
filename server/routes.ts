@@ -1,5 +1,6 @@
 ﻿import { livePlanRulesText } from './services/engine-plan-rules';
 import { effectiveStreakView } from './services/streak-view';
+import { propTradingDayKey, todayPropTradingDayKey } from './services/prop-trading-day';
 import { aiKeyHealthEnabled, probeProviderKey, noteProbeResult, maybeProbeUserKeys, keyHealthView, keyFingerprint, effectiveKeyHealth, pickActiveSourceProvider, warmKeyHealth } from './services/ai-key-health';
 import { summarizeClosed } from './services/closed-trade-stats';
 import {
@@ -10259,7 +10260,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
           const allTodayLogs = await storage.getTradelockerTradeLogs(userId, 200);
           const rows = allTodayLogs.filter((t: any) => {
             if (!t.createdAt) return false;
-            const tradeDate = new Date(t.createdAt).toISOString().slice(0, 10);
+            const tradeDate = propTradingDayKey(new Date(t.createdAt));
             const symMatch = (t.symbol || '').toUpperCase().replace('/', '') === symbol.toUpperCase().replace('/', '');
             return tradeDate === dateStr && symMatch && t.action === 'OPEN' && t.status === 'executed';
           });
@@ -10366,7 +10367,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
 
               // --- HARD TRADE CAP: block if maxTrades reached for this pair today ---
               if (matchingPairPlan?.maxTrades) {
-                const todayDateStr = new Date().toISOString().slice(0, 10);
+                const todayDateStr = todayPropTradingDayKey();
                 const todayCount = await getDailyTradeCountForPair(token.userId, normalizedSymbol, todayDateStr);
                 if (todayCount >= matchingPairPlan.maxTrades) {
                   console.log(`[SS Engine] Trade cap BLOCKED ${normalizedSymbol} — ${todayCount}/${matchingPairPlan.maxTrades} daily trades reached`);
@@ -12571,14 +12572,14 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               const _planCap2 = tlCapPlan.plan?.maxTradesPerDay ?? tlCapPlan.maxTradesPerDay;
               const _cap2 = _pair2?.maxTrades ?? _planCap2;
               if (_cap2 && _cap2 > 0) {
-                const _dateStr2 = new Date().toISOString().slice(0, 10);
+                const _dateStr2 = todayPropTradingDayKey();
                 const _count2 = await getDailyTradeCountForPair(token.userId, _norm2, _dateStr2);
                 if (_count2 >= _cap2) {
                   tlGateBlocked = true;
                   tlGateReason = `Daily cap: ${_count2}/${_cap2} trades on ${_norm2} today`;
                   _markGateBlock(tlGateReason);
                   analysis.alerts = analysis.alerts || [];
-                  analysis.alerts.push(`BLOCKED: Daily cap reached ${_count2}/${_cap2} for ${_norm2}. Resets midnight UTC.`);
+                  analysis.alerts.push(`BLOCKED: Daily cap reached ${_count2}/${_cap2} for ${_norm2}. Resets 5 PM ET (prop trading day).`);
                   console.log(`[TL Gate] ${tlGateReason}`);
                 }
               }
@@ -12626,7 +12627,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
           if (!hasPlan2b) {
             // No weekly plan — use live engine maxOpenTrades as a hard daily per-user cap
             const _liveMaxDaily: number = _liveState?.config?.maxOpenTrades ?? 3;
-            const _dateStr2b = new Date().toISOString().slice(0, 10);
+            const _dateStr2b = todayPropTradingDayKey();
             const _norm2b = sanitizedSymbol.toUpperCase().replace('/', '');
             const _count2b = await getDailyTradeCountForPair(token.userId, _norm2b, _dateStr2b);
             if (_count2b >= _liveMaxDaily) {
@@ -12634,7 +12635,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               tlGateReason = `Hard daily cap (no plan): ${_count2b}/${_liveMaxDaily} trades on ${_norm2b} today`;
               _markGateBlock(tlGateReason);
               analysis.alerts = analysis.alerts || [];
-              analysis.alerts.push(`BLOCKED: Daily cap reached ${_count2b}/${_liveMaxDaily} for ${_norm2b} (from engine config). Resets midnight UTC.`);
+              analysis.alerts.push(`BLOCKED: Daily cap reached ${_count2b}/${_liveMaxDaily} for ${_norm2b} (from engine config). Resets 5 PM ET (prop trading day).`);
               console.log(`[TL Gate 2b] ${tlGateReason}`);
             }
           }
@@ -12668,11 +12669,11 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
         try {
           const _maxDailyTrades = _liveState?.config?.maxDailyTrades ?? 0;
           if (_maxDailyTrades > 0) {
-            const _dateStrGate = new Date().toISOString().slice(0, 10);
+            const _dateStrGate = todayPropTradingDayKey();
             const _allTodayLogs = await storage.getTradelockerTradeLogs(token.userId, 200);
             const _todayTradeCount = _allTodayLogs.filter((t: any) => {
               if (!t.createdAt) return false;
-              const _tDate = new Date(t.createdAt).toISOString().slice(0, 10);
+              const _tDate = propTradingDayKey(new Date(t.createdAt));
               return _tDate === _dateStrGate && t.action === 'OPEN';
             }).length;
             if (_todayTradeCount >= _maxDailyTrades) {
@@ -12680,7 +12681,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               tlGateReason = `Max daily trades reached: ${_todayTradeCount}/${_maxDailyTrades} (engine config)`;
               _markGateBlock(tlGateReason);
               analysis.alerts = analysis.alerts || [];
-              analysis.alerts.push(`BLOCKED: Max daily trades reached (${_todayTradeCount}/${_maxDailyTrades} from engine config). Resets midnight UTC.`);
+              analysis.alerts.push(`BLOCKED: Max daily trades reached (${_todayTradeCount}/${_maxDailyTrades} from engine config). Resets 5 PM ET (prop trading day).`);
               console.log(`[TL Gate 2d] ${tlGateReason}`);
             }
           }
@@ -13632,13 +13633,13 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
             const capFromPlan = veddStrategyForCap.plan?.maxTradesPerDay ?? veddStrategyForCap.maxTradesPerDay;
             const effectiveCap = capFromPair ?? capFromPlan;
             if (effectiveCap && effectiveCap > 0 && analysis.signal !== 'NEUTRAL') {
-              const todayDateStr = new Date().toISOString().slice(0, 10);
+              const todayDateStr = todayPropTradingDayKey();
               const todayCount = await getDailyTradeCountForPair(token.userId, normSym, todayDateStr);
               if (todayCount >= effectiveCap) {
                 globalDailyCapBlocked = true;
                 console.log(`[Global Cap] BLOCKED ${normSym} — ${todayCount}/${effectiveCap} daily trades reached (plan-level enforcement)`);
                 analysis.alerts = analysis.alerts || [];
-                analysis.alerts.push(`Daily trade cap reached for ${normSym}: ${todayCount}/${effectiveCap} trades today. Cap resets at midnight UTC.`);
+                analysis.alerts.push(`Daily trade cap reached for ${normSym}: ${todayCount}/${effectiveCap} trades today. Cap resets 5 PM ET (prop trading day).`);
               }
             }
           }
@@ -20241,7 +20242,7 @@ Format each recommendation as a clear, concise action item.`;
               closedAt: _closedAt,
             } as any);
             added++;
-            await recordRealizedPnl(userId, connId, 'tradelocker', p, _closedAt.toISOString().slice(0, 10));
+            await recordRealizedPnl(userId, connId, 'tradelocker', p, propTradingDayKey(_closedAt));
             await brainClose(existing, _closedAt);
           } else if ((existing as any).connectionId == null) {
             // Backfill connectionId on already-closed trades so per-account stats work
@@ -20269,7 +20270,7 @@ Format each recommendation as a clear, concise action item.`;
           closedAt: _closedAtNew,
         } as any);
         added++;
-        await recordRealizedPnl(userId, connId, 'tradelocker', p, _closedAtNew.toISOString().slice(0, 10));
+        await recordRealizedPnl(userId, connId, 'tradelocker', p, propTradingDayKey(_closedAtNew));
         await brainClose(null, _closedAtNew);
       };
 
@@ -20336,7 +20337,7 @@ Format each recommendation as a clear, concise action item.`;
             if (!isFinite(p)) continue; // unparseable → skip (a true breakeven is p===0 and IS logged)
             const { resolveCloseTime: _resolveDxClose } = await import('./services/fx-brain-writer');
             const _dxClosedAt = _resolveDxClose({ brokerCloseTime: o.closeTime || null, openedAt: o.openTime || null, observedAt: new Date() });
-            const closedDateStr = _dxClosedAt.toISOString().slice(0, 10);
+            const closedDateStr = propTradingDayKey(_dxClosedAt);
             const tk = o.positionId ? `dx_${acct}_${o.positionId}` : (o.id ? `dx_${acct}_${o.id}` : '');
             if (!tk || /undefined|null|_$/.test(tk)) continue;
             const label = p > 0 ? 'WIN' : p < 0 ? 'LOSS' : 'BREAKEVEN';
