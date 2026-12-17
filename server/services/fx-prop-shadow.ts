@@ -127,7 +127,7 @@ export function gradePropConfirm(i: PropConfirmInput): void {
       symbol: i.symbol, acted: v.acted, picked: true,
       aiStatus: i.stage || null, direction: v.direction,
       score: i.confidence ?? null,
-      terms: { source: 'mt5_confirm', decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue, bos_type: i.bosType ?? null, bos_direction: i.bosDirection ?? null, confluence_conflict: !!i.confluenceConflict, bos_candles_ago: i.bosCandlesAgo ?? null },
+      terms: { source: 'mt5_confirm', decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, tl_gate_block: null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue, bos_type: i.bosType ?? null, bos_direction: i.bosDirection ?? null, confluence_conflict: !!i.confluenceConflict, bos_candles_ago: i.bosCandlesAgo ?? null },
       entry: i.entry, sl: i.stopLoss, tp: i.takeProfit,
       gateResult: v.gateResult,
     });
@@ -141,6 +141,47 @@ export function gradePropConfirm(i: PropConfirmInput): void {
       });
     }
   } catch { /* grading must never break the trade path */ }
+}
+
+/** Stamp the DOWNSTREAM (TL/full-gate) block reason onto this setup's
+ *  prop_confirm row (Dec 17 TL Gate audit). gradePropConfirm runs at
+ *  confirm time, before the TL gates exist, so rows read
+ *  `blocked:ai_returned` / acted=false with the real blocker only in
+ *  journal logs. Called once the fan-out outcome is known and nothing
+ *  filled: merges tl_gate_block into terms and sets gate_result to
+ *  blocked:tl_gate. The insert is async, so retry briefly; matches the
+ *  newest row for user/symbol/direction inside the dedupe window.
+ *  Fire-and-forget, never throws. */
+export function stampPropConfirmTlBlock(i: {
+  userId: number; symbol: string; direction: string; reason: string;
+}): void {
+  const dir = String(i.direction || '').toUpperCase();
+  if (dir !== 'BUY' && dir !== 'SELL') return;
+  const reason = String(i.reason || '').slice(0, 300);
+  if (!reason) return;
+  const attempt = async (): Promise<boolean> => {
+    try {
+      const r = await pool.query(
+        `UPDATE fx_decision_shadow
+            SET terms = COALESCE(terms, '{}'::jsonb)
+                        || jsonb_build_object('tl_gate_block', $4::text, 'gateBlock', $4::text),
+                gate_result = 'blocked:tl_gate'
+          WHERE id = (SELECT id FROM fx_decision_shadow
+                       WHERE user_id=$1 AND symbol=$2 AND direction=$3
+                         AND mode='prop_confirm'
+                         AND created_at > now() - interval '20 minutes'
+                       ORDER BY created_at DESC LIMIT 1)`,
+        [i.userId, i.symbol, dir, reason]);
+      return (r.rowCount ?? 0) > 0;
+    } catch { return false; }
+  };
+  void (async () => {
+    if (await attempt()) return;
+    await new Promise((res) => setTimeout(res, 3000));
+    if (await attempt()) return;
+    await new Promise((res) => setTimeout(res, 7000));
+    await attempt();
+  })().catch(() => {});
 }
 
 let _resolving = false;

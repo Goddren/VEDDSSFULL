@@ -88,6 +88,23 @@ export function advisoryBasketClaimed(userId: number, direction: string, dayKey:
   return _claims.get(`${userId}|${String(direction || '').toUpperCase()}`) === dayKey;
 }
 
+/** Hand the basket slot back when a DOWNSTREAM gate blocks the fill
+ *  (Dec 17 TL Gate audit): the claim is taken at rescue eligibility,
+ *  before the TL gates, so one downstream veto (brain session rule,
+ *  daily cap, cooldown…) burned the slot and the rescue was dead for
+ *  the whole prop day in that direction — every later eligible setup
+ *  got "basket cap already claimed" despite nothing having filled.
+ *  Only releases the exact claim (same user/direction/day); a slot
+ *  that actually filled is never released by the caller. */
+export function releaseAdvisoryBasket(userId: number, direction: string, dayKey: string): boolean {
+  const dir = String(direction || '').toUpperCase();
+  if (dir !== 'BUY' && dir !== 'SELL') return false;
+  const k = `${userId}|${dir}`;
+  if (_claims.get(k) !== dayKey) return false;
+  _claims.delete(k);
+  return true;
+}
+
 export function _resetAdvisoryBasket(): void { _claims.clear(); }
 
 /** Reduced size: half the computed lots, floored to the 0.01 step

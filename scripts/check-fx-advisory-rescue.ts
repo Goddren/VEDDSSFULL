@@ -62,7 +62,7 @@ check('D2 XAUUSD cost wider', fxShadowCostPrice('XAUUSD') > fxShadowCostPrice('E
 // E. wiring pins
 const routes = src('server/routes.ts');
 check('E1 rescue decision wired at SMC veto', routes.includes('advisoryRescueDecision({'));
-check('E2 basket claim at gate', routes.includes('claimAdvisoryBasket(token.userId, preConfirmSignal, todayPropTradingDayKey())'));
+check('E2 basket claim at gate', routes.includes('claimAdvisoryBasket(token.userId, preConfirmSignal, _rescueDayKey)'));
 check('E3 PASS veto exempted only by rescue', routes.includes('(!_smcSaysNo || _advisoryRescue)'));
 check('E4 reduced lots applied', routes.includes('mt5Volume = advisoryReducedLots(mt5Volume)'));
 check('E5 grade stamps ai/smc/rescue', routes.includes('advisoryRescue: !!(aiConfirmation as any)?.advisoryRescue'));
@@ -71,7 +71,7 @@ const prop = src('server/services/fx-prop-shadow.ts');
 check('E7 prop terms stamp ai_confidence+smc_verdict', prop.includes('ai_confidence: i.aiConfidence') && prop.includes('smc_verdict: i.smcVerdict'));
 check('E8 prop resolver charges spread', prop.includes('- fxShadowCostPrice(symbol)'));
 check('E9 timeout exits last close not entry', prop.includes("outcome = 'timeout'; exit = lastClose"));
-check('E10 SW v387', src('client/public/sw.js').includes('vedd-v387'));
+check('E10 SW v388', src('client/public/sw.js').includes('vedd-v388'));
 check('E11 conflictType wired from bosCHOCH', routes.includes("conflictType: _confluenceConflicts ? (_bos?.type ?? null) : null"));
 check('E12 confirmation log stamps bos fields', routes.includes('bosType: (aiConfirmation as any).bosType') && routes.includes('confluenceConflict: !!(aiConfirmation as any).confluenceConflict'));
 check('E13 prop terms stamp bos_type/conflict/candles_ago', prop.includes('bos_type: i.bosType') && prop.includes('confluence_conflict: !!i.confluenceConflict') && prop.includes('bos_candles_ago: i.bosCandlesAgo'));

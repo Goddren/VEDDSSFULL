@@ -1,7 +1,8 @@
 ﻿import { livePlanRulesText } from './services/engine-plan-rules';
 import { effectiveStreakView } from './services/streak-view';
 import { propTradingDayKey, todayPropTradingDayKey } from './services/prop-trading-day';
-import { advisoryRescueDecision, claimAdvisoryBasket, advisoryReducedLots } from './services/fx-advisory-rescue';
+import { advisoryRescueDecision, claimAdvisoryBasket, releaseAdvisoryBasket, advisoryReducedLots } from './services/fx-advisory-rescue';
+import { brainBucketHour, brainBucketDay } from './services/brain-trade-time';
 import { aiKeyHealthEnabled, probeProviderKey, noteProbeResult, maybeProbeUserKeys, keyHealthView, keyFingerprint, effectiveKeyHealth, pickActiveSourceProvider, warmKeyHealth } from './services/ai-key-health';
 import { summarizeClosed } from './services/closed-trade-stats';
 import {
@@ -11717,9 +11718,14 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               confluenceConflicts: _confluenceConflicts,
               conflictType: _confluenceConflicts ? (_bos?.type ?? null) : null,
             });
+            const _rescueDayKey = todayPropTradingDayKey();
             const _advisoryRescue = _rescueDecision.eligible
-              && claimAdvisoryBasket(token.userId, preConfirmSignal, todayPropTradingDayKey());
+              && claimAdvisoryBasket(token.userId, preConfirmSignal, _rescueDayKey);
             (aiConfirmation as any).advisoryRescue = _advisoryRescue;
+            // Remember the exact claim so a downstream TL-gate veto can
+            // hand the slot back (Dec 17 TL Gate audit — see release below).
+            (aiConfirmation as any).advisoryBasketDayKey = _advisoryRescue ? _rescueDayKey : null;
+            (aiConfirmation as any).advisoryBasketDirection = _advisoryRescue ? preConfirmSignal : null;
             const _effectiveAdvisory = _advisoryOverride || _advisoryRescue;
             if (_rescueDecision.eligible && !_advisoryRescue) {
               console.log(`[AI Gate] ${sanitizedSymbol} advisory rescue eligible (proposed ${_propConf}%) but basket cap already claimed for ${preConfirmSignal} today — blocked, no correlated second fill.`);
@@ -12405,6 +12411,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
       // ═══════════════════════════════════════════════════════════════════
       let tlGateBlocked = false;
       let tlGateReason = '';
+      let _tlOpenedTotal = 0; // fills across all TL accounts this signal (basket release check)
       // Blocks the EA/MT5 destination ONLY — never the TradeLocker fan-out, which
       // is capped per connection against each account's own balance.
       let mt5PerTradeCapBlocked = false;
@@ -13594,6 +13601,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                 // Update connection stats per connection
                 if (connResult.success) {
                   _tlOpenedCount++;
+                  _tlOpenedTotal++;
                   await storage.updateTradelockerConnection(tlConn.id, {
                     tradeCount: tlConn.tradeCount + 1,
                     lastConnectedAt: new Date(),
@@ -13791,6 +13799,46 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
       // Set cooldown if we're telling EA to execute
       if (shouldMT5Execute) {
         (global as any).mt5TradeCooldowns[mt5TradeKey] = nowForMT5;
+      }
+
+      // ── Advisory basket release + TL reason stamp (Dec 17 TL Gate audit) ──
+      // The rescue claim is taken at AI-gate time, BEFORE the TL gates.
+      // If a downstream gate then blocks every fill (brain session rule,
+      // daily cap, cooldown, full-mode block…), the slot stayed claimed
+      // and the rescue was dead for the whole prop day in that direction
+      // despite nothing filling. Hand the exact claim back when nothing
+      // opened on any TL account AND the MT5 EA is not executing either,
+      // and stamp the real blocker onto the prop_confirm row (it graded
+      // before the TL gates existed, so it read blocked:ai_returned).
+      // A filled slot is never released. Thresholds untouched.
+      if ((aiConfirmation as any)?.advisoryRescue && _tlOpenedTotal === 0 && !shouldMT5Execute) {
+        const _downstreamReason =
+          (tlGateBlocked && tlGateReason) ? tlGateReason
+          : (tlFullGatesBlocked && tlFullGateReason) ? tlFullGateReason
+          : globalDailyCapBlocked ? 'Global daily trade cap reached (weekly plan)'
+          : propFirmDrawdownBlocked ? 'Prop firm drawdown/overnight guard blocked execution'
+          : (mt5PerTradeCapBlocked && mt5PerTradeCapReason) ? `MT5-only: ${mt5PerTradeCapReason}`
+          : mt5CooldownActive ? `MT5 cooldown active (${mt5CooldownMinutes}m per symbol)`
+          : _tlSkips.length ? _tlSkips.join(' | ')
+          : analysis.signal === 'NEUTRAL' ? 'Signal neutralised downstream of the AI gate'
+          : !analysis.tradePlan ? 'No trade plan downstream of the AI gate'
+          : analysis.confidence < MIN_CONFIDENCE_FOR_AUTO_TRADE ? `Confidence ${analysis.confidence}% below auto-trade floor ${MIN_CONFIDENCE_FOR_AUTO_TRADE}%`
+          : '';
+        if (_downstreamReason) {
+          const _released = releaseAdvisoryBasket(
+            token.userId,
+            (aiConfirmation as any).advisoryBasketDirection || preConfirmSignal,
+            (aiConfirmation as any).advisoryBasketDayKey || todayPropTradingDayKey(),
+          );
+          (aiConfirmation as any).advisoryBasketReleased = _released;
+          console.log(`[AI Gate] ${sanitizedSymbol} advisory rescue blocked downstream (${_downstreamReason}) — basket slot ${_released ? 'RELEASED for a later eligible setup today' : 'not held (already released/rolled)'}.`);
+          _markGateBlock(_downstreamReason);
+          void import('./services/fx-prop-shadow').then(m => m.stampPropConfirmTlBlock({
+            userId: token.userId, symbol: sanitizedSymbol,
+            direction: preConfirmSignal,
+            reason: _downstreamReason,
+          })).catch(() => {});
+        }
       }
       
       // Calculate cooldown remaining for response
@@ -19879,8 +19927,12 @@ Format each recommendation as a clear, concise action item.`;
         // Close time, for the consecutive-loss streak. `timestamp` above is the
         // OPEN time, which orders fills wrongly when a later entry closes first.
         closedTs: t.closedAt ? new Date(t.closedAt).getTime() : (t.createdAt ? new Date(t.createdAt).getTime() : 0),
-        hour: t.createdAt ? new Date(t.createdAt).getUTCHours() : 0,
-        day: t.createdAt ? new Date(t.createdAt).getUTCDay() : 0,
+        // Session/hour/day bucket by CLOSE time, not import time
+        // (Dec 17 TL Gate audit: reconciled history all created_at in
+        // one NY-session import fabricated the session win rates
+        // Gate 2e blocks on). created_at is fallback only.
+        hour: brainBucketHour(t.closedAt, t.createdAt),
+        day: brainBucketDay(t.closedAt, t.createdAt),
         notes: t.notes,
       })),
       ...paperClosed.map((t: any) => {
