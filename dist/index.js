@@ -88346,7 +88346,8 @@ __export(fx_prop_shadow_exports, {
   propConfirmStrategy: () => propConfirmStrategy,
   propConfirmVerdict: () => propConfirmVerdict,
   resolveDecisionShadowWithBars: () => resolveDecisionShadowWithBars,
-  shouldGradeNow: () => shouldGradeNow
+  shouldGradeNow: () => shouldGradeNow,
+  stampPropConfirmTlBlock: () => stampPropConfirmTlBlock
 });
 function propConfirmStrategy(patterns) {
   const ps = (patterns ?? []).map((x) => String(x));
@@ -88407,7 +88408,7 @@ function gradePropConfirm(i) {
       aiStatus: i.stage || null,
       direction: v2.direction,
       score: i.confidence ?? null,
-      terms: { source: "mt5_confirm", decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue, bos_type: i.bosType ?? null, bos_direction: i.bosDirection ?? null, confluence_conflict: !!i.confluenceConflict, bos_candles_ago: i.bosCandlesAgo ?? null },
+      terms: { source: "mt5_confirm", decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, tl_gate_block: null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue, bos_type: i.bosType ?? null, bos_direction: i.bosDirection ?? null, confluence_conflict: !!i.confluenceConflict, bos_candles_ago: i.bosCandlesAgo ?? null },
       entry: i.entry,
       sl: i.stopLoss,
       tp: i.takeProfit,
@@ -88427,6 +88428,39 @@ function gradePropConfirm(i) {
     }
   } catch {
   }
+}
+function stampPropConfirmTlBlock(i) {
+  const dir = String(i.direction || "").toUpperCase();
+  if (dir !== "BUY" && dir !== "SELL") return;
+  const reason = String(i.reason || "").slice(0, 300);
+  if (!reason) return;
+  const attempt = async () => {
+    try {
+      const r = await pool.query(
+        `UPDATE fx_decision_shadow
+            SET terms = COALESCE(terms, '{}'::jsonb)
+                        || jsonb_build_object('tl_gate_block', $4::text, 'gateBlock', $4::text),
+                gate_result = 'blocked:tl_gate'
+          WHERE id = (SELECT id FROM fx_decision_shadow
+                       WHERE user_id=$1 AND symbol=$2 AND direction=$3
+                         AND mode='prop_confirm'
+                         AND created_at > now() - interval '20 minutes'
+                       ORDER BY created_at DESC LIMIT 1)`,
+        [i.userId, i.symbol, dir, reason]
+      );
+      return (r.rowCount ?? 0) > 0;
+    } catch {
+      return false;
+    }
+  };
+  void (async () => {
+    if (await attempt()) return;
+    await new Promise((res2) => setTimeout(res2, 3e3));
+    if (await attempt()) return;
+    await new Promise((res2) => setTimeout(res2, 7e3));
+    await attempt();
+  })().catch(() => {
+  });
 }
 async function resolveDecisionShadowWithBars(userId, symbol, bars) {
   if (_resolving || !bars.length) return 0;
@@ -108006,10 +108040,34 @@ function claimAdvisoryBasket(userId, direction, dayKey) {
   if (_claims.size > 5e3) _claims.clear();
   return true;
 }
+function releaseAdvisoryBasket(userId, direction, dayKey) {
+  const dir = String(direction || "").toUpperCase();
+  if (dir !== "BUY" && dir !== "SELL") return false;
+  const k2 = `${userId}|${dir}`;
+  if (_claims.get(k2) !== dayKey) return false;
+  _claims.delete(k2);
+  return true;
+}
 function advisoryReducedLots(lots) {
   const v2 = Number(lots);
   if (!Number.isFinite(v2) || v2 <= 0) return 0.01;
   return Math.max(0.01, Math.floor(v2 * 0.5 * 100) / 100);
+}
+
+// server/services/brain-trade-time.ts
+function brainBucketDate(closedAt, createdAt) {
+  for (const v2 of [closedAt, createdAt]) {
+    if (v2 == null || v2 === "") continue;
+    const d = v2 instanceof Date ? v2 : new Date(v2);
+    if (Number.isFinite(d.getTime())) return d;
+  }
+  return null;
+}
+function brainBucketHour(closedAt, createdAt) {
+  return brainBucketDate(closedAt, createdAt)?.getUTCHours() ?? 0;
+}
+function brainBucketDay(closedAt, createdAt) {
+  return brainBucketDate(closedAt, createdAt)?.getUTCDay() ?? 0;
 }
 
 // server/routes.ts
@@ -108793,9 +108851,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "613979f7-dirty";
-var BUILD_BRANCH = "fix/fx-bos-conflict-rescue";
-var BUILT_AT = "2026-12-17T15:07:11.010Z";
+var BUILD_COMMIT = "e01078b2-dirty";
+var BUILD_BRANCH = "fix/fx-tl-gate-closed-at";
+var BUILT_AT = "2026-12-17T15:27:22.147Z";
 
 // server/stripe.ts
 init_db();
@@ -124842,8 +124900,11 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               confluenceConflicts: _confluenceConflicts,
               conflictType: _confluenceConflicts ? _bos?.type ?? null : null
             });
-            const _advisoryRescue = _rescueDecision.eligible && claimAdvisoryBasket(token.userId, preConfirmSignal, todayPropTradingDayKey());
+            const _rescueDayKey = todayPropTradingDayKey();
+            const _advisoryRescue = _rescueDecision.eligible && claimAdvisoryBasket(token.userId, preConfirmSignal, _rescueDayKey);
             aiConfirmation.advisoryRescue = _advisoryRescue;
+            aiConfirmation.advisoryBasketDayKey = _advisoryRescue ? _rescueDayKey : null;
+            aiConfirmation.advisoryBasketDirection = _advisoryRescue ? preConfirmSignal : null;
             const _effectiveAdvisory = _advisoryOverride || _advisoryRescue;
             if (_rescueDecision.eligible && !_advisoryRescue) {
               console.log(`[AI Gate] ${sanitizedSymbol} advisory rescue eligible (proposed ${_propConf}%) but basket cap already claimed for ${preConfirmSignal} today \u2014 blocked, no correlated second fill.`);
@@ -125386,6 +125447,7 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
       }
       let tlGateBlocked = false;
       let tlGateReason = "";
+      let _tlOpenedTotal = 0;
       let mt5PerTradeCapBlocked = false;
       let mt5PerTradeCapReason = "";
       if (analysis.signal !== "NEUTRAL") {
@@ -126212,6 +126274,7 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
                     });
                     if (connResult.success) {
                       _tlOpenedCount++;
+                      _tlOpenedTotal++;
                       await storage.updateTradelockerConnection(tlConn.id, {
                         tradeCount: tlConn.tradeCount + 1,
                         lastConnectedAt: /* @__PURE__ */ new Date(),
@@ -126363,6 +126426,26 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
       }
       if (shouldMT5Execute) {
         global.mt5TradeCooldowns[mt5TradeKey] = nowForMT5;
+      }
+      if (aiConfirmation?.advisoryRescue && _tlOpenedTotal === 0 && !shouldMT5Execute) {
+        const _downstreamReason = tlGateBlocked && tlGateReason ? tlGateReason : tlFullGatesBlocked && tlFullGateReason ? tlFullGateReason : globalDailyCapBlocked ? "Global daily trade cap reached (weekly plan)" : propFirmDrawdownBlocked ? "Prop firm drawdown/overnight guard blocked execution" : mt5PerTradeCapBlocked && mt5PerTradeCapReason ? `MT5-only: ${mt5PerTradeCapReason}` : mt5CooldownActive ? `MT5 cooldown active (${mt5CooldownMinutes}m per symbol)` : _tlSkips.length ? _tlSkips.join(" | ") : analysis.signal === "NEUTRAL" ? "Signal neutralised downstream of the AI gate" : !analysis.tradePlan ? "No trade plan downstream of the AI gate" : analysis.confidence < MIN_CONFIDENCE_FOR_AUTO_TRADE ? `Confidence ${analysis.confidence}% below auto-trade floor ${MIN_CONFIDENCE_FOR_AUTO_TRADE}%` : "";
+        if (_downstreamReason) {
+          const _released = releaseAdvisoryBasket(
+            token.userId,
+            aiConfirmation.advisoryBasketDirection || preConfirmSignal,
+            aiConfirmation.advisoryBasketDayKey || todayPropTradingDayKey()
+          );
+          aiConfirmation.advisoryBasketReleased = _released;
+          console.log(`[AI Gate] ${sanitizedSymbol} advisory rescue blocked downstream (${_downstreamReason}) \u2014 basket slot ${_released ? "RELEASED for a later eligible setup today" : "not held (already released/rolled)"}.`);
+          _markGateBlock(_downstreamReason);
+          void Promise.resolve().then(() => (init_fx_prop_shadow(), fx_prop_shadow_exports)).then((m) => m.stampPropConfirmTlBlock({
+            userId: token.userId,
+            symbol: sanitizedSymbol,
+            direction: preConfirmSignal,
+            reason: _downstreamReason
+          })).catch(() => {
+          });
+        }
       }
       const mt5CooldownRemaining = mt5CooldownActive ? Math.round((MT5_TRADE_COOLDOWN_MS - (nowForMT5 - lastMT5TradeTime)) / 1e3) : 0;
       let recommendedSession = 0;
@@ -131657,8 +131740,12 @@ Format each recommendation as a clear, concise action item.`;
         // Close time, for the consecutive-loss streak. `timestamp` above is the
         // OPEN time, which orders fills wrongly when a later entry closes first.
         closedTs: t.closedAt ? new Date(t.closedAt).getTime() : t.createdAt ? new Date(t.createdAt).getTime() : 0,
-        hour: t.createdAt ? new Date(t.createdAt).getUTCHours() : 0,
-        day: t.createdAt ? new Date(t.createdAt).getUTCDay() : 0,
+        // Session/hour/day bucket by CLOSE time, not import time
+        // (Dec 17 TL Gate audit: reconciled history all created_at in
+        // one NY-session import fabricated the session win rates
+        // Gate 2e blocks on). created_at is fallback only.
+        hour: brainBucketHour(t.closedAt, t.createdAt),
+        day: brainBucketDay(t.closedAt, t.createdAt),
         notes: t.notes
       })),
       ...paperClosed.map((t) => {
