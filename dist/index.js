@@ -71518,6 +71518,57 @@ var init_sol_brain = __esm({
   }
 });
 
+// server/services/sol-mechanics.ts
+function solMechanicsOn() {
+  return process.env.SOL_MECHANICS_FIX !== "off";
+}
+function solCoinAlreadyOpen(open2, mint, symbol) {
+  if (!solMechanicsOn()) return false;
+  return open2.some((p2) => p2.status === "open" && (!!mint && p2.mint === mint || !mint && !!symbol && p2.symbol === symbol));
+}
+function solReentryBlocked(closed, mint, nowMs = Date.now()) {
+  if (!solMechanicsOn() || !mint) return false;
+  return closed.some((p2) => {
+    if (p2.mint !== mint || !p2.closedAt) return false;
+    const age = nowMs - new Date(p2.closedAt).getTime();
+    if (!(age >= 0)) return false;
+    const window = p2.closePnlPct != null && p2.closePnlPct < 0 ? SOL_REENTRY_LOSS_MS : SOL_REENTRY_BASE_MS;
+    return age < window;
+  });
+}
+function solEntryPriceFresh(scanPrice, refPrice, secondPrice) {
+  if (!(scanPrice > 0) || !(refPrice > 0)) return false;
+  const maxDiff = Number(process.env.SOL_ENTRY_FRESH_MAX_DIFF_PCT) > 0 ? Number(process.env.SOL_ENTRY_FRESH_MAX_DIFF_PCT) : 5;
+  const apart = (a, b) => Math.abs(a - b) / Math.min(a, b) * 100;
+  if (!solMechanicsOn()) return apart(scanPrice, refPrice) <= 15;
+  if (apart(scanPrice, refPrice) > maxDiff) return false;
+  if (secondPrice != null && secondPrice > 0 && apart(refPrice, secondPrice) > maxDiff) return false;
+  return true;
+}
+function solStopVelocityExit(args) {
+  if (!solMechanicsOn()) return false;
+  const { entryPrice, lastPrice, currentPrice, slPct } = args;
+  if (!(entryPrice > 0) || !(lastPrice > 0) || !(currentPrice > 0) || !(slPct > 0)) return false;
+  const gainPct = (currentPrice - entryPrice) / entryPrice * 100;
+  const pollDropPct = (lastPrice - currentPrice) / entryPrice * 100;
+  return gainPct <= -0.6 * slPct && pollDropPct >= 0.4 * slPct;
+}
+function solGapPrintNeedsConfirm(args) {
+  if (!solMechanicsOn()) return false;
+  const { entryPrice, lastPrice, currentPrice, slPct } = args;
+  if (!(entryPrice > 0) || !(lastPrice > 0) || !(currentPrice > 0) || !(slPct > 0)) return false;
+  const pollDropPct = (lastPrice - currentPrice) / entryPrice * 100;
+  return pollDropPct > 3 * slPct;
+}
+var SOL_REENTRY_BASE_MS, SOL_REENTRY_LOSS_MS;
+var init_sol_mechanics = __esm({
+  "server/services/sol-mechanics.ts"() {
+    "use strict";
+    SOL_REENTRY_BASE_MS = 30 * 60 * 1e3;
+    SOL_REENTRY_LOSS_MS = 2 * 60 * 60 * 1e3;
+  }
+});
+
 // server/services/sol-engine.ts
 var sol_engine_exports = {};
 __export(sol_engine_exports, {
@@ -71591,6 +71642,11 @@ async function confirmBigUpMove(mint, sample, lastGood) {
   const jp = (await fetchJupiterPrices([mint]).catch(() => ({})))[mint];
   return !!jp && pctApart(sample, jp) <= SOL_SOURCE_AGREE_PCT;
 }
+async function confirmGapDownPrint(pos, sample, lastGood) {
+  if (!solGapPrintNeedsConfirm({ entryPrice: pos.entryPrice, lastPrice: lastGood, currentPrice: sample, slPct: pos.slPct })) return true;
+  const jp = (await fetchJupiterPrices([pos.mint]).catch(() => ({})))[pos.mint];
+  return !!jp && pctApart(sample, jp) <= SOL_SOURCE_AGREE_PCT;
+}
 async function referenceEntryPrice(state, symbol, mint, scanPrice) {
   if (!mint || !(scanPrice > 0)) return null;
   const ref = (await fetchPricesByMint([mint]).catch(() => ({})))[mint];
@@ -71601,6 +71657,13 @@ async function referenceEntryPrice(state, symbol, mint, scanPrice) {
   if (pctApart(scanPrice, ref) > SOL_ENTRY_PRICE_MAX_DIFF_PCT) {
     addActivity2(state, { type: "info", message: `\u26A0\uFE0F ${symbol}: scan price $${scanPrice} vs reference $${ref} (${pctApart(scanPrice, ref).toFixed(0)}% apart) \u2014 entry skipped` });
     return null;
+  }
+  if (solMechanicsOn()) {
+    const second = (await fetchJupiterPrices([mint]).catch(() => ({})))[mint] ?? null;
+    if (!solEntryPriceFresh(scanPrice, ref, second)) {
+      addActivity2(state, { type: "info", message: `\u26A0\uFE0F ${symbol}: entry price not fresh (scan $${scanPrice} vs ref $${ref}${second ? ` vs jupiter $${second}` : ""}) \u2014 entry skipped` });
+      return null;
+    }
   }
   return ref;
 }
@@ -72706,6 +72769,10 @@ async function monitorPaperPositions(userId, state) {
       addActivity2(state, { type: "info", message: `\u26A0\uFE0F ${pos.symbol}: +${((fresh - lastGood) / lastGood * 100).toFixed(0)}% jump ($${lastGood} \u2192 $${fresh}) not confirmed by a second source \u2014 ignored this cycle` });
       continue;
     }
+    if (fresh && !await confirmGapDownPrint(pos, fresh, lastGood)) {
+      addActivity2(state, { type: "info", message: `\u26A0\uFE0F ${pos.symbol}: gap-down print $${fresh} vs last $${lastGood} not confirmed by a second source \u2014 ignored this cycle` });
+      continue;
+    }
     pos.currentPrice = currentPrice;
     const gainPct = (currentPrice - pos.entryPrice) / pos.entryPrice * 100;
     if (!pos.peakPrice || currentPrice > pos.peakPrice) {
@@ -72740,7 +72807,8 @@ async function monitorPaperPositions(userId, state) {
       }
     }
     const isWin = gainPct >= pos.targetPct;
-    const isLoss = gainPct <= -pos.slPct;
+    const isVelocity = !!fresh && solStopVelocityExit({ entryPrice: pos.entryPrice, lastPrice: lastGood, currentPrice, slPct: pos.slPct });
+    const isLoss = gainPct <= -pos.slPct || isVelocity;
     let lrBreakeven = false;
     if (solLearnedRulesOn()) {
       const tgGuard = await solTrailGuardFor(userId, pos.strategyId, pos.symbol);
@@ -72782,7 +72850,7 @@ async function monitorPaperPositions(userId, state) {
       pos.grossPnlPct = wholeGain;
       pos.closePnlPct = netPct;
       pos.closeReason = reason;
-      pos.exitReason = reason;
+      pos.exitReason = isVelocity && reason === "sl" ? "sl_velocity" : reason;
       if (unpriced) {
         pos.closePnlPct = void 0;
         pos.exitReason = "max_hold_unpriced";
@@ -72919,7 +72987,9 @@ async function evaluateShadowEntries(userId, state, scanResult) {
       const mint = analysis.token.address;
       if (!mint) continue;
       if (openAll.some((p2) => p2.mint === mint && p2.strategyId === strat.id)) continue;
+      if (solCoinAlreadyOpen(openAll, mint, analysis.token.symbol)) continue;
       if (state.closedShadowPositions.some((p2) => p2.mint === mint && p2.strategyId === strat.id && !!p2.closedAt && Date.now() - new Date(p2.closedAt).getTime() < SOL_REENTRY_COOLDOWN_MS)) continue;
+      if (solReentryBlocked(state.closedShadowPositions, mint)) continue;
       const scanPrice = parseFloat(analysis.token.priceUsd) || 0;
       if (scanPrice <= 0) continue;
       const tokenPrice = await referenceEntryPrice(state, analysis.token.symbol, mint, scanPrice);
@@ -73098,6 +73168,7 @@ async function monitorShadowPositions(userId, state) {
     const lastGood = pos.currentPrice > 0 ? pos.currentPrice : pos.entryPrice;
     if (isBadPriceSample(currentPrice, lastGood)) continue;
     if (fresh && !await confirmBigUpMove(pos.mint, fresh, lastGood)) continue;
+    if (fresh && !await confirmGapDownPrint(pos, fresh, lastGood)) continue;
     pos.currentPrice = currentPrice;
     if (!pos.peakPrice || currentPrice > pos.peakPrice) pos.peakPrice = currentPrice;
     const rawGainPct = (currentPrice - pos.entryPrice) / pos.entryPrice * 100;
@@ -73114,7 +73185,8 @@ async function monitorShadowPositions(userId, state) {
       });
     }
     const isWin = rawGainPct >= pos.targetPct;
-    const isLoss = rawGainPct <= -pos.slPct;
+    const isVelocity = !!fresh && solStopVelocityExit({ entryPrice: pos.entryPrice, lastPrice: lastGood, currentPrice, slPct: pos.slPct });
+    const isLoss = rawGainPct <= -pos.slPct || isVelocity;
     let lrReason = null;
     if (solLearnedRulesOn() && !isWin && !isLoss && !isMaxHold) {
       const tgGuard = await solTrailGuardFor(userId, pos.strategyId, pos.symbol);
@@ -73149,7 +73221,7 @@ async function monitorShadowPositions(userId, state) {
       pos.closedAt = (/* @__PURE__ */ new Date()).toISOString();
       pos.grossPnlPct = unpriced ? void 0 : gainPct;
       pos.closePnlPct = unpriced ? void 0 : gainPct - (pos.costPct ?? 0);
-      pos.exitReason = unpriced ? "max_hold_unpriced" : reason;
+      pos.exitReason = unpriced ? "max_hold_unpriced" : isVelocity && reason === "sl" ? "sl_velocity" : reason;
       pos.closeReason = reason;
       Promise.resolve().then(() => (init_sol_shadow_stats(), sol_shadow_stats_exports)).then((m) => m.recordSolShadowClose({
         positionId: pos.id,
@@ -73544,7 +73616,7 @@ async function runScan(userId, state, triggerToken) {
         }
         if (state.autoTradeEnabled && paperSizeSOL > 0 && tokenPrice > 0) {
           const alreadyOpen = state.paperPositions.some((p2) => p2.status === "open" && (p2.mint === tokenMint || p2.symbol === analysis.token.symbol));
-          const recentlyClosed = state.closedPaperPositions.some((p2) => p2.mint === tokenMint && !!p2.closedAt && Date.now() - new Date(p2.closedAt).getTime() < SOL_REENTRY_COOLDOWN_MS);
+          const recentlyClosed = state.closedPaperPositions.some((p2) => p2.mint === tokenMint && !!p2.closedAt && Date.now() - new Date(p2.closedAt).getTime() < SOL_REENTRY_COOLDOWN_MS) || solReentryBlocked(state.closedPaperPositions, tokenMint);
           const paperEntryPrice = !alreadyOpen && !recentlyClosed ? await referenceEntryPrice(state, analysis.token.symbol, tokenMint, tokenPrice) : null;
           if (paperEntryPrice) {
             const paperStop = state.config.stopOrdersEnabled ? paperEntryPrice * (1 - cappedSlPct(state.autoTradeSL) / 100) : void 0;
@@ -73593,8 +73665,8 @@ async function runScan(userId, state, triggerToken) {
           }
         }
         if (state.liveTradeEnabled && sizeSOL > 0 && tokenPrice > 0) {
-          const alreadyOpen = state.livePositions.some((p2) => p2.symbol === analysis.token.symbol && p2.status === "open");
-          const alreadyQueued = state.pendingSignals.some((s) => s.symbol === analysis.token.symbol);
+          const alreadyOpen = state.livePositions.some((p2) => p2.symbol === analysis.token.symbol && p2.status === "open") || solCoinAlreadyOpen(state.livePositions, tokenMint, analysis.token.symbol) || solReentryBlocked(state.closedLivePositions, tokenMint);
+          const alreadyQueued = state.pendingSignals.some((s) => s.symbol === analysis.token.symbol || !!tokenMint && s.mint === tokenMint);
           const SIGNAL_COOLDOWN_MS = 5 * 60 * 1e3;
           const lastRejected = state.signalCooldowns.get(tokenMint);
           const onCooldown = lastRejected && Date.now() - lastRejected < SIGNAL_COOLDOWN_MS;
@@ -74408,6 +74480,7 @@ var init_sol_engine = __esm({
     init_sol_learned_rules();
     init_trail_guards();
     init_trail_brain();
+    init_sol_mechanics();
     SOL_BRAIN_ENABLED = true;
     SOL_BRAIN_GATING = true;
     SOL_CONFLUENCE_REQUIRED = 2;
@@ -109016,9 +109089,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "4ae87c67-dirty";
-var BUILD_BRANCH = "fix/kalshi-spread-explore";
-var BUILT_AT = "2026-12-17T22:28:39.723Z";
+var BUILD_COMMIT = "41a22156-dirty";
+var BUILD_BRANCH = "fix/sol-mechanics";
+var BUILT_AT = "2026-12-17T23:09:01.889Z";
 
 // server/stripe.ts
 init_db();
