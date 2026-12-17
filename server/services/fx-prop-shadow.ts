@@ -84,12 +84,16 @@ export function propConfirmVerdict(i: PropConfirmInput): {
   const levelsOk = !!direction && entry > 0 && sl > 0 && tp > 0 && entry !== sl &&
     (direction === 'BUY' ? sl < entry && tp > entry : sl > entry && tp < entry);
   const acted = String(i.decision || '').toUpperCase() === 'CONFIRMED';
-  return {
-    grade: levelsOk,
-    direction,
-    acted,
-    gateResult: acted ? 'filled' : `blocked:${i.stage || 'rejected'}`,
-  };
+  // Advisory rescue rows are decision=REJECTED by construction (the
+  // model said PASS/no; the rescue exempted the veto), so acted can
+  // never read true at grade time even when the rescue fills on
+  // TradeLocker. Label pending-execution honestly here;
+  // stampPropConfirmExecution writes the real outcome (acted/gate)
+  // once the fan-out finishes.
+  const gateResult = acted ? 'filled'
+    : i.advisoryRescue ? 'advisory_rescue_pending_execution'
+    : `blocked:${i.stage || 'rejected'}`;
+  return { grade: levelsOk, direction, acted, gateResult };
 }
 
 export function shouldGradeNow(key: string, now = Date.now()): boolean {
@@ -127,7 +131,7 @@ export function gradePropConfirm(i: PropConfirmInput): void {
       symbol: i.symbol, acted: v.acted, picked: true,
       aiStatus: i.stage || null, direction: v.direction,
       score: i.confidence ?? null,
-      terms: { source: 'mt5_confirm', decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, tl_gate_block: null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue, bos_type: i.bosType ?? null, bos_direction: i.bosDirection ?? null, confluence_conflict: !!i.confluenceConflict, bos_candles_ago: i.bosCandlesAgo ?? null },
+      terms: { source: 'mt5_confirm', decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, tl_gate_block: null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue, bos_type: i.bosType ?? null, bos_direction: i.bosDirection ?? null, confluence_conflict: !!i.confluenceConflict, bos_candles_ago: i.bosCandlesAgo ?? null, execution_outcome: null, tl_opened_total: null, ea_execute: null, tl_skip: null },
       entry: i.entry, sl: i.stopLoss, tp: i.takeProfit,
       gateResult: v.gateResult,
     });
@@ -172,6 +176,60 @@ export function stampPropConfirmTlBlock(i: {
                          AND created_at > now() - interval '20 minutes'
                        ORDER BY created_at DESC LIMIT 1)`,
         [i.userId, i.symbol, dir, reason]);
+      return (r.rowCount ?? 0) > 0;
+    } catch { return false; }
+  };
+  void (async () => {
+    if (await attempt()) return;
+    await new Promise((res) => setTimeout(res, 3000));
+    if (await attempt()) return;
+    await new Promise((res) => setTimeout(res, 7000));
+    await attempt();
+  })().catch(() => {});
+}
+
+/** Stamp the EXECUTION outcome onto a rescue prop_confirm row once
+ *  the TradeLocker fan-out finishes (Dec 17 trace): acted/gate_result
+ *  were set at grade time from decision=CONFIRMED, which a rescue
+ *  (decision=REJECTED by construction) can never satisfy — acted read
+ *  false even on a fill, and the real stop (chart-autotrade env off)
+ *  lived only in mt5_confirm_diag.tl_skip. Matches only the newest
+ *  advisoryRescue row for user/symbol/direction in the dedupe window
+ *  so a deduped non-rescue row is never relabeled. Fire-and-forget,
+ *  never throws; retries cover the async grade insert. */
+export function stampPropConfirmExecution(i: {
+  userId: number; symbol: string; direction: string;
+  tlOpenedTotal: number; eaExecute: boolean;
+  tlSkipReason?: string | null; gateResult?: string | null;
+}): void {
+  const dir = String(i.direction || '').toUpperCase();
+  if (dir !== 'BUY' && dir !== 'SELL') return;
+  const opened = Math.max(0, Math.floor(Number(i.tlOpenedTotal) || 0));
+  const outcome = opened > 0 ? 'tl_filled'
+    : i.eaExecute ? 'ea_execute_no_tl_fill' : 'no_tl_fill';
+  const gate = opened > 0 ? 'filled'
+    : (String(i.gateResult || '').trim() || 'blocked:no_tl_fill');
+  const skip = String(i.tlSkipReason || '').slice(0, 500) || null;
+  const attempt = async (): Promise<boolean> => {
+    try {
+      const r = await pool.query(
+        `UPDATE fx_decision_shadow
+            SET acted = $4::boolean,
+                gate_result = $5::text,
+                terms = COALESCE(terms, '{}'::jsonb)
+                        || jsonb_build_object(
+                             'execution_outcome', $6::text,
+                             'tl_opened_total', $7::int,
+                             'ea_execute', $8::boolean,
+                             'tl_skip', $9::text,
+                             'tl_gate_block', CASE WHEN $4::boolean THEN NULL ELSE $9::text END)
+          WHERE id = (SELECT id FROM fx_decision_shadow
+                       WHERE user_id=$1 AND symbol=$2 AND direction=$3
+                         AND mode='prop_confirm'
+                         AND terms->>'advisoryRescue' = 'true'
+                         AND created_at > now() - interval '20 minutes'
+                       ORDER BY created_at DESC LIMIT 1)`,
+        [i.userId, i.symbol, dir, opened > 0, gate, outcome, opened, !!i.eaExecute, skip]);
       return (r.rowCount ?? 0) > 0;
     } catch { return false; }
   };
