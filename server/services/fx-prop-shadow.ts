@@ -46,6 +46,10 @@ export interface PropConfirmInput {
   aiConfidence?: number | null;
   smcVerdict?: string | null;
   advisoryRescue?: boolean;
+  bosType?: string | null;
+  bosDirection?: string | null;
+  confluenceConflict?: boolean;
+  bosCandlesAgo?: number | null;
   candles?: Array<{ t?: any; h?: number; l?: number; c?: number }>;
 }
 
@@ -123,7 +127,7 @@ export function gradePropConfirm(i: PropConfirmInput): void {
       symbol: i.symbol, acted: v.acted, picked: true,
       aiStatus: i.stage || null, direction: v.direction,
       score: i.confidence ?? null,
-      terms: { source: 'mt5_confirm', decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue },
+      terms: { source: 'mt5_confirm', decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue, bos_type: i.bosType ?? null, bos_direction: i.bosDirection ?? null, confluence_conflict: !!i.confluenceConflict, bos_candles_ago: i.bosCandlesAgo ?? null },
       entry: i.entry, sl: i.stopLoss, tp: i.takeProfit,
       gateResult: v.gateResult,
     });

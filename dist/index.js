@@ -88407,7 +88407,7 @@ function gradePropConfirm(i) {
       aiStatus: i.stage || null,
       direction: v2.direction,
       score: i.confidence ?? null,
-      terms: { source: "mt5_confirm", decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue },
+      terms: { source: "mt5_confirm", decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue, bos_type: i.bosType ?? null, bos_direction: i.bosDirection ?? null, confluence_conflict: !!i.confluenceConflict, bos_candles_ago: i.bosCandlesAgo ?? null },
       entry: i.entry,
       sl: i.stopLoss,
       tp: i.takeProfit,
@@ -107992,8 +107992,9 @@ function advisoryRescueDecision(i) {
   const aiConf = Number(i.aiConfidence);
   if (!Number.isFinite(aiConf) || aiConf <= 0) return { eligible: false, reason: "no_clean_verdict" };
   if (i.smcVerdict !== "PASS") return { eligible: false, reason: "smc_not_pass_no_veto_to_exempt" };
-  if (i.confluenceConflicts) return { eligible: false, reason: "bos_choch_conflict" };
-  return { eligible: true, reason: "advisory_rescue" };
+  if (i.confluenceConflicts && i.conflictType === "CHOCH") return { eligible: false, reason: "choch_conflict" };
+  if (i.confluenceConflicts && i.conflictType !== "BOS") return { eligible: false, reason: "unknown_conflict_type" };
+  return { eligible: true, reason: i.confluenceConflicts ? "advisory_rescue_bos_conflict" : "advisory_rescue" };
 }
 var _claims = /* @__PURE__ */ new Map();
 function claimAdvisoryBasket(userId, direction, dayKey) {
@@ -108792,9 +108793,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "db25155a-dirty";
-var BUILD_BRANCH = "fix/fx-advisory-rescue";
-var BUILT_AT = "2026-12-17T13:12:22.797Z";
+var BUILD_COMMIT = "613979f7-dirty";
+var BUILD_BRANCH = "fix/fx-bos-conflict-rescue";
+var BUILT_AT = "2026-12-17T15:07:11.010Z";
 
 // server/stripe.ts
 init_db();
@@ -124828,12 +124829,18 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
             }
             const _smcOn = isSMCStrategyEnabled2(token.userId);
             const _smcSaysNo = _smcOn && aiConfirmation.smcVerdict === "PASS";
+            const _bos = smcContext?.bosCHOCH;
+            aiConfirmation.bosType = _bos?.detected ? _bos.type : null;
+            aiConfirmation.bosDirection = _bos?.detected ? _bos.direction : null;
+            aiConfirmation.confluenceConflict = _confluenceConflicts;
+            aiConfirmation.bosCandlesAgo = _bos?.detected ? _bos.candlesAgo : null;
             const _rescueDecision = advisoryRescueDecision({
               proposedConfidence: _propConf,
               aiConfidence: aiConfirmation.aiConfidence,
               aiErrored: _aiErrored,
               smcVerdict: aiConfirmation.smcVerdict,
-              confluenceConflicts: _confluenceConflicts
+              confluenceConflicts: _confluenceConflicts,
+              conflictType: _confluenceConflicts ? _bos?.type ?? null : null
             });
             const _advisoryRescue = _rescueDecision.eligible && claimAdvisoryBasket(token.userId, preConfirmSignal, todayPropTradingDayKey());
             aiConfirmation.advisoryRescue = _advisoryRescue;
@@ -124846,6 +124853,10 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
             }
             const _wpDiag = _cdiag.watchPlan;
             const _rawVerdictLog = {
+              bosType: aiConfirmation.bosType ?? null,
+              bosDirection: aiConfirmation.bosDirection ?? null,
+              confluenceConflict: !!aiConfirmation.confluenceConflict,
+              bosCandlesAgo: aiConfirmation.bosCandlesAgo ?? null,
               modelConfirmed: _modelVerdict.confirmed,
               confidenceDefaulted: _modelVerdict.confidenceDefaulted,
               ..._budgetDegraded ? { aiMode: _budgetDegrade.AI_BUDGET_DEGRADED_MODE } : {},
@@ -125259,7 +125270,11 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
         timeframe: sanitizedTimeframe,
         aiConfidence: aiConfirmation?.aiConfidence ?? null,
         smcVerdict: aiConfirmation?.smcVerdict ?? null,
-        advisoryRescue: !!aiConfirmation?.advisoryRescue
+        advisoryRescue: !!aiConfirmation?.advisoryRescue,
+        bosType: aiConfirmation?.bosType ?? null,
+        bosDirection: aiConfirmation?.bosDirection ?? null,
+        confluenceConflict: !!aiConfirmation?.confluenceConflict,
+        bosCandlesAgo: aiConfirmation?.bosCandlesAgo ?? null
       })).catch(() => {
       });
       const useRiskPercent = matchingEA?.useRiskPercent ?? true;

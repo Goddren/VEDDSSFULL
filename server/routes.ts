@@ -11695,15 +11695,27 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
             // A >=88 setup with a CLEAN verdict (model answered, not
             // error/budget) and no BOS/CHOCH conflict is exempt from the
             // PASS veto and trades reduced-size ADVISORY_OVERRIDE, max 1
+            // (BOS-only conflict eligible since Dec 17 audit — conflict-
+            // blocked >=88 won 7/8 +2.76R, all BOS; only CHOCH blocks),
             // per direction per prop day (basket cap vs correlated
             // fills). <88 stays blocked; MTF/AI threshold untouched.
             // Kill switch FX_ADVISORY_RESCUE=off.
+            // BOS-conflict audit stamps (Dec 17): conflict/type were
+            // unstamped, forcing a journal join. Stamp on the verdict
+            // object so confirmation log + prop_confirm terms carry
+            // bos_type/direction/conflict/candles_ago directly.
+            const _bos = smcContext?.bosCHOCH;
+            (aiConfirmation as any).bosType = _bos?.detected ? _bos.type : null;
+            (aiConfirmation as any).bosDirection = _bos?.detected ? _bos.direction : null;
+            (aiConfirmation as any).confluenceConflict = _confluenceConflicts;
+            (aiConfirmation as any).bosCandlesAgo = _bos?.detected ? _bos.candlesAgo : null;
             const _rescueDecision = advisoryRescueDecision({
               proposedConfidence: _propConf,
               aiConfidence: aiConfirmation.aiConfidence,
               aiErrored: _aiErrored,
               smcVerdict: aiConfirmation.smcVerdict,
               confluenceConflicts: _confluenceConflicts,
+              conflictType: _confluenceConflicts ? (_bos?.type ?? null) : null,
             });
             const _advisoryRescue = _rescueDecision.eligible
               && claimAdvisoryBasket(token.userId, preConfirmSignal, todayPropTradingDayKey());
@@ -11724,6 +11736,10 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
             // indistinguishable from ordinary ones).
             const _wpDiag = (_cdiag as any).watchPlan;
             const _rawVerdictLog = {
+              bosType: (aiConfirmation as any).bosType ?? null,
+              bosDirection: (aiConfirmation as any).bosDirection ?? null,
+              confluenceConflict: !!(aiConfirmation as any).confluenceConflict,
+              bosCandlesAgo: (aiConfirmation as any).bosCandlesAgo ?? null,
               modelConfirmed: _modelVerdict.confirmed,
               confidenceDefaulted: _modelVerdict.confidenceDefaulted,
               ...(_budgetDegraded ? { aiMode: _budgetDegrade.AI_BUDGET_DEGRADED_MODE } : {}),
@@ -12229,6 +12245,10 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
         aiConfidence: aiConfirmation?.aiConfidence ?? null,
         smcVerdict: aiConfirmation?.smcVerdict ?? null,
         advisoryRescue: !!(aiConfirmation as any)?.advisoryRescue,
+        bosType: (aiConfirmation as any)?.bosType ?? null,
+        bosDirection: (aiConfirmation as any)?.bosDirection ?? null,
+        confluenceConflict: !!(aiConfirmation as any)?.confluenceConflict,
+        bosCandlesAgo: (aiConfirmation as any)?.bosCandlesAgo ?? null,
       })).catch(() => {});
 
       // Calculate position sizing — priority: EA override → live engine riskPerTrade → 1% default

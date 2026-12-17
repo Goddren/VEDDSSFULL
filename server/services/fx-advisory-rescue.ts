@@ -11,13 +11,23 @@
 //
 // Scoped fix (Chris tap Dec 17): a setup at proposed >=88 with a CLEAN
 // AI verdict (the model actually answered — not error/budget/credits)
-// and no active BOS/CHOCH structural conflict is exempt from the SMC
+// and no active CHOCH structural conflict is exempt from the SMC
 // PASS hard veto and trades as a reduced-size ADVISORY_OVERRIDE entry.
 // Score <88 stays blocked, MTF stays strict, AI_MIN_CONFIDENCE is NOT
 // lowered. Basket cap: max 1 advisory-rescue entry per direction per
 // prop trading day, so one macro move cannot fill 7 correlated prop
 // positions (the audit's wins came in same-minute baskets).
 // Kill switch: FX_ADVISORY_RESCUE=off restores the SMC PASS hard veto.
+//
+// BOS-conflict follow-up (Chris tap Dec 17, counterfactual audit):
+// conflict-blocked >=88 setups won 7/8, +2.76R deduped — better than
+// non-conflict (70%, +2.19R); every conflict case was BOS (CHOCH
+// conflict n=0). The BOS detector reads bullish by default (74% of
+// reads), so BOS conflict starved the rescue (14/15 blocked since
+// v386). Only CHOCH conflict (actual reversal against the trade)
+// blocks the rescue now; BOS-only conflict is eligible. Unknown-type
+// conflict fails closed. Detector symmetry is a separate shadow-
+// graded change, NOT included here.
 
 export const ADVISORY_RESCUE_FLOOR = 88;
 
@@ -31,6 +41,7 @@ export interface AdvisoryRescueInput {
   aiErrored?: boolean;             // provider error / budget refusal verdict
   smcVerdict?: string | null;      // CONFIRM | REQUIRE_BETTER_PRICE | PASS
   confluenceConflicts?: boolean;   // active opposite BOS/CHOCH
+  conflictType?: 'BOS' | 'CHOCH' | null; // type of the conflicting break
 }
 
 export interface AdvisoryRescueDecision {
@@ -50,8 +61,9 @@ export function advisoryRescueDecision(i: AdvisoryRescueInput): AdvisoryRescueDe
   const aiConf = Number(i.aiConfidence);
   if (!Number.isFinite(aiConf) || aiConf <= 0) return { eligible: false, reason: 'no_clean_verdict' };
   if (i.smcVerdict !== 'PASS') return { eligible: false, reason: 'smc_not_pass_no_veto_to_exempt' };
-  if (i.confluenceConflicts) return { eligible: false, reason: 'bos_choch_conflict' };
-  return { eligible: true, reason: 'advisory_rescue' };
+  if (i.confluenceConflicts && i.conflictType === 'CHOCH') return { eligible: false, reason: 'choch_conflict' };
+  if (i.confluenceConflicts && i.conflictType !== 'BOS') return { eligible: false, reason: 'unknown_conflict_type' };
+  return { eligible: true, reason: i.confluenceConflicts ? 'advisory_rescue_bos_conflict' : 'advisory_rescue' };
 }
 
 // ── Basket cap: 1 advisory-rescue entry / direction / prop day ─────────────
