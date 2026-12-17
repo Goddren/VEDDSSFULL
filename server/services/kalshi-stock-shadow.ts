@@ -130,7 +130,7 @@ import {
 import {
   winMindOn, winMindActiveOn, classifyRegime, strategyFamily, regimeWouldBlock, confluenceScore,
   spreadFlag, stampWinMind, getWinMindPanelReport,
-  spreadCapBlocks, regimeShadowBlocks, confluenceSizeMultiplier, selectiveGateOn, selectiveGateDecision,
+  spreadCapBlocks, regimeShadowBlocks, confluenceSizeMultiplier, selectiveGateOn, selectiveGateDecision, spreadExploreEligible,
   perpEffectiveSlPct, perpNetTargetPct, perpDedupeVerdict, trailProtectFloorPct,
   htfAlignedOf, h4ClosesFromHourly,
 } from './win-mind';
@@ -2139,7 +2139,7 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
             lane: 'kalshi_perp', userId, tradeRef: `blocked:${mkt.ticker}:${sig.strategy}:${Date.now()}`,
             strategy: sig.strategy, regime, family, regimeWouldBlock: regimeWouldBlock(family, regime),
             confluence: conf.score, confluenceLegs: { ...conf.legs, dedupe: true, opposing: dedupe === 'opposing' },
-            spreadFlag: spreadFlag({ spreadBps, slPct, targetR: RR() }), expectancyBucket: regime,
+            spreadFlag: spreadFlag({ spreadBps, slPct, targetR: RR() }), spreadBps, expectancyBucket: regime,
           });
         }
         continue;
@@ -2159,7 +2159,8 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
         const spreadBlock = spreadCapBlocks({ spreadBps, slPct, targetR: RR() });
         const conf = confluenceScore({ viaPlan: null, htfAligned: aligned0(h4Trend, sig.direction), direction: sig.direction, fundingRate: fundEst?.rate ?? null });
         const decision = selectiveGateOn()
-          ? selectiveGateDecision({ family, regime, htfAligned: aligned0(h4Trend, sig.direction), confluence: conf.score, spreadBlock })
+          ? selectiveGateDecision({ family, regime, htfAligned: aligned0(h4Trend, sig.direction), confluence: conf.score, spreadBlock,
+              spreadExploreEligible: spreadExploreEligible({ spreadBps, slPct, targetR: RR(), htfAligned: aligned0(h4Trend, sig.direction), confluence: conf.score }) })
           : (spreadBlock || regimeShadowBlocks(family, regime)
               ? { action: 'block' as const, reason: spreadBlock ? 'winmind_spread' as const : 'winmind_regime' as const, exploreEligible: false }
               : { action: 'pass' as const, reason: 'regime_fit' as const, exploreEligible: false });
@@ -2170,10 +2171,13 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
             ticker: mkt.ticker, direction: sig.direction, nowMs: now,
           });
           if (exploring) {
-            selectiveTag = 'winmind_explore';
+            const isSpreadExplore = decision.reason === 'winmind_spread';
+            selectiveTag = isSpreadExplore ? 'spread_explore' : 'winmind_explore';
             await logPerpBrainBlocks(userId, [{
               strategy: sig.strategy, ticker: mkt.ticker, underlying: mkt.underlying, direction: sig.direction,
-              reason: 'winmind_selective_explore', bucketDim: 'regime', bucketValue: `${regime}:conf${conf.score}`,
+              reason: isSpreadExplore ? 'spread_explore' : 'winmind_selective_explore',
+              bucketDim: isSpreadExplore ? 'spread' : 'regime',
+              bucketValue: isSpreadExplore ? `${Math.round(spreadBps)}bps` : `${regime}:conf${conf.score}`,
               medianNetPct: null, bucketN: null,
             }]);
           } else {
@@ -2188,7 +2192,7 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
               lane: 'kalshi_perp', userId, tradeRef: `blocked:${mkt.ticker}:${sig.strategy}:${Date.now()}`,
               strategy: sig.strategy, regime, family, regimeWouldBlock: regimeWouldBlock(family, regime),
               confluence: conf.score, confluenceLegs: { ...conf.legs, winmind_active_block: true, winmind_spread_block: spreadBlock, selective_reason: decision.reason },
-              spreadFlag: spreadFlag({ spreadBps, slPct, targetR: RR() }), expectancyBucket: regime,
+              spreadFlag: spreadFlag({ spreadBps, slPct, targetR: RR() }), spreadBps, expectancyBucket: regime,
             });
             continue;
           }
@@ -2282,7 +2286,7 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
               lane: 'kalshi_perp', userId, tradeRef: `blocked:${mkt.ticker}:${sig.strategy}:${now}`,
               strategy: sig.strategy, regime, family, regimeWouldBlock: regimeWouldBlock(family, regime),
               confluence: conf.score, confluenceLegs: { ...conf.legs, htf_opposed_block: true },
-              spreadFlag: spreadFlag({ spreadBps, slPct: effSlPct, targetR: RR() }), expectancyBucket: regime,
+              spreadFlag: spreadFlag({ spreadBps, slPct: effSlPct, targetR: RR() }), spreadBps, expectancyBucket: regime,
             });
           }
           continue;
@@ -2568,7 +2572,7 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
           regimeWouldBlock: regimeWouldBlock(family, regime),
           confluence: conf.score,
           confluenceLegs: { ...conf.legs, brain_warn: brainWarnDims.length > 0, explore: tags.includes('explore') },
-          spreadFlag: spreadFlag({ spreadBps, slPct: effSlPct, targetR: RR() }),
+          spreadFlag: spreadFlag({ spreadBps, slPct: effSlPct, targetR: RR() }), spreadBps,
           expectancyBucket: regime,
         };
       })() : null;
