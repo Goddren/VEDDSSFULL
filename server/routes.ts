@@ -1,7 +1,7 @@
 ﻿import { livePlanRulesText } from './services/engine-plan-rules';
 import { effectiveStreakView } from './services/streak-view';
 import { propTradingDayKey, todayPropTradingDayKey } from './services/prop-trading-day';
-import { advisoryRescueDecision, claimAdvisoryBasket, releaseAdvisoryBasket, advisoryReducedLots } from './services/fx-advisory-rescue';
+import { advisoryRescueDecision, claimAdvisoryBasket, releaseAdvisoryBasket, advisoryReducedLots, rescueTlFanoutAllowed, rescueTlExecuteEnabled, shouldReleaseRescueBasket } from './services/fx-advisory-rescue';
 import { brainBucketHour, brainBucketDay } from './services/brain-trade-time';
 import { aiKeyHealthEnabled, probeProviderKey, noteProbeResult, maybeProbeUserKeys, keyHealthView, keyFingerprint, effectiveKeyHealth, pickActiveSourceProvider, warmKeyHealth } from './services/ai-key-health';
 import { summarizeClosed } from './services/closed-trade-stats';
@@ -13000,11 +13000,24 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
       // CHART_DATA_AUTOTRADE_ENABLED=true. This path placed every oversized,
       // stacked order of 2026-10-13 (−$10.3k, FTUK suspended); the FX live
       // engine remains the trading path. The EA broadcast is unaffected.
+      // Rescue-only re-arm (Dec 17, Chris tap): an advisory rescue
+      // (score >=88, clean verdict, basket-capped, half size) may enter
+      // the fan-out with chart autotrade still OFF — every per-account
+      // gate inside the loop still applies. Ordinary chart-data signals
+      // stay off; do NOT flip CHART_DATA_AUTOTRADE_ENABLED for this.
+      // Kill switch FX_RESCUE_TL_EXECUTE=off.
       const _chartAutoOn = process.env.CHART_DATA_AUTOTRADE_ENABLED === 'true';
-      if (!_chartAutoOn && !tlGateBlocked && analysis.signal !== 'NEUTRAL' && analysis.tradePlan) {
-        _markTlSkip('fan-out', 'CHART-DATA AUTOTRADE OFF (set CHART_DATA_AUTOTRADE_ENABLED=true to re-enable)');
+      const _isAdvisoryRescue = !!(aiConfirmation as any)?.advisoryRescue;
+      const _fanoutAllowed = rescueTlFanoutAllowed({ chartAutoOn: _chartAutoOn, advisoryRescue: _isAdvisoryRescue });
+      if (!_fanoutAllowed && !tlGateBlocked && analysis.signal !== 'NEUTRAL' && analysis.tradePlan) {
+        _markTlSkip('fan-out', _isAdvisoryRescue && !rescueTlExecuteEnabled()
+          ? 'RESCUE TL EXECUTE OFF (FX_RESCUE_TL_EXECUTE=off)'
+          : 'CHART-DATA AUTOTRADE OFF (set CHART_DATA_AUTOTRADE_ENABLED=true to re-enable)');
       }
-      if (_chartAutoOn && !tlGateBlocked && analysis.signal !== 'NEUTRAL' &&
+      if (_fanoutAllowed && !_chartAutoOn && _isAdvisoryRescue && !tlGateBlocked && analysis.signal !== 'NEUTRAL' && analysis.tradePlan) {
+        console.log(`[AI Gate] ${sanitizedSymbol} advisory rescue TL execute: fan-out entered rescue-only (chart autotrade remains OFF, basket-capped, half size).`);
+      }
+      if (_fanoutAllowed && !tlGateBlocked && analysis.signal !== 'NEUTRAL' &&
           analysis.confidence >= MIN_CONFIDENCE_FOR_AUTO_TRADE &&
           analysis.tradePlan) {
 
@@ -13801,17 +13814,17 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
         (global as any).mt5TradeCooldowns[mt5TradeKey] = nowForMT5;
       }
 
-      // ── Advisory basket release + TL reason stamp (Dec 17 TL Gate audit) ──
+      // ── Advisory basket release + execution stamp (Dec 17) ──────────
       // The rescue claim is taken at AI-gate time, BEFORE the TL gates.
-      // If a downstream gate then blocks every fill (brain session rule,
-      // daily cap, cooldown, full-mode block…), the slot stayed claimed
-      // and the rescue was dead for the whole prop day in that direction
-      // despite nothing filling. Hand the exact claim back when nothing
-      // opened on any TL account AND the MT5 EA is not executing either,
-      // and stamp the real blocker onto the prop_confirm row (it graded
-      // before the TL gates existed, so it read blocked:ai_returned).
-      // A filled slot is never released. Thresholds untouched.
-      if ((aiConfirmation as any)?.advisoryRescue && _tlOpenedTotal === 0 && !shouldMT5Execute) {
+      // Release keys on proven TradeLocker fills alone: #213 also
+      // required !shouldMT5Execute, but the EA-execute flag was true on
+      // both v388 rescues while zero TL fills were proven (fan-out was
+      // env-off), so slots burned for the prop day. A filled slot
+      // (_tlOpenedTotal > 0) is never released. The execution stamp
+      // writes acted/gate_result/execution_outcome onto the rescue
+      // prop_confirm row — grade-time acted came from
+      // decision=CONFIRMED, which a rescue can never satisfy.
+      if ((aiConfirmation as any)?.advisoryRescue) {
         const _downstreamReason =
           (tlGateBlocked && tlGateReason) ? tlGateReason
           : (tlFullGatesBlocked && tlFullGateReason) ? tlFullGateReason
@@ -13823,22 +13836,32 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
           : analysis.signal === 'NEUTRAL' ? 'Signal neutralised downstream of the AI gate'
           : !analysis.tradePlan ? 'No trade plan downstream of the AI gate'
           : analysis.confidence < MIN_CONFIDENCE_FOR_AUTO_TRADE ? `Confidence ${analysis.confidence}% below auto-trade floor ${MIN_CONFIDENCE_FOR_AUTO_TRADE}%`
+          : _tlOpenedTotal === 0 ? 'No TradeLocker fill proven for advisory rescue'
           : '';
-        if (_downstreamReason) {
+        if (shouldReleaseRescueBasket({
+          advisoryRescue: true,
+          tlOpenedTotal: _tlOpenedTotal,
+          downstreamReason: _downstreamReason,
+        })) {
           const _released = releaseAdvisoryBasket(
             token.userId,
             (aiConfirmation as any).advisoryBasketDirection || preConfirmSignal,
             (aiConfirmation as any).advisoryBasketDayKey || todayPropTradingDayKey(),
           );
           (aiConfirmation as any).advisoryBasketReleased = _released;
-          console.log(`[AI Gate] ${sanitizedSymbol} advisory rescue blocked downstream (${_downstreamReason}) — basket slot ${_released ? 'RELEASED for a later eligible setup today' : 'not held (already released/rolled)'}.`);
+          console.log(`[AI Gate] ${sanitizedSymbol} advisory rescue no TL fill (${_downstreamReason}) — basket slot ${_released ? 'RELEASED for a later eligible setup today' : 'not held (already released/rolled)'}.`);
           _markGateBlock(_downstreamReason);
-          void import('./services/fx-prop-shadow').then(m => m.stampPropConfirmTlBlock({
-            userId: token.userId, symbol: sanitizedSymbol,
-            direction: preConfirmSignal,
-            reason: _downstreamReason,
-          })).catch(() => {});
         }
+        void import('./services/fx-prop-shadow').then(m => m.stampPropConfirmExecution({
+          userId: token.userId, symbol: sanitizedSymbol,
+          direction: preConfirmSignal,
+          tlOpenedTotal: _tlOpenedTotal,
+          eaExecute: shouldMT5Execute,
+          tlSkipReason: _tlOpenedTotal > 0 ? null : (_downstreamReason || _tlSkips.join(' | ') || null),
+          gateResult: _tlOpenedTotal > 0 ? 'filled'
+            : (tlGateBlocked || tlFullGatesBlocked) ? 'blocked:tl_gate'
+            : 'blocked:no_tl_fill',
+        })).catch(() => {});
       }
       
       // Calculate cooldown remaining for response

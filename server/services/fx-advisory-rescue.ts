@@ -35,6 +35,47 @@ export function advisoryRescueEnabled(): boolean {
   return process.env.FX_ADVISORY_RESCUE !== 'off';
 }
 
+// ── Rescue TL execution (Dec 17, Chris tap) ────────────────────────────────
+// Trace: both v388 rescues stopped at tl_skip "CHART-DATA AUTOTRADE OFF" —
+// the TradeLocker fan-out in routes.ts is env-gated by
+// CHART_DATA_AUTOTRADE_ENABLED (deliberate Oct 13 kill after oversized/
+// stacked orders, -$10.3k). The rescue chain (#211/#212/#213) lives in
+// the chart-data confirm path, so execution was never wired to it.
+// Scoped re-arm: fan-out allowed when chart autotrade is on (unchanged
+// legacy path) OR this signal is an advisory rescue (score >=88, clean
+// verdict, basket-capped 1/direction/prop-day, half size — every
+// per-account gate inside the loop still applies). Ordinary chart-data
+// signals stay OFF. Do NOT flip CHART_DATA_AUTOTRADE_ENABLED for this.
+// Kill switch: FX_RESCUE_TL_EXECUTE=off restores rescue-no-TL-execute.
+export function rescueTlExecuteEnabled(): boolean {
+  return process.env.FX_RESCUE_TL_EXECUTE !== 'off';
+}
+
+export function rescueTlFanoutAllowed(i: {
+  chartAutoOn: boolean;
+  advisoryRescue?: boolean;
+}): boolean {
+  if (i.chartAutoOn) return true;
+  return !!i.advisoryRescue && rescueTlExecuteEnabled();
+}
+
+/** Basket release on no fill (Dec 17 trace): #213 released only when
+ *  the MT5 EA also was not executing, but shouldMT5Execute was true on
+ *  both v388 rescues while zero TL fills were proven — slots burned
+ *  for the prop day via a different door. The rescue's intended venue
+ *  is TradeLocker, so release keys on proven TL fills alone: rescue +
+ *  zero opened + a named downstream reason. A filled slot
+ *  (tlOpenedTotal > 0) is never released. */
+export function shouldReleaseRescueBasket(i: {
+  advisoryRescue?: boolean;
+  tlOpenedTotal: number;
+  downstreamReason?: string | null;
+}): boolean {
+  return !!i.advisoryRescue
+    && Number(i.tlOpenedTotal) === 0
+    && !!String(i.downstreamReason || '').trim();
+}
+
 export interface AdvisoryRescueInput {
   proposedConfidence: number;      // rules/EA proposed score, 0-100
   aiConfidence?: number | null;    // model's own confidence

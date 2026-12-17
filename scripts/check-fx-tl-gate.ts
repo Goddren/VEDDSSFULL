@@ -58,18 +58,18 @@ check('C1 brain buckets by closed_at', routes.includes('hour: brainBucketHour(t.
   && routes.includes('day: brainBucketDay(t.closedAt, t.createdAt)'));
 check('C2 old created_at bucketing gone', !routes.includes('hour: t.createdAt ? new Date(t.createdAt).getUTCHours()'));
 check('C3 claim day/direction remembered', routes.includes('advisoryBasketDayKey') && routes.includes('advisoryBasketDirection'));
-check('C4 release only when nothing filled', routes.includes('_tlOpenedTotal === 0 && !shouldMT5Execute'));
+check('C4 release keys on zero TL fills (EA flag no longer holds slot)', routes.includes('shouldReleaseRescueBasket({') && routes.includes('tlOpenedTotal: _tlOpenedTotal'));
 check('C5 release wired', routes.includes('releaseAdvisoryBasket('));
 check('C6 TL opened total tracked', routes.includes('_tlOpenedTotal++'));
 check('C7 downstream reason prefers TL/full gate', routes.includes('tlFullGatesBlocked && tlFullGateReason'));
-check('C8 stamp wired', routes.includes('stampPropConfirmTlBlock({'));
+check('C8 execution stamp wired (supersedes tl-block stamp)', routes.includes('stampPropConfirmExecution({'));
 check('C9 thresholds untouched 45/min8', routes.includes('winRate < 45')
   && routes.includes('BRAIN_BLOCK_MIN_TRADES ?? 8'));
 const prop = src('server/services/fx-prop-shadow.ts');
 check('C10 prop terms carry tl_gate_block', prop.includes('tl_gate_block: null'));
 check('C11 stamp merges tl_gate_block + gate_result', prop.includes("jsonb_build_object('tl_gate_block'")
   && prop.includes("gate_result = 'blocked:tl_gate'"));
-check('C12 SW v388', src('client/public/sw.js').includes('vedd-v388'));
+check('C12 SW v389', src('client/public/sw.js').includes('vedd-v389'));
 
 console.log(`\n${total - failures}/${total} passed`);
 if (failures) process.exit(1);

@@ -88347,6 +88347,7 @@ __export(fx_prop_shadow_exports, {
   propConfirmVerdict: () => propConfirmVerdict,
   resolveDecisionShadowWithBars: () => resolveDecisionShadowWithBars,
   shouldGradeNow: () => shouldGradeNow,
+  stampPropConfirmExecution: () => stampPropConfirmExecution,
   stampPropConfirmTlBlock: () => stampPropConfirmTlBlock
 });
 function propConfirmStrategy(patterns) {
@@ -88365,12 +88366,8 @@ function propConfirmVerdict(i) {
   const entry = Number(i.entry), sl = Number(i.stopLoss), tp = Number(i.takeProfit);
   const levelsOk = !!direction && entry > 0 && sl > 0 && tp > 0 && entry !== sl && (direction === "BUY" ? sl < entry && tp > entry : sl > entry && tp < entry);
   const acted = String(i.decision || "").toUpperCase() === "CONFIRMED";
-  return {
-    grade: levelsOk,
-    direction,
-    acted,
-    gateResult: acted ? "filled" : `blocked:${i.stage || "rejected"}`
-  };
+  const gateResult = acted ? "filled" : i.advisoryRescue ? "advisory_rescue_pending_execution" : `blocked:${i.stage || "rejected"}`;
+  return { grade: levelsOk, direction, acted, gateResult };
 }
 function shouldGradeNow(key, now = Date.now()) {
   const last3 = _seen2.get(key) || 0;
@@ -88408,7 +88405,7 @@ function gradePropConfirm(i) {
       aiStatus: i.stage || null,
       direction: v2.direction,
       score: i.confidence ?? null,
-      terms: { source: "mt5_confirm", decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, tl_gate_block: null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue, bos_type: i.bosType ?? null, bos_direction: i.bosDirection ?? null, confluence_conflict: !!i.confluenceConflict, bos_candles_ago: i.bosCandlesAgo ?? null },
+      terms: { source: "mt5_confirm", decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, tl_gate_block: null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue, bos_type: i.bosType ?? null, bos_direction: i.bosDirection ?? null, confluence_conflict: !!i.confluenceConflict, bos_candles_ago: i.bosCandlesAgo ?? null, execution_outcome: null, tl_opened_total: null, ea_execute: null, tl_skip: null },
       entry: i.entry,
       sl: i.stopLoss,
       tp: i.takeProfit,
@@ -88447,6 +88444,48 @@ function stampPropConfirmTlBlock(i) {
                          AND created_at > now() - interval '20 minutes'
                        ORDER BY created_at DESC LIMIT 1)`,
         [i.userId, i.symbol, dir, reason]
+      );
+      return (r.rowCount ?? 0) > 0;
+    } catch {
+      return false;
+    }
+  };
+  void (async () => {
+    if (await attempt()) return;
+    await new Promise((res2) => setTimeout(res2, 3e3));
+    if (await attempt()) return;
+    await new Promise((res2) => setTimeout(res2, 7e3));
+    await attempt();
+  })().catch(() => {
+  });
+}
+function stampPropConfirmExecution(i) {
+  const dir = String(i.direction || "").toUpperCase();
+  if (dir !== "BUY" && dir !== "SELL") return;
+  const opened = Math.max(0, Math.floor(Number(i.tlOpenedTotal) || 0));
+  const outcome = opened > 0 ? "tl_filled" : i.eaExecute ? "ea_execute_no_tl_fill" : "no_tl_fill";
+  const gate = opened > 0 ? "filled" : String(i.gateResult || "").trim() || "blocked:no_tl_fill";
+  const skip = String(i.tlSkipReason || "").slice(0, 500) || null;
+  const attempt = async () => {
+    try {
+      const r = await pool.query(
+        `UPDATE fx_decision_shadow
+            SET acted = $4::boolean,
+                gate_result = $5::text,
+                terms = COALESCE(terms, '{}'::jsonb)
+                        || jsonb_build_object(
+                             'execution_outcome', $6::text,
+                             'tl_opened_total', $7::int,
+                             'ea_execute', $8::boolean,
+                             'tl_skip', $9::text,
+                             'tl_gate_block', CASE WHEN $4::boolean THEN NULL ELSE $9::text END)
+          WHERE id = (SELECT id FROM fx_decision_shadow
+                       WHERE user_id=$1 AND symbol=$2 AND direction=$3
+                         AND mode='prop_confirm'
+                         AND terms->>'advisoryRescue' = 'true'
+                         AND created_at > now() - interval '20 minutes'
+                       ORDER BY created_at DESC LIMIT 1)`,
+        [i.userId, i.symbol, dir, opened > 0, gate, outcome, opened, !!i.eaExecute, skip]
       );
       return (r.rowCount ?? 0) > 0;
     } catch {
@@ -108017,6 +108056,16 @@ var ADVISORY_RESCUE_FLOOR = 88;
 function advisoryRescueEnabled() {
   return process.env.FX_ADVISORY_RESCUE !== "off";
 }
+function rescueTlExecuteEnabled() {
+  return process.env.FX_RESCUE_TL_EXECUTE !== "off";
+}
+function rescueTlFanoutAllowed(i) {
+  if (i.chartAutoOn) return true;
+  return !!i.advisoryRescue && rescueTlExecuteEnabled();
+}
+function shouldReleaseRescueBasket(i) {
+  return !!i.advisoryRescue && Number(i.tlOpenedTotal) === 0 && !!String(i.downstreamReason || "").trim();
+}
 function advisoryRescueDecision(i) {
   if (!advisoryRescueEnabled()) return { eligible: false, reason: "kill_switch_off" };
   let prop = Number(i.proposedConfidence) || 0;
@@ -108851,9 +108900,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "e01078b2-dirty";
-var BUILD_BRANCH = "fix/fx-tl-gate-closed-at";
-var BUILT_AT = "2026-12-17T15:27:22.147Z";
+var BUILD_COMMIT = "0611bc38-dirty";
+var BUILD_BRANCH = "fix/fx-rescue-tl-execute";
+var BUILT_AT = "2026-12-17T19:10:35.664Z";
 
 // server/stripe.ts
 init_db();
@@ -125873,10 +125922,15 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
         }
       }
       const _chartAutoOn = process.env.CHART_DATA_AUTOTRADE_ENABLED === "true";
-      if (!_chartAutoOn && !tlGateBlocked && analysis.signal !== "NEUTRAL" && analysis.tradePlan) {
-        _markTlSkip("fan-out", "CHART-DATA AUTOTRADE OFF (set CHART_DATA_AUTOTRADE_ENABLED=true to re-enable)");
+      const _isAdvisoryRescue = !!aiConfirmation?.advisoryRescue;
+      const _fanoutAllowed = rescueTlFanoutAllowed({ chartAutoOn: _chartAutoOn, advisoryRescue: _isAdvisoryRescue });
+      if (!_fanoutAllowed && !tlGateBlocked && analysis.signal !== "NEUTRAL" && analysis.tradePlan) {
+        _markTlSkip("fan-out", _isAdvisoryRescue && !rescueTlExecuteEnabled() ? "RESCUE TL EXECUTE OFF (FX_RESCUE_TL_EXECUTE=off)" : "CHART-DATA AUTOTRADE OFF (set CHART_DATA_AUTOTRADE_ENABLED=true to re-enable)");
       }
-      if (_chartAutoOn && !tlGateBlocked && analysis.signal !== "NEUTRAL" && analysis.confidence >= MIN_CONFIDENCE_FOR_AUTO_TRADE && analysis.tradePlan) {
+      if (_fanoutAllowed && !_chartAutoOn && _isAdvisoryRescue && !tlGateBlocked && analysis.signal !== "NEUTRAL" && analysis.tradePlan) {
+        console.log(`[AI Gate] ${sanitizedSymbol} advisory rescue TL execute: fan-out entered rescue-only (chart autotrade remains OFF, basket-capped, half size).`);
+      }
+      if (_fanoutAllowed && !tlGateBlocked && analysis.signal !== "NEUTRAL" && analysis.confidence >= MIN_CONFIDENCE_FOR_AUTO_TRADE && analysis.tradePlan) {
         const tlAllConns = await storage.getUserTradelockerConnections(token.userId);
         const tlActiveConns = tlAllConns.filter((c) => c.isActive && c.autoExecute);
         if (tlActiveConns.length === 0) {
@@ -126427,25 +126481,32 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
       if (shouldMT5Execute) {
         global.mt5TradeCooldowns[mt5TradeKey] = nowForMT5;
       }
-      if (aiConfirmation?.advisoryRescue && _tlOpenedTotal === 0 && !shouldMT5Execute) {
-        const _downstreamReason = tlGateBlocked && tlGateReason ? tlGateReason : tlFullGatesBlocked && tlFullGateReason ? tlFullGateReason : globalDailyCapBlocked ? "Global daily trade cap reached (weekly plan)" : propFirmDrawdownBlocked ? "Prop firm drawdown/overnight guard blocked execution" : mt5PerTradeCapBlocked && mt5PerTradeCapReason ? `MT5-only: ${mt5PerTradeCapReason}` : mt5CooldownActive ? `MT5 cooldown active (${mt5CooldownMinutes}m per symbol)` : _tlSkips.length ? _tlSkips.join(" | ") : analysis.signal === "NEUTRAL" ? "Signal neutralised downstream of the AI gate" : !analysis.tradePlan ? "No trade plan downstream of the AI gate" : analysis.confidence < MIN_CONFIDENCE_FOR_AUTO_TRADE ? `Confidence ${analysis.confidence}% below auto-trade floor ${MIN_CONFIDENCE_FOR_AUTO_TRADE}%` : "";
-        if (_downstreamReason) {
+      if (aiConfirmation?.advisoryRescue) {
+        const _downstreamReason = tlGateBlocked && tlGateReason ? tlGateReason : tlFullGatesBlocked && tlFullGateReason ? tlFullGateReason : globalDailyCapBlocked ? "Global daily trade cap reached (weekly plan)" : propFirmDrawdownBlocked ? "Prop firm drawdown/overnight guard blocked execution" : mt5PerTradeCapBlocked && mt5PerTradeCapReason ? `MT5-only: ${mt5PerTradeCapReason}` : mt5CooldownActive ? `MT5 cooldown active (${mt5CooldownMinutes}m per symbol)` : _tlSkips.length ? _tlSkips.join(" | ") : analysis.signal === "NEUTRAL" ? "Signal neutralised downstream of the AI gate" : !analysis.tradePlan ? "No trade plan downstream of the AI gate" : analysis.confidence < MIN_CONFIDENCE_FOR_AUTO_TRADE ? `Confidence ${analysis.confidence}% below auto-trade floor ${MIN_CONFIDENCE_FOR_AUTO_TRADE}%` : _tlOpenedTotal === 0 ? "No TradeLocker fill proven for advisory rescue" : "";
+        if (shouldReleaseRescueBasket({
+          advisoryRescue: true,
+          tlOpenedTotal: _tlOpenedTotal,
+          downstreamReason: _downstreamReason
+        })) {
           const _released = releaseAdvisoryBasket(
             token.userId,
             aiConfirmation.advisoryBasketDirection || preConfirmSignal,
             aiConfirmation.advisoryBasketDayKey || todayPropTradingDayKey()
           );
           aiConfirmation.advisoryBasketReleased = _released;
-          console.log(`[AI Gate] ${sanitizedSymbol} advisory rescue blocked downstream (${_downstreamReason}) \u2014 basket slot ${_released ? "RELEASED for a later eligible setup today" : "not held (already released/rolled)"}.`);
+          console.log(`[AI Gate] ${sanitizedSymbol} advisory rescue no TL fill (${_downstreamReason}) \u2014 basket slot ${_released ? "RELEASED for a later eligible setup today" : "not held (already released/rolled)"}.`);
           _markGateBlock(_downstreamReason);
-          void Promise.resolve().then(() => (init_fx_prop_shadow(), fx_prop_shadow_exports)).then((m) => m.stampPropConfirmTlBlock({
-            userId: token.userId,
-            symbol: sanitizedSymbol,
-            direction: preConfirmSignal,
-            reason: _downstreamReason
-          })).catch(() => {
-          });
         }
+        void Promise.resolve().then(() => (init_fx_prop_shadow(), fx_prop_shadow_exports)).then((m) => m.stampPropConfirmExecution({
+          userId: token.userId,
+          symbol: sanitizedSymbol,
+          direction: preConfirmSignal,
+          tlOpenedTotal: _tlOpenedTotal,
+          eaExecute: shouldMT5Execute,
+          tlSkipReason: _tlOpenedTotal > 0 ? null : _downstreamReason || _tlSkips.join(" | ") || null,
+          gateResult: _tlOpenedTotal > 0 ? "filled" : tlGateBlocked || tlFullGatesBlocked ? "blocked:tl_gate" : "blocked:no_tl_fill"
+        })).catch(() => {
+        });
       }
       const mt5CooldownRemaining = mt5CooldownActive ? Math.round((MT5_TRADE_COOLDOWN_MS - (nowForMT5 - lastMT5TradeTime)) / 1e3) : 0;
       let recommendedSession = 0;
