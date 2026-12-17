@@ -10901,10 +10901,21 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
             _g.__chartAiCandle = _g.__chartAiCandle || new Map<string, number>();
             const _k = `${token.userId}|${sanitizedSymbol}|${sanitizedTimeframe}|${analysis.signal}`;
             if (_g.__chartAiCandle.get(_k) === _candle) _saverReason = 'ai_skipped_same_candle (already checked this candle)';
-            // The key is recorded only once an AI call has actually returned
-            // (below), so a low-confidence post or a failed call doesn't use
-            // up the candle's one check.
-            else (_cdiag as any)._candleKey = { k: _k, c: _candle };
+            else {
+              // Dec 16: a FAILED confirm (429/error/budget) must not lock
+              // the candle — it retries after a bounded cooldown, and one
+              // in-flight attempt per setup stops duplicate buys from
+              // concurrent EA posts (services/fx-confirm-attempt.ts).
+              try {
+                const _attempt = await import('./services/fx-confirm-attempt');
+                const _gate = _attempt.confirmAttemptGate(_k);
+                if (!_gate.allow) _saverReason = _gate.reason;
+              } catch { /* attempt layer unavailable: saver behavior stands */ }
+              if (!_saverReason) (_cdiag as any)._candleKey = { k: _k, c: _candle };
+            }
+            // The key is recorded only once a REAL verdict returns
+            // (below), so a low-confidence post or a failed call doesn't
+            // use up the candle's one check.
           }
         }
       }
@@ -11414,6 +11425,10 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                 console.log(`[AI Confirmation] ${sanitizedSymbol}: reused verdict — ${_ccHit.reason}`);
               } else if (await _costDiscipline.engineAiBudgetAllows(token.userId, 'fx')) {
               _cdiag.stage = 'ai_called';
+              try {
+                const _attempt = await import('./services/fx-confirm-attempt');
+                if ((_cdiag as any)._candleKey) _attempt.beginConfirmAttempt((_cdiag as any)._candleKey.k);
+              } catch { /* attempt layer optional */ }
               aiConfirmation = await getAiVisionConfirmation(
                 candles, analysis.indicators, analysis.signal, analysis.confidence,
                 analysis.tradePlan, sanitizedSymbol, sanitizedTimeframe,
@@ -11453,7 +11468,20 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                 console.warn(`[AI Cost] ${sanitizedSymbol}: vision confirmation blocked — daily AI budget reached for user ${token.userId}`);
               }
               _cdiag.stage = _cdiag.stage === 'ai_cached' ? 'ai_cached' : _cdiag.stage === 'ai_budget_blocked' ? 'ai_budget_blocked' : _cdiag.stage === 'ai_gray_zone_skip' ? 'ai_gray_zone_skip' : 'ai_returned';
-              if ((_cdiag as any)._candleKey) { const _ck = (_cdiag as any)._candleKey; ((globalThis as any).__chartAiCandle as Map<string, number>)?.set(_ck.k, _ck.c); }
+              // Dec 16: only a REAL verdict consumes the candle's check.
+              // A 429/error/budget/gray verdict starts the retry cooldown
+              // instead of locking the symbol for the whole candle.
+              if ((_cdiag as any)._candleKey) {
+                const _ck = (_cdiag as any)._candleKey;
+                let _record = true;
+                try {
+                  const _attempt = await import('./services/fx-confirm-attempt');
+                  _record = _attempt.shouldRecordCandleCheck(aiConfirmation as any, _cdiag.stage);
+                  _attempt.endConfirmAttempt(_ck.k, _record);
+                  if (!_record) console.log(`[AI Confirm Retry] ${sanitizedSymbol}: no real verdict (${_cdiag.stage}) — candle check NOT consumed, retry after cooldown`);
+                } catch { /* legacy record-always */ }
+                if (_record) ((globalThis as any).__chartAiCandle as Map<string, number>)?.set(_ck.k, _ck.c);
+              }
               _cdiag.decision = aiConfirmation ? (aiConfirmation.confirmed ? 'CONFIRMED' : 'REJECTED') : 'NULL';
               _cdiag.model = (aiConfirmation as any)?.modelUsed || getUserModelPreference(token.userId);
             }
