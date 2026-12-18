@@ -178,9 +178,9 @@ async function main(): Promise<void> {
     && shadow.includes('saRealEquityUsd = bal?.equityUsd ?? null;'));
   check('H8 shadow wallet compounds on close; excluded closes book nothing; switch-gated',
     shadow.includes("if (smallAccountEnabled() && !exclude && net != null && Number(t.notional_usd) > 0)")
-    && shadow.includes('await adjustPerpShadowWallet(Number(t.user_id), (Number(t.notional_usd) * net) / 100)'));
+    && shadow.includes('await adjustPerpShadowWallet(Number(t.user_id), (Number(t.notional_usd) * net) / 100, {'));
   check('H9 shadow sizing skips candidates below the minimum increment',
-    shadow.includes('if (sized.contracts < SA_MIN_INCREMENT()) continue;')
+    shadow.includes('if (sized.contracts < SA_MIN_INCREMENT()) {') && shadow.includes("reason: 'sizing_kill'")
     && shadow.includes('availableMarginUsd: saWallet.equityUsd'));
   check('H10 shadow summary carries the virtual wallet + mode for the panel',
     shadow.includes('virtualWalletEquityUsd: saWalletReport ? saWalletReport.equityUsd : null')

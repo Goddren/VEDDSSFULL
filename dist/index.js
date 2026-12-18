@@ -25259,8 +25259,49 @@ function parseShadowWallet(v2) {
     equityUsd: equity,
     seededFromUsd: Number.isFinite(Number(v2.seededFromUsd)) ? Number(v2.seededFromUsd) : equity,
     seedSource: v2.seedSource === "margin_balance" ? "margin_balance" : "default",
-    updatedAt: typeof v2.updatedAt === "string" ? v2.updatedAt : (/* @__PURE__ */ new Date(0)).toISOString()
+    updatedAt: typeof v2.updatedAt === "string" ? v2.updatedAt : (/* @__PURE__ */ new Date(0)).toISOString(),
+    reseedCount: Number.isFinite(Number(v2.reseedCount)) ? Math.max(0, Math.floor(Number(v2.reseedCount))) : 0,
+    lastReseedAt: typeof v2.lastReseedAt === "string" ? v2.lastReseedAt : null,
+    lastReseedFromUsd: Number.isFinite(Number(v2.lastReseedFromUsd)) ? Number(v2.lastReseedFromUsd) : null,
+    lastReseedToUsd: Number.isFinite(Number(v2.lastReseedToUsd)) ? Number(v2.lastReseedToUsd) : null
   };
+}
+function shadowWalletReseedTargetUsd(w, realEquityUsd) {
+  const real2 = realEquityUsd != null && Number.isFinite(realEquityUsd) && realEquityUsd > 0 ? realEquityUsd : 0;
+  return Math.max(w.seededFromUsd || 0, real2, SA_SHADOW_SEED_USD(), SA_RESEED_FLOOR_USD() + 1);
+}
+function maybeReseedShadowWallet(w, realEquityUsd, nowIso = (/* @__PURE__ */ new Date()).toISOString()) {
+  const fromUsd = w.equityUsd;
+  if (!shadowWalletReseedEnabled() || fromUsd >= SA_RESEED_FLOOR_USD()) {
+    return { wallet: w, reseeded: false, fromUsd, toUsd: fromUsd };
+  }
+  const toUsd = Math.round(shadowWalletReseedTargetUsd(w, realEquityUsd) * 100) / 100;
+  return {
+    reseeded: true,
+    fromUsd,
+    toUsd,
+    wallet: {
+      ...w,
+      equityUsd: toUsd,
+      updatedAt: nowIso,
+      reseedCount: (w.reseedCount ?? 0) + 1,
+      lastReseedAt: nowIso,
+      lastReseedFromUsd: fromUsd,
+      lastReseedToUsd: toUsd
+    }
+  };
+}
+function shadowWalletCloseDeltaUsd(input) {
+  const { notionalUsd, netPct, slPct, walletEquityUsd } = input;
+  if (!(notionalUsd > 0) || !Number.isFinite(netPct)) return 0;
+  let effectiveNotional = notionalUsd;
+  const riskPct = perpSaRiskPct(perpSaMode(walletEquityUsd));
+  if (riskPct != null && walletEquityUsd > 0 && slPct > 0) {
+    const ladderNotional = walletEquityUsd * riskPct / 100 / (slPct / 100);
+    effectiveNotional = Math.min(effectiveNotional, ladderNotional, SA_NOTIONAL_CAP_USD());
+  }
+  const delta = effectiveNotional * netPct / 100;
+  return walletEquityUsd > 0 ? Math.max(delta, -walletEquityUsd) : delta;
 }
 async function loadPerpShadowWallet(userId) {
   try {
@@ -25271,7 +25312,14 @@ async function loadPerpShadowWallet(userId) {
 }
 async function getOrSeedPerpShadowWallet(userId, realEquityUsd) {
   const existing = await loadPerpShadowWallet(userId);
-  if (existing) return existing;
+  if (existing) {
+    const r = maybeReseedShadowWallet(existing, realEquityUsd);
+    if (r.reseeded) {
+      console.warn(`[kalshi-perp-shadow-wallet] RESEED user=${userId} $${r.fromUsd.toFixed(2)} -> $${r.toUsd.toFixed(2)} (reseed #${r.wallet.reseedCount}, floor $${SA_RESEED_FLOOR_USD()}) \u2014 shadow practice money only`);
+      saveRuntimeState(SHADOW_WALLET_SCOPE, String(userId), r.wallet);
+    }
+    return r.wallet;
+  }
   const fromReal = realEquityUsd != null && Number.isFinite(realEquityUsd) && realEquityUsd > 0;
   const seed = {
     equityUsd: fromReal ? realEquityUsd : SA_SHADOW_SEED_USD(),
@@ -25286,21 +25334,26 @@ async function getOrSeedPerpShadowWallet(userId, realEquityUsd) {
     return seed;
   }
 }
-async function adjustPerpShadowWallet(userId, deltaUsd) {
+async function adjustPerpShadowWallet(userId, deltaUsd, close) {
   if (!Number.isFinite(deltaUsd) || deltaUsd === 0) return;
   try {
     const w = await loadPerpShadowWallet(userId);
     if (!w) return;
-    const next = {
+    const delta = close ? shadowWalletCloseDeltaUsd({ ...close, walletEquityUsd: w.equityUsd }) : deltaUsd;
+    const compounded = {
       ...w,
-      equityUsd: Math.max(0, Math.round((w.equityUsd + deltaUsd) * 100) / 100),
+      equityUsd: Math.max(0, Math.round((w.equityUsd + delta) * 100) / 100),
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    saveRuntimeState(SHADOW_WALLET_SCOPE, String(userId), next);
+    const r = maybeReseedShadowWallet(compounded);
+    if (r.reseeded) {
+      console.warn(`[kalshi-perp-shadow-wallet] RESEED after close user=${userId} $${r.fromUsd.toFixed(2)} -> $${r.toUsd.toFixed(2)} (reseed #${r.wallet.reseedCount}) \u2014 shadow practice money only`);
+    }
+    saveRuntimeState(SHADOW_WALLET_SCOPE, String(userId), r.wallet);
   } catch {
   }
 }
-var num6, smallAccountEnabled, SA_SURVIVAL_MAX_USD, SA_GROWTH_MAX_USD, SA_NOTIONAL_CAP_USD, SA_EQUITY_FLOOR_USD, SA_LOSS_STREAK, SA_MIN_INCREMENT, SA_SHADOW_SEED_USD, SHADOW_WALLET_SCOPE;
+var num6, smallAccountEnabled, shadowWalletReseedEnabled, SA_SURVIVAL_MAX_USD, SA_GROWTH_MAX_USD, SA_NOTIONAL_CAP_USD, SA_EQUITY_FLOOR_USD, SA_LOSS_STREAK, SA_MIN_INCREMENT, SA_SHADOW_SEED_USD, SA_RESEED_FLOOR_USD, SHADOW_WALLET_SCOPE;
 var init_kalshi_perp_small_account = __esm({
   "server/services/kalshi-perp-small-account.ts"() {
     "use strict";
@@ -25310,6 +25363,7 @@ var init_kalshi_perp_small_account = __esm({
       return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
     smallAccountEnabled = () => process.env.KALSHI_PERP_SMALL_ACCOUNT !== "off";
+    shadowWalletReseedEnabled = () => process.env.KALSHI_SHADOW_WALLET_RESEED !== "off";
     SA_SURVIVAL_MAX_USD = () => num6("KALSHI_PERP_SA_SURVIVAL_MAX_USD", 100);
     SA_GROWTH_MAX_USD = () => num6("KALSHI_PERP_SA_GROWTH_MAX_USD", 1e3);
     SA_NOTIONAL_CAP_USD = () => num6("KALSHI_PERP_SA_NOTIONAL_CAP_USD", 250);
@@ -25317,6 +25371,7 @@ var init_kalshi_perp_small_account = __esm({
     SA_LOSS_STREAK = () => Math.max(1, Math.floor(num6("KALSHI_PERP_SA_LOSS_STREAK", 3)));
     SA_MIN_INCREMENT = () => num6("KALSHI_PERP_SA_MIN_INCREMENT", 0.02);
     SA_SHADOW_SEED_USD = () => num6("KALSHI_PERP_SA_SHADOW_SEED_USD", 25);
+    SA_RESEED_FLOOR_USD = () => num6("KALSHI_PERP_SA_RESEED_FLOOR_USD", SA_EQUITY_FLOOR_USD());
     SHADOW_WALLET_SCOPE = "kalshi_perp_shadow_wallet";
   }
 });
@@ -38858,7 +38913,11 @@ async function closeTrade(t, exit, why, fundingUsd, exclude, fundingModel) {
   );
   if (!upd.rowCount) return false;
   if (smallAccountEnabled() && !exclude && net != null && Number(t.notional_usd) > 0) {
-    await adjustPerpShadowWallet(Number(t.user_id), Number(t.notional_usd) * net / 100).catch(() => {
+    await adjustPerpShadowWallet(Number(t.user_id), Number(t.notional_usd) * net / 100, {
+      notionalUsd: Number(t.notional_usd),
+      netPct: net,
+      slPct: Number(t.sl_pct) || 0
+    }).catch(() => {
     });
   }
   const ageH = (Date.now() - new Date(t.opened_at).getTime()) / 36e5;
@@ -39614,7 +39673,25 @@ async function runKalshiStockShadowCycle(userId) {
           availableMarginUsd: saWallet.equityUsd,
           leverage: Number.isFinite(levRaw) && levRaw > 0 ? levRaw : 5
         });
-        if (sized.contracts < SA_MIN_INCREMENT()) continue;
+        if (sized.contracts < SA_MIN_INCREMENT()) {
+          const stampKey = `${userId}:${mkt.ticker}:${sig2.strategy}:${new Date(now).toISOString().slice(0, 10)}`;
+          if (!sizingKillStamped.has(stampKey)) {
+            sizingKillStamped.add(stampKey);
+            console.warn(`[kalshi-stock-shadow] sizing_kill ${mkt.ticker} ${sig2.strategy} ${sig2.direction}: wallet $${saWallet.equityUsd.toFixed(2)} \u2014 ${sized.reason ?? "below minimum increment"}`);
+            await logPerpBrainBlocks(userId, [{
+              strategy: sig2.strategy,
+              ticker: mkt.ticker,
+              underlying: mkt.underlying,
+              direction: sig2.direction,
+              reason: "sizing_kill",
+              bucketDim: "wallet",
+              bucketValue: `eq$${saWallet.equityUsd.toFixed(2)}:${(sized.reason ?? "below minimum").slice(0, 160)}`,
+              medianNetPct: null,
+              bucketN: null
+            }]);
+          }
+          continue;
+        }
         contracts = sized.contracts;
         notional = sized.notionalUsd;
       } else {
@@ -40266,7 +40343,7 @@ function startKalshiStockShadow() {
   setInterval(tick3, TICK_MS).unref?.();
   console.log("[kalshi-stock-shadow] started \u2014 SHADOW lane on public Kalshi perp data (no credentials, no orders).");
 }
-var stockOrbEnabled, num11, stockShadowEnabled, accountSimEnabled, MAX_OPEN2, MAX_PER_STRAT2, COOLDOWN_MS3, EVERY_MS2, TICK_MS, NOTIONAL2, MIN_CONF, FEE_BPS, SL_LO, SL_HI, ATR_MULT, RR, aligned0, maxValidReturnPct, maxValidEntryUsd, statsRepairEnabled, STATS_REPAIR_REASON, _statsRepair, CRYPTO_PORTS, OPTIONS_PORTS, etFmt, _statsCache2, toIso, emaTrend, crossUp, crossDown, rsiAbove, rsiBelow, rsiCrossUp, rsiCrossDown, emaAbove, emaBelow, FX_PORTS, PERP_STRATEGY_KEYS, OPTIONS_CFG, VARIANT_BOOK_MAX_CONCURRENT, _lastEntryRun, _gradeV2BackfillAt, _ownerId, _started3, _tickInFlight;
+var stockOrbEnabled, num11, stockShadowEnabled, accountSimEnabled, MAX_OPEN2, MAX_PER_STRAT2, COOLDOWN_MS3, EVERY_MS2, TICK_MS, NOTIONAL2, sizingKillStamped, MIN_CONF, FEE_BPS, SL_LO, SL_HI, ATR_MULT, RR, aligned0, maxValidReturnPct, maxValidEntryUsd, statsRepairEnabled, STATS_REPAIR_REASON, _statsRepair, CRYPTO_PORTS, OPTIONS_PORTS, etFmt, _statsCache2, toIso, emaTrend, crossUp, crossDown, rsiAbove, rsiBelow, rsiCrossUp, rsiCrossDown, emaAbove, emaBelow, FX_PORTS, PERP_STRATEGY_KEYS, OPTIONS_CFG, VARIANT_BOOK_MAX_CONCURRENT, _lastEntryRun, _gradeV2BackfillAt, _ownerId, _started3, _tickInFlight;
 var init_kalshi_stock_shadow = __esm({
   "server/services/kalshi-stock-shadow.ts"() {
     "use strict";
@@ -40305,6 +40382,7 @@ var init_kalshi_stock_shadow = __esm({
     EVERY_MS2 = () => num11("KALSHI_STOCK_SHADOW_EVERY_MIN", 5) * 6e4;
     TICK_MS = 5 * 6e4;
     NOTIONAL2 = () => num11("KALSHI_STOCK_SHADOW_NOTIONAL_USD", 250);
+    sizingKillStamped = /* @__PURE__ */ new Set();
     MIN_CONF = () => num11("KALSHI_STOCK_SHADOW_MIN_CONFIDENCE", 70);
     FEE_BPS = () => num11("KALSHI_STOCK_SHADOW_FEE_BPS", 20);
     SL_LO = () => num11("KALSHI_STOCK_SHADOW_SL_MIN_PCT", 0.8);
@@ -109127,9 +109205,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "07c36d5d";
-var BUILD_BRANCH = "fix/devotional-hero-backfill";
-var BUILT_AT = "2026-12-18T12:52:33.522Z";
+var BUILD_COMMIT = "08309491-dirty";
+var BUILD_BRANCH = "fix/kalshi-wallet-reseed";
+var BUILT_AT = "2026-12-18T13:36:21.714Z";
 
 // server/stripe.ts
 init_db();

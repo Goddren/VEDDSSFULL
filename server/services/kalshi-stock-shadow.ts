@@ -201,6 +201,10 @@ export function stockShadowCadence(): { tickMs: number; entryEveryMs: number; ma
   return { tickMs: TICK_MS, entryEveryMs: EVERY_MS(), maxOpen: MAX_OPEN(), maxPerStrategy: MAX_PER_STRAT(), cooldownMs: COOLDOWN_MS() };
 }
 const NOTIONAL = () => num('KALSHI_STOCK_SHADOW_NOTIONAL_USD', 250);
+// Dec 18 sizing-kill stamp dedupe: one durable sizing_kill row per
+// user+ticker+strategy+UTC day — proof without flooding the block log
+// every 5-minute cycle.
+const sizingKillStamped = new Set<string>();
 const MIN_CONF = () => num('KALSHI_STOCK_SHADOW_MIN_CONFIDENCE', 70);
 const FEE_BPS = () => num('KALSHI_STOCK_SHADOW_FEE_BPS', 20); // LEGACY era round-trip placeholder taker cost (exact era: kalshi-perp-costs.ts)
 const SL_LO = () => num('KALSHI_STOCK_SHADOW_SL_MIN_PCT', 0.8);
@@ -1377,7 +1381,9 @@ async function closeTrade(t: any, exit: number | null, why: string, fundingUsd: 
   // an adjusted series or corrupt prints, not a trade the account made.
   // Kill switch off → the wallet is never touched.
   if (smallAccountEnabled() && !exclude && net != null && Number(t.notional_usd) > 0) {
-    await adjustPerpShadowWallet(Number(t.user_id), (Number(t.notional_usd) * net) / 100).catch(() => {});
+    await adjustPerpShadowWallet(Number(t.user_id), (Number(t.notional_usd) * net) / 100, {
+      notionalUsd: Number(t.notional_usd), netPct: net, slPct: Number(t.sl_pct) || 0,
+    }).catch(() => {});
   }
   const ageH = (Date.now() - new Date(t.opened_at).getTime()) / 3_600_000;
   await pool.query(`UPDATE kalshi_perp_shadow_context SET closed_at=now(), exit_reason=$2, hold_minutes=$3, net_pct=$4, funding_paid_usd=$5 WHERE trade_id=$1`,
@@ -2229,7 +2235,23 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
           equityUsd: saWallet.equityUsd, price: entry, slPct: effSlPct, mode: perpSaMode(saWallet.equityUsd),
           availableMarginUsd: saWallet.equityUsd, leverage: Number.isFinite(levRaw) && levRaw > 0 ? levRaw : 5,
         });
-        if (sized.contracts < SA_MIN_INCREMENT()) continue;
+        if (sized.contracts < SA_MIN_INCREMENT()) {
+          // Dec 18: sizing kills are STAMPED, never silent — a dead
+          // wallet hid behind this bare `continue` while explore
+          // candidates vanished with no log and no row.
+          const stampKey = `${userId}:${mkt.ticker}:${sig.strategy}:${new Date(now).toISOString().slice(0, 10)}`;
+          if (!sizingKillStamped.has(stampKey)) {
+            sizingKillStamped.add(stampKey);
+            console.warn(`[kalshi-stock-shadow] sizing_kill ${mkt.ticker} ${sig.strategy} ${sig.direction}: wallet $${saWallet.equityUsd.toFixed(2)} — ${sized.reason ?? 'below minimum increment'}`);
+            await logPerpBrainBlocks(userId, [{
+              strategy: sig.strategy, ticker: mkt.ticker, underlying: mkt.underlying, direction: sig.direction,
+              reason: 'sizing_kill', bucketDim: 'wallet',
+              bucketValue: `eq$${saWallet.equityUsd.toFixed(2)}:${(sized.reason ?? 'below minimum').slice(0, 160)}`,
+              medianNetPct: null, bucketN: null,
+            }]);
+          }
+          continue;
+        }
         contracts = sized.contracts;
         notional = sized.notionalUsd;
       } else {
