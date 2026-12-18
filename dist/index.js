@@ -109127,9 +109127,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "d4f62e21-dirty";
-var BUILD_BRANCH = "feat/university-seminar-blueprint";
-var BUILT_AT = "2026-12-18T05:30:16.455Z";
+var BUILD_COMMIT = "07c36d5d";
+var BUILD_BRANCH = "fix/devotional-hero-backfill";
+var BUILT_AT = "2026-12-18T12:52:33.522Z";
 
 // server/stripe.ts
 init_db();
@@ -143648,8 +143648,12 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     return Array.isArray(result) ? result : result.rows || [];
   }
   const devotionalAssetJobs = /* @__PURE__ */ new Set();
+  const devotionalAssetAttempts = /* @__PURE__ */ new Map();
   function ensureDevotionalAssets(date2, row) {
     if (!row || devotionalAssetJobs.has(date2)) return;
+    const lastAttempt = devotionalAssetAttempts.get(date2) || 0;
+    if (Date.now() - lastAttempt < 60 * 60 * 1e3) return;
+    devotionalAssetAttempts.set(date2, Date.now());
     devotionalAssetJobs.add(date2);
     (async () => {
       try {
@@ -143719,6 +143723,11 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
         sql13`SELECT * FROM devotionals WHERE is_published = true ORDER BY date DESC LIMIT 30`
       );
       const rows = Array.isArray(raw) ? raw : raw.rows || [];
+      const heroLess = rows.find((r) => !r.hero_image && !r.heroImage);
+      if (heroLess) {
+        const d = heroLess.date instanceof Date ? heroLess.date.toISOString().slice(0, 10) : String(heroLess.date).slice(0, 10);
+        ensureDevotionalAssets(d, heroLess);
+      }
       res2.json(rows);
     } catch (err) {
       res2.status(500).json({ error: err.message });
@@ -143734,7 +143743,9 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const rows = Array.isArray(raw) ? raw : raw.rows || [];
       if (!rows.length) return res2.status(404).json({ error: "No devotional for that date" });
       const d = rows[0];
-      res2.json({ ...d, date: d.date instanceof Date ? d.date.toISOString().slice(0, 10) : String(d.date).slice(0, 10) });
+      const rowDate = d.date instanceof Date ? d.date.toISOString().slice(0, 10) : String(d.date).slice(0, 10);
+      if (!d.hero_image && !d.heroImage) ensureDevotionalAssets(rowDate, d);
+      res2.json({ ...d, date: rowDate });
     } catch (err) {
       res2.status(500).json({ error: err.message });
     }

@@ -25,6 +25,6 @@ const academy=readFileSync('client/src/pages/workforce-academy.tsx','utf8');
 check('course14 requireRecordedVoice (no robotic)', academy.includes('requireRecordedVoice={courseId === 14}'));
 check('no stale static L5 audioUrl', !academy.includes('course-14/lesson-5.mp3'));
 const sw=readFileSync('client/public/sw.js','utf8');
-check('SW v393', sw.includes('vedd-v393'));
+check('SW v396', sw.includes('vedd-v396'));
 console.log(`\ncheck-audio-holes: ${pass} passed, ${fail} failed`);
 process.exit(fail?1:0);
