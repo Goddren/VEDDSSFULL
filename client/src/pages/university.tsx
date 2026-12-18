@@ -9,6 +9,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
 import { UniversityCrest } from "@/components/university-crest";
 import { UniversityOrientation, ORIENTATION_SEEN_KEY } from "@/components/university-orientation";
+import { UniversityBlueprint, type BlueprintTrack } from "@/components/university-blueprint";
 import VeddLogo from "@/components/ui/vedd-logo";
 import { TOKEN_REWARDS, DAILY_VEDD_CAP, WEEKLY_VEDD_CAP, JOURNEY_FREE_MONTH_TOKENS } from "@shared/token-rewards";
 
@@ -186,6 +187,88 @@ export default function UniversityPage() {
     },
   ];
 
+  const todayUtc = new Date().toISOString().slice(0, 10);
+  const blueprintTracks: BlueprintTrack[] = [
+    {
+      id: "devotional", block: "BLOCK 1 · WORD FIRST", name: "Daily Devotional",
+      blurb: "The Word first — Scripture, reflection, and how it ties to the chart.",
+      href: "/devotional", done: devotional.data?.totalCompleted ?? 0, total: 365, unit: "days",
+      audioUrl: `/api/devotionals/${todayUtc}/narration`, audioLabel: "Today's devotional narration, G voice",
+      visual: "book",
+      steps: [
+        { title: "Open the Word", body: "Scripture first, before any chart. The principle sets the day." },
+        { title: "Read it plain", body: "Reflection in street language — what it means for your money and your mind." },
+        { title: "Tie it to the chart", body: "One trading tie-in: patience, stewardship, or discipline for today's session." },
+        { title: "Pray + affirm", body: "Prayer points and affirmation. Then class starts — devotional done, streak alive." },
+      ],
+    },
+    {
+      id: "workforce", block: "BLOCK 2 · LEARN THE GAME", name: "Workforce Academy",
+      blurb: "14 courses, 100 lessons — AI, money, trading, business. Certificates on completion.",
+      href: "/workforce-academy", done: m.wfDone, total: WORKFORCE_TOTAL_LESSONS, unit: "lessons",
+      audioUrl: "/lesson-media/audio/academy/course-1/lesson-1.mp3", audioLabel: "Course 1 Lesson 1 narration, G voice — every lesson has Listen",
+      visual: "candle",
+      steps: [
+        { title: "See the exact picture", body: "Every lesson shows the real thing — candlestick, pattern, diagram — not words about it." },
+        { title: "Entry, exit, trail", body: "Entry close above resistance, stop below the swing low, target above. Set before you enter." },
+        { title: "Concept → Example → Rule", body: "Cards break it down, then a quiz checks you actually own it." },
+        { title: "Certificate", body: "Finish a course, earn the certificate — real record, carries into teaching." },
+      ],
+    },
+    {
+      id: "ambassador", block: "BLOCK 2 · LEARN THE GAME", name: "Ambassador Training",
+      blurb: "100 lessons to learn it, live it, and teach it — the duplication playbook.",
+      href: "/ambassador-training", done: m.ambDone, total: AMBASSADOR_TOTAL_LESSONS, unit: "lessons",
+      audioUrl: "/lesson-media/audio/ambassador/intro-1.mp3", audioLabel: "Intro lesson narration, G voice — every lesson has Listen",
+      visual: "network",
+      steps: [
+        { title: "Learn it", body: "Platform, charts, and the plain-language script — no jargon left standing." },
+        { title: "Live it", body: "Paper and shadow first. Your own record becomes your proof, never fake claims." },
+        { title: "Teach it", body: "Warm hands only — people who raised their hand. Discovery first, pitch last." },
+        { title: "Duplicate it", body: "30% split as your circle grows. They learn, they teach, the network compounds." },
+      ],
+    },
+    {
+      id: "journey", block: "BLOCK 3 · EARN YOUR WAY", name: "44-Day Journey",
+      blurb: "Free-to-Pro, one day at a time. Finish the journey, earn toward a free Premium month.",
+      href: "/ambassador/free-path", done: m.journeyDone, total: JOURNEY_TOTAL_DAYS, unit: "days",
+      audioUrl: "/api/training-drop/today/narration", audioLabel: "Today's Training Drop narration, G voice",
+      visual: "stairs",
+      steps: [
+        { title: "Day 1 — start free", body: "Free login, paper and shadow day one. No card, no pressure." },
+        { title: "Daily reps", body: "Lesson + carousel + devotional. Small stack, every day, streak builds." },
+        { title: "Tokens stack", body: "Training +50, carousel +20 — caps 500/day and 2,000/week keep it honest." },
+        { title: "Day 44 — free month", body: "The full journey pays 2,000 VEDD: one free Premium month, earned not bought." },
+      ],
+    },
+    {
+      id: "earn", block: "BLOCK 3 · EARN YOUR WAY", name: "Earn to Premium",
+      blurb: "500 VEDD = free Premium week. 2,000 = free month. Tokens have no cash value.",
+      href: "/vault-home", done: vault.data?.spendable ?? 0, total: 2000, unit: "VEDD to free month",
+      audioLabel: "Audio lives in the lessons that pay — open Vault Home for today's deck.",
+      visual: "coins",
+      steps: [
+        { title: "Learn daily", body: "Training lesson +50 VEDD, daily carousel +20 VEDD." },
+        { title: "500 = free week", body: "First milestone: one free Premium week, claimed in Vault Home." },
+        { title: "2,000 = free month", body: "Keep the streak and the month is yours. Path free year: 12,000." },
+        { title: "Bring others", body: "Ambassador 30% split — teach somebody and both sides eat." },
+      ],
+    },
+    {
+      id: "teach", block: "BLOCK 4 · TEACH IT BACK", name: "Teach + Certify",
+      blurb: "Learn → Practice → Teach back → Certify under the VEDD Initiative being built.",
+      href: "/certifications", done: m.wfCoursesDone, total: 14, unit: "courses finished",
+      audioLabel: "Teach-back prep is below — orientation video up top narrates the full path.",
+      visual: "teach",
+      steps: [
+        { title: "Learn", body: "Finish the lessons in plain words." },
+        { title: "Practice", body: "Do the work and test out. Paper first, real money last." },
+        { title: "Teach back", body: "Explain it in your own words. If you can teach it, you own it." },
+        { title: "Certify", body: "Earn your certificate and lead classes as the Initiative formalizes." },
+      ],
+    },
+  ];
+
   return (
     <div className="min-h-screen text-white" style={{ background: "radial-gradient(120% 60% at 50% 0%, #241a05 0%, #0a0805 55%, #050403 100%)" }}>
       <div className="container mx-auto px-4 py-8 max-w-5xl">
@@ -254,6 +337,8 @@ export default function UniversityPage() {
             </p>
           )}
         </section>
+
+        <UniversityBlueprint tracks={blueprintTracks} signedIn={!!user} />
 
         {/* Tracks */}
         <div className="grid md:grid-cols-3 gap-4 mb-6">

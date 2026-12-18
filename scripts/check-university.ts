@@ -39,5 +39,15 @@ check("orientation popup first-visit + replay", page.includes("ORIENTATION_SEEN_
 check("orientation video + chapters", orientation.includes("/university-orientation.mp4") && orientation.includes("ORIENTATION_CHAPTERS") && orientation.includes("Register free") && orientation.includes("Climb & teach"));
 check("orientation transcript + disclaimer", orientation.includes("TRANSCRIPT") && orientation.includes("Not financial advice"));
 
+const bp = read("client/src/components/university-blueprint.tsx");
+check("blueprint blocks", ["BLOCK 1", "BLOCK 2", "BLOCK 3", "BLOCK 4"].every((b) => page.includes(b)));
+check("blueprint animated breakdowns", ["candle", "network", "stairs", "book", "coins", "teach"].every((v) => bp.includes(v)) && bp.includes("Auto-step"));
+check("blueprint audio sync + seek", bp.includes("onTimeUpdate") && bp.includes("currentTime") && bp.includes("Listen — G voice"));
+check("blueprint real audio sources", page.includes("/api/devotionals/") && page.includes("narration") && page.includes("/lesson-media/audio/academy/") && page.includes("/lesson-media/audio/ambassador/") && page.includes("/api/training-drop/today/narration"));
+check("blueprint notes saved", bp.includes("vedd-university-blueprint-notes"));
+check("blueprint honest earn framing", page.includes("Tokens have no cash value") && page.includes("500 = free week"));
+check("crest kept on page", page.includes("UniversityCrest"));
+check("SW v395", sw.includes("vedd-v395"));
+
 console.log(`check-university: ${pass}/${pass + fail}`);
 process.exit(fail ? 1 : 0);
