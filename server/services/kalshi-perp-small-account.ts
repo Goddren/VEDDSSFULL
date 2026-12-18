@@ -44,6 +44,10 @@ import { getRuntimeStateStrict, saveRuntimeState, insertRuntimeStateIfAbsent } f
 const num = (n: string, d: number) => { const v = Number(process.env[n]); return Number.isFinite(v) && v > 0 ? v : d; };
 
 export const smallAccountEnabled = () => process.env.KALSHI_PERP_SMALL_ACCOUNT !== 'off';
+/** Dec 18 fix: shadow wallet reseed. Kill switch
+ *  KALSHI_SHADOW_WALLET_RESEED=off restores the dead-wallet behaviour
+ *  (wallet compounds to $0 and sizing silently kills every setup). */
+export const shadowWalletReseedEnabled = () => process.env.KALSHI_SHADOW_WALLET_RESEED !== 'off';
 
 // ── the ladder ─────────────────────────────────────────────────────────────
 export type PerpSaMode = 'survival' | 'growth' | 'standard';
@@ -57,6 +61,10 @@ export const SA_LOSS_STREAK = () => Math.max(1, Math.floor(num('KALSHI_PERP_SA_L
  *  (one contract embeds 0.02 shares of the underlying). */
 export const SA_MIN_INCREMENT = () => num('KALSHI_PERP_SA_MIN_INCREMENT', 0.02);
 export const SA_SHADOW_SEED_USD = () => num('KALSHI_PERP_SA_SHADOW_SEED_USD', 25);
+/** Reseed floor: a shadow wallet below this cannot size the minimum
+ *  increment on most perps, so it reseeds (stamped) instead of
+ *  silently starving the lane. Defaults to the equity floor. */
+export const SA_RESEED_FLOOR_USD = () => num('KALSHI_PERP_SA_RESEED_FLOOR_USD', SA_EQUITY_FLOOR_USD());
 
 /** The mode for an equity figure. An unknown/unreadable balance reads as
  *  SURVIVAL — the most conservative band — never as a bigger account. */
@@ -203,6 +211,11 @@ export interface PerpShadowWallet {
   seededFromUsd: number;
   seedSource: 'margin_balance' | 'default';
   updatedAt: string;
+  /** Dec 18 reseed stamps — every reseed is on the record, never silent. */
+  reseedCount?: number;
+  lastReseedAt?: string | null;
+  lastReseedFromUsd?: number | null;
+  lastReseedToUsd?: number | null;
 }
 
 function parseShadowWallet(v: any): PerpShadowWallet | null {
@@ -214,7 +227,72 @@ function parseShadowWallet(v: any): PerpShadowWallet | null {
     seededFromUsd: Number.isFinite(Number(v.seededFromUsd)) ? Number(v.seededFromUsd) : equity,
     seedSource: v.seedSource === 'margin_balance' ? 'margin_balance' : 'default',
     updatedAt: typeof v.updatedAt === 'string' ? v.updatedAt : new Date(0).toISOString(),
+    reseedCount: Number.isFinite(Number(v.reseedCount)) ? Math.max(0, Math.floor(Number(v.reseedCount))) : 0,
+    lastReseedAt: typeof v.lastReseedAt === 'string' ? v.lastReseedAt : null,
+    lastReseedFromUsd: Number.isFinite(Number(v.lastReseedFromUsd)) ? Number(v.lastReseedFromUsd) : null,
+    lastReseedToUsd: Number.isFinite(Number(v.lastReseedToUsd)) ? Number(v.lastReseedToUsd) : null,
   };
+}
+
+/** Reseed target: the original seed (the real account size the mirror
+ *  started from), the current real equity when readable and larger, or
+ *  the default seed — whichever is biggest, always above the floor. */
+export function shadowWalletReseedTargetUsd(w: PerpShadowWallet, realEquityUsd?: number | null): number {
+  const real = realEquityUsd != null && Number.isFinite(realEquityUsd) && realEquityUsd > 0 ? realEquityUsd : 0;
+  return Math.max(w.seededFromUsd || 0, real, SA_SHADOW_SEED_USD(), SA_RESEED_FLOOR_USD() + 1);
+}
+
+export interface ShadowWalletReseedResult {
+  wallet: PerpShadowWallet;
+  reseeded: boolean;
+  fromUsd: number;
+  toUsd: number;
+}
+
+/** Pure reseed decision (Dec 18): a shadow wallet under the floor
+ *  reseeds to target with stamps. Shadow only — this wallet is
+ *  practice money; the live lane never reads it. Kill switch off or
+ *  equity at/above floor → wallet returned untouched. */
+export function maybeReseedShadowWallet(
+  w: PerpShadowWallet,
+  realEquityUsd?: number | null,
+  nowIso: string = new Date().toISOString(),
+): ShadowWalletReseedResult {
+  const fromUsd = w.equityUsd;
+  if (!shadowWalletReseedEnabled() || fromUsd >= SA_RESEED_FLOOR_USD()) {
+    return { wallet: w, reseeded: false, fromUsd, toUsd: fromUsd };
+  }
+  const toUsd = Math.round(shadowWalletReseedTargetUsd(w, realEquityUsd) * 100) / 100;
+  return {
+    reseeded: true, fromUsd, toUsd,
+    wallet: {
+      ...w, equityUsd: toUsd, updatedAt: nowIso,
+      reseedCount: (w.reseedCount ?? 0) + 1,
+      lastReseedAt: nowIso, lastReseedFromUsd: fromUsd, lastReseedToUsd: toUsd,
+    },
+  };
+}
+
+/** Wallet delta for one shadow close, capped to what the ladder would
+ *  have sized (Dec 18 fixed-notional fix): a legacy fixed-$250 close
+ *  must not compound $250 of P&L against a $44 wallet — that is how
+ *  the wallet wiped in days. Effective notional is capped at the
+ *  risk-ladder notional for the wallet's mode (risk% ÷ stop%), the
+ *  notional cap, and one full wallet of loss. Ladder-sized closes
+ *  pass through unchanged; STANDARD mode keeps legacy compounding. */
+export function shadowWalletCloseDeltaUsd(input: {
+  notionalUsd: number; netPct: number; slPct: number; walletEquityUsd: number;
+}): number {
+  const { notionalUsd, netPct, slPct, walletEquityUsd } = input;
+  if (!(notionalUsd > 0) || !Number.isFinite(netPct)) return 0;
+  let effectiveNotional = notionalUsd;
+  const riskPct = perpSaRiskPct(perpSaMode(walletEquityUsd));
+  if (riskPct != null && walletEquityUsd > 0 && slPct > 0) {
+    const ladderNotional = ((walletEquityUsd * riskPct) / 100) / (slPct / 100);
+    effectiveNotional = Math.min(effectiveNotional, ladderNotional, SA_NOTIONAL_CAP_USD());
+  }
+  const delta = (effectiveNotional * netPct) / 100;
+  return walletEquityUsd > 0 ? Math.max(delta, -walletEquityUsd) : delta;
 }
 
 export async function loadPerpShadowWallet(userId: number): Promise<PerpShadowWallet | null> {
@@ -229,7 +307,16 @@ export async function loadPerpShadowWallet(userId: number): Promise<PerpShadowWa
  *  cycle rather than a blocked lane. */
 export async function getOrSeedPerpShadowWallet(userId: number, realEquityUsd: number | null): Promise<PerpShadowWallet> {
   const existing = await loadPerpShadowWallet(userId);
-  if (existing) return existing;
+  if (existing) {
+    // Dec 18: a wallet under the floor reseeds (stamped) instead of
+    // silently sizing every passing setup to zero.
+    const r = maybeReseedShadowWallet(existing, realEquityUsd);
+    if (r.reseeded) {
+      console.warn(`[kalshi-perp-shadow-wallet] RESEED user=${userId} $${r.fromUsd.toFixed(2)} -> $${r.toUsd.toFixed(2)} (reseed #${r.wallet.reseedCount}, floor $${SA_RESEED_FLOOR_USD()}) — shadow practice money only`);
+      saveRuntimeState(SHADOW_WALLET_SCOPE, String(userId), r.wallet);
+    }
+    return r.wallet;
+  }
   const fromReal = realEquityUsd != null && Number.isFinite(realEquityUsd) && realEquityUsd > 0;
   const seed: PerpShadowWallet = {
     equityUsd: fromReal ? (realEquityUsd as number) : SA_SHADOW_SEED_USD(),
@@ -247,16 +334,31 @@ export async function getOrSeedPerpShadowWallet(userId: number, realEquityUsd: n
  *  that was never seeded is left alone (the close predates the mirror;
  *  the next entry seeds fresh). Never throws — a wallet write must not
  *  break a close. */
-export async function adjustPerpShadowWallet(userId: number, deltaUsd: number): Promise<void> {
+export async function adjustPerpShadowWallet(
+  userId: number,
+  deltaUsd: number,
+  close?: { notionalUsd: number; netPct: number; slPct: number },
+): Promise<void> {
   if (!Number.isFinite(deltaUsd) || deltaUsd === 0) return;
   try {
     const w = await loadPerpShadowWallet(userId);
     if (!w) return;
-    const next: PerpShadowWallet = {
+    // Dec 18: when the close geometry is known, compound only the
+    // ladder-capped delta — fixed-$250 closes no longer wipe a small
+    // wallet. A close that still takes the wallet under the floor
+    // reseeds immediately, stamped.
+    const delta = close
+      ? shadowWalletCloseDeltaUsd({ ...close, walletEquityUsd: w.equityUsd })
+      : deltaUsd;
+    const compounded: PerpShadowWallet = {
       ...w,
-      equityUsd: Math.max(0, Math.round((w.equityUsd + deltaUsd) * 100) / 100),
+      equityUsd: Math.max(0, Math.round((w.equityUsd + delta) * 100) / 100),
       updatedAt: new Date().toISOString(),
     };
-    saveRuntimeState(SHADOW_WALLET_SCOPE, String(userId), next);
+    const r = maybeReseedShadowWallet(compounded);
+    if (r.reseeded) {
+      console.warn(`[kalshi-perp-shadow-wallet] RESEED after close user=${userId} $${r.fromUsd.toFixed(2)} -> $${r.toUsd.toFixed(2)} (reseed #${r.wallet.reseedCount}) — shadow practice money only`);
+    }
+    saveRuntimeState(SHADOW_WALLET_SCOPE, String(userId), r.wallet);
   } catch { /* non-fatal by design */ }
 }
