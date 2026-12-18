@@ -33770,8 +33770,15 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
   // (Dec 17, 2026: Prime-created rows were text-only and /today
   // early-returned them forever — no hero, no cached narration).
   const devotionalAssetJobs = new Set<string>();
+  const devotionalAssetAttempts = new Map<string, number>();
   function ensureDevotionalAssets(date: string, row: any): void {
     if (!row || devotionalAssetJobs.has(date)) return;
+    // Public past-date views can trigger this (Dec 17, 2026 hero fix):
+    // a failed generation must not re-burn image/TTS credits on every
+    // refresh — one attempt per date per hour, in-flight deduped above.
+    const lastAttempt = devotionalAssetAttempts.get(date) || 0;
+    if (Date.now() - lastAttempt < 60 * 60 * 1000) return;
+    devotionalAssetAttempts.set(date, Date.now());
     devotionalAssetJobs.add(date);
     (async () => {
       try {
@@ -33854,6 +33861,14 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
         sql`SELECT * FROM devotionals WHERE is_published = true ORDER BY date DESC LIMIT 30`
       );
       const rows: any[] = Array.isArray(raw) ? raw : (raw as any).rows || [];
+      // Heal at most one hero-less past row per list view (Dec 17, 2026:
+      // that row's hero stayed null because backfill only fired on
+      // /today, which had already flipped to Dec 18).
+      const heroLess = rows.find((r: any) => !r.hero_image && !r.heroImage);
+      if (heroLess) {
+        const d = heroLess.date instanceof Date ? heroLess.date.toISOString().slice(0, 10) : String(heroLess.date).slice(0, 10);
+        ensureDevotionalAssets(d, heroLess);
+      }
       res.json(rows);
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -33861,7 +33876,8 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
   });
 
   // GET public devotional by date (social-share landing /devotional/:date;
-  // published only, no login, never generates, no token pay)
+  // published only, no login, never generates devotional text, no token
+  // pay — but a hero-less past row heals its hero + narration on view)
   app.get("/api/devotionals/public/:date", async (req, res) => {
     try {
       const { date } = req.params;
@@ -33874,7 +33890,13 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
       const rows: any[] = Array.isArray(raw) ? raw : (raw as any).rows || [];
       if (!rows.length) return res.status(404).json({ error: 'No devotional for that date' });
       const d = rows[0];
-      res.json({ ...d, date: d.date instanceof Date ? d.date.toISOString().slice(0, 10) : String(d.date).slice(0, 10) });
+      const rowDate = d.date instanceof Date ? d.date.toISOString().slice(0, 10) : String(d.date).slice(0, 10);
+      // Past hero-less rows heal on view (Dec 17, 2026): fire-and-forget
+      // backfill; this response still returns immediately and the next
+      // view carries the hero. Attempt-cooldown + in-flight dedupe in
+      // ensureDevotionalAssets bound the generation cost.
+      if (!d.hero_image && !d.heroImage) ensureDevotionalAssets(rowDate, d);
+      res.json({ ...d, date: rowDate });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
