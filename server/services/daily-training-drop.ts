@@ -10,7 +10,7 @@ import { pool } from '../db';
 import { carouselToday } from './daily-carousel-core';
 import { newsService } from '../news-service';
 import {
-  CERT_TRACKER, conceptForDate, deepReadForDate, filterRealNews,
+  CERT_TRACKER, conceptForDate, deepReadForDate, filterRealNews, trainingNarrationText,
   type TrainingNewsItem,
 } from '@shared/training-drop';
 
@@ -108,7 +108,15 @@ export async function ensureTodaysTrainingDrop(now = new Date()): Promise<Traini
 let timer: NodeJS.Timeout | null = null;
 export function startDailyTrainingDrop(): void {
   if (!trainingDropOn() || timer) return;
-  const run = () => { ensureTodaysTrainingDrop().catch(() => {}); };
+  const run = () => {
+    ensureTodaysTrainingDrop().then(async (drop) => {
+      // Dec 17, 2026: pre-warm G narration so first Listen tap doesn't
+      // wait on TTS. Only with real news (empty-news text would rehash).
+      if (!drop || !drop.news.length) return;
+      const { ensureGVoiceNarration } = await import('./devotional-narration');
+      await ensureGVoiceNarration(`training-drop-${drop.date}`, trainingNarrationText(drop.date, drop.news));
+    }).catch(() => {});
+  };
   run();
   timer = setInterval(run, 60 * 60 * 1000);
   if (typeof (timer as any)?.unref === 'function') (timer as any).unref();
