@@ -525,6 +525,13 @@ async function getOrCreateTodayDevotional(today: string) {
     const generated = await generateDailyDevotional(today);
     await db.insert(devotionals).values({ date: today, ...generated } as any).onConflictDoNothing();
     const [inserted] = await db.select().from(devotionals).where(eq(devotionals.date, today)).limit(1);
+    // Dec 17, 2026: Prime-created devotionals were text-only (no hero /
+    // narration). Pre-generate narration here; /today backfills hero.
+    if (inserted) {
+      import('./devotional-narration')
+        .then((m) => m.ensureDevotionalNarration(today, inserted as any))
+        .catch((e: any) => console.warn('[devotional-narration] prime pre-generate failed:', e?.message));
+    }
     return inserted ?? null;
   } catch (e: any) {
     console.error('[ambassador-prime] Devotional generation failed:', e.message);

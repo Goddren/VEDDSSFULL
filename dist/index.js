@@ -5605,6 +5605,24 @@ var init_ai_key_health = __esm({
   }
 });
 
+// shared/display-name.ts
+function safeDisplayName(username, fullName) {
+  const full = typeof fullName === "string" ? fullName.trim() : "";
+  if (full && !full.includes("@")) return full;
+  const u = typeof username === "string" ? username.trim() : "";
+  if (!u) return "VEDD Member";
+  if (u.includes("@")) {
+    const local = u.split("@")[0];
+    return `${local.slice(0, 2)}***`;
+  }
+  return u;
+}
+var init_display_name = __esm({
+  "shared/display-name.ts"() {
+    "use strict";
+  }
+});
+
 // server/services/sol-learned-rules.ts
 function solLearnedRulesOn() {
   return process.env.SOL_LEARNED_RULES !== "off";
@@ -6191,6 +6209,7 @@ var ENCRYPTION_KEY, ENCRYPTION_ALGORITHM, InsufficientVeddError, _gasColsEnsured
 var init_storage = __esm({
   "server/storage.ts"() {
     "use strict";
+    init_display_name();
     init_schema();
     init_db();
     init_trail_guards();
@@ -6491,7 +6510,7 @@ var init_storage = __esm({
       LIMIT ${limit}
     `);
         return leaderboard.rows.map((row) => ({
-          username: row.username,
+          username: safeDisplayName(row.username),
           referrals: parseInt(row.referrals, 10)
         }));
       }
@@ -85312,115 +85331,6 @@ var init_training_drop = __esm({
   }
 });
 
-// server/services/daily-training-drop.ts
-var daily_training_drop_exports = {};
-__export(daily_training_drop_exports, {
-  ensureTodaysTrainingDrop: () => ensureTodaysTrainingDrop,
-  ensureTrainingTables: () => ensureTrainingTables,
-  startDailyTrainingDrop: () => startDailyTrainingDrop,
-  trainingDropOn: () => trainingDropOn
-});
-function trainingDropOn() {
-  return process.env.DAILY_TRAINING_DROP !== "off";
-}
-async function ensureTrainingTables() {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS daily_training_drops (
-      id SERIAL PRIMARY KEY,
-      drop_date DATE NOT NULL UNIQUE,
-      concept_id TEXT NOT NULL,
-      news JSONB NOT NULL DEFAULT '[]'::jsonb,
-      created_at TIMESTAMP NOT NULL DEFAULT now()
-    )`);
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS daily_training_completions (
-      id SERIAL PRIMARY KEY,
-      user_id INTEGER NOT NULL,
-      drop_date DATE NOT NULL,
-      completed_at TIMESTAMP NOT NULL DEFAULT now(),
-      UNIQUE (user_id, drop_date)
-    )`);
-}
-async function gatherNews() {
-  try {
-    const tech = await newsService.fetchMarketNews("technology").catch(() => []);
-    let real2 = filterRealNews(tech);
-    if (real2.length < 3) {
-      const general = await newsService.fetchMarketNews("general").catch(() => []);
-      real2 = filterRealNews([...tech, ...general]);
-    }
-    return real2;
-  } catch {
-    return [];
-  }
-}
-async function ensureTodaysTrainingDrop(now = /* @__PURE__ */ new Date()) {
-  if (!trainingDropOn()) return null;
-  const date2 = carouselToday(now);
-  const concept = conceptForDate(date2);
-  await ensureTrainingTables();
-  let client3 = null;
-  try {
-    client3 = await pool.connect();
-    await client3.query(`SELECT pg_advisory_lock(hashtext($1))`, ["daily-training-drop"]);
-    const existing = await client3.query(
-      `SELECT news FROM daily_training_drops WHERE drop_date = $1::date LIMIT 1`,
-      [date2]
-    );
-    let news = existing.rows[0]?.news ?? [];
-    if (!existing.rows.length || !Array.isArray(news) || news.length === 0) {
-      const fresh = await gatherNews();
-      if (!existing.rows.length) {
-        await client3.query(
-          `INSERT INTO daily_training_drops (drop_date, concept_id, news)
-           VALUES ($1::date, $2, $3::jsonb) ON CONFLICT (drop_date) DO NOTHING`,
-          [date2, concept.id, JSON.stringify(fresh)]
-        );
-        const row = await client3.query(
-          `SELECT news FROM daily_training_drops WHERE drop_date = $1::date LIMIT 1`,
-          [date2]
-        );
-        news = row.rows[0]?.news ?? fresh;
-      } else if (fresh.length) {
-        await client3.query(
-          `UPDATE daily_training_drops SET news = $2::jsonb WHERE drop_date = $1::date`,
-          [date2, JSON.stringify(fresh)]
-        );
-        news = fresh;
-      }
-    }
-    return { date: date2, concept, news: Array.isArray(news) ? news : [], deepRead: deepReadForDate(date2), certs: CERT_TRACKER };
-  } finally {
-    if (client3) {
-      await client3.query(`SELECT pg_advisory_unlock(hashtext($1))`, ["daily-training-drop"]).catch(() => {
-      });
-      client3.release();
-    }
-  }
-}
-function startDailyTrainingDrop() {
-  if (!trainingDropOn() || timer) return;
-  const run = () => {
-    ensureTodaysTrainingDrop().catch(() => {
-    });
-  };
-  run();
-  timer = setInterval(run, 60 * 60 * 1e3);
-  if (typeof timer?.unref === "function") timer.unref();
-  console.log("[training-drop] in-app daily drop on (boot + hourly, DAILY_TRAINING_DROP=off to disable)");
-}
-var timer;
-var init_daily_training_drop = __esm({
-  "server/services/daily-training-drop.ts"() {
-    "use strict";
-    init_db();
-    init_daily_carousel_core();
-    init_news_service();
-    init_training_drop();
-    timer = null;
-  }
-});
-
 // server/services/devotional-narration.ts
 var devotional_narration_exports = {};
 __export(devotional_narration_exports, {
@@ -85531,6 +85441,119 @@ var init_devotional_narration = __esm({
     "use strict";
     G_VOICE_ID = "nJvj5shg2xu1GKGxqfkE";
     inFlight2 = /* @__PURE__ */ new Map();
+  }
+});
+
+// server/services/daily-training-drop.ts
+var daily_training_drop_exports = {};
+__export(daily_training_drop_exports, {
+  ensureTodaysTrainingDrop: () => ensureTodaysTrainingDrop,
+  ensureTrainingTables: () => ensureTrainingTables,
+  startDailyTrainingDrop: () => startDailyTrainingDrop,
+  trainingDropOn: () => trainingDropOn
+});
+function trainingDropOn() {
+  return process.env.DAILY_TRAINING_DROP !== "off";
+}
+async function ensureTrainingTables() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS daily_training_drops (
+      id SERIAL PRIMARY KEY,
+      drop_date DATE NOT NULL UNIQUE,
+      concept_id TEXT NOT NULL,
+      news JSONB NOT NULL DEFAULT '[]'::jsonb,
+      created_at TIMESTAMP NOT NULL DEFAULT now()
+    )`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS daily_training_completions (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      drop_date DATE NOT NULL,
+      completed_at TIMESTAMP NOT NULL DEFAULT now(),
+      UNIQUE (user_id, drop_date)
+    )`);
+}
+async function gatherNews() {
+  try {
+    const tech = await newsService.fetchMarketNews("technology").catch(() => []);
+    let real2 = filterRealNews(tech);
+    if (real2.length < 3) {
+      const general = await newsService.fetchMarketNews("general").catch(() => []);
+      real2 = filterRealNews([...tech, ...general]);
+    }
+    return real2;
+  } catch {
+    return [];
+  }
+}
+async function ensureTodaysTrainingDrop(now = /* @__PURE__ */ new Date()) {
+  if (!trainingDropOn()) return null;
+  const date2 = carouselToday(now);
+  const concept = conceptForDate(date2);
+  await ensureTrainingTables();
+  let client3 = null;
+  try {
+    client3 = await pool.connect();
+    await client3.query(`SELECT pg_advisory_lock(hashtext($1))`, ["daily-training-drop"]);
+    const existing = await client3.query(
+      `SELECT news FROM daily_training_drops WHERE drop_date = $1::date LIMIT 1`,
+      [date2]
+    );
+    let news = existing.rows[0]?.news ?? [];
+    if (!existing.rows.length || !Array.isArray(news) || news.length === 0) {
+      const fresh = await gatherNews();
+      if (!existing.rows.length) {
+        await client3.query(
+          `INSERT INTO daily_training_drops (drop_date, concept_id, news)
+           VALUES ($1::date, $2, $3::jsonb) ON CONFLICT (drop_date) DO NOTHING`,
+          [date2, concept.id, JSON.stringify(fresh)]
+        );
+        const row = await client3.query(
+          `SELECT news FROM daily_training_drops WHERE drop_date = $1::date LIMIT 1`,
+          [date2]
+        );
+        news = row.rows[0]?.news ?? fresh;
+      } else if (fresh.length) {
+        await client3.query(
+          `UPDATE daily_training_drops SET news = $2::jsonb WHERE drop_date = $1::date`,
+          [date2, JSON.stringify(fresh)]
+        );
+        news = fresh;
+      }
+    }
+    return { date: date2, concept, news: Array.isArray(news) ? news : [], deepRead: deepReadForDate(date2), certs: CERT_TRACKER };
+  } finally {
+    if (client3) {
+      await client3.query(`SELECT pg_advisory_unlock(hashtext($1))`, ["daily-training-drop"]).catch(() => {
+      });
+      client3.release();
+    }
+  }
+}
+function startDailyTrainingDrop() {
+  if (!trainingDropOn() || timer) return;
+  const run = () => {
+    ensureTodaysTrainingDrop().then(async (drop) => {
+      if (!drop || !drop.news.length) return;
+      const { ensureGVoiceNarration: ensureGVoiceNarration2 } = await Promise.resolve().then(() => (init_devotional_narration(), devotional_narration_exports));
+      await ensureGVoiceNarration2(`training-drop-${drop.date}`, trainingNarrationText(drop.date, drop.news));
+    }).catch(() => {
+    });
+  };
+  run();
+  timer = setInterval(run, 60 * 60 * 1e3);
+  if (typeof timer?.unref === "function") timer.unref();
+  console.log("[training-drop] in-app daily drop on (boot + hourly, DAILY_TRAINING_DROP=off to disable)");
+}
+var timer;
+var init_daily_training_drop = __esm({
+  "server/services/daily-training-drop.ts"() {
+    "use strict";
+    init_db();
+    init_daily_carousel_core();
+    init_news_service();
+    init_training_drop();
+    timer = null;
   }
 });
 
@@ -103121,6 +103144,9 @@ async function getOrCreateTodayDevotional(today) {
     const generated = await generateDailyDevotional2(today);
     await db.insert(devotionals).values({ date: today, ...generated }).onConflictDoNothing();
     const [inserted] = await db.select().from(devotionals).where(eq19(devotionals.date, today)).limit(1);
+    if (inserted) {
+      Promise.resolve().then(() => (init_devotional_narration(), devotional_narration_exports)).then((m) => m.ensureDevotionalNarration(today, inserted)).catch((e) => console.warn("[devotional-narration] prime pre-generate failed:", e?.message));
+    }
     return inserted ?? null;
   } catch (e) {
     console.error("[ambassador-prime] Devotional generation failed:", e.message);
@@ -108520,6 +108546,18 @@ function getRequestCookie(req, name) {
 // server/routes.ts
 init_storage();
 init_schema();
+init_display_name();
+
+// shared/course14-narration.ts
+var COURSE14_NARRATION = {
+  1: "AI Is a New Hire. A New Hire, Not a Search Engine. Most owners try AI once, get a generic answer, and quit. The tool wasn't the problem \u2014 the training was. A search engine gives you the internet's answer. A new hire gives you YOUR answer, once they've been trained on your business.\n\nAI works the second way. It's fast, it writes well, and it knows a little about everything \u2014 but on day one it knows nothing about your shop, your customers, or your prices. Everything in this course is the training you'd give any hire: what we do, who we serve, how we talk, and what 'done right' looks like.. The Business Profile \u2014 Train It Once. The single highest-value page in this course. Write one page about your business:\n\n\u2022 What you sell and what it costs\n\u2022 Who your customers are\n\u2022 Your hours, location, and how people reach you\n\u2022 How you talk \u2014 formal, friendly, straight-to-the-point\n\u2022 What makes you different from the place down the street\n\nSave it. Paste it in whenever you start a new conversation with the AI. From that moment, every draft it writes sounds like your business instead of a textbook. Owners who skip this step get generic output forever; owners who do it once get staff-quality drafts from then on.. How to Give an Order. A weak order sounds like this: 'Write a post about my sale.' A trained order sounds like this: 'Using my business profile, write a short, friendly post about our Saturday sale \u2014 20% off everything, aimed at the moms who shop here, in my voice, with one line telling them to come before noon.'\n\nThree parts, every time: the JOB (what to make), the BACKGROUND (your profile + the facts), and what DONE looks like (length, tone, audience). Thirty extra seconds of ordering saves ten minutes of fixing.. Key takeaways.. AI is a new hire, not a search engine \u2014 it performs after it's trained, not before. The one-page Business Profile is the training; write it once, use it every time. Give every order three parts: the job, the background, and what 'done' looks like",
+  2: "The Message Pile & Marketing in One Sitting. The Message Pile. Ask any owner where the day goes and they'll point at the phone: customer questions, quote requests, 'are you open,' 'how much,' 'can you do it by Friday.' One to two hours a day, every day, in fragments that break up real work.\n\nWith your profile loaded, the AI drafts each reply in your voice from a few words of input from you. You read it, tap approve, send. The pile that took an hour takes ten minutes \u2014 and nothing sits unanswered overnight, which is where customers quietly go elsewhere.. Reviews, Follow-Ups, and the Question You Always Get. Three drafts cover most of the pile:\n\n1. REVIEW REPLIES \u2014 every review, good or bad, answered in minutes. Bad reviews get a calm, professional reply that future customers judge you by.\n2. FOLLOW-UPS \u2014 the estimate you sent Tuesday that never got chased. AI writes the nudge; forgotten follow-ups are found money.\n3. YOUR #1 QUESTION \u2014 the one you answer fifty times. Draft it once, perfectly, and reuse it forever.. A Month of Marketing in One Sitting. Marketing dies because it's a Sunday-night job. Replace it with one sitting a month: feed the AI your services, your seasons, and your offers, and build 8\u201312 posts from your own photos in one pass. Then take one promotion and have it written three ways \u2014 a post, a text message, and a flyer.\n\nThe rule that keeps it yours: AI drafts, the owner approves. Nothing posts itself, nothing goes out with your name on it that you haven't read.. Key takeaways.. The message pile is 1\u20132 hours a day; drafted replies cut it to minutes. Reviews, follow-ups, and your most-asked question are three reusable drafts. A month of marketing is one sitting \u2014 AI drafts, you approve, nothing auto-posts",
+  3: "Money & Paperwork. Invoices and Quotes From Bullet Points. You already do the hard part \u2014 knowing the job and the price. The slow part is typing it into a clean document. Give the AI your bullet points (the work, the materials, the total) and get back a formatted quote or invoice in your business's name, ready to send.\n\nSame move works for estimates, proposals, and the 'can you put that in writing' requests that stall jobs.. Catch the Billing Errors. Real example from OpenAI's published OpenWorks stories: two founders of a gift-wrap company in Arkansas used AI to match their purchase orders against shipping records. The mismatches exposed errors in vendor bills \u2014 they disputed the charges and avoided thousands of dollars in chargebacks.\n\nThe lesson isn't the software. It's the habit: paperwork you used to spot-check, AI can check line by line, every time.. Price Checks and Inventory. Second published example: at a sign shop in Fargo, the production specialist spent hours every week tracking inventory and comparing vendor prices. With AI doing the checking, the same work takes 15\u201320 minutes \u2014 saving two to five hours a week, every week.\n\nA gift shop in the same program went further and built its own simple dashboard to track a thousand-plus products and keep bestsellers in stock \u2014 a build the owner estimated would have cost around $50,000 to commission. You may never need the dashboard. The price checks alone pay for this lesson.. Key takeaways.. Quotes and invoices: you supply the bullets, AI does the typing. Matching orders to bills catches vendor errors worth real money. Weekly price checks drop from hours to about twenty minutes",
+  4: "Customers, Growth & Your 30-Day Plan. Getting Found and Getting Answered. Growth with AI is not tricks \u2014 it's aim and speed. Aim: one published example is a Charleston grower who stopped knocking on random doors; AI helped him find the nearby restaurants actually serving his product, identify the chefs to contact, and draft outreach in his own voice. His response rate rose from 20% to 75%, with 10 new restaurant customers in four months.\n\nSpeed: customers who ask a question at 9 PM and get a good answer at 9 PM buy from you. Your drafted replies (Lesson 2) make that possible without you living on the phone.. Guardrails \u2014 What Never Goes In. Three rules keep all of this safe:\n\n1. NEVER paste private customer information, passwords, bank details, or anything you wouldn't read aloud in your own shop.\n2. ALWAYS check prices, dates, numbers, and promises before anything sends. AI can state a wrong fact like it means it \u2014 you are still the boss and the signature.\n3. BE STRAIGHT with customers: AI helps you write it; a human \u2014 you \u2014 stands behind it.\n\nTen minutes of rules now prevents the one mistake that costs trust later.. Your 30-Day Starter Plan. Do not try to change everything. Pick THREE tasks: one message task, one marketing task, one paperwork task.\n\n\u2022 Week 1: write your Business Profile; run your messages through it\n\u2022 Week 2: one marketing sitting \u2014 a month of posts\n\u2022 Week 3: one paperwork task \u2014 quotes, price checks, or bill matching\n\u2022 Week 4: count the hours you got back. Keep what worked, drop what didn't\n\nYou don't need to 'learn AI.' You need three tasks off your plate \u2014 and by the end of this course you've already done the first one.. Key takeaways.. Growth = aim (the right customers) + speed (answers when they ask). Guardrails: no private data in, every number checked, a human stands behind it. The 30-day plan is three tasks, one per week \u2014 then measure the hours",
+  5: "Stewardship of AI Credits. Credits Are Payroll for Your New Hire. Lesson 1 said AI is a new hire. Well, every hire costs money \u2014 and AI gets paid in credits, a little meter running on every draft, every check, every answer. Owners who never look at the meter get one of two surprises: a bill they did not expect, or the tool going quiet right when they need it most.\n\nStewardship is simple: you decide what the hire may spend, when it may spend it, and what still gets done when the money for today is gone. The AI does not run your shop. You run the bag.. Rule 1 \u2014 Cap the Day. Set a hard daily cap: the most AI credits can cost you in one day, no exceptions. In VEDD's own engine that cap is $3.50 a day \u2014 not because more would break the bank, but because a cap forces every job to earn its spend.\n\nHear this right: the cap is a SPEND limit, never a work lock. When the cap is hit, the business does not stop \u2014 it degrades (Rule 3). A cap with no degrade plan is just a wall. A cap with a plan is stewardship.. Rule 2 \u2014 Reserve for the Money Hours. Real incident from VEDD, December 2026: the AI pool was one shared bag. Overnight helper jobs \u2014 watch plans, judges, background checks \u2014 spent the whole thing before the London market session even opened. The money hours arrived and the bag was empty. The trades that mattered got rules-only answers while low-value jobs had eaten first.\n\nThe fix is session reserves. VEDD now splits the $3.50: $2.00 reserved for London, $1.50 reserved for New York. Nothing else can touch those reserves; background work spends only what a finished session releases. London cannot borrow New York's money either.\n\nYour shop has a London and a New York too \u2014 maybe the morning rush and the evening orders, maybe quote hours and follow-up hours. Name them. Reserve for them first. Everything else eats leftovers.. Rule 3 \u2014 Degrade to Rules, Honestly. When credits run dry, good systems do not fake it and do not freeze. They degrade: templates, checklists, and plain rules carry the work, and the output is labeled for what it is. In VEDD, a dry pool means deterministic rules-only decisions with honest labeling \u2014 never a pretend AI answer.\n\nWrite your degrade list now, while you are calm: which replies go out from saved templates, which checks become a human checklist, which jobs honestly wait until tomorrow. The worst day to design the fallback is the day you need it.. Rule 4 \u2014 Grade Cost Per Outcome, With a Watchdog. Total spend tells you almost nothing. Cost per outcome tells you everything: credits spent this week divided by outcomes that mattered \u2014 replies sent, quotes out the door, hours handed back to you. If that number climbs, the hire is busy, not productive.\n\nAnd somebody has to watch the bag BEFORE the money hours, not after. VEDD runs a pool watchdog: it projects the balance at London open, names which lane is draining it, and tightens the low-value lanes automatically. Your version can be a Friday five-minute check: balance, cost per outcome, one tweak. Steward the bag weekly and it never surprises you daily.. Key takeaways.. AI credits are payroll \u2014 cap the day hard; the cap limits spend, never the work. Reserve for your money hours first ($2.00 London + $1.50 New York in VEDD); background jobs eat leftovers only. When credits run dry, degrade to rules/templates and label it honestly \u2014 never fake an AI answer. Grade cost per outcome weekly, with a watchdog check before the money hours"
+};
+
+// server/routes.ts
 init_token_rewards();
 init_academy_proof();
 
@@ -109089,9 +109127,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "41a22156-dirty";
-var BUILD_BRANCH = "fix/sol-mechanics";
-var BUILT_AT = "2026-12-17T23:09:01.889Z";
+var BUILD_COMMIT = "c1219aec-dirty";
+var BUILD_BRANCH = "fix/audio-holes";
+var BUILT_AT = "2026-12-18T05:00:02.395Z";
 
 // server/stripe.ts
 init_db();
@@ -141624,7 +141662,7 @@ This request will not trigger a transaction or cost any fees.`;
         ORDER BY total_vedd DESC
         LIMIT 20
       `);
-      res2.json({ leaderboard: rows.rows ?? rows });
+      res2.json({ leaderboard: (rows.rows ?? rows).map((r) => ({ ...r, username: safeDisplayName(r.username, r.full_name) })) });
     });
   }
   {
@@ -143604,11 +143642,49 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
             title = EXCLUDED.title, theme = EXCLUDED.theme, reflection = EXCLUDED.reflection,
             scripture = EXCLUDED.scripture, scripture_text = EXCLUDED.scripture_text,
             prayer_points = EXCLUDED.prayer_points, affirmation = EXCLUDED.affirmation,
-            trading_tie_in = EXCLUDED.trading_tie_in, hero_image = EXCLUDED.hero_image
+            trading_tie_in = EXCLUDED.trading_tie_in, hero_image = COALESCE(EXCLUDED.hero_image, devotionals.hero_image)
           RETURNING *`
     );
     return Array.isArray(result) ? result : result.rows || [];
   }
+  const devotionalAssetJobs = /* @__PURE__ */ new Set();
+  function ensureDevotionalAssets(date2, row) {
+    if (!row || devotionalAssetJobs.has(date2)) return;
+    devotionalAssetJobs.add(date2);
+    (async () => {
+      try {
+        if (!row.hero_image && !row.heroImage) {
+          const { generateContentImage: generateContentImage2 } = await Promise.resolve().then(() => (init_image_generation(), image_generation_exports));
+          const image = await generateContentImage2(`Devotional hero image for a trading devotional titled "${row.title}" on the theme of ${row.theme}`, "scripture");
+          if (image?.url) {
+            await db.execute(sql13`UPDATE devotionals SET hero_image = ${image.url} WHERE date = ${date2} AND hero_image IS NULL`);
+            console.log(`[devotional] hero backfilled ${date2}`);
+          }
+        }
+        const m = await Promise.resolve().then(() => (init_devotional_narration(), devotional_narration_exports));
+        await m.ensureDevotionalNarration(date2, row);
+      } catch (e) {
+        console.warn("[devotional-assets] backfill failed:", e?.message);
+      } finally {
+        devotionalAssetJobs.delete(date2);
+      }
+    })();
+  }
+  app2.get("/api/academy/course-14/lesson-:n/narration", async (req, res2) => {
+    try {
+      const n = parseInt(req.params.n, 10);
+      const text3 = COURSE14_NARRATION[n];
+      if (!text3) return res2.status(404).json({ error: "No such lesson" });
+      const { ensureGVoiceNarration: ensureGVoiceNarration2 } = await Promise.resolve().then(() => (init_devotional_narration(), devotional_narration_exports));
+      const file = await ensureGVoiceNarration2(`academy-course14-lesson-${n}`, text3);
+      res2.set({ "Content-Type": "audio/mpeg", "Cache-Control": "public, max-age=86400" });
+      const { createReadStream } = await import("fs");
+      createReadStream(file).pipe(res2);
+    } catch (err) {
+      console.warn("[course14-narration] failed:", err?.message);
+      res2.status(503).json({ error: "G's voice is warming up \u2014 try Listen again in a minute." });
+    }
+  });
   app2.get("/api/devotionals/today", async (req, res2) => {
     try {
       const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
@@ -143617,6 +143693,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       );
       const existing = Array.isArray(existingRaw) ? existingRaw : existingRaw.rows || [];
       if (existing.length > 0) {
+        ensureDevotionalAssets(today, existing[0]);
         return res2.json(existing[0]);
       }
       const generated = await generateDailyDevotional(today);
@@ -143706,6 +143783,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const targetDate = date2 || (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
       const generated = await generateDailyDevotional(targetDate);
       const inserted = await insertDevotional({ date: targetDate, ...generated });
+      ensureDevotionalAssets(targetDate, inserted[0] || generated);
       res2.json(inserted[0] || inserted);
     } catch (err) {
       res2.status(500).json({ error: err.message });
@@ -143884,6 +143962,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     }
   });
   app2.get("/api/devotionals/leaderboard", async (req, res2) => {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Login required" });
     try {
       const raw = await db.execute(
         sql13`SELECT u.username, u.id as user_id,
@@ -143898,7 +143977,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
             LIMIT 10`
       );
       const leaderboardRows = Array.isArray(raw) ? raw : raw.rows || [];
-      res2.json(leaderboardRows);
+      res2.json(leaderboardRows.map((r) => ({ ...r, username: safeDisplayName(r.username, r.full_name) })));
     } catch (err) {
       res2.status(500).json({ error: err.message });
     }

@@ -1322,7 +1322,7 @@ const LESSON_CONTENT: Record<number, CourseContent> = {
       },
       {
         number: 5, title: "Stewardship of AI Credits", timeEstimate: "20 min",
-        media: { audioUrl: "/lesson-media/audio/academy/course-14/lesson-5.mp3", cards: BUSINESS_LESSONS[4].cards },
+        media: { cards: BUSINESS_LESSONS[4].cards },
         sections: [
           { heading: "Credits Are Payroll for Your New Hire", content: "Lesson 1 said AI is a new hire. Well, every hire costs money — and AI gets paid in credits, a little meter running on every draft, every check, every answer. Owners who never look at the meter get one of two surprises: a bill they did not expect, or the tool going quiet right when they need it most.\n\nStewardship is simple: you decide what the hire may spend, when it may spend it, and what still gets done when the money for today is gone. The AI does not run your shop. You run the bag." },
           { heading: "Rule 1 — Cap the Day", content: "Set a hard daily cap: the most AI credits can cost you in one day, no exceptions. In VEDD's own engine that cap is $3.50 a day — not because more would break the bank, but because a cap forces every job to earn its spend.\n\nHear this right: the cap is a SPEND limit, never a work lock. When the cap is hit, the business does not stop — it degrades (Rule 3). A cap with no degrade plan is just a wall. A cap with a plan is stewardship." },
@@ -1471,7 +1471,7 @@ function LessonPlayer({
             <div className="flex items-center gap-3 mb-6 flex-wrap">
               <h2 className="text-xl font-bold text-white">{lesson.title}</h2>
               <span className="text-xs text-gray-500 flex items-center gap-1"><Clock className="w-3 h-3" />{lesson.timeEstimate}</span>
-              <ListenButton text={lessonListenText} audioUrl={lesson.media?.audioUrl ?? academyAudioFor(courseId, lesson.number)} />
+              <ListenButton text={lessonListenText} audioUrl={lesson.media?.audioUrl ?? academyAudioFor(courseId, lesson.number)} requireRecordedVoice={courseId === 14} />
               <ShareButton title={lesson.title}
                 text={lessonShareText(lesson.title, `${courseTitle} — Lesson ${lesson.number}. Read it or listen in G's voice.`)}
                 url={lessonShareUrl("academy", String(courseId), lesson.number)} />

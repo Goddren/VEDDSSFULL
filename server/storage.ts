@@ -1,4 +1,5 @@
-import { 
+import { safeDisplayName } from "@shared/display-name";
+import {
   users, chartAnalyses, achievements, userAchievements,
   userProfiles, follows, analysisFeedback, analysisViews, priceAlerts,
   savedEAs, eaSubscriptions, marketDataSnapshots, marketDataRefreshJobs, eaShareAssets, userStreaks, scenarioAnalyses,
@@ -1188,7 +1189,7 @@ export class DatabaseStorage implements IStorage {
     `);
     
     return leaderboard.rows.map((row: any) => ({
-      username: row.username,
+      username: safeDisplayName(row.username),
       referrals: parseInt(row.referrals, 10),
     }));
   }

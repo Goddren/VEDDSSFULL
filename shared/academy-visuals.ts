@@ -25,9 +25,13 @@ export function academyCardsFor(courseId: number, lessonNumber: number): string[
 
 /**
  * The lesson's pre-recorded narration in G's voice (same coverage as the
- * cards). Course 14 is excluded — its lessons carry narrated videos.
+ * cards). Course 14 routes to the G-voice narration endpoint below.
  */
 export function academyAudioFor(courseId: number, lessonNumber: number): string | undefined {
+  // Course 14 (Dec 17, 2026): G-voice narration generated+cached server-side
+  // from canonical text — lessons 1-4 had NO recorded file and Listen fell
+  // back to robotic device speech. Never again: endpoint or honest error.
+  if (courseId === 14) return `/api/academy/course-14/lesson-${lessonNumber}/narration`;
   if (!ACADEMY_VISUAL_COURSES.includes(courseId)) return undefined;
   return `/lesson-media/audio/academy/course-${courseId}/lesson-${lessonNumber}.mp3`;
 }

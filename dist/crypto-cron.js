@@ -230,6 +230,24 @@ CREATE TABLE IF NOT EXISTS "crypto_engine_heartbeat" (
   }
 });
 
+// shared/display-name.ts
+function safeDisplayName(username, fullName) {
+  const full = typeof fullName === "string" ? fullName.trim() : "";
+  if (full && !full.includes("@")) return full;
+  const u = typeof username === "string" ? username.trim() : "";
+  if (!u) return "VEDD Member";
+  if (u.includes("@")) {
+    const local = u.split("@")[0];
+    return `${local.slice(0, 2)}***`;
+  }
+  return u;
+}
+var init_display_name = __esm({
+  "shared/display-name.ts"() {
+    "use strict";
+  }
+});
+
 // shared/schema.ts
 var schema_exports = {};
 __export(schema_exports, {
@@ -4422,6 +4440,7 @@ var ENCRYPTION_KEY, ENCRYPTION_ALGORITHM, InsufficientVeddError, _gasColsEnsured
 var init_storage = __esm({
   "server/storage.ts"() {
     "use strict";
+    init_display_name();
     init_schema();
     init_db();
     init_trail_guards();
@@ -4722,7 +4741,7 @@ var init_storage = __esm({
       LIMIT ${limit}
     `);
         return leaderboard.rows.map((row) => ({
-          username: row.username,
+          username: safeDisplayName(row.username),
           referrals: parseInt(row.referrals, 10)
         }));
       }

@@ -17,6 +17,8 @@ import { createServer, type Server } from "http";
 import { getRequestCookie } from "./utils/cookies";
 import { storage } from "./storage";
 import { User, userApiKeys, users, subscriptionPlans, optionsEngineTrades } from "@shared/schema";
+import { safeDisplayName } from "@shared/display-name";
+import { COURSE14_NARRATION } from "@shared/course14-narration";
 import { TOKEN_REWARDS, REFERRAL_SUBSCRIPTION_BASE_CREDITS, tierCommissionCredits, resolveAmbassadorTier } from "@shared/token-rewards";
 import { ACADEMY_COURSES, ACADEMY_LESSONS, ACADEMY_PROOF_LINE, COURSE14_PROOF_LINE, ORG_NAME, OUTCOMES_EMPTY_STATE, TESTIMONIAL_EMPTY_STATE } from "@shared/academy-proof";
 import { creditWalletWithCap } from "./services/wallet-cap";
@@ -31425,7 +31427,7 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
         ORDER BY total_vedd DESC
         LIMIT 20
       `);
-      res.json({ leaderboard: (rows.rows ?? rows) });
+      res.json({ leaderboard: ((rows.rows ?? rows) as any[]).map((r: any) => ({ ...r, username: safeDisplayName(r.username, r.full_name) })) });
     });
   }
 
@@ -33758,11 +33760,54 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
             title = EXCLUDED.title, theme = EXCLUDED.theme, reflection = EXCLUDED.reflection,
             scripture = EXCLUDED.scripture, scripture_text = EXCLUDED.scripture_text,
             prayer_points = EXCLUDED.prayer_points, affirmation = EXCLUDED.affirmation,
-            trading_tie_in = EXCLUDED.trading_tie_in, hero_image = EXCLUDED.hero_image
+            trading_tie_in = EXCLUDED.trading_tie_in, hero_image = COALESCE(EXCLUDED.hero_image, devotionals.hero_image)
           RETURNING *`
     );
     return Array.isArray(result) ? result : (result as any).rows || [];
   }
+
+  // Backfill hero + G narration for an existing devotional row
+  // (Dec 17, 2026: Prime-created rows were text-only and /today
+  // early-returned them forever — no hero, no cached narration).
+  const devotionalAssetJobs = new Set<string>();
+  function ensureDevotionalAssets(date: string, row: any): void {
+    if (!row || devotionalAssetJobs.has(date)) return;
+    devotionalAssetJobs.add(date);
+    (async () => {
+      try {
+        if (!row.hero_image && !row.heroImage) {
+          const { generateContentImage } = await import('./services/image-generation');
+          const image = await generateContentImage(`Devotional hero image for a trading devotional titled "${row.title}" on the theme of ${row.theme}`, 'scripture');
+          if (image?.url) {
+            await db.execute(sql`UPDATE devotionals SET hero_image = ${image.url} WHERE date = ${date} AND hero_image IS NULL`);
+            console.log(`[devotional] hero backfilled ${date}`);
+          }
+        }
+        const m = await import('./services/devotional-narration');
+        await m.ensureDevotionalNarration(date, row);
+      } catch (e: any) {
+        console.warn('[devotional-assets] backfill failed:', e?.message);
+      } finally { devotionalAssetJobs.delete(date); }
+    })();
+  }
+
+  // GET Course 14 G-voice narration (Dec 17, 2026 audio-hole fix):
+  // canonical shared text, generated+cached mp3, never robotic.
+  app.get("/api/academy/course-14/lesson-:n/narration", async (req, res) => {
+    try {
+      const n = parseInt(req.params.n, 10);
+      const text = COURSE14_NARRATION[n];
+      if (!text) return res.status(404).json({ error: 'No such lesson' });
+      const { ensureGVoiceNarration } = await import('./services/devotional-narration');
+      const file = await ensureGVoiceNarration(`academy-course14-lesson-${n}`, text);
+      res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=86400' });
+      const { createReadStream } = await import('fs');
+      createReadStream(file).pipe(res);
+    } catch (err: any) {
+      console.warn('[course14-narration] failed:', err?.message);
+      res.status(503).json({ error: "G's voice is warming up — try Listen again in a minute." });
+    }
+  });
 
   // GET today's devotional (auto-generate if missing)
   app.get("/api/devotionals/today", async (req, res) => {
@@ -33773,6 +33818,7 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
       );
       const existing: any[] = Array.isArray(existingRaw) ? existingRaw : (existingRaw as any).rows || [];
       if (existing.length > 0) {
+        ensureDevotionalAssets(today, existing[0]);
         return res.json(existing[0]);
       }
       // Auto-generate via AI
@@ -33887,6 +33933,7 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
       const targetDate = date || new Date().toISOString().split('T')[0];
       const generated = await generateDailyDevotional(targetDate);
       const inserted = await insertDevotional({ date: targetDate, ...generated });
+      ensureDevotionalAssets(targetDate, inserted[0] || generated);
       res.json(inserted[0] || inserted);
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -34100,6 +34147,7 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
 
   // GET community leaderboard (top 10 this month)
   app.get("/api/devotionals/leaderboard", async (req, res) => {
+    if (!(req as any).isAuthenticated()) return res.status(401).json({ error: 'Login required' });
     try {
       const raw = await db.execute(
         sql`SELECT u.username, u.id as user_id,
@@ -34114,7 +34162,8 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
             LIMIT 10`
       );
       const leaderboardRows: any[] = Array.isArray(raw) ? raw : (raw as any).rows || [];
-      res.json(leaderboardRows);
+      // Dec 17, 2026: username can BE the member email — mask server-side.
+      res.json(leaderboardRows.map((r: any) => ({ ...r, username: safeDisplayName(r.username, r.full_name) })));
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
