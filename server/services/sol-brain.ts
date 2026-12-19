@@ -127,6 +127,7 @@ async function backfillIfEmpty(userId: number): Promise<void> {
 export async function learnFromSolTrades(userId: number): Promise<SolBrain> {
   await ensureTable();
   await backfillIfEmpty(userId).catch(() => {});
+  await backfillSolDeadBrainOutcomes(userId).catch(() => {});
   const { rows } = await pool.query(
     `SELECT symbol, strategy, direction, result, profit_loss, hour_utc FROM sol_brain_outcomes
      WHERE user_id=$1
@@ -199,6 +200,73 @@ export function solBrainGate(userId: number, symbol: string, strategy?: string |
   return { blocked: false, reason: '' };
 }
 
+
+/** Brain clamp (Dec 19): a watchdog terminal dead-coin close is honest —
+ *  gross ~-99.9% minus modeled costs nets past -100% (WIN/ASSTRA netted
+ *  about -101%), and the old impossible-return guard REJECTED it, so the
+ *  exact dead-coin lesson never graded. Clamp terminal dead_* closes in
+ *  [-110,-100) to -100 and record the LOSS. Anything else past -100, or
+ *  deeper than -110 even terminal, is still junk and rejected.
+ *  Kill switch SOL_BRAIN_CLAMP=off restores reject-all. */
+export function solBrainClampOn(): boolean { return process.env.SOL_BRAIN_CLAMP !== 'off'; }
+export function clampSolBrainReturn(returnPct: number | null | undefined, exitReason?: string | null):
+  { ok: boolean; returnPct: number | null; clamped: boolean } {
+  if (returnPct == null || !Number.isFinite(returnPct)) return { ok: true, returnPct: returnPct ?? null, clamped: false };
+  if (returnPct > 1000) return { ok: false, returnPct, clamped: false };
+  if (returnPct >= -100) return { ok: true, returnPct, clamped: false };
+  const terminal = !!exitReason && (exitReason.startsWith('dead_') || exitReason === 'junk_print_terminal');
+  if (solBrainClampOn() && terminal && returnPct >= -110) return { ok: true, returnPct: -100, clamped: true };
+  return { ok: false, returnPct, clamped: false };
+}
+
+const _deadBackfillAt = new Map<number, number>();
+/** One sweep per user per process (throttled hourly): grade terminal
+ *  dead-coin closes the old guard rejected (net past -100, no brain row
+ *  near the close) so WIN/ASSTRA-type lessons actually land. Dedupe by
+ *  symbol+exit_reason+source with a brain row within a day of the close. */
+export async function backfillSolDeadBrainOutcomes(userId: number): Promise<number> {
+  if (!solBrainClampOn()) return 0;
+  const last = _deadBackfillAt.get(userId) ?? 0;
+  if (Date.now() - last < 3_600_000) return 0;
+  _deadBackfillAt.set(userId, Date.now());
+  try {
+    const { rows } = await pool.query(
+      `SELECT p.symbol, p.strategy_id, p.mode, p.size, p.close_pnl_pct, p.exit_reason, p.opened_at, p.closed_at
+         FROM sol_engine_positions p
+        WHERE p.user_id=$1 AND p.status='closed'
+          AND p.exit_reason LIKE 'dead\_%'
+          AND p.close_pnl_pct < -100 AND p.close_pnl_pct >= -110
+          AND NOT EXISTS (
+            SELECT 1 FROM sol_brain_outcomes b
+             WHERE b.user_id=p.user_id AND b.symbol=p.symbol AND b.exit_reason=p.exit_reason
+               AND b.source = CASE p.mode WHEN 'shadow' THEN 'shadow' WHEN 'paper' THEN 'paper' ELSE 'live' END
+               AND p.closed_at IS NOT NULL
+               AND abs(extract(epoch FROM (b.closed_at - p.closed_at::timestamptz))) < 86400)
+        ORDER BY p.closed_at DESC LIMIT 50`, [userId]);
+    let n = 0;
+    for (const r of rows) {
+      const openedMs = r.opened_at ? Date.parse(r.opened_at) : NaN;
+      const closedMs = r.closed_at ? Date.parse(r.closed_at) : NaN;
+      const holdMin = Number.isFinite(openedMs) && Number.isFinite(closedMs) ? Math.max(0, Math.round((closedMs - openedMs) / 60000)) : null;
+      const size = Number(r.size) || 0;
+      await pool.query(
+        `INSERT INTO sol_brain_outcomes (user_id, symbol, strategy, direction, return_pct, hour_utc, holding_minutes, exit_reason, result, profit_loss, source, closed_at)
+         VALUES ($1,$2,$3,'long',-100,$4,$5,$6,'LOSS',$7,$8,$9)`,
+        [userId, r.symbol || 'UNKNOWN', r.strategy_id || 'unknown',
+         Number.isFinite(closedMs) ? new Date(closedMs).getUTCHours() : new Date().getUTCHours(),
+         holdMin, r.exit_reason, -Math.abs(size),
+         r.mode === 'shadow' ? 'shadow' : r.mode === 'paper' ? 'paper' : 'live',
+         Number.isFinite(closedMs) ? new Date(closedMs) : new Date()]);
+      n++;
+      console.log(`[sol-brain] backfilled clamped dead-coin lesson ${r.symbol} ${r.exit_reason} net ${r.close_pnl_pct}% -> -100% LOSS (${r.mode})`);
+    }
+    return n;
+  } catch (err: any) {
+    console.error('[sol-brain] dead-coin backfill failed (non-fatal):', err?.message ?? err);
+    return 0;
+  }
+}
+
 /** Record one closed trade into the feature store, then relearn. Long-only. */
 export async function recordSolBrainOutcome(o: {
   userId: number; symbol: string; strategy: string; direction: string; entryConfidence?: number | null;
@@ -214,10 +282,14 @@ export async function recordSolBrainOutcome(o: {
     // long can't lose >100% or gain thousands of % between minute samples). A
     // corrupt price print that slips past the monitor's spike filter must not
     // poison the self-learning brain (the RAY +484,517% incident).
-    if (o.returnPct != null && (o.returnPct > 1000 || o.returnPct < -100)) {
+    const _clamp = clampSolBrainReturn(o.returnPct, o.exitReason);
+    if (!_clamp.ok) {
       console.warn(`[sol-brain] rejected impossible return ${o.returnPct}% for ${o.symbol} — not recorded (bad price data)`);
       return;
     }
+    if (_clamp.clamped) console.log(`[sol-brain] clamped terminal dead-coin net ${o.returnPct}% -> -100% for ${o.symbol} (${o.exitReason}) — lesson graded`);
+    const returnPct = _clamp.returnPct;
+    const profitLoss = _clamp.clamped && o.returnPct ? o.profitLoss * (-100 / o.returnPct) : o.profitLoss;
     // Quarantine signature: a ≤1-minute hold with a ≥40% return is the
     // bad-price artifact shape (RAY +148% in 0.2s), whatever the era — no real
     // pool moved like that between monitor samples, so the outcome teaches a
@@ -229,9 +301,9 @@ export async function recordSolBrainOutcome(o: {
     await pool.query(
       `INSERT INTO sol_brain_outcomes (user_id, symbol, strategy, direction, entry_confidence, return_pct, hour_utc, holding_minutes, exit_reason, result, profit_loss, source)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-      [o.userId, o.symbol, o.strategy || 'unknown', o.direction || 'long', o.entryConfidence ?? null, o.returnPct ?? null,
+      [o.userId, o.symbol, o.strategy || 'unknown', o.direction || 'long', o.entryConfidence ?? null, returnPct ?? null,
        new Date().getUTCHours(), o.holdingMinutes ?? null, o.exitReason ?? null,
-       o.profitLoss > 0 ? 'WIN' : o.profitLoss < 0 ? 'LOSS' : 'BREAKEVEN', o.profitLoss, o.source ?? 'live']
+       profitLoss > 0 ? 'WIN' : profitLoss < 0 ? 'LOSS' : 'BREAKEVEN', profitLoss, o.source ?? 'live']
     );
     await learnFromSolTrades(o.userId);
   } catch (err: any) {
