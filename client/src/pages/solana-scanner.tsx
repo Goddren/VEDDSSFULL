@@ -3683,6 +3683,20 @@ export default function SolanaScanner() {
               </div>
             </div>
 
+            {/* ── Liquidity watchdog strip (queue 3: shadow/paper dead-coin guard) ── */}
+            {solEngineStatus?.liquidityWatchdog && (
+              <div className="mx-4 mb-2 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-purple-500/10 border border-purple-500/25">
+                <div className={`h-1.5 w-1.5 rounded-full shrink-0 ${solEngineStatus.liquidityWatchdog.deadCount > 0 ? 'bg-red-400' : solEngineStatus.liquidityWatchdog.watchCount > 0 ? 'bg-amber-400' : 'bg-emerald-400'}`} />
+                <p className="text-[10px] text-purple-200">
+                  🐕 Liquidity watchdog {solEngineStatus.liquidityWatchdog.on ? 'ON' : 'OFF'} — watching {solEngineStatus.liquidityWatchdog.openWatched} shadow/paper
+                  {solEngineStatus.liquidityWatchdog.watchCount > 0 && <> • {solEngineStatus.liquidityWatchdog.watchCount} on watch</>}
+                  {solEngineStatus.liquidityWatchdog.deadCount > 0 && <> • {solEngineStatus.liquidityWatchdog.deadCount} dead</>}
+                  {solEngineStatus.liquidityWatchdog.forcedCloses > 0 && <> • {solEngineStatus.liquidityWatchdog.forcedCloses} forced graded close(s)</>}
+                  {solEngineStatus.liquidityWatchdog.lastAlerts?.[0] && <> • last: {solEngineStatus.liquidityWatchdog.lastAlerts[0].symbol} {solEngineStatus.liquidityWatchdog.lastAlerts[0].signals.join(', ')}</>}
+                </p>
+              </div>
+            )}
+
             {/* ── OpenAI key status strip ── */}
             {hasOwnOpenAIKey ? (
               <div className="mx-4 mb-2 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25">

@@ -44,6 +44,8 @@ import {
 import { evaluateStrategies, type AesCandle, type AesContext, type AesSignal } from './strategy-signals';
 import { stampWinMind, strategyFamily, classifyRegime, regimeWouldBlock } from './win-mind';
 import { dedupeStrictEnabled, perpCloneVerdict } from './kalshi-perp-upgrade';
+import { isSolJunkPct, solAesQuarantineOn } from './sol-liquidity-watchdog';
+import { solEntryPriceFresh } from './sol-mechanics';
 
 export const allEngineStrategiesOn = (): boolean => process.env.ALL_ENGINE_STRATEGIES !== 'off';
 
@@ -173,8 +175,9 @@ export function aesDedupeVerdict(
   return null;
 }
 
+let solMintHint: string | null = null;
 async function bookRows(engine: EngineId, userId: number, symbol: string):
-  Promise<Array<{ strategy: string; direction: string; open: boolean; closedAtMs: number | null }>> {
+  Promise<Array<{ strategy: string; direction: string; open: boolean; closedAtMs: number | null; mint?: string | null; symbol?: string | null }>> {
   const q = async (sql: string, params: any[]) => {
     try { return (await pool.query(sql, params)).rows; } catch { return []; }
   };
@@ -199,9 +202,10 @@ async function bookRows(engine: EngineId, userId: number, symbol: string):
     }
     case 'sol': {
       const rows = await q(
-        `SELECT strategy_id AS strategy, closed_at FROM sol_shadow_context
-          WHERE user_id=$1 AND symbol=$2 AND opened_at >= now() - interval '7 days'`, [userId, symbol]);
-      return rows.map((r: any) => ({ strategy: String(r.strategy), direction: 'long', open: r.closed_at == null, closedAtMs: r.closed_at ? new Date(r.closed_at).getTime() : null }));
+        `SELECT strategy_id AS strategy, closed_at, mint, symbol FROM sol_shadow_context
+          WHERE user_id=$1 AND (symbol=$2 OR ($3::text IS NOT NULL AND mint=$3)) AND opened_at >= now() - interval '7 days'`,
+        [userId, symbol, solMintHint]);
+      return rows.map((r: any) => ({ strategy: String(r.strategy), direction: 'long', open: r.closed_at == null, closedAtMs: r.closed_at ? new Date(r.closed_at).getTime() : null, mint: r.mint ?? null, symbol: r.symbol ?? null }));
     }
     default: { // event venues
       const rows = await q(
@@ -344,16 +348,44 @@ async function insertShadowRow(input: AllEngineHookInput, s: AesSignal): Promise
 }
 
 // ── resolvers for books with no native resolver (sol + event) ───────────────
+/** Close one Sol AES row graded (or junk-quarantined with NULL result so
+ *  mastery/context never read it) + brain outcome writer. Shadow only. */
+async function closeSolAesRow(
+  userId: number, r: any, why: string, gross: number | null,
+): Promise<void> {
+  const { recordSolShadowClose } = await import('./sol-shadow-stats');
+  const ageH = (Date.now() - new Date(r.opened_at).getTime()) / 3_600_000;
+  const sl = Number(r.sl_pct) || 5, tp = Number(r.target_pct) || sl * 2;
+  const junk = gross == null || isSolJunkPct(gross, gross - (Number(r.cost_pct) || 0));
+  const net = junk ? null : gross! - (Number(r.cost_pct) || 0);
+  await recordSolShadowClose({
+    positionId: String(r.position_id),
+    exitReason: junk ? 'aes_junk_quarantine' : why,
+    holdMinutes: ageH * 60,
+    grossPct: junk ? null : gross, netPct: net,
+    peakGainPct: junk ? null : Math.max(0, gross!),
+    slPct: sl, targetPct: tp, rMultiple: net != null && sl > 0 ? net / sl : null,
+  });
+  if (net != null) {
+    const { recordSolBrainOutcome } = await import('./sol-brain');
+    await recordSolBrainOutcome({
+      userId, symbol: String(r.symbol || 'UNKNOWN'), strategy: String(r.strategy_id || 'unknown'),
+      direction: 'long', returnPct: net, holdingMinutes: Math.round(ageH * 60),
+      exitReason: why, profitLoss: (Number(r.size_sol) || 0.25) * (net / 100),
+      source: 'aes_shadow',
+    }).catch(() => {});
+  }
+}
+
 /** Walk open Sol aes rows for a symbol against the latest scan price. */
 export async function resolveSolAesRows(userId: number, symbol: string, price: number): Promise<number> {
   if (!allEngineStrategiesOn() || !(price > 0)) return 0;
   let closed = 0;
   try {
     const { rows } = await pool.query(
-      `SELECT position_id, entry_price, sl_pct, target_pct, cost_pct, opened_at FROM sol_shadow_context
+      `SELECT position_id, strategy_id, symbol, mint, entry_price, sl_pct, target_pct, cost_pct, size_sol, opened_at FROM sol_shadow_context
         WHERE user_id=$1 AND symbol=$2 AND position_id LIKE 'aes\\_%' AND closed_at IS NULL`,
       [userId, symbol]);
-    const { recordSolShadowClose } = await import('./sol-shadow-stats');
     for (const r of rows) {
       const entry = Number(r.entry_price);
       if (!(entry > 0)) continue;
@@ -361,19 +393,75 @@ export async function resolveSolAesRows(userId: number, symbol: string, price: n
       const ageH = (Date.now() - new Date(r.opened_at).getTime()) / 3_600_000;
       const sl = Number(r.sl_pct) || 5, tp = Number(r.target_pct) || sl * 2;
       let why: string | null = null;
-      if (gross <= -sl) why = 'aes_stop';
+      if (isSolJunkPct(gross)) why = 'aes_junk_quarantine';
+      else if (gross <= -90) why = 'dead_liquidity_crash';
+      else if (gross <= -sl) why = 'aes_stop';
       else if (gross >= tp) why = 'aes_target';
       else if (ageH >= MAX_HOLD_HOURS()) why = 'aes_time';
       if (!why) continue;
-      const net = gross - (Number(r.cost_pct) || 0);
-      await recordSolShadowClose({
-        positionId: String(r.position_id), exitReason: why, holdMinutes: ageH * 60,
-        grossPct: gross, netPct: net, peakGainPct: Math.max(0, gross),
-        slPct: sl, targetPct: tp, rMultiple: sl > 0 ? net / sl : null,
-      });
+      await closeSolAesRow(userId, r, why, gross);
       closed++;
     }
   } catch { /* shadow bookkeeping never breaks a scan */ }
+  return closed;
+}
+
+// ── AES resolver sweep (queue 3) ────────────────────────────────────────────
+// resolveSolAesRows only runs when the coin re-enters the scan top-12, so
+// dead AES rows froze open forever and junk closed rows kept grading.
+// The sweep (called from the Sol exit monitors) force-closes open AES
+// rows past max-hold — fresh by-mint price when there is one, honest
+// dead_no_prints total-loss stamp when there is not — and quarantines
+// already-closed junk rows (NULL result) so mastery/context exclude them.
+const _aesSweepAt = new Map<number, number>();
+export async function resolveSolAesSweep(
+  userId: number,
+  fetchPrices: (mints: string[]) => Promise<Record<string, number>>,
+): Promise<number> {
+  if (!allEngineStrategiesOn() || !solAesQuarantineOn()) return 0;
+  const last = _aesSweepAt.get(userId) || 0;
+  if (Date.now() - last < 10 * 60_000) return 0;
+  _aesSweepAt.set(userId, Date.now());
+  let closed = 0;
+  try {
+    const { ensureSolShadowContextTable } = await import('./sol-shadow-stats');
+    await ensureSolShadowContextTable();
+    // Junk already in the book (e.g. the +453,068% row): null the result,
+    // stamp the quarantine. AES rows only — native rows are untouched.
+    await pool.query(
+      `UPDATE sol_shadow_context
+          SET gross_pct=NULL, net_pct=NULL, r_multiple=NULL, peak_gain_pct=NULL,
+              exit_reason='aes_junk_quarantine'
+        WHERE user_id=$1 AND position_id LIKE 'aes\_%' AND closed_at IS NOT NULL
+          AND (gross_pct > 1000 OR gross_pct < -100 OR net_pct > 1000 OR net_pct < -101)`,
+      [userId]).catch(() => {});
+    const { rows } = await pool.query(
+      `SELECT position_id, strategy_id, symbol, mint, entry_price, sl_pct, target_pct, cost_pct, size_sol, opened_at
+         FROM sol_shadow_context
+        WHERE user_id=$1 AND position_id LIKE 'aes\_%' AND closed_at IS NULL
+          AND opened_at <= now() - ($2 || ' hours')::interval
+        LIMIT 200`,
+      [userId, String(MAX_HOLD_HOURS())]);
+    if (!rows.length) return 0;
+    const mints = Array.from(new Set(rows.map((r: any) => r.mint).filter(Boolean)));
+    const prices = mints.length ? await fetchPrices(mints).catch(() => ({} as Record<string, number>)) : {};
+    for (const r of rows) {
+      const entry = Number(r.entry_price);
+      if (!(entry > 0)) { await closeSolAesRow(userId, r, 'aes_junk_quarantine', null); closed++; continue; }
+      const price = r.mint ? prices[r.mint] : undefined;
+      if (price && price > 0) {
+        const gross = ((price - entry) / entry) * 100;
+        await closeSolAesRow(userId, r, gross <= -90 ? 'dead_liquidity_crash' : 'aes_time', gross);
+      } else {
+        // Dead coin, no prints past max-hold: assumed total loss, stamped.
+        await closeSolAesRow(userId, r, 'dead_no_prints', -100);
+      }
+      closed++;
+    }
+    if (closed) console.warn(`[all-engine-strategies] Sol AES sweep force-closed ${closed} dead/stale row(s) for user ${userId}`);
+  } catch (e: any) {
+    console.error('[all-engine-strategies] Sol AES sweep failed (non-fatal):', e?.message ?? e);
+  }
   return closed;
 }
 
@@ -433,7 +521,26 @@ export async function runAllEngineShadowHook(input: AllEngineHookInput): Promise
     if (input.engine === 'sol') signals = signals.filter((s) => s.direction === 'BUY');
     if (!signals.length) return { opened: 0, signals: 0 };
 
+    solMintHint = input.engine === 'sol' ? (input.extra?.mint ?? null) : null;
     const rows = await bookRows(input.engine, input.userId, input.symbol);
+    solMintHint = null;
+    // AES quarantine (queue 3, Sol): the lane bypassed #217 mechanics —
+    // no mint identity, scan-price entries, per-strategy dedupe stacking
+    // clones beside native rows. Same rules as native now: mint required,
+    // fresh reference price required, one open per coin across the whole
+    // book (native + AES), liquidity floor. Kill: SOL_AES_QUARANTINE=off.
+    if (input.engine === 'sol' && solAesQuarantineOn()) {
+      const mint = input.extra?.mint;
+      const refPrice = Number(input.extra?.refPrice);
+      const liq = Number(input.extra?.liquidityUsd);
+      const lastClose = input.candles[input.candles.length - 1]?.c;
+      const minLiq = num('SOL_AES_MIN_LIQUIDITY_USD', 10_000);
+      if (!mint || !(refPrice > 0) || !(lastClose > 0)
+          || !solEntryPriceFresh(lastClose, refPrice)
+          || !(liq >= minLiq)) return { opened: 0, signals: signals.length };
+      const coinOpen = rows.some((r) => r.open && (r.mint === mint || r.symbol === input.symbol));
+      if (coinOpen) return { opened: 0, signals: signals.length };
+    }
     const now = Date.now();
     let opened = 0;
     for (const s of signals) {

@@ -11,6 +11,10 @@ import { solTrailGuardFor, type SolTrailProfile } from './trail-guards';
 import { trailBrainSolConsult, trailBrainDecide } from './trail-brain';
 import type { ExcursionState } from './win-side-brain';
 import { solMechanicsOn, solCoinAlreadyOpen, solReentryBlocked, solEntryPriceFresh, solStopVelocityExit, solGapPrintNeedsConfirm } from './sol-mechanics';
+import {
+  solWatchdogVerdict, breakevenArmStep, noteSolWatchdogScan, noteSolWatchdogAlert,
+  getSolLiquidityWatchdogStatus, type SolWatchVerdict, type BreakevenArmState,
+} from './sol-liquidity-watchdog';
 
 // ── Sol-engine "edge" config (ported from the proven crypto engine) ──────────
 // Brain + gating default ON to match the crypto engine. Confluence gate applies
@@ -201,9 +205,13 @@ export interface SolAutoPosition {
   trailBrainGroup?: string;
   trailActivationPct?: number;
   trailDistancePct?: number;
-  closeReason?: 'tp' | 'sl' | 'trail' | 'abandoned' | 'max_hold' | 'breakeven';
+  closeReason?: 'tp' | 'sl' | 'trail' | 'abandoned' | 'max_hold' | 'breakeven' | 'dead';
   exitReason?: string;       // distinct terminal reason (e.g. 'abandoned_sell_failed')
   entryVolume24h?: number;
+  /** Liquidity at entry — watchdog collapse baseline (in-memory). */
+  entryLiquidityUsd?: number;
+  /** Breakeven-arm test lane state (shadow only, stamped at close). */
+  beArmTest?: BreakevenArmState;
   stopLossPrice?: number;    // absolute price-level stop order (when stopOrdersEnabled)
   takeProfitPrice?: number;  // absolute price-level take profit (when stopOrdersEnabled)
   // DEX the token traded on at entry ('raydium'/'orca'/'pumpfun', from
@@ -350,6 +358,12 @@ interface SolEngineState {
   // Risk controls state
   dailyTradeCount: number;   // # of trades taken today (resets at UTC midnight)
   dailyTradeDate: string;    // YYYY-MM-DD of current counting day
+  // Liquidity watchdog per-position tracking (shadow/paper only).
+  watchState: Record<string, {
+    lastPrintAt: number; lastChangeAt: number; lastSeenPrice: number;
+    badStreak: number; uncStreak: number; alerted: string;
+  }>;
+  watchCounts: { watch: number; dead: number };
 }
 
 const DEX_NAMES = ['raydium', 'orca', 'meteora', 'pumpfun', 'jupiter'];
@@ -740,10 +754,13 @@ async function loadEngineStateFromDb(userId: number, state: SolEngineState): Pro
 // fills any misses via Jupiter's price API. Every network call is guarded so a
 // price-fetch failure can never crash the monitor cycle — it returns whatever it
 // managed to gather.
-async function fetchPricesByMint(mints: string[]): Promise<Record<string, number>> {
+export interface SolMintMark { price: number; liquidityUsd: number | null; volume24h: number | null }
+/** By-mint marks WITH liquidity/volume (watchdog collapse inputs). */
+async function fetchMintMarks(mints: string[]): Promise<Record<string, SolMintMark>> {
+  const marks: Record<string, SolMintMark> = {};
   const out: Record<string, number> = {};
   const unique = Array.from(new Set(mints.filter(Boolean)));
-  if (unique.length === 0) return out;
+  if (unique.length === 0) return marks;
 
   // DexScreener — up to 30 mints per call. Take the highest-liquidity pair per mint.
   for (let i = 0; i < unique.length; i += 30) {
@@ -764,6 +781,7 @@ async function fetchPricesByMint(mints: string[]): Promise<Record<string, number
         if (out[mint] === undefined || liq > (bestLiq[mint] ?? -1)) {
           out[mint] = price;
           bestLiq[mint] = liq;
+          marks[mint] = { price, liquidityUsd: liq || null, volume24h: pair?.volume?.h24 ?? null };
         }
       }
     } catch (err) {
@@ -775,10 +793,84 @@ async function fetchPricesByMint(mints: string[]): Promise<Record<string, number
   const missing = unique.filter(m => !(out[m] > 0));
   if (missing.length > 0) {
     const jp = await fetchJupiterPrices(missing).catch(() => ({} as Record<string, number>));
-    for (const mint of missing) if (jp[mint] > 0) out[mint] = jp[mint];
+    for (const mint of missing) if (jp[mint] > 0) { out[mint] = jp[mint]; marks[mint] = { price: jp[mint], liquidityUsd: null, volume24h: null }; }
   }
 
+  return marks;
+}
+
+async function fetchPricesByMint(mints: string[]): Promise<Record<string, number>> {
+  const marks = await fetchMintMarks(mints);
+  const out: Record<string, number> = {};
+  for (const [mint, m] of Object.entries(marks)) out[mint] = m.price;
   return out;
+}
+
+// ── Liquidity watchdog wiring (queue 3, shadow/paper only) ─────────────────
+type WatchTrack = SolEngineState['watchState'][string];
+function watchTrack(state: SolEngineState, pos: SolAutoPosition, fresh: number): WatchTrack & { noPrintMs: number; staleMs: number } {
+  const now = Date.now();
+  let t = state.watchState[pos.id];
+  if (!t) {
+    t = state.watchState[pos.id] = {
+      lastPrintAt: new Date(pos.openedAt).getTime() || now,
+      lastChangeAt: now, lastSeenPrice: pos.currentPrice,
+      badStreak: 0, uncStreak: 0, alerted: '',
+    };
+  }
+  const noPrintMs = fresh > 0 ? 0 : Math.max(0, now - t.lastPrintAt);
+  if (fresh > 0) {
+    t.lastPrintAt = now;
+    if (fresh !== t.lastSeenPrice) { t.lastSeenPrice = fresh; t.lastChangeAt = now; }
+  }
+  return Object.assign(t, { noPrintMs, staleMs: Math.max(0, now - t.lastChangeAt) });
+}
+function scanMarkMap(state: SolEngineState): Record<string, { liquidity: number; volume: number }> {
+  const m: Record<string, { liquidity: number; volume: number }> = {};
+  for (const r of state.lastResults) {
+    if (r.token.address) m[r.token.address] = { liquidity: r.token.liquidity || 0, volume: r.token.volume24h || 0 };
+  }
+  return m;
+}
+function watchdogFor(
+  userId: number, state: SolEngineState, pos: SolAutoPosition,
+  mode: 'paper' | 'shadow', maxHoldMs: number, fresh: number,
+  marks: Record<string, SolMintMark>, feedAlive: boolean,
+): { verdict: SolWatchVerdict; track: WatchTrack } {
+  const track = watchTrack(state, pos, fresh);
+  const mark = marks[pos.mint];
+  const scan = scanMarkMap(state)[pos.mint];
+  const verdict = solWatchdogVerdict({
+    mode, ageMs: Date.now() - new Date(pos.openedAt).getTime(), maxHoldMs,
+    entryPrice: pos.entryPrice,
+    lastGoodPrice: pos.currentPrice > 0 ? pos.currentPrice : pos.entryPrice,
+    freshPrice: fresh > 0 ? fresh : null,
+    badPrintStreak: track.badStreak, unconfirmedStreak: track.uncStreak,
+    noPrintMs: track.noPrintMs, stalePriceMs: track.staleMs,
+    liquidityUsd: mark?.liquidityUsd ?? (scan?.liquidity || null),
+    entryLiquidityUsd: pos.entryLiquidityUsd ?? null,
+    volume24h: mark?.volume24h ?? (scan?.volume || null),
+    entryVolume24h: pos.entryVolume24h ?? null,
+    feedAlive,
+  });
+  if (verdict.level === 'watch') state.watchCounts.watch++;
+  if (verdict.level === 'dead') state.watchCounts.dead++;
+  const key = verdict.signals.join(',') + (verdict.forceClose ? '|force' : '');
+  if (verdict.signals.length && track.alerted !== key) {
+    track.alerted = key;
+    const action = verdict.forceClose
+      ? `FORCED graded terminal close (${verdict.exitReason}, gross ${verdict.exitGrossPct?.toFixed(1)}%) — ${mode} only, no live trade`
+      : 'watching — no action yet';
+    addActivity(state, {
+      type: 'info',
+      message: `🐕 Liquidity watchdog: ${pos.symbol} (${mode}) ${verdict.signals.join(', ')} → ${action}`,
+    });
+    noteSolWatchdogAlert(userId, {
+      symbol: pos.symbol, mode, signals: verdict.signals, action,
+      forcedClose: verdict.forceClose,
+    });
+  }
+  return { verdict, track };
 }
 
 // ── Terminal-state reconciler for un-exitable live positions ─────────────────
@@ -1393,6 +1485,8 @@ function createInitialState(config: SolEngineConfig): SolEngineState {
     lastWalletRefreshAt: 0,
     dailyTradeCount: 0,
     dailyTradeDate: '',
+    watchState: {},
+    watchCounts: { watch: 0, dead: 0 },
   };
 }
 
@@ -1841,8 +1935,20 @@ export async function runSolExitMonitors(userId: number, state: SolEngineState):
   if (state.exitMonitorInFlight) return;
   state.exitMonitorInFlight = true;
   try {
+    state.watchCounts = { watch: 0, dead: 0 };
     await monitorPaperPositions(userId, state);
     await monitorShadowPositions(userId, state);
+    // AES quarantine sweep: dead/junk all-engine Sol rows resolve even
+    // when their coin never re-enters the scan (queue 3). Shadow only.
+    await import('./all-engine-strategies')
+      .then((aes) => aes.resolveSolAesSweep(userId, fetchPricesByMint))
+      .catch(() => 0);
+    noteSolWatchdogScan(
+      userId,
+      state.paperPositions.filter(p => p.status === 'open').length
+        + state.shadowPositions.filter(p => p.status === 'open').length,
+      state.watchCounts.watch, state.watchCounts.dead,
+    );
     for (const pos of [...state.paperPositions, ...state.shadowPositions]) {
       if (pos.status === 'open') upsertPosition(userId, pos).catch(() => {});
     }
@@ -1875,7 +1981,10 @@ async function monitorPaperPositions(userId: number, state: SolEngineState) {
   }
   // No fallback to the scan price: it comes from an arbitrary search-result
   // pool and was the source of the fake RAY/mSOL wins (see SOL_BIG_MOVE_PCT).
-  const priceMap = await fetchPricesByMint(openPositions.map(p => p.mint)).catch(() => ({} as Record<string, number>));
+  const marks = await fetchMintMarks(openPositions.map(p => p.mint)).catch(() => ({} as Record<string, SolMintMark>));
+  const priceMap: Record<string, number> = {};
+  for (const [mint, m] of Object.entries(marks)) priceMap[mint] = m.price;
+  const feedAlive = Object.keys(priceMap).length > 0;
 
   for (const pos of openPositions) {
     // Strategy time stop (Pump Scalp 60: out at 60 minutes, win or lose).
@@ -1883,26 +1992,36 @@ async function monitorPaperPositions(userId: number, state: SolEngineState) {
     const effHoldP = effectiveMaxHoldMs(pos);
     const isMaxHold = Date.now() - new Date(pos.openedAt).getTime() > effHoldP.ms;
     const fresh = priceMap[pos.mint] > 0 ? priceMap[pos.mint] : 0;
-    const currentPrice = fresh || (isMaxHold ? pos.currentPrice : 0);
+    // Liquidity watchdog (queue 3): dead-coin verdict BEFORE the guards
+    // below can `continue` forever. A forced terminal close books the
+    // honest graded result; live positions are never watched here.
+    const { verdict: watchVerdict, track: watchT } = watchdogFor(userId, state, pos, 'paper', effHoldP.ms, fresh, marks, feedAlive);
+    const terminal = watchVerdict.forceClose ? watchVerdict : null;
+    let currentPrice = terminal?.exitPrice ?? (fresh || (isMaxHold ? pos.currentPrice : 0));
     if (!currentPrice || currentPrice <= 0) continue;
     // Never priced since entry and no print now: the "result" would be a fake 0%.
-    const unpriced = !fresh && pos.currentPrice === pos.entryPrice;
+    // A watchdog terminal close is graded on purpose — never "unpriced".
+    const unpriced = !terminal && !fresh && pos.currentPrice === pos.entryPrice;
     const lastGood = pos.currentPrice > 0 ? pos.currentPrice : pos.entryPrice;
     // Reject a corrupt price print before it can trigger a phantom TP/SL.
-    if (isBadPriceSample(currentPrice, lastGood)) {
+    if (!terminal && isBadPriceSample(currentPrice, lastGood)) {
+      watchT.badStreak++;
       addActivity(state, { type: 'info', message: `⚠️ ${pos.symbol}: bad price sample ignored ($${currentPrice} vs $${lastGood}) — skipping this cycle` });
       continue;
     }
-    if (fresh && !(await confirmBigUpMove(pos.mint, fresh, lastGood))) {
+    if (!terminal && fresh && !(await confirmBigUpMove(pos.mint, fresh, lastGood))) {
+      watchT.uncStreak++;
       addActivity(state, { type: 'info', message: `⚠️ ${pos.symbol}: +${(((fresh - lastGood) / lastGood) * 100).toFixed(0)}% jump ($${lastGood} → $${fresh}) not confirmed by a second source — ignored this cycle` });
       continue;
     }
     // Mechanics fix: gap-down print beyond 3x stop needs second-source
     // confirmation before it records as the exit.
-    if (fresh && !(await confirmGapDownPrint(pos, fresh, lastGood))) {
+    if (!terminal && fresh && !(await confirmGapDownPrint(pos, fresh, lastGood))) {
+      watchT.uncStreak++;
       addActivity(state, { type: 'info', message: `⚠️ ${pos.symbol}: gap-down print $${fresh} vs last $${lastGood} not confirmed by a second source — ignored this cycle` });
       continue;
     }
+    if (fresh) { watchT.badStreak = 0; watchT.uncStreak = 0; }
 
     pos.currentPrice = currentPrice;
     const gainPct = ((currentPrice - pos.entryPrice) / pos.entryPrice) * 100;
@@ -1994,8 +2113,8 @@ async function monitorPaperPositions(userId: number, state: SolEngineState) {
       }
     }
 
-    if (isWin || isLoss || isTrailHit || isMaxHold) {
-      const reason = isMaxHold ? 'max_hold' : lrBreakeven ? 'breakeven' : isTrailHit ? 'trail' : isWin ? 'tp' : 'sl';
+    if (isWin || isLoss || isTrailHit || isMaxHold || terminal) {
+      const reason = terminal ? 'dead' : isMaxHold ? 'max_hold' : lrBreakeven ? 'breakeven' : isTrailHit ? 'trail' : isWin ? 'tp' : 'sl';
       pos.status = 'closed';
       pos.closedAt = new Date().toISOString();
       // Costs (2026-11-06): exits trigger on the price move, but the recorded
@@ -2006,7 +2125,7 @@ async function monitorPaperPositions(userId: number, state: SolEngineState) {
       pos.grossPnlPct = wholeGain;
       pos.closePnlPct = netPct;
       pos.closeReason = reason;
-      pos.exitReason = isVelocity && reason === 'sl' ? 'sl_velocity' : reason;
+      pos.exitReason = terminal ? terminal.exitReason! : isVelocity && reason === 'sl' ? 'sl_velocity' : reason;
 
       if (unpriced) {
         // Close it (frees the slot) but record NO result: close_pnl_pct stays
@@ -2059,8 +2178,8 @@ async function monitorPaperPositions(userId: number, state: SolEngineState) {
         });
       }
 
-      const emoji = isMaxHold ? '⏱️' : isTrailHit ? '🔒' : isWin ? '✅' : '❌';
-      const label = isMaxHold ? `TIME EXIT` : isTrailHit ? `TRAIL EXIT` : isWin ? 'WIN' : 'LOSS';
+      const emoji = terminal ? '🐕' : isMaxHold ? '⏱️' : isTrailHit ? '🔒' : isWin ? '✅' : '❌';
+      const label = terminal ? `DEAD-COIN EXIT (${terminal.exitReason})` : isMaxHold ? `TIME EXIT` : isTrailHit ? `TRAIL EXIT` : isWin ? 'WIN' : 'LOSS';
       addActivity(state, {
         type: 'paper_sell',
         message: `${emoji} Paper ${label}: ${pos.symbol} closed @ $${currentPrice.toFixed(6)} — ${netPct >= 0 ? '+' : ''}${netPct.toFixed(2)}% net (${gainPct >= 0 ? '+' : ''}${gainPct.toFixed(2)}% gross) | ${pos.size.toFixed(3)} SOL ${isMaxHold ? `(${effHoldP.label} over — out per strategy)` : isTrailHit ? '(trailing stop hit)' : isWin ? 'profit sealed' : 'lesson built'}`,
@@ -2225,6 +2344,7 @@ async function evaluateShadowEntries(userId: number, state: SolEngineState, scan
         trailingActive: false,
         breakevenActive: false,
         entryVolume24h: tk.volume24h || 0,
+        entryLiquidityUsd: tk.liquidity || 0,
         costPct: await solPaperCostPct(dexKey, SHADOW_SIZE_SOL, tk.liquidity),
       };
       if (!solCostFloorOk(pos.slPct, pos.costPct)) continue; // stop can't outrun costs
@@ -2319,6 +2439,7 @@ async function evaluateAllEngineSolShadow(userId: number, scanResult: TokenAnaly
   try {
     const aes = await import('./all-engine-strategies');
     if (!aes.allEngineStrategiesOn()) return;
+    const state = engineStates.get(userId);
     for (const analysis of scanResult.slice(0, 12)) {
       const tk = analysis.token;
       const price = parseFloat(tk.priceUsd) || 0;
@@ -2326,6 +2447,21 @@ async function evaluateAllEngineSolShadow(userId: number, scanResult: TokenAnaly
       const series = aes.notePriceSnapshot(`sol|${tk.address || tk.symbol}`, price, null) // no per-bar volume feed — unit weight, never faked;
       await aes.resolveSolAesRows(userId, tk.symbol, price).catch(() => 0);
       if (series.length < 35 || !aes.aesShouldRun('sol', userId, tk.symbol)) continue;
+      // AES quarantine (queue 3): same mint / fresh-price / dedupe rules
+      // as the native lane — the AES lane bypassed #217 mechanics and
+      // stacked 671 clone rows over 58 coin-days. Kill: SOL_AES_QUARANTINE=off.
+      let refPrice: number | null = null;
+      if (process.env.SOL_AES_QUARANTINE !== 'off') {
+        if (!tk.address) continue; // mint identity required, never symbol-only
+        const openNative = state
+          ? [...state.shadowPositions, ...state.paperPositions].filter(p => p.status === 'open')
+          : [];
+        if (solCoinAlreadyOpen(openNative, tk.address, tk.symbol)) continue;
+        if (state && solReentryBlocked(state.closedShadowPositions, tk.address)) continue;
+        if (!state) continue; // no native book to dedupe against — stay quarantined
+        refPrice = await referenceEntryPrice(state, tk.symbol, tk.address, price);
+        if (!refPrice) continue; // stale/junk-pool scan price — same skip as native
+      }
       await aes.runAllEngineShadowHook({
         engine: 'sol', userId, symbol: tk.symbol, seriesKind: 'scan_price_series',
         candles: series,
@@ -2333,6 +2469,7 @@ async function evaluateAllEngineSolShadow(userId: number, scanResult: TokenAnaly
           mint: tk.address, dex: (tk.dexId || '').toLowerCase().split('_')[0],
           liquidityUsd: tk.liquidity ?? null, priceChange1h: tk.priceChange1h ?? null,
           priceChange24h: tk.priceChange24h ?? null, volume24h: tk.volume24h ?? null,
+          refPrice, tokenAgeHours: tk.createdAt ? (Date.now() - new Date(tk.createdAt).getTime()) / 3_600_000 : null,
         },
       }).catch(() => ({ opened: 0, signals: 0 }));
     }
@@ -2345,22 +2482,36 @@ async function monitorShadowPositions(userId: number, state: SolEngineState) {
   const wsb = await import('./win-side-brain').catch(() => null);
   const wsOn = !!wsb && wsb.winSideBrainOn();
   // No scan-price fallback (see SOL_BIG_MOVE_PCT).
-  const priceMap = await fetchPricesByMint(openPositions.map(p => p.mint)).catch(() => ({} as Record<string, number>));
+  const marks = await fetchMintMarks(openPositions.map(p => p.mint)).catch(() => ({} as Record<string, SolMintMark>));
+  const priceMap: Record<string, number> = {};
+  for (const [mint, m] of Object.entries(marks)) priceMap[mint] = m.price;
+  const feedAlive = Object.keys(priceMap).length > 0;
   for (const pos of openPositions) {
     const effHold = effectiveMaxHoldMs(pos);
     const isMaxHold = Date.now() - new Date(pos.openedAt).getTime() > effHold.ms;
     // The 60-minute stop fires even without a fresh print — last mark prices it.
     const fresh = priceMap[pos.mint] > 0 ? priceMap[pos.mint] : 0;
-    const currentPrice = fresh || (isMaxHold ? pos.currentPrice : 0);
+    // Liquidity watchdog (queue 3): same dead-coin terminal rules as
+    // paper. Shadow only — live is never watched or forced here.
+    const { verdict: watchVerdict, track: watchT } = watchdogFor(userId, state, pos, 'shadow', effHold.ms, fresh, marks, feedAlive);
+    const terminal = watchVerdict.forceClose ? watchVerdict : null;
+    const currentPrice = terminal?.exitPrice ?? (fresh || (isMaxHold ? pos.currentPrice : 0));
     if (!currentPrice || currentPrice <= 0) continue;
-    const unpriced = !fresh && pos.currentPrice === pos.entryPrice;
+    const unpriced = !terminal && !fresh && pos.currentPrice === pos.entryPrice;
     const lastGood = pos.currentPrice > 0 ? pos.currentPrice : pos.entryPrice;
-    if (isBadPriceSample(currentPrice, lastGood)) continue;
-    if (fresh && !(await confirmBigUpMove(pos.mint, fresh, lastGood))) continue;
+    if (!terminal && isBadPriceSample(currentPrice, lastGood)) { watchT.badStreak++; continue; }
+    if (!terminal && fresh && !(await confirmBigUpMove(pos.mint, fresh, lastGood))) { watchT.uncStreak++; continue; }
     // Mechanics fix: gap-down beyond 3x stop needs second-source confirm.
-    if (fresh && !(await confirmGapDownPrint(pos, fresh, lastGood))) continue;
+    if (!terminal && fresh && !(await confirmGapDownPrint(pos, fresh, lastGood))) { watchT.uncStreak++; continue; }
+    if (fresh) { watchT.badStreak = 0; watchT.uncStreak = 0; }
     pos.currentPrice = currentPrice;
     if (!pos.peakPrice || currentPrice > pos.peakPrice) pos.peakPrice = currentPrice;
+    // Breakeven-arm test lane (queue 3): stamp-only counterfactual —
+    // would a +4-5% breakeven arm have exited? Native exits unchanged.
+    if (fresh && !terminal) {
+      pos.beArmTest = breakevenArmStep(
+        pos.beArmTest ?? { armed: false, wouldExit: false, exitGainPct: null }, pos, currentPrice);
+    }
     const rawGainPct = ((currentPrice - pos.entryPrice) / pos.entryPrice) * 100;
     // Win-Side Brain excursion fold (win-side-lanes.ts): this monitor's
     // own polled prices — the running high-water/low-water marks plus
@@ -2410,14 +2561,14 @@ async function monitorShadowPositions(userId: number, state: SolEngineState) {
     }
     // Whole-position gain (blends the banked half when a partial was taken).
     const gainPct = blendGain(rawGainPct, pos.partialGainPct);
-    if (isWin || isLoss || isMaxHold || lrReason) {
-      const reason = isMaxHold ? 'max_hold' : isWin ? 'tp' : isLoss ? 'sl' : lrReason!;
+    if (isWin || isLoss || isMaxHold || lrReason || terminal) {
+      const reason = terminal ? 'dead' : isMaxHold ? 'max_hold' : isWin ? 'tp' : isLoss ? 'sl' : lrReason!;
       pos.status = 'closed';
       pos.closedAt = new Date().toISOString();
       // NET of the round-trip cost stamped at entry; NULL = no result (shadow_ledger skips it).
       pos.grossPnlPct = unpriced ? undefined : gainPct;
       pos.closePnlPct = unpriced ? undefined : gainPct - (pos.costPct ?? 0);
-      pos.exitReason = unpriced ? 'max_hold_unpriced' : (isVelocity && reason === 'sl' ? 'sl_velocity' : reason);
+      pos.exitReason = terminal ? terminal.exitReason! : unpriced ? 'max_hold_unpriced' : (isVelocity && reason === 'sl' ? 'sl_velocity' : reason);
       pos.closeReason = reason as SolAutoPosition['closeReason'];
       import('./sol-shadow-stats').then((m) => m.recordSolShadowClose({
         positionId: pos.id, exitReason: pos.exitReason || reason,
@@ -2433,7 +2584,22 @@ async function monitorShadowPositions(userId: number, state: SolEngineState) {
         pathR: pos.exc && wsb ? wsb.withCloseCheckpoint(pos.exc.pathR, pos.closePnlPct != null && pos.slPct > 0 ? pos.closePnlPct / pos.slPct : null) : null,
         slPct: pos.slPct, targetPct: pos.targetPct,
         rMultiple: pos.closePnlPct != null && pos.slPct > 0 ? pos.closePnlPct / pos.slPct : null,
+        beArmTestArmed: pos.beArmTest?.armed ?? null,
+        beArmTestWouldExit: pos.beArmTest?.wouldExit ?? null,
+        beArmTestExitGainPct: pos.beArmTest?.exitGainPct ?? null,
       })).catch(() => {});
+      // Brain writer for shadow closes (queue 3 — was missing: only
+      // paper/live wrote sol_brain_outcomes). Recorded as source
+      // 'shadow'; excluded from sizing/gating in sol-brain.ts.
+      if (pos.closePnlPct != null) {
+        recordSolBrainOutcome({
+          userId, symbol: pos.symbol, strategy: pos.strategyId || 'unknown', direction: 'long',
+          returnPct: pos.closePnlPct,
+          holdingMinutes: Math.max(0, Math.round((Date.now() - new Date(pos.openedAt).getTime()) / 60000)),
+          exitReason: pos.exitReason || reason, profitLoss: pos.size * (pos.closePnlPct / 100),
+          source: 'shadow',
+        }).catch(() => {});
+      }
       state.closedShadowPositions.unshift(pos);
       if (state.closedShadowPositions.length > 50) state.closedShadowPositions = state.closedShadowPositions.slice(0, 50);
       upsertPosition(userId, pos).catch(() => {});
@@ -2997,6 +3163,7 @@ async function runScan(userId: number, state: SolEngineState, triggerToken?: str
               trailActivationPct: state.autoTrailActivationPct,
               trailDistancePct: state.autoTrailDistancePct,
               entryVolume24h: analysis.token.volume24h || 0,
+              entryLiquidityUsd: analysis.token.liquidity || 0,
               stopLossPrice: paperStop,
               takeProfitPrice: paperTp,
               costPct: await solPaperCostPct(dexKey, paperSizeSOL, analysis.token.liquidity),
@@ -3365,6 +3532,7 @@ export function getSolEngineStatus(userId: number) {
   const state = engineStates.get(userId);
   if (!state) {
     return {
+      liquidityWatchdog: getSolLiquidityWatchdogStatus(userId),
       running: false,
       activityFeed: [],
       signalWeights: Object.fromEntries(DEX_NAMES.map(d => [d, 1.0])),
@@ -3378,6 +3546,7 @@ export function getSolEngineStatus(userId: number) {
     };
   }
   return {
+    liquidityWatchdog: getSolLiquidityWatchdogStatus(userId),
     running: state.isRunning,
     config: state.config,
     activityFeed: state.activityFeed.slice(0, 20),

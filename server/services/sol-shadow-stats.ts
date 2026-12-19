@@ -73,6 +73,12 @@ export function ensureSolShadowContextTable(): Promise<void> {
           ADD COLUMN IF NOT EXISTS sentiment_fear_greed int,
           ADD COLUMN IF NOT EXISTS sentiment_crash_flag boolean,
           ADD COLUMN IF NOT EXISTS sentiment_btc_24h double precision`))
+      // Queue 3 (Dec 18): breakeven-arm test lane stamps (+4-5% arm,
+      // shadow-only counterfactual; native exits unchanged).
+      .then(() => pool.query(`ALTER TABLE sol_shadow_context
+          ADD COLUMN IF NOT EXISTS be_arm_test_armed boolean,
+          ADD COLUMN IF NOT EXISTS be_arm_test_would_exit boolean,
+          ADD COLUMN IF NOT EXISTS be_arm_test_exit_gain_pct double precision`))
       .then(() => pool.query(`CREATE INDEX IF NOT EXISTS sol_shadow_context_user_closed ON sol_shadow_context (user_id, closed_at)`))
       .then(() => undefined)
       .catch((e) => { _ensured = null; throw e; });
@@ -220,7 +226,8 @@ export async function recordSolShadowEntry(c: SolShadowEntryContext, adviceAtEnt
 export async function recordSolShadowClose(o: { positionId: string; exitReason: string; holdMinutes: number; grossPct: number | null; netPct: number | null; peakGainPct: number | null; trailGuardId?: string | null; trailGuardAction?: string | null; trailGuardProfile?: unknown; trailBrainVersion?: number | null; trailBrainGroup?: string | null;
   /** Win-Side Brain (win-side-lanes.ts): excursion + R record folded by the shadow monitor. */
   peakLossPct?: number | null; peakGainAtMin?: number | null; peakLossAtMin?: number | null; pathR?: Record<string, number> | null;
-  slPct?: number | null; targetPct?: number | null; rMultiple?: number | null }): Promise<void> {
+  slPct?: number | null; targetPct?: number | null; rMultiple?: number | null;
+  beArmTestArmed?: boolean | null; beArmTestWouldExit?: boolean | null; beArmTestExitGainPct?: number | null }): Promise<void> {
   try {
     await ensureSolShadowContextTable();
     // Trail-guard attribution (2026-11-13): when a promoted trail guard's
@@ -240,14 +247,17 @@ export async function recordSolShadowClose(o: { positionId: string; exitReason: 
               trail_brain_version=COALESCE($10, trail_brain_version), trail_brain_group=COALESCE($11, trail_brain_group),
               peak_loss_pct=COALESCE($12, peak_loss_pct), peak_gain_at_min=COALESCE($13, peak_gain_at_min),
               peak_loss_at_min=COALESCE($14, peak_loss_at_min), path_r=COALESCE($15::jsonb, path_r),
-              sl_pct=COALESCE($16, sl_pct), target_pct=COALESCE($17, target_pct), r_multiple=COALESCE($18, r_multiple)
+              sl_pct=COALESCE($16, sl_pct), target_pct=COALESCE($17, target_pct), r_multiple=COALESCE($18, r_multiple),
+              be_arm_test_armed=COALESCE($19, be_arm_test_armed), be_arm_test_would_exit=COALESCE($20, be_arm_test_would_exit),
+              be_arm_test_exit_gain_pct=COALESCE($21, be_arm_test_exit_gain_pct)
         WHERE position_id=$1 AND closed_at IS NULL`,
       [o.positionId, o.exitReason, o.holdMinutes, o.grossPct, o.netPct, o.peakGainPct,
        o.trailGuardId ?? null, o.trailGuardAction ?? null, o.trailGuardProfile != null ? JSON.stringify(o.trailGuardProfile) : null,
        o.trailBrainVersion ?? null, o.trailBrainGroup ?? null,
        o.peakLossPct ?? null, o.peakGainAtMin ?? null, o.peakLossAtMin ?? null,
        o.pathR != null ? JSON.stringify(o.pathR) : null,
-       o.slPct ?? null, o.targetPct ?? null, o.rMultiple ?? null]);
+       o.slPct ?? null, o.targetPct ?? null, o.rMultiple ?? null,
+       o.beArmTestArmed ?? null, o.beArmTestWouldExit ?? null, o.beArmTestExitGainPct ?? null]);
   } catch (e: any) { console.error('[sol-shadow-stats] close write failed (non-fatal):', e?.message ?? e); }
 }
 
@@ -260,7 +270,12 @@ export async function computeSolShadowStats(userId: number, force = false): Prom
   const { rows } = await pool.query(
     `SELECT strategy_id, hour_utc, liquidity_usd, dex, price_change_1h, price_change_24h, token_age_hours, buy_ratio_1h, buy_ratio_24h, net_pct
        FROM sol_shadow_context
-      WHERE user_id=$1 AND closed_at IS NOT NULL AND net_pct IS NOT NULL AND closed_at >= now() - interval '60 days'`, [userId]);
+      WHERE user_id=$1 AND closed_at IS NOT NULL AND net_pct IS NOT NULL AND closed_at >= now() - interval '60 days'
+        -- Queue 3 AES quarantine: all-engine clone rows (671 rows / 58
+        -- coin-days in the audit) never poison native context advice.
+        -- Kill switch SOL_AES_QUARANTINE=off restores the old read.
+        AND ($2::boolean = false OR position_id NOT LIKE 'aes\_%')
+        AND net_pct <= 1000 AND net_pct >= -101`, [userId, process.env.SOL_AES_QUARANTINE !== 'off']);
   const stats = aggregate(rows);
   _cache.set(userId, { at: Date.now(), stats });
   return stats;
