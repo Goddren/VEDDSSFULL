@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { SocialShareButton, QuickShareButtons } from "@/components/social-share-button";
+import { LessonBreakdown } from "@/components/lesson-breakdown";
 
 interface SocialDirection {
   id: number;
@@ -539,6 +540,18 @@ export default function ContentFlowDay() {
           </TabsList>
 
           <TabsContent value="lesson" className="mt-4 space-y-4">
+            <LessonBreakdown
+              title={lesson.title}
+              concept={lesson.tradingTopic}
+              centerLabel={lesson.tradingTopic}
+              sections={[
+                { heading: 'Trading lesson', body: lesson.tradingLesson },
+                { heading: 'Scripture', body: `${lesson.scriptureText} — ${lesson.scriptureReference}` },
+                { heading: 'Devotional', body: lesson.devotionalMessage },
+                { heading: 'Create today', body: lesson.contentPrompt },
+              ]}
+              listenText={[lesson.title, lesson.tradingTopic, lesson.tradingLesson, lesson.scriptureText, lesson.scriptureReference, lesson.devotionalMessage].filter(Boolean).join('. ')}
+            />
             <Card className="bg-gray-800/50 border-gray-700">
               <CardHeader>
                 <CardTitle className="text-lg text-white">Trading Lesson</CardTitle>

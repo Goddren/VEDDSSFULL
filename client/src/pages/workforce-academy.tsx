@@ -22,6 +22,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { BUSINESS_LESSONS } from "@shared/lesson-videos";
 import { academyCardsFor, academyAudioFor } from "@shared/academy-visuals";
 import { ListenButton } from "@/components/listen-button";
+import { LessonBreakdown } from "@/components/lesson-breakdown";
 import { ShareButton } from "@/components/share-button";
 import { lessonShareText, lessonShareUrl } from "@shared/share-links";
 import { LessonPractice } from "@/components/lesson-practice";
@@ -1476,6 +1477,13 @@ function LessonPlayer({
                 text={lessonShareText(lesson.title, `${courseTitle} — Lesson ${lesson.number}. Read it or listen in G's voice.`)}
                 url={lessonShareUrl("academy", String(courseId), lesson.number)} />
             </div>
+            <LessonBreakdown
+              title={lesson.title}
+              sections={lesson.sections.map(sec => ({ heading: sec.heading, body: sec.content }))}
+              takeaways={lesson.keyTakeaways}
+              audioUrl={lesson.media?.audioUrl ?? academyAudioFor(courseId, lesson.number)}
+              listenText={lessonListenText}
+            />
             {academyLessonVisualFor(courseId, lesson.number) && (
               <LessonVisualBlock
                 visual={academyLessonVisualFor(courseId, lesson.number)!}
