@@ -143,6 +143,15 @@ export function ensureKalshiPerpShadowTables(): Promise<void> {
       .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_version text`))
       .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_v2_legs jsonb`))
       .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS htf_state text`))
+      // Dec 18 exit A/B + lane split (kalshi-perp-upgrade.ts §4):
+      // exit_arm is the A/B arm stamped at entry ('control_partial_bank'
+      // | 'tight_bank75' | 'target_1r'; NULL on pre-build, variant, AES
+      // and experiment-off rows); entry_lane is the lane stamp
+      // ('crypto_aligned' | 'standard' | '*_explore'). Both live on the
+      // TRADES row beside exit_model so arm/lane readouts need no join
+      // and the resolver reads the same row it already walks.
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS exit_arm text`))
+      .then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS entry_lane text`))
       .then(() => undefined)
       .catch((e) => { _ensured = null; throw e; });
   }

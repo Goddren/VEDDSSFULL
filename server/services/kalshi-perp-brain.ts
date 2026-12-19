@@ -173,7 +173,7 @@ export interface PerpBrainBlockRow {
   ticker: string;
   underlying?: string | null;
   direction?: string | null;
-  reason: 'brain_avoid' | 'brain_warn' | 'brain_explore' | 'vp_edge' | 'earnings' | 'plan_skip' | 'plan_starved' | 'dedupe' | 'opposing' | 'winmind_spread' | 'winmind_regime' | 'winmind_low_confluence' | 'winmind_selective_explore' | 'spread_explore' | 'htf_opposed' | 'htf_explore' | 'sizing_kill';
+  reason: 'brain_avoid' | 'brain_warn' | 'brain_explore' | 'vp_edge' | 'earnings' | 'plan_skip' | 'plan_starved' | 'dedupe' | 'opposing' | 'winmind_spread' | 'winmind_regime' | 'winmind_low_confluence' | 'winmind_selective_explore' | 'spread_explore' | 'htf_opposed' | 'htf_explore' | 'sizing_kill' | 'lane_split' | 'lane_explore';
   bucketDim?: string | null;
   bucketValue?: string | null;
   medianNetPct?: number | null;
@@ -223,6 +223,9 @@ export interface PerpBrainBlockSummary {
   /** HTF-opposed blocks + explores let through (Dec 14 upgrade). */
   htfBlocks: number;
   htfExplores: number;
+  /** Lane-split demotions + explores let through (Dec 18 queue 2). */
+  laneBlocks: number;
+  laneExplores: number;
   topBlocks: PerpBrainTopBlock[];
 }
 
@@ -261,6 +264,8 @@ export async function getPerpBrainBlockSummary(userId: number, days: number): Pr
     earningsSkips: counts.get('earnings') || 0,
     htfBlocks: counts.get('htf_opposed') || 0,
     htfExplores: counts.get('htf_explore') || 0,
+    laneBlocks: counts.get('lane_split') || 0,
+    laneExplores: counts.get('lane_explore') || 0,
     topBlocks: (topRes.rows || []).map((r: any): PerpBrainTopBlock => ({
       strategy: String(r.strategy),
       underlying: r.underlying == null ? null : String(r.underlying),

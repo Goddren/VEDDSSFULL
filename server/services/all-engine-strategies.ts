@@ -43,6 +43,7 @@ import {
 } from './strategy-registry';
 import { evaluateStrategies, type AesCandle, type AesContext, type AesSignal } from './strategy-signals';
 import { stampWinMind, strategyFamily, classifyRegime, regimeWouldBlock } from './win-mind';
+import { dedupeStrictEnabled, perpCloneVerdict } from './kalshi-perp-upgrade';
 
 export const allEngineStrategiesOn = (): boolean => process.env.ALL_ENGINE_STRATEGIES !== 'off';
 
@@ -251,6 +252,24 @@ async function insertShadowRow(input: AllEngineHookInput, s: AesSignal): Promise
     case 'kalshi_perp': {
       const { ensureKalshiPerpShadowTables } = await import('./ensure-kalshi-perp-shadow-tables');
       await ensureKalshiPerpShadowTables();
+      // Strict dedupe (Dec 18 queue 2): one open per ticker+direction
+      // across the stats-counted book (parent + aes). This hook's own
+      // dedupe was per-strategy only, so AES clones opened beside the
+      // native parent and beside each other (161 clone entries in the
+      // audit). Checked at insert against the live book, so a clone
+      // opened earlier in this same cycle also blocks. Entry-variant
+      // books stay parallel (exclude_from_stats). Kill switch:
+      // KALSHI_PERP_DEDUPE_STRICT=off.
+      if (dedupeStrictEnabled()) {
+        const underlying = String(input.extra?.underlying || symbol);
+        const direction = s.direction === 'BUY' ? 'long' : 'short';
+        const { rows: openNow } = await pool.query(
+          `SELECT ticker, underlying, direction FROM kalshi_perp_shadow_trades
+            WHERE user_id=$1 AND status='open' AND (variant_id IS NULL OR variant_id='aes')
+              AND (ticker=$2 OR underlying=$3)`,
+          [userId, symbol, underlying]).catch(() => ({ rows: [] as any[] }));
+        if (perpCloneVerdict(openNow, symbol, underlying, direction)) return null;
+      }
       const notional = 250;
       const { rows } = await pool.query(
         `INSERT INTO kalshi_perp_shadow_trades (user_id, strategy, ticker, underlying, direction, entry_price,

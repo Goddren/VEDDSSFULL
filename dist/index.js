@@ -22917,7 +22917,7 @@ function ensureKalshiPerpShadowTables() {
       funding_rate_at_entry double precision, session_et text, hour_utc int, hour_et int, day_of_week int,
       earnings_within_48h boolean, corporate_action_pending boolean, live_gate_blocked boolean,
       leverage_estimate double precision, tags text[], advice_at_entry text,
-      closed_at timestamptz, exit_reason text, hold_minutes double precision, net_pct double precision, funding_paid_usd double precision)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_poc double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_vah double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_val double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_position text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_verdict text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_confidence double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_model text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_failure text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_metered boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_model text NOT NULL DEFAULT 'legacy'`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_estimate_usd double precision NOT NULL DEFAULT 0`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS stats_invalid_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_virtual_equity_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_mode text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS variant_id text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_favor boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_judge boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_plan boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS gross_r_multiple double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS exit_model text NOT NULL DEFAULT 'legacy'`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_banked_at timestamptz`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_bank_price double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_bank_frac double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_bank_gross_pct double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS legacy_same_exit_r double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS legacy_same_exit_pct double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_v2 text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_score_v2 double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_version text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_v2_legs jsonb`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS htf_state text`)).then(() => void 0).catch((e) => {
+      closed_at timestamptz, exit_reason text, hold_minutes double precision, net_pct double precision, funding_paid_usd double precision)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_poc double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_vah double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_val double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_position text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_verdict text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_confidence double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_model text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_failure text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_metered boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_model text NOT NULL DEFAULT 'legacy'`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_estimate_usd double precision NOT NULL DEFAULT 0`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS stats_invalid_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_virtual_equity_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_mode text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS variant_id text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_favor boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_judge boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_plan boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS gross_r_multiple double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS exit_model text NOT NULL DEFAULT 'legacy'`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_banked_at timestamptz`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_bank_price double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_bank_frac double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_bank_gross_pct double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS legacy_same_exit_r double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS legacy_same_exit_pct double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_v2 text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_score_v2 double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_version text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_v2_legs jsonb`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS htf_state text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS exit_arm text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS entry_lane text`)).then(() => void 0).catch((e) => {
       _ensured5 = null;
       throw e;
     });
@@ -26338,6 +26338,8 @@ async function getPerpBrainBlockSummary(userId, days) {
     earningsSkips: counts.get("earnings") || 0,
     htfBlocks: counts.get("htf_opposed") || 0,
     htfExplores: counts.get("htf_explore") || 0,
+    laneBlocks: counts.get("lane_split") || 0,
+    laneExplores: counts.get("lane_explore") || 0,
     topBlocks: (topRes.rows || []).map((r) => ({
       strategy: String(r.strategy),
       underlying: r.underlying == null ? null : String(r.underlying),
@@ -27328,13 +27330,13 @@ function partialBankPrice(direction, entryPrice, slPct, bankR = partialBankR()) 
 function partialBankTriggered(gainPct, slPct, bankR = partialBankR()) {
   return slPct > 0 && Number.isFinite(gainPct) && gainPct / slPct >= bankR;
 }
-function partialTrailFloorR(peakGainPct, slPct) {
+function partialTrailFloorR(peakGainPct, slPct, geom) {
   if (!(slPct > 0) || !Number.isFinite(peakGainPct)) return null;
   const peakR = peakGainPct / slPct;
-  return Math.max(partialBankLockR(), peakR - partialBankTrailGivebackR());
+  return Math.max(geom?.lockR ?? partialBankLockR(), peakR - (geom?.givebackR ?? partialBankTrailGivebackR()));
 }
-function partialTrailFloorPct(peakGainPct, slPct) {
-  const floorR = partialTrailFloorR(peakGainPct, slPct);
+function partialTrailFloorPct(peakGainPct, slPct, geom) {
+  const floorR = partialTrailFloorR(peakGainPct, slPct, geom);
   return floorR == null ? null : floorR * slPct;
 }
 function blendedCloseMath(args) {
@@ -27476,7 +27478,107 @@ async function backfillKalshiPerpGradeV2(userId, limit = 200) {
   }
   return filled;
 }
-var envNum, partialBankEnabled, partialBankR, partialBankFrac, partialBankLockR, partialBankTrailGivebackR, EXIT_MODEL_PARTIAL, EXIT_MODEL_LEGACY, htfGateEnabled, htfExploreOneIn, htfExploreDailyCap, htfRank, GRADE_V2_VERSION, gradeV2Enabled;
+function exitModelForArm(arm) {
+  return arm === "tight_bank75" ? EXIT_MODEL_TIGHT : arm === "target_1r" ? EXIT_MODEL_TARGET_1R : EXIT_MODEL_PARTIAL;
+}
+function bankGeometryForExitModel(model) {
+  if (model === EXIT_MODEL_PARTIAL) {
+    return {
+      arm: "control_partial_bank",
+      bankR: partialBankR(),
+      frac: partialBankFrac(),
+      lockR: partialBankLockR(),
+      givebackR: partialBankTrailGivebackR(),
+      trailReason: "partial_trail"
+    };
+  }
+  if (model === EXIT_MODEL_TIGHT) {
+    return {
+      arm: "tight_bank75",
+      bankR: tightBankR(),
+      frac: tightBankFrac(),
+      lockR: tightLockR(),
+      givebackR: tightTrailGivebackR(),
+      trailReason: "tight_trail"
+    };
+  }
+  return null;
+}
+function activeExitArms() {
+  return exitAbTarget1rEnabled() ? [...EXIT_ARMS] : ["control_partial_bank", "tight_bank75"];
+}
+function exitArmHash(key) {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+function assignExitArm(input) {
+  if (!exitAbEnabled() || !partialBankEnabled()) return null;
+  const minute = Math.floor(input.nowMs / 6e4);
+  const key = `${input.userId}|${input.ticker}|${input.strategy}|${input.direction}|${minute}`;
+  const arms = activeExitArms();
+  return arms[exitArmHash(key) % arms.length];
+}
+function exitArmVerdict(standings, minSample = exitArmMinSample()) {
+  const inRotation = standings.filter((s) => activeExitArms().includes(s.arm));
+  const ready2 = inRotation.length === activeExitArms().length && inRotation.every((s) => s.closed >= minSample && s.avgR != null);
+  if (!ready2) return { ready: false, leader: null, minSample };
+  const leader = inRotation.slice().sort((a, b) => (b.avgR ?? -Infinity) - (a.avgR ?? -Infinity))[0];
+  return { ready: true, leader: leader?.arm ?? null, minSample };
+}
+function classifyEntryLane(input) {
+  const crypto18 = isCryptoPerpUnderlying(input.underlying);
+  if (crypto18 && input.htfState === "aligned") return "crypto_aligned";
+  const stockShort = !crypto18 && String(input.direction).toLowerCase() === "short";
+  const overnight = String(input.sessionEt || "") === "overnight";
+  if (stockShort && overnight) return "stock_short_overnight_explore";
+  if (stockShort) return "stock_short_explore";
+  if (overnight) return "overnight_explore";
+  return "standard";
+}
+function laneGateDecision(args) {
+  if (args.enabled === false || !laneSplitEnabled()) return { action: "allow", reason: "lane split off" };
+  if (!EXPLORE_ONLY_LANES.has(args.lane)) return { action: "allow", reason: `lane ${args.lane}` };
+  const cap = args.dailyCap ?? laneExploreDailyCap();
+  if (args.exploreSelected && args.exploresToday < cap) {
+    return { action: "explore", reason: `${args.lane} \u2014 1-in-${laneExploreOneIn()} explore slice (${args.exploresToday}/${cap} today)` };
+  }
+  return {
+    action: "block",
+    reason: args.exploreSelected ? `${args.lane} \u2014 explore daily cap hit (${args.exploresToday}/${cap})` : `${args.lane} \u2014 explore-only lane (Dec 18 audit: stock shorts \u22120.92R, overnight thin; 1-in-${laneExploreOneIn()} explore keeps testing it)`
+  };
+}
+async function laneExploresToday(userId) {
+  try {
+    const { rows } = await pool.query(
+      `SELECT count(*)::int AS n FROM kalshi_perp_brain_blocks
+        WHERE user_id=$1 AND reason='lane_explore'
+          AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`,
+      [userId]
+    );
+    return Number(rows[0]?.n ?? 0);
+  } catch {
+    return laneExploreDailyCap();
+  }
+}
+function perpCloneVerdict(open2, ticker, underlying, direction) {
+  const t = String(ticker || "").toUpperCase();
+  const u = String(underlying || "").toUpperCase();
+  const d = String(direction || "").toLowerCase();
+  let opposing = false;
+  for (const o of open2) {
+    const sameName = t && String(o.ticker || "").toUpperCase() === t || u && String(o.underlying || "").toUpperCase() === u;
+    if (!sameName) continue;
+    const od = String(o.direction || "").toLowerCase();
+    if (!od || od === d) return "duplicate";
+    opposing = true;
+  }
+  return opposing ? "opposing" : null;
+}
+var envNum, partialBankEnabled, partialBankR, partialBankFrac, partialBankLockR, partialBankTrailGivebackR, EXIT_MODEL_PARTIAL, EXIT_MODEL_LEGACY, htfGateEnabled, htfExploreOneIn, htfExploreDailyCap, htfRank, GRADE_V2_VERSION, gradeV2Enabled, EXIT_MODEL_TIGHT, EXIT_MODEL_TARGET_1R, EXIT_ARMS, exitAbEnabled, exitAbTarget1rEnabled, exitArmMinSample, tightBankR, tightBankFrac, tightLockR, tightTrailGivebackR, CRYPTO_PERP_UNDERLYINGS, isCryptoPerpUnderlying, EXPLORE_ONLY_LANES, laneSplitEnabled, laneExploreOneIn, laneExploreDailyCap, dedupeStrictEnabled;
 var init_kalshi_perp_upgrade = __esm({
   "server/services/kalshi-perp-upgrade.ts"() {
     "use strict";
@@ -27499,6 +27601,40 @@ var init_kalshi_perp_upgrade = __esm({
     htfRank = (s) => s === "aligned" ? 0 : s === "neutral" ? 1 : 2;
     GRADE_V2_VERSION = "recalibrated_v2_2026-12-14";
     gradeV2Enabled = () => process.env.KALSHI_PERP_GRADE_V2 !== "off";
+    EXIT_MODEL_TIGHT = "tight_bank75_v1";
+    EXIT_MODEL_TARGET_1R = "target_1r_v1";
+    EXIT_ARMS = ["control_partial_bank", "tight_bank75", "target_1r"];
+    exitAbEnabled = () => process.env.KALSHI_PERP_EXIT_AB !== "off";
+    exitAbTarget1rEnabled = () => process.env.KALSHI_PERP_EXIT_AB_TARGET1R !== "off";
+    exitArmMinSample = () => Math.floor(envNum("KALSHI_PERP_EXIT_AB_MIN_SAMPLE", 50, 50, 500));
+    tightBankR = () => envNum("KALSHI_PERP_TIGHT_BANK_R", 0.5, 0.3, 0.8);
+    tightBankFrac = () => envNum("KALSHI_PERP_TIGHT_BANK_FRAC", 0.75, 0.5, 0.9);
+    tightLockR = () => envNum("KALSHI_PERP_TIGHT_LOCK_R", 0.3, 0, 0.5);
+    tightTrailGivebackR = () => envNum("KALSHI_PERP_TIGHT_TRAIL_GIVEBACK_R", 0.3, 0.15, 0.6);
+    CRYPTO_PERP_UNDERLYINGS = /* @__PURE__ */ new Set([
+      "BTC",
+      "ETH",
+      "SOL",
+      "XRP",
+      "DOGE",
+      "BNB",
+      "ADA",
+      "LTC",
+      "LINK",
+      "AVAX",
+      "DOT",
+      "MATIC"
+    ]);
+    isCryptoPerpUnderlying = (underlying) => CRYPTO_PERP_UNDERLYINGS.has(String(underlying || "").toUpperCase());
+    EXPLORE_ONLY_LANES = /* @__PURE__ */ new Set([
+      "stock_short_explore",
+      "overnight_explore",
+      "stock_short_overnight_explore"
+    ]);
+    laneSplitEnabled = () => process.env.KALSHI_PERP_LANE_SPLIT !== "off";
+    laneExploreOneIn = () => Math.floor(envNum("KALSHI_PERP_LANE_EXPLORE_ONE_IN", 10, 2, 100));
+    laneExploreDailyCap = () => Math.floor(envNum("KALSHI_PERP_LANE_EXPLORE_DAILY_CAP", 2, 0, 50));
+    dedupeStrictEnabled = () => process.env.KALSHI_PERP_DEDUPE_STRICT !== "off";
   }
 });
 
@@ -32390,6 +32526,17 @@ async function insertShadowRow(input, s) {
     case "kalshi_perp": {
       const { ensureKalshiPerpShadowTables: ensureKalshiPerpShadowTables2 } = await Promise.resolve().then(() => (init_ensure_kalshi_perp_shadow_tables(), ensure_kalshi_perp_shadow_tables_exports));
       await ensureKalshiPerpShadowTables2();
+      if (dedupeStrictEnabled()) {
+        const underlying = String(input.extra?.underlying || symbol);
+        const direction = s.direction === "BUY" ? "long" : "short";
+        const { rows: openNow } = await pool.query(
+          `SELECT ticker, underlying, direction FROM kalshi_perp_shadow_trades
+            WHERE user_id=$1 AND status='open' AND (variant_id IS NULL OR variant_id='aes')
+              AND (ticker=$2 OR underlying=$3)`,
+          [userId, symbol, underlying]
+        ).catch(() => ({ rows: [] }));
+        if (perpCloneVerdict(openNow, symbol, underlying, direction)) return null;
+      }
       const notional = 250;
       const { rows } = await pool.query(
         `INSERT INTO kalshi_perp_shadow_trades (user_id, strategy, ticker, underlying, direction, entry_price,
@@ -32771,6 +32918,7 @@ var init_all_engine_strategies = __esm({
     init_strategy_registry();
     init_strategy_signals();
     init_win_mind();
+    init_kalshi_perp_upgrade();
     allEngineStrategiesOn = () => process.env.ALL_ENGINE_STRATEGIES !== "off";
     num10 = (name, dflt) => {
       const v2 = Number(process.env[name]);
@@ -38756,6 +38904,8 @@ async function getKalshiStockShadowReport(userId, days = 30) {
     earningsSkipsInWindow: brainBlockSummary?.earningsSkips ?? 0,
     htfBlocksInWindow: brainBlockSummary?.htfBlocks ?? 0,
     htfExploresInWindow: brainBlockSummary?.htfExplores ?? 0,
+    laneBlocksInWindow: brainBlockSummary?.laneBlocks ?? 0,
+    laneExploresInWindow: brainBlockSummary?.laneExplores ?? 0,
     favorBuckets,
     avoidBuckets,
     topBlocks: brainBlockSummary?.topBlocks ?? []
@@ -38786,7 +38936,7 @@ async function getKalshiStockShadowReport(userId, days = 30) {
   const winMind = await getWinMindPanelReport(userId).catch(() => void 0);
   const upgrade = await (async () => {
     try {
-      const [bankRes, gradeRes, judgeCovRes] = await Promise.all([
+      const [bankRes, gradeRes, judgeCovRes, armRes, laneRes] = await Promise.all([
         pool.query(
           `SELECT
              (SELECT count(*)::int FROM kalshi_perp_shadow_trades
@@ -38821,7 +38971,44 @@ async function getKalshiStockShadowReport(userId, days = 30) {
             AND t.return_pct IS NOT NULL AND abs(t.return_pct) <= $3::float
             AND t.closed_at >= now() - ($2::int * interval '1 day')`,
           [userId, windowDays, returnBound]
-        )
+        ),
+        // Exit A/B standings (Dec 18 queue 2): valid closes grouped by
+        // stamped arm + open count per arm. All-time for the arm book
+        // (the ≥50/arm bar is about total evidence, not the panel
+        // window) — closed_at bound is the validity bound only.
+        pool.query(
+          `SELECT exit_arm,
+                  (count(*) FILTER (WHERE status='open'))::int AS open_n,
+                  (count(*) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE
+                    AND return_pct IS NOT NULL AND abs(return_pct) <= $2::float))::int AS closed_n,
+                  (count(*) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE
+                    AND return_pct > 0 AND abs(return_pct) <= $2::float))::float
+                    / NULLIF(count(*) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE
+                    AND return_pct IS NOT NULL AND abs(return_pct) <= $2::float), 0)::float AS win_rate,
+                  avg(r_multiple) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE
+                    AND return_pct IS NOT NULL AND abs(return_pct) <= $2::float)::float AS avg_r,
+                  (count(*) FILTER (WHERE partial_banked_at IS NOT NULL))::int AS banked_n
+             FROM kalshi_perp_shadow_trades
+            WHERE user_id=$1 AND exit_arm IS NOT NULL
+            GROUP BY exit_arm`,
+          [userId, returnBound]
+        ).catch(() => ({ rows: [] })),
+        pool.query(
+          `SELECT entry_lane,
+                  (count(*) FILTER (WHERE status='open'))::int AS open_n,
+                  (count(*) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE
+                    AND return_pct IS NOT NULL AND abs(return_pct) <= $2::float))::int AS closed_n,
+                  (count(*) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE
+                    AND return_pct > 0 AND abs(return_pct) <= $2::float))::float
+                    / NULLIF(count(*) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE
+                    AND return_pct IS NOT NULL AND abs(return_pct) <= $2::float), 0)::float AS win_rate,
+                  avg(r_multiple) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE
+                    AND return_pct IS NOT NULL AND abs(return_pct) <= $2::float)::float AS avg_r
+             FROM kalshi_perp_shadow_trades
+            WHERE user_id=$1 AND entry_lane IS NOT NULL
+            GROUP BY entry_lane ORDER BY entry_lane ASC`,
+          [userId, returnBound]
+        ).catch(() => ({ rows: [] }))
       ]);
       const b = bankRes.rows[0] || {};
       const jc = judgeCovRes.rows[0] || {};
@@ -38847,7 +39034,41 @@ async function getKalshiStockShadowReport(userId, days = 30) {
           verdict: Number(jc.verdict) || 0,
           noVerdict: Number(jc.no_verdict) || 0,
           missing: Number(jc.missing) || 0
-        }
+        },
+        exitAb: (() => {
+          const byArm = new Map((armRes.rows || []).map((r) => [String(r.exit_arm), r]));
+          const arms = EXIT_ARMS.map((arm) => {
+            const r = byArm.get(arm) || {};
+            return {
+              arm,
+              open: Number(r.open_n) || 0,
+              closed: Number(r.closed_n) || 0,
+              winRate: fnum(r.win_rate),
+              avgR: fnum(r.avg_r),
+              banked: Number(r.banked_n) || 0
+            };
+          });
+          const verdict = exitArmVerdict(arms);
+          return {
+            enabled: exitAbEnabled(),
+            target1rEnabled: exitAbTarget1rEnabled(),
+            laneSplitEnabled: laneSplitEnabled(),
+            dedupeStrictEnabled: dedupeStrictEnabled(),
+            minSample: verdict.minSample,
+            verdictReady: verdict.ready,
+            leader: verdict.leader,
+            arms,
+            lanes: (laneRes.rows || []).map((r) => ({
+              lane: String(r.entry_lane),
+              open: Number(r.open_n) || 0,
+              closed: Number(r.closed_n) || 0,
+              winRate: fnum(r.win_rate),
+              avgR: fnum(r.avg_r)
+            })),
+            laneBlocksInWindow: perpBrain.laneBlocksInWindow,
+            laneExploresInWindow: perpBrain.laneExploresInWindow
+          };
+        })()
       };
     } catch {
       return void 0;
@@ -39146,34 +39367,35 @@ async function resolveKalshiStockShadowTrades(userId) {
           why = "stop";
           break;
         }
-        if (t.exit_model === EXIT_MODEL_PARTIAL && !t.variant_id && Number(t.sl_pct) > 0) {
-          if (!t.partial_banked_at && partialBankTriggered(gain, Number(t.sl_pct))) {
-            const bankPx = partialBankPrice(String(t.direction), Number(t.entry_price), Number(t.sl_pct));
+        const bankGeom = !t.variant_id && Number(t.sl_pct) > 0 ? bankGeometryForExitModel(t.exit_model) : null;
+        if (bankGeom) {
+          if (!t.partial_banked_at && partialBankTriggered(gain, Number(t.sl_pct), bankGeom.bankR)) {
+            const bankPx = partialBankPrice(String(t.direction), Number(t.entry_price), Number(t.sl_pct), bankGeom.bankR);
             if (bankPx != null) {
               const bankedAt = new Date(cd.t + 6e4).toISOString();
-              const bankGrossPct = partialBankR() * Number(t.sl_pct);
+              const bankGrossPct = bankGeom.bankR * Number(t.sl_pct);
               const upd = await pool.query(
                 `UPDATE kalshi_perp_shadow_trades
                     SET partial_banked_at=$2, partial_bank_price=$3, partial_bank_frac=$4, partial_bank_gross_pct=$5
                   WHERE id=$1 AND status='open' AND partial_banked_at IS NULL`,
-                [t.id, bankedAt, bankPx, partialBankFrac(), bankGrossPct]
+                [t.id, bankedAt, bankPx, bankGeom.frac, bankGrossPct]
               ).catch(() => null);
               if (upd?.rowCount) {
-                console.log(`[kalshi-perp] partial bank fired trade=${t.id} ${t.ticker} ${t.direction} bankR=${partialBankR()} frac=${partialBankFrac()}`);
+                console.log(`[kalshi-perp] partial bank fired trade=${t.id} ${t.ticker} ${t.direction} arm=${bankGeom.arm} bankR=${bankGeom.bankR} frac=${bankGeom.frac}`);
                 t.partial_banked_at = bankedAt;
                 t.partial_bank_price = bankPx;
-                t.partial_bank_frac = partialBankFrac();
+                t.partial_bank_frac = bankGeom.frac;
                 t.partial_bank_gross_pct = bankGrossPct;
               }
             }
           }
           if (t.partial_banked_at) {
-            const floorPct = partialTrailFloorPct(Number(t.peak_gain_pct) || 0, Number(t.sl_pct));
+            const floorPct = partialTrailFloorPct(Number(t.peak_gain_pct) || 0, Number(t.sl_pct), bankGeom);
             if (floorPct != null) {
               const floorPx = short ? Number(t.entry_price) * (1 - floorPct / 100) : Number(t.entry_price) * (1 + floorPct / 100);
               if (short ? cd.ask.h >= floorPx : cd.bid.l <= floorPx) {
                 exit = short ? Math.max(floorPx, cd.ask.o) : Math.min(floorPx, cd.bid.o);
-                why = "partial_trail";
+                why = bankGeom.trailReason;
                 break;
               }
             }
@@ -39317,11 +39539,38 @@ async function openEntryVariantTrade(userId, p2, entryPrice, bid, ask) {
   const contracts = Number(p2.contracts);
   const notional = contracts * entry;
   const isParent = String(p2.variant_id) === "PARENT";
+  const c0 = p2.context_json ?? {};
+  if (isParent && dedupeStrictEnabled()) {
+    const { rows: openNow } = await pool.query(
+      `SELECT ticker, underlying, direction FROM kalshi_perp_shadow_trades
+        WHERE user_id=$1 AND status='open' AND (variant_id IS NULL OR variant_id='aes')
+          AND (ticker=$2 OR underlying=$3)`,
+      [userId, p2.ticker, p2.underlying]
+    ).catch(() => ({ rows: [] }));
+    const clone = perpCloneVerdict(openNow, String(p2.ticker), String(p2.underlying), String(p2.direction));
+    if (clone) {
+      console.log(`[kalshi-stock-shadow] delayed parent activation deduped (${clone}): ${p2.ticker} ${p2.direction} ${p2.strategy} \u2014 one open per ticker+direction`);
+      await logPerpBrainBlocks(userId, [{
+        strategy: String(p2.strategy),
+        ticker: String(p2.ticker),
+        underlying: String(p2.underlying),
+        direction: String(p2.direction),
+        reason: clone === "opposing" ? "opposing" : "dedupe",
+        bucketDim: "dedupe",
+        bucketValue: String(p2.underlying),
+        medianNetPct: null,
+        bucketN: null
+      }]).catch(() => {
+      });
+      return false;
+    }
+  }
+  const parentArm = isParent && EXIT_ARMS.includes(c0.exit_arm) ? c0.exit_arm : null;
   const ins = await pool.query(
     `INSERT INTO kalshi_perp_shadow_trades (user_id, strategy, ticker, underlying, direction, entry_price, entry_bid, entry_ask,
        stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, funding_model, score, max_hours,
-       variant_id, exclude_from_stats, exit_model)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING id`,
+       variant_id, exclude_from_stats, exit_model, exit_arm, entry_lane)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id`,
     [
       userId,
       p2.strategy,
@@ -39343,7 +39592,9 @@ async function openEntryVariantTrade(userId, p2, entryPrice, bid, ask) {
       Number(p2.max_hours),
       isParent ? null : String(p2.variant_id),
       isParent ? false : true,
-      exitModelForNewEntry(!isParent)
+      parentArm ? exitModelForArm(parentArm) : exitModelForNewEntry(!isParent),
+      parentArm,
+      isParent ? c0.entry_lane ?? null : null
     ]
   ).catch(() => null);
   const id = ins?.rows?.[0]?.id;
@@ -39570,7 +39821,12 @@ async function runKalshiStockShadowCycle(userId) {
   const fundingBook = fundingFadeEnabled() ? await buildFundingFadeBook(markets.map((m) => m.ticker)).catch(() => null) : null;
   const actions = await getPerpCorporateActions().catch(() => []);
   const pendingCa = new Set(actions.filter((a) => a.status === "scheduled" && a.effectiveMs != null && a.effectiveMs <= Date.now() + 24 * 36e5).map((a) => a.ticker));
-  const { rows: open2 } = await pool.query(`SELECT strategy, underlying, direction FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND status='open' AND variant_id IS NULL`, [userId]);
+  const { rows: open2 } = await pool.query(`SELECT strategy, ticker, underlying, direction FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND status='open' AND variant_id IS NULL`, [userId]);
+  const openForDedupe = dedupeStrictEnabled() ? (await pool.query(
+    `SELECT ticker, underlying, direction FROM kalshi_perp_shadow_trades
+          WHERE user_id=$1 AND status='open' AND (variant_id IS NULL OR variant_id='aes')`,
+    [userId]
+  ).catch(() => ({ rows: open2 }))).rows : open2;
   const { rows: recent } = await pool.query(
     `SELECT strategy, underlying FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND status='closed' AND variant_id IS NULL AND closed_at >= now() - ($2::text || ' milliseconds')::interval`,
     [userId, String(COOLDOWN_MS3())]
@@ -39700,7 +39956,7 @@ async function runKalshiStockShadowCycle(userId) {
       if (open2.length >= MAX_OPEN2()) break;
       if (open2.filter((o) => o.strategy === sig2.strategy).length >= MAX_PER_STRAT2()) continue;
       if (recent.some((o) => o.strategy === sig2.strategy && o.underlying === mkt.underlying)) continue;
-      const dedupe = perpDedupeVerdict(open2, mkt.underlying, sig2.direction);
+      const dedupe = dedupeStrictEnabled() ? perpCloneVerdict(openForDedupe, mkt.ticker, mkt.underlying, sig2.direction) : perpDedupeVerdict(open2, mkt.underlying, sig2.direction);
       if (dedupe) {
         await logPerpBrainBlocks(userId, [{
           strategy: sig2.strategy,
@@ -39807,7 +40063,7 @@ async function runKalshiStockShadowCycle(userId) {
       const effSlPct = wsDefaults[sig2.strategy] === "R3" ? slPct * 1.5 : slPct;
       const stop = short ? entry * (1 + effSlPct / 100) : entry * (1 - effSlPct / 100);
       const targetPct = perpNetTargetPct(effSlPct, costBps, RR());
-      const target = short ? entry * (1 - targetPct / 100) : entry * (1 + targetPct / 100);
+      let target = short ? entry * (1 - targetPct / 100) : entry * (1 + targetPct / 100);
       let contracts;
       let notional;
       if (saOn && saWallet) {
@@ -39926,6 +40182,76 @@ async function runKalshiStockShadowCycle(userId) {
             reason: "htf_explore",
             bucketDim: "htf",
             bucketValue: `opposed:${h4Trend ?? "unknown"}`,
+            medianNetPct: null,
+            bucketN: null
+          }]);
+        }
+      }
+      const entryLane = classifyEntryLane({
+        underlying: mkt.underlying,
+        direction: sig2.direction,
+        sessionEt: ctx.session_et,
+        htfState
+      });
+      tags.push(`lane:${entryLane}`);
+      {
+        const laneSelected = exploreSelected({
+          userId,
+          lane: "kalshi_perp_lane_split",
+          strategy: sig2.strategy,
+          ticker: mkt.ticker,
+          direction: sig2.direction,
+          nowMs: now,
+          oneIn: laneExploreOneIn()
+        });
+        const laneDecision = laneGateDecision({
+          lane: entryLane,
+          exploreSelected: laneSelected,
+          exploresToday: laneSelected ? await laneExploresToday(userId) : 0
+        });
+        if (laneDecision.action === "block") {
+          await logPerpBrainBlocks(userId, [{
+            strategy: sig2.strategy,
+            ticker: mkt.ticker,
+            underlying: mkt.underlying,
+            direction: sig2.direction,
+            reason: "lane_split",
+            bucketDim: "lane",
+            bucketValue: entryLane,
+            medianNetPct: null,
+            bucketN: null
+          }]);
+          if (winMindOn()) {
+            const regime = classifyRegime({ h1Trend, h4Trend, atrPct });
+            const family = strategyFamily(sig2.strategy);
+            const conf = confluenceScore({ viaPlan: null, htfAligned: aligned, direction: sig2.direction, fundingRate: fundEst?.rate ?? null });
+            stampWinMind({
+              lane: "kalshi_perp",
+              userId,
+              tradeRef: `blocked:${mkt.ticker}:${sig2.strategy}:${now}`,
+              strategy: sig2.strategy,
+              regime,
+              family,
+              regimeWouldBlock: regimeWouldBlock(family, regime),
+              confluence: conf.score,
+              confluenceLegs: { ...conf.legs, lane_split_block: true },
+              spreadFlag: spreadFlag({ spreadBps, slPct: effSlPct, targetR: RR() }),
+              spreadBps,
+              expectancyBucket: regime
+            });
+          }
+          continue;
+        }
+        if (laneDecision.action === "explore") {
+          tags.push("lane_explore");
+          await logPerpBrainBlocks(userId, [{
+            strategy: sig2.strategy,
+            ticker: mkt.ticker,
+            underlying: mkt.underlying,
+            direction: sig2.direction,
+            reason: "lane_explore",
+            bucketDim: "lane",
+            bucketValue: entryLane,
             medianNetPct: null,
             bucketN: null
           }]);
@@ -40202,6 +40528,19 @@ async function runKalshiStockShadowCycle(userId) {
         spreadBps,
         strategyRecord: strategyRecord.overall
       }) : null;
+      const exitArm = assignExitArm({
+        userId,
+        ticker: mkt.ticker,
+        strategy: sig2.strategy,
+        direction: sig2.direction,
+        nowMs: now
+      });
+      if (exitArm) tags.push(`arm:${exitArm}`);
+      if (exitArm === "target_1r") {
+        const t1Pct = perpNetTargetPct(effSlPct, costBps, 1);
+        target = short ? entry * (1 - t1Pct / 100) : entry * (1 + t1Pct / 100);
+      }
+      const exitModel = exitArm ? exitModelForArm(exitArm) : exitModelForNewEntry(false);
       const evDefaultId = evOn ? evDefaults[sig2.strategy] : void 0;
       let evDefaultKnobs = null;
       if (evDefaultId) {
@@ -40239,11 +40578,13 @@ async function runKalshiStockShadowCycle(userId) {
               strategy: sig2.strategy,
               ticker: mkt.ticker,
               underlying: mkt.underlying,
+              // Exit A/B: the delayed parent carries its arm + lane;
+              // target_1r pends at a 1R target like a direct entry.
               direction: sig2.direction,
               signalPrice: entry,
               atrPct,
               slPct: effSlPct,
-              targetR: RR(),
+              targetR: exitArm === "target_1r" ? 1 : RR(),
               score: sig2.score,
               contracts,
               notional,
@@ -40292,6 +40633,8 @@ async function runKalshiStockShadowCycle(userId) {
                 grade_version: gradeV2?.version ?? null,
                 grade_v2_legs: gradeV2?.legs ?? null,
                 htf_state: htfState,
+                exit_arm: exitArm,
+                entry_lane: entryLane,
                 win_mind: wm
               }
             });
@@ -40307,9 +40650,9 @@ async function runKalshiStockShadowCycle(userId) {
       }
       const ins = await pool.query(
         `INSERT INTO kalshi_perp_shadow_trades (user_id, strategy, ticker, underlying, direction, entry_price, entry_bid, entry_ask,
-           stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, funding_model, score, max_hours, exit_model)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
-        [userId, sig2.strategy, mkt.ticker, mkt.underlying, sig2.direction, entry, bid, ask, stop, target, effSlPct, contracts, notional, costBps, costModel, exactEra ? COST_MODEL_EXACT : "legacy", sig2.score, paperMaxHoursFor2(sig2.strategy), exitModelForNewEntry(false)]
+           stop_loss, take_profit, sl_pct, contracts, notional_usd, cost_bps, cost_model, funding_model, score, max_hours, exit_model, exit_arm, entry_lane)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING id`,
+        [userId, sig2.strategy, mkt.ticker, mkt.underlying, sig2.direction, entry, bid, ask, stop, target, effSlPct, contracts, notional, costBps, costModel, exactEra ? COST_MODEL_EXACT : "legacy", sig2.score, paperMaxHoursFor2(sig2.strategy), exitModel, exitArm, entryLane]
       );
       const id = ins.rows[0]?.id;
       if (!id) continue;
@@ -40372,7 +40715,8 @@ async function runKalshiStockShadowCycle(userId) {
       ).catch(() => {
       });
       if (wm) stampWinMind({ lane: "kalshi_perp", userId, tradeRef: id, strategy: sig2.strategy, ...wm, sizeMultiplier: wmSizeMult });
-      open2.push({ strategy: sig2.strategy, underlying: mkt.underlying, direction: sig2.direction });
+      open2.push({ strategy: sig2.strategy, ticker: mkt.ticker, underlying: mkt.underlying, direction: sig2.direction });
+      openForDedupe.push({ ticker: mkt.ticker, underlying: mkt.underlying, direction: sig2.direction });
       if (viaPlan) notePerpPlanEntry(userId);
       opened++;
       if (evOn) {
@@ -109410,9 +109754,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "8753c6d2-dirty";
-var BUILD_BRANCH = "fix/fx-basket-expiry-jpy-rr";
-var BUILT_AT = "2026-12-19T01:08:22.380Z";
+var BUILD_COMMIT = "8e600804-dirty";
+var BUILD_BRANCH = "feat/university-lesson-breakdowns";
+var BUILT_AT = "2026-12-19T01:28:27.480Z";
 
 // server/stripe.ts
 init_db();

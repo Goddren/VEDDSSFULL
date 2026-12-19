@@ -275,6 +275,19 @@ interface KalshiPerpUpgrade {
   htfExploresInWindow: number;
   gradeV2: Array<{ grade: string; trades: number; winRate: number | null; avgR: number | null }>;
   judgeCoverage: { verdict: number; noVerdict: number; missing: number };
+  exitAb?: {
+    enabled: boolean;
+    target1rEnabled: boolean;
+    laneSplitEnabled: boolean;
+    dedupeStrictEnabled: boolean;
+    minSample: number;
+    verdictReady: boolean;
+    leader: string | null;
+    arms: Array<{ arm: string; open: number; closed: number; winRate: number | null; avgR: number | null; banked: number }>;
+    lanes: Array<{ lane: string; open: number; closed: number; winRate: number | null; avgR: number | null }>;
+    laneBlocksInWindow: number;
+    laneExploresInWindow: number;
+  };
 }
 
 const RECIPE_PLAIN: Record<string, string> = {
@@ -1437,6 +1450,29 @@ export function KalshiShadowPanel({ className = "" }: { className?: string }) {
               <p className="mt-1 text-[10px] leading-snug tabular-nums text-gray-500">
                 Judge coverage on closes: {data.upgrade.judgeCoverage.verdict} real verdicts · {data.upgrade.judgeCoverage.noVerdict} no-verdict (explained) · {data.upgrade.judgeCoverage.missing} missing (pre-upgrade rows)
               </p>
+              {data.upgrade.exitAb ? (
+                <>
+                  <p className="mt-1.5 text-[10px] leading-snug text-gray-400">
+                    Exit A/B (shadow only): each new trade runs one exit — <span className="font-semibold text-gray-200">control</span> banks half at +0.8R, <span className="font-semibold text-gray-200">tight</span> banks 75% at +0.5R and trails the rest tight, <span className="font-semibold text-gray-200">1R target</span> takes the full exit at +1R. No winner gets called until every arm has {data.upgrade.exitAb.minSample} closes.
+                    {data.upgrade.exitAb.verdictReady && data.upgrade.exitAb.leader
+                      ? <> Verdict ready — leader: <span className="font-semibold text-gray-200">{data.upgrade.exitAb.leader}</span>.</>
+                      : <> Still collecting — no verdict yet.</>}
+                  </p>
+                  <p className="mt-1 text-[10px] leading-snug tabular-nums text-gray-400">
+                    {data.upgrade.exitAb.arms.map((a) => (
+                      <span key={a.arm} className="mr-2">
+                        <span className="font-semibold text-gray-200">{a.arm}</span> {a.closed}/{data.upgrade!.exitAb!.minSample} closed · {a.open} open · {fmtWinRate(a.winRate)} wins · avg {fmtR(a.avgR)} · {a.banked} banked
+                      </span>
+                    ))}
+                  </p>
+                  <p className="mt-1 text-[10px] leading-snug tabular-nums text-gray-500">
+                    Lanes: {data.upgrade.exitAb.lanes.length
+                      ? data.upgrade.exitAb.lanes.map((l) => `${l.lane} ${l.closed} closed · avg ${fmtR(l.avgR)}`).join(" · ")
+                      : "no lane-stamped closes yet"}
+                    {" · "}{data.upgrade.exitAb.laneBlocksInWindow} lane-split blocks, {data.upgrade.exitAb.laneExploresInWindow} explores let through (stock shorts + overnight are explore-only; crypto aligned trades normal)
+                  </p>
+                </>
+              ) : null}
             </div>
           ) : null}
 
