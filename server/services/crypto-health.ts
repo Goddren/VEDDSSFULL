@@ -18,6 +18,7 @@
 // every run actually writes. The cron-entry writes were removed.)
 // ─────────────────────────────────────────────────────────────────────────────
 import { pool } from '../db';
+import { entryTruthVerdict } from './defi-entry-truth';
 
 export interface CryptoEngineHealth {
   status: 'ok' | 'stale' | 'never';
@@ -34,6 +35,12 @@ export interface CryptoEngineHealth {
   phase?: string | null;
   scansCompleted?: number | null;
   wedged?: boolean;
+  /** Queue 4 entry-loop truth: heartbeat fresh != entry loop alive. */
+  entryLoop?: {
+    alarm: boolean; level: string; message: string;
+    lastAttemptAt: string | null; lastReason: string | null;
+    universeSize: number | null; signalsSeen: number | null; attempts: number | null;
+  };
 }
 
 /** Default stale threshold; the schedule is documented as every 2–5 min. */
@@ -99,5 +106,29 @@ export async function getCryptoEngineHealth(): Promise<CryptoEngineHealth> {
     message = `Crypto STALE — no scanner tick or crypto activity for ${ageMinutes} min (threshold ${staleAfterMin} min). ${runner === 'background worker' ? 'The worker service may be down or wedged' : 'The Render cron job may be paused, deleted, or failing'} — check the service. Last scan: ${lastRunAt ?? 'unknown'}${phase ? ` (phase ${phase})` : ''}.`;
   }
 
-  return { status, lastRunAt, lastRunState, lastActivityAt, ageMinutes, staleAfterMin, message, runner, phase, scansCompleted, wedged };
+  // Entry-loop truth alarm: a fresh heartbeat with a stale/missing entry
+  // attempt stamp downgrades health — the 45h flatline must not read OK.
+  const entryVerdict = entryTruthVerdict({
+    nowMs: Date.now(),
+    heartbeatMs: hbMs || null,
+    lastEntryAttemptMs: row?.entry_last_attempt_at ? new Date(row.entry_last_attempt_at).getTime() : null,
+    lastEntryReason: row?.entry_last_reason ?? null,
+    universeSize: row?.entry_universe_size ?? null,
+  });
+  const entryLoop = {
+    alarm: entryVerdict.alarm, level: entryVerdict.level, message: entryVerdict.message,
+    lastAttemptAt: iso(row?.entry_last_attempt_at),
+    lastReason: row?.entry_last_reason ?? null,
+    universeSize: row?.entry_universe_size ?? null,
+    signalsSeen: row?.entry_signals_seen ?? null,
+    attempts: row?.entry_attempts ?? null,
+  };
+  if (entryVerdict.alarm && status === 'ok') {
+    status = 'stale';
+    message = `Crypto ENTRY LOOP ALARM — ${entryVerdict.message} (heartbeat itself is fresh; the loop that places paper/shadow entries is not running.)`;
+  } else if (status === 'ok') {
+    message = `${message} Entry loop: ${entryVerdict.message}`;
+  }
+
+  return { status, lastRunAt, lastRunState, lastActivityAt, ageMinutes, staleAfterMin, message, runner, phase, scansCompleted, wedged, entryLoop };
 }
