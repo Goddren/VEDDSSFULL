@@ -1,7 +1,7 @@
 ﻿import { livePlanRulesText } from './services/engine-plan-rules';
 import { effectiveStreakView } from './services/streak-view';
 import { propTradingDayKey, todayPropTradingDayKey } from './services/prop-trading-day';
-import { advisoryRescueDecision, claimAdvisoryBasket, releaseAdvisoryBasket, advisoryReducedLots, rescueTlFanoutAllowed, rescueTlExecuteEnabled, shouldReleaseRescueBasket } from './services/fx-advisory-rescue';
+import { advisoryRescueDecision, claimAdvisoryBasket, releaseAdvisoryBasket, advisoryReducedLots, rescueTlFanoutAllowed, rescueTlExecuteEnabled, shouldReleaseRescueBasket, registerRescuePendingOrder, markRescueBasketFilled, plannedRR, rescueRrDecision } from './services/fx-advisory-rescue';
 import { staleEntryDecision, staleEntryGuardEnabled, sizeMismatch } from './services/fx-stale-entry-guard';
 import { brainBucketHour, brainBucketDay } from './services/brain-trade-time';
 import { aiKeyHealthEnabled, probeProviderKey, noteProbeResult, maybeProbeUserKeys, keyHealthView, keyFingerprint, effectiveKeyHealth, pickActiveSourceProvider, warmKeyHealth } from './services/ai-key-health';
@@ -87,7 +87,7 @@ import { computePips, getPipSize, getPipValue } from "./utils/pipUtils";
 import { confirmationCacheStats as aiConfirmationCacheStats } from "./services/ai-confirmation-cache";
 import { normalizeCandles, countReadableCloses } from "./utils/candleNormalize";
 import { getTLRisk } from "./services/tl-risk-settings";
-import { sizeFanoutAccountLot, fanoutVolatileCapLot, estimateFanoutMarginUsd, fanoutMarginSkipReason, fanoutPerAccountRiskEnabled, fanoutAssumedLeverage } from "./services/fanout-per-account-risk";
+import { sizeFanoutAccountLot, fanoutVolatileCapLot, estimateFanoutMarginUsd, estimateFanoutMarginDetail, fanoutMarginSkipReason, fanoutPerAccountRiskEnabled, fanoutAssumedLeverage } from "./services/fanout-per-account-risk";
 import { AlpacaService, encryptApiSecret } from "./alpaca";
 import { TastyTradeService, encryptPassword as encryptTastytradePassword } from "./tastytrade";
 import { CryptoComService, encryptApiSecret as encryptCryptocomSecret } from "./cryptocom";
@@ -336,7 +336,12 @@ function tlSignalGuard(params: {
   checkSession?: boolean;
   /** Override minimum R:R — pass 1.5 for ranging/tight-range conditions */
   minRR?: number;
-}): { allow: boolean; reason: string } {
+  /** Advisory rescue lane (score >=88, half size, basket-capped): judged
+   *  at the live engine's >=88 sub-2.0 exception floor (1.5R hard floor)
+   *  instead of 2.0R — plans are drawn 1.67R, so 2.0R shut US30 rescues
+   *  out by construction (Dec 18). Kill switch FX_RESCUE_RR_ALIGN=off. */
+  advisoryRescue?: boolean;
+}): { allow: boolean; reason: string; rr: number | null; minRR: number | null; rrLane: string | null } {
   const {
     confidence = 0,
     entryPrice,
@@ -350,43 +355,51 @@ function tlSignalGuard(params: {
   } = params;
   const sym = params.symbol || '';
   const dir = (params.direction || '').toUpperCase();
+  let _rrStampValue: number | null = null;
+  let _rrMinValue: number | null = null;
+  let _rrLaneValue: string | null = null;
 
   // 1. Confidence gate
   if (confidence < minConfidence) {
-    return { allow: false, reason: `Confidence ${confidence}% below ${minConfidence}% minimum — blocked` };
+    return { allow: false, rr: null, minRR: null, rrLane: null, reason: `Confidence ${confidence}% below ${minConfidence}% minimum — blocked` };
   }
 
   // 2. Stop loss required — no SL = undefined risk
   if (requireSLTP && (!stopLoss || stopLoss <= 0)) {
-    return { allow: false, reason: `No stop loss on ${sym} — undefined risk, blocked` };
+    return { allow: false, rr: null, minRR: null, rrLane: null, reason: `No stop loss on ${sym} — undefined risk, blocked` };
   }
 
   // 3. Take profit required
   if (requireSLTP && (!takeProfit || takeProfit <= 0)) {
-    return { allow: false, reason: `No take profit on ${sym} — no exit target, blocked` };
+    return { allow: false, rr: null, minRR: null, rrLane: null, reason: `No take profit on ${sym} — no exit target, blocked` };
   }
 
   if (entryPrice && entryPrice > 0 && stopLoss && stopLoss > 0 && takeProfit && takeProfit > 0) {
     // 4. Direction sanity — SL/TP must be on the correct side of entry
     if (dir === 'BUY') {
       if (stopLoss >= entryPrice) {
-        return { allow: false, reason: `BUY ${sym}: SL ${stopLoss} >= entry ${entryPrice} — inverted levels, blocked` };
+        return { allow: false, rr: null, minRR: null, rrLane: null, reason: `BUY ${sym}: SL ${stopLoss} >= entry ${entryPrice} — inverted levels, blocked` };
       }
       if (takeProfit <= entryPrice) {
-        return { allow: false, reason: `BUY ${sym}: TP ${takeProfit} <= entry ${entryPrice} — inverted levels, blocked` };
+        return { allow: false, rr: null, minRR: null, rrLane: null, reason: `BUY ${sym}: TP ${takeProfit} <= entry ${entryPrice} — inverted levels, blocked` };
       }
     } else if (dir === 'SELL') {
       if (stopLoss <= entryPrice) {
-        return { allow: false, reason: `SELL ${sym}: SL ${stopLoss} <= entry ${entryPrice} — inverted levels, blocked` };
+        return { allow: false, rr: null, minRR: null, rrLane: null, reason: `SELL ${sym}: SL ${stopLoss} <= entry ${entryPrice} — inverted levels, blocked` };
       }
       if (takeProfit >= entryPrice) {
-        return { allow: false, reason: `SELL ${sym}: TP ${takeProfit} >= entry ${entryPrice} — inverted levels, blocked` };
+        return { allow: false, rr: null, minRR: null, rrLane: null, reason: `SELL ${sym}: TP ${takeProfit} >= entry ${entryPrice} — inverted levels, blocked` };
       }
     }
 
     // 5. Dynamic R:R gate
     // Default 2.0; auto-relax to 1.5 when SL is tight (< 0.15% of price = ranging/compressed
     // conditions). Caller can also explicitly pass minRR to override.
+    // Rescue lane (Dec 18): plans are drawn 2.4/4.0 ATR = 1.67R, so the
+    // 2.0 demand shut wide-stop symbols (US30) out by construction. The
+    // >=88 rescue lane (half size, basket-capped) is judged at the live
+    // engine's >=88 sub-2.0 exception floor — 1.5R hard floor, ordinary
+    // signals keep 2.0. rr/minRR/lane ride the result for stamping.
     const riskDist = Math.abs(entryPrice - stopLoss);
     const rewardDist = Math.abs(takeProfit - entryPrice);
     if (riskDist > 0) {
@@ -395,17 +408,24 @@ function tlSignalGuard(params: {
       // Auto-detect tight range: SL is < 0.15% of price (Forex) or < 0.3% (crypto/commodities)
       const isCryptoOrComm = ['BTC','ETH','XAU','GOLD','OIL','SILVER'].some(t => sym.toUpperCase().includes(t));
       const tightRangeThreshold = isCryptoOrComm ? 0.003 : 0.0015;
-      const effectiveMinRR = minRR !== undefined ? minRR
-        : (slPct < tightRangeThreshold ? 1.5 : 2.0);
+      const _rrDecision = rescueRrDecision({
+        advisoryRescue: !!params.advisoryRescue,
+        rr,
+        tightRange: slPct < tightRangeThreshold,
+      });
+      const effectiveMinRR = minRR !== undefined ? minRR : _rrDecision.minRR;
+      _rrStampValue = Math.round(rr * 1000) / 1000;
+      _rrMinValue = effectiveMinRR;
+      _rrLaneValue = minRR !== undefined ? 'caller_override' : _rrDecision.lane;
       if (rr < effectiveMinRR) {
-        return { allow: false, reason: `R:R ${rr.toFixed(2)} on ${sym} ${dir} below ${effectiveMinRR.toFixed(1)} minimum${slPct < tightRangeThreshold ? ' (ranging market)' : ''} — blocked` };
+        return { allow: false, rr: _rrStampValue, minRR: effectiveMinRR, rrLane: _rrLaneValue, reason: `R:R ${rr.toFixed(2)} on ${sym} ${dir} below ${effectiveMinRR.toFixed(1)} minimum${_rrLaneValue === 'rescue' ? ' (rescue lane floor)' : slPct < tightRangeThreshold ? ' (ranging market)' : ''} — blocked` };
       }
     }
   }
 
   // 6. Risk score gate — block signals the AI itself rated as high risk
   if (riskScore != null && riskScore > 7) {
-    return { allow: false, reason: `AI risk score ${riskScore}/10 on ${sym} exceeds max 7 — blocked` };
+    return { allow: false, rr: null, minRR: null, rrLane: null, reason: `AI risk score ${riskScore}/10 on ${sym} exceeds max 7 — blocked` };
   }
 
   // 7. News event window gate — tighten filtering during historically high-volatility news hours
@@ -421,18 +441,18 @@ function tlSignalGuard(params: {
   };
   const isNewsWindow = HIGH_IMPACT_WINDOWS[dayUTC]?.includes(hourUTC_news) ?? false;
   if (isNewsWindow && riskScore != null && riskScore > 6) {
-    return { allow: false, reason: `Risk score ${riskScore} during high-impact news window (${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][dayUTC]} ${hourUTC_news}:00 UTC) — threshold tightened to 6 — blocked` };
+    return { allow: false, rr: null, minRR: null, rrLane: null, reason: `Risk score ${riskScore} during high-impact news window (${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][dayUTC]} ${hourUTC_news}:00 UTC) — threshold tightened to 6 — blocked` };
   }
 
   // 8. Session filter — block trades outside the instrument's liquidity window
   if (checkSession) {
     const hourUTC = new Date().getUTCHours();
     if (!isInTradingSession(sym, hourUTC)) {
-      return { allow: false, reason: `${sym} outside its best session at ${hourUTC}:00 UTC — low liquidity, blocked` };
+      return { allow: false, rr: null, minRR: null, rrLane: null, reason: `${sym} outside its best session at ${hourUTC}:00 UTC — low liquidity, blocked` };
     }
   }
 
-  return { allow: true, reason: 'Passed all signal quality gates' };
+  return { allow: true, reason: 'Passed all signal quality gates', rr: _rrStampValue, minRR: _rrMinValue, rrLane: _rrLaneValue };
 }
 import veddTokenRouter from "./routes/vedd-token";
 import traderFeedRouter from "./routes/trader-feed";
@@ -12419,6 +12439,13 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
       // intended-vs-actual lots, stamped onto the rescue prop_confirm row.
       let _staleGuardStamp: { reason: string; detail: string; freshPrice: number | null } | null = null;
       let _sizeStamp: ReturnType<typeof sizeMismatch> | null = null;
+      // Dec 18 queue-1 stamps: rr vs its floor/lane, margin calc basis,
+      // rescue limits left working (basket slot held until fill/expiry).
+      let _rrStamp: { rr: number | null; minRR: number; lane: string } | null = null;
+      let _marginStamp: Record<string, unknown> | null = null;
+      const _basketPending: Array<{ orderId: string; connectionId: string; orderType: string }> = [];
+      let _tlPendingTotal = 0; // accepted-but-unfilled rescue limits/stops
+      let _tlFilledTotal = 0;  // proven fills (market accept or filledQty)
       // Blocks the EA/MT5 destination ONLY — never the TradeLocker fan-out, which
       // is capped per connection against each account's own balance.
       let mt5PerTradeCapBlocked = false;
@@ -13146,7 +13173,15 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                 direction: analysis.signal,
                 minConfidence: effectiveConfFloor,
                 requireSLTP: true,
+                advisoryRescue: _isAdvisoryRescue,
               });
+              if (analysisGuard.minRR != null) {
+                _rrStamp = { rr: analysisGuard.rr, minRR: analysisGuard.minRR, lane: analysisGuard.rrLane || 'standard' };
+                (aiConfirmation as any).rrStamp = _rrStamp;
+                if (_isAdvisoryRescue) {
+                  console.log(`[AI Gate] ${sanitizedSymbol} rescue R:R ${analysisGuard.rr?.toFixed(2)} judged at ${_rrStamp.minRR.toFixed(1)} floor (${_rrStamp.lane} lane) — ${analysisGuard.allow ? 'passes geometry as drawn' : 'below rescue floor, blocked'}.`);
+                }
+              }
               if (!analysisGuard.allow) {
                 console.log(`[MT5 Chart Data AutoTrade Guard] BLOCKED: ${analysisGuard.reason}`);
                 _markTlSkip('fan-out', `SIGNAL GUARD: ${analysisGuard.reason}`);
@@ -13562,13 +13597,31 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                   const _mgInfo: any = await _mgSvc.getAccountInfo();
                   const _mgFree = typeof _mgInfo?.freeMargin === 'number' && Number.isFinite(_mgInfo.freeMargin) ? _mgInfo.freeMargin : null;
                   const _mgPrice = _entryPrice ?? _currentPrice ?? null;
-                  const _mgReq = _mgPrice != null
-                    ? estimateFanoutMarginUsd({ lots: connLot, contractSize: TradeLockerService.contractSize(sanitizedSymbol), price: _mgPrice, leverage: fanoutAssumedLeverage(process.env) })
+                  // Dec 18 JPY margin bug: pass the symbol so the estimate
+                  // converts quote currency to USD (USDJPY notional is
+                  // $100k/lot, not $100k×155). Kill switch
+                  // FANOUT_JPY_MARGIN_FIX=off restores the legacy formula.
+                  const _mgDetail = _mgPrice != null
+                    ? estimateFanoutMarginDetail({ lots: connLot, contractSize: TradeLockerService.contractSize(sanitizedSymbol), price: _mgPrice, leverage: fanoutAssumedLeverage(process.env), symbol: sanitizedSymbol, legacyMarginFormula: process.env.FANOUT_JPY_MARGIN_FIX === 'off' })
                     : null;
+                  const _mgReq = _mgDetail?.requiredUsd ?? null;
+                  if (_mgDetail) {
+                    _marginStamp = {
+                      requiredUsd: Math.round(_mgDetail.requiredUsd * 100) / 100,
+                      notionalUsd: Math.round(_mgDetail.notionalUsd * 100) / 100,
+                      lots: _mgDetail.lots, contractSize: _mgDetail.contractSize,
+                      price: _mgDetail.price, leverage: _mgDetail.leverage,
+                      quoteCurrency: _mgDetail.quoteCurrency,
+                      quoteToUsd: _mgDetail.quoteToUsd, basis: _mgDetail.basis,
+                      freeMargin: _mgFree,
+                    };
+                    console.log(`[FanoutRisk] ${tlConn.accountId} ${sanitizedSymbol} margin calc: ${_mgDetail.lots} lots × ${_mgDetail.contractSize} × ${_mgDetail.price} × quoteToUsd ${_mgDetail.quoteToUsd.toFixed(6)} (${_mgDetail.basis}) = $${_mgDetail.notionalUsd.toFixed(2)} notional / ${_mgDetail.leverage} = $${_mgDetail.requiredUsd.toFixed(2)} required vs $${_mgFree?.toFixed(2) ?? 'unreadable'} free.`);
+                  }
                   if (_mgFree == null || _mgReq == null) {
                     _mgSkip = `RISK SKIP: ${tlConn.accountId} — per-account risk: free margin unreadable, trade not sent.`;
                   } else if (_mgReq > _mgFree) {
-                    _mgSkip = fanoutMarginSkipReason(String(tlConn.accountId), _mgReq, _mgFree);
+                    _mgSkip = fanoutMarginSkipReason(String(tlConn.accountId), _mgReq, _mgFree)
+                      + (_mgDetail ? ` [margin calc: ${connLot} lots × ${_mgDetail.contractSize} × ${_mgPrice} × quoteToUsd ${_mgDetail.quoteToUsd.toFixed(6)} (${_mgDetail.basis}) / ${_mgDetail.leverage}]` : '');
                   }
                 } catch (_mgErr: any) {
                   _mgSkip = `RISK SKIP: ${tlConn.accountId} — per-account risk: margin check errored (${_mgErr?.message ?? 'unknown'}), trade not sent.`;
@@ -13676,6 +13729,33 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                 if (connResult.success) {
                   _tlOpenedCount++;
                   _tlOpenedTotal++;
+                  // Dec 18 basket-expiry fix: a placed limit/stop is NOT a
+                  // fill. Register it against the rescue basket claim so
+                  // expiry/cancel unfilled hands the slot back (pending
+                  // sweep + reconcile in tradelocker-sync). A proven fill
+                  // (filledQty, or a market accept) consumes the claim and
+                  // clears sibling registrations so no later expiry can
+                  // release a slot that actually traded.
+                  const _provenFill = _eaOrderType === 'market'
+                    || Number((connResult as any).filledQuantity) > 0;
+                  if (_provenFill) _tlFilledTotal++; else _tlPendingTotal++;
+                  if (_isAdvisoryRescue) {
+                    const _basketDir = (aiConfirmation as any).advisoryBasketDirection || preConfirmSignal;
+                    const _basketDay = (aiConfirmation as any).advisoryBasketDayKey || todayPropTradingDayKey();
+                    if (_provenFill) {
+                      markRescueBasketFilled(token.userId, _basketDir, _basketDay);
+                    } else if (registerRescuePendingOrder({
+                      userId: token.userId, direction: _basketDir, dayKey: _basketDay,
+                      symbol: sanitizedSymbol, orderId: String(connResult.orderId || ''),
+                      connectionId: String(tlConn.id), orderType: _eaOrderType,
+                      placedMs: Date.now(),
+                    })) {
+                      _basketPending.push({ orderId: String(connResult.orderId), connectionId: String(tlConn.id), orderType: _eaOrderType });
+                      console.log(`[AI Gate] ${sanitizedSymbol} rescue ${_eaOrderType} order ${connResult.orderId} working unfilled on ${tlConn.accountId} — basket slot held until fill or expiry/cancel hand-back.`);
+                    } else {
+                      console.warn(`[AI Gate] ${sanitizedSymbol} rescue ${_eaOrderType} accepted on ${tlConn.accountId} but NOT tracked for basket hand-back (orderId=${connResult.orderId || 'none'}, kill switch or missing id) — slot held for the prop day.`);
+                    }
+                  }
                   await storage.updateTradelockerConnection(tlConn.id, {
                     tradeCount: tlConn.tradeCount + 1,
                     lastConnectedAt: new Date(),
@@ -13910,20 +13990,31 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
             (aiConfirmation as any).advisoryBasketDayKey || todayPropTradingDayKey(),
           );
           (aiConfirmation as any).advisoryBasketReleased = _released;
-          console.log(`[AI Gate] ${sanitizedSymbol} advisory rescue no TL fill (${_downstreamReason}) — basket slot ${_released ? 'RELEASED for a later eligible setup today' : 'not held (already released/rolled)'}.`);
+          (aiConfirmation as any).advisoryBasketReleaseReason = 'downstream_no_fill';
+          console.log(`[AI Gate] ${sanitizedSymbol} advisory rescue no TL fill (${_downstreamReason}) — basket slot ${_released ? 'RELEASED for a later eligible setup today' : 'not held (already released/rolled)'} (reason: downstream_no_fill).`);
           _markGateBlock(_downstreamReason);
         }
         void import('./services/fx-prop-shadow').then(m => m.stampPropConfirmExecution({
           userId: token.userId, symbol: sanitizedSymbol,
           direction: preConfirmSignal,
           tlOpenedTotal: _tlOpenedTotal,
+          tlFilledTotal: _tlFilledTotal,
           eaExecute: shouldMT5Execute,
           tlSkipReason: _tlOpenedTotal > 0 ? null : (_downstreamReason || _tlSkips.join(' | ') || null),
-          gateResult: _tlOpenedTotal > 0 ? 'filled'
+          gateResult: _tlFilledTotal > 0 ? 'filled'
+            : _tlPendingTotal > 0 ? 'pending_unfilled'
             : (tlGateBlocked || tlFullGatesBlocked) ? 'blocked:tl_gate'
             : 'blocked:no_tl_fill',
           staleGuard: _staleGuardStamp,
           sizeStamp: _sizeStamp,
+          rrStamp: _rrStamp ?? (() => {
+            const _rr = plannedRR(analysis.tradePlan?.entry, analysis.tradePlan?.stopLoss, analysis.tradePlan?.takeProfit);
+            return _rr != null ? { rr: Math.round(_rr * 1000) / 1000, minRR: 1.5, lane: 'rescue_unjudged' } : null;
+          })(),
+          marginStamp: _marginStamp,
+          basketReleaseReason: (aiConfirmation as any).advisoryBasketReleaseReason
+            ?? (_basketPending.length ? 'pending_working_slot_held' : null),
+          basketPending: _basketPending.length ? _basketPending : null,
         })).catch(() => {});
       }
       

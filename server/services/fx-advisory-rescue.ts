@@ -146,7 +146,7 @@ export function releaseAdvisoryBasket(userId: number, direction: string, dayKey:
   return true;
 }
 
-export function _resetAdvisoryBasket(): void { _claims.clear(); }
+export function _resetAdvisoryBasket(): void { _claims.clear(); _pendingRescue.clear(); }
 
 /** Reduced size: half the computed lots, floored to the 0.01 step
  *  (never rounds up into more risk), minimum broker lot 0.01. */
@@ -154,4 +154,188 @@ export function advisoryReducedLots(lots: number): number {
   const v = Number(lots);
   if (!Number.isFinite(v) || v <= 0) return 0.01;
   return Math.max(0.01, Math.floor(v * 0.5 * 100) / 100);
+}
+
+// ── Basket release on pending-order expiry/cancel (Dec 18 trace) ───────────
+// Dec 18: the XAUUSD SELL rescue limit sat working, expired unfilled at
+// 11:44 AM CT (pending sweep cancel), and the SELL basket slot was never
+// handed back — the SELL rescue lane stayed shut the rest of the prop day
+// (17 basket-cap blocks) despite nothing ever filling. Root cause: the
+// fan-out counted a PLACED limit as "opened" (_tlOpenedTotal++ on broker
+// accept), so the downstream no-fill release correctly did not fire, and
+// nothing tracked the working order to its end. Release existed only for
+// downstream blocks in the same request, never for limit expiry/cancel.
+//
+// Fix: register every rescue limit/stop order that is accepted but NOT
+// filled, keyed to the exact basket claim (user/direction/prop-day). When
+// that order ends unfilled — app pending-sweep expiry/Friday cancel, or a
+// reconcile pass finds it gone from the broker's working orders with no
+// position and no filled-order record — hand the slot back, but ONLY when
+// the last registered pending for that claim ends: a fan-out can place the
+// rescue on several accounts, and one account's expiry must not free the
+// slot while another account's rescue order is still working (or filled).
+// A proven fill consumes the claim permanently for the day and clears the
+// registry, so a later expiry of a sibling pending can never release a
+// slot that actually traded. Kill switch: FX_BASKET_EXPIRY_RELEASE=off
+// restores the old behavior (slot held all day after a placed limit).
+export function basketExpiryReleaseEnabled(): boolean {
+  return process.env.FX_BASKET_EXPIRY_RELEASE !== 'off';
+}
+
+export interface RescuePendingOrder {
+  userId: number;
+  direction: string;        // BUY | SELL
+  dayKey: string;           // prop trading day the basket claim belongs to
+  symbol: string;
+  orderId: string;
+  connectionId: string;
+  orderType: string;        // limit_entry | stop_entry
+  placedMs: number;
+}
+
+const _pendingRescue = new Map<string, RescuePendingOrder>(); // conn|order -> order
+const _pendingKey = (connectionId: unknown, orderId: unknown) =>
+  `${String(connectionId ?? '')}|${String(orderId ?? '')}`;
+const _claimKey = (o: { userId: number; direction: string; dayKey: string }) =>
+  `${o.userId}|${String(o.direction || '').toUpperCase()}|${o.dayKey}`;
+
+/** Register an accepted-but-unfilled rescue limit/stop order against its
+ *  basket claim. Market orders and proven fills never register (the slot
+ *  is legitimately consumed). Returns false when the order cannot be
+ *  tracked (no order id / not pending / kill switch off). */
+export function registerRescuePendingOrder(o: RescuePendingOrder): boolean {
+  if (!basketExpiryReleaseEnabled()) return false;
+  const dir = String(o.direction || '').toUpperCase();
+  if (dir !== 'BUY' && dir !== 'SELL') return false;
+  if (!/limit|stop/.test(String(o.orderType || ''))) return false;
+  if (!String(o.orderId || '').trim() || !String(o.dayKey || '').trim()) return false;
+  _pendingRescue.set(_pendingKey(o.connectionId, o.orderId), {
+    ...o, direction: dir, orderId: String(o.orderId), connectionId: String(o.connectionId),
+    placedMs: Number(o.placedMs) > 0 ? Number(o.placedMs) : Date.now(),
+  });
+  if (_pendingRescue.size > 5000) _pendingRescue.clear();
+  return true;
+}
+
+export function rescuePendingOrdersForConnection(connectionId: unknown): RescuePendingOrder[] {
+  const cid = String(connectionId ?? '');
+  return Array.from(_pendingRescue.values()).filter((o) => o.connectionId === cid);
+}
+
+export function rescuePendingCountForClaim(userId: number, direction: string, dayKey: string): number {
+  const ck = _claimKey({ userId, direction, dayKey });
+  let n = 0;
+  _pendingRescue.forEach((o) => { if (_claimKey(o) === ck) n++; });
+  return n;
+}
+
+/** A proven fill consumes the claim for the prop day: drop every pending
+ *  registration for it so no sibling expiry can later release the slot. */
+export function markRescueBasketFilled(userId: number, direction: string, dayKey: string): number {
+  const ck = _claimKey({ userId, direction, dayKey });
+  let n = 0;
+  for (const [k, o] of Array.from(_pendingRescue)) {
+    if (_claimKey(o) === ck) { _pendingRescue.delete(k); n++; }
+  }
+  return n;
+}
+
+export interface RescuePendingEndResult {
+  tracked: boolean;         // this order was a registered rescue pending
+  released: boolean;        // basket slot handed back by this call
+  remainingPending: number; // sibling rescue pendings still working
+  order: RescuePendingOrder | null;
+  reason: string;
+}
+
+/** A registered rescue pending order ended UNFILLED (expiry sweep cancel,
+ *  Friday-close cancel, manual/broker cancel reconciled as gone with no
+ *  fill evidence). Hands the basket slot back when it was the last
+ *  working rescue order for that claim. Untracked orders (non-rescue,
+ *  already filled/consumed, kill switch off) never touch the claim. */
+export function releaseRescueBasketForPendingEnd(i: {
+  connectionId: unknown; orderId: unknown; reason: string;
+}): RescuePendingEndResult {
+  const reason = String(i.reason || 'pending_ended_unfilled');
+  if (!basketExpiryReleaseEnabled()) {
+    return { tracked: false, released: false, remainingPending: 0, order: null, reason };
+  }
+  const k = _pendingKey(i.connectionId, i.orderId);
+  const order = _pendingRescue.get(k) || null;
+  if (!order) return { tracked: false, released: false, remainingPending: 0, order: null, reason };
+  _pendingRescue.delete(k);
+  const remainingPending = rescuePendingCountForClaim(order.userId, order.direction, order.dayKey);
+  if (remainingPending > 0) {
+    return { tracked: true, released: false, remainingPending, order, reason };
+  }
+  const released = releaseAdvisoryBasket(order.userId, order.direction, order.dayKey);
+  return { tracked: true, released, remainingPending: 0, order, reason };
+}
+
+/** Pure reconcile verdict for a registered pending that is no longer in
+ *  the broker's working-orders list. Fill evidence (open position on the
+ *  symbol/side, or the order id in filled-order history) consumes the
+ *  claim; no evidence means it ended unfilled (cancelled/expired) and the
+ *  slot goes back. An unreadable broker book must never reach here —
+ *  callers skip reconcile entirely on read failure. */
+export function rescuePendingGoneDecision(i: {
+  hasOpenPosition: boolean;
+  inFilledHistory: boolean;
+}): 'filled' | 'ended_unfilled' {
+  return (i.hasOpenPosition || i.inFilledHistory) ? 'filled' : 'ended_unfilled';
+}
+
+export function _resetRescuePending(): void { _pendingRescue.clear(); }
+
+// ── Rescue-lane R:R geometry (Dec 18 trace) ────────────────────────────────
+// Chart-data plans are drawn 2.4 ATR stop / 4.0 ATR target = 1.67R by
+// construction, but the fan-out signal guard demanded 2.0R unless the stop
+// was tight vs price (<0.15% FX) — so wide-stop symbols (US30 above all)
+// could NEVER pass as drawn, rescue included. Two honest alignments:
+// (a) stretch every plan's target to 4.8 ATR (2.0R) — changes TP geometry
+// for every signal and invalidates the audit basis (the >=88 counterfactual
+// +3.45R / 96.2% was graded on the 1.67R plans as drawn), or (b) align the
+// guard for the rescue lane only. The live engine already encodes (b):
+// sub-2.0R is allowed at >=88 confidence with a 1.5R hard floor. The rescue
+// lane IS the >=88 lane (half size, basket-capped 1/direction/day), so it
+// gets that same 1.5R floor here. Ordinary signals keep the 2.0R demand,
+// sub-1.5R stays blocked for everyone, and rr/minRR/lane are stamped on
+// every rescue row. Kill switch: FX_RESCUE_RR_ALIGN=off restores the 2.0R
+// demand for rescues too.
+export const RESCUE_RR_FLOOR = 1.5;
+export const STANDARD_RR_FLOOR = 2.0;
+
+export function rescueRrAlignEnabled(): boolean {
+  return process.env.FX_RESCUE_RR_ALIGN !== 'off';
+}
+
+/** Planned reward:risk of a plan, or null when levels are unusable. */
+export function plannedRR(entry: unknown, stopLoss: unknown, takeProfit: unknown): number | null {
+  const e = Number(entry), sl = Number(stopLoss), tp = Number(takeProfit);
+  if (!(e > 0) || !(sl > 0) || !(tp > 0)) return null;
+  const risk = Math.abs(e - sl);
+  if (!(risk > 0)) return null;
+  return Math.abs(tp - e) / risk;
+}
+
+export interface RescueRrDecision {
+  minRR: number;
+  lane: 'rescue' | 'tight_range' | 'standard';
+  allow: boolean;
+}
+
+export function rescueRrDecision(i: {
+  advisoryRescue?: boolean;
+  rr: number;
+  tightRange?: boolean;
+}): RescueRrDecision {
+  const rescueLane = !!i.advisoryRescue && rescueRrAlignEnabled();
+  const minRR = rescueLane ? RESCUE_RR_FLOOR
+    : i.tightRange ? RESCUE_RR_FLOOR
+    : STANDARD_RR_FLOOR;
+  return {
+    minRR,
+    lane: rescueLane ? 'rescue' : i.tightRange ? 'tight_range' : 'standard',
+    allow: Number(i.rr) >= minRR,
+  };
 }

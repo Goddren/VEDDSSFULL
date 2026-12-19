@@ -68,7 +68,7 @@ check('D5 release no longer requires !shouldMT5Execute', !routes.includes('_tlOp
 check('D6 execution stamp wired with opened total + EA flag',
   routes.includes('stampPropConfirmExecution({') && routes.includes('tlOpenedTotal: _tlOpenedTotal') && routes.includes('eaExecute: shouldMT5Execute'));
 const prop = src('server/services/fx-prop-shadow.ts');
-check('D7 stamp sets acted from opened>0', prop.includes('acted = $4::boolean') && prop.includes('opened > 0, gate, outcome'));
+check('D7 stamp sets acted from proven fills (Dec 18: placed limit is not a fill)', prop.includes('acted = $4::boolean') && prop.includes('filled > 0, gate, outcome'));
 check('D8 stamp matches rescue rows only', prop.includes("terms->>'advisoryRescue' = 'true'"));
 check('D9 stamp merges execution_outcome/tl_opened_total/ea_execute/tl_skip',
   prop.includes("'execution_outcome'") && prop.includes("'tl_opened_total'") && prop.includes("'ea_execute'") && prop.includes("'tl_skip'"));

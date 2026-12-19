@@ -39,6 +39,8 @@
  * pinned by scripts/check-fanout-per-account-risk.ts.
  */
 
+import { quoteToUsdRate } from '../utils/pipUtils';
+
 export interface FanoutSizingInput {
   /** Live-engine copy mode for this user: 'proportional' | 'multiplier'. */
   copyMode: string;
@@ -203,22 +205,109 @@ export function fanoutAssumedLeverage(env: NodeJS.ProcessEnv): number {
   return Number.isFinite(n) && n > 0 ? n : 50;
 }
 
-/**
- * Estimated margin the broker will require for an order:
- * notional / leverage, notional = lots × contractSize × price.
- * contractSize comes from TradeLockerService.contractSize (FX 100000,
- * XAU 100, indices 1 = per-unit notional at price). Returns null when any
- * input is unusable — the route treats null as fail-closed (skip).
- */
-export function estimateFanoutMarginUsd(input: {
+export interface FanoutMarginInput {
   lots: number;
   contractSize: number;
   price: number;
   leverage: number;
-}): number | null {
+  /** Symbol for quote-currency conversion (Dec 18 JPY margin bug). When
+   *  omitted the legacy lots×contract×price formula runs unchanged. */
+  symbol?: string;
+  /** USD per 1 unit of quote currency; overrides the pipUtils rate book
+   *  (deterministic checks / caller-held live rate). */
+  quoteToUsd?: number;
+  /** Kill switch FANOUT_JPY_MARGIN_FIX=off (route passes it): restores the
+   *  legacy formula even when a symbol is supplied. */
+  legacyMarginFormula?: boolean;
+}
+
+export interface FanoutMarginDetail {
+  requiredUsd: number;
+  notionalUsd: number;
+  lots: number;
+  contractSize: number;
+  price: number;
+  leverage: number;
+  symbol: string | null;
+  quoteCurrency: string | null;
+  /** USD per 1 unit of quote currency actually applied (1 = price already USD). */
+  quoteToUsd: number;
+  basis: 'legacy' | 'quote_usd' | 'base_usd_exact' | 'quote_converted' | 'non_fx_usd_price';
+}
+
+const FX_CURRENCIES = new Set(['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD']);
+
+/** The 6-letter FX pair inside a broker symbol ('USDJPYm' → 'USDJPY'),
+ *  or null when the symbol is not an FX pair (indices, gold, crypto). */
+export function fxPairOf(symbol: string): string | null {
+  const s = String(symbol || '').toUpperCase().split('.')[0].replace(/[^A-Z]/g, '');
+  for (let i = 0; i + 6 <= s.length; i++) {
+    const cand = s.slice(i, i + 6);
+    if (FX_CURRENCIES.has(cand.slice(0, 3)) && FX_CURRENCIES.has(cand.slice(3))) return cand;
+  }
+  return null;
+}
+
+/**
+ * Estimated margin the broker will require for an order, in USD:
+ * notionalUsd / leverage, where notionalUsd = lots × contractSize × price
+ * × (USD per unit of QUOTE currency). contractSize comes from
+ * TradeLockerService.contractSize (FX 100000, XAU 100, indices 1 =
+ * per-unit notional at price). Returns null when any input is unusable
+ * or the quote currency cannot be converted — the route treats null as
+ * fail-closed (skip).
+ *
+ * Dec 18 JPY bug: the legacy formula skipped the quote conversion, so a
+ * USDJPY order's notional was multiplied by ~155 (the JPY price read as
+ * dollars) and GBPJPY by ~208 — the gate demanded $4.3M–$18.2M margin
+ * against $398,806 free and killed every JPY rescue. In USD terms a
+ * USDJPY lot is $100,000 of base (quote conversion 1/price, exact) and a
+ * GBPJPY lot is 100,000 GBP (price × 1/USDJPY = GBPUSD). USD-quoted and
+ * non-FX symbols are unchanged (factor 1).
+ */
+export function estimateFanoutMarginDetail(input: FanoutMarginInput): FanoutMarginDetail | null {
   const { lots, contractSize, price, leverage } = input;
   if (!(lots > 0) || !(contractSize > 0) || !(price > 0) || !(leverage > 0)) return null;
-  return (lots * contractSize * price) / leverage;
+  const symbol = input.symbol ? String(input.symbol).toUpperCase() : null;
+  let quoteToUsd = 1;
+  let quoteCurrency: string | null = null;
+  let basis: FanoutMarginDetail['basis'] = 'legacy';
+  if (symbol && !input.legacyMarginFormula) {
+    const pair = fxPairOf(symbol);
+    if (!pair) {
+      basis = 'non_fx_usd_price'; // XAUUSD/US30/BTCUSD: price is already USD
+      quoteCurrency = 'USD';
+    } else {
+      const base = pair.slice(0, 3);
+      quoteCurrency = pair.slice(3);
+      if (quoteCurrency === 'USD') {
+        basis = 'quote_usd';
+      } else if (base === 'USD') {
+        // USDJPY/USDCHF/USDCAD: price IS quote-per-USD, so USD per quote
+        // unit is exactly 1/price — no rate book needed, never stale.
+        quoteToUsd = 1 / price;
+        basis = 'base_usd_exact';
+      } else {
+        // Cross (GBPJPY, EURGBP, AUDCAD…): convert via the rate book
+        // (live published rate, conservative static fallback). No rate =
+        // unestimable = fail closed, never a confidently wrong number.
+        const rate = Number(input.quoteToUsd) > 0 ? Number(input.quoteToUsd) : quoteToUsdRate(quoteCurrency);
+        if (!(rate != null && rate > 0)) return null;
+        quoteToUsd = rate;
+        basis = 'quote_converted';
+      }
+    }
+  }
+  const notionalUsd = lots * contractSize * price * quoteToUsd;
+  return {
+    requiredUsd: notionalUsd / leverage,
+    notionalUsd, lots, contractSize, price, leverage,
+    symbol, quoteCurrency, quoteToUsd, basis,
+  };
+}
+
+export function estimateFanoutMarginUsd(input: FanoutMarginInput): number | null {
+  return estimateFanoutMarginDetail(input)?.requiredUsd ?? null;
 }
 
 /** Durable tl_skip reason for the margin gate (mt5_confirm_diag.tl_skip). */

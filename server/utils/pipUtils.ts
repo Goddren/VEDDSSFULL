@@ -200,6 +200,10 @@ function rateOf(pair: string): number {
 }
 
 /** USD per 1 unit of `quote`, or null when we have no way to convert. */
+export function quoteToUsdRate(quote: string): number | null {
+  return quoteToUsd(quote);
+}
+
 function quoteToUsd(quote: string): number | null {
   if (quote === 'USD') return 1;
   const direct = rateOf(`${quote}USD`);   // e.g. GBPUSD: 1 GBP = 1.36 USD

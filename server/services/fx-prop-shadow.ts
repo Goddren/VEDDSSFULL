@@ -131,7 +131,7 @@ export function gradePropConfirm(i: PropConfirmInput): void {
       symbol: i.symbol, acted: v.acted, picked: true,
       aiStatus: i.stage || null, direction: v.direction,
       score: i.confidence ?? null,
-      terms: { source: 'mt5_confirm', decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, tl_gate_block: null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue, bos_type: i.bosType ?? null, bos_direction: i.bosDirection ?? null, confluence_conflict: !!i.confluenceConflict, bos_candles_ago: i.bosCandlesAgo ?? null, execution_outcome: null, tl_opened_total: null, ea_execute: null, tl_skip: null, stale_guard: null, size_stamp: null },
+      terms: { source: 'mt5_confirm', decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, tl_gate_block: null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue, bos_type: i.bosType ?? null, bos_direction: i.bosDirection ?? null, confluence_conflict: !!i.confluenceConflict, bos_candles_ago: i.bosCandlesAgo ?? null, execution_outcome: null, tl_opened_total: null, ea_execute: null, tl_skip: null, stale_guard: null, size_stamp: null, rr_stamp: null, margin_stamp: null, basket_release_reason: null, basket_pending: null, basket_released: null },
       entry: i.entry, sl: i.stopLoss, tp: i.takeProfit,
       gateResult: v.gateResult,
     });
@@ -200,17 +200,32 @@ export function stampPropConfirmTlBlock(i: {
 export function stampPropConfirmExecution(i: {
   userId: number; symbol: string; direction: string;
   tlOpenedTotal: number; eaExecute: boolean;
+  /** Proven fills only (Dec 18): a placed limit is opened-but-unfilled —
+   *  acted/gate must not read 'filled' until a fill is proven. */
+  tlFilledTotal?: number;
   tlSkipReason?: string | null; gateResult?: string | null;
   staleGuard?: { reason: string; detail: string; freshPrice: number | null } | null;
   sizeStamp?: { mismatch: boolean; intended: number | null; sent: number | null; broker: number | null; ratio: number | null } | null;
+  // Dec 18 queue-1 stamps: planned rr vs the floor it was judged against
+  // (rescue lane 1.5 vs standard 2.0), the margin calc actually applied
+  // (quote conversion basis — the JPY bug), why the basket slot was handed
+  // back downstream, and any rescue limit left working (pending expiry
+  // release stamps basket_released later via stampPropConfirmBasketRelease).
+  rrStamp?: { rr: number | null; minRR: number; lane: string } | null;
+  marginStamp?: Record<string, unknown> | null;
+  basketReleaseReason?: string | null;
+  basketPending?: Array<{ orderId: string; connectionId: string; orderType: string }> | null;
 }): void {
   const dir = String(i.direction || '').toUpperCase();
   if (dir !== 'BUY' && dir !== 'SELL') return;
   const opened = Math.max(0, Math.floor(Number(i.tlOpenedTotal) || 0));
-  const outcome = opened > 0 ? 'tl_filled'
+  const filled = i.tlFilledTotal != null
+    ? Math.max(0, Math.floor(Number(i.tlFilledTotal) || 0)) : opened;
+  const outcome = filled > 0 ? 'tl_filled'
+    : opened > 0 ? 'tl_pending_unfilled'
     : i.eaExecute ? 'ea_execute_no_tl_fill' : 'no_tl_fill';
-  const gate = opened > 0 ? 'filled'
-    : (String(i.gateResult || '').trim() || 'blocked:no_tl_fill');
+  const gate = filled > 0 ? 'filled'
+    : (String(i.gateResult || '').trim() || (opened > 0 ? 'pending_unfilled' : 'blocked:no_tl_fill'));
   const skip = String(i.tlSkipReason || '').slice(0, 500) || null;
   const attempt = async (): Promise<boolean> => {
     try {
@@ -226,6 +241,10 @@ export function stampPropConfirmExecution(i: {
                              'tl_skip', $9::text,
                              'stale_guard', $10::jsonb,
                              'size_stamp', $11::jsonb,
+                             'rr_stamp', $12::jsonb,
+                             'margin_stamp', $13::jsonb,
+                             'basket_release_reason', $14::text,
+                             'basket_pending', $15::jsonb,
                              'tl_gate_block', CASE WHEN $4::boolean THEN NULL ELSE $9::text END)
           WHERE id = (SELECT id FROM fx_decision_shadow
                        WHERE user_id=$1 AND symbol=$2 AND direction=$3
@@ -233,7 +252,7 @@ export function stampPropConfirmExecution(i: {
                          AND terms->>'advisoryRescue' = 'true'
                          AND created_at > now() - interval '20 minutes'
                        ORDER BY created_at DESC LIMIT 1)`,
-        [i.userId, i.symbol, dir, opened > 0, gate, outcome, opened, !!i.eaExecute, skip, i.staleGuard ? JSON.stringify(i.staleGuard) : null, i.sizeStamp ? JSON.stringify(i.sizeStamp) : null]);
+        [i.userId, i.symbol, dir, filled > 0, gate, outcome, opened, !!i.eaExecute, skip, i.staleGuard ? JSON.stringify(i.staleGuard) : null, i.sizeStamp ? JSON.stringify(i.sizeStamp) : null, i.rrStamp ? JSON.stringify(i.rrStamp) : null, i.marginStamp ? JSON.stringify(i.marginStamp) : null, i.basketReleaseReason ? String(i.basketReleaseReason).slice(0, 200) : null, i.basketPending?.length ? JSON.stringify(i.basketPending) : null]);
       return (r.rowCount ?? 0) > 0;
     } catch { return false; }
   };
@@ -244,6 +263,39 @@ export function stampPropConfirmExecution(i: {
     await new Promise((res) => setTimeout(res, 7000));
     await attempt();
   })().catch(() => {});
+}
+
+/** Stamp a LATER basket-slot hand-back onto the rescue prop_confirm row
+ *  (Dec 18): a rescue limit that expires/cancels unfilled hours after
+ *  placement releases the slot in the pending sweep, long past the 20-min
+ *  execution-stamp window — match the newest advisoryRescue row for
+ *  user/symbol/direction inside 24h and record why/when the slot freed,
+ *  so the next audit sees the release instead of 17 unexplained cap
+ *  blocks. Fire-and-forget, never throws. */
+export function stampPropConfirmBasketRelease(i: {
+  userId: number; symbol: string; direction: string;
+  reason: string; orderId?: string | null;
+}): void {
+  const dir = String(i.direction || '').toUpperCase();
+  if (dir !== 'BUY' && dir !== 'SELL') return;
+  const reason = String(i.reason || '').slice(0, 200);
+  if (!reason) return;
+  void pool.query(
+    `UPDATE fx_decision_shadow
+        SET terms = COALESCE(terms, '{}'::jsonb)
+                    || jsonb_build_object(
+                         'basket_released', true,
+                         'basket_release_reason', $4::text,
+                         'basket_release_order_id', $5::text,
+                         'basket_released_at', now()::text)
+      WHERE id = (SELECT id FROM fx_decision_shadow
+                   WHERE user_id=$1 AND symbol=$2 AND direction=$3
+                     AND mode='prop_confirm'
+                     AND terms->>'advisoryRescue' = 'true'
+                     AND created_at > now() - interval '24 hours'
+                   ORDER BY created_at DESC LIMIT 1)`,
+    [i.userId, i.symbol, dir, reason, i.orderId ? String(i.orderId) : null],
+  ).catch(() => {});
 }
 
 let _resolving = false;
