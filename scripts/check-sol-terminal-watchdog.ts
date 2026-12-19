@@ -97,7 +97,7 @@ check('AES brain writer present', aes.includes("source: 'aes_shadow'"));
 check('native stats exclude AES clones', stats.includes("position_id NOT LIKE 'aes"));
 check('breakeven-arm stamps in stats', stats.includes('be_arm_test_armed'));
 check('watchdog module has no order/live APIs', !/executeServerSide|placeOrder|sendTransaction|liveTradeEnabled\s*=/.test(watchdog));
-check('SW v403', sw.includes('vedd-v403'));
+check('SW v403+ (v404 on stacked DeFi branch)', /vedd-v40[34]/.test(sw));
 
 console.log(failures ? `\n${failures} FAILURES` : '\nALL PASS');
 process.exit(failures ? 1 : 0);

@@ -22,6 +22,7 @@ import { trailBrainConsult, trailBrainDecide, stampTrailBrainTrade, logTrailBrai
 import { cefiEntryBuy, cefiExitSell, baseCoin, type CefiVenue } from './cefi-executor';
 import { consensusThrowAllowsTrade, promotionErrorSkipsEntry, evaluateCostFloor, realizedPnlAfterGas, partialCloseSplit, mergePeakEquity } from './crypto-fix-pack';
 import { aiBudgetDegradeEnabled, isBudgetRefusalError, cryptoBudgetDegradedAllowed, cryptoBudgetDegradedText } from './ai-budget-degrade';
+import { defiEntryTruthOn, defiUniverseOpts } from './defi-entry-truth';
 // NOTE: defi-executor is imported LAZILY (dynamic import at the two call sites
 // below) — it pulls in defi-swap → ethers, a heavy stack. Keeping it out of the
 // module's static graph means the crypto scanner boots without loading ethers,
@@ -129,7 +130,7 @@ async function refreshDefiUniverse(chain: string): Promise<string[]> {
   // only produce noise trades. Drop known stables and anything USD-named
   // that trades within 1.5% of $1.
   const STABLE = /^(USDT|USDC|USDBC|USDC\.E|DAI|USDE|SUSDE|FDUSD|TUSD|USDS|PYUSD|EURC|EURS|LUSD|CRVUSD|GHO|USD\+|USDZ|FRAX|MIM|USDP|BUSD|USD0|USDX|DOLA|AXLUSDC|USDM|USDB)$/i;
-  const tokens = (await discoverDefiTokens(chain)).filter((t: any) => {
+  const tokens = (await discoverDefiTokens(chain, defiUniverseOpts())).filter((t: any) => {
     const sym = String(t.symbol || '').toUpperCase();
     if (STABLE.test(sym)) return false;
     // Staked / wrapped / yield-bearing dollars (sUSDX, sUSDe, wUSDM, stUSD…)
@@ -1926,7 +1927,10 @@ async function executeSignalSingle(service: CryptoComService, connection: Crypto
 
 async function scanOneUser(userId: number): Promise<void> {
   const config = await storage.getUserCryptocomEngineConfig(userId);
-  if (!config || !config.isActive) return;
+  if (!config || !config.isActive) {
+    await stampEntryTruth(!config ? 'no_config' : 'config_inactive');
+    return;
+  }
 
   // ── Paper mode (crypto-paper.ts): run the full engine on the DeFi/Base
   // universe, record entries as paper trades, never touch a wallet. Open
@@ -1968,7 +1972,10 @@ async function scanOneUser(userId: number): Promise<void> {
 
   const now = Date.now();
   const last = lastScanAt.get(userId) || 0;
-  if (now - last < Math.max(MIN_SCAN_INTERVAL_MS, config.scanIntervalMs)) return;
+  if (now - last < Math.max(MIN_SCAN_INTERVAL_MS, config.scanIntervalMs)) {
+    await stampEntryTruth('scan_throttled');
+    return;
+  }
   lastScanAt.set(userId, now);
 
   // A DeFi bot swaps from its own hot wallet and never sends an order to an
@@ -1981,6 +1988,7 @@ async function scanOneUser(userId: number): Promise<void> {
   const connections = await storage.getUserCryptocomConnections(userId);
   const activeConn = connections.find(c => c.isActive);
   if (!activeConn && !isDefi && !isHyperliquid) {
+    await stampEntryTruth('no_active_connection');
     await storage.createCryptocomEngineActivity({ userId, symbol: '—', decision: 'error', reasoning: 'No active Crypto.com connection.', score: null, price: null, dailyChangePercent: null, source: 'cryptocom', strategy: null });
     return;
   }
@@ -2037,6 +2045,7 @@ async function scanOneUser(userId: number): Promise<void> {
     } catch (e: any) {
       // Discovery failed: skip the cycle. Falling back to the exchange watchlist
       // would quietly trade a different universe than the one asked for.
+      await stampEntryTruth(`discovery_failed: ${e?.message ?? e}`);
       await storage.createCryptocomEngineActivity({ userId, symbol: '—', decision: 'error', reasoning: `DeFi token discovery failed (${e?.message}) — skipping this scan rather than trading a stale or wrong universe.`, score: null, price: null, dailyChangePercent: null, source: 'cryptocom', strategy: null });
       return;
     }
@@ -2077,6 +2086,12 @@ async function scanOneUser(userId: number): Promise<void> {
   // Every runner on this cycle's DeFi symbols, traded virtually into
   // crypto_shadow_trades. Never live orders, never the paper table.
   // CRYPTO_SHADOW_ALL=off disables. Non-fatal.
+  // Queue 4: the shadow lane runs BEFORE entries (Dec 15) but inside the
+  // same 60s entry budget — a slow GeckoTerminal queue there starved the
+  // entry loop while the heartbeat kept ticking. Bound the wait: shadow
+  // keeps running in the background, entries proceed. Kill:
+  // DEFI_SHADOW_BUDGET_MS=0 restores the unbounded wait.
+  const _shadowWork = (async () => {
   try {
     const _chainS = (config as any).defiChain || 'base';
     const _defiSyms = symbols.filter((s) => !!getDefiUniverseEntry(s, _chainS));
@@ -2112,7 +2127,7 @@ async function scanOneUser(userId: number): Promise<void> {
         universe: (sym) => getDefiUniverseEntry(sym, _chainS) as any,
         h1: (sym) => h1Atr(sym, _chainS, getDefiUniverseEntry(sym, _chainS)?.poolAddress) as any,
       });
-      if (_r.opened > 0) await storage.createCryptocomEngineActivity({ userId, symbol: '—', decision: 'watching', strategy: 'shadow_all', reasoning: `🕶️ SHADOW (all strategies): ${_r.opened} virtual entr${_r.opened > 1 ? 'ies' : 'y'} recorded — no wallet, not paper.`, score: null, price: null, dailyChangePercent: null, source: 'cryptocom' }).catch(() => {});
+      if (_r.opened > 0 || _r.costFloorSkips > 0) await storage.createCryptocomEngineActivity({ userId, symbol: '—', decision: 'watching', strategy: 'shadow_all', reasoning: `🕶️ SHADOW (all strategies): ${_r.opened} virtual entr${_r.opened > 1 ? 'ies' : 'y'} recorded — no wallet, not paper.${_r.costFloorSkips ? ` Cost floor (SL<3x cost) skipped ${_r.costFloorSkips}.` : ''}`, score: null, price: null, dailyChangePercent: null, source: 'cryptocom' }).catch(() => {});
       // All-engine strategies (crypto): canonical strategies this engine
       // didn't have run shadow-first on 120 H1 bars into
       // crypto_shadow_trades (same book/resolver as the native lane).
@@ -2138,11 +2153,45 @@ async function scanOneUser(userId: number): Promise<void> {
       })();
     }
   } catch (e: any) { console.error('[crypto-shadow] lane failed (non-fatal):', e?.message ?? e); }
+  })();
+  const _shadowBudgetMs = Number(process.env.DEFI_SHADOW_BUDGET_MS ?? 25_000);
+  if (_shadowBudgetMs > 0) {
+    const _shadowOutcome = await Promise.race([
+      _shadowWork.then(() => 'done' as const),
+      new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), _shadowBudgetMs)),
+    ]);
+    if (_shadowOutcome === 'timeout') {
+      console.warn(`[cryptocom-scanner] shadow lane exceeded ${_shadowBudgetMs / 1000}s for user ${userId} — entry loop proceeds, shadow continues in background`);
+      await stampEntryTruth('shadow_lane_slow_entry_loop_proceeds');
+    }
+  } else {
+    await _shadowWork;
+  }
 
+  // Entry loop reached: stamp the attempt BEFORE scanning symbols so a
+  // hang inside the loop is distinguishable from never reaching it.
+  let _signalsSeen = 0;
+  let _entryAttempts = 0;
+  let _entryReason = symbols.length ? 'entry_loop_reached' : 'universe_empty';
+  await stampEntryTruth(_entryReason, {
+    entry_last_attempt_at: new Date(),
+    entry_universe_size: allSymbols.length,
+    entry_signals_seen: 0, entry_attempts: 0,
+  });
   for (const symbol of symbols) {
     try {
       const result = await scanSymbol(symbol, config);
       await storage.createCryptocomEngineActivity({ userId, symbol, decision: result.decision, reasoning: result.reasoning, score: result.score, price: result.price, dailyChangePercent: result.dailyChangePercent, source: 'cryptocom', strategy: result.strategy });
+      if (result.decision === 'signal') {
+        _signalsSeen++;
+        if (!canAutoExecute) {
+          // Queue 4: this used to be silent — signals scanned, nothing
+          // attempted, no stamp. Auto switches stay exactly as set;
+          // the truth stamp names why no entry happened.
+          _entryReason = 'auto_execute_off';
+          await storage.createCryptocomEngineActivity({ userId, symbol, decision: 'skipped', strategy: result.strategy, reasoning: `${symbol}: signal seen but auto-execution is OFF (paper off / enableAutoExecution off) — no entry attempted.`, score: result.score, price: result.price, dailyChangePercent: result.dailyChangePercent, source: 'cryptocom' }).catch(() => {});
+        }
+      }
       if (result.decision === 'signal' && canAutoExecute) {
         // Brain gate (opt-in hard-block): skip symbols/strategies/hours proven to lose.
         if ((config as any).cryptoBrainEnabled !== false && (config as any).cryptoBrainGating) {
@@ -2212,6 +2261,9 @@ async function scanOneUser(userId: number): Promise<void> {
           void import('./runtime-state').then((m) => m.saveRuntimeState('crypto_ai_skip', `${userId}|${symbol}|${result.direction}|${result.strategy}`, { at: Date.now(), score: result.score ?? 0 })).catch(() => {});
         }
         if (tradeAllowed) {
+          _entryAttempts++;
+          _entryReason = 'entry_attempted';
+          await stampEntryTruth('entry_attempted', { entry_last_attempt_at: new Date() });
           await executeSignal(service, conn, userId, symbol, result, config).catch((e: any) => console.error(`[cryptocom-scanner] executeSignal failed for ${symbol}:`, e.message));
         } else {
           await storage.createCryptocomEngineActivity({ userId, symbol, decision: 'skipped', strategy: result.strategy, reasoning: `${symbol}: signal confirmed by quant scan, but Dual-Vote Consensus blocked execution.`, score: result.score, price: result.price, dailyChangePercent: result.dailyChangePercent, source: 'cryptocom' });
@@ -2221,8 +2273,13 @@ async function scanOneUser(userId: number): Promise<void> {
       await storage.createCryptocomEngineActivity({ userId, symbol, decision: 'error', reasoning: `Scan failed for ${symbol}: ${err.message}`, score: null, price: null, dailyChangePercent: null, source: 'cryptocom', strategy: config.strategyMode });
     }
   }
-
-
+  if (_entryReason === 'entry_loop_reached') {
+    _entryReason = _signalsSeen ? 'signals_seen_no_entry' : 'no_signals';
+  }
+  await stampEntryTruth(_entryReason, {
+    entry_universe_size: allSymbols.length,
+    entry_signals_seen: _signalsSeen, entry_attempts: _entryAttempts,
+  });
 }
 
 /**
@@ -2392,6 +2449,27 @@ export async function runCryptocomEngineScan(): Promise<void> {
       });
     });
 
+    // Queue 4 shadow grading sweep: resolve + grade shadow closes even
+    // when the entry loop is flatlined (grading used to live only inside
+    // scanOneUser's shadow lane). Bounded per user; shadow only, no
+    // wallet, auto switches untouched. Kill: DEFI_SHADOW_GRADING=off.
+    await phase('shadow_grading');
+    try {
+      const { pool: _gp } = await import('../db');
+      const { rows: _shadowUsers } = await _gp.query(
+        `SELECT DISTINCT user_id FROM crypto_shadow_trades
+          WHERE status='open' OR (status='closed' AND return_pct IS NOT NULL
+            AND COALESCE(brain_outcome_recorded, false) = false)
+          LIMIT 20`).catch(() => ({ rows: [] as any[] }));
+      for (const r of _shadowUsers) {
+        await runUserBounded(`shadow-grade:${r.user_id}`, 20_000, async () => {
+          const sh = await import('./crypto-shadow');
+          await sh.resolveCryptoShadowTrades(r.user_id).catch(() => 0);
+          await sh.gradeCryptoShadowCloses(r.user_id).catch(() => 0);
+        });
+      }
+    } catch (e: any) { console.error('[cryptocom-scanner] shadow grading sweep failed (non-fatal):', e?.message ?? e); }
+
     await phase('entry_scan:list_configs');
     const configs = await storage.getAllActiveCryptocomEngineConfigs();
     await runInPool(rotate(configs, _cycleNo), USER_CONCURRENCY, async (config) => {
@@ -2452,6 +2530,42 @@ let _scansCompleted = 0;
 // slow the engine it measures.
 const WORKER_ID = `${process.pid}-${Date.now().toString(36)}`;
 let _hbBooted = false;
+
+// ── Entry-loop truth stamps (queue 4) ───────────────────────────────────────
+// The heartbeat proved the process alive while the entry loop flatlined
+// for ~45h. Every scanOneUser exit path now stamps WHY, and reaching the
+// entry loop stamps the attempt — crypto-health alarms when the heartbeat
+// is fresh but the attempt stamp is stale. Columns ensured lazily here so
+// a stamp can never fail on a missing column. Kill: DEFI_ENTRY_TRUTH=off.
+let _entryColsEnsured: Promise<void> | null = null;
+function ensureEntryTruthColumns(): Promise<void> {
+  if (!_entryColsEnsured) {
+    _entryColsEnsured = (async () => {
+      const { pool } = await import('../db');
+      await pool.query(`CREATE TABLE IF NOT EXISTS crypto_engine_heartbeat (
+        id integer PRIMARY KEY DEFAULT 1, worker_id text, booted_at timestamptz,
+        tick_at timestamptz, scan_started_at timestamptz, scan_finished_at timestamptz,
+        last_duration_ms integer, phase text, skipped_ticks integer NOT NULL DEFAULT 0,
+        scans_completed integer NOT NULL DEFAULT 0, last_error text,
+        updated_at timestamptz NOT NULL DEFAULT now())`);
+      await pool.query(`ALTER TABLE crypto_engine_heartbeat
+        ADD COLUMN IF NOT EXISTS entry_last_attempt_at timestamptz,
+        ADD COLUMN IF NOT EXISTS entry_last_reason text,
+        ADD COLUMN IF NOT EXISTS entry_last_reason_at timestamptz,
+        ADD COLUMN IF NOT EXISTS entry_universe_size integer,
+        ADD COLUMN IF NOT EXISTS entry_signals_seen integer,
+        ADD COLUMN IF NOT EXISTS entry_attempts integer`);
+    })().catch((e) => { _entryColsEnsured = null; throw e; });
+  }
+  return _entryColsEnsured;
+}
+async function stampEntryTruth(reason: string, extra: Record<string, any> = {}): Promise<void> {
+  if (!defiEntryTruthOn()) return;
+  try {
+    await ensureEntryTruthColumns();
+    await hb({ entry_last_reason: reason.slice(0, 300), entry_last_reason_at: new Date(), ...extra });
+  } catch { /* truth stamps never break the engine */ }
+}
 
 async function hb(fields: Record<string, any>): Promise<void> {
   try {

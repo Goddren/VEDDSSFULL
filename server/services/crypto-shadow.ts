@@ -61,6 +61,7 @@ import {
   gradeSetup, favorMatchFor, type ExcursionState,
 } from './win-side-brain';
 import { computeLaneFavorBuckets, cryptoWinSideBucketsOf } from './win-side-lanes';
+import { defiCostFloorOk, defiShadowGradingOn } from './defi-entry-truth';
 
 type Bar = { t: number; o: number; h: number; l: number; c: number; v: number };
 export interface ShadowRunnerResult { decision: string; reasoning: string; score: number | null; price: number | null; dailyChangePercent: number | null; strategy: string; direction?: 'BUY' | 'SELL' }
@@ -132,6 +133,9 @@ export function ensureCryptoShadowTables(): Promise<void> {
       .then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_favor boolean`))
       .then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_judge boolean`))
       .then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_plan boolean`))
+      // Queue 4 grading pipeline: brain-outcome write marker so the
+      // backfill sweep is idempotent (2/20 graded, 0 brain outcomes).
+      .then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS brain_outcome_recorded boolean NOT NULL DEFAULT false`))
       .then(() => undefined)
       .catch((e) => { _ensured = null; throw e; });
   }
@@ -602,9 +606,16 @@ export async function resolveCryptoShadowTrades(userId: number): Promise<number>
         }
       }
       if (!why && ageH >= t.max_hours) { exit = px; why = 'time limit'; }
-    } else if (ageH >= t.max_hours + 24) { exit = null; why = 'no price'; }
+    } else if (ageH >= t.max_hours + 24) {
+      // Queue 4: 'no price' used to close with NULL gross/net/R — 18/20
+      // shadow closes never graded. A pool with no price a day past the
+      // time limit is dead: long books -100%, hypothetical short +100%,
+      // stamped dead_no_price (assumed, honest label).
+      exit = short ? 0 : 0; why = 'dead_no_price';
+    }
     if (!why) continue;
-    const gross = exit != null ? ((short ? t.entry_price - exit : exit - t.entry_price) / t.entry_price) * 100 : null;
+    const gross = why === 'dead_no_price' ? (short ? 100 : -100)
+      : exit != null ? ((short ? t.entry_price - exit : exit - t.entry_price) / t.entry_price) * 100 : null;
     const net = gross != null ? gross - Number(t.cost_bps) / 100 : null;
     const r = net != null && t.sl_pct > 0 ? net / t.sl_pct : null;
     const upd = await pool.query(
@@ -615,19 +626,73 @@ export async function resolveCryptoShadowTrades(userId: number): Promise<number>
        exc ? JSON.stringify(r != null ? (withCloseCheckpoint(exc.pathR, r) ?? exc.pathR) : exc.pathR) : null]);
     if (!upd.rowCount) continue;
     closed++;
-    await pool.query(`UPDATE crypto_shadow_context SET closed_at=now(), exit_reason=$2, hold_minutes=$3, net_pct=$4 WHERE trade_id=$1`,
-      [t.id, why, ageH * 60, net]).catch(() => {});
+    await gradeCryptoShadowClose(userId, { ...t, exit_reason: why, return_pct: net }, ageH);
   }
   return closed;
 }
 
+/** Grade one closed shadow trade: context close row (upsert — a missing
+ *  context row must not leave the close ungraded) + brain outcome
+ *  (source 'shadow', excluded from sizing/gating). Idempotent via
+ *  brain_outcome_recorded. Kill switch DEFI_SHADOW_GRADING=off. */
+export async function gradeCryptoShadowClose(userId: number, t: any, ageH?: number): Promise<boolean> {
+  if (!defiShadowGradingOn()) return false;
+  try {
+    await ensureCryptoShadowTables();
+    const holdMin = (ageH ?? Math.max(0, (Date.now() - new Date(t.opened_at).getTime()) / 3_600_000)) * 60;
+    const net = t.return_pct != null ? Number(t.return_pct) : null;
+    await pool.query(
+      `INSERT INTO crypto_shadow_context (trade_id, user_id, strategy, symbol, direction, closed_at, exit_reason, hold_minutes, net_pct)
+       VALUES ($1,$2,$3,$4,$5,now(),$6,$7,$8)
+       ON CONFLICT (trade_id) DO UPDATE SET closed_at=COALESCE(crypto_shadow_context.closed_at, now()),
+         exit_reason=COALESCE(crypto_shadow_context.exit_reason, EXCLUDED.exit_reason),
+         hold_minutes=COALESCE(crypto_shadow_context.hold_minutes, EXCLUDED.hold_minutes),
+         net_pct=COALESCE(crypto_shadow_context.net_pct, EXCLUDED.net_pct)`,
+      [t.id, userId, t.strategy, t.symbol, t.direction === 'long' ? 'long' : 'short',
+       t.exit_reason ?? null, holdMin, net]).catch(() => {});
+    if (net == null || t.brain_outcome_recorded) return true;
+    const { recordCryptoBrainOutcome } = await import('./crypto-brain');
+    await recordCryptoBrainOutcome({
+      userId, symbol: t.symbol, strategy: t.strategy || 'unknown',
+      direction: t.direction === 'long' ? 'long' : 'short',
+      entryConfidence: t.score ?? null, returnPct: net,
+      holdingMinutes: Math.round(holdMin), exitReason: `shadow ${t.exit_reason ?? 'closed'}`,
+      profitLoss: (Number(t.notional_usd) || 20) * net / 100, source: 'shadow',
+    });
+    await pool.query(`UPDATE crypto_shadow_trades SET brain_outcome_recorded=true WHERE id=$1`, [t.id]).catch(() => {});
+    return true;
+  } catch (e: any) {
+    console.error('[crypto-shadow] grade close failed (non-fatal):', e?.message ?? e);
+    return false;
+  }
+}
+
+/** Backfill sweep: grade every closed shadow trade that never graded
+ *  (context unclosed and/or no brain outcome). Runs from the scanner's
+ *  exit pass so grading no longer depends on the entry loop being alive. */
+export async function gradeCryptoShadowCloses(userId: number): Promise<number> {
+  if (!defiShadowGradingOn()) return 0;
+  await ensureCryptoShadowTables();
+  const { rows } = await pool.query(
+    `SELECT t.* FROM crypto_shadow_trades t
+       LEFT JOIN crypto_shadow_context c ON c.trade_id = t.id
+      WHERE t.user_id=$1 AND t.status='closed' AND t.return_pct IS NOT NULL
+        AND (c.trade_id IS NULL OR c.closed_at IS NULL OR c.net_pct IS NULL
+             OR COALESCE(t.brain_outcome_recorded, false) = false)
+      ORDER BY t.closed_at ASC LIMIT 200`, [userId]).catch(() => ({ rows: [] as any[] }));
+  let graded = 0;
+  for (const t of rows) if (await gradeCryptoShadowClose(userId, t)) graded++;
+  if (graded) console.warn(`[crypto-shadow] grading sweep graded ${graded} closed shadow trade(s) for user ${userId}`);
+  return graded;
+}
+
 // ── entry lane ──────────────────────────────────────────────────────────────
 const _lastRun = new Map<number, number>();
-export async function runCryptoShadowAll(userId: number, cfg: any, symbols: string[], chain: string, slippageCapBps: number, deps: ShadowDeps): Promise<{ opened: number; closed: number }> {
-  if (!shadowAllEnabled()) return { opened: 0, closed: 0 };
+export async function runCryptoShadowAll(userId: number, cfg: any, symbols: string[], chain: string, slippageCapBps: number, deps: ShadowDeps): Promise<{ opened: number; closed: number; costFloorSkips: number }> {
+  if (!shadowAllEnabled()) return { opened: 0, closed: 0, costFloorSkips: 0 };
   await ensureCryptoShadowTables();
   const closed = await resolveCryptoShadowTrades(userId).catch(() => 0);
-  if (Date.now() - (_lastRun.get(userId) || 0) < EVERY_MS()) return { opened: 0, closed };
+  if (Date.now() - (_lastRun.get(userId) || 0) < EVERY_MS()) return { opened: 0, closed, costFloorSkips: 0 };
   _lastRun.set(userId, Date.now());
 
   const { isTokenizedAsset, underlyingOf, paperMaxHoursFor } = await import('./crypto-paper');
@@ -646,8 +711,8 @@ export async function runCryptoShadowAll(userId: number, cfg: any, symbols: stri
   // degraded mode too; off/unavailable → all-NULL stamps, lane unchanged.
   const sStamp = sentimentStampOf(await getSentimentBrief().catch(() => null));
   const lo = num('CRYPTO_PAPER_SL_MIN', 1.5), hi = num('CRYPTO_PAPER_SL_MAX', 12), atrMult = num('CRYPTO_SL_ATR_MULT', 1.5), rr = num('CRYPTO_MIN_RR', 2);
-  const floorMult = Number(process.env.CRYPTO_PAPER_COST_FLOOR_MULT ?? 3);
   let opened = 0;
+  let costFloorSkips = 0;
   const shadowCfg = { ...cfg, directionFilter: 'both' };
   // Watch plans (crypto-watch-plans.ts): the plan layer's per-cycle
   // deep-call budget is created here, once, and shared across every
@@ -716,7 +781,9 @@ export async function runCryptoShadowAll(userId: number, cfg: any, symbols: stri
       const costBps = estimateCryptoRoundTripBps({ notionalUsd: NOTIONAL(), liquidityUsd: uni.liquidityUsd, slippageCapBps }).roundTripBps
         // New pools: sniping bots, MEV and launch taxes — the high-cost model.
         + (uni.newToken ? Number(process.env.CRYPTO_MEME_EXTRA_COST_BPS ?? 200) : 0);
-      if (floorMult > 0 && slPct < floorMult * costBps / 100) continue;
+      // Queue 4 cost floor: SL >= 3x round-trip cost, always (was
+      // env-zeroable). Skips counted + stamped in the return/activity.
+      if (!defiCostFloorOk(slPct, costBps)) { costFloorSkips++; continue; }
       const stop = short ? price * (1 + slPct / 100) : price * (1 - slPct / 100);
       const target = short ? price * (1 - slPct * rr / 100) : price * (1 + slPct * rr / 100);
       const aligned = h4Trend == null ? null : short ? h4Trend === 'BEARISH' : h4Trend === 'BULLISH';
@@ -760,6 +827,7 @@ export async function runCryptoShadowAll(userId: number, cfg: any, symbols: stri
       if (aligned === true) tags.push('htf_aligned');
       if (gated) tags.push('live_gate_would_block');
       if (uni.liquidityUsd < 250_000) tags.push('thin_pool');
+      tags.push('cost_floor_3x_pass');
       if (uni.newToken) tags.push('new_token');
       if (ctx.buy_share_h1 != null && ctx.buy_share_h1 > 0.65) tags.push('buyers_dominant');
       if (ctx.buy_share_h1 != null && ctx.buy_share_h1 < 0.45) tags.push('sellers_dominant');
@@ -891,5 +959,5 @@ export async function runCryptoShadowAll(userId: number, cfg: any, symbols: stri
       opened++;
     }
   }
-  return { opened, closed };
+  return { opened, closed, costFloorSkips };
 }

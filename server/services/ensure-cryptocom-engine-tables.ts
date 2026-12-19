@@ -131,6 +131,13 @@ CREATE TABLE IF NOT EXISTS "crypto_engine_heartbeat" (
   "updated_at" timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT "crypto_engine_heartbeat_single_row" CHECK ("id" = 1)
 );
+-- Queue 4 entry-loop truth stamps (cryptocom-scanner.ts stampEntryTruth).
+ALTER TABLE "crypto_engine_heartbeat" ADD COLUMN IF NOT EXISTS "entry_last_attempt_at" timestamptz;
+ALTER TABLE "crypto_engine_heartbeat" ADD COLUMN IF NOT EXISTS "entry_last_reason" text;
+ALTER TABLE "crypto_engine_heartbeat" ADD COLUMN IF NOT EXISTS "entry_last_reason_at" timestamptz;
+ALTER TABLE "crypto_engine_heartbeat" ADD COLUMN IF NOT EXISTS "entry_universe_size" integer;
+ALTER TABLE "crypto_engine_heartbeat" ADD COLUMN IF NOT EXISTS "entry_signals_seen" integer;
+ALTER TABLE "crypto_engine_heartbeat" ADD COLUMN IF NOT EXISTS "entry_attempts" integer;
 `;
 
 export async function ensureCryptocomEngineTables(): Promise<void> {
