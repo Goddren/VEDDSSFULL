@@ -5,7 +5,7 @@ import { readFileSync } from "fs";
 import {
   buildBreakdownSteps, firstSentences, wheelLabel,
   stepIndexForProgress, seekFractionForStep, BREAKDOWN_MAX_STEPS,
-  pickBreakdownVisual, BREAKDOWN_VISUAL_LABELS,
+  pickBreakdownVisual, pickStepVisual, BREAKDOWN_VISUAL_LABELS,
 } from "../shared/lesson-breakdown";
 
 let pass = 0, fail = 0;
@@ -51,7 +51,7 @@ ok("devotional wired", read("client/src/pages/devotional.tsx").includes("<Lesson
 const comp = read("client/src/components/lesson-breakdown.tsx");
 ok("component syncs audio playhead", comp.includes("onTimeUpdate") && comp.includes("stepIndexForProgress"));
 ok("component tap-step seeks audio", comp.includes("seekFractionForStep"));
-ok("SW v401", read("client/public/sw.js").includes("vedd-v401"));
+ok("SW v402", read("client/public/sw.js").includes("vedd-v402"));
 
 /* Varied mechanisms (Chris correction): concept picks the visual. */
 const pick = (title: string, body = "") =>
@@ -95,6 +95,24 @@ for (const name of ["CandleVisual","PipelineVisual","NetworkVisual","MeterVisual
 }
 ok("component picks visual from concept", comp.includes("pickBreakdownVisual"));
 ok("header names the mechanism", comp.includes("BREAKDOWN_VISUAL_LABELS[visual]"));
+
+/* Chris screenshot Dec 18: confidence % is a gauge, body words
+   (entry/trend/timeframe) must never outvote the title. */
+ok("AI confidence % -> meter not candle", pick("The Science Behind AI Confidence %", "entry exit trend chart timeframe indicator support resistance breakout pattern") === "meter");
+ok("sentiment -> meter", pick("Extreme News Sentiment Trading", "chart entry trend") === "meter");
+ok("stop loss -> candle", pick("How Stop Loss (SL) Is Determined", "risk protect guard") === "candle");
+ok("doji -> candle", pick("Doji Candlestick Pattern") === "candle");
+ok("rsi -> candle", pick("RSI Indicator", "score percentage") === "candle");
+ok("compliance -> shield", pick("What NOT to Do — Protect the Brand") === "shield");
+ok("community -> network", pick("Growing Your Local VEDD Tribe") === "network");
+ok("trading hours -> timeline", pick("Trading Hours Filter (UTC)") === "timeline");
+ok("platform comparison -> compare", pick("Platform Comparison for Your Content") === "compare");
+ok("balance tracking -> meter", pick("Live Account Balance Tracking") === "meter");
+ok("step visual follows step concept", pickStepVisual({ heading: "Key point", body: "Labels convert to percentages, a confidence gauge." }, "candle") === "meter");
+ok("step visual falls back to lesson", pickStepVisual({ heading: "Key point", body: "Plain words here." }, "network") === "network");
+ok("component per-step visual", comp.includes("pickStepVisual"));
+ok("meter gauge uses lesson % zones", comp.includes("Confidence gauge") && comp.includes("a gauge, not a promise"));
+ok("candle shapes subject-specific", comp.includes("doji") && comp.includes("hammer") && comp.includes("engulfing"));
 
 console.log(`\nlesson-breakdown checks: ${pass}/${pass + fail}`);
 process.exit(fail ? 1 : 0);
