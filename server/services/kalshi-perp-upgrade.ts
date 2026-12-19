@@ -79,16 +79,24 @@ export function partialBankTriggered(gainPct: number, slPct: number, bankR: numb
 }
 
 /** Trailed-rest floor in R: never below the lock, never more than the
- *  giveback allowance under the running peak. Pure. */
-export function partialTrailFloorR(peakGainPct: number, slPct: number): number | null {
+ *  giveback allowance under the running peak. Pure. The optional
+ *  geometry is the Dec 18 exit A/B seam: the tight arm passes its own
+ *  lock/giveback, the control arm keeps the Dec 14 defaults exactly. */
+export function partialTrailFloorR(
+  peakGainPct: number, slPct: number,
+  geom?: { lockR: number; givebackR: number },
+): number | null {
   if (!(slPct > 0) || !Number.isFinite(peakGainPct)) return null;
   const peakR = peakGainPct / slPct;
-  return Math.max(partialBankLockR(), peakR - partialBankTrailGivebackR());
+  return Math.max(geom?.lockR ?? partialBankLockR(), peakR - (geom?.givebackR ?? partialBankTrailGivebackR()));
 }
 
 /** Floor as a signed gain % (the resolver prices it like trail_protect). */
-export function partialTrailFloorPct(peakGainPct: number, slPct: number): number | null {
-  const floorR = partialTrailFloorR(peakGainPct, slPct);
+export function partialTrailFloorPct(
+  peakGainPct: number, slPct: number,
+  geom?: { lockR: number; givebackR: number },
+): number | null {
+  const floorR = partialTrailFloorR(peakGainPct, slPct, geom);
   return floorR == null ? null : floorR * slPct;
 }
 
@@ -375,4 +383,259 @@ export async function backfillKalshiPerpGradeV2(userId: number, limit = 200): Pr
     if (upd?.rowCount) filled++;
   }
   return filled;
+}
+
+// ── 4) exit A/B + lane split + strict dedupe (Dec 18 audit, queue 2) ────────
+// The Dec 18 audit (467 closed shadow perps): 7.1% wins, −0.748R avg,
+// avg win +0.30R vs avg loss −0.83R, the 2R target hit 4/467, half the
+// book touched +0.8R and gave back 1.45R, banked trades closed green
+// while never-banked losers booked −1.16R. HTF-aligned crypto was least
+// bad (31% wins, −0.40R); stock shorts were worst (−0.92R); 161 clone
+// entries (same ticker+direction opened by more than one book) inflated
+// every count. Chris's Dec 18 go-ahead builds the test, SHADOW ONLY:
+//
+//  a) EXIT A/B — every new PARENT shadow entry is stamped one arm
+//     (exit_arm + exit_model on the trade row, tags on the context):
+//       control_partial_bank  today's partial_bank_v1, byte-identical
+//                             geometry (bank 50% @ +0.8R, rest trails
+//                             max(+0.2R, peak − 0.5R), net-2R target)
+//       tight_bank75          bank 75% @ +0.5R, the last 25% trails
+//                             tight: floor max(+0.3R, peak − 0.3R)
+//       target_1r             no bank; full exit at a NET 1R target
+//                             (the 2R target almost never prints —
+//                             test taking the money that actually shows)
+//     Assignment is a deterministic hash of the entry identity + minute
+//     bucket (balanced thirds, reproducible from the stamp, no RNG state
+//     to lose on restart). Variant/AES books take no arm — their entry
+//     comparison stays pure. NO verdict before ≥50 closes per arm
+//     (exitArmVerdict refuses a leader below the bar; the env clamp
+//     cannot lower it under 50). Kill switches: KALSHI_PERP_EXIT_AB=off
+//     (new entries stamp no arm and run partial_bank_v1 as before),
+//     KALSHI_PERP_EXIT_AB_TARGET1R=off (two-arm test), and the existing
+//     KALSHI_PERP_PARTIAL_BANK=off still stamps legacy for everything.
+//  b) LANE SPLIT — each candidate is stamped entry_lane. The least-bad
+//     lane (crypto underlying + HTF aligned) and ordinary setups trade
+//     normally; the two worst buckets — stock shorts and overnight
+//     entries — are EXPLORE-ONLY: a deterministic 1-in-10 slice,
+//     daily-capped, audit-logged 'lane_explore', everything else blocked
+//     and logged 'lane_split' (graded blocked: so the demotion itself
+//     accumulates proof and can be lifted on evidence). Selective, never
+//     shut: the explore slice keeps both buckets learning.
+//     Kill switch: KALSHI_PERP_LANE_SPLIT=off (lane still stamped).
+//  c) STRICT DEDUPE — one open per ticker+direction across the books
+//     that count in stats (parent variant_id IS NULL + all-engine 'aes'
+//     rows), opposing direction blocked too. The Dec 14 dedupe only saw
+//     parent rows, so AES clones opened beside the parent and beside
+//     each other (161 clones). Entry-variant books stay parallel by
+//     design (exclude_from_stats, pure entry comparison) and neither
+//     block nor are blocked. Underlying is the dedupe key beside ticker
+//     (KX{SYM}PERP / PERP1 are the same underlying). Kill switch:
+//     KALSHI_PERP_DEDUPE_STRICT=off restores the parent-only scope.
+// Nothing here touches live money, live gates, mastery, the spread cap,
+// or the AI pool. Patterns are native; no external code.
+export const EXIT_MODEL_TIGHT = 'tight_bank75_v1';
+export const EXIT_MODEL_TARGET_1R = 'target_1r_v1';
+export type ExitArm = 'control_partial_bank' | 'tight_bank75' | 'target_1r';
+export const EXIT_ARMS: readonly ExitArm[] = ['control_partial_bank', 'tight_bank75', 'target_1r'];
+
+export const exitAbEnabled = () => process.env.KALSHI_PERP_EXIT_AB !== 'off';
+export const exitAbTarget1rEnabled = () => process.env.KALSHI_PERP_EXIT_AB_TARGET1R !== 'off';
+/** Closes per arm before any verdict/leader is named. Floor is 50 by
+ *  construction — the env can raise the bar, never lower it. */
+export const exitArmMinSample = () => Math.floor(envNum('KALSHI_PERP_EXIT_AB_MIN_SAMPLE', 50, 50, 500));
+
+/** Tight-arm geometry (env-clamped to the audited neighbourhood). */
+export const tightBankR = () => envNum('KALSHI_PERP_TIGHT_BANK_R', 0.5, 0.3, 0.8);
+export const tightBankFrac = () => envNum('KALSHI_PERP_TIGHT_BANK_FRAC', 0.75, 0.5, 0.9);
+export const tightLockR = () => envNum('KALSHI_PERP_TIGHT_LOCK_R', 0.3, 0, 0.5);
+export const tightTrailGivebackR = () => envNum('KALSHI_PERP_TIGHT_TRAIL_GIVEBACK_R', 0.3, 0.15, 0.6);
+
+export function exitModelForArm(arm: ExitArm): string {
+  return arm === 'tight_bank75' ? EXIT_MODEL_TIGHT
+    : arm === 'target_1r' ? EXIT_MODEL_TARGET_1R
+    : EXIT_MODEL_PARTIAL;
+}
+export function exitArmForModel(model: string | null | undefined): ExitArm | null {
+  return model === EXIT_MODEL_PARTIAL ? 'control_partial_bank'
+    : model === EXIT_MODEL_TIGHT ? 'tight_bank75'
+    : model === EXIT_MODEL_TARGET_1R ? 'target_1r'
+    : null;
+}
+
+export interface BankGeometry {
+  arm: ExitArm; bankR: number; frac: number; lockR: number; givebackR: number;
+  /** Exit reason stamped when the trailed rest exits on its floor. */
+  trailReason: string;
+}
+/** Bank geometry for a stamped exit_model, or null when the model does
+ *  not bank (legacy / target_1r — the resolver then runs the old path). */
+export function bankGeometryForExitModel(model: string | null | undefined): BankGeometry | null {
+  if (model === EXIT_MODEL_PARTIAL) {
+    return {
+      arm: 'control_partial_bank', bankR: partialBankR(), frac: partialBankFrac(),
+      lockR: partialBankLockR(), givebackR: partialBankTrailGivebackR(), trailReason: 'partial_trail',
+    };
+  }
+  if (model === EXIT_MODEL_TIGHT) {
+    return {
+      arm: 'tight_bank75', bankR: tightBankR(), frac: tightBankFrac(),
+      lockR: tightLockR(), givebackR: tightTrailGivebackR(), trailReason: 'tight_trail',
+    };
+  }
+  return null;
+}
+
+/** Arms in rotation right now (target_1r drops out on its kill switch). */
+export function activeExitArms(): ExitArm[] {
+  return exitAbTarget1rEnabled() ? [...EXIT_ARMS] : ['control_partial_bank', 'tight_bank75'];
+}
+
+/** FNV-1a — small, stable, native. Assignment only; not security. */
+export function exitArmHash(key: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+
+/**
+ * The arm for one new parent entry. Deterministic in the entry identity
+ * + minute bucket, so the stamp is reproducible and a restart cannot
+ * re-deal the deck; balanced across arms over any real candidate flow.
+ * Null when the experiment is off (or the partial bank itself is off —
+ * then every new entry stamps legacy exactly as before this build).
+ */
+export function assignExitArm(input: {
+  userId: number; ticker: string; strategy: string; direction: string; nowMs: number;
+}): ExitArm | null {
+  if (!exitAbEnabled() || !partialBankEnabled()) return null;
+  const minute = Math.floor(input.nowMs / 60_000);
+  const key = `${input.userId}|${input.ticker}|${input.strategy}|${input.direction}|${minute}`;
+  const arms = activeExitArms();
+  return arms[exitArmHash(key) % arms.length];
+}
+
+export interface ExitArmStanding {
+  arm: ExitArm; open: number; closed: number;
+  winRate: number | null; avgR: number | null; banked: number;
+}
+/**
+ * The verdict gate: a leader is named ONLY when every arm in rotation
+ * has ≥ minSample closes. Below the bar the honest answer is "still
+ * collecting" — shadow volume is never edge. Pure.
+ */
+export function exitArmVerdict(
+  standings: ExitArmStanding[], minSample: number = exitArmMinSample(),
+): { ready: boolean; leader: ExitArm | null; minSample: number } {
+  const inRotation = standings.filter((s) => activeExitArms().includes(s.arm));
+  const ready = inRotation.length === activeExitArms().length
+    && inRotation.every((s) => s.closed >= minSample && s.avgR != null);
+  if (!ready) return { ready: false, leader: null, minSample };
+  const leader = inRotation.slice().sort((a, b) => (b.avgR ?? -Infinity) - (a.avgR ?? -Infinity))[0];
+  return { ready: true, leader: leader?.arm ?? null, minSample };
+}
+
+// ── lane split ───────────────────────────────────────────────────────────────
+/** Crypto underlyings that ride the perp universe beside single stocks. */
+export const CRYPTO_PERP_UNDERLYINGS: ReadonlySet<string> = new Set([
+  'BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'BNB', 'ADA', 'LTC', 'LINK', 'AVAX', 'DOT', 'MATIC',
+]);
+export const isCryptoPerpUnderlying = (underlying: string | null | undefined): boolean =>
+  CRYPTO_PERP_UNDERLYINGS.has(String(underlying || '').toUpperCase());
+
+export type EntryLane =
+  | 'crypto_aligned' | 'standard'
+  | 'stock_short_explore' | 'overnight_explore' | 'stock_short_overnight_explore';
+export const EXPLORE_ONLY_LANES: ReadonlySet<EntryLane> = new Set<EntryLane>([
+  'stock_short_explore', 'overnight_explore', 'stock_short_overnight_explore',
+]);
+
+/**
+ * Stamp the lane from what the audit actually separated. Crypto +
+ * HTF-aligned is its own lane (least bad, trades normally). A non-crypto
+ * short and/or an overnight entry is explore-only. Everything else is
+ * standard. Pure.
+ */
+export function classifyEntryLane(input: {
+  underlying: string; direction: string; sessionEt: string | null | undefined; htfState: HtfState;
+}): EntryLane {
+  const crypto = isCryptoPerpUnderlying(input.underlying);
+  if (crypto && input.htfState === 'aligned') return 'crypto_aligned';
+  const stockShort = !crypto && String(input.direction).toLowerCase() === 'short';
+  const overnight = String(input.sessionEt || '') === 'overnight';
+  if (stockShort && overnight) return 'stock_short_overnight_explore';
+  if (stockShort) return 'stock_short_explore';
+  if (overnight) return 'overnight_explore';
+  return 'standard';
+}
+
+export const laneSplitEnabled = () => process.env.KALSHI_PERP_LANE_SPLIT !== 'off';
+export const laneExploreOneIn = () => Math.floor(envNum('KALSHI_PERP_LANE_EXPLORE_ONE_IN', 10, 2, 100));
+export const laneExploreDailyCap = () => Math.floor(envNum('KALSHI_PERP_LANE_EXPLORE_DAILY_CAP', 2, 0, 50));
+
+export type LaneGateAction = 'allow' | 'block' | 'explore';
+/** Explore-only lanes block unless the deterministic slice picks the
+ *  candidate AND today's lane explores are under the cap. Pure. */
+export function laneGateDecision(args: {
+  lane: EntryLane;
+  exploreSelected: boolean;
+  exploresToday: number;
+  dailyCap?: number;
+  enabled?: boolean;
+}): { action: LaneGateAction; reason: string } {
+  if (args.enabled === false || !laneSplitEnabled()) return { action: 'allow', reason: 'lane split off' };
+  if (!EXPLORE_ONLY_LANES.has(args.lane)) return { action: 'allow', reason: `lane ${args.lane}` };
+  const cap = args.dailyCap ?? laneExploreDailyCap();
+  if (args.exploreSelected && args.exploresToday < cap) {
+    return { action: 'explore', reason: `${args.lane} — 1-in-${laneExploreOneIn()} explore slice (${args.exploresToday}/${cap} today)` };
+  }
+  return {
+    action: 'block',
+    reason: args.exploreSelected
+      ? `${args.lane} — explore daily cap hit (${args.exploresToday}/${cap})`
+      : `${args.lane} — explore-only lane (Dec 18 audit: stock shorts −0.92R, overnight thin; 1-in-${laneExploreOneIn()} explore keeps testing it)`,
+  };
+}
+
+/** Today's lane explores (UTC), from the brain-block audit log.
+ *  Fail-closed (cap treated as hit) like htfExploresToday. */
+export async function laneExploresToday(userId: number): Promise<number> {
+  try {
+    const { rows } = await pool.query(
+      `SELECT count(*)::int AS n FROM kalshi_perp_brain_blocks
+        WHERE user_id=$1 AND reason='lane_explore'
+          AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`,
+      [userId]);
+    return Number(rows[0]?.n ?? 0);
+  } catch { return laneExploreDailyCap(); }
+}
+
+// ── strict dedupe (one open per ticker+direction) ────────────────────────────
+export const dedupeStrictEnabled = () => process.env.KALSHI_PERP_DEDUPE_STRICT !== 'off';
+
+/**
+ * Clone verdict over the stats-counted open book (parent + AES rows —
+ * the caller scopes the list). Same ticker OR same underlying in the
+ * same direction is a clone; the opposite direction on the same name
+ * is netting, also blocked. Pure — fixture-pinned in the check script.
+ */
+export function perpCloneVerdict(
+  open: Array<{ ticker?: string | null; underlying?: string | null; direction?: string | null }>,
+  ticker: string, underlying: string, direction: string,
+): 'duplicate' | 'opposing' | null {
+  const t = String(ticker || '').toUpperCase();
+  const u = String(underlying || '').toUpperCase();
+  const d = String(direction || '').toLowerCase();
+  let opposing = false;
+  for (const o of open) {
+    const sameName = (t && String(o.ticker || '').toUpperCase() === t)
+      || (u && String(o.underlying || '').toUpperCase() === u);
+    if (!sameName) continue;
+    const od = String(o.direction || '').toLowerCase();
+    if (!od || od === d) return 'duplicate';
+    opposing = true;
+  }
+  return opposing ? 'opposing' : null;
 }
