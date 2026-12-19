@@ -29020,6 +29020,42 @@ var init_kalshi_perp_upgrade = __esm({
   }
 });
 
+// server/services/sol-liquidity-watchdog.ts
+function isSolJunkPct(grossPct, netPct) {
+  const g = Number(grossPct), n = Number(netPct);
+  return Number.isFinite(g) && (g > 1e3 || g < -100) || netPct != null && Number.isFinite(n) && (n > 1e3 || n < -101);
+}
+function solAesQuarantineOn() {
+  return process.env.SOL_AES_QUARANTINE !== "off";
+}
+var init_sol_liquidity_watchdog = __esm({
+  "server/services/sol-liquidity-watchdog.ts"() {
+    "use strict";
+  }
+});
+
+// server/services/sol-mechanics.ts
+function solMechanicsOn() {
+  return process.env.SOL_MECHANICS_FIX !== "off";
+}
+function solEntryPriceFresh(scanPrice, refPrice, secondPrice) {
+  if (!(scanPrice > 0) || !(refPrice > 0)) return false;
+  const maxDiff = Number(process.env.SOL_ENTRY_FRESH_MAX_DIFF_PCT) > 0 ? Number(process.env.SOL_ENTRY_FRESH_MAX_DIFF_PCT) : 5;
+  const apart = (a, b) => Math.abs(a - b) / Math.min(a, b) * 100;
+  if (!solMechanicsOn()) return apart(scanPrice, refPrice) <= 15;
+  if (apart(scanPrice, refPrice) > maxDiff) return false;
+  if (secondPrice != null && secondPrice > 0 && apart(refPrice, secondPrice) > maxDiff) return false;
+  return true;
+}
+var SOL_REENTRY_BASE_MS, SOL_REENTRY_LOSS_MS;
+var init_sol_mechanics = __esm({
+  "server/services/sol-mechanics.ts"() {
+    "use strict";
+    SOL_REENTRY_BASE_MS = 30 * 60 * 1e3;
+    SOL_REENTRY_LOSS_MS = 2 * 60 * 60 * 1e3;
+  }
+});
+
 // server/services/sol-shadow-stats.ts
 var sol_shadow_stats_exports = {};
 __export(sol_shadow_stats_exports, {
@@ -29065,7 +29101,10 @@ function ensureSolShadowContextTable() {
           ADD COLUMN IF NOT EXISTS grade_favor boolean`)).then(() => pool.query(`ALTER TABLE sol_shadow_context
           ADD COLUMN IF NOT EXISTS sentiment_fear_greed int,
           ADD COLUMN IF NOT EXISTS sentiment_crash_flag boolean,
-          ADD COLUMN IF NOT EXISTS sentiment_btc_24h double precision`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS sol_shadow_context_user_closed ON sol_shadow_context (user_id, closed_at)`)).then(() => void 0).catch((e) => {
+          ADD COLUMN IF NOT EXISTS sentiment_btc_24h double precision`)).then(() => pool.query(`ALTER TABLE sol_shadow_context
+          ADD COLUMN IF NOT EXISTS be_arm_test_armed boolean,
+          ADD COLUMN IF NOT EXISTS be_arm_test_would_exit boolean,
+          ADD COLUMN IF NOT EXISTS be_arm_test_exit_gain_pct double precision`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS sol_shadow_context_user_closed ON sol_shadow_context (user_id, closed_at)`)).then(() => void 0).catch((e) => {
       _ensured12 = null;
       throw e;
     });
@@ -29215,7 +29254,9 @@ async function recordSolShadowClose(o) {
               trail_brain_version=COALESCE($10, trail_brain_version), trail_brain_group=COALESCE($11, trail_brain_group),
               peak_loss_pct=COALESCE($12, peak_loss_pct), peak_gain_at_min=COALESCE($13, peak_gain_at_min),
               peak_loss_at_min=COALESCE($14, peak_loss_at_min), path_r=COALESCE($15::jsonb, path_r),
-              sl_pct=COALESCE($16, sl_pct), target_pct=COALESCE($17, target_pct), r_multiple=COALESCE($18, r_multiple)
+              sl_pct=COALESCE($16, sl_pct), target_pct=COALESCE($17, target_pct), r_multiple=COALESCE($18, r_multiple),
+              be_arm_test_armed=COALESCE($19, be_arm_test_armed), be_arm_test_would_exit=COALESCE($20, be_arm_test_would_exit),
+              be_arm_test_exit_gain_pct=COALESCE($21, be_arm_test_exit_gain_pct)
         WHERE position_id=$1 AND closed_at IS NULL`,
       [
         o.positionId,
@@ -29235,7 +29276,10 @@ async function recordSolShadowClose(o) {
         o.pathR != null ? JSON.stringify(o.pathR) : null,
         o.slPct ?? null,
         o.targetPct ?? null,
-        o.rMultiple ?? null
+        o.rMultiple ?? null,
+        o.beArmTestArmed ?? null,
+        o.beArmTestWouldExit ?? null,
+        o.beArmTestExitGainPct ?? null
       ]
     );
   } catch (e) {
@@ -29249,8 +29293,13 @@ async function computeSolShadowStats(userId, force = false) {
   const { rows } = await pool.query(
     `SELECT strategy_id, hour_utc, liquidity_usd, dex, price_change_1h, price_change_24h, token_age_hours, buy_ratio_1h, buy_ratio_24h, net_pct
        FROM sol_shadow_context
-      WHERE user_id=$1 AND closed_at IS NOT NULL AND net_pct IS NOT NULL AND closed_at >= now() - interval '60 days'`,
-    [userId]
+      WHERE user_id=$1 AND closed_at IS NOT NULL AND net_pct IS NOT NULL AND closed_at >= now() - interval '60 days'
+        -- Queue 3 AES quarantine: all-engine clone rows (671 rows / 58
+        -- coin-days in the audit) never poison native context advice.
+        -- Kill switch SOL_AES_QUARANTINE=off restores the old read.
+        AND ($2::boolean = false OR position_id NOT LIKE 'aes_%')
+        AND net_pct <= 1000 AND net_pct >= -101`,
+    [userId, process.env.SOL_AES_QUARANTINE !== "off"]
   );
   const stats = aggregate2(rows);
   _cache5.set(userId, { at: Date.now(), stats });
@@ -29294,6 +29343,223 @@ var init_sol_shadow_stats = __esm({
   }
 });
 
+// server/services/sol-brain.ts
+var sol_brain_exports = {};
+__export(sol_brain_exports, {
+  BAD_PRICE_SYMBOLS: () => BAD_PRICE_SYMBOLS,
+  getOrRefreshSolBrain: () => getOrRefreshSolBrain,
+  learnFromSolTrades: () => learnFromSolTrades,
+  recordSolBrainOutcome: () => recordSolBrainOutcome,
+  solBrainGate: () => solBrainGate,
+  solBrainSizeMultiplier: () => solBrainSizeMultiplier
+});
+function isFakeWinSignature(holdingMinutes, returnPct) {
+  return holdingMinutes != null && holdingMinutes <= QUARANTINE_MAX_HOLD_MIN && returnPct != null && Math.abs(returnPct) >= QUARANTINE_MIN_ABS_RETURN_PCT;
+}
+async function ensureTable3() {
+  if (_ensured13) return;
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "sol_brain_outcomes" (
+        "id" serial PRIMARY KEY NOT NULL,
+        "user_id" integer NOT NULL,
+        "symbol" text NOT NULL,
+        "strategy" text NOT NULL,
+        "direction" text NOT NULL,
+        "entry_confidence" double precision,
+        "return_pct" double precision,
+        "hour_utc" integer,
+        "holding_minutes" integer,
+        "exit_reason" text,
+        "result" text NOT NULL,
+        "profit_loss" double precision NOT NULL DEFAULT 0,
+        "source" text NOT NULL DEFAULT 'live',
+        "closed_at" timestamp DEFAULT now() NOT NULL,
+        "created_at" timestamp DEFAULT now() NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS "idx_sol_brain_outcomes_user_symbol" ON "sol_brain_outcomes" ("user_id", "symbol");
+    `);
+    _ensured13 = true;
+  } catch (err) {
+    console.error("[sol-brain] ensureTable failed (non-fatal):", err?.message ?? err);
+  }
+}
+function bump2(map, key, win) {
+  const s = map[key] ??= { trades: 0, wins: 0, winRate: 0 };
+  s.trades++;
+  if (win) s.wins++;
+  s.winRate = Math.round(s.wins / s.trades * 100);
+}
+function sizeMult2(winRate, rr, trades) {
+  if (trades < MIN_TRADES4) return 1;
+  const w = winRate / 100, r = rr > 0 ? rr : 1;
+  const kelly = w - (1 - w) / r;
+  return Math.max(0.25, Math.min(1.5, 1 + kelly));
+}
+async function backfillIfEmpty2(userId) {
+  const { rows } = await pool.query(`SELECT count(*)::int n FROM sol_brain_outcomes WHERE user_id=$1`, [userId]);
+  if (rows[0].n > 0) return;
+  const { rows: trades } = await pool.query(
+    `SELECT token_symbol, strategy_id, close_pnl_pct, opened_at, closed_at FROM sol_engine_positions
+     WHERE user_id=$1 AND status='closed' AND close_pnl_pct IS NOT NULL ORDER BY closed_at DESC LIMIT 1000`,
+    [userId]
+  );
+  if (!trades.length) return;
+  for (const t of trades) {
+    const pnl = Number(t.close_pnl_pct) || 0;
+    const openedMs = t.opened_at ? new Date(t.opened_at).getTime() : NaN;
+    const closedMs = t.closed_at ? new Date(t.closed_at).getTime() : NaN;
+    if (Number.isFinite(openedMs) && Number.isFinite(closedMs) && closedMs < Date.parse("2026-11-06T19:15:00Z") && Math.abs(pnl) >= QUARANTINE_MIN_ABS_RETURN_PCT && (closedMs - openedMs < 12e4 || BAD_PRICE_SYMBOLS.includes(t.token_symbol))) continue;
+    const d = t.closed_at ? new Date(t.closed_at) : /* @__PURE__ */ new Date();
+    await pool.query(
+      `INSERT INTO sol_brain_outcomes (user_id, symbol, strategy, direction, result, profit_loss, return_pct, hour_utc, source, closed_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'backfill',$9)`,
+      [userId, t.token_symbol || "UNKNOWN", t.strategy_id || "unknown", "long", pnl > 0 ? "WIN" : pnl < 0 ? "LOSS" : "BREAKEVEN", pnl, pnl, d.getUTCHours(), d]
+    ).catch(() => {
+    });
+  }
+}
+async function learnFromSolTrades(userId) {
+  await ensureTable3();
+  await backfillIfEmpty2(userId).catch(() => {
+  });
+  const { rows } = await pool.query(
+    `SELECT symbol, strategy, direction, result, profit_loss, hour_utc FROM sol_brain_outcomes
+     WHERE user_id=$1
+       -- Queue 3 (Dec 18): shadow/AES closes are recorded below so the
+       -- graded outcome exists, but they do NOT feed sizing/gating \u2014
+       -- gates and sizing stay exactly as they were. Shadow learning
+       -- runs through sol_shadow_context stats + the shadow ledger.
+       AND source NOT IN ('shadow', 'aes_shadow')
+       -- return_pct, not profit_loss: profit_loss is in SOL (~0.09) and never reached 40.
+       AND NOT (closed_at < TIMESTAMP '${BAD_PRICE_ERA_END}' AND abs(COALESCE(return_pct, 0)) >= ${QUARANTINE_MIN_ABS_RETURN_PCT}
+                AND ((holding_minutes IS NOT NULL AND holding_minutes <= ${QUARANTINE_MAX_HOLD_MIN}) OR symbol = ANY($2::text[])))
+     ORDER BY closed_at DESC LIMIT 2000`,
+    [userId, BAD_PRICE_SYMBOLS]
+  );
+  const symbols = {};
+  const winSum = {}, winN = {}, lossSum = {}, lossN = {};
+  let totalWins = 0, totalDecided = 0, totalPnl = 0;
+  for (const r of rows) {
+    const sym = r.symbol || "UNKNOWN";
+    const k = symbols[sym] ??= { totalTrades: 0, wins: 0, losses: 0, winRate: 0, totalPnl: 0, avgWin: 0, avgLoss: 0, riskReward: 0, byStrategy: {}, byHour: {}, bestStrategy: null, recommendedSizeMultiplier: 1 };
+    const pnl = Number(r.profit_loss) || 0;
+    const win = r.result === "WIN", loss = r.result === "LOSS";
+    k.totalTrades++;
+    k.totalPnl += pnl;
+    totalPnl += pnl;
+    if (win) {
+      k.wins++;
+      totalWins++;
+      winSum[sym] = (winSum[sym] ?? 0) + pnl;
+      winN[sym] = (winN[sym] ?? 0) + 1;
+    }
+    if (loss) {
+      k.losses++;
+      lossSum[sym] = (lossSum[sym] ?? 0) + Math.abs(pnl);
+      lossN[sym] = (lossN[sym] ?? 0) + 1;
+    }
+    if (win || loss) totalDecided++;
+    if (r.strategy) bump2(k.byStrategy, r.strategy, win);
+    if (r.hour_utc != null) bump2(k.byHour, String(r.hour_utc), win);
+  }
+  for (const [sym, k] of Object.entries(symbols)) {
+    const decided = k.wins + k.losses;
+    k.winRate = decided ? Math.round(k.wins / decided * 100) : 0;
+    k.avgWin = winN[sym] ? winSum[sym] / winN[sym] : 0;
+    k.avgLoss = lossN[sym] ? lossSum[sym] / lossN[sym] : 0;
+    k.riskReward = k.avgLoss > 0 ? k.avgWin / k.avgLoss : k.avgWin > 0 ? 2 : 1;
+    k.recommendedSizeMultiplier = sizeMult2(k.winRate, k.riskReward, decided);
+    let best = null, bestWr = -1;
+    for (const [s, b] of Object.entries(k.byStrategy)) if (b.trades >= 3 && b.winRate > bestWr) {
+      best = s;
+      bestWr = b.winRate;
+    }
+    k.bestStrategy = best;
+  }
+  const insights = [];
+  for (const [sym, k] of Object.entries(symbols)) {
+    if (k.wins + k.losses >= MIN_TRADES4) insights.push(`${sym}: ${k.winRate}% WR over ${k.wins + k.losses} \u2192 sizing \xD7${k.recommendedSizeMultiplier}${k.bestStrategy ? `, best on ${k.bestStrategy}` : ""}.`);
+    else insights.push(`${sym}: still learning (${k.wins + k.losses}/${MIN_TRADES4}).`);
+  }
+  const brain = { userId, lastLearned: (/* @__PURE__ */ new Date()).toISOString(), totalTrades: rows.length, overallWinRate: totalDecided ? Math.round(totalWins / totalDecided * 100) : 0, totalPnl: Math.round(totalPnl * 100) / 100, symbolKnowledge: symbols, insights };
+  _cache6.set(userId, { brain, at: Date.now() });
+  return brain;
+}
+async function getOrRefreshSolBrain(userId, force = false) {
+  const hit = _cache6.get(userId);
+  if (!force && hit && Date.now() - hit.at < REFRESH_TTL_MS2) return hit.brain;
+  return learnFromSolTrades(userId);
+}
+function solBrainSizeMultiplier(userId, symbol) {
+  const k = _cache6.get(userId)?.brain?.symbolKnowledge[symbol];
+  return k ? k.recommendedSizeMultiplier : 1;
+}
+function solBrainGate(userId, symbol, strategy, hourUtc) {
+  const k = _cache6.get(userId)?.brain?.symbolKnowledge[symbol];
+  if (!k) return { blocked: false, reason: "" };
+  const decided = k.wins + k.losses;
+  if (decided >= 15 && k.winRate < 35) return { blocked: true, reason: `\u{1F9E0} Sol brain: ${symbol} ${k.winRate}% WR over ${decided} \u2014 skipping symbol` };
+  if (strategy) {
+    const st = k.byStrategy[strategy];
+    if (st && st.trades >= 8 && st.winRate < 30) return { blocked: true, reason: `\u{1F9E0} Sol brain: ${symbol}/${strategy} ${st.winRate}% WR over ${st.trades} \u2014 skipping` };
+  }
+  if (hourUtc != null) {
+    const h = k.byHour[String(hourUtc)];
+    if (h && h.trades >= 8 && h.winRate < 30) return { blocked: true, reason: `\u{1F9E0} Sol brain: ${symbol} @ ${hourUtc}:00 UTC ${h.winRate}% WR over ${h.trades} \u2014 skipping this hour` };
+  }
+  return { blocked: false, reason: "" };
+}
+async function recordSolBrainOutcome(o) {
+  try {
+    await ensureTable3();
+    if (o.returnPct != null && (o.returnPct > 1e3 || o.returnPct < -100)) {
+      console.warn(`[sol-brain] rejected impossible return ${o.returnPct}% for ${o.symbol} \u2014 not recorded (bad price data)`);
+      return;
+    }
+    if (isFakeWinSignature(o.holdingMinutes, o.returnPct)) {
+      console.warn(`[sol-brain] rejected instant-huge outcome ${o.returnPct}% in ${o.holdingMinutes}min for ${o.symbol} \u2014 quarantined (bad-price signature)`);
+      return;
+    }
+    await pool.query(
+      `INSERT INTO sol_brain_outcomes (user_id, symbol, strategy, direction, entry_confidence, return_pct, hour_utc, holding_minutes, exit_reason, result, profit_loss, source)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [
+        o.userId,
+        o.symbol,
+        o.strategy || "unknown",
+        o.direction || "long",
+        o.entryConfidence ?? null,
+        o.returnPct ?? null,
+        (/* @__PURE__ */ new Date()).getUTCHours(),
+        o.holdingMinutes ?? null,
+        o.exitReason ?? null,
+        o.profitLoss > 0 ? "WIN" : o.profitLoss < 0 ? "LOSS" : "BREAKEVEN",
+        o.profitLoss,
+        o.source ?? "live"
+      ]
+    );
+    await learnFromSolTrades(o.userId);
+  } catch (err) {
+    console.error("[sol-brain] recordSolBrainOutcome failed (non-fatal):", err?.message ?? err);
+  }
+}
+var MIN_TRADES4, REFRESH_TTL_MS2, BAD_PRICE_ERA_END, QUARANTINE_MAX_HOLD_MIN, QUARANTINE_MIN_ABS_RETURN_PCT, BAD_PRICE_SYMBOLS, _ensured13, _cache6;
+var init_sol_brain = __esm({
+  "server/services/sol-brain.ts"() {
+    "use strict";
+    init_db();
+    MIN_TRADES4 = 10;
+    REFRESH_TTL_MS2 = 60 * 1e3;
+    BAD_PRICE_ERA_END = "2026-11-06 19:15:00";
+    QUARANTINE_MAX_HOLD_MIN = 1;
+    QUARANTINE_MIN_ABS_RETURN_PCT = 40;
+    BAD_PRICE_SYMBOLS = ["RAY", "mSOL"];
+    _ensured13 = false;
+    _cache6 = /* @__PURE__ */ new Map();
+  }
+});
+
 // server/services/all-engine-strategies.ts
 var all_engine_strategies_exports = {};
 __export(all_engine_strategies_exports, {
@@ -29305,6 +29571,7 @@ __export(all_engine_strategies_exports, {
   priceSeriesFor: () => priceSeriesFor,
   resolveEventAesRows: () => resolveEventAesRows,
   resolveSolAesRows: () => resolveSolAesRows,
+  resolveSolAesSweep: () => resolveSolAesSweep,
   runAllEngineShadowHook: () => runAllEngineShadowHook,
   shadowLevels: () => shadowLevels
 });
@@ -29415,11 +29682,11 @@ async function bookRows(engine, userId, symbol) {
     }
     case "sol": {
       const rows = await q(
-        `SELECT strategy_id AS strategy, closed_at FROM sol_shadow_context
-          WHERE user_id=$1 AND symbol=$2 AND opened_at >= now() - interval '7 days'`,
-        [userId, symbol]
+        `SELECT strategy_id AS strategy, closed_at, mint, symbol FROM sol_shadow_context
+          WHERE user_id=$1 AND (symbol=$2 OR ($3::text IS NOT NULL AND mint=$3)) AND opened_at >= now() - interval '7 days'`,
+        [userId, symbol, solMintHint]
       );
-      return rows.map((r) => ({ strategy: String(r.strategy), direction: "long", open: r.closed_at == null, closedAtMs: r.closed_at ? new Date(r.closed_at).getTime() : null }));
+      return rows.map((r) => ({ strategy: String(r.strategy), direction: "long", open: r.closed_at == null, closedAtMs: r.closed_at ? new Date(r.closed_at).getTime() : null, mint: r.mint ?? null, symbol: r.symbol ?? null }));
     }
     default: {
       const rows = await q(
@@ -29627,16 +29894,48 @@ async function insertShadowRow(input, s) {
     }
   }
 }
+async function closeSolAesRow(userId, r, why, gross) {
+  const { recordSolShadowClose: recordSolShadowClose2 } = await Promise.resolve().then(() => (init_sol_shadow_stats(), sol_shadow_stats_exports));
+  const ageH = (Date.now() - new Date(r.opened_at).getTime()) / 36e5;
+  const sl = Number(r.sl_pct) || 5, tp = Number(r.target_pct) || sl * 2;
+  const junk = gross == null || isSolJunkPct(gross, gross - (Number(r.cost_pct) || 0));
+  const net = junk ? null : gross - (Number(r.cost_pct) || 0);
+  await recordSolShadowClose2({
+    positionId: String(r.position_id),
+    exitReason: junk ? "aes_junk_quarantine" : why,
+    holdMinutes: ageH * 60,
+    grossPct: junk ? null : gross,
+    netPct: net,
+    peakGainPct: junk ? null : Math.max(0, gross),
+    slPct: sl,
+    targetPct: tp,
+    rMultiple: net != null && sl > 0 ? net / sl : null
+  });
+  if (net != null) {
+    const { recordSolBrainOutcome: recordSolBrainOutcome2 } = await Promise.resolve().then(() => (init_sol_brain(), sol_brain_exports));
+    await recordSolBrainOutcome2({
+      userId,
+      symbol: String(r.symbol || "UNKNOWN"),
+      strategy: String(r.strategy_id || "unknown"),
+      direction: "long",
+      returnPct: net,
+      holdingMinutes: Math.round(ageH * 60),
+      exitReason: why,
+      profitLoss: (Number(r.size_sol) || 0.25) * (net / 100),
+      source: "aes_shadow"
+    }).catch(() => {
+    });
+  }
+}
 async function resolveSolAesRows(userId, symbol, price) {
   if (!allEngineStrategiesOn() || !(price > 0)) return 0;
   let closed = 0;
   try {
     const { rows } = await pool.query(
-      `SELECT position_id, entry_price, sl_pct, target_pct, cost_pct, opened_at FROM sol_shadow_context
+      `SELECT position_id, strategy_id, symbol, mint, entry_price, sl_pct, target_pct, cost_pct, size_sol, opened_at FROM sol_shadow_context
         WHERE user_id=$1 AND symbol=$2 AND position_id LIKE 'aes\\_%' AND closed_at IS NULL`,
       [userId, symbol]
     );
-    const { recordSolShadowClose: recordSolShadowClose2 } = await Promise.resolve().then(() => (init_sol_shadow_stats(), sol_shadow_stats_exports));
     for (const r of rows) {
       const entry = Number(r.entry_price);
       if (!(entry > 0)) continue;
@@ -29644,25 +29943,67 @@ async function resolveSolAesRows(userId, symbol, price) {
       const ageH = (Date.now() - new Date(r.opened_at).getTime()) / 36e5;
       const sl = Number(r.sl_pct) || 5, tp = Number(r.target_pct) || sl * 2;
       let why = null;
-      if (gross <= -sl) why = "aes_stop";
+      if (isSolJunkPct(gross)) why = "aes_junk_quarantine";
+      else if (gross <= -90) why = "dead_liquidity_crash";
+      else if (gross <= -sl) why = "aes_stop";
       else if (gross >= tp) why = "aes_target";
       else if (ageH >= MAX_HOLD_HOURS()) why = "aes_time";
       if (!why) continue;
-      const net = gross - (Number(r.cost_pct) || 0);
-      await recordSolShadowClose2({
-        positionId: String(r.position_id),
-        exitReason: why,
-        holdMinutes: ageH * 60,
-        grossPct: gross,
-        netPct: net,
-        peakGainPct: Math.max(0, gross),
-        slPct: sl,
-        targetPct: tp,
-        rMultiple: sl > 0 ? net / sl : null
-      });
+      await closeSolAesRow(userId, r, why, gross);
       closed++;
     }
   } catch {
+  }
+  return closed;
+}
+async function resolveSolAesSweep(userId, fetchPrices) {
+  if (!allEngineStrategiesOn() || !solAesQuarantineOn()) return 0;
+  const last3 = _aesSweepAt.get(userId) || 0;
+  if (Date.now() - last3 < 10 * 6e4) return 0;
+  _aesSweepAt.set(userId, Date.now());
+  let closed = 0;
+  try {
+    const { ensureSolShadowContextTable: ensureSolShadowContextTable2 } = await Promise.resolve().then(() => (init_sol_shadow_stats(), sol_shadow_stats_exports));
+    await ensureSolShadowContextTable2();
+    await pool.query(
+      `UPDATE sol_shadow_context
+          SET gross_pct=NULL, net_pct=NULL, r_multiple=NULL, peak_gain_pct=NULL,
+              exit_reason='aes_junk_quarantine'
+        WHERE user_id=$1 AND position_id LIKE 'aes_%' AND closed_at IS NOT NULL
+          AND (gross_pct > 1000 OR gross_pct < -100 OR net_pct > 1000 OR net_pct < -101)`,
+      [userId]
+    ).catch(() => {
+    });
+    const { rows } = await pool.query(
+      `SELECT position_id, strategy_id, symbol, mint, entry_price, sl_pct, target_pct, cost_pct, size_sol, opened_at
+         FROM sol_shadow_context
+        WHERE user_id=$1 AND position_id LIKE 'aes_%' AND closed_at IS NULL
+          AND opened_at <= now() - ($2 || ' hours')::interval
+        LIMIT 200`,
+      [userId, String(MAX_HOLD_HOURS())]
+    );
+    if (!rows.length) return 0;
+    const mints = Array.from(new Set(rows.map((r) => r.mint).filter(Boolean)));
+    const prices = mints.length ? await fetchPrices(mints).catch(() => ({})) : {};
+    for (const r of rows) {
+      const entry = Number(r.entry_price);
+      if (!(entry > 0)) {
+        await closeSolAesRow(userId, r, "aes_junk_quarantine", null);
+        closed++;
+        continue;
+      }
+      const price = r.mint ? prices[r.mint] : void 0;
+      if (price && price > 0) {
+        const gross = (price - entry) / entry * 100;
+        await closeSolAesRow(userId, r, gross <= -90 ? "dead_liquidity_crash" : "aes_time", gross);
+      } else {
+        await closeSolAesRow(userId, r, "dead_no_prints", -100);
+      }
+      closed++;
+    }
+    if (closed) console.warn(`[all-engine-strategies] Sol AES sweep force-closed ${closed} dead/stale row(s) for user ${userId}`);
+  } catch (e) {
+    console.error("[all-engine-strategies] Sol AES sweep failed (non-fatal):", e?.message ?? e);
   }
   return closed;
 }
@@ -29718,7 +30059,19 @@ async function runAllEngineShadowHook(input) {
     let signals = evaluateStrategies(missing, input.candles, input.context ?? {});
     if (input.engine === "sol") signals = signals.filter((s) => s.direction === "BUY");
     if (!signals.length) return { opened: 0, signals: 0 };
+    solMintHint = input.engine === "sol" ? input.extra?.mint ?? null : null;
     const rows = await bookRows(input.engine, input.userId, input.symbol);
+    solMintHint = null;
+    if (input.engine === "sol" && solAesQuarantineOn()) {
+      const mint = input.extra?.mint;
+      const refPrice = Number(input.extra?.refPrice);
+      const liq = Number(input.extra?.liquidityUsd);
+      const lastClose = input.candles[input.candles.length - 1]?.c;
+      const minLiq = num6("SOL_AES_MIN_LIQUIDITY_USD", 1e4);
+      if (!mint || !(refPrice > 0) || !(lastClose > 0) || !solEntryPriceFresh(lastClose, refPrice) || !(liq >= minLiq)) return { opened: 0, signals: signals.length };
+      const coinOpen = rows.some((r) => r.open && (r.mint === mint || r.symbol === input.symbol));
+      if (coinOpen) return { opened: 0, signals: signals.length };
+    }
     const now = Date.now();
     let opened = 0;
     for (const s of signals) {
@@ -29853,7 +30206,7 @@ async function getStrategyEngineMatrix(userId) {
     note: "E = runner already existed on that engine \xB7 N = new shadow-first runner from the all-engines build. Counts are that engine's shadow book (existing + new rows share the book). Nothing here is live \u2014 promotion still needs mastery + your tap."
   };
 }
-var allEngineStrategiesOn, num6, MAX_PER_SYMBOL_CYCLE, MAX_PER_ENGINE_WINDOW, WINDOW_MS2, MIN_INTERVAL_MS, COOLDOWN_MS2, MAX_HOLD_HOURS, WIN_MIND_LANE, _lastRun2, _windowOpens, _series, SERIES_CAP, _predEnsured;
+var allEngineStrategiesOn, num6, MAX_PER_SYMBOL_CYCLE, MAX_PER_ENGINE_WINDOW, WINDOW_MS2, MIN_INTERVAL_MS, COOLDOWN_MS2, MAX_HOLD_HOURS, WIN_MIND_LANE, _lastRun2, _windowOpens, _series, SERIES_CAP, solMintHint, _predEnsured, _aesSweepAt;
 var init_all_engine_strategies = __esm({
   "server/services/all-engine-strategies.ts"() {
     "use strict";
@@ -29862,6 +30215,8 @@ var init_all_engine_strategies = __esm({
     init_strategy_signals();
     init_win_mind();
     init_kalshi_perp_upgrade();
+    init_sol_liquidity_watchdog();
+    init_sol_mechanics();
     allEngineStrategiesOn = () => process.env.ALL_ENGINE_STRATEGIES !== "off";
     num6 = (name, dflt) => {
       const v = Number(process.env[name]);
@@ -29885,7 +30240,9 @@ var init_all_engine_strategies = __esm({
     _windowOpens = /* @__PURE__ */ new Map();
     _series = /* @__PURE__ */ new Map();
     SERIES_CAP = 240;
+    solMintHint = null;
     _predEnsured = null;
+    _aesSweepAt = /* @__PURE__ */ new Map();
   }
 });
 
@@ -31304,7 +31661,7 @@ __export(promoted_rules_exports, {
   retireRule: () => retireRule
 });
 async function getPromotedRules(userId) {
-  const hit = _cache6.get(userId);
+  const hit = _cache7.get(userId);
   if (hit && Date.now() - hit.at < CACHE_MS3) return hit.rules;
   let rules = [];
   try {
@@ -31312,11 +31669,11 @@ async function getPromotedRules(userId) {
     if (Array.isArray(v)) rules = v;
   } catch {
   }
-  _cache6.set(userId, { at: Date.now(), rules });
+  _cache7.set(userId, { at: Date.now(), rules });
   return rules;
 }
 async function storeRules(userId, rules) {
-  _cache6.set(userId, { at: Date.now(), rules });
+  _cache7.set(userId, { at: Date.now(), rules });
   saveRuntimeState(SCOPE3, String(userId), rules);
 }
 async function hasWinningWeek(userId, lesson) {
@@ -31338,7 +31695,7 @@ async function lessonEligibility(userId, lesson, rules) {
   if (lesson.source !== "fx_shadow") reasons.push("v1 promotes FX lessons only");
   if (lesson.verdict !== "avoid") reasons.push("only proven losing setups (AVOID lessons) can be promoted");
   if (!PROMOTABLE_DIMS.includes(lesson.dimension)) reasons.push(`the ${lesson.dimension} dimension cannot be checked at entry yet`);
-  if (lesson.trades < MIN_TRADES4()) reasons.push(`needs ${MIN_TRADES4()}+ practice trades (has ${lesson.trades})`);
+  if (lesson.trades < MIN_TRADES5()) reasons.push(`needs ${MIN_TRADES5()}+ practice trades (has ${lesson.trades})`);
   if (lesson.avgR > MAX_AVG_R()) reasons.push(`needs avg R \u2264 ${MAX_AVG_R()} (is ${lesson.avgR.toFixed(2)})`);
   if (lesson.winRate > MAX_WIN_RATE()) reasons.push(`needs win rate \u2264 ${Math.round(MAX_WIN_RATE() * 100)}% (is ${Math.round(lesson.winRate * 100)}%)`);
   if (rules.some((r) => r.active && r.source === lesson.source && r.dimension === lesson.dimension && r.key === lesson.key)) {
@@ -31418,7 +31775,7 @@ async function checkPromotedRules(userId, ctx) {
   }
   return null;
 }
-var SCOPE3, PROMOTABLE_DIMS, MIN_TRADES4, MAX_AVG_R, MAX_WIN_RATE, DIM_EXPR, _cache6, CACHE_MS3, normSym;
+var SCOPE3, PROMOTABLE_DIMS, MIN_TRADES5, MAX_AVG_R, MAX_WIN_RATE, DIM_EXPR, _cache7, CACHE_MS3, normSym;
 var init_promoted_rules = __esm({
   "server/services/promoted-rules.ts"() {
     "use strict";
@@ -31428,7 +31785,7 @@ var init_promoted_rules = __esm({
     init_shadow_ledger();
     SCOPE3 = "promoted_rules";
     PROMOTABLE_DIMS = ["session", "direction", "strategy", "strategy+symbol", "strategy+direction", "day_type"];
-    MIN_TRADES4 = () => Number(process.env.PROMOTED_RULE_MIN_TRADES ?? 50);
+    MIN_TRADES5 = () => Number(process.env.PROMOTED_RULE_MIN_TRADES ?? 50);
     MAX_AVG_R = () => Number(process.env.PROMOTED_RULE_MAX_AVG_R ?? -0.2);
     MAX_WIN_RATE = () => Number(process.env.PROMOTED_RULE_MAX_WIN_RATE ?? 0.4);
     DIM_EXPR = {
@@ -31439,7 +31796,7 @@ var init_promoted_rules = __esm({
       day_type: { expr: `day_type`, where: `day_type IS NOT NULL` },
       "strategy+direction": { expr: `strategy || ' \xB7 ' || direction` }
     };
-    _cache6 = /* @__PURE__ */ new Map();
+    _cache7 = /* @__PURE__ */ new Map();
     CACHE_MS3 = 3e4;
     normSym = (s) => s.toUpperCase().replace("/", "");
   }
@@ -31822,8 +32179,8 @@ var init_brain_marketplace = __esm({
 
 // server/services/ensure-kalshi-perp-live-tables.ts
 function ensureKalshiPerpLiveTables() {
-  if (!_ensured13) {
-    _ensured13 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_live_trades (
+  if (!_ensured14) {
+    _ensured14 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_live_trades (
       id serial PRIMARY KEY, user_id int NOT NULL,
       shadow_trade_id int NOT NULL UNIQUE,
       strategy text NOT NULL, ticker text NOT NULL, underlying text NOT NULL,
@@ -31848,18 +32205,18 @@ function ensureKalshiPerpLiveTables() {
       fill_count double precision, remaining_count double precision, avg_fill_price double precision,
       error text, reconcile_attempts int NOT NULL DEFAULT 0,
       created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_perp_live_orders_trade ON kalshi_perp_live_orders (live_trade_id)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS fees_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS cost_model text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => void 0).catch((e) => {
-      _ensured13 = null;
+      _ensured14 = null;
       throw e;
     });
   }
-  return _ensured13;
+  return _ensured14;
 }
-var _ensured13;
+var _ensured14;
 var init_ensure_kalshi_perp_live_tables = __esm({
   "server/services/ensure-kalshi-perp-live-tables.ts"() {
     "use strict";
     init_db();
-    _ensured13 = null;
+    _ensured14 = null;
   }
 });
 
@@ -34143,8 +34500,8 @@ function listingGate(input) {
   return { ok: true, status: 200, gaps: [], checklist: [] };
 }
 function ensureStage34Tables() {
-  if (!_ensured14) {
-    _ensured14 = (async () => {
+  if (!_ensured15) {
+    _ensured15 = (async () => {
       await pool.query(`CREATE TABLE IF NOT EXISTS brain_strategy_stage_flags (
         user_id int NOT NULL, lane text NOT NULL, strategy text NOT NULL,
         live_enabled boolean NOT NULL DEFAULT false, live_since timestamptz,
@@ -34158,11 +34515,11 @@ function ensureStage34Tables() {
       await pool.query(`CREATE INDEX IF NOT EXISTS brain_stage_audit_user
         ON brain_stage_audit (user_id, lane, strategy, created_at)`);
     })().catch((e) => {
-      _ensured14 = null;
+      _ensured15 = null;
       throw e;
     });
   }
-  return _ensured14;
+  return _ensured15;
 }
 async function listStageFlags(userId) {
   try {
@@ -34549,7 +34906,7 @@ async function unlistStrategy(input) {
   await auditStage({ userId, lane, strategy, action: "unlist", ok: true, detail: { listingId: flag.listingId } });
   return { ok: true, status: 200, flag: cleared };
 }
-var brainLiveSwitchOn, isBrainLane, STRATEGY_MASTERY_KIND, LISTING_DISCLAIMER, _ensured14, flagFromRow, SOL_GATE_NOTE, FX_GATE_NOTE, CRYPTO_AUTO_OFF_BLOCKER, isStrategyMasterySnapshot, LANE_LABEL;
+var brainLiveSwitchOn, isBrainLane, STRATEGY_MASTERY_KIND, LISTING_DISCLAIMER, _ensured15, flagFromRow, SOL_GATE_NOTE, FX_GATE_NOTE, CRYPTO_AUTO_OFF_BLOCKER, isStrategyMasterySnapshot, LANE_LABEL;
 var init_brain_stage34 = __esm({
   "server/services/brain-stage34.ts"() {
     "use strict";
@@ -34560,7 +34917,7 @@ var init_brain_stage34 = __esm({
     isBrainLane = (v) => typeof v === "string" && BRAIN_LANES.includes(v);
     STRATEGY_MASTERY_KIND = "strategy_mastery";
     LISTING_DISCLAIMER = "Past shadow performance does not guarantee future results. This is a frozen record of practice (shadow) trades, not a promise of profit. Trading involves risk of loss \u2014 only risk what you can afford to lose.";
-    _ensured14 = null;
+    _ensured15 = null;
     flagFromRow = (r) => ({
       lane: String(r.lane),
       strategy: String(r.strategy),
@@ -50576,7 +50933,7 @@ function cryptoShadowPromotionsOn() {
   return process.env.CRYPTO_SHADOW_PROMOTIONS !== "off";
 }
 async function getCryptoPromotions(userId) {
-  const hit = _cache7.get(userId);
+  const hit = _cache8.get(userId);
   if (hit && Date.now() - hit.at < CACHE_MS5) return hit.promotions;
   let promotions = [];
   try {
@@ -50584,11 +50941,11 @@ async function getCryptoPromotions(userId) {
     if (Array.isArray(v)) promotions = v;
   } catch {
   }
-  _cache7.set(userId, { at: Date.now(), promotions });
+  _cache8.set(userId, { at: Date.now(), promotions });
   return promotions;
 }
 async function storePromotions(userId, promotions) {
-  _cache7.set(userId, { at: Date.now(), promotions });
+  _cache8.set(userId, { at: Date.now(), promotions });
   saveRuntimeState(SCOPE4, String(userId), promotions);
 }
 async function getCryptoPromotionPanel(userId) {
@@ -50676,7 +51033,7 @@ async function checkCryptoPromotion(userId, strategy, buckets) {
     return null;
   }
 }
-var SCOPE4, _cache7, CACHE_MS5;
+var SCOPE4, _cache8, CACHE_MS5;
 var init_crypto_shadow_promotions = __esm({
   "server/services/crypto-shadow-promotions.ts"() {
     "use strict";
@@ -50684,7 +51041,7 @@ var init_crypto_shadow_promotions = __esm({
     init_crypto_shadow();
     init_crypto_watch_plans();
     SCOPE4 = "crypto_shadow_promotions";
-    _cache7 = /* @__PURE__ */ new Map();
+    _cache8 = /* @__PURE__ */ new Map();
     CACHE_MS5 = 3e4;
   }
 });
@@ -52263,11 +52620,11 @@ async function scanOneUser(userId) {
   }
   try {
     if (weekendBoostActive()) {
-      const sizeMult2 = weekendBoostSizeMultiplier();
+      const sizeMult3 = weekendBoostSizeMultiplier();
       config.minConfidence = boostedMinConfidence(config.minConfidence);
-      config.riskPerTrade = config.riskPerTrade * sizeMult2;
-      if (config.defiNotionalUsd != null) config.defiNotionalUsd = config.defiNotionalUsd * sizeMult2;
-      if (config.cefiNotionalUsd != null) config.cefiNotionalUsd = config.cefiNotionalUsd * sizeMult2;
+      config.riskPerTrade = config.riskPerTrade * sizeMult3;
+      if (config.defiNotionalUsd != null) config.defiNotionalUsd = config.defiNotionalUsd * sizeMult3;
+      if (config.cefiNotionalUsd != null) config.cefiNotionalUsd = config.cefiNotionalUsd * sizeMult3;
     }
   } catch {
   }

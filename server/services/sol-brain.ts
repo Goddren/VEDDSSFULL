@@ -130,6 +130,11 @@ export async function learnFromSolTrades(userId: number): Promise<SolBrain> {
   const { rows } = await pool.query(
     `SELECT symbol, strategy, direction, result, profit_loss, hour_utc FROM sol_brain_outcomes
      WHERE user_id=$1
+       -- Queue 3 (Dec 18): shadow/AES closes are recorded below so the
+       -- graded outcome exists, but they do NOT feed sizing/gating —
+       -- gates and sizing stay exactly as they were. Shadow learning
+       -- runs through sol_shadow_context stats + the shadow ledger.
+       AND source NOT IN ('shadow', 'aes_shadow')
        -- return_pct, not profit_loss: profit_loss is in SOL (~0.09) and never reached 40.
        AND NOT (closed_at < TIMESTAMP '${BAD_PRICE_ERA_END}' AND abs(COALESCE(return_pct, 0)) >= ${QUARANTINE_MIN_ABS_RETURN_PCT}
                 AND ((holding_minutes IS NOT NULL AND holding_minutes <= ${QUARANTINE_MAX_HOLD_MIN}) OR symbol = ANY($2::text[])))
@@ -198,8 +203,10 @@ export function solBrainGate(userId: number, symbol: string, strategy?: string |
 export async function recordSolBrainOutcome(o: {
   userId: number; symbol: string; strategy: string; direction: string; entryConfidence?: number | null;
   returnPct?: number | null; holdingMinutes?: number | null; exitReason?: string | null; profitLoss: number;
-  /** 'paper' for paper-mode closes (2026-10-30); default 'live'. */
-  source?: 'live' | 'paper';
+  /** 'paper' for paper closes; 'shadow'/'aes_shadow' for graded shadow
+   *  closes (queue 3 — recorded, excluded from sizing/gating above);
+   *  default 'live'. */
+  source?: 'live' | 'paper' | 'shadow' | 'aes_shadow';
 }): Promise<void> {
   try {
     await ensureTable();
@@ -224,7 +231,7 @@ export async function recordSolBrainOutcome(o: {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
       [o.userId, o.symbol, o.strategy || 'unknown', o.direction || 'long', o.entryConfidence ?? null, o.returnPct ?? null,
        new Date().getUTCHours(), o.holdingMinutes ?? null, o.exitReason ?? null,
-       o.profitLoss > 0 ? 'WIN' : o.profitLoss < 0 ? 'LOSS' : 'BREAKEVEN', o.profitLoss, o.source === 'paper' ? 'paper' : 'live']
+       o.profitLoss > 0 ? 'WIN' : o.profitLoss < 0 ? 'LOSS' : 'BREAKEVEN', o.profitLoss, o.source ?? 'live']
     );
     await learnFromSolTrades(o.userId);
   } catch (err: any) {
