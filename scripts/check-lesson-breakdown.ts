@@ -6,7 +6,7 @@ import {
   buildBreakdownSteps, firstSentences, wheelLabel,
   stepIndexForProgress, seekFractionForStep, BREAKDOWN_MAX_STEPS,
   pickBreakdownVisual, pickStepVisual, BREAKDOWN_VISUAL_LABELS,
-  buildNarrationCues, buildNarrationChapters, cueIndexForProgress, chapterIndexForProgress,
+  buildNarrationCues, buildNarrationChapters, cueIndexForProgress, chapterIndexForProgress, spokenWeight, splitSentences,
 } from "../shared/lesson-breakdown";
 
 let pass = 0, fail = 0;
@@ -52,7 +52,7 @@ ok("devotional wired", read("client/src/pages/devotional.tsx").includes("<Lesson
 const comp = read("client/src/components/lesson-breakdown.tsx");
 ok("component syncs audio playhead", comp.includes("onTimeUpdate") && comp.includes("cueIndexForProgress"));
 ok("component tap-step seeks audio", comp.includes("chapters[i].start"));
-ok("SW v406", read("client/public/sw.js").includes("vedd-v406"));
+ok("SW v408", read("client/public/sw.js").includes("vedd-v408"));
 
 /* Varied mechanisms (Chris correction): concept picks the visual. */
 const pick = (title: string, body = "") =>
@@ -135,6 +135,17 @@ for (const f of ["workforce-academy","ambassador-training","content-flow-day","d
 }
 ok("component shows exact spoken sentence", comp.includes("currentCue.text"));
 ok("44-day TTS advances per sentence", comp.includes("speakCuesFrom") && comp.includes("u.onend"));
+
+/* Spoken-time calibration (Dec 19 audit): pauses + numbers cost time. */
+ok("short sentence pause weighs", spokenWeight("Go.") > 2.5);
+ok("comma adds pause", spokenWeight("Wait, then go now please.") > spokenWeight("Wait then go now please."));
+ok("money speaks long", spokenWeight("It costs $398,806 total.") > spokenWeight("It costs a lot total."));
+ok("percent speaks long", spokenWeight("That is 75% done.") > spokenWeight("That is mostly done."));
+ok("decimal not a sentence split", splitSentences("Risk 1.5R max. Then stop.").length === 2);
+ok("rAF playhead sync", comp.includes("requestAnimationFrame"));
+const shortCues = buildNarrationCues([{heading:"A",text:"Go. Stop. Wait. ".repeat(10)},{heading:"B",text:"This one long sentence carries the same word count as all those short ones combined together here today friend."}]);
+ok("short-sentence stretch gets pause time", shortCues[29].end > 0.55);
+
 console.log(`\nnarration-sync checks included above`);
 console.log(`\nlesson-breakdown checks: ${pass}/${pass + fail}`);
 process.exit(fail ? 1 : 0);
