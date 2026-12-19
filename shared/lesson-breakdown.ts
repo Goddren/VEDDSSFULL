@@ -112,3 +112,91 @@ export function seekFractionForStep(step: number, stepCount: number): number {
   if (stepCount <= 0) return 0;
   return Math.min(stepCount - 1, Math.max(0, step)) / stepCount;
 }
+
+/* ---- Varied visual mechanisms (Chris correction, Dec 18, 2026) ----
+   Seminar Study never repeats one diagram: duplication = network,
+   candlesticks = candle map, token cap = meter, guard = shield.
+   Same rule here: the lesson's own concept picks the mechanism that
+   SHOWS how it works, so the picture teaches before the words do.
+   The wheel survives only for true cycle/routine lessons. */
+
+export type BreakdownVisual =
+  | "candle" | "pipeline" | "network" | "meter" | "shield"
+  | "stairs" | "target" | "book" | "balance" | "timeline"
+  | "cycle" | "compare";
+
+export const BREAKDOWN_VISUAL_LABELS: Record<BreakdownVisual, string> = {
+  candle: "Candle map",
+  pipeline: "Pipeline",
+  network: "Network",
+  meter: "Meter",
+  shield: "Shield",
+  stairs: "Staircase",
+  target: "Target",
+  book: "Open book",
+  balance: "Balance scale",
+  timeline: "Timeline",
+  cycle: "Cycle wheel",
+  compare: "Before / after",
+};
+
+/* Keyword scoring: title hits weigh 3x section hits, so a lesson
+   ABOUT candles gets the candle map even if it mentions risk once. */
+const VISUAL_KEYWORDS: Record<Exclude<BreakdownVisual, "compare">, string[]> = {
+  candle: ["candlestick", "candle", "chart", "support", "resistance", "entry", "exit", "trend", "breakout", "price level", "forex", "trading plan", "stop loss", "take profit", "pattern"],
+  pipeline: ["pipeline", "funnel", "process", "workflow", "onboard", "hiring", "new hire", "system", "steps to", "how to build", "setup", "getting started", "action plan", "facilitator", "teaching"],
+  network: ["network", "referral", "duplicate", "duplication", "team", "ambassador", "commission", "split", "share", "community", "circle", "recruit", "downline", "30%"],
+  meter: ["token", "earn", "cap", "credit score", "budget", "50/30/20", "debt", "savings", "staking", "liquidity pool", "percentage", "ratio", "probability", "statistics", "score", "limit"],
+  shield: ["protect", "guard", "security", "password", "scam", "safety", "insurance", "risk management", "preservation", "privacy", "consent", "wallet security", "revenge"],
+  stairs: ["rank", "level up", "growth", "journey", "day ", "build wealth", "retirement", "long-term", "scale", "climb", "mastery", "career", "future"],
+  target: ["niche", "audience", "focus", "goal", "target", "who you serve", "ideal", "market structure"],
+  book: ["scripture", "devotional", "faith", "prayer", "wisdom", "knowledge", "understanding", "literacy", "study", "journal", "learn", "education", "word of"],
+  balance: ["equality", "balance", "fair", "bias", "discriminate", "responsible", "accessibility", "inclusion", "mindset", "scarcity", "abundance"],
+  timeline: ["schedule", "calendar", "week", "timeline", "90-minute", "session", "routine plan", "history", "when"],
+  cycle: ["daily", "routine", "habit", "cycle", "loop", "review", "repeat", "every day", "discipline", "consistency"],
+};
+
+const FALLBACK_ROTATION: BreakdownVisual[] = [
+  "pipeline", "stairs", "target", "meter", "network", "timeline",
+];
+
+function hashString(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h;
+}
+
+/**
+ * Pick the animated mechanism for a lesson from its own words.
+ * "vs / versus / before-after" lessons get the compare visual;
+ * otherwise the strongest keyword family wins; no signal at all
+ * rotates by title hash so back-to-back lessons still differ.
+ */
+export function pickBreakdownVisual(input: {
+  title: string;
+  concept?: string;
+  sections?: BreakdownSection[];
+  takeaways?: string[];
+}): BreakdownVisual {
+  const title = clean(input.title).toLowerCase();
+  const body = [
+    input.concept || "",
+    ...(input.sections || []).map((s) => `${s.heading} ${s.body}`),
+    ...(input.takeaways || []),
+  ].join(" ").toLowerCase();
+
+  if (/\bvs\.?\b|versus|before and after|before\/after/.test(title)) return "compare";
+
+  let best: BreakdownVisual | null = null;
+  let bestScore = 0;
+  (Object.keys(VISUAL_KEYWORDS) as Array<keyof typeof VISUAL_KEYWORDS>).forEach((visual) => {
+    let score = 0;
+    for (const kw of VISUAL_KEYWORDS[visual]) {
+      if (title.includes(kw)) score += 3;
+      else if (body.includes(kw)) score += 1;
+    }
+    if (score > bestScore) { bestScore = score; best = visual; }
+  });
+  if (best && bestScore >= 2) return best;
+  return FALLBACK_ROTATION[hashString(title || body) % FALLBACK_ROTATION.length];
+}

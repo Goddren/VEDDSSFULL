@@ -5,6 +5,7 @@ import { readFileSync } from "fs";
 import {
   buildBreakdownSteps, firstSentences, wheelLabel,
   stepIndexForProgress, seekFractionForStep, BREAKDOWN_MAX_STEPS,
+  pickBreakdownVisual, BREAKDOWN_VISUAL_LABELS,
 } from "../shared/lesson-breakdown";
 
 let pass = 0, fail = 0;
@@ -50,7 +51,50 @@ ok("devotional wired", read("client/src/pages/devotional.tsx").includes("<Lesson
 const comp = read("client/src/components/lesson-breakdown.tsx");
 ok("component syncs audio playhead", comp.includes("onTimeUpdate") && comp.includes("stepIndexForProgress"));
 ok("component tap-step seeks audio", comp.includes("seekFractionForStep"));
-ok("SW v400", read("client/public/sw.js").includes("vedd-v400"));
+ok("SW v401", read("client/public/sw.js").includes("vedd-v401"));
+
+/* Varied mechanisms (Chris correction): concept picks the visual. */
+const pick = (title: string, body = "") =>
+  pickBreakdownVisual({ title, sections: body ? [{ heading: "Core", body }] : [] });
+ok("candles -> candle map", pick("Reading Candlestick Charts: Patterns That Pay") === "candle");
+ok("support/resistance -> candle map", pick("Support, Resistance & Key Price Levels") === "candle");
+ok("risk guard -> shield", pick("Risk Management: The 1% Rule That Protects Your Capital") === "shield");
+ok("password security -> shield", pick("Internet Safety & Password Security") === "shield");
+ok("commission split -> network", pick("The 30% Commission Split", "referral team duplicate") === "network");
+ok("token cap -> meter", pick("Earn Tokens: Caps and Limits") === "meter");
+ok("budget rule -> meter", pick("Budgeting: The 50/30/20 Rule and Beyond") === "meter");
+ok("credit score -> meter", pick("Credit Scores: How They Work & How to Build Yours") === "meter");
+ok("journey -> stairs", pick("Your 44-Day Journey: Rank Up") === "stairs");
+ok("niche -> target", pick("Find Your Niche Audience") === "target");
+ok("devotional -> book", pick("Daily Devotional: Wisdom from Scripture") === "book");
+ok("journal -> book", pick("Building Your Trading Journal") === "book");
+ok("equality -> balance", pick("Equality: Weigh Every Trade Fair") === "balance");
+ok("scarcity vs abundance -> compare", pick("The Money Mindset: Scarcity vs. Abundance") === "compare");
+ok("daily routine -> cycle", pick("Your Daily Routine and Discipline") === "cycle");
+ok("getting started -> pipeline", pick("Getting Started: Your Web3 Action Plan") === "pipeline");
+ok("weekly schedule -> timeline", pick("Your Weekly Schedule") === "timeline");
+
+/* Real lesson titles must NOT all land on one visual. */
+const realTitles = [
+  "What Is Artificial Intelligence?", "Reading Candlestick Charts: Patterns That Pay",
+  "Risk Management: Position Sizing & Capital Preservation", "Budgeting: The 50/30/20 Rule and Beyond",
+  "Credit Scores: How They Work & How to Build Yours", "Insurance & Protecting What You Build",
+  "Building Your Trading Journal", "The Money Mindset: Scarcity vs. Abundance",
+  "Crypto Wallets: Types, Setup & Security", "Retirement & Long-Term Wealth Building",
+  "Teaching AI Literacy to Others: A Facilitator's Guide", "Daily Devotional: Wisdom from Scripture",
+];
+const variety = new Set(realTitles.map((t) => pick(t)));
+ok("real titles use 7+ different visuals", variety.size >= 7);
+ok("wheel is not the default", [...variety].filter((v) => v === "cycle").length === 0);
+ok("every visual has a label", Object.keys(BREAKDOWN_VISUAL_LABELS).length === 12);
+
+/* Component renders every mechanism, not just the wheel. */
+for (const name of ["CandleVisual","PipelineVisual","NetworkVisual","MeterVisual","ShieldVisual",
+  "StairsVisual","TargetVisual","BookVisual","BalanceVisual","TimelineVisual","CycleVisual","CompareVisual"]) {
+  ok(`component has ${name}`, comp.includes(`function ${name}`));
+}
+ok("component picks visual from concept", comp.includes("pickBreakdownVisual"));
+ok("header names the mechanism", comp.includes("BREAKDOWN_VISUAL_LABELS[visual]"));
 
 console.log(`\nlesson-breakdown checks: ${pass}/${pass + fail}`);
 process.exit(fail ? 1 : 0);
