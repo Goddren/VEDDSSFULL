@@ -3511,6 +3511,12 @@ export default function AmbassadorTrainingPage() {
 
           {/* Quick Access Shortcuts */}
           <div className="flex flex-wrap justify-center gap-3 mt-6">
+            <a href="#training-modules" onClick={(e) => { e.preventDefault(); document.getElementById('training-modules')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>
+              <Button className="bg-gradient-to-r from-purple-500 to-amber-500 hover:from-purple-600 hover:to-amber-600 text-white font-bold">
+                <GraduationCap className="w-4 h-4 mr-2" />
+                Ambassador Training ↓ Full Section
+              </Button>
+            </a>
             <Link href="/training-calendar">
               <Button className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white">
                 <Calendar className="w-4 h-4 mr-2" />
@@ -3542,6 +3548,463 @@ export default function AmbassadorTrainingPage() {
               </Button>
             </Link>
           </div>
+        </div>
+
+        <Separator className="my-8" />
+        
+        <h2 id="training-modules" className="scroll-mt-24 text-2xl font-bold mb-6 flex items-center gap-3">
+          <GraduationCap className="w-7 h-7 text-amber-400" />
+          Training Modules
+        </h2>
+
+        <div className="grid lg:grid-cols-4 gap-6 mb-8">
+          <Card className="lg:col-span-1 bg-gray-900/50 border-gray-800">
+            <CardHeader>
+              <CardTitle className="text-lg flex items-center gap-2">
+                <GraduationCap className="w-5 h-5 text-amber-400" />
+                Your Progress
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                <div>
+                  <div className="flex justify-between text-sm mb-2">
+                    <span className="text-gray-400">Overall Progress</span>
+                    <span className="text-amber-400">{Math.round(progress)}%</span>
+                  </div>
+                  <Progress value={progress} className="h-2" />
+                </div>
+                <div className="text-sm text-gray-400">
+                  {completedLessons.size} of {totalLessons} lessons completed
+                </div>
+                {isComplete && (
+                  <Button 
+                    onClick={() => setShowCertificate(true)}
+                    className="w-full bg-amber-600 hover:bg-amber-700"
+                    data-testid="button-view-certificate"
+                  >
+                    <Trophy className="w-4 h-4 mr-2" />
+                    View Certificate
+                  </Button>
+                )}
+              </div>
+              <Separator className="my-4" />
+              <div className="space-y-2">
+                {trainingModules.map((module) => {
+                  const moduleLessons = module.lessons.length;
+                  const moduleCompleted = module.lessons.filter(l => completedLessons.has(l.id)).length;
+                  const isModuleComplete = moduleCompleted === moduleLessons;
+                  
+                  return (
+                    <button
+                      key={module.id}
+                      onClick={() => setActiveModule(module.id)}
+                      className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-colors flex items-center gap-2 ${
+                        activeModule === module.id 
+                          ? 'bg-amber-500/20 text-amber-400' 
+                          : 'text-gray-400 hover:text-white hover:bg-gray-800'
+                      }`}
+                      data-testid={`nav-module-${module.id}`}
+                    >
+                      {isModuleComplete ? (
+                        <CheckCircle2 className="w-4 h-4 text-green-400" />
+                      ) : (
+                        <Circle className="w-4 h-4" />
+                      )}
+                      <span className="flex-1 truncate">{module.title}</span>
+                      <span className="text-xs opacity-60">{moduleCompleted}/{moduleLessons}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+
+          <div className="lg:col-span-3">
+            {currentModule && (
+              <Card className="bg-gray-900/50 border-gray-800">
+                {currentModule.image && (
+                  <div className="relative h-48 overflow-hidden rounded-t-lg">
+                    <img 
+                      src={currentModule.image} 
+                      alt={currentModule.title}
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-gray-900/90 to-transparent" />
+                  </div>
+                )}
+                <CardHeader className={currentModule.image ? '-mt-16 relative z-10' : ''}>
+                  <div className="flex items-center gap-3">
+                    <div className="w-12 h-12 rounded-xl bg-amber-500/20 flex items-center justify-center backdrop-blur-sm">
+                      <currentModule.icon className="w-6 h-6 text-amber-400" />
+                    </div>
+                    <div>
+                      <CardTitle className="text-xl" data-testid={`text-module-${currentModule.id}`}>
+                        {currentModule.title}
+                      </CardTitle>
+                      <CardDescription className="flex items-center gap-2">
+                        <Clock className="w-4 h-4" />
+                        {currentModule.duration}
+                      </CardDescription>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {currentModule.lessons.map((lesson, idx) => {
+                    const isLessonComplete = completedLessons.has(lesson.id);
+                    const isExpanded = expandedLesson === lesson.id;
+                    const lessonCards = ambassadorCardsFor(lesson.id);
+                    const lessonListenText = [
+                      lesson.title,
+                      ...lesson.content,
+                      ...(lesson.keyPoints || []).flatMap(k => [k.title || '', k.description || k.text || '']),
+                      ...(lesson.tips || []),
+                      ...(lesson.realWorldExamples || []).flatMap(e => [e.scenario, e.outcome, e.lesson]),
+                    ].filter(Boolean).join('. ');
+                    const hasQuiz = !!lesson.quiz;
+                    const quizPassed = hasQuiz && quizAnswers[lesson.id] === lesson.quiz?.correct;
+
+                    return (
+                      <Card 
+                        key={lesson.id}
+                        className={`border transition-colors ${
+                          isLessonComplete 
+                            ? 'bg-green-500/10 border-green-500/30' 
+                            : 'bg-gray-800/50 border-gray-700'
+                        }`}
+                      >
+                        <CardHeader 
+                          className="cursor-pointer"
+                          onClick={() => setExpandedLesson(isExpanded ? null : lesson.id)}
+                        >
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-3">
+                              {isLessonComplete ? (
+                                <CheckCircle2 className="w-5 h-5 text-green-400" />
+                              ) : (
+                                <div className="w-5 h-5 rounded-full border-2 border-gray-600 flex items-center justify-center text-xs">
+                                  {idx + 1}
+                                </div>
+                              )}
+                              <CardTitle className="text-base">{lesson.title}</CardTitle>
+                            </div>
+                            <ChevronRight className={`w-5 h-5 transition-transform ${isExpanded ? 'rotate-90' : ''}`} />
+                          </div>
+                        </CardHeader>
+                        {isExpanded && (
+                          <CardContent className="pt-0">
+                            <div className="space-y-4">
+                              <div className="flex items-center gap-2">
+                                <ListenButton text={lessonListenText} audioUrl={ambassadorAudioFor(lesson.id)} />
+                                <ShareButton title={lesson.title}
+                                  text={lessonShareText(lesson.title, 'Ambassador Training — read it or listen in G\'s voice.')}
+                                  url={lessonShareUrl('ambassador', lesson.id)} />
+                                <span className="text-xs text-gray-500">Listen to this lesson instead of reading</span>
+                              </div>
+                              <LessonBreakdown
+                                title={lesson.title}
+                                sections={[
+                                  ...lesson.content.map((point: string, i: number) => ({ heading: `Key point ${i + 1}`, body: point })),
+                                  ...(lesson.keyPoints || []).map((k: any) => ({ heading: k.title || 'Key point', body: k.description || k.text || '' })),
+                                ]}
+                                takeaways={lesson.tips || []}
+                                audioUrl={ambassadorAudioFor(lesson.id)}
+                                listenText={lessonListenText}
+                              />
+                              {ambassadorLessonVisualFor(lesson.id) && (
+                                <LessonVisualBlock
+                                  visual={ambassadorLessonVisualFor(lesson.id)!}
+                                  lessonTitle={lesson.title}
+                                />
+                              )}
+                              {lessonCards && (
+                                <div>
+                                  <ZoomableCards cards={lessonCards} altPrefix={lesson.title} imgClassName="w-full rounded-lg border border-gray-700" />
+                                  <p className="text-xs text-gray-500 mt-2">The lesson in pictures: the concept, a real example, and the rule to remember. Tap any card to see it full screen.</p>
+                                </div>
+                              )}
+                              <div>
+                                <h4 className="font-medium mb-2 text-gray-300">Key Points:</h4>
+                                <ul className="space-y-2">
+                                  {lesson.content.map((point, pIdx) => (
+                                    <li key={pIdx} className="flex items-start gap-2 text-gray-400">
+                                      <ChevronRight className="w-4 h-4 mt-0.5 text-amber-400 flex-shrink-0" />
+                                      {point}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+
+                              {lesson.keyPoints && lesson.keyPoints.length > 0 && (
+                                <KeyPointCarousel keyPoints={lesson.keyPoints} />
+                              )}
+
+                              {lesson.realWorldExamples && lesson.realWorldExamples.length > 0 && (
+                                <div className="space-y-3">
+                                  <h4 className="font-medium text-gray-300 flex items-center gap-2">
+                                    <Globe className="w-4 h-4 text-blue-400" />
+                                    Real-World Examples
+                                  </h4>
+                                  {lesson.realWorldExamples.map((example, eIdx) => (
+                                    <RealWorldExampleCard key={eIdx} example={example} />
+                                  ))}
+                                </div>
+                              )}
+
+                              {(lesson.DiagramComponent || lesson.image) && (
+                                <div className="bg-gray-900/50 border border-gray-700 rounded-lg p-4">
+                                  <h4 className="font-medium mb-3 text-gray-300 flex items-center gap-2">
+                                    <Camera className="w-4 h-4 text-green-400" />
+                                    Pattern Example
+                                  </h4>
+                                  {lesson.DiagramComponent ? (
+                                    <div className="w-full rounded-lg border border-gray-600 shadow-lg overflow-hidden">
+                                      <lesson.DiagramComponent />
+                                    </div>
+                                  ) : lesson.image ? (
+                                    <img 
+                                      src={lesson.image} 
+                                      alt={lesson.imageAlt || 'Chart pattern example'} 
+                                      className="w-full rounded-lg border border-gray-600 shadow-lg"
+                                    />
+                                  ) : null}
+                                  {lesson.imageAlt && (
+                                    <p className="text-sm text-gray-500 mt-2 text-center italic">{lesson.imageAlt}</p>
+                                  )}
+                                </div>
+                              )}
+
+                              <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-4">
+                                <h4 className="font-medium mb-2 text-amber-400 flex items-center gap-2">
+                                  <Lightbulb className="w-4 h-4" />
+                                  Ambassador Tips
+                                </h4>
+                                <ul className="space-y-1">
+                                  {lesson.tips.map((tip, tIdx) => (
+                                    <li key={tIdx} className="text-sm text-amber-200/80">
+                                      • {tip}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+
+                              {lesson.guideLink && (
+                                <Link href={`/user-guide#${lesson.guideLink.section}`}>
+                                  <div className="bg-blue-600/20 border border-blue-500/40 rounded-lg p-3 flex items-center gap-3 hover:bg-blue-600/30 transition-colors cursor-pointer">
+                                    <BookOpen className="w-5 h-5 text-blue-400" />
+                                    <span className="text-blue-300 font-medium">{lesson.guideLink.text}</span>
+                                    <ChevronRight className="w-4 h-4 text-blue-400 ml-auto" />
+                                  </div>
+                                </Link>
+                              )}
+
+                              {lesson.quiz && (
+                                <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-4">
+                                  <h4 className="font-medium mb-3 text-blue-400 flex items-center gap-2">
+                                    <Award className="w-4 h-4" />
+                                    Quick Quiz
+                                  </h4>
+                                  <p className="text-gray-300 mb-3">{lesson.quiz.question}</p>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    {lesson.quiz.options.map((option, oIdx) => {
+                                      const isSelected = quizAnswers[lesson.id] === oIdx;
+                                      const isCorrect = oIdx === lesson.quiz?.correct;
+                                      const showResult = quizAnswers[lesson.id] !== undefined;
+
+                                      return (
+                                        <Button
+                                          key={oIdx}
+                                          variant="outline"
+                                          onClick={() => handleQuizAnswer(lesson.id, oIdx, lesson.quiz!.correct)}
+                                          disabled={showResult}
+                                          className={`justify-start ${
+                                            showResult && isCorrect 
+                                              ? 'border-green-500 bg-green-500/20 text-green-400' 
+                                              : showResult && isSelected && !isCorrect
+                                                ? 'border-red-500 bg-red-500/20 text-red-400'
+                                                : ''
+                                          }`}
+                                          data-testid={`quiz-option-${lesson.id}-${oIdx}`}
+                                        >
+                                          {option}
+                                        </Button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+
+                              {AMBASSADOR_PRACTICE[lesson.id] && (
+                                <LessonPractice
+                                  surface="ambassador"
+                                  practiceKey={lesson.id}
+                                  practice={AMBASSADOR_PRACTICE[lesson.id]}
+                                  masteredLabel="Teach-ready"
+                                />
+                              )}
+
+                              {!isLessonComplete && (!hasQuiz || quizPassed) && (
+                                <Button
+                                  onClick={() => markLessonComplete(lesson.id)}
+                                  className="w-full bg-green-600 hover:bg-green-700"
+                                  data-testid={`button-complete-${lesson.id}`}
+                                >
+                                  <CheckCircle2 className="w-4 h-4 mr-2" />
+                                  Mark as Complete
+                                </Button>
+                              )}
+
+                              {!isLessonComplete && hasQuiz && !quizPassed && (
+                                <p className="text-sm text-gray-400 text-center">
+                                  Complete the quiz above to mark this lesson as done
+                                </p>
+                              )}
+                            </div>
+                          </CardContent>
+                        )}
+                      </Card>
+                    );
+                  })}
+                </CardContent>
+              </Card>
+            )}
+          </div>
+        </div>
+
+        <div className="grid md:grid-cols-3 gap-6 mb-8">
+          <Card className="bg-gray-900/50 border-gray-800">
+            <CardHeader>
+              <div className="w-12 h-12 rounded-xl bg-blue-500/20 flex items-center justify-center mb-2">
+                <Share2 className="w-6 h-6 text-blue-400" />
+              </div>
+              <CardTitle>Social Media Assets</CardTitle>
+              <CardDescription>Ready-to-use promotional materials</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ul className="space-y-2 text-sm text-gray-400">
+                <li className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-green-400" />
+                  Branded graphics & templates
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-green-400" />
+                  Caption templates
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-green-400" />
+                  Hashtag lists
+                </li>
+              </ul>
+            </CardContent>
+            <CardFooter>
+              <Button variant="outline" className="w-full" disabled={!isComplete}>
+                {isComplete ? 'Access Assets' : 'Complete Training First'}
+              </Button>
+            </CardFooter>
+          </Card>
+
+          {/* Tier System + Earnings Card */}
+          <Card className="bg-gray-900/50 border-amber-500/30 col-span-1 md:col-span-2 lg:col-span-3">
+            <CardHeader>
+              <div className="flex items-center gap-3 mb-2">
+                <div className="w-12 h-12 rounded-xl bg-amber-500/20 flex items-center justify-center">
+                  <TrendingUp className="w-6 h-6 text-amber-400" />
+                </div>
+                <div>
+                  <CardTitle className="text-lg">Ambassador Tiers & Earnings</CardTitle>
+                  <CardDescription>Refer more traders, unlock higher commissions & free subscriptions</CardDescription>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              {/* Tier Grid */}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                {[
+                  { tier: "Bronze", icon: "🥉", req: "10 referrals", credits: "5,000 credits/mo", commission: "—", perk: "Covers Starter plan (4,995 credits)", color: "border-amber-700/50 bg-amber-900/20", badge: "text-amber-600" },
+                  { tier: "Silver", icon: "🥈", req: "30 referrals", credits: "15,000 credits/mo", commission: "5% recurring", perk: "Covers Pro plan (14,999 credits) + cash", color: "border-gray-400/40 bg-gray-700/20", badge: "text-gray-300" },
+                  { tier: "Gold", icon: "🥇", req: "60 referrals", credits: "30,000 credits/mo", commission: "10% recurring", perk: "2× Pro covered + ~$150/mo passive", color: "border-yellow-500/40 bg-yellow-900/20", badge: "text-yellow-400" },
+                  { tier: "Platinum", icon: "💎", req: "100+ referrals", credits: "50,000+ credits/mo", commission: "15% + revenue share", perk: "Yearly covered + ~$450/mo passive", color: "border-cyan-500/40 bg-cyan-900/20", badge: "text-cyan-400" },
+                ].map((t) => (
+                  <div key={t.tier} className={`rounded-xl p-4 border ${t.color}`}>
+                    <div className="text-2xl mb-1">{t.icon}</div>
+                    <p className={`font-bold text-base mb-0.5 ${t.badge}`}>{t.tier}</p>
+                    <p className="text-xs text-gray-400 mb-2">{t.req}</p>
+                    <div className="space-y-1">
+                      <p className="text-xs text-green-400 font-medium">{t.credits}</p>
+                      {t.commission !== "—" && <p className="text-xs text-blue-400">{t.commission}</p>}
+                      <p className="text-xs text-gray-300 italic">{t.perk}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Earnings Calculator */}
+              <AmbassadorEarningsCalculator />
+
+              {/* Pay with Credits CTA */}
+              <div className="rounded-xl bg-gradient-to-r from-amber-900/30 to-yellow-900/20 border border-amber-500/30 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div>
+                  <p className="font-semibold text-white text-sm mb-0.5">Complete your journey — pay for Pro with credits</p>
+                  <p className="text-xs text-gray-400">Complete the full ambassador & content training, then use referral credits to cover your monthly Pro plan. 30 referrals = 15,000 credits = Pro covered.</p>
+                </div>
+                <Link href="/subscription">
+                  <Button size="sm" className="bg-amber-500 hover:bg-amber-400 text-black font-semibold whitespace-nowrap">
+                    Pay with Credits
+                  </Button>
+                </Link>
+              </div>
+
+              {/* Payout Info */}
+              <div className="bg-gray-800/60 rounded-xl p-4 border border-gray-700/50">
+                <p className="font-semibold text-white text-sm mb-3">How credits & payouts work</p>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-gray-400">
+                  <div className="flex gap-2"><span className="text-green-400 font-bold">1.</span><span>Complete the full ambassador training & social content journey to unlock your referral link and start earning 500 credits per sign-up.</span></div>
+                  <div className="flex gap-2"><span className="text-green-400 font-bold">2.</span><span>Build your referrals to 30/month (Silver tier) and your credits cover your Pro subscription every month — free membership for sharing VEDD.</span></div>
+                  <div className="flex gap-2"><span className="text-green-400 font-bold">3.</span><span>Surplus credits convert to cash: request a USDC payout once you reach 10,000 credits (~$100). Higher tiers earn recurring commissions too.</span></div>
+                </div>
+              </div>
+            </CardContent>
+            <CardFooter>
+              <Link href="/social-hub" className="w-full">
+                <Button variant="outline" className="w-full border-amber-500/40 text-amber-400 hover:bg-amber-500/10">
+                  View My Referral Dashboard
+                </Button>
+              </Link>
+            </CardFooter>
+          </Card>
+
+          <Card className="bg-gray-900/50 border-gray-800">
+            <CardHeader>
+              <div className="w-12 h-12 rounded-xl bg-purple-500/20 flex items-center justify-center mb-2">
+                <Globe className="w-6 h-6 text-purple-400" />
+              </div>
+              <CardTitle>Community Support</CardTitle>
+              <CardDescription>Connect with other ambassadors</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ul className="space-y-2 text-sm text-gray-400">
+                <li className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-green-400" />
+                  Private ambassador group
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-green-400" />
+                  Monthly strategy calls
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-green-400" />
+                  Direct support channel
+                </li>
+              </ul>
+            </CardContent>
+            <CardFooter>
+              <Link href="/community" className="w-full">
+                <Button variant="outline" className="w-full" disabled={!isComplete}>
+                  {isComplete ? 'Join Community' : 'Complete Training First'}
+                </Button>
+              </Link>
+            </CardFooter>
+          </Card>
         </div>
 
         {/* Position Overview Section */}
@@ -4271,463 +4734,6 @@ export default function AmbassadorTrainingPage() {
             </div>
           </CardContent>
         </Card>
-
-        <Separator className="my-8" />
-        
-        <h2 id="training-modules" className="text-2xl font-bold mb-6 flex items-center gap-3">
-          <GraduationCap className="w-7 h-7 text-amber-400" />
-          Training Modules
-        </h2>
-
-        <div className="grid lg:grid-cols-4 gap-6 mb-8">
-          <Card className="lg:col-span-1 bg-gray-900/50 border-gray-800">
-            <CardHeader>
-              <CardTitle className="text-lg flex items-center gap-2">
-                <GraduationCap className="w-5 h-5 text-amber-400" />
-                Your Progress
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                <div>
-                  <div className="flex justify-between text-sm mb-2">
-                    <span className="text-gray-400">Overall Progress</span>
-                    <span className="text-amber-400">{Math.round(progress)}%</span>
-                  </div>
-                  <Progress value={progress} className="h-2" />
-                </div>
-                <div className="text-sm text-gray-400">
-                  {completedLessons.size} of {totalLessons} lessons completed
-                </div>
-                {isComplete && (
-                  <Button 
-                    onClick={() => setShowCertificate(true)}
-                    className="w-full bg-amber-600 hover:bg-amber-700"
-                    data-testid="button-view-certificate"
-                  >
-                    <Trophy className="w-4 h-4 mr-2" />
-                    View Certificate
-                  </Button>
-                )}
-              </div>
-              <Separator className="my-4" />
-              <div className="space-y-2">
-                {trainingModules.map((module) => {
-                  const moduleLessons = module.lessons.length;
-                  const moduleCompleted = module.lessons.filter(l => completedLessons.has(l.id)).length;
-                  const isModuleComplete = moduleCompleted === moduleLessons;
-                  
-                  return (
-                    <button
-                      key={module.id}
-                      onClick={() => setActiveModule(module.id)}
-                      className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-colors flex items-center gap-2 ${
-                        activeModule === module.id 
-                          ? 'bg-amber-500/20 text-amber-400' 
-                          : 'text-gray-400 hover:text-white hover:bg-gray-800'
-                      }`}
-                      data-testid={`nav-module-${module.id}`}
-                    >
-                      {isModuleComplete ? (
-                        <CheckCircle2 className="w-4 h-4 text-green-400" />
-                      ) : (
-                        <Circle className="w-4 h-4" />
-                      )}
-                      <span className="flex-1 truncate">{module.title}</span>
-                      <span className="text-xs opacity-60">{moduleCompleted}/{moduleLessons}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </CardContent>
-          </Card>
-
-          <div className="lg:col-span-3">
-            {currentModule && (
-              <Card className="bg-gray-900/50 border-gray-800">
-                {currentModule.image && (
-                  <div className="relative h-48 overflow-hidden rounded-t-lg">
-                    <img 
-                      src={currentModule.image} 
-                      alt={currentModule.title}
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-gray-900/90 to-transparent" />
-                  </div>
-                )}
-                <CardHeader className={currentModule.image ? '-mt-16 relative z-10' : ''}>
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-xl bg-amber-500/20 flex items-center justify-center backdrop-blur-sm">
-                      <currentModule.icon className="w-6 h-6 text-amber-400" />
-                    </div>
-                    <div>
-                      <CardTitle className="text-xl" data-testid={`text-module-${currentModule.id}`}>
-                        {currentModule.title}
-                      </CardTitle>
-                      <CardDescription className="flex items-center gap-2">
-                        <Clock className="w-4 h-4" />
-                        {currentModule.duration}
-                      </CardDescription>
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {currentModule.lessons.map((lesson, idx) => {
-                    const isLessonComplete = completedLessons.has(lesson.id);
-                    const isExpanded = expandedLesson === lesson.id;
-                    const lessonCards = ambassadorCardsFor(lesson.id);
-                    const lessonListenText = [
-                      lesson.title,
-                      ...lesson.content,
-                      ...(lesson.keyPoints || []).flatMap(k => [k.title || '', k.description || k.text || '']),
-                      ...(lesson.tips || []),
-                      ...(lesson.realWorldExamples || []).flatMap(e => [e.scenario, e.outcome, e.lesson]),
-                    ].filter(Boolean).join('. ');
-                    const hasQuiz = !!lesson.quiz;
-                    const quizPassed = hasQuiz && quizAnswers[lesson.id] === lesson.quiz?.correct;
-
-                    return (
-                      <Card 
-                        key={lesson.id}
-                        className={`border transition-colors ${
-                          isLessonComplete 
-                            ? 'bg-green-500/10 border-green-500/30' 
-                            : 'bg-gray-800/50 border-gray-700'
-                        }`}
-                      >
-                        <CardHeader 
-                          className="cursor-pointer"
-                          onClick={() => setExpandedLesson(isExpanded ? null : lesson.id)}
-                        >
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-3">
-                              {isLessonComplete ? (
-                                <CheckCircle2 className="w-5 h-5 text-green-400" />
-                              ) : (
-                                <div className="w-5 h-5 rounded-full border-2 border-gray-600 flex items-center justify-center text-xs">
-                                  {idx + 1}
-                                </div>
-                              )}
-                              <CardTitle className="text-base">{lesson.title}</CardTitle>
-                            </div>
-                            <ChevronRight className={`w-5 h-5 transition-transform ${isExpanded ? 'rotate-90' : ''}`} />
-                          </div>
-                        </CardHeader>
-                        {isExpanded && (
-                          <CardContent className="pt-0">
-                            <div className="space-y-4">
-                              <div className="flex items-center gap-2">
-                                <ListenButton text={lessonListenText} audioUrl={ambassadorAudioFor(lesson.id)} />
-                                <ShareButton title={lesson.title}
-                                  text={lessonShareText(lesson.title, 'Ambassador Training — read it or listen in G\'s voice.')}
-                                  url={lessonShareUrl('ambassador', lesson.id)} />
-                                <span className="text-xs text-gray-500">Listen to this lesson instead of reading</span>
-                              </div>
-                              <LessonBreakdown
-                                title={lesson.title}
-                                sections={[
-                                  ...lesson.content.map((point: string, i: number) => ({ heading: `Key point ${i + 1}`, body: point })),
-                                  ...(lesson.keyPoints || []).map((k: any) => ({ heading: k.title || 'Key point', body: k.description || k.text || '' })),
-                                ]}
-                                takeaways={lesson.tips || []}
-                                audioUrl={ambassadorAudioFor(lesson.id)}
-                                listenText={lessonListenText}
-                              />
-                              {ambassadorLessonVisualFor(lesson.id) && (
-                                <LessonVisualBlock
-                                  visual={ambassadorLessonVisualFor(lesson.id)!}
-                                  lessonTitle={lesson.title}
-                                />
-                              )}
-                              {lessonCards && (
-                                <div>
-                                  <ZoomableCards cards={lessonCards} altPrefix={lesson.title} imgClassName="w-full rounded-lg border border-gray-700" />
-                                  <p className="text-xs text-gray-500 mt-2">The lesson in pictures: the concept, a real example, and the rule to remember. Tap any card to see it full screen.</p>
-                                </div>
-                              )}
-                              <div>
-                                <h4 className="font-medium mb-2 text-gray-300">Key Points:</h4>
-                                <ul className="space-y-2">
-                                  {lesson.content.map((point, pIdx) => (
-                                    <li key={pIdx} className="flex items-start gap-2 text-gray-400">
-                                      <ChevronRight className="w-4 h-4 mt-0.5 text-amber-400 flex-shrink-0" />
-                                      {point}
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-
-                              {lesson.keyPoints && lesson.keyPoints.length > 0 && (
-                                <KeyPointCarousel keyPoints={lesson.keyPoints} />
-                              )}
-
-                              {lesson.realWorldExamples && lesson.realWorldExamples.length > 0 && (
-                                <div className="space-y-3">
-                                  <h4 className="font-medium text-gray-300 flex items-center gap-2">
-                                    <Globe className="w-4 h-4 text-blue-400" />
-                                    Real-World Examples
-                                  </h4>
-                                  {lesson.realWorldExamples.map((example, eIdx) => (
-                                    <RealWorldExampleCard key={eIdx} example={example} />
-                                  ))}
-                                </div>
-                              )}
-
-                              {(lesson.DiagramComponent || lesson.image) && (
-                                <div className="bg-gray-900/50 border border-gray-700 rounded-lg p-4">
-                                  <h4 className="font-medium mb-3 text-gray-300 flex items-center gap-2">
-                                    <Camera className="w-4 h-4 text-green-400" />
-                                    Pattern Example
-                                  </h4>
-                                  {lesson.DiagramComponent ? (
-                                    <div className="w-full rounded-lg border border-gray-600 shadow-lg overflow-hidden">
-                                      <lesson.DiagramComponent />
-                                    </div>
-                                  ) : lesson.image ? (
-                                    <img 
-                                      src={lesson.image} 
-                                      alt={lesson.imageAlt || 'Chart pattern example'} 
-                                      className="w-full rounded-lg border border-gray-600 shadow-lg"
-                                    />
-                                  ) : null}
-                                  {lesson.imageAlt && (
-                                    <p className="text-sm text-gray-500 mt-2 text-center italic">{lesson.imageAlt}</p>
-                                  )}
-                                </div>
-                              )}
-
-                              <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-4">
-                                <h4 className="font-medium mb-2 text-amber-400 flex items-center gap-2">
-                                  <Lightbulb className="w-4 h-4" />
-                                  Ambassador Tips
-                                </h4>
-                                <ul className="space-y-1">
-                                  {lesson.tips.map((tip, tIdx) => (
-                                    <li key={tIdx} className="text-sm text-amber-200/80">
-                                      • {tip}
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-
-                              {lesson.guideLink && (
-                                <Link href={`/user-guide#${lesson.guideLink.section}`}>
-                                  <div className="bg-blue-600/20 border border-blue-500/40 rounded-lg p-3 flex items-center gap-3 hover:bg-blue-600/30 transition-colors cursor-pointer">
-                                    <BookOpen className="w-5 h-5 text-blue-400" />
-                                    <span className="text-blue-300 font-medium">{lesson.guideLink.text}</span>
-                                    <ChevronRight className="w-4 h-4 text-blue-400 ml-auto" />
-                                  </div>
-                                </Link>
-                              )}
-
-                              {lesson.quiz && (
-                                <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-4">
-                                  <h4 className="font-medium mb-3 text-blue-400 flex items-center gap-2">
-                                    <Award className="w-4 h-4" />
-                                    Quick Quiz
-                                  </h4>
-                                  <p className="text-gray-300 mb-3">{lesson.quiz.question}</p>
-                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                    {lesson.quiz.options.map((option, oIdx) => {
-                                      const isSelected = quizAnswers[lesson.id] === oIdx;
-                                      const isCorrect = oIdx === lesson.quiz?.correct;
-                                      const showResult = quizAnswers[lesson.id] !== undefined;
-
-                                      return (
-                                        <Button
-                                          key={oIdx}
-                                          variant="outline"
-                                          onClick={() => handleQuizAnswer(lesson.id, oIdx, lesson.quiz!.correct)}
-                                          disabled={showResult}
-                                          className={`justify-start ${
-                                            showResult && isCorrect 
-                                              ? 'border-green-500 bg-green-500/20 text-green-400' 
-                                              : showResult && isSelected && !isCorrect
-                                                ? 'border-red-500 bg-red-500/20 text-red-400'
-                                                : ''
-                                          }`}
-                                          data-testid={`quiz-option-${lesson.id}-${oIdx}`}
-                                        >
-                                          {option}
-                                        </Button>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
-                              )}
-
-                              {AMBASSADOR_PRACTICE[lesson.id] && (
-                                <LessonPractice
-                                  surface="ambassador"
-                                  practiceKey={lesson.id}
-                                  practice={AMBASSADOR_PRACTICE[lesson.id]}
-                                  masteredLabel="Teach-ready"
-                                />
-                              )}
-
-                              {!isLessonComplete && (!hasQuiz || quizPassed) && (
-                                <Button
-                                  onClick={() => markLessonComplete(lesson.id)}
-                                  className="w-full bg-green-600 hover:bg-green-700"
-                                  data-testid={`button-complete-${lesson.id}`}
-                                >
-                                  <CheckCircle2 className="w-4 h-4 mr-2" />
-                                  Mark as Complete
-                                </Button>
-                              )}
-
-                              {!isLessonComplete && hasQuiz && !quizPassed && (
-                                <p className="text-sm text-gray-400 text-center">
-                                  Complete the quiz above to mark this lesson as done
-                                </p>
-                              )}
-                            </div>
-                          </CardContent>
-                        )}
-                      </Card>
-                    );
-                  })}
-                </CardContent>
-              </Card>
-            )}
-          </div>
-        </div>
-
-        <div className="grid md:grid-cols-3 gap-6 mb-8">
-          <Card className="bg-gray-900/50 border-gray-800">
-            <CardHeader>
-              <div className="w-12 h-12 rounded-xl bg-blue-500/20 flex items-center justify-center mb-2">
-                <Share2 className="w-6 h-6 text-blue-400" />
-              </div>
-              <CardTitle>Social Media Assets</CardTitle>
-              <CardDescription>Ready-to-use promotional materials</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <ul className="space-y-2 text-sm text-gray-400">
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-green-400" />
-                  Branded graphics & templates
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-green-400" />
-                  Caption templates
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-green-400" />
-                  Hashtag lists
-                </li>
-              </ul>
-            </CardContent>
-            <CardFooter>
-              <Button variant="outline" className="w-full" disabled={!isComplete}>
-                {isComplete ? 'Access Assets' : 'Complete Training First'}
-              </Button>
-            </CardFooter>
-          </Card>
-
-          {/* Tier System + Earnings Card */}
-          <Card className="bg-gray-900/50 border-amber-500/30 col-span-1 md:col-span-2 lg:col-span-3">
-            <CardHeader>
-              <div className="flex items-center gap-3 mb-2">
-                <div className="w-12 h-12 rounded-xl bg-amber-500/20 flex items-center justify-center">
-                  <TrendingUp className="w-6 h-6 text-amber-400" />
-                </div>
-                <div>
-                  <CardTitle className="text-lg">Ambassador Tiers & Earnings</CardTitle>
-                  <CardDescription>Refer more traders, unlock higher commissions & free subscriptions</CardDescription>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              {/* Tier Grid */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {[
-                  { tier: "Bronze", icon: "🥉", req: "10 referrals", credits: "5,000 credits/mo", commission: "—", perk: "Covers Starter plan (4,995 credits)", color: "border-amber-700/50 bg-amber-900/20", badge: "text-amber-600" },
-                  { tier: "Silver", icon: "🥈", req: "30 referrals", credits: "15,000 credits/mo", commission: "5% recurring", perk: "Covers Pro plan (14,999 credits) + cash", color: "border-gray-400/40 bg-gray-700/20", badge: "text-gray-300" },
-                  { tier: "Gold", icon: "🥇", req: "60 referrals", credits: "30,000 credits/mo", commission: "10% recurring", perk: "2× Pro covered + ~$150/mo passive", color: "border-yellow-500/40 bg-yellow-900/20", badge: "text-yellow-400" },
-                  { tier: "Platinum", icon: "💎", req: "100+ referrals", credits: "50,000+ credits/mo", commission: "15% + revenue share", perk: "Yearly covered + ~$450/mo passive", color: "border-cyan-500/40 bg-cyan-900/20", badge: "text-cyan-400" },
-                ].map((t) => (
-                  <div key={t.tier} className={`rounded-xl p-4 border ${t.color}`}>
-                    <div className="text-2xl mb-1">{t.icon}</div>
-                    <p className={`font-bold text-base mb-0.5 ${t.badge}`}>{t.tier}</p>
-                    <p className="text-xs text-gray-400 mb-2">{t.req}</p>
-                    <div className="space-y-1">
-                      <p className="text-xs text-green-400 font-medium">{t.credits}</p>
-                      {t.commission !== "—" && <p className="text-xs text-blue-400">{t.commission}</p>}
-                      <p className="text-xs text-gray-300 italic">{t.perk}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Earnings Calculator */}
-              <AmbassadorEarningsCalculator />
-
-              {/* Pay with Credits CTA */}
-              <div className="rounded-xl bg-gradient-to-r from-amber-900/30 to-yellow-900/20 border border-amber-500/30 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                <div>
-                  <p className="font-semibold text-white text-sm mb-0.5">Complete your journey — pay for Pro with credits</p>
-                  <p className="text-xs text-gray-400">Complete the full ambassador & content training, then use referral credits to cover your monthly Pro plan. 30 referrals = 15,000 credits = Pro covered.</p>
-                </div>
-                <Link href="/subscription">
-                  <Button size="sm" className="bg-amber-500 hover:bg-amber-400 text-black font-semibold whitespace-nowrap">
-                    Pay with Credits
-                  </Button>
-                </Link>
-              </div>
-
-              {/* Payout Info */}
-              <div className="bg-gray-800/60 rounded-xl p-4 border border-gray-700/50">
-                <p className="font-semibold text-white text-sm mb-3">How credits & payouts work</p>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-gray-400">
-                  <div className="flex gap-2"><span className="text-green-400 font-bold">1.</span><span>Complete the full ambassador training & social content journey to unlock your referral link and start earning 500 credits per sign-up.</span></div>
-                  <div className="flex gap-2"><span className="text-green-400 font-bold">2.</span><span>Build your referrals to 30/month (Silver tier) and your credits cover your Pro subscription every month — free membership for sharing VEDD.</span></div>
-                  <div className="flex gap-2"><span className="text-green-400 font-bold">3.</span><span>Surplus credits convert to cash: request a USDC payout once you reach 10,000 credits (~$100). Higher tiers earn recurring commissions too.</span></div>
-                </div>
-              </div>
-            </CardContent>
-            <CardFooter>
-              <Link href="/social-hub" className="w-full">
-                <Button variant="outline" className="w-full border-amber-500/40 text-amber-400 hover:bg-amber-500/10">
-                  View My Referral Dashboard
-                </Button>
-              </Link>
-            </CardFooter>
-          </Card>
-
-          <Card className="bg-gray-900/50 border-gray-800">
-            <CardHeader>
-              <div className="w-12 h-12 rounded-xl bg-purple-500/20 flex items-center justify-center mb-2">
-                <Globe className="w-6 h-6 text-purple-400" />
-              </div>
-              <CardTitle>Community Support</CardTitle>
-              <CardDescription>Connect with other ambassadors</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <ul className="space-y-2 text-sm text-gray-400">
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-green-400" />
-                  Private ambassador group
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-green-400" />
-                  Monthly strategy calls
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-green-400" />
-                  Direct support channel
-                </li>
-              </ul>
-            </CardContent>
-            <CardFooter>
-              <Link href="/community" className="w-full">
-                <Button variant="outline" className="w-full" disabled={!isComplete}>
-                  {isComplete ? 'Join Community' : 'Complete Training First'}
-                </Button>
-              </Link>
-            </CardFooter>
-          </Card>
-        </div>
 
         {showCertificate && (
           <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4 overflow-y-auto">
