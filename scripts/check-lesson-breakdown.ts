@@ -6,6 +6,7 @@ import {
   buildBreakdownSteps, firstSentences, wheelLabel,
   stepIndexForProgress, seekFractionForStep, BREAKDOWN_MAX_STEPS,
   pickBreakdownVisual, pickStepVisual, BREAKDOWN_VISUAL_LABELS,
+  buildNarrationCues, buildNarrationChapters, cueIndexForProgress, chapterIndexForProgress,
 } from "../shared/lesson-breakdown";
 
 let pass = 0, fail = 0;
@@ -49,9 +50,9 @@ ok("ambassador lesson wired", read("client/src/pages/ambassador-training.tsx").i
 ok("44-day lesson wired", read("client/src/pages/content-flow-day.tsx").includes("<LessonBreakdown"));
 ok("devotional wired", read("client/src/pages/devotional.tsx").includes("<LessonBreakdown"));
 const comp = read("client/src/components/lesson-breakdown.tsx");
-ok("component syncs audio playhead", comp.includes("onTimeUpdate") && comp.includes("stepIndexForProgress"));
-ok("component tap-step seeks audio", comp.includes("seekFractionForStep"));
-ok("SW v402", read("client/public/sw.js").includes("vedd-v402"));
+ok("component syncs audio playhead", comp.includes("onTimeUpdate") && comp.includes("cueIndexForProgress"));
+ok("component tap-step seeks audio", comp.includes("chapters[i].start"));
+ok("SW v406", read("client/public/sw.js").includes("vedd-v406"));
 
 /* Varied mechanisms (Chris correction): concept picks the visual. */
 const pick = (title: string, body = "") =>
@@ -114,5 +115,26 @@ ok("component per-step visual", comp.includes("pickStepVisual"));
 ok("meter gauge uses lesson % zones", comp.includes("Confidence gauge") && comp.includes("a gauge, not a promise"));
 ok("candle shapes subject-specific", comp.includes("doji") && comp.includes("hammer") && comp.includes("engulfing"));
 
+
+/* Narration-matched cues (Chris Dec 19): description = exact spoken
+   sentence, timing weighted by words, never even split. */
+const cues = buildNarrationCues([
+  { heading: "Intro", text: "Short intro here." },
+  { heading: "Deep section", text: Array(30).fill("This long section keeps talking about the concept in detail.").join(" ") },
+  { heading: "Lock it in", text: "One rule." },
+]);
+ok("cues keep spoken order + exact text", cues[0].text === "Short intro here." && cues[cues.length-1].text === "One rule.");
+ok("cue timing word-weighted not even", cues[0].end < 0.05 && cues[1].start < 0.05);
+ok("playhead in long section shows its sentence", cueIndexForProgress(0.5, cues) > 1 && cues[cueIndexForProgress(0.5, cues)].heading === "Deep section");
+const chapters = buildNarrationChapters(cues);
+ok("chapters <=6 contiguous", chapters.length <= 6 && chapters[0].cueStart === 0 && chapters[chapters.length-1].cueEnd === cues.length);
+ok("chapter starts at spoken fraction", chapters[1].start > 0 && chapters[1].start < 0.5);
+ok("chapter for progress follows voice", chapterIndexForProgress(0.5, chapters) >= 1);
+for (const f of ["workforce-academy","ambassador-training","content-flow-day","devotional"]) {
+  ok(`${f} passes narration transcript`, read(`client/src/pages/${f}.tsx`).includes("narration="));
+}
+ok("component shows exact spoken sentence", comp.includes("currentCue.text"));
+ok("44-day TTS advances per sentence", comp.includes("speakCuesFrom") && comp.includes("u.onend"));
+console.log(`\nnarration-sync checks included above`);
 console.log(`\nlesson-breakdown checks: ${pass}/${pass + fail}`);
 process.exit(fail ? 1 : 0);

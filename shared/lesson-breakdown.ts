@@ -237,3 +237,116 @@ export function pickStepVisual(
   for (const [re, visual] of TITLE_RULES) if (re.test(text)) return visual;
   return lessonVisual;
 }
+
+/* ---- Narration-matched cues (Chris, Dec 19, 2026) ----
+   The animation + description must match what the audio is SAYING
+   right now. Old math split the track evenly across 6 sampled,
+   truncated section steps — a long section and a one-line takeaway
+   got the same slice, so picture/text drifted off the voice.
+   Fix: cues are the narration transcript itself, sentence by
+   sentence, in spoken order; each cue's slice of the track is
+   weighted by its word count (speech time ~ words). Chapters
+   group contiguous cues into <=6 animation steps balanced by
+   words, so the visual advances when the voice reaches that part. */
+
+export type NarrationSegment = { heading: string; text: string };
+export type NarrationCue = {
+  heading: string;
+  /** Exact spoken sentence — the on-screen description. */
+  text: string;
+  words: number;
+  /** Fraction of the track where this sentence starts/ends. */
+  start: number;
+  end: number;
+};
+export type NarrationChapter = BreakdownStep & {
+  start: number;
+  end: number;
+  cueStart: number;
+  cueEnd: number; // exclusive
+};
+
+export function splitSentences(text: string): string[] {
+  const t = clean(text).replace(/•/g, " ");
+  if (!t) return [];
+  const parts = t.match(/[^.!?]+[.!?]+["')\]]*\s*/g) || [t];
+  return parts.map((p) => p.trim()).filter(Boolean);
+}
+
+function wordCount(s: string): number {
+  return s.split(/\s+/).filter(Boolean).length;
+}
+
+/** Sentence cues from the exact narration segments, in spoken order. */
+export function buildNarrationCues(segments: NarrationSegment[]): NarrationCue[] {
+  const raw: Array<{ heading: string; text: string; words: number }> = [];
+  for (const seg of segments || []) {
+    for (const sentence of splitSentences(seg.text)) {
+      raw.push({ heading: clean(seg.heading), text: sentence, words: Math.max(1, wordCount(sentence)) });
+    }
+  }
+  const total = raw.reduce((a, c) => a + c.words, 0) || 1;
+  let acc = 0;
+  return raw.map((c) => {
+    const start = acc / total;
+    acc += c.words;
+    return { ...c, start, end: acc / total };
+  });
+}
+
+/** Which spoken sentence the playhead is on. */
+export function cueIndexForProgress(progress: number, cues: NarrationCue[]): number {
+  if (!cues.length) return 0;
+  const p = Math.min(0.999999, Math.max(0, progress || 0));
+  let idx = 0;
+  for (let i = 0; i < cues.length; i++) if (p >= cues[i].start) idx = i;
+  return idx;
+}
+
+/**
+ * Group cues into <=6 contiguous animation chapters balanced by
+ * spoken words. Chapter body = its first spoken sentence (exact),
+ * label/heading from the segment the voice is in at chapter start.
+ */
+export function buildNarrationChapters(
+  cues: NarrationCue[],
+  maxChapters = BREAKDOWN_MAX_STEPS,
+): NarrationChapter[] {
+  if (!cues.length) return [];
+  const totalWords = cues.reduce((a, c) => a + c.words, 0);
+  const count = Math.max(1, Math.min(maxChapters, cues.length));
+  const target = totalWords / count;
+  const chapters: NarrationChapter[] = [];
+  let start = 0, acc = 0;
+  for (let i = 0; i < cues.length; i++) {
+    acc += cues[i].words;
+    const last = i === cues.length - 1;
+    const chaptersLeft = count - chapters.length - 1;
+    const cuesLeft = cues.length - i - 1;
+    if (last || (acc >= target && chaptersLeft > 0 && cuesLeft >= chaptersLeft)) {
+      const first = cues[start];
+      chapters.push({
+        label: wheelLabel(first.heading || first.text),
+        heading: first.heading || "Listen",
+        body: first.text,
+        kind: chapters.length === 0 ? "concept" : "section",
+        start: first.start,
+        end: cues[i].end,
+        cueStart: start,
+        cueEnd: i + 1,
+      });
+      start = i + 1;
+      acc = 0;
+    }
+  }
+  return chapters;
+}
+
+/** Chapter the playhead is in (by spoken-word timing, not even split). */
+export function chapterIndexForProgress(progress: number, chapters: NarrationChapter[]): number {
+  if (!chapters.length) return 0;
+  const p = Math.min(0.999999, Math.max(0, progress || 0));
+  let idx = 0;
+  for (let i = 0; i < chapters.length; i++) if (p >= chapters[i].start) idx = i;
+  return idx;
+}
