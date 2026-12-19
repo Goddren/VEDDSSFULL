@@ -144,10 +144,12 @@ export async function openPaperTrade(t: {
   // both sides). Falls back to fee + half the slippage cap when liquidity is unknown.
   const { estimateCryptoRoundTripBps } = await import('./paper-costs');
   const costBps = estimateCryptoRoundTripBps({ notionalUsd: t.notionalUsd, liquidityUsd: t.liquidityUsd, slippageCapBps: Number(t.slippageBps) || 0 }).roundTripBps;
-  // A stop inside ~3x the round-trip cost is decided by costs, not the market.
-  const costFloorMult = Number(process.env.CRYPTO_PAPER_COST_FLOOR_MULT ?? 3);
-  if (process.env.CRYPTO_ATR_LEVELS !== 'off' && costFloorMult > 0 && t.slPct < costFloorMult * costBps / 100) {
-    return { ok: false, reason: `stop ${t.slPct.toFixed(2)}% is under ${costFloorMult}x the ${(costBps / 100).toFixed(2)}% round-trip cost` };
+  // Queue 4 cost floor: SL >= 3x round-trip cost, always — it used to
+  // switch off with CRYPTO_ATR_LEVELS, and 65.5bps costs ate the whole
+  // paper gross (+0.01% gross -> -0.65% net). Kill: DEFI_COST_FLOOR=off.
+  const { defiCostFloorOk, defiCostFloorMult } = await import('./defi-entry-truth');
+  if (!defiCostFloorOk(t.slPct, costBps)) {
+    return { ok: false, reason: `cost floor: stop ${t.slPct.toFixed(2)}% is under ${defiCostFloorMult()}x the ${(costBps / 100).toFixed(2)}% round-trip cost` };
   }
   if (openRows.length >= PAPER_MAX_OPEN()) {
     const freed = await evictOldestFlat(t.userId);
@@ -194,11 +196,14 @@ export async function resolvePaperTrades(userId: number): Promise<number> {
       else if (short ? px <= t.take_profit : px >= t.take_profit) { exit = t.take_profit; why = 'target'; }
       else if (ageH >= paperMaxHoursFor(t.strategy)) { exit = px; why = 'time limit'; }
     } else if (ageH >= paperMaxHoursFor(t.strategy) + 24) {
-      // No price for a day past the limit — close flat rather than leave it open forever.
-      exit = t.entry_price; why = 'no price (closed flat)';
+      // Queue 4: no price a day past the limit = dead pool. Closing
+      // "flat" taught the brain a fake 0%; book the honest terminal
+      // (long -100% / short +100% gross, stamped dead_no_price).
+      exit = 0; why = 'dead_no_price';
     }
     if (exit == null) continue;
-    const gross = ((short ? t.entry_price - exit : exit - t.entry_price) / t.entry_price) * 100;
+    const gross = why === 'dead_no_price' ? (short ? 100 : -100)
+      : ((short ? t.entry_price - exit : exit - t.entry_price) / t.entry_price) * 100;
     const net = gross - Number(t.cost_bps || 0) / 100;
     const riskPct = (Math.abs(t.entry_price - t.stop_loss) / t.entry_price) * 100;
     const r = riskPct > 0 ? net / riskPct : 0;

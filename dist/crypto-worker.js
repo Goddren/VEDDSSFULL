@@ -8336,7 +8336,12 @@ async function learnFromCryptoTrades(userId) {
   });
   const { rows } = await pool.query(
     `SELECT symbol, strategy, direction, result, profit_loss, hour_utc FROM crypto_brain_outcomes
-     WHERE user_id=$1 ORDER BY closed_at DESC LIMIT 2000`,
+     WHERE user_id=$1
+       -- Queue 4: shadow closes are recorded (source='shadow') so the
+       -- graded outcome exists, but never feed sizing/gating \u2014 auto
+       -- switches and sizing stay exactly as they were.
+       AND source <> 'shadow'
+     ORDER BY closed_at DESC LIMIT 2000`,
     [userId]
   );
   const symbols = {};
@@ -8429,7 +8434,7 @@ async function recordCryptoBrainOutcome(o) {
         o.exitReason ?? null,
         o.profitLoss > 0 ? "WIN" : o.profitLoss < 0 ? "LOSS" : "BREAKEVEN",
         o.profitLoss,
-        o.source === "paper" ? "paper" : "live"
+        o.source ?? "live"
       ]
     );
     await learnFromCryptoTrades(o.userId);
@@ -10253,6 +10258,90 @@ var init_ai_budget_degrade = __esm({
   }
 });
 
+// server/services/defi-entry-truth.ts
+var defi_entry_truth_exports = {};
+__export(defi_entry_truth_exports, {
+  defiCostFloorMult: () => defiCostFloorMult,
+  defiCostFloorOk: () => defiCostFloorOk,
+  defiEntryTruthOn: () => defiEntryTruthOn,
+  defiShadowGradingOn: () => defiShadowGradingOn,
+  defiUniverseOpts: () => defiUniverseOpts,
+  entryTruthVerdict: () => entryTruthVerdict
+});
+function defiEntryTruthOn() {
+  return process.env.DEFI_ENTRY_TRUTH !== "off";
+}
+function defiShadowGradingOn() {
+  return process.env.DEFI_SHADOW_GRADING !== "off";
+}
+function defiCostFloorMult() {
+  return num("DEFI_COST_FLOOR_MULT", Number(process.env.CRYPTO_PAPER_COST_FLOOR_MULT ?? 3) || 3);
+}
+function defiCostFloorOk(slPct, costBps) {
+  if (process.env.DEFI_COST_FLOOR === "off") return true;
+  if (!(slPct > 0) || !(costBps > 0)) return true;
+  return slPct >= defiCostFloorMult() * (costBps / 100);
+}
+function entryTruthVerdict(i) {
+  if (!defiEntryTruthOn()) return { alarm: false, level: "unknown", message: "entry-truth off (DEFI_ENTRY_TRUTH=off)", attemptAgeMin: null };
+  const alarmMin = num("DEFI_ENTRY_ALARM_MIN", 120);
+  const hbAgeMin = i.heartbeatMs ? (i.nowMs - i.heartbeatMs) / 6e4 : null;
+  const attemptAgeMin = i.lastEntryAttemptMs ? (i.nowMs - i.lastEntryAttemptMs) / 6e4 : null;
+  const reason = i.lastEntryReason ? ` Last stamped reason: ${i.lastEntryReason}.` : "";
+  const uni = i.universeSize != null ? ` Universe: ${i.universeSize} coin(s).` : "";
+  if (hbAgeMin == null || hbAgeMin > 30) {
+    return {
+      alarm: false,
+      level: "unknown",
+      attemptAgeMin,
+      message: `entry loop unknown \u2014 heartbeat itself is ${hbAgeMin == null ? "missing" : `${Math.round(hbAgeMin)} min old`}.${reason}${uni}`
+    };
+  }
+  if (attemptAgeMin == null) {
+    return {
+      alarm: true,
+      level: "alarm",
+      attemptAgeMin,
+      message: `ENTRY LOOP FLATLINED \u2014 heartbeat is fresh (${Math.round(hbAgeMin)} min) but no entry attempt has ever been stamped.${reason}${uni}`
+    };
+  }
+  if (attemptAgeMin > alarmMin) {
+    return {
+      alarm: true,
+      level: "alarm",
+      attemptAgeMin,
+      message: `ENTRY LOOP FLATLINED \u2014 heartbeat fresh (${Math.round(hbAgeMin)} min) but last entry attempt was ${Math.round(attemptAgeMin)} min ago (alarm at ${alarmMin} min).${reason}${uni}`
+    };
+  }
+  return {
+    alarm: false,
+    level: "ok",
+    attemptAgeMin,
+    message: `entry loop alive \u2014 last attempt ${Math.round(attemptAgeMin)} min ago.${reason}${uni}`
+  };
+}
+function defiUniverseOpts() {
+  if (process.env.DEFI_UNIVERSE_WIDEN === "off") {
+    return { minLiquidityUsd: 25e4, minVolume24Usd: 1e5, maxTokens: 40, pages: 3 };
+  }
+  return {
+    minLiquidityUsd: num("DEFI_UNIVERSE_MIN_LIQ_USD", 1e5),
+    minVolume24Usd: num("DEFI_UNIVERSE_MIN_VOL_USD", 5e4),
+    maxTokens: Math.floor(num("DEFI_UNIVERSE_MAX_TOKENS", 40)),
+    pages: Math.floor(num("DEFI_UNIVERSE_PAGES", 5))
+  };
+}
+var num;
+var init_defi_entry_truth = __esm({
+  "server/services/defi-entry-truth.ts"() {
+    "use strict";
+    num = (n, d) => {
+      const v = Number(process.env[n]);
+      return Number.isFinite(v) && v > 0 ? v : d;
+    };
+  }
+});
+
 // server/services/kalshi-perps.ts
 var kalshi_perps_exports = {};
 __export(kalshi_perps_exports, {
@@ -10321,17 +10410,17 @@ async function getPerpMarkets() {
         underlying: underlyingOfPerpTicker(String(m.ticker || "")) || "",
         title: String(m.title || ""),
         status: String(m.status || ""),
-        bid: num(m.bid),
-        ask: num(m.ask),
-        price: num(m.price),
-        contractSize: num(m.contract_size),
-        leverageEstimate: num(m.leverage_estimate),
-        volume24hContracts: num(m.volume_24h),
-        volume24hNotionalUsd: num(m.volume_24h_notional_value_dollars),
-        openInterest: num(m.open_interest),
-        openInterestNotionalUsd: num(m.open_interest_notional_value_dollars),
-        tickSize: num(m.tick_size),
-        fundingCap: num(m.funding_cap),
+        bid: num2(m.bid),
+        ask: num2(m.ask),
+        price: num2(m.price),
+        contractSize: num2(m.contract_size),
+        leverageEstimate: num2(m.leverage_estimate),
+        volume24hContracts: num2(m.volume_24h),
+        volume24hNotionalUsd: num2(m.volume_24h_notional_value_dollars),
+        openInterest: num2(m.open_interest),
+        openInterestNotionalUsd: num2(m.open_interest_notional_value_dollars),
+        tickSize: num2(m.tick_size),
+        fundingCap: num2(m.funding_cap),
         scheduleOpen: m.schedule?.is_open !== false,
         haltSources: Array.isArray(m.halt_sources) ? m.halt_sources.map(String) : []
       });
@@ -10361,22 +10450,22 @@ async function getPerpRiskParams() {
   const src = data?.risk_parameters ?? data ?? {};
   for (const [ticker, v] of Object.entries(src)) {
     map.set(ticker, {
-      initialMarginMultiplier: v?.initial_margin_multiplier != null ? num(v.initial_margin_multiplier) : null,
-      liquidationThreshold: v?.liquidation_margin_ratio_threshold != null ? num(v.liquidation_margin_ratio_threshold) : null
+      initialMarginMultiplier: v?.initial_margin_multiplier != null ? num2(v.initial_margin_multiplier) : null,
+      liquidationThreshold: v?.liquidation_margin_ratio_threshold != null ? num2(v.liquidation_margin_ratio_threshold) : null
     });
   }
   _riskCache = { at: Date.now(), map };
   return map;
 }
 function dist(d) {
-  const f = (x) => x == null || x === "" ? null : num(x);
+  const f = (x) => x == null || x === "" ? null : num2(x);
   return { o: f(d?.open), h: f(d?.high), l: f(d?.low), c: f(d?.close) };
 }
 function toBar(raw, intervalMin) {
   const endTs = Number(raw?.end_period_ts);
   if (!Number.isFinite(endTs) || endTs <= 0) return null;
   const bid = dist(raw.bid), ask = dist(raw.ask), px = dist(raw.price);
-  const prev = raw.price?.previous != null && raw.price.previous !== "" ? num(raw.price.previous) : null;
+  const prev = raw.price?.previous != null && raw.price.previous !== "" ? num2(raw.price.previous) : null;
   const mid = bid.c != null && ask.c != null ? (bid.c + ask.c) / 2 : bid.c ?? ask.c;
   const c = px.c ?? prev ?? mid;
   if (c == null || !(c > 0)) return null;
@@ -10390,10 +10479,10 @@ function toBar(raw, intervalMin) {
     h,
     l,
     c,
-    v: num(raw.volume),
+    v: num2(raw.volume),
     bid: { o: bid.o ?? c, h: bid.h ?? c, l: bid.l ?? c, c: bid.c ?? c },
     ask: { o: ask.o ?? c, h: ask.h ?? c, l: ask.l ?? c, c: ask.c ?? c },
-    openInterest: num(raw.open_interest)
+    openInterest: num2(raw.open_interest)
   };
 }
 async function getPerpCandles(ticker, intervalMin, minutesBack) {
@@ -10461,9 +10550,9 @@ async function getPerpTouch(ticker) {
     const data = await getJson(`/margin/markets/${encodeURIComponent(ticker)}/orderbook`);
     const bids = data?.orderbook?.bids ?? [];
     const asks = data?.orderbook?.asks ?? [];
-    const bid = bids.reduce((mx, lvl) => Math.max(mx, num(lvl?.[0])), 0);
+    const bid = bids.reduce((mx, lvl) => Math.max(mx, num2(lvl?.[0])), 0);
     const ask = asks.reduce((mn, lvl) => {
-      const p = num(lvl?.[0]);
+      const p = num2(lvl?.[0]);
       return p > 0 && (mn === 0 || p < mn) ? p : mn;
     }, 0);
     return bid > 0 && ask > bid ? { bid, ask } : null;
@@ -10473,13 +10562,13 @@ async function getPerpTouch(ticker) {
 }
 async function getPerpFundingHistory(ticker) {
   const data = await getJson(`/margin/funding_rates/historical?ticker=${encodeURIComponent(ticker)}`);
-  return (data?.funding_rates ?? []).map((r) => ({ fundingTimeMs: new Date(r.funding_time).getTime(), rate: num(r.funding_rate), markPrice: num(r.mark_price) })).filter((r) => Number.isFinite(r.fundingTimeMs) && r.fundingTimeMs > 0).sort((a, b) => a.fundingTimeMs - b.fundingTimeMs);
+  return (data?.funding_rates ?? []).map((r) => ({ fundingTimeMs: new Date(r.funding_time).getTime(), rate: num2(r.funding_rate), markPrice: num2(r.mark_price) })).filter((r) => Number.isFinite(r.fundingTimeMs) && r.fundingTimeMs > 0).sort((a, b) => a.fundingTimeMs - b.fundingTimeMs);
 }
 async function getPerpFundingEstimate(ticker) {
   try {
     const data = await getJson(`/margin/funding_rates/estimate?ticker=${encodeURIComponent(ticker)}`);
     const next = new Date(data?.next_funding_time).getTime();
-    return { rate: num(data?.funding_rate), nextFundingTimeMs: Number.isFinite(next) ? next : 0 };
+    return { rate: num2(data?.funding_rate), nextFundingTimeMs: Number.isFinite(next) ? next : 0 };
   } catch {
     return null;
   }
@@ -10502,13 +10591,13 @@ async function getPerpCorporateActions() {
   _caCache = { at: Date.now(), actions };
   return actions;
 }
-var PROD_HOST, DEMO_HOST, num, sleep, DEFAULT_INDEX_EXCLUDE, _marketsCache, MARKETS_TTL_MS, _riskCache, _candleCache, CANDLE_TTL_MS, TF_MINUTES, _caCache;
+var PROD_HOST, DEMO_HOST, num2, sleep, DEFAULT_INDEX_EXCLUDE, _marketsCache, MARKETS_TTL_MS, _riskCache, _candleCache, CANDLE_TTL_MS, TF_MINUTES, _caCache;
 var init_kalshi_perps = __esm({
   "server/services/kalshi-perps.ts"() {
     "use strict";
     PROD_HOST = "https://external-api.kalshi.com/trade-api/v2";
     DEMO_HOST = "https://external-api.demo.kalshi.co/trade-api/v2";
-    num = (v) => {
+    num2 = (v) => {
       const n = typeof v === "string" ? parseFloat(v) : Number(v);
       return Number.isFinite(n) ? n : 0;
     };
@@ -11020,19 +11109,19 @@ function priceImpactPct(notionalUsd, liquidityUsd) {
 }
 function solDexFeePct(dex) {
   const d = (dex || "").toLowerCase();
-  if (d.startsWith("pumpswap")) return num2("SOL_PAPER_FEE_PUMPSWAP_PCT", 0.25);
-  if (d.startsWith("pump")) return num2("SOL_PAPER_FEE_PUMPFUN_PCT", 1);
-  if (d.startsWith("raydium")) return num2("SOL_PAPER_FEE_RAYDIUM_PCT", 0.25);
-  if (d.startsWith("orca")) return num2("SOL_PAPER_FEE_ORCA_PCT", 0.3);
-  if (d.startsWith("meteora")) return num2("SOL_PAPER_FEE_METEORA_PCT", 0.3);
-  return num2("SOL_PAPER_FEE_DEFAULT_PCT", 0.3);
+  if (d.startsWith("pumpswap")) return num3("SOL_PAPER_FEE_PUMPSWAP_PCT", 0.25);
+  if (d.startsWith("pump")) return num3("SOL_PAPER_FEE_PUMPFUN_PCT", 1);
+  if (d.startsWith("raydium")) return num3("SOL_PAPER_FEE_RAYDIUM_PCT", 0.25);
+  if (d.startsWith("orca")) return num3("SOL_PAPER_FEE_ORCA_PCT", 0.3);
+  if (d.startsWith("meteora")) return num3("SOL_PAPER_FEE_METEORA_PCT", 0.3);
+  return num3("SOL_PAPER_FEE_DEFAULT_PCT", 0.3);
 }
 function estimateSolRoundTripCost(i) {
   const feePct = solDexFeePct(i.dex);
-  const slippagePct = num2("SOL_PAPER_SLIPPAGE_PCT", 0.5);
+  const slippagePct = num3("SOL_PAPER_SLIPPAGE_PCT", 0.5);
   const notionalUsd = i.solUsd && i.solUsd > 0 ? i.sizeSol * i.solUsd : 0;
-  const impactPct = priceImpactPct(notionalUsd, i.liquidityUsd) ?? num2("SOL_PAPER_IMPACT_FALLBACK_PCT", 1);
-  const txSol = num2("SOL_PAPER_TX_FEE_SOL", 1e-4);
+  const impactPct = priceImpactPct(notionalUsd, i.liquidityUsd) ?? num3("SOL_PAPER_IMPACT_FALLBACK_PCT", 1);
+  const txSol = num3("SOL_PAPER_TX_FEE_SOL", 1e-4);
   const networkPct = i.sizeSol > 0 ? Math.min(5, txSol / i.sizeSol * 100) : 0;
   const side = feePct + slippagePct + impactPct + networkPct;
   return { roundTripPct: 2 * side, perSide: { feePct, slippagePct, impactPct, networkPct } };
@@ -11041,22 +11130,22 @@ function estimateCryptoRoundTripBps(i) {
   const cap = Math.max(0, i.slippageCapBps || 0);
   const liq = i.liquidityUsd && i.liquidityUsd > 0 ? i.liquidityUsd : null;
   if (!liq) {
-    const perSide2 = num2("CRYPTO_PAPER_FEE_BPS", 30) + cap / 2;
+    const perSide2 = num3("CRYPTO_PAPER_FEE_BPS", 30) + cap / 2;
     return { roundTripBps: 2 * perSide2, perSideBps: perSide2, liquidityKnown: false };
   }
-  const deep = liq >= num2("CRYPTO_PAPER_DEEP_LIQ_USD", 5e6);
-  const feeBps = deep ? num2("CRYPTO_PAPER_FEE_DEEP_BPS", 5) : num2("CRYPTO_PAPER_FEE_BPS", 30);
-  const slipBps = num2("CRYPTO_PAPER_SLIPPAGE_BPS", 5);
+  const deep = liq >= num3("CRYPTO_PAPER_DEEP_LIQ_USD", 5e6);
+  const feeBps = deep ? num3("CRYPTO_PAPER_FEE_DEEP_BPS", 5) : num3("CRYPTO_PAPER_FEE_BPS", 30);
+  const slipBps = num3("CRYPTO_PAPER_SLIPPAGE_BPS", 5);
   const impactBps = Math.min(cap || Infinity, (priceImpactPct(i.notionalUsd, liq) ?? 0) * 100);
-  const gasBps = i.notionalUsd > 0 ? Math.min(100, num2("CRYPTO_PAPER_GAS_USD", 0.02) / i.notionalUsd * 1e4) : 0;
+  const gasBps = i.notionalUsd > 0 ? Math.min(100, num3("CRYPTO_PAPER_GAS_USD", 0.02) / i.notionalUsd * 1e4) : 0;
   const perSide = feeBps + slipBps + impactBps + gasBps;
   return { roundTripBps: 2 * perSide, perSideBps: perSide, liquidityKnown: true };
 }
-var num2;
+var num3;
 var init_paper_costs = __esm({
   "server/services/paper-costs.ts"() {
     "use strict";
-    num2 = (name, dflt) => {
+    num3 = (name, dflt) => {
       const v = Number(process.env[name]);
       return Number.isFinite(v) && v >= 0 ? v : dflt;
     };
@@ -11588,9 +11677,9 @@ async function openPaperTrade(t) {
   const target = dir === "short" ? t.entry * (1 - t.tpPct / 100) : t.entry * (1 + t.tpPct / 100);
   const { estimateCryptoRoundTripBps: estimateCryptoRoundTripBps2 } = await Promise.resolve().then(() => (init_paper_costs(), paper_costs_exports));
   const costBps = estimateCryptoRoundTripBps2({ notionalUsd: t.notionalUsd, liquidityUsd: t.liquidityUsd, slippageCapBps: Number(t.slippageBps) || 0 }).roundTripBps;
-  const costFloorMult = Number(process.env.CRYPTO_PAPER_COST_FLOOR_MULT ?? 3);
-  if (process.env.CRYPTO_ATR_LEVELS !== "off" && costFloorMult > 0 && t.slPct < costFloorMult * costBps / 100) {
-    return { ok: false, reason: `stop ${t.slPct.toFixed(2)}% is under ${costFloorMult}x the ${(costBps / 100).toFixed(2)}% round-trip cost` };
+  const { defiCostFloorOk: defiCostFloorOk2, defiCostFloorMult: defiCostFloorMult2 } = await Promise.resolve().then(() => (init_defi_entry_truth(), defi_entry_truth_exports));
+  if (!defiCostFloorOk2(t.slPct, costBps)) {
+    return { ok: false, reason: `cost floor: stop ${t.slPct.toFixed(2)}% is under ${defiCostFloorMult2()}x the ${(costBps / 100).toFixed(2)}% round-trip cost` };
   }
   if (openRows.length >= PAPER_MAX_OPEN()) {
     const freed = await evictOldestFlat(t.userId);
@@ -11659,11 +11748,11 @@ async function resolvePaperTrades(userId) {
         why = "time limit";
       }
     } else if (ageH >= paperMaxHoursFor(t.strategy) + 24) {
-      exit = t.entry_price;
-      why = "no price (closed flat)";
+      exit = 0;
+      why = "dead_no_price";
     }
     if (exit == null) continue;
-    const gross = (short ? t.entry_price - exit : exit - t.entry_price) / t.entry_price * 100;
+    const gross = why === "dead_no_price" ? short ? 100 : -100 : (short ? t.entry_price - exit : exit - t.entry_price) / t.entry_price * 100;
     const net = gross - Number(t.cost_bps || 0) / 100;
     const riskPct = Math.abs(t.entry_price - t.stop_loss) / t.entry_price * 100;
     const r = riskPct > 0 ? net / riskPct : 0;
@@ -20521,6 +20610,8 @@ __export(crypto_shadow_exports, {
   cryptoShadowAiJudgeOn: () => cryptoShadowAiJudgeOn,
   ensureCryptoShadowTables: () => ensureCryptoShadowTables,
   getCryptoShadowStatsText: () => getCryptoShadowStatsText,
+  gradeCryptoShadowClose: () => gradeCryptoShadowClose,
+  gradeCryptoShadowCloses: () => gradeCryptoShadowCloses,
   judgeCryptoShadowEntry: () => judgeCryptoShadowEntry,
   judgeStampFromConfirmation: () => judgeStampFromConfirmation,
   oldestFirst: () => oldestFirst,
@@ -20557,7 +20648,7 @@ function ensureCryptoShadowTables() {
         ADD COLUMN IF NOT EXISTS judge_confidence real, ADD COLUMN IF NOT EXISTS judge_reason text,
         ADD COLUMN IF NOT EXISTS judge_failure text`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context
         ADD COLUMN IF NOT EXISTS sentiment_fear_greed int, ADD COLUMN IF NOT EXISTS sentiment_crash_flag boolean,
-        ADD COLUMN IF NOT EXISTS sentiment_btc_24h double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_favor boolean`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_judge boolean`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_plan boolean`)).then(() => void 0).catch((e) => {
+        ADD COLUMN IF NOT EXISTS sentiment_btc_24h double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_favor boolean`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_judge boolean`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_plan boolean`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS brain_outcome_recorded boolean NOT NULL DEFAULT false`)).then(() => void 0).catch((e) => {
       _ensured3 = null;
       throw e;
     });
@@ -20618,7 +20709,7 @@ function aggregate(rows) {
       (g.get(k) ?? g.set(k, []).get(k)).push(v);
     }
   }
-  const minN = num3("CRYPTO_SHADOW_STATS_MIN_N", 15), fav = num3("CRYPTO_SHADOW_FAVOR_MEDIAN_PCT", 0.5), avd = num3("CRYPTO_SHADOW_AVOID_MEDIAN_PCT", 1);
+  const minN = num4("CRYPTO_SHADOW_STATS_MIN_N", 15), fav = num4("CRYPTO_SHADOW_FAVOR_MEDIAN_PCT", 0.5), avd = num4("CRYPTO_SHADOW_AVOID_MEDIAN_PCT", 1);
   return Array.from(g.entries()).map(([k, v]) => {
     const [strategy, dim, bucket] = k.split("|");
     const s = v.slice().sort((a, b) => a - b);
@@ -20970,11 +21061,11 @@ async function resolveCryptoShadowTrades(userId) {
         why = "time limit";
       }
     } else if (ageH >= t.max_hours + 24) {
-      exit = null;
-      why = "no price";
+      exit = short ? 0 : 0;
+      why = "dead_no_price";
     }
     if (!why) continue;
-    const gross = exit != null ? (short ? t.entry_price - exit : exit - t.entry_price) / t.entry_price * 100 : null;
+    const gross = why === "dead_no_price" ? short ? 100 : -100 : exit != null ? (short ? t.entry_price - exit : exit - t.entry_price) / t.entry_price * 100 : null;
     const net = gross != null ? gross - Number(t.cost_bps) / 100 : null;
     const r = net != null && t.sl_pct > 0 ? net / t.sl_pct : null;
     const upd = await pool.query(
@@ -20993,19 +21084,79 @@ async function resolveCryptoShadowTrades(userId) {
     );
     if (!upd.rowCount) continue;
     closed++;
-    await pool.query(
-      `UPDATE crypto_shadow_context SET closed_at=now(), exit_reason=$2, hold_minutes=$3, net_pct=$4 WHERE trade_id=$1`,
-      [t.id, why, ageH * 60, net]
-    ).catch(() => {
-    });
+    await gradeCryptoShadowClose(userId, { ...t, exit_reason: why, return_pct: net }, ageH);
   }
   return closed;
 }
+async function gradeCryptoShadowClose(userId, t, ageH) {
+  if (!defiShadowGradingOn()) return false;
+  try {
+    await ensureCryptoShadowTables();
+    const holdMin = (ageH ?? Math.max(0, (Date.now() - new Date(t.opened_at).getTime()) / 36e5)) * 60;
+    const net = t.return_pct != null ? Number(t.return_pct) : null;
+    await pool.query(
+      `INSERT INTO crypto_shadow_context (trade_id, user_id, strategy, symbol, direction, closed_at, exit_reason, hold_minutes, net_pct)
+       VALUES ($1,$2,$3,$4,$5,now(),$6,$7,$8)
+       ON CONFLICT (trade_id) DO UPDATE SET closed_at=COALESCE(crypto_shadow_context.closed_at, now()),
+         exit_reason=COALESCE(crypto_shadow_context.exit_reason, EXCLUDED.exit_reason),
+         hold_minutes=COALESCE(crypto_shadow_context.hold_minutes, EXCLUDED.hold_minutes),
+         net_pct=COALESCE(crypto_shadow_context.net_pct, EXCLUDED.net_pct)`,
+      [
+        t.id,
+        userId,
+        t.strategy,
+        t.symbol,
+        t.direction === "long" ? "long" : "short",
+        t.exit_reason ?? null,
+        holdMin,
+        net
+      ]
+    ).catch(() => {
+    });
+    if (net == null || t.brain_outcome_recorded) return true;
+    const { recordCryptoBrainOutcome: recordCryptoBrainOutcome2 } = await Promise.resolve().then(() => (init_crypto_brain(), crypto_brain_exports));
+    await recordCryptoBrainOutcome2({
+      userId,
+      symbol: t.symbol,
+      strategy: t.strategy || "unknown",
+      direction: t.direction === "long" ? "long" : "short",
+      entryConfidence: t.score ?? null,
+      returnPct: net,
+      holdingMinutes: Math.round(holdMin),
+      exitReason: `shadow ${t.exit_reason ?? "closed"}`,
+      profitLoss: (Number(t.notional_usd) || 20) * net / 100,
+      source: "shadow"
+    });
+    await pool.query(`UPDATE crypto_shadow_trades SET brain_outcome_recorded=true WHERE id=$1`, [t.id]).catch(() => {
+    });
+    return true;
+  } catch (e) {
+    console.error("[crypto-shadow] grade close failed (non-fatal):", e?.message ?? e);
+    return false;
+  }
+}
+async function gradeCryptoShadowCloses(userId) {
+  if (!defiShadowGradingOn()) return 0;
+  await ensureCryptoShadowTables();
+  const { rows } = await pool.query(
+    `SELECT t.* FROM crypto_shadow_trades t
+       LEFT JOIN crypto_shadow_context c ON c.trade_id = t.id
+      WHERE t.user_id=$1 AND t.status='closed' AND t.return_pct IS NOT NULL
+        AND (c.trade_id IS NULL OR c.closed_at IS NULL OR c.net_pct IS NULL
+             OR COALESCE(t.brain_outcome_recorded, false) = false)
+      ORDER BY t.closed_at ASC LIMIT 200`,
+    [userId]
+  ).catch(() => ({ rows: [] }));
+  let graded = 0;
+  for (const t of rows) if (await gradeCryptoShadowClose(userId, t)) graded++;
+  if (graded) console.warn(`[crypto-shadow] grading sweep graded ${graded} closed shadow trade(s) for user ${userId}`);
+  return graded;
+}
 async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, deps) {
-  if (!shadowAllEnabled()) return { opened: 0, closed: 0 };
+  if (!shadowAllEnabled()) return { opened: 0, closed: 0, costFloorSkips: 0 };
   await ensureCryptoShadowTables();
   const closed = await resolveCryptoShadowTrades(userId).catch(() => 0);
-  if (Date.now() - (_lastRun.get(userId) || 0) < EVERY_MS()) return { opened: 0, closed };
+  if (Date.now() - (_lastRun.get(userId) || 0) < EVERY_MS()) return { opened: 0, closed, costFloorSkips: 0 };
   _lastRun.set(userId, Date.now());
   const { isTokenizedAsset: isTokenizedAsset2, underlyingOf: underlyingOf2, paperMaxHoursFor: paperMaxHoursFor2 } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
   const { estimateCryptoRoundTripBps: estimateCryptoRoundTripBps2 } = await Promise.resolve().then(() => (init_paper_costs(), paper_costs_exports));
@@ -21018,9 +21169,9 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
   const btc = deps.universe("CBBTC") ? await deps.h1("CBBTC").catch(() => null) : null;
   const btcChange = btc ? pctChange(oldestFirst(btc.bars), 24) : null;
   const sStamp = sentimentStampOf(await getSentimentBrief().catch(() => null));
-  const lo = num3("CRYPTO_PAPER_SL_MIN", 1.5), hi = num3("CRYPTO_PAPER_SL_MAX", 12), atrMult = num3("CRYPTO_SL_ATR_MULT", 1.5), rr = num3("CRYPTO_MIN_RR", 2);
-  const floorMult = Number(process.env.CRYPTO_PAPER_COST_FLOOR_MULT ?? 3);
+  const lo = num4("CRYPTO_PAPER_SL_MIN", 1.5), hi = num4("CRYPTO_PAPER_SL_MAX", 12), atrMult = num4("CRYPTO_SL_ATR_MULT", 1.5), rr = num4("CRYPTO_MIN_RR", 2);
   let opened = 0;
+  let costFloorSkips = 0;
   const shadowCfg = { ...cfg, directionFilter: "both" };
   const plansOn = cryptoWatchPlansEnabled();
   let planStarved = false;
@@ -21078,7 +21229,10 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
       const short = direction !== "long";
       const slPct = Math.min(hi, Math.max(lo, h1.atr * atrMult / price * 100));
       const costBps = estimateCryptoRoundTripBps2({ notionalUsd: NOTIONAL(), liquidityUsd: uni.liquidityUsd, slippageCapBps }).roundTripBps + (uni.newToken ? Number(process.env.CRYPTO_MEME_EXTRA_COST_BPS ?? 200) : 0);
-      if (floorMult > 0 && slPct < floorMult * costBps / 100) continue;
+      if (!defiCostFloorOk(slPct, costBps)) {
+        costFloorSkips++;
+        continue;
+      }
       const stop = short ? price * (1 + slPct / 100) : price * (1 - slPct / 100);
       const target = short ? price * (1 - slPct * rr / 100) : price * (1 + slPct * rr / 100);
       const aligned = h4Trend == null ? null : short ? h4Trend === "BEARISH" : h4Trend === "BULLISH";
@@ -21127,6 +21281,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
       if (aligned === true) tags.push("htf_aligned");
       if (gated) tags.push("live_gate_would_block");
       if (uni.liquidityUsd < 25e4) tags.push("thin_pool");
+      tags.push("cost_floor_3x_pass");
       if (uni.newToken) tags.push("new_token");
       if (ctx.buy_share_h1 != null && ctx.buy_share_h1 > 0.65) tags.push("buyers_dominant");
       if (ctx.buy_share_h1 != null && ctx.buy_share_h1 < 0.45) tags.push("sellers_dominant");
@@ -21311,9 +21466,9 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
       opened++;
     }
   }
-  return { opened, closed };
+  return { opened, closed, costFloorSkips };
 }
-var num3, shadowAllEnabled, MAX_OPEN, MAX_PER_STRAT, COOLDOWN_MS, EVERY_MS, NOTIONAL, _ensured3, _statsCache, cryptoShadowAiJudgeOn, JUDGE_TIMEOUT_MS, NO_VERDICT, _judgeStatsCache, _pct, _r, _usd, toPlanSummary, _lastRun;
+var num4, shadowAllEnabled, MAX_OPEN, MAX_PER_STRAT, COOLDOWN_MS, EVERY_MS, NOTIONAL, _ensured3, _statsCache, cryptoShadowAiJudgeOn, JUDGE_TIMEOUT_MS, NO_VERDICT, _judgeStatsCache, _pct, _r, _usd, toPlanSummary, _lastRun;
 var init_crypto_shadow = __esm({
   "server/services/crypto-shadow.ts"() {
     "use strict";
@@ -21325,20 +21480,21 @@ var init_crypto_shadow = __esm({
     init_crypto_watch_plans();
     init_win_side_brain();
     init_win_side_lanes();
-    num3 = (n, d) => {
+    init_defi_entry_truth();
+    num4 = (n, d) => {
       const v = Number(process.env[n]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     shadowAllEnabled = () => process.env.CRYPTO_SHADOW_ALL !== "off";
-    MAX_OPEN = () => Math.floor(num3("CRYPTO_SHADOW_MAX_OPEN", 30));
-    MAX_PER_STRAT = () => Math.floor(num3("CRYPTO_SHADOW_MAX_PER_STRATEGY", 3));
-    COOLDOWN_MS = () => num3("CRYPTO_SHADOW_COOLDOWN_MIN", 60) * 6e4;
-    EVERY_MS = () => num3("CRYPTO_SHADOW_EVERY_MIN", 10) * 6e4;
-    NOTIONAL = () => num3("CRYPTO_SHADOW_NOTIONAL_USD", 20);
+    MAX_OPEN = () => Math.floor(num4("CRYPTO_SHADOW_MAX_OPEN", 30));
+    MAX_PER_STRAT = () => Math.floor(num4("CRYPTO_SHADOW_MAX_PER_STRATEGY", 3));
+    COOLDOWN_MS = () => num4("CRYPTO_SHADOW_COOLDOWN_MIN", 60) * 6e4;
+    EVERY_MS = () => num4("CRYPTO_SHADOW_EVERY_MIN", 10) * 6e4;
+    NOTIONAL = () => num4("CRYPTO_SHADOW_NOTIONAL_USD", 20);
     _ensured3 = null;
     _statsCache = /* @__PURE__ */ new Map();
     cryptoShadowAiJudgeOn = () => process.env.CRYPTO_SHADOW_AI_JUDGE !== "off";
-    JUDGE_TIMEOUT_MS = () => num3("CRYPTO_SHADOW_AI_JUDGE_TIMEOUT_MS", 3e4);
+    JUDGE_TIMEOUT_MS = () => num4("CRYPTO_SHADOW_AI_JUDGE_TIMEOUT_MS", 3e4);
     NO_VERDICT = (failure) => ({ verdict: "no_verdict", aiDirection: null, confidence: null, reason: null, failure });
     _judgeStatsCache = /* @__PURE__ */ new Map();
     _pct = (x) => `${x >= 0 ? "+" : ""}${x.toFixed(2)}%`;
@@ -23536,20 +23692,20 @@ async function laneMastery(lane, userId) {
   for (const r of rows) (by.get(r.strategy) ?? by.set(r.strategy, []).get(r.strategy)).push(r);
   return Array.from(by.entries()).map(([strategy, rs]) => computeMastery(strategy, rs, Date.now(), lane)).sort((a, b) => b.game.livePct - a.game.livePct || b.trades - a.trades);
 }
-var num4, brainExploreOn, brainLessonDecayOn, exploreDailyCap, exploreOneIn, lessonDecayDays, MASTERY_BAR, winsorizeR, clamp01, BRAIN_LANES;
+var num5, brainExploreOn, brainLessonDecayOn, exploreDailyCap, exploreOneIn, lessonDecayDays, MASTERY_BAR, winsorizeR, clamp01, BRAIN_LANES;
 var init_brain_self_teaching = __esm({
   "server/services/brain-self-teaching.ts"() {
     "use strict";
     init_db();
-    num4 = (key, dflt, lo, hi) => {
+    num5 = (key, dflt, lo, hi) => {
       const v = Number(process.env[key]);
       return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : dflt;
     };
     brainExploreOn = () => process.env.BRAIN_EXPLORE !== "off";
     brainLessonDecayOn = () => process.env.BRAIN_LESSON_DECAY !== "off";
-    exploreDailyCap = () => Math.floor(num4("BRAIN_EXPLORE_DAILY_CAP", 3, 0, 50));
-    exploreOneIn = () => Math.floor(num4("BRAIN_EXPLORE_ONE_IN", 10, 2, 100));
-    lessonDecayDays = () => num4("BRAIN_LESSON_DECAY_DAYS", 21, 1, 365);
+    exploreDailyCap = () => Math.floor(num5("BRAIN_EXPLORE_DAILY_CAP", 3, 0, 50));
+    exploreOneIn = () => Math.floor(num5("BRAIN_EXPLORE_ONE_IN", 10, 2, 100));
+    lessonDecayDays = () => num5("BRAIN_LESSON_DECAY_DAYS", 21, 1, 365);
     MASTERY_BAR = { trades: 50, avgR: 0.2, winRate: 0.4, maxDrawdownPct: 10, activeDays: 5, spanDays: 7 };
     winsorizeR = (r) => Math.max(-2, Math.min(5, r));
     clamp01 = (v) => Math.max(0, Math.min(1, v));
@@ -26574,7 +26730,7 @@ function logDecisionShadow(r) {
     _seen.set(k, Date.now());
     if (_seen.size > 5e3) _seen.clear();
   }
-  const num10 = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
+  const num11 = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
   void ensureDecisionShadowTable().then(() => pool.query(
     `INSERT INTO fx_decision_shadow (user_id, scan_id, symbol, session, hour_utc, lane, mode, acted, picked, ai_status,
        direction, score, terms, entry, sl, tp, gate_result)
@@ -26591,18 +26747,18 @@ function logDecisionShadow(r) {
       !!r.picked,
       r.aiStatus ?? null,
       r.direction ?? null,
-      num10(r.score),
+      num11(r.score),
       r.terms == null ? null : JSON.stringify(r.terms),
-      num10(r.entry),
-      num10(r.sl),
-      num10(r.tp),
+      num11(r.entry),
+      num11(r.sl),
+      num11(r.tp),
       r.gateResult ?? null
     ]
   )).then(async (res2) => {
     const id = res2?.rows?.[0]?.id;
     if (id == null || !r.picked) return;
     const { stampWinMind: stampWinMind2, strategyFamily: strategyFamily2 } = await Promise.resolve().then(() => (init_win_mind(), win_mind_exports));
-    const score = num10(r.score);
+    const score = num11(r.score);
     stampWinMind2({
       lane: "fx",
       userId: r.userId,
@@ -29175,19 +29331,19 @@ async function getSolShadowStatsText(userId, max = 12) {
     return "";
   }
 }
-var num5, MIN_N, FAVOR_PCT, AVOID_PCT, _ensured12, _trailColsEnsured, _cache5;
+var num6, MIN_N, FAVOR_PCT, AVOID_PCT, _ensured12, _trailColsEnsured, _cache5;
 var init_sol_shadow_stats = __esm({
   "server/services/sol-shadow-stats.ts"() {
     "use strict";
     init_db();
     init_sentiment_brief();
-    num5 = (name, dflt) => {
+    num6 = (name, dflt) => {
       const v = Number(process.env[name]);
       return Number.isFinite(v) && v > 0 ? v : dflt;
     };
-    MIN_N = () => num5("SOL_SHADOW_STATS_MIN_N", 15);
-    FAVOR_PCT = () => num5("SOL_SHADOW_FAVOR_MEDIAN_PCT", 1);
-    AVOID_PCT = () => num5("SOL_SHADOW_AVOID_MEDIAN_PCT", 2);
+    MIN_N = () => num6("SOL_SHADOW_STATS_MIN_N", 15);
+    FAVOR_PCT = () => num6("SOL_SHADOW_FAVOR_MEDIAN_PCT", 1);
+    AVOID_PCT = () => num6("SOL_SHADOW_AVOID_MEDIAN_PCT", 2);
     _ensured12 = null;
     _trailColsEnsured = null;
     _cache5 = /* @__PURE__ */ new Map();
@@ -29918,7 +30074,7 @@ async function runAllEngineShadowHook(input) {
       const refPrice = Number(input.extra?.refPrice);
       const liq = Number(input.extra?.liquidityUsd);
       const lastClose = input.candles[input.candles.length - 1]?.c;
-      const minLiq = num6("SOL_AES_MIN_LIQUIDITY_USD", 1e4);
+      const minLiq = num7("SOL_AES_MIN_LIQUIDITY_USD", 1e4);
       if (!mint || !(refPrice > 0) || !(lastClose > 0) || !solEntryPriceFresh(lastClose, refPrice) || !(liq >= minLiq)) return { opened: 0, signals: signals.length };
       const coinOpen = rows.some((r) => r.open && (r.mint === mint || r.symbol === input.symbol));
       if (coinOpen) return { opened: 0, signals: signals.length };
@@ -30057,7 +30213,7 @@ async function getStrategyEngineMatrix(userId) {
     note: "E = runner already existed on that engine \xB7 N = new shadow-first runner from the all-engines build. Counts are that engine's shadow book (existing + new rows share the book). Nothing here is live \u2014 promotion still needs mastery + your tap."
   };
 }
-var allEngineStrategiesOn, num6, MAX_PER_SYMBOL_CYCLE, MAX_PER_ENGINE_WINDOW, WINDOW_MS2, MIN_INTERVAL_MS, COOLDOWN_MS2, MAX_HOLD_HOURS, WIN_MIND_LANE, _lastRun2, _windowOpens, _series, SERIES_CAP, solMintHint, _predEnsured, _aesSweepAt;
+var allEngineStrategiesOn, num7, MAX_PER_SYMBOL_CYCLE, MAX_PER_ENGINE_WINDOW, WINDOW_MS2, MIN_INTERVAL_MS, COOLDOWN_MS2, MAX_HOLD_HOURS, WIN_MIND_LANE, _lastRun2, _windowOpens, _series, SERIES_CAP, solMintHint, _predEnsured, _aesSweepAt;
 var init_all_engine_strategies = __esm({
   "server/services/all-engine-strategies.ts"() {
     "use strict";
@@ -30069,16 +30225,16 @@ var init_all_engine_strategies = __esm({
     init_sol_liquidity_watchdog();
     init_sol_mechanics();
     allEngineStrategiesOn = () => process.env.ALL_ENGINE_STRATEGIES !== "off";
-    num6 = (name, dflt) => {
+    num7 = (name, dflt) => {
       const v = Number(process.env[name]);
       return Number.isFinite(v) && v > 0 ? v : dflt;
     };
-    MAX_PER_SYMBOL_CYCLE = () => Math.floor(num6("AES_MAX_PER_SYMBOL_CYCLE", 3));
-    MAX_PER_ENGINE_WINDOW = () => Math.floor(num6("AES_MAX_PER_ENGINE_WINDOW", 20));
-    WINDOW_MS2 = () => num6("AES_WINDOW_MIN", 10) * 6e4;
-    MIN_INTERVAL_MS = () => num6("AES_MIN_INTERVAL_MIN", 10) * 6e4;
-    COOLDOWN_MS2 = () => num6("AES_COOLDOWN_MIN", 60) * 6e4;
-    MAX_HOLD_HOURS = () => num6("AES_MAX_HOLD_HOURS", 48);
+    MAX_PER_SYMBOL_CYCLE = () => Math.floor(num7("AES_MAX_PER_SYMBOL_CYCLE", 3));
+    MAX_PER_ENGINE_WINDOW = () => Math.floor(num7("AES_MAX_PER_ENGINE_WINDOW", 20));
+    WINDOW_MS2 = () => num7("AES_WINDOW_MIN", 10) * 6e4;
+    MIN_INTERVAL_MS = () => num7("AES_MIN_INTERVAL_MIN", 10) * 6e4;
+    COOLDOWN_MS2 = () => num7("AES_COOLDOWN_MIN", 60) * 6e4;
+    MAX_HOLD_HOURS = () => num7("AES_MAX_HOLD_HOURS", 48);
     WIN_MIND_LANE = {
       fx: "fx",
       kalshi_perp: "kalshi_perp",
@@ -32144,13 +32300,13 @@ function perpSaMode(equityUsd) {
   return "standard";
 }
 function perpSaRiskPct(mode) {
-  if (mode === "survival") return num7("KALSHI_PERP_SA_SURVIVAL_RISK_PCT", 2);
-  if (mode === "growth") return num7("KALSHI_PERP_SA_GROWTH_RISK_PCT", 3);
+  if (mode === "survival") return num8("KALSHI_PERP_SA_SURVIVAL_RISK_PCT", 2);
+  if (mode === "growth") return num8("KALSHI_PERP_SA_GROWTH_RISK_PCT", 3);
   return null;
 }
 function perpSaMaxOpen(mode) {
-  if (mode === "survival") return Math.max(1, Math.floor(num7("KALSHI_PERP_SA_SURVIVAL_MAX_OPEN", 1)));
-  if (mode === "growth") return Math.max(1, Math.floor(num7("KALSHI_PERP_SA_GROWTH_MAX_OPEN", 2)));
+  if (mode === "survival") return Math.max(1, Math.floor(num8("KALSHI_PERP_SA_SURVIVAL_MAX_OPEN", 1)));
+  if (mode === "growth") return Math.max(1, Math.floor(num8("KALSHI_PERP_SA_GROWTH_MAX_OPEN", 2)));
   return null;
 }
 function floorToIncrement(x, increment = SA_MIN_INCREMENT()) {
@@ -32202,22 +32358,22 @@ function perpLossStreak(closesNewestFirst) {
   }
   return n;
 }
-var num7, smallAccountEnabled, SA_SURVIVAL_MAX_USD, SA_GROWTH_MAX_USD, SA_NOTIONAL_CAP_USD, SA_EQUITY_FLOOR_USD, SA_LOSS_STREAK, SA_MIN_INCREMENT;
+var num8, smallAccountEnabled, SA_SURVIVAL_MAX_USD, SA_GROWTH_MAX_USD, SA_NOTIONAL_CAP_USD, SA_EQUITY_FLOOR_USD, SA_LOSS_STREAK, SA_MIN_INCREMENT;
 var init_kalshi_perp_small_account = __esm({
   "server/services/kalshi-perp-small-account.ts"() {
     "use strict";
     init_runtime_state();
-    num7 = (n, d) => {
+    num8 = (n, d) => {
       const v = Number(process.env[n]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     smallAccountEnabled = () => process.env.KALSHI_PERP_SMALL_ACCOUNT !== "off";
-    SA_SURVIVAL_MAX_USD = () => num7("KALSHI_PERP_SA_SURVIVAL_MAX_USD", 100);
-    SA_GROWTH_MAX_USD = () => num7("KALSHI_PERP_SA_GROWTH_MAX_USD", 1e3);
-    SA_NOTIONAL_CAP_USD = () => num7("KALSHI_PERP_SA_NOTIONAL_CAP_USD", 250);
-    SA_EQUITY_FLOOR_USD = () => num7("KALSHI_PERP_SA_EQUITY_FLOOR_USD", 10);
-    SA_LOSS_STREAK = () => Math.max(1, Math.floor(num7("KALSHI_PERP_SA_LOSS_STREAK", 3)));
-    SA_MIN_INCREMENT = () => num7("KALSHI_PERP_SA_MIN_INCREMENT", 0.02);
+    SA_SURVIVAL_MAX_USD = () => num8("KALSHI_PERP_SA_SURVIVAL_MAX_USD", 100);
+    SA_GROWTH_MAX_USD = () => num8("KALSHI_PERP_SA_GROWTH_MAX_USD", 1e3);
+    SA_NOTIONAL_CAP_USD = () => num8("KALSHI_PERP_SA_NOTIONAL_CAP_USD", 250);
+    SA_EQUITY_FLOOR_USD = () => num8("KALSHI_PERP_SA_EQUITY_FLOOR_USD", 10);
+    SA_LOSS_STREAK = () => Math.max(1, Math.floor(num8("KALSHI_PERP_SA_LOSS_STREAK", 3)));
+    SA_MIN_INCREMENT = () => num8("KALSHI_PERP_SA_MIN_INCREMENT", 0.02);
   }
 });
 
@@ -33855,7 +34011,7 @@ function startKalshiPerpLive() {
   setInterval(tick, 6e4).unref?.();
   console.log(perpLiveEnabled() ? "[kalshi-perp-live] started \u2014 LIVE perp lane: entries require arm + promotion bar + margin-enabled, re-verified every cycle." : "[kalshi-perp-live] started with KALSHI_PERP_LIVE=off \u2014 entries disabled; exit monitoring + reconciliation active.");
 }
-var num8, perpLiveEnabled, NOTIONAL2, MAX_OPEN2, MAX_PER_STRAT2, MAX_ORDERS_DAY, MAX_EQUITY_PCT, ASSUMED_LEVERAGE, DAILY_LOSS_PCT, SIGNAL_MAX_AGE_MIN, EXIT_SLIPPAGE_PCT, ERROR_STORM_LIMIT, ERROR_PAUSE_MS, AMBIGUOUS_ABANDON_MS, ARM_SCOPES, STATE_SCOPE, defaultState, utcDayKey, _exitWatermark, _livePeakEnsured, _ownerId, _started2;
+var num9, perpLiveEnabled, NOTIONAL2, MAX_OPEN2, MAX_PER_STRAT2, MAX_ORDERS_DAY, MAX_EQUITY_PCT, ASSUMED_LEVERAGE, DAILY_LOSS_PCT, SIGNAL_MAX_AGE_MIN, EXIT_SLIPPAGE_PCT, ERROR_STORM_LIMIT, ERROR_PAUSE_MS, AMBIGUOUS_ABANDON_MS, ARM_SCOPES, STATE_SCOPE, defaultState, utcDayKey, _exitWatermark, _livePeakEnsured, _ownerId, _started2;
 var init_kalshi_perp_live = __esm({
   "server/services/kalshi-perp-live.ts"() {
     "use strict";
@@ -33871,20 +34027,20 @@ var init_kalshi_perp_live = __esm({
     init_kalshi_stock_shadow();
     init_kalshi_perp_costs();
     init_kalshi_perp_small_account();
-    num8 = (n, d) => {
+    num9 = (n, d) => {
       const v = Number(process.env[n]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     perpLiveEnabled = () => process.env.KALSHI_PERP_LIVE !== "off";
-    NOTIONAL2 = () => num8("KALSHI_PERP_LIVE_NOTIONAL_USD", 250);
-    MAX_OPEN2 = () => Math.max(1, Math.floor(num8("KALSHI_PERP_LIVE_MAX_OPEN", 3)));
-    MAX_PER_STRAT2 = () => Math.max(1, Math.floor(num8("KALSHI_PERP_LIVE_MAX_PER_STRATEGY", 2)));
-    MAX_ORDERS_DAY = () => Math.max(1, Math.floor(num8("KALSHI_PERP_LIVE_MAX_ORDERS_PER_DAY", 10)));
-    MAX_EQUITY_PCT = () => num8("KALSHI_PERP_LIVE_MAX_EQUITY_PCT_PER_TRADE", 25);
-    ASSUMED_LEVERAGE = () => num8("KALSHI_PERP_LIVE_ASSUMED_LEVERAGE", 5);
-    DAILY_LOSS_PCT = () => num8("KALSHI_PERP_LIVE_DAILY_LOSS_PCT", 5);
-    SIGNAL_MAX_AGE_MIN = () => num8("KALSHI_PERP_LIVE_SIGNAL_MAX_AGE_MIN", 10);
-    EXIT_SLIPPAGE_PCT = () => num8("KALSHI_PERP_LIVE_EXIT_SLIPPAGE_PCT", 0.5);
+    NOTIONAL2 = () => num9("KALSHI_PERP_LIVE_NOTIONAL_USD", 250);
+    MAX_OPEN2 = () => Math.max(1, Math.floor(num9("KALSHI_PERP_LIVE_MAX_OPEN", 3)));
+    MAX_PER_STRAT2 = () => Math.max(1, Math.floor(num9("KALSHI_PERP_LIVE_MAX_PER_STRATEGY", 2)));
+    MAX_ORDERS_DAY = () => Math.max(1, Math.floor(num9("KALSHI_PERP_LIVE_MAX_ORDERS_PER_DAY", 10)));
+    MAX_EQUITY_PCT = () => num9("KALSHI_PERP_LIVE_MAX_EQUITY_PCT_PER_TRADE", 25);
+    ASSUMED_LEVERAGE = () => num9("KALSHI_PERP_LIVE_ASSUMED_LEVERAGE", 5);
+    DAILY_LOSS_PCT = () => num9("KALSHI_PERP_LIVE_DAILY_LOSS_PCT", 5);
+    SIGNAL_MAX_AGE_MIN = () => num9("KALSHI_PERP_LIVE_SIGNAL_MAX_AGE_MIN", 10);
+    EXIT_SLIPPAGE_PCT = () => num9("KALSHI_PERP_LIVE_EXIT_SLIPPAGE_PCT", 0.5);
     ERROR_STORM_LIMIT = 3;
     ERROR_PAUSE_MS = 30 * 6e4;
     AMBIGUOUS_ABANDON_MS = 15 * 6e4;
@@ -44685,7 +44841,7 @@ async function runFxModelsCycle(userId, ctx) {
          ON CONFLICT (user_id, symbol, day, hour_utc) DO UPDATE SET day_type=EXCLUDED.day_type, auto_model=EXCLUDED.auto_model,
            trend_score=EXCLUDED.trend_score, adx_m15=EXCLUDED.adx_m15, rel_volume=EXCLUDED.rel_volume, atr=EXCLUDED.atr,
            h1_trend=EXCLUDED.h1_trend, h4_trend=EXCLUDED.h4_trend, features=EXCLUDED.features`,
-        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num9(snap.adx), num9(snap.relativeVolume), num9(snap.atr), h1?.trend ?? null, h4?.trend ?? null, JSON.stringify(features)]
+        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num10(snap.adx), num10(snap.relativeVolume), num10(snap.atr), h1?.trend ?? null, h4?.trend ?? null, JSON.stringify(features)]
       ).catch(() => {
       });
       const candle = Math.floor(now.getTime() / 36e5);
@@ -44709,7 +44865,7 @@ async function runFxModelsCycle(userId, ctx) {
     console.error("[fx-models] cycle failed (non-fatal):", e?.message || e);
   }
 }
-function num9(x) {
+function num10(x) {
   const n = Number(x);
   return Number.isFinite(n) ? n : null;
 }
@@ -45705,7 +45861,7 @@ async function runCryptoModelsCycle(userId, symbols) {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULL,$11,$12,$13::jsonb,'crypto')
          ON CONFLICT (user_id, symbol, day, hour_utc) DO UPDATE SET day_type=EXCLUDED.day_type, auto_model=EXCLUDED.auto_model, trend_score=EXCLUDED.trend_score,
            adx_m15=EXCLUDED.adx_m15, rel_volume=EXCLUDED.rel_volume, h1_trend=EXCLUDED.h1_trend, h4_trend=EXCLUDED.h4_trend, features=EXCLUDED.features, engine='crypto'`,
-        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num9(adx), num9(relVolume), t1, t4, JSON.stringify(features)]
+        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num10(adx), num10(relVolume), t1, t4, JSON.stringify(features)]
       ).catch(() => {
       });
       lastShadowCandle.set(key, candle);
@@ -50932,7 +51088,7 @@ async function refreshDefiUniverse(chain) {
   const { discoverDefiTokens: discoverDefiTokens2 } = await Promise.resolve().then(() => (init_defi_market_data(), defi_market_data_exports));
   const { isTokenizedAsset: _isTokenizedAsset } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
   const STABLE = /^(USDT|USDC|USDBC|USDC\.E|DAI|USDE|SUSDE|FDUSD|TUSD|USDS|PYUSD|EURC|EURS|LUSD|CRVUSD|GHO|USD\+|USDZ|FRAX|MIM|USDP|BUSD|USD0|USDX|DOLA|AXLUSDC|USDM|USDB)$/i;
-  const tokens = (await discoverDefiTokens2(chain)).filter((t) => {
+  const tokens = (await discoverDefiTokens2(chain, defiUniverseOpts())).filter((t) => {
     const sym = String(t.symbol || "").toUpperCase();
     if (STABLE.test(sym)) return false;
     if (/^(S|W|ST|A|C|Y)?USD[A-Z0-9.+]*$/i.test(sym)) return false;
@@ -52416,7 +52572,10 @@ async function executeSignalSingle(service, connection, userId, symbol, result, 
 }
 async function scanOneUser(userId) {
   const config = await storage.getUserCryptocomEngineConfig(userId);
-  if (!config || !config.isActive) return;
+  if (!config || !config.isActive) {
+    await stampEntryTruth(!config ? "no_config" : "config_inactive");
+    return;
+  }
   try {
     const { getPaperSettings: getPaperSettings2, resolvePaperTrades: resolvePaperTrades2 } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
     const _ps = await getPaperSettings2(userId);
@@ -52451,13 +52610,17 @@ async function scanOneUser(userId) {
   }
   const now = Date.now();
   const last3 = lastScanAt.get(userId) || 0;
-  if (now - last3 < Math.max(MIN_SCAN_INTERVAL_MS, config.scanIntervalMs)) return;
+  if (now - last3 < Math.max(MIN_SCAN_INTERVAL_MS, config.scanIntervalMs)) {
+    await stampEntryTruth("scan_throttled");
+    return;
+  }
   lastScanAt.set(userId, now);
   const isDefi = config.executionVenue === "defi";
   const isHyperliquid = config.executionVenue === "hyperliquid";
   const connections = await storage.getUserCryptocomConnections(userId);
   const activeConn = connections.find((c) => c.isActive);
   if (!activeConn && !isDefi && !isHyperliquid) {
+    await stampEntryTruth("no_active_connection");
     await storage.createCryptocomEngineActivity({ userId, symbol: "\u2014", decision: "error", reasoning: "No active Crypto.com connection.", score: null, price: null, dailyChangePercent: null, source: "cryptocom", strategy: null });
     return;
   }
@@ -52493,6 +52656,7 @@ async function scanOneUser(userId) {
       _modelUniverse.set(userId, { symbols: allSymbols.slice(0, 40), chain: config.defiChain || "base" });
       console.log(`[cryptocom-scanner] DeFi universe on ${config.defiChain || "base"}: ${allSymbols.length} tokens`);
     } catch (e) {
+      await stampEntryTruth(`discovery_failed: ${e?.message ?? e}`);
       await storage.createCryptocomEngineActivity({ userId, symbol: "\u2014", decision: "error", reasoning: `DeFi token discovery failed (${e?.message}) \u2014 skipping this scan rather than trading a stale or wrong universe.`, score: null, price: null, dailyChangePercent: null, source: "cryptocom", strategy: null });
       return;
     }
@@ -52519,68 +52683,100 @@ async function scanOneUser(userId) {
     } catch {
     }
   }
-  try {
-    const _chainS = config.defiChain || "base";
-    const _defiSyms = symbols.filter((s) => !!getDefiUniverseEntry(s, _chainS));
-    if (process.env.CRYPTO_PORTS !== "off" && process.env.CRYPTO_RUNNER_MEME_VELOCITY !== "off") {
-      try {
-        const { discoverNewPoolTokens: discoverNewPoolTokens2 } = await Promise.resolve().then(() => (init_defi_market_data(), defi_market_data_exports));
-        const { isTokenizedAsset: _rwa } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
-        for (const t of await discoverNewPoolTokens2(_chainS, Number(process.env.CRYPTO_MEME_MIN_LIQ_USD ?? 25e3))) {
-          const k = universeKey(_chainS, t.symbol);
-          if (_rwa(t.symbol) || defiUniverse.has(k) && !defiUniverse.get(k).newToken) continue;
-          defiUniverse.set(k, { chain: _chainS, address: t.address, poolAddress: t.poolAddress, priceUsd: t.priceUsd, liquidityUsd: t.liquidityUsd, volume24Usd: t.volume24Usd, flow: t.flow, newToken: true });
-          if (!_defiSyms.includes(t.symbol)) _defiSyms.push(t.symbol);
-        }
-      } catch {
-      }
-    }
-    if (_defiSyms.length) {
-      const { runCryptoShadowAll: runCryptoShadowAll2 } = await Promise.resolve().then(() => (init_crypto_shadow(), crypto_shadow_exports));
-      const { makePortRunners: makePortRunners2, runnerEnabled: runnerEnabled2 } = await Promise.resolve().then(() => (init_crypto_ports(), crypto_ports_exports));
-      const _shadowRunners = {
-        ...Object.fromEntries(Object.entries(STRATEGY_RUNNERS).filter(([id]) => runnerEnabled2(id))),
-        ...makePortRunners2(fetchBars, (sym) => getDefiUniverseEntry(sym, _chainS))
-      };
-      const _r2 = await runCryptoShadowAll2(userId, config, _defiSyms, _chainS, config.defiSlippageBps ?? 100, {
-        runners: _shadowRunners,
-        gate: (sym, r, c) => applySignalGates(sym, r, c),
-        universe: (sym) => getDefiUniverseEntry(sym, _chainS),
-        h1: (sym) => h1Atr(sym, _chainS, getDefiUniverseEntry(sym, _chainS)?.poolAddress)
-      });
-      if (_r2.opened > 0) await storage.createCryptocomEngineActivity({ userId, symbol: "\u2014", decision: "watching", strategy: "shadow_all", reasoning: `\u{1F576}\uFE0F SHADOW (all strategies): ${_r2.opened} virtual entr${_r2.opened > 1 ? "ies" : "y"} recorded \u2014 no wallet, not paper.`, score: null, price: null, dailyChangePercent: null, source: "cryptocom" }).catch(() => {
-      });
-      await (async () => {
+  const _shadowWork = (async () => {
+    try {
+      const _chainS = config.defiChain || "base";
+      const _defiSyms = symbols.filter((s) => !!getDefiUniverseEntry(s, _chainS));
+      if (process.env.CRYPTO_PORTS !== "off" && process.env.CRYPTO_RUNNER_MEME_VELOCITY !== "off") {
         try {
-          const aes = await Promise.resolve().then(() => (init_all_engine_strategies(), all_engine_strategies_exports));
-          if (!aes.allEngineStrategiesOn()) return;
-          for (const symbol of _defiSyms.slice(0, 12)) {
-            const uni = getDefiUniverseEntry(symbol, _chainS);
-            if (!uni?.poolAddress || uni.newToken) continue;
-            if (!aes.aesShouldRun("crypto", userId, symbol)) continue;
-            const bars = await fetchBars(symbol, "1h", 120, _chainS).catch(() => []);
-            if (bars.length < 35) continue;
-            const { underlyingOf: underlyingOf2 } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
-            await aes.runAllEngineShadowHook({
-              engine: "crypto",
-              userId,
-              symbol,
-              seriesKind: "ohlcv",
-              candles: bars.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })),
-              extra: { underlying: underlyingOf2(symbol), chain: _chainS, tokenAddress: uni.address, poolAddress: uni.poolAddress }
-            }).catch(() => ({ opened: 0, signals: 0 }));
+          const { discoverNewPoolTokens: discoverNewPoolTokens2 } = await Promise.resolve().then(() => (init_defi_market_data(), defi_market_data_exports));
+          const { isTokenizedAsset: _rwa } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
+          for (const t of await discoverNewPoolTokens2(_chainS, Number(process.env.CRYPTO_MEME_MIN_LIQ_USD ?? 25e3))) {
+            const k = universeKey(_chainS, t.symbol);
+            if (_rwa(t.symbol) || defiUniverse.has(k) && !defiUniverse.get(k).newToken) continue;
+            defiUniverse.set(k, { chain: _chainS, address: t.address, poolAddress: t.poolAddress, priceUsd: t.priceUsd, liquidityUsd: t.liquidityUsd, volume24Usd: t.volume24Usd, flow: t.flow, newToken: true });
+            if (!_defiSyms.includes(t.symbol)) _defiSyms.push(t.symbol);
           }
         } catch {
         }
-      })();
+      }
+      if (_defiSyms.length) {
+        const { runCryptoShadowAll: runCryptoShadowAll2 } = await Promise.resolve().then(() => (init_crypto_shadow(), crypto_shadow_exports));
+        const { makePortRunners: makePortRunners2, runnerEnabled: runnerEnabled2 } = await Promise.resolve().then(() => (init_crypto_ports(), crypto_ports_exports));
+        const _shadowRunners = {
+          ...Object.fromEntries(Object.entries(STRATEGY_RUNNERS).filter(([id]) => runnerEnabled2(id))),
+          ...makePortRunners2(fetchBars, (sym) => getDefiUniverseEntry(sym, _chainS))
+        };
+        const _r2 = await runCryptoShadowAll2(userId, config, _defiSyms, _chainS, config.defiSlippageBps ?? 100, {
+          runners: _shadowRunners,
+          gate: (sym, r, c) => applySignalGates(sym, r, c),
+          universe: (sym) => getDefiUniverseEntry(sym, _chainS),
+          h1: (sym) => h1Atr(sym, _chainS, getDefiUniverseEntry(sym, _chainS)?.poolAddress)
+        });
+        if (_r2.opened > 0 || _r2.costFloorSkips > 0) await storage.createCryptocomEngineActivity({ userId, symbol: "\u2014", decision: "watching", strategy: "shadow_all", reasoning: `\u{1F576}\uFE0F SHADOW (all strategies): ${_r2.opened} virtual entr${_r2.opened > 1 ? "ies" : "y"} recorded \u2014 no wallet, not paper.${_r2.costFloorSkips ? ` Cost floor (SL<3x cost) skipped ${_r2.costFloorSkips}.` : ""}`, score: null, price: null, dailyChangePercent: null, source: "cryptocom" }).catch(() => {
+        });
+        await (async () => {
+          try {
+            const aes = await Promise.resolve().then(() => (init_all_engine_strategies(), all_engine_strategies_exports));
+            if (!aes.allEngineStrategiesOn()) return;
+            for (const symbol of _defiSyms.slice(0, 12)) {
+              const uni = getDefiUniverseEntry(symbol, _chainS);
+              if (!uni?.poolAddress || uni.newToken) continue;
+              if (!aes.aesShouldRun("crypto", userId, symbol)) continue;
+              const bars = await fetchBars(symbol, "1h", 120, _chainS).catch(() => []);
+              if (bars.length < 35) continue;
+              const { underlyingOf: underlyingOf2 } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
+              await aes.runAllEngineShadowHook({
+                engine: "crypto",
+                userId,
+                symbol,
+                seriesKind: "ohlcv",
+                candles: bars.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })),
+                extra: { underlying: underlyingOf2(symbol), chain: _chainS, tokenAddress: uni.address, poolAddress: uni.poolAddress }
+              }).catch(() => ({ opened: 0, signals: 0 }));
+            }
+          } catch {
+          }
+        })();
+      }
+    } catch (e) {
+      console.error("[crypto-shadow] lane failed (non-fatal):", e?.message ?? e);
     }
-  } catch (e) {
-    console.error("[crypto-shadow] lane failed (non-fatal):", e?.message ?? e);
+  })();
+  const _shadowBudgetMs = Number(process.env.DEFI_SHADOW_BUDGET_MS ?? 25e3);
+  if (_shadowBudgetMs > 0) {
+    const _shadowOutcome = await Promise.race([
+      _shadowWork.then(() => "done"),
+      new Promise((r) => setTimeout(() => r("timeout"), _shadowBudgetMs))
+    ]);
+    if (_shadowOutcome === "timeout") {
+      console.warn(`[cryptocom-scanner] shadow lane exceeded ${_shadowBudgetMs / 1e3}s for user ${userId} \u2014 entry loop proceeds, shadow continues in background`);
+      await stampEntryTruth("shadow_lane_slow_entry_loop_proceeds");
+    }
+  } else {
+    await _shadowWork;
   }
+  let _signalsSeen = 0;
+  let _entryAttempts = 0;
+  let _entryReason = symbols.length ? "entry_loop_reached" : "universe_empty";
+  await stampEntryTruth(_entryReason, {
+    entry_last_attempt_at: /* @__PURE__ */ new Date(),
+    entry_universe_size: allSymbols.length,
+    entry_signals_seen: 0,
+    entry_attempts: 0
+  });
   for (const symbol of symbols) {
     try {
       const result = await scanSymbol(symbol, config);
       await storage.createCryptocomEngineActivity({ userId, symbol, decision: result.decision, reasoning: result.reasoning, score: result.score, price: result.price, dailyChangePercent: result.dailyChangePercent, source: "cryptocom", strategy: result.strategy });
+      if (result.decision === "signal") {
+        _signalsSeen++;
+        if (!canAutoExecute) {
+          _entryReason = "auto_execute_off";
+          await storage.createCryptocomEngineActivity({ userId, symbol, decision: "skipped", strategy: result.strategy, reasoning: `${symbol}: signal seen but auto-execution is OFF (paper off / enableAutoExecution off) \u2014 no entry attempted.`, score: result.score, price: result.price, dailyChangePercent: result.dailyChangePercent, source: "cryptocom" }).catch(() => {
+          });
+        }
+      }
       if (result.decision === "signal" && canAutoExecute) {
         if (config.cryptoBrainEnabled !== false && config.cryptoBrainGating) {
           if (!cryptoBrainReady(userId)) {
@@ -52645,6 +52841,9 @@ async function scanOneUser(userId) {
           });
         }
         if (tradeAllowed) {
+          _entryAttempts++;
+          _entryReason = "entry_attempted";
+          await stampEntryTruth("entry_attempted", { entry_last_attempt_at: /* @__PURE__ */ new Date() });
           await executeSignal(service, conn, userId, symbol, result, config).catch((e) => console.error(`[cryptocom-scanner] executeSignal failed for ${symbol}:`, e.message));
         } else {
           await storage.createCryptocomEngineActivity({ userId, symbol, decision: "skipped", strategy: result.strategy, reasoning: `${symbol}: signal confirmed by quant scan, but Dual-Vote Consensus blocked execution.`, score: result.score, price: result.price, dailyChangePercent: result.dailyChangePercent, source: "cryptocom" });
@@ -52654,6 +52853,14 @@ async function scanOneUser(userId) {
       await storage.createCryptocomEngineActivity({ userId, symbol, decision: "error", reasoning: `Scan failed for ${symbol}: ${err.message}`, score: null, price: null, dailyChangePercent: null, source: "cryptocom", strategy: config.strategyMode });
     }
   }
+  if (_entryReason === "entry_loop_reached") {
+    _entryReason = _signalsSeen ? "signals_seen_no_entry" : "no_signals";
+  }
+  await stampEntryTruth(_entryReason, {
+    entry_universe_size: allSymbols.length,
+    entry_signals_seen: _signalsSeen,
+    entry_attempts: _entryAttempts
+  });
 }
 async function runInPool(items, limit, fn) {
   let next = 0;
@@ -52744,6 +52951,25 @@ async function runCryptocomEngineScan() {
         });
       });
     });
+    await phase("shadow_grading");
+    try {
+      const { pool: _gp } = await Promise.resolve().then(() => (init_db(), db_exports));
+      const { rows: _shadowUsers } = await _gp.query(
+        `SELECT DISTINCT user_id FROM crypto_shadow_trades
+          WHERE status='open' OR (status='closed' AND return_pct IS NOT NULL
+            AND COALESCE(brain_outcome_recorded, false) = false)
+          LIMIT 20`
+      ).catch(() => ({ rows: [] }));
+      for (const r of _shadowUsers) {
+        await runUserBounded(`shadow-grade:${r.user_id}`, 2e4, async () => {
+          const sh = await Promise.resolve().then(() => (init_crypto_shadow(), crypto_shadow_exports));
+          await sh.resolveCryptoShadowTrades(r.user_id).catch(() => 0);
+          await sh.gradeCryptoShadowCloses(r.user_id).catch(() => 0);
+        });
+      }
+    } catch (e) {
+      console.error("[cryptocom-scanner] shadow grading sweep failed (non-fatal):", e?.message ?? e);
+    }
     await phase("entry_scan:list_configs");
     const configs = await storage.getAllActiveCryptocomEngineConfigs();
     await runInPool(rotate(configs, _cycleNo), USER_CONCURRENCY, async (config) => {
@@ -52770,6 +52996,38 @@ async function runCryptocomEngineScan() {
   } finally {
     await hbFinishScan(Date.now() - _scanT0);
     if (ownedHere) await releaseCryptoRunLock();
+  }
+}
+function ensureEntryTruthColumns() {
+  if (!_entryColsEnsured) {
+    _entryColsEnsured = (async () => {
+      const { pool: pool2 } = await Promise.resolve().then(() => (init_db(), db_exports));
+      await pool2.query(`CREATE TABLE IF NOT EXISTS crypto_engine_heartbeat (
+        id integer PRIMARY KEY DEFAULT 1, worker_id text, booted_at timestamptz,
+        tick_at timestamptz, scan_started_at timestamptz, scan_finished_at timestamptz,
+        last_duration_ms integer, phase text, skipped_ticks integer NOT NULL DEFAULT 0,
+        scans_completed integer NOT NULL DEFAULT 0, last_error text,
+        updated_at timestamptz NOT NULL DEFAULT now())`);
+      await pool2.query(`ALTER TABLE crypto_engine_heartbeat
+        ADD COLUMN IF NOT EXISTS entry_last_attempt_at timestamptz,
+        ADD COLUMN IF NOT EXISTS entry_last_reason text,
+        ADD COLUMN IF NOT EXISTS entry_last_reason_at timestamptz,
+        ADD COLUMN IF NOT EXISTS entry_universe_size integer,
+        ADD COLUMN IF NOT EXISTS entry_signals_seen integer,
+        ADD COLUMN IF NOT EXISTS entry_attempts integer`);
+    })().catch((e) => {
+      _entryColsEnsured = null;
+      throw e;
+    });
+  }
+  return _entryColsEnsured;
+}
+async function stampEntryTruth(reason, extra = {}) {
+  if (!defiEntryTruthOn()) return;
+  try {
+    await ensureEntryTruthColumns();
+    await hb({ entry_last_reason: reason.slice(0, 300), entry_last_reason_at: /* @__PURE__ */ new Date(), ...extra });
+  } catch {
   }
 }
 async function hb(fields) {
@@ -52983,7 +53241,7 @@ function startCryptocomEngineScanner() {
   };
   tryStart();
 }
-var MIN_SCAN_INTERVAL_MS, lastScanAt, scanCursor, defiUniverse, CRYPTO_SL_ATR_MULT, CRYPTO_MIN_RR, _modelUniverse, _gasStatus, ROTATE_AFTER_H, ROTATE_FLAT_PCT, ROTATE_MIN_SCORE, STRATEGY_RUNNERS, AUTO_STRATEGIES, sessionPeakEquity, EXIT_BUDGET_MS, ENTRY_BUDGET_MS, userInFlight, backgroundWork, _cycleNo, USER_CONCURRENCY, started2, scanInFlight, _skippedTicks, _scansCompleted, WORKER_ID, _hbBooted, CRYPTO_RUN_LOCK_KEY, _holdsRunLock, STALE_AFTER_MS;
+var MIN_SCAN_INTERVAL_MS, lastScanAt, scanCursor, defiUniverse, CRYPTO_SL_ATR_MULT, CRYPTO_MIN_RR, _modelUniverse, _gasStatus, ROTATE_AFTER_H, ROTATE_FLAT_PCT, ROTATE_MIN_SCORE, STRATEGY_RUNNERS, AUTO_STRATEGIES, sessionPeakEquity, EXIT_BUDGET_MS, ENTRY_BUDGET_MS, userInFlight, backgroundWork, _cycleNo, USER_CONCURRENCY, started2, scanInFlight, _skippedTicks, _scansCompleted, WORKER_ID, _hbBooted, _entryColsEnsured, CRYPTO_RUN_LOCK_KEY, _holdsRunLock, STALE_AFTER_MS;
 var init_cryptocom_scanner = __esm({
   "server/services/cryptocom-scanner.ts"() {
     "use strict";
@@ -53001,6 +53259,7 @@ var init_cryptocom_scanner = __esm({
     init_cefi_executor();
     init_crypto_fix_pack();
     init_ai_budget_degrade();
+    init_defi_entry_truth();
     MIN_SCAN_INTERVAL_MS = 6e4;
     lastScanAt = /* @__PURE__ */ new Map();
     scanCursor = /* @__PURE__ */ new Map();
@@ -53035,6 +53294,7 @@ var init_cryptocom_scanner = __esm({
     _scansCompleted = 0;
     WORKER_ID = `${process.pid}-${Date.now().toString(36)}`;
     _hbBooted = false;
+    _entryColsEnsured = null;
     CRYPTO_RUN_LOCK_KEY = 918273645;
     _holdsRunLock = false;
     STALE_AFTER_MS = 5 * 60 * 1e3;
@@ -53186,6 +53446,13 @@ CREATE TABLE IF NOT EXISTS "crypto_engine_heartbeat" (
   "updated_at" timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT "crypto_engine_heartbeat_single_row" CHECK ("id" = 1)
 );
+-- Queue 4 entry-loop truth stamps (cryptocom-scanner.ts stampEntryTruth).
+ALTER TABLE "crypto_engine_heartbeat" ADD COLUMN IF NOT EXISTS "entry_last_attempt_at" timestamptz;
+ALTER TABLE "crypto_engine_heartbeat" ADD COLUMN IF NOT EXISTS "entry_last_reason" text;
+ALTER TABLE "crypto_engine_heartbeat" ADD COLUMN IF NOT EXISTS "entry_last_reason_at" timestamptz;
+ALTER TABLE "crypto_engine_heartbeat" ADD COLUMN IF NOT EXISTS "entry_universe_size" integer;
+ALTER TABLE "crypto_engine_heartbeat" ADD COLUMN IF NOT EXISTS "entry_signals_seen" integer;
+ALTER TABLE "crypto_engine_heartbeat" ADD COLUMN IF NOT EXISTS "entry_attempts" integer;
 `;
   }
 });

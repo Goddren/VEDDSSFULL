@@ -76,7 +76,12 @@ export async function learnFromCryptoTrades(userId: number): Promise<CryptoBrain
   await backfillIfEmpty(userId).catch(() => {});
   const { rows } = await pool.query(
     `SELECT symbol, strategy, direction, result, profit_loss, hour_utc FROM crypto_brain_outcomes
-     WHERE user_id=$1 ORDER BY closed_at DESC LIMIT 2000`, [userId]);
+     WHERE user_id=$1
+       -- Queue 4: shadow closes are recorded (source='shadow') so the
+       -- graded outcome exists, but never feed sizing/gating — auto
+       -- switches and sizing stay exactly as they were.
+       AND source <> 'shadow'
+     ORDER BY closed_at DESC LIMIT 2000`, [userId]);
 
   const symbols: Record<string, SymbolKnowledge> = {};
   const winSum: Record<string, number> = {}, winN: Record<string, number> = {}, lossSum: Record<string, number> = {}, lossN: Record<string, number> = {};
@@ -141,8 +146,9 @@ export function cryptoBrainGate(userId: number, symbol: string, strategy?: strin
 export async function recordCryptoBrainOutcome(o: {
   userId: number; symbol: string; strategy: string; direction: string; entryConfidence?: number | null;
   returnPct?: number | null; holdingMinutes?: number | null; exitReason?: string | null; profitLoss: number;
-  /** 'paper' for crypto paper-mode closes (crypto-paper.ts); default 'live'. */
-  source?: 'live' | 'paper';
+  /** 'paper' for paper closes; 'shadow' for graded shadow closes
+   *  (queue 4 — recorded, excluded from sizing/gating); default 'live'. */
+  source?: 'live' | 'paper' | 'shadow';
 }): Promise<void> {
   try {
     await pool.query(
@@ -150,7 +156,7 @@ export async function recordCryptoBrainOutcome(o: {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
       [o.userId, o.symbol, o.strategy || 'unknown', o.direction, o.entryConfidence ?? null, o.returnPct ?? null,
        new Date().getUTCHours(), o.holdingMinutes ?? null, o.exitReason ?? null,
-       o.profitLoss > 0 ? 'WIN' : o.profitLoss < 0 ? 'LOSS' : 'BREAKEVEN', o.profitLoss, o.source === 'paper' ? 'paper' : 'live']
+       o.profitLoss > 0 ? 'WIN' : o.profitLoss < 0 ? 'LOSS' : 'BREAKEVEN', o.profitLoss, o.source ?? 'live']
     );
     await learnFromCryptoTrades(o.userId);
   } catch (err: any) {
