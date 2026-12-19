@@ -268,7 +268,7 @@ async function main(): Promise<void> {
   check('G1 live perp lane imports neither upgrade module',
     !live.includes('kalshi-perp-upgrade') && !live.includes('kalshi-event-outcomes'));
   check('G2 resolver banks only exit_model-stamped non-variant trades',
-    lane.includes("t.exit_model === EXIT_MODEL_PARTIAL && !t.variant_id"));
+    lane.includes("bankGeometryForExitModel(t.exit_model)") && lane.includes("!t.variant_id"));
   check('G3 SW bumped to vedd-v370', sw.includes("vedd-v370"));
   check('G4 report carries upgrade proof section',
     lane.includes('KalshiPerpUpgradePanelReport') && lane.includes('avgBankDeltaR'));

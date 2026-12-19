@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { ListenButton } from '@/components/listen-button';
+import { LessonBreakdown } from '@/components/lesson-breakdown';
 import { ShareButton } from '@/components/share-button';
 import { devotionalShareText, devotionalShareUrl } from '@shared/share-links';
 import { useAuth } from '@/hooks/use-auth';
@@ -628,6 +629,20 @@ export default function DevotionalPage() {
                   <ListenButton text={[devotional.title, devotional.scripture_text, devotional.scripture, devotional.reflection, ...(devotional.prayer_points || []), devotional.affirmation, devotional.trading_tie_in].filter(Boolean).join('. ')} audioUrl={`/api/devotionals/${devotional.date}/narration`} requireRecordedVoice />
                   <span className="text-xs text-gray-500">Listen to today's devotional</span>
                 </div>
+
+                <LessonBreakdown
+                  title={devotional.title}
+                  concept={devotional.scripture_text}
+                  centerLabel={devotional.theme || devotional.title}
+                  sections={[
+                    { heading: 'Scripture', body: `${devotional.scripture_text} — ${devotional.scripture}` },
+                    { heading: 'Reflection', body: devotional.reflection },
+                    ...(devotional.prayer_points?.length ? [{ heading: 'Prayer', body: devotional.prayer_points.join(' ') }] : []),
+                    ...(devotional.trading_tie_in ? [{ heading: 'Trading tie-in', body: devotional.trading_tie_in }] : []),
+                  ]}
+                  takeaways={devotional.affirmation ? [devotional.affirmation] : []}
+                  audioUrl={`/api/devotionals/${devotional.date}/narration`}
+                />
 
                 {/* Scripture */}
                 <div className="bg-gray-900/60 border border-gray-700/50 rounded-lg p-4">
