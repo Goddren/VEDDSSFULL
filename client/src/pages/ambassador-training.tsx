@@ -6,6 +6,7 @@ import { useToast } from '@/hooks/use-toast';
 import type { AmbassadorCertification, AmbassadorTrainingProgress } from '@shared/schema';
 import { ambassadorCardsFor, ambassadorAudioFor } from '@shared/ambassador-visuals';
 import { ListenButton } from '@/components/listen-button';
+import { LessonBreakdown } from '@/components/lesson-breakdown';
 import { ShareButton } from '@/components/share-button';
 import { lessonShareText, lessonShareUrl } from '@shared/share-links';
 import { LessonPractice } from '@/components/lesson-practice';
@@ -4422,6 +4423,16 @@ export default function AmbassadorTrainingPage() {
                                   url={lessonShareUrl('ambassador', lesson.id)} />
                                 <span className="text-xs text-gray-500">Listen to this lesson instead of reading</span>
                               </div>
+                              <LessonBreakdown
+                                title={lesson.title}
+                                sections={[
+                                  ...lesson.content.map((point: string, i: number) => ({ heading: `Key point ${i + 1}`, body: point })),
+                                  ...(lesson.keyPoints || []).map((k: any) => ({ heading: k.title || 'Key point', body: k.description || k.text || '' })),
+                                ]}
+                                takeaways={lesson.tips || []}
+                                audioUrl={ambassadorAudioFor(lesson.id)}
+                                listenText={lessonListenText}
+                              />
                               {ambassadorLessonVisualFor(lesson.id) && (
                                 <LessonVisualBlock
                                   visual={ambassadorLessonVisualFor(lesson.id)!}
