@@ -489,6 +489,26 @@ export function LessonBreakdown({
 
   useEffect(() => { setStep(0); setCue(0); setPlaying(false); setManual(false); audioRef.current?.pause(); }, [title]);
 
+  // Frame-accurate playhead: onTimeUpdate only fires ~4x/sec, which
+  // left the description up to a quarter-second behind the voice.
+  useEffect(() => {
+    if (!playing) return;
+    let raf = 0;
+    const tick = () => {
+      const a = audioRef.current;
+      if (a && a.duration > 0 && !a.paused) {
+        const p = a.currentTime / a.duration;
+        if (chapters.length >= 2) {
+          setStep(chapterIndexForProgress(p, chapters));
+          setCue(cueIndexForProgress(p, cues));
+        } else setStep(stepIndexForProgress(p, steps.length));
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, chapters, cues, steps.length]);
+
   // Auto-walk when audio ain't driving (no recorded track, or paused
   // before first play) — stops the moment the user takes the wheel.
   useEffect(() => {
@@ -628,7 +648,7 @@ export function LessonBreakdown({
           : "Tap any step to walk the concept."}
       </p>
       {hasAudio && (
-        <audio ref={audioRef} src={audioUrl} preload="none"
+        <audio ref={audioRef} src={audioUrl} preload="metadata"
           onTimeUpdate={(e) => {
             const a = e.currentTarget;
             if (a.duration > 0) {

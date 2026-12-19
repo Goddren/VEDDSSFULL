@@ -267,23 +267,57 @@ export type NarrationChapter = BreakdownStep & {
 };
 
 export function splitSentences(text: string): string[] {
-  const t = clean(text).replace(/•/g, " ");
+  // Protect decimals/abbreviations ("1.5R", "U.S.") — splitting there
+  // made fake cues the voice never pauses at.
+  const t = clean(text).replace(/•/g, " ")
+    .replace(/(\d)\.(\d)/g, "$1\u0001$2")
+    .replace(/\b(e\.g|i\.e|etc|vs|Mr|Dr|St)\./gi, "$1\u0001");
   if (!t) return [];
   const parts = t.match(/[^.!?]+[.!?]+["')\]]*\s*/g) || [t];
-  return parts.map((p) => p.trim()).filter(Boolean);
+  return parts.map((p) => p.replace(/\u0001/g, ".").trim()).filter(Boolean);
 }
 
 function wordCount(s: string): number {
   return s.split(/\s+/).filter(Boolean).length;
 }
 
+/* Spoken-time weight, calibrated on real G-voice lesson mp3s
+   (Dec 19 audit, silencedetect): sentence pauses run ~0.5s, commas
+   ~0.25s, speech ~3.5 syllables/sec — so a sentence pause costs
+   ~1.8 syllables, a comma ~0.9. Word-count-only timing ignored
+   pauses entirely, so short-sentence stretches ran ahead of the
+   voice and long ones lagged. Numbers/symbols expand when spoken
+   ("$50" = "fifty dollars", "75%" = "seventy-five percent"). */
+export function spokenWeight(sentence: string, segmentStart = false): number {
+  let w = segmentStart ? 1.2 : 0; // heading/section breath
+  for (const tok of sentence.split(/\s+/).filter(Boolean)) {
+    const t = tok.toLowerCase();
+    if (/\d/.test(t)) {
+      const digits = t.replace(/[^0-9]/g, "").length;
+      w += 1 + digits * 0.9; // "398,806" speaks long
+      if (t.includes("$")) w += 1.6;
+      if (t.includes("%")) w += 1.4;
+      if (/\d\.\d/.test(t)) w += 1.2; // "point five"
+      continue;
+    }
+    const letters = t.replace(/[^a-z]/g, "");
+    if (!letters) continue;
+    if (letters.length <= 3) { w += 1; continue; }
+    const syll = (letters.replace(/e$/, "").match(/[aeiouy]+/g) || []).length;
+    w += Math.max(1, syll);
+    if (/[,;:—–-]$/.test(tok)) w += 0.9; // comma pause
+  }
+  if (/[.!?]["')\]]*$/.test(sentence.trim())) w += 1.8; // sentence pause
+  return Math.max(1, w);
+}
+
 /** Sentence cues from the exact narration segments, in spoken order. */
 export function buildNarrationCues(segments: NarrationSegment[]): NarrationCue[] {
   const raw: Array<{ heading: string; text: string; words: number }> = [];
   for (const seg of segments || []) {
-    for (const sentence of splitSentences(seg.text)) {
-      raw.push({ heading: clean(seg.heading), text: sentence, words: Math.max(1, wordCount(sentence)) });
-    }
+    splitSentences(seg.text).forEach((sentence, i) => {
+      raw.push({ heading: clean(seg.heading), text: sentence, words: spokenWeight(sentence, i === 0) });
+    });
   }
   const total = raw.reduce((a, c) => a + c.words, 0) || 1;
   let acc = 0;
