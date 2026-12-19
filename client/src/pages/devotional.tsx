@@ -642,6 +642,14 @@ export default function DevotionalPage() {
                   ]}
                   takeaways={devotional.affirmation ? [devotional.affirmation] : []}
                   audioUrl={`/api/devotionals/${devotional.date}/narration`}
+                  narration={[
+                    { heading: devotional.title, text: devotional.title },
+                    { heading: 'Scripture', text: `${devotional.scripture_text}. ${devotional.scripture}` },
+                    { heading: 'Reflection', text: devotional.reflection },
+                    ...(devotional.prayer_points?.length ? [{ heading: 'Prayer', text: devotional.prayer_points.join('. ') }] : []),
+                    ...(devotional.affirmation ? [{ heading: 'Affirmation', text: devotional.affirmation }] : []),
+                    ...(devotional.trading_tie_in ? [{ heading: 'Trading tie-in', text: devotional.trading_tie_in }] : []),
+                  ]}
                 />
 
                 {/* Scripture */}

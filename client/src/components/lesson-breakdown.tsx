@@ -3,7 +3,10 @@ import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import {
   buildBreakdownSteps, pickBreakdownVisual, pickStepVisual, seekFractionForStep,
   stepIndexForProgress, BREAKDOWN_VISUAL_LABELS,
+  buildNarrationCues, buildNarrationChapters, cueIndexForProgress,
+  chapterIndexForProgress,
   type BreakdownSection, type BreakdownStep, type BreakdownVisual,
+  type NarrationSegment,
 } from "@shared/lesson-breakdown";
 import { ListenButton } from "@/components/listen-button";
 
@@ -452,7 +455,7 @@ const VISUALS: Record<BreakdownVisual, (p: VisualProps) => ReactElement> = {
 };
 
 export function LessonBreakdown({
-  title, concept, sections, takeaways, audioUrl, listenText, centerLabel,
+  title, concept, sections, takeaways, audioUrl, listenText, centerLabel, narration,
 }: {
   title: string;
   concept?: string;
@@ -461,43 +464,90 @@ export function LessonBreakdown({
   audioUrl?: string;
   listenText?: string;
   centerLabel?: string;
+  /** Exact spoken segments in audio order — when given, the
+      animation chapters + on-screen description are timed to the
+      narration transcript (word-weighted), not an even split. */
+  narration?: NarrationSegment[];
 }) {
+  const cues = useMemo(() => buildNarrationCues(narration || []), [narration]);
+  const chapters = useMemo(() => buildNarrationChapters(cues), [cues]);
   const steps = useMemo(
-    () => buildBreakdownSteps({ title, concept, sections, takeaways }),
-    [title, concept, sections, takeaways],
+    () => (chapters.length >= 2 ? chapters : buildBreakdownSteps({ title, concept, sections, takeaways })),
+    [chapters, title, concept, sections, takeaways],
   );
   const lessonVisual = useMemo(
     () => pickBreakdownVisual({ title, concept, sections, takeaways }),
     [title, concept, sections, takeaways],
   );
   const [step, setStep] = useState(0);
+  const [cue, setCue] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [audioError, setAudioError] = useState(false);
   const [manual, setManual] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const ttsRef = useRef<{ cancelled: boolean }>({ cancelled: true });
 
-  useEffect(() => { setStep(0); setPlaying(false); setManual(false); audioRef.current?.pause(); }, [title]);
+  useEffect(() => { setStep(0); setCue(0); setPlaying(false); setManual(false); audioRef.current?.pause(); }, [title]);
 
   // Auto-walk when audio ain't driving (no recorded track, or paused
   // before first play) — stops the moment the user takes the wheel.
   useEffect(() => {
-    if (playing || manual || steps.length < 2) return;
+    if (playing || manual || steps.length < 2 || cues.length) return;
     const t = setInterval(() => setStep((s) => (s + 1) % steps.length), 3500);
     return () => clearInterval(t);
-  }, [playing, manual, steps.length]);
+  }, [playing, manual, steps.length, cues.length]);
 
   if (steps.length < 2) return null;
   const current = steps[Math.min(step, steps.length - 1)];
+  const currentCue = cues.length ? cues[Math.min(cue, cues.length - 1)] : null;
   const hasAudio = !!audioUrl && !audioError;
   // Picture follows the step's concept, not one diagram on loop.
-  const visual = pickStepVisual(current, lessonVisual);
+  const visual = pickStepVisual(currentCue ? { heading: currentCue.heading, body: currentCue.text } : current, lessonVisual);
   const Visual = VISUALS[visual];
 
   const seekStep = (i: number) => {
     setManual(true);
     setStep(i);
     const a = audioRef.current;
-    if (a && hasAudio && a.duration > 0) a.currentTime = seekFractionForStep(i, steps.length) * a.duration;
+    // Seek to where the voice actually starts this chapter
+    // (spoken-word timing), falling back to even split only when
+    // no narration transcript was supplied.
+    const frac = chapters.length >= 2 && chapters[i]
+      ? chapters[i].start
+      : seekFractionForStep(i, steps.length);
+    if (chapters.length >= 2 && chapters[i]) {
+      setCue(chapters[i].cueStart);
+      if (!hasAudio && playing && cues.length) speakCuesFrom(chapters[i].cueStart);
+    }
+    if (a && hasAudio && a.duration > 0) a.currentTime = frac * a.duration;
+  };
+
+  // 44-day (no recorded track): device speech reads cue by cue and
+  // the animation/description advance on each sentence end, so the
+  // picture still matches the voice instead of a blind timer.
+  const speakCuesFrom = (from: number) => {
+    if (!("speechSynthesis" in window) || !cues.length) return;
+    window.speechSynthesis.cancel();
+    const session = { cancelled: false };
+    ttsRef.current = session;
+    setManual(false);
+    setPlaying(true);
+    const speakAt = (i: number) => {
+      if (session.cancelled) return;
+      if (i >= cues.length) { setPlaying(false); return; }
+      setCue(i);
+      if (chapters.length >= 2) setStep(chapterIndexForProgress(cues[i].start + 0.000001, chapters));
+      const u = new SpeechSynthesisUtterance(cues[i].text);
+      u.onend = () => speakAt(i + 1);
+      u.onerror = () => { if (!session.cancelled) setPlaying(false); };
+      window.speechSynthesis.speak(u);
+    };
+    speakAt(from);
+  };
+  const stopCues = () => {
+    ttsRef.current.cancelled = true;
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    setPlaying(false);
   };
 
   const toggleAudio = () => {
@@ -524,13 +574,31 @@ export function LessonBreakdown({
       </div>
 
       <p className="text-lg sm:text-xl font-bold text-white leading-snug">
-        {current.heading}
-        {current.body && <span className="font-semibold text-white/90"> — {current.body}</span>}
+        {currentCue ? (
+          <>
+            {currentCue.heading && <span>{currentCue.heading} — </span>}
+            <span className="font-semibold text-white/90">{currentCue.text}</span>
+          </>
+        ) : (
+          <>
+            {current.heading}
+            {current.body && <span className="font-semibold text-white/90"> — {current.body}</span>}
+          </>
+        )}
       </p>
+      {currentCue && cues[cue + 1] && (
+        <p className="text-sm text-white/40 mt-2 leading-snug">{cues[cue + 1].text}</p>
+      )}
 
       <div className="flex items-center gap-3 mt-4 flex-wrap">
         {hasAudio ? (
           <button onClick={toggleAudio} data-testid="breakdown-audio-toggle"
+            className="flex items-center gap-2 rounded-full bg-[#e5484d] hover:bg-[#d63a3f] text-white font-bold px-5 py-2.5 text-sm">
+            {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+            {playing ? "Pause" : "Listen"}
+          </button>
+        ) : cues.length ? (
+          <button onClick={() => (playing ? stopCues() : speakCuesFrom(cue))} data-testid="breakdown-tts-toggle"
             className="flex items-center gap-2 rounded-full bg-[#e5484d] hover:bg-[#d63a3f] text-white font-bold px-5 py-2.5 text-sm">
             {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
             {playing ? "Pause" : "Listen"}
@@ -556,14 +624,22 @@ export function LessonBreakdown({
       </div>
       <p className="text-xs text-white/45 mt-3">
         {hasAudio
-          ? "G voice synced to the breakdown — tap any step and the audio jumps there."
+          ? "Words on screen match G's voice — tap any step and the audio jumps to that part."
           : "Tap any step to walk the concept."}
       </p>
       {hasAudio && (
         <audio ref={audioRef} src={audioUrl} preload="none"
           onTimeUpdate={(e) => {
             const a = e.currentTarget;
-            if (a.duration > 0) setStep(stepIndexForProgress(a.currentTime / a.duration, steps.length));
+            if (a.duration > 0) {
+              const p = a.currentTime / a.duration;
+              if (chapters.length >= 2) {
+                setStep(chapterIndexForProgress(p, chapters));
+                setCue(cueIndexForProgress(p, cues));
+              } else {
+                setStep(stepIndexForProgress(p, steps.length));
+              }
+            }
           }}
           onEnded={() => setPlaying(false)} onError={() => setAudioError(true)} />
       )}

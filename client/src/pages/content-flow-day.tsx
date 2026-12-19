@@ -550,7 +550,14 @@ export default function ContentFlowDay() {
                 { heading: 'Devotional', body: lesson.devotionalMessage },
                 { heading: 'Create today', body: lesson.contentPrompt },
               ]}
-              listenText={[lesson.title, lesson.tradingTopic, lesson.tradingLesson, lesson.scriptureText, lesson.scriptureReference, lesson.devotionalMessage].filter(Boolean).join('. ')}
+              listenText={[lesson.title, lesson.tradingTopic, lesson.tradingLesson, lesson.scriptureText, lesson.scriptureReference, lesson.devotionalMessage, lesson.contentPrompt].filter(Boolean).join('. ')}
+              narration={[
+                { heading: lesson.title, text: `${lesson.title}. ${lesson.tradingTopic}` },
+                { heading: 'Trading lesson', text: lesson.tradingLesson },
+                { heading: 'Scripture', text: `${lesson.scriptureText}. ${lesson.scriptureReference}` },
+                { heading: 'Devotional', text: lesson.devotionalMessage },
+                { heading: 'Create today', text: lesson.contentPrompt },
+              ]}
             />
             <Card className="bg-gray-800/50 border-gray-700">
               <CardHeader>

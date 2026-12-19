@@ -3710,6 +3710,13 @@ export default function AmbassadorTrainingPage() {
                                 takeaways={lesson.tips || []}
                                 audioUrl={ambassadorAudioFor(lesson.id)}
                                 listenText={lessonListenText}
+                                narration={[
+                                  { heading: lesson.title, text: lesson.title },
+                                  ...lesson.content.map((point: string, i: number) => ({ heading: `Key point ${i + 1}`, text: point })),
+                                  ...(lesson.keyPoints || []).map((k: any) => ({ heading: k.title || 'Key point', text: `${k.title || ''}. ${k.description || k.text || ''}` })),
+                                  ...(lesson.tips?.length ? [{ heading: 'Tips', text: lesson.tips.join('. ') }] : []),
+                                  ...(lesson.realWorldExamples || []).map((e: any) => ({ heading: 'Real-world example', text: [e.scenario, e.outcome, e.lesson].filter(Boolean).join('. ') })),
+                                ]}
                               />
                               {ambassadorLessonVisualFor(lesson.id) && (
                                 <LessonVisualBlock

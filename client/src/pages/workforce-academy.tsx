@@ -23,6 +23,7 @@ import { BUSINESS_LESSONS } from "@shared/lesson-videos";
 import { academyCardsFor, academyAudioFor } from "@shared/academy-visuals";
 import { ListenButton } from "@/components/listen-button";
 import { LessonBreakdown } from "@/components/lesson-breakdown";
+import { COURSE14_NARRATION } from "@shared/course14-narration";
 import { ShareButton } from "@/components/share-button";
 import { lessonShareText, lessonShareUrl } from "@shared/share-links";
 import { LessonPractice } from "@/components/lesson-practice";
@@ -1483,6 +1484,13 @@ function LessonPlayer({
               takeaways={lesson.keyTakeaways}
               audioUrl={lesson.media?.audioUrl ?? academyAudioFor(courseId, lesson.number)}
               listenText={lessonListenText}
+              narration={courseId === 14 && COURSE14_NARRATION[lesson.number]
+                ? [{ heading: lesson.title, text: COURSE14_NARRATION[lesson.number] }]
+                : [
+                    { heading: lesson.title, text: lesson.title },
+                    ...lesson.sections.map(sec => ({ heading: sec.heading, text: `${sec.heading}. ${sec.content}` })),
+                    ...(lesson.keyTakeaways.length ? [{ heading: "Key takeaways", text: `Key takeaways. ${lesson.keyTakeaways.join(". ")}` }] : []),
+                  ]}
             />
             {academyLessonVisualFor(courseId, lesson.number) && (
               <LessonVisualBlock
