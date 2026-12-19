@@ -5245,6 +5245,149 @@ var init_prop_trading_day = __esm({
   }
 });
 
+// server/services/fx-advisory-rescue.ts
+function advisoryRescueEnabled() {
+  return process.env.FX_ADVISORY_RESCUE !== "off";
+}
+function rescueTlExecuteEnabled() {
+  return process.env.FX_RESCUE_TL_EXECUTE !== "off";
+}
+function rescueTlFanoutAllowed(i) {
+  if (i.chartAutoOn) return true;
+  return !!i.advisoryRescue && rescueTlExecuteEnabled();
+}
+function shouldReleaseRescueBasket(i) {
+  return !!i.advisoryRescue && Number(i.tlOpenedTotal) === 0 && !!String(i.downstreamReason || "").trim();
+}
+function advisoryRescueDecision(i) {
+  if (!advisoryRescueEnabled()) return { eligible: false, reason: "kill_switch_off" };
+  let prop = Number(i.proposedConfidence) || 0;
+  if (prop > 0 && prop <= 1) prop *= 100;
+  if (prop < ADVISORY_RESCUE_FLOOR) return { eligible: false, reason: `score_below_${ADVISORY_RESCUE_FLOOR}` };
+  if (i.aiErrored) return { eligible: false, reason: "ai_errored_not_clean" };
+  const aiConf = Number(i.aiConfidence);
+  if (!Number.isFinite(aiConf) || aiConf <= 0) return { eligible: false, reason: "no_clean_verdict" };
+  if (i.smcVerdict !== "PASS") return { eligible: false, reason: "smc_not_pass_no_veto_to_exempt" };
+  if (i.confluenceConflicts && i.conflictType === "CHOCH") return { eligible: false, reason: "choch_conflict" };
+  if (i.confluenceConflicts && i.conflictType !== "BOS") return { eligible: false, reason: "unknown_conflict_type" };
+  return { eligible: true, reason: i.confluenceConflicts ? "advisory_rescue_bos_conflict" : "advisory_rescue" };
+}
+function claimAdvisoryBasket(userId, direction, dayKey) {
+  const dir = String(direction || "").toUpperCase();
+  if (dir !== "BUY" && dir !== "SELL") return false;
+  const k2 = `${userId}|${dir}`;
+  if (_claims.get(k2) === dayKey) return false;
+  _claims.set(k2, dayKey);
+  if (_claims.size > 5e3) _claims.clear();
+  return true;
+}
+function releaseAdvisoryBasket(userId, direction, dayKey) {
+  const dir = String(direction || "").toUpperCase();
+  if (dir !== "BUY" && dir !== "SELL") return false;
+  const k2 = `${userId}|${dir}`;
+  if (_claims.get(k2) !== dayKey) return false;
+  _claims.delete(k2);
+  return true;
+}
+function advisoryReducedLots(lots) {
+  const v2 = Number(lots);
+  if (!Number.isFinite(v2) || v2 <= 0) return 0.01;
+  return Math.max(0.01, Math.floor(v2 * 0.5 * 100) / 100);
+}
+function basketExpiryReleaseEnabled() {
+  return process.env.FX_BASKET_EXPIRY_RELEASE !== "off";
+}
+function registerRescuePendingOrder(o) {
+  if (!basketExpiryReleaseEnabled()) return false;
+  const dir = String(o.direction || "").toUpperCase();
+  if (dir !== "BUY" && dir !== "SELL") return false;
+  if (!/limit|stop/.test(String(o.orderType || ""))) return false;
+  if (!String(o.orderId || "").trim() || !String(o.dayKey || "").trim()) return false;
+  _pendingRescue.set(_pendingKey(o.connectionId, o.orderId), {
+    ...o,
+    direction: dir,
+    orderId: String(o.orderId),
+    connectionId: String(o.connectionId),
+    placedMs: Number(o.placedMs) > 0 ? Number(o.placedMs) : Date.now()
+  });
+  if (_pendingRescue.size > 5e3) _pendingRescue.clear();
+  return true;
+}
+function rescuePendingOrdersForConnection(connectionId) {
+  const cid = String(connectionId ?? "");
+  return Array.from(_pendingRescue.values()).filter((o) => o.connectionId === cid);
+}
+function rescuePendingCountForClaim(userId, direction, dayKey) {
+  const ck = _claimKey({ userId, direction, dayKey });
+  let n = 0;
+  _pendingRescue.forEach((o) => {
+    if (_claimKey(o) === ck) n++;
+  });
+  return n;
+}
+function markRescueBasketFilled(userId, direction, dayKey) {
+  const ck = _claimKey({ userId, direction, dayKey });
+  let n = 0;
+  for (const [k2, o] of Array.from(_pendingRescue)) {
+    if (_claimKey(o) === ck) {
+      _pendingRescue.delete(k2);
+      n++;
+    }
+  }
+  return n;
+}
+function releaseRescueBasketForPendingEnd(i) {
+  const reason = String(i.reason || "pending_ended_unfilled");
+  if (!basketExpiryReleaseEnabled()) {
+    return { tracked: false, released: false, remainingPending: 0, order: null, reason };
+  }
+  const k2 = _pendingKey(i.connectionId, i.orderId);
+  const order = _pendingRescue.get(k2) || null;
+  if (!order) return { tracked: false, released: false, remainingPending: 0, order: null, reason };
+  _pendingRescue.delete(k2);
+  const remainingPending = rescuePendingCountForClaim(order.userId, order.direction, order.dayKey);
+  if (remainingPending > 0) {
+    return { tracked: true, released: false, remainingPending, order, reason };
+  }
+  const released = releaseAdvisoryBasket(order.userId, order.direction, order.dayKey);
+  return { tracked: true, released, remainingPending: 0, order, reason };
+}
+function rescuePendingGoneDecision(i) {
+  return i.hasOpenPosition || i.inFilledHistory ? "filled" : "ended_unfilled";
+}
+function rescueRrAlignEnabled() {
+  return process.env.FX_RESCUE_RR_ALIGN !== "off";
+}
+function plannedRR(entry, stopLoss, takeProfit) {
+  const e = Number(entry), sl = Number(stopLoss), tp = Number(takeProfit);
+  if (!(e > 0) || !(sl > 0) || !(tp > 0)) return null;
+  const risk = Math.abs(e - sl);
+  if (!(risk > 0)) return null;
+  return Math.abs(tp - e) / risk;
+}
+function rescueRrDecision(i) {
+  const rescueLane = !!i.advisoryRescue && rescueRrAlignEnabled();
+  const minRR = rescueLane ? RESCUE_RR_FLOOR : i.tightRange ? RESCUE_RR_FLOOR : STANDARD_RR_FLOOR;
+  return {
+    minRR,
+    lane: rescueLane ? "rescue" : i.tightRange ? "tight_range" : "standard",
+    allow: Number(i.rr) >= minRR
+  };
+}
+var ADVISORY_RESCUE_FLOOR, _claims, _pendingRescue, _pendingKey, _claimKey, RESCUE_RR_FLOOR, STANDARD_RR_FLOOR;
+var init_fx_advisory_rescue = __esm({
+  "server/services/fx-advisory-rescue.ts"() {
+    "use strict";
+    ADVISORY_RESCUE_FLOOR = 88;
+    _claims = /* @__PURE__ */ new Map();
+    _pendingRescue = /* @__PURE__ */ new Map();
+    _pendingKey = (connectionId, orderId) => `${String(connectionId ?? "")}|${String(orderId ?? "")}`;
+    _claimKey = (o) => `${o.userId}|${String(o.direction || "").toUpperCase()}|${o.dayKey}`;
+    RESCUE_RR_FLOOR = 1.5;
+    STANDARD_RR_FLOOR = 2;
+  }
+});
+
 // server/services/ai-key-health.ts
 import { createHash } from "node:crypto";
 function aiKeyHealthEnabled(env = process.env) {
@@ -11624,6 +11767,7 @@ __export(pipUtils_exports, {
   computePips: () => computePips,
   getPipSize: () => getPipSize,
   getPipValue: () => getPipValue,
+  quoteToUsdRate: () => quoteToUsdRate,
   setFxRate: () => setFxRate
 });
 function matchesAny(symbol, patterns) {
@@ -11756,6 +11900,9 @@ function rateOf(pair) {
   const live = _fxLive.get(pair);
   if (live && Date.now() - live.at < FX_LIVE_TTL_MS) return live.rate;
   return FX_FALLBACK[pair];
+}
+function quoteToUsdRate(quote) {
+  return quoteToUsd(quote);
 }
 function quoteToUsd(quote) {
   if (quote === "USD") return 1;
@@ -43546,14 +43693,14 @@ async function fetchEvidence(userId) {
   }));
   const blocked = blockedRes.rows.map((r) => {
     const entry = Number(r.entry_price), sl = Number(r.stop_loss), tp = Number(r.take_profit);
-    const plannedRR = entry > 0 && sl > 0 && tp > 0 && Math.abs(entry - sl) > 0 ? Math.abs(tp - entry) / Math.abs(entry - sl) : null;
+    const plannedRR2 = entry > 0 && sl > 0 && tp > 0 && Math.abs(entry - sl) > 0 ? Math.abs(tp - entry) / Math.abs(entry - sl) : null;
     const created = r.created_at ? new Date(r.created_at) : null;
     return {
       symbol: String(r.symbol),
       session: canonSession(r.session, created ? created.getUTCHours() : null),
       guard: String(r.guard ?? "unknown"),
       confidence: r.confidence != null ? Number(r.confidence) : null,
-      plannedRR,
+      plannedRR: plannedRR2,
       r: r.r_multiple != null ? Number(r.r_multiple) : null,
       win: String(r.result ?? "").toUpperCase() === "WIN",
       resolved: ["WIN", "LOSS", "EXPIRED"].includes(String(r.result ?? "").toUpperCase())
@@ -46686,6 +46833,532 @@ var init_fx_brain_writer = __esm({
   }
 });
 
+// server/services/fx-decision-shadow.ts
+var fx_decision_shadow_exports = {};
+__export(fx_decision_shadow_exports, {
+  decisionShadowReport: () => decisionShadowReport,
+  ensureDecisionShadowTable: () => ensureDecisionShadowTable,
+  fxShadowCostPrice: () => fxShadowCostPrice,
+  logDecisionShadow: () => logDecisionShadow,
+  resolveDecisionShadow: () => resolveDecisionShadow
+});
+function ensureDecisionShadowTable() {
+  if (!ensured2) {
+    ensured2 = pool.query(DDL4).then(() => void 0).catch((e) => {
+      console.error("[fx-decision-shadow] ensure table failed (non-fatal):", e?.message || e);
+      ensured2 = null;
+    });
+  }
+  return ensured2;
+}
+function logDecisionShadow(r) {
+  if (!r.picked && r.symbol) {
+    const k2 = `${r.userId}|${r.lane}|${r.symbol}|${r.direction}`;
+    const last3 = _seen.get(k2) || 0;
+    if (Date.now() - last3 < NONPICK_DEDUPE_MS) return;
+    _seen.set(k2, Date.now());
+    if (_seen.size > 5e3) _seen.clear();
+  }
+  const num23 = (v2) => typeof v2 === "number" && Number.isFinite(v2) ? v2 : null;
+  void ensureDecisionShadowTable().then(() => pool.query(
+    `INSERT INTO fx_decision_shadow (user_id, scan_id, symbol, session, hour_utc, lane, mode, acted, picked, ai_status,
+       direction, score, terms, entry, sl, tp, gate_result)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
+    [
+      r.userId,
+      r.scanId,
+      r.symbol ?? null,
+      r.session ?? null,
+      r.hourUtc ?? (/* @__PURE__ */ new Date()).getUTCHours(),
+      r.lane,
+      r.mode,
+      !!r.acted,
+      !!r.picked,
+      r.aiStatus ?? null,
+      r.direction ?? null,
+      num23(r.score),
+      r.terms == null ? null : JSON.stringify(r.terms),
+      num23(r.entry),
+      num23(r.sl),
+      num23(r.tp),
+      r.gateResult ?? null
+    ]
+  )).then(async (res2) => {
+    const id = res2?.rows?.[0]?.id;
+    if (id == null || !r.picked) return;
+    const { stampWinMind: stampWinMind2, strategyFamily: strategyFamily2 } = await Promise.resolve().then(() => (init_win_mind(), win_mind_exports));
+    const score = num23(r.score);
+    stampWinMind2({
+      lane: "fx",
+      userId: r.userId,
+      tradeRef: r.gateResult && r.gateResult !== "filled" ? `blocked:fxds:${id}` : `fxds:${id}`,
+      strategy: `fx_${r.lane}`,
+      family: strategyFamily2(r.lane),
+      confluence: score == null ? 1 : score >= 85 ? 3 : score >= 70 ? 2 : 1,
+      confluenceLegs: { signal: true, score: score != null && score >= 70, acted: !!r.acted },
+      expectancyBucket: `${r.session ?? "unknown"}|${r.lane}`
+    });
+  }).catch(() => {
+  });
+}
+async function resolveDecisionShadow() {
+  if (resolving || Date.now() - lastResolveAt < 15 * 6e4) return;
+  resolving = true;
+  lastResolveAt = Date.now();
+  try {
+    await ensureDecisionShadowTable();
+    if (Date.now() - lastPruneAt > 24 * 36e5) {
+      lastPruneAt = Date.now();
+      await pool.query(`DELETE FROM fx_decision_shadow WHERE created_at < now() - interval '60 days'`).catch(() => {
+      });
+    }
+    await pool.query(
+      `UPDATE fx_decision_shadow SET resolved_at = now(), outcome = 'unpriced'
+        WHERE resolved_at IS NULL AND picked AND (entry IS NULL OR sl IS NULL OR tp IS NULL OR entry = sl)`
+    ).catch(() => {
+    });
+    await pool.query(
+      `UPDATE fx_decision_shadow SET resolved_at = now(), outcome = 'unpriced'
+        WHERE resolved_at IS NULL AND picked AND created_at < now() - interval '48 hours'`
+    ).catch(() => {
+    });
+    const { rows } = await pool.query(
+      `SELECT id, symbol, direction, entry, sl, tp, created_at FROM fx_decision_shadow
+        WHERE resolved_at IS NULL AND picked AND created_at < now() - interval '15 minutes'
+        ORDER BY created_at LIMIT 120`
+    );
+    const bySym = /* @__PURE__ */ new Map();
+    for (const r of rows) {
+      const a = bySym.get(r.symbol) || [];
+      a.push(r);
+      bySym.set(r.symbol, a);
+    }
+    for (const [symbol, list] of Array.from(bySym.entries()).slice(0, 6)) {
+      let bars = [];
+      try {
+        bars = await barsFor2("fx")(symbol, "15m", 200);
+      } catch {
+        continue;
+      }
+      if (!bars.length) continue;
+      const cost = fxShadowCostPrice(symbol);
+      for (const r of list) {
+        const t0 = new Date(r.created_at).getTime();
+        const entry = Number(r.entry), sl = Number(r.sl), tp = Number(r.tp);
+        const risk = Math.abs(entry - sl);
+        if (!(risk > 0)) continue;
+        const _near = bars.filter((b) => {
+          const ts = Number(b.timestamp) < 1e12 ? Number(b.timestamp) * 1e3 : Number(b.timestamp);
+          return ts >= t0 - 36e5 && ts <= t0 + 36e5;
+        });
+        if (risk < Math.abs(entry) * 5e-4 || _near.length && !_near.some((b) => entry >= Math.min(b.low, b.high) * 0.98 && entry <= Math.max(b.low, b.high) * 1.02)) {
+          await pool.query(`UPDATE fx_decision_shadow SET resolved_at=now(), outcome='unpriced' WHERE id=$1 AND resolved_at IS NULL`, [r.id]).catch(() => {
+          });
+          continue;
+        }
+        const buy = String(r.direction).toUpperCase() === "BUY";
+        let outcome = null, exit = 0, mfe = 0, mae = 0, lastClose = entry;
+        const horizon = t0 + 24 * 36e5;
+        for (const b of bars) {
+          const ts = Number(b.timestamp) < 1e12 ? Number(b.timestamp) * 1e3 : Number(b.timestamp);
+          if (ts < t0) continue;
+          if (ts > horizon) break;
+          lastClose = Number(b.close) || lastClose;
+          const fav = buy ? b.high - entry : entry - b.low;
+          const adv = buy ? entry - b.low : b.high - entry;
+          mfe = Math.min(10, Math.max(mfe, fav / risk));
+          mae = Math.min(10, Math.max(mae, adv / risk));
+          const hitSl = buy ? b.low <= sl : b.high >= sl;
+          const hitTp = buy ? b.high >= tp : b.low <= tp;
+          if (hitSl) {
+            outcome = "sl";
+            exit = sl;
+            break;
+          }
+          if (hitTp) {
+            outcome = "tp";
+            exit = tp;
+            break;
+          }
+        }
+        if (!outcome && Date.now() > horizon) {
+          outcome = "timeout";
+          exit = lastClose;
+        }
+        if (!outcome) continue;
+        const move = (buy ? exit - entry : entry - exit) - cost;
+        await pool.query(
+          `UPDATE fx_decision_shadow SET resolved_at = now(), outcome = $2, r_multiple = $3, mfe_r = $4, mae_r = $5
+            WHERE id = $1 AND resolved_at IS NULL`,
+          [r.id, outcome, move / risk, mfe, mae]
+        ).catch(() => {
+        });
+      }
+    }
+  } catch (e) {
+    console.error("[fx-decision-shadow] resolve failed (non-fatal):", e?.message || e);
+  } finally {
+    resolving = false;
+  }
+}
+async function decisionShadowReport(userId, days = 14) {
+  await ensureDecisionShadowTable();
+  const d = Math.max(1, Math.min(90, Math.floor(Number(days) || 14)));
+  const q = (sql19) => pool.query(sql19, [userId, d]).then((r) => r.rows);
+  const W = `user_id = $1 AND created_at > now() - ($2 || ' days')::interval`;
+  const [coverage, lanes, agreement, disagreement, deciles, bySession, byPair] = await Promise.all([
+    q(`SELECT count(DISTINCT scan_id) scans,
+              count(DISTINCT scan_id) FILTER (WHERE lane='ai' AND (ai_status LIKE 'failed%' OR ai_status = 'timeout')) ai_failed_scans,
+              count(DISTINCT scan_id) FILTER (WHERE lane='rules' AND acted) rules_acted_scans
+         FROM fx_decision_shadow WHERE ${W}`),
+    q(`SELECT lane, count(*) FILTER (WHERE picked) picks,
+              count(*) FILTER (WHERE picked AND gate_result = 'filled') filled,
+              count(*) FILTER (WHERE picked AND outcome IN ('tp','sl','timeout')) resolved,
+              round(100.0 * avg((r_multiple > 0)::int) FILTER (WHERE outcome IN ('tp','sl','timeout')), 1) win_rate,
+              round(avg(r_multiple) FILTER (WHERE outcome IN ('tp','sl','timeout'))::numeric, 3) avg_r,
+              round(sum(r_multiple) FILTER (WHERE outcome IN ('tp','sl','timeout'))::numeric, 2) total_r
+         FROM fx_decision_shadow WHERE ${W} GROUP BY lane`),
+    q(`WITH p AS (SELECT scan_id, symbol,
+                         max(direction) FILTER (WHERE lane='ai')    ai_dir,
+                         max(direction) FILTER (WHERE lane='rules') rules_dir
+                    FROM fx_decision_shadow WHERE ${W} AND picked GROUP BY 1,2)
+       SELECT count(*) pair_scans,
+              count(*) FILTER (WHERE ai_dir = rules_dir) agree,
+              count(*) FILTER (WHERE ai_dir IS NOT NULL AND rules_dir IS NULL) ai_only,
+              count(*) FILTER (WHERE rules_dir IS NOT NULL AND ai_dir IS NULL) rules_only,
+              count(*) FILTER (WHERE ai_dir <> rules_dir) opposite
+         FROM p`),
+    q(`WITH p AS (SELECT scan_id, symbol, lane, r_multiple, outcome,
+                         count(*) OVER (PARTITION BY scan_id, symbol) lanes_here
+                    FROM fx_decision_shadow WHERE ${W} AND picked)
+       SELECT lane || '_only' slice, count(*) n,
+              round(avg(r_multiple) FILTER (WHERE outcome IN ('tp','sl','timeout'))::numeric, 3) avg_r
+         FROM p WHERE lanes_here = 1 GROUP BY lane`),
+    q(`SELECT lane, width_bucket(score, 0, 100, 10) decile, count(*) n,
+              round(100.0 * avg((r_multiple > 0)::int), 1) win_rate, round(avg(r_multiple)::numeric, 3) avg_r
+         FROM fx_decision_shadow WHERE ${W} AND picked AND outcome IN ('tp','sl','timeout') GROUP BY 1,2 ORDER BY 1,2`),
+    q(`SELECT lane, session, direction, count(*) n, round(avg(r_multiple)::numeric, 3) avg_r
+         FROM fx_decision_shadow WHERE ${W} AND picked AND outcome IN ('tp','sl','timeout') GROUP BY 1,2,3 ORDER BY 1,2,3`),
+    q(`SELECT lane, symbol, count(*) n, round(sum(r_multiple)::numeric, 2) total_r
+         FROM fx_decision_shadow WHERE ${W} AND picked AND outcome IN ('tp','sl','timeout') GROUP BY 1,2 ORDER BY 1,3 DESC`)
+  ]);
+  return { days: d, coverage: coverage[0], lanes, agreement: agreement[0], disagreement, deciles, bySession, byPair };
+}
+var DDL4, ensured2, _seen, NONPICK_DEDUPE_MS, fxShadowCostPrice, lastResolveAt, lastPruneAt, resolving;
+var init_fx_decision_shadow = __esm({
+  "server/services/fx-decision-shadow.ts"() {
+    "use strict";
+    init_db();
+    init_fx_models();
+    DDL4 = `
+CREATE TABLE IF NOT EXISTS fx_decision_shadow (
+  id serial PRIMARY KEY,
+  user_id integer NOT NULL,
+  scan_id text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  symbol text,
+  session text,
+  hour_utc smallint,
+  lane text NOT NULL,
+  mode text NOT NULL,
+  acted boolean NOT NULL DEFAULT false,
+  picked boolean NOT NULL DEFAULT false,
+  ai_status text,
+  direction text,
+  score real,
+  terms jsonb,
+  entry real, sl real, tp real,
+  gate_result text,
+  resolved_at timestamptz,
+  outcome text,
+  r_multiple real,
+  mfe_r real,
+  mae_r real
+);
+CREATE INDEX IF NOT EXISTS fx_decision_shadow_user_idx ON fx_decision_shadow (user_id, created_at);
+CREATE INDEX IF NOT EXISTS fx_decision_shadow_open_idx ON fx_decision_shadow (created_at) WHERE resolved_at IS NULL AND picked;
+`;
+    ensured2 = null;
+    _seen = /* @__PURE__ */ new Map();
+    NONPICK_DEDUPE_MS = 15 * 6e4;
+    fxShadowCostPrice = (sym2) => {
+      const s = sym2.toUpperCase();
+      const env = Number(process.env.FX_SHADOW_COST_PIPS);
+      const pips = Number.isFinite(env) && process.env.FX_SHADOW_COST_PIPS ? env : /^XAU/.test(s) ? 3.5 : 1.5;
+      const pip = /JPY/.test(s) ? 0.01 : /^XAU/.test(s) ? 0.1 : 1e-4;
+      return pips * pip;
+    };
+    lastResolveAt = 0;
+    lastPruneAt = 0;
+    resolving = false;
+  }
+});
+
+// server/services/fx-prop-shadow.ts
+var fx_prop_shadow_exports = {};
+__export(fx_prop_shadow_exports, {
+  fxPropShadowOn: () => fxPropShadowOn,
+  gradePropConfirm: () => gradePropConfirm,
+  propConfirmStrategy: () => propConfirmStrategy,
+  propConfirmVerdict: () => propConfirmVerdict,
+  resolveDecisionShadowWithBars: () => resolveDecisionShadowWithBars,
+  shouldGradeNow: () => shouldGradeNow,
+  stampPropConfirmBasketRelease: () => stampPropConfirmBasketRelease,
+  stampPropConfirmExecution: () => stampPropConfirmExecution,
+  stampPropConfirmTlBlock: () => stampPropConfirmTlBlock
+});
+function propConfirmStrategy(patterns) {
+  const ps = (patterns ?? []).map((x) => String(x));
+  const has2 = (re) => ps.some((x) => re.test(x));
+  if (has2(/Breakout Window:/)) return "orb_breakout";
+  if (has2(/VPALM Aligned/)) return "volume_profile";
+  if (has2(/Breakout Volume Confirmed|\bBreakout\b/) && !has2(/^Approaching/)) return "breakout";
+  if (has2(/ADX Very Strong|Price (above|below) all MAs|MTF Aligned/)) return "trend_momentum";
+  if (has2(/RSI (Overbought|Oversold)|Bollinger Band|Stochastic (OVERBOUGHT|OVERSOLD)/)) return "mean_reversion";
+  return "mt5_composite";
+}
+function propConfirmVerdict(i) {
+  const dir = String(i.signal || "").toUpperCase();
+  const direction = dir === "BUY" || dir === "SELL" ? dir : null;
+  const entry = Number(i.entry), sl = Number(i.stopLoss), tp = Number(i.takeProfit);
+  const levelsOk = !!direction && entry > 0 && sl > 0 && tp > 0 && entry !== sl && (direction === "BUY" ? sl < entry && tp > entry : sl > entry && tp < entry);
+  const acted = String(i.decision || "").toUpperCase() === "CONFIRMED";
+  const gateResult = acted ? "filled" : i.advisoryRescue ? "advisory_rescue_pending_execution" : `blocked:${i.stage || "rejected"}`;
+  return { grade: levelsOk, direction, acted, gateResult };
+}
+function shouldGradeNow(key, now = Date.now()) {
+  const last3 = _seen2.get(key) || 0;
+  if (now - last3 < DEDUPE_MS) return false;
+  _seen2.set(key, now);
+  if (_seen2.size > 5e3) _seen2.clear();
+  return true;
+}
+function gradePropConfirm(i) {
+  try {
+    if (!fxPropShadowOn()) return;
+    if (i.candles?.length) {
+      const bars = i.candles.map((c) => ({
+        timestamp: Number(c.t) < 1e12 ? Number(c.t) * 1e3 : Number(c.t),
+        high: Number(c.h),
+        low: Number(c.l)
+      })).filter((b) => b.timestamp > 0 && b.high > 0 && b.low > 0);
+      if (bars.length) {
+        resolveShadows(i.userId, i.symbol, bars);
+        void resolveDecisionShadowWithBars(i.userId, i.symbol, bars).catch(() => {
+        });
+      }
+    }
+    const v2 = propConfirmVerdict(i);
+    if (!v2.grade || !v2.direction) return;
+    if (!shouldGradeNow(`${i.userId}|${i.symbol}|${v2.direction}`)) return;
+    logDecisionShadow({
+      userId: i.userId,
+      scanId: `prop-${i.userId}-${Date.now()}`,
+      lane: "rules",
+      mode: "prop_confirm",
+      symbol: i.symbol,
+      acted: v2.acted,
+      picked: true,
+      aiStatus: i.stage || null,
+      direction: v2.direction,
+      score: i.confidence ?? null,
+      terms: { source: "mt5_confirm", decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, tl_gate_block: null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue, bos_type: i.bosType ?? null, bos_direction: i.bosDirection ?? null, confluence_conflict: !!i.confluenceConflict, bos_candles_ago: i.bosCandlesAgo ?? null, execution_outcome: null, tl_opened_total: null, ea_execute: null, tl_skip: null, stale_guard: null, size_stamp: null, rr_stamp: null, margin_stamp: null, basket_release_reason: null, basket_pending: null, basket_released: null },
+      entry: i.entry,
+      sl: i.stopLoss,
+      tp: i.takeProfit,
+      gateResult: v2.gateResult
+    });
+    if (!v2.acted) {
+      recordShadow(i.userId, {
+        symbol: i.symbol,
+        direction: v2.direction,
+        entry: Number(i.entry),
+        stopLoss: i.stopLoss,
+        takeProfit: i.takeProfit,
+        source: `prop_confirm:${propConfirmStrategy(i.patterns)}`,
+        reason: `prop confirm ${i.decision || "rejected"} (${i.stage || "unknown"})${i.gateBlock ? `: ${i.gateBlock}` : ""}`,
+        rule: "fx_brain_gate"
+      });
+    }
+  } catch {
+  }
+}
+function stampPropConfirmTlBlock(i) {
+  const dir = String(i.direction || "").toUpperCase();
+  if (dir !== "BUY" && dir !== "SELL") return;
+  const reason = String(i.reason || "").slice(0, 300);
+  if (!reason) return;
+  const attempt = async () => {
+    try {
+      const r = await pool.query(
+        `UPDATE fx_decision_shadow
+            SET terms = COALESCE(terms, '{}'::jsonb)
+                        || jsonb_build_object('tl_gate_block', $4::text, 'gateBlock', $4::text),
+                gate_result = 'blocked:tl_gate'
+          WHERE id = (SELECT id FROM fx_decision_shadow
+                       WHERE user_id=$1 AND symbol=$2 AND direction=$3
+                         AND mode='prop_confirm'
+                         AND created_at > now() - interval '20 minutes'
+                       ORDER BY created_at DESC LIMIT 1)`,
+        [i.userId, i.symbol, dir, reason]
+      );
+      return (r.rowCount ?? 0) > 0;
+    } catch {
+      return false;
+    }
+  };
+  void (async () => {
+    if (await attempt()) return;
+    await new Promise((res2) => setTimeout(res2, 3e3));
+    if (await attempt()) return;
+    await new Promise((res2) => setTimeout(res2, 7e3));
+    await attempt();
+  })().catch(() => {
+  });
+}
+function stampPropConfirmExecution(i) {
+  const dir = String(i.direction || "").toUpperCase();
+  if (dir !== "BUY" && dir !== "SELL") return;
+  const opened = Math.max(0, Math.floor(Number(i.tlOpenedTotal) || 0));
+  const filled = i.tlFilledTotal != null ? Math.max(0, Math.floor(Number(i.tlFilledTotal) || 0)) : opened;
+  const outcome = filled > 0 ? "tl_filled" : opened > 0 ? "tl_pending_unfilled" : i.eaExecute ? "ea_execute_no_tl_fill" : "no_tl_fill";
+  const gate = filled > 0 ? "filled" : String(i.gateResult || "").trim() || (opened > 0 ? "pending_unfilled" : "blocked:no_tl_fill");
+  const skip = String(i.tlSkipReason || "").slice(0, 500) || null;
+  const attempt = async () => {
+    try {
+      const r = await pool.query(
+        `UPDATE fx_decision_shadow
+            SET acted = $4::boolean,
+                gate_result = $5::text,
+                terms = COALESCE(terms, '{}'::jsonb)
+                        || jsonb_build_object(
+                             'execution_outcome', $6::text,
+                             'tl_opened_total', $7::int,
+                             'ea_execute', $8::boolean,
+                             'tl_skip', $9::text,
+                             'stale_guard', $10::jsonb,
+                             'size_stamp', $11::jsonb,
+                             'rr_stamp', $12::jsonb,
+                             'margin_stamp', $13::jsonb,
+                             'basket_release_reason', $14::text,
+                             'basket_pending', $15::jsonb,
+                             'tl_gate_block', CASE WHEN $4::boolean THEN NULL ELSE $9::text END)
+          WHERE id = (SELECT id FROM fx_decision_shadow
+                       WHERE user_id=$1 AND symbol=$2 AND direction=$3
+                         AND mode='prop_confirm'
+                         AND terms->>'advisoryRescue' = 'true'
+                         AND created_at > now() - interval '20 minutes'
+                       ORDER BY created_at DESC LIMIT 1)`,
+        [i.userId, i.symbol, dir, filled > 0, gate, outcome, opened, !!i.eaExecute, skip, i.staleGuard ? JSON.stringify(i.staleGuard) : null, i.sizeStamp ? JSON.stringify(i.sizeStamp) : null, i.rrStamp ? JSON.stringify(i.rrStamp) : null, i.marginStamp ? JSON.stringify(i.marginStamp) : null, i.basketReleaseReason ? String(i.basketReleaseReason).slice(0, 200) : null, i.basketPending?.length ? JSON.stringify(i.basketPending) : null]
+      );
+      return (r.rowCount ?? 0) > 0;
+    } catch {
+      return false;
+    }
+  };
+  void (async () => {
+    if (await attempt()) return;
+    await new Promise((res2) => setTimeout(res2, 3e3));
+    if (await attempt()) return;
+    await new Promise((res2) => setTimeout(res2, 7e3));
+    await attempt();
+  })().catch(() => {
+  });
+}
+function stampPropConfirmBasketRelease(i) {
+  const dir = String(i.direction || "").toUpperCase();
+  if (dir !== "BUY" && dir !== "SELL") return;
+  const reason = String(i.reason || "").slice(0, 200);
+  if (!reason) return;
+  void pool.query(
+    `UPDATE fx_decision_shadow
+        SET terms = COALESCE(terms, '{}'::jsonb)
+                    || jsonb_build_object(
+                         'basket_released', true,
+                         'basket_release_reason', $4::text,
+                         'basket_release_order_id', $5::text,
+                         'basket_released_at', now()::text)
+      WHERE id = (SELECT id FROM fx_decision_shadow
+                   WHERE user_id=$1 AND symbol=$2 AND direction=$3
+                     AND mode='prop_confirm'
+                     AND terms->>'advisoryRescue' = 'true'
+                     AND created_at > now() - interval '24 hours'
+                   ORDER BY created_at DESC LIMIT 1)`,
+    [i.userId, i.symbol, dir, reason, i.orderId ? String(i.orderId) : null]
+  ).catch(() => {
+  });
+}
+async function resolveDecisionShadowWithBars(userId, symbol, bars) {
+  if (_resolving || !bars.length) return 0;
+  _resolving = true;
+  let resolved = 0;
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, direction, entry, sl, tp, created_at FROM fx_decision_shadow
+        WHERE user_id=$1 AND symbol=$2 AND resolved_at IS NULL AND picked
+          AND entry IS NOT NULL AND sl IS NOT NULL AND tp IS NOT NULL
+        ORDER BY created_at LIMIT 60`,
+      [userId, symbol]
+    );
+    const _now = Date.now();
+    const _last = bars.length ? Math.max(...bars.map((b) => b.timestamp)) : 0;
+    const _shift = _last > _now + 6e4 ? Math.round((_last - _now) / 36e5) * 36e5 : 0;
+    const sorted = bars.map((b) => ({ ...b, timestamp: b.timestamp - _shift })).filter((b) => b.timestamp + 15 * 6e4 <= _now).sort((a, b) => a.timestamp - b.timestamp);
+    for (const r of rows) {
+      const t0 = new Date(r.created_at).getTime();
+      const entry = Number(r.entry), sl = Number(r.sl), tp = Number(r.tp);
+      const risk = Math.abs(entry - sl);
+      if (!(risk > 0)) continue;
+      const buy = String(r.direction).toUpperCase() === "BUY";
+      let outcome = null, exit = 0, lastClose = entry;
+      for (const b of sorted) {
+        if (b.timestamp < t0) continue;
+        if (Number(b.close) > 0) lastClose = Number(b.close);
+        const hitSl = buy ? b.low <= sl : b.high >= sl;
+        const hitTp = buy ? b.high >= tp : b.low <= tp;
+        if (hitSl) {
+          outcome = "sl";
+          exit = sl;
+          break;
+        }
+        if (hitTp) {
+          outcome = "tp";
+          exit = tp;
+          break;
+        }
+      }
+      if (!outcome && Date.now() - t0 > 24 * 36e5) {
+        outcome = "timeout";
+        exit = lastClose;
+      }
+      if (!outcome) continue;
+      const move = (buy ? exit - entry : entry - exit) - fxShadowCostPrice(symbol);
+      const upd = await pool.query(
+        `UPDATE fx_decision_shadow SET resolved_at=now(), outcome=$2, r_multiple=$3
+          WHERE id=$1 AND resolved_at IS NULL`,
+        [r.id, outcome, move / risk]
+      );
+      if (upd.rowCount) resolved++;
+    }
+  } finally {
+    _resolving = false;
+  }
+  return resolved;
+}
+var fxPropShadowOn, DEDUPE_MS, _seen2, _resolving;
+var init_fx_prop_shadow = __esm({
+  "server/services/fx-prop-shadow.ts"() {
+    "use strict";
+    init_db();
+    init_fx_decision_shadow();
+    init_brain_shadow();
+    fxPropShadowOn = () => process.env.FX_PROP_SHADOW !== "off";
+    DEDUPE_MS = 15 * 6e4;
+    _seen2 = /* @__PURE__ */ new Map();
+    _resolving = false;
+  }
+});
+
 // server/services/signal-confidence.ts
 var signal_confidence_exports = {};
 __export(signal_confidence_exports, {
@@ -46818,7 +47491,7 @@ async function _recordFxBrainOutcome(userId, conn, existing, match, result, prof
     const exit = Number(match?.closePrice) || null;
     const sl = Number(existing.stopLoss) || null;
     const tp = Number(existing.takeProfit) || null;
-    const plannedRR = entry && sl && tp && Math.abs(entry - sl) > 0 ? Math.abs(tp - entry) / Math.abs(entry - sl) : null;
+    const plannedRR2 = entry && sl && tp && Math.abs(entry - sl) > 0 ? Math.abs(tp - entry) / Math.abs(entry - sl) : null;
     const realisedRR = entry && exit && sl && Math.abs(entry - sl) > 0 ? Math.abs(exit - entry) / Math.abs(entry - sl) * (result === "WIN" ? 1 : -1) : null;
     const maePnl = Number(existing.maePnl);
     const mfePnl = Number(existing.mfePnl);
@@ -46864,7 +47537,7 @@ async function _recordFxBrainOutcome(userId, conn, existing, match, result, prof
         exit,
         sl,
         tp,
-        plannedRR,
+        plannedRR2,
         realisedRR,
         result,
         profit,
@@ -46916,17 +47589,82 @@ async function _feedEngineBrain(userId, symbol, profit, direction, closeTime, ti
   } catch (_) {
   }
 }
+function _stampBasketRelease(userId, symbol, direction, reason, orderId, detail) {
+  void Promise.resolve().then(() => (init_guard_events(), guard_events_exports)).then(({ logGuard: logGuard2 }) => logGuard2(userId, "basket_released_pending_end", symbol, detail, { reason, orderId, direction })).catch(() => {
+  });
+  void Promise.resolve().then(() => (init_fx_prop_shadow(), fx_prop_shadow_exports)).then((m) => m.stampPropConfirmBasketRelease({ userId, symbol, direction, reason, orderId })).catch(() => {
+  });
+}
 async function sweepStalePendingOrders(userId, conn, svc) {
-  if (process.env.TL_PENDING_EXPIRY === "off" || typeof svc?.getPendingOrders !== "function") return;
+  if (typeof svc?.getPendingOrders !== "function") return;
   const now = Date.now();
   if (now - (_lastPendingSweep.get(conn.id) || 0) < PENDING_SWEEP_MS) return;
   _lastPendingSweep.set(conn.id, now);
+  const expiryOn = process.env.TL_PENDING_EXPIRY !== "off";
   const maxMs = Math.max(0.5, Number(process.env.TL_PENDING_MAX_HOURS ?? 4)) * 36e5;
   const d = new Date(now);
   const fridayClose = d.getUTCDay() === 5 && (d.getUTCHours() > 20 || d.getUTCHours() === 20 && d.getUTCMinutes() >= 30);
-  const orders = await svc.getPendingOrders().catch(() => []);
-  for (const o of orders) {
-    if (!/limit|stop/.test(o.type) || /filled|cancel|reject/i.test(o.status)) continue;
+  const orders = await svc.getPendingOrders().catch(() => null);
+  if (!Array.isArray(orders)) return;
+  const working = orders.filter((o) => /limit|stop/.test(o.type) && !/filled|cancel|reject/i.test(o.status));
+  if (basketExpiryReleaseEnabled()) {
+    const registered = rescuePendingOrdersForConnection(conn.id);
+    const workingIds = new Set(working.map((o) => String(o.id)));
+    const gone = registered.filter((o) => !workingIds.has(String(o.orderId)));
+    if (gone.length) {
+      let positions = null;
+      try {
+        positions = await svc.getPositionsNormalized();
+      } catch {
+        positions = null;
+      }
+      if (Array.isArray(positions)) {
+        for (const reg of gone) {
+          try {
+            const wantSym = String(reg.symbol || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+            const wantSide = reg.direction === "BUY" ? "buy" : "sell";
+            const hasOpenPosition = positions.some((pos) => {
+              const ps = String(pos.symbol || "").toUpperCase().split(".")[0].replace(/[^A-Z0-9]/g, "");
+              return (ps === wantSym || ps.startsWith(wantSym)) && String(pos.side || "").toLowerCase() === wantSide;
+            });
+            let inFilledHistory = false;
+            if (!hasOpenPosition && typeof svc.getFilledOrders === "function") {
+              const fills = await svc.getFilledOrders(Math.floor(reg.placedMs / 1e3) - 120).catch(() => null);
+              if (!Array.isArray(fills)) continue;
+              inFilledHistory = fills.some((f) => String(f.id) === String(reg.orderId));
+            }
+            if (rescuePendingGoneDecision({ hasOpenPosition, inFilledHistory }) === "filled") {
+              markRescueBasketFilled(reg.userId, reg.direction, reg.dayKey);
+              console.log(`[TL-sync] rescue pending ${reg.orderId} (${reg.symbol} ${reg.direction}) filled \u2014 basket slot consumed for ${reg.dayKey}.`);
+            } else {
+              const res2 = releaseRescueBasketForPendingEnd({
+                connectionId: conn.id,
+                orderId: reg.orderId,
+                reason: "pending_gone_unfilled"
+              });
+              if (res2.tracked) {
+                console.log(`[TL-sync] rescue pending ${reg.orderId} (${reg.symbol} ${reg.direction}) ended unfilled \u2014 basket slot ${res2.released ? "RELEASED for a later eligible setup today" : `held (${res2.remainingPending} sibling pending still working)`} (reason: pending_gone_unfilled).`);
+                if (res2.released) {
+                  _stampBasketRelease(
+                    userId,
+                    reg.symbol,
+                    reg.direction,
+                    "pending_gone_unfilled",
+                    reg.orderId,
+                    `${reg.direction} rescue limit on TL ${conn.accountId} ended unfilled \u2014 basket slot handed back (pending_gone_unfilled)`
+                  );
+                }
+              }
+            }
+          } catch (e) {
+            console.error(`[TL-sync] rescue basket reconcile failed for ${reg.orderId} (non-fatal):`, e?.message || e);
+          }
+        }
+      }
+    }
+  }
+  if (!expiryOn) return;
+  for (const o of working) {
     const age = o.createdMs > 0 ? now - o.createdMs : 0;
     if (!fridayClose && age < maxMs) continue;
     try {
@@ -46938,6 +47676,9 @@ async function sweepStalePendingOrders(userId, conn, svc) {
       if (!rows.length) continue;
       const why = fridayClose ? "Friday close \u2014 no pending orders over the weekend" : `unfilled for ${(age / 36e5).toFixed(1)}h (limit ${maxMs / 36e5}h)`;
       const r = await svc.cancelOrder(o.id);
+      const basketReason = fridayClose ? "pending_friday_close_unfilled" : "pending_expired_unfilled";
+      const basket = r.success ? releaseRescueBasketForPendingEnd({ connectionId: conn.id, orderId: o.id, reason: basketReason }) : null;
+      const basketNote = basket?.tracked ? ` | rescue basket slot ${basket.released ? "RELEASED" : `held (${basket.remainingPending} sibling pending working)`} (${basketReason})` : "";
       await pool2.query(
         `INSERT INTO tradelocker_trade_logs (user_id, connection_id, action, symbol, direction, volume, status, error_message, created_at)
          VALUES ($1,$2,'CANCEL',$3,$4,$5,$6,$7,now())`,
@@ -46948,11 +47689,22 @@ async function sweepStalePendingOrders(userId, conn, svc) {
           rows[0].direction,
           o.qty,
           r.success ? "executed" : "failed",
-          `Pending ${o.type} order ${o.id} cancelled: ${why}${r.success ? "" : ` | FAILED: ${r.error}`}`.slice(0, 1e3)
+          `Pending ${o.type} order ${o.id} cancelled: ${why}${r.success ? "" : ` | FAILED: ${r.error}`}${basketNote}`.slice(0, 1e3)
         ]
       );
       const { logGuard: logGuard2 } = await Promise.resolve().then(() => (init_guard_events(), guard_events_exports));
-      logGuard2(userId, "pending_order_expired", rows[0].symbol, `${rows[0].direction} ${o.type} order on TL ${conn.accountId} cancelled \u2014 ${why}${r.success ? "" : " (cancel FAILED)"}`);
+      logGuard2(userId, "pending_order_expired", rows[0].symbol, `${rows[0].direction} ${o.type} order on TL ${conn.accountId} cancelled \u2014 ${why}${r.success ? "" : " (cancel FAILED)"}${basketNote}`);
+      if (basket?.released && basket.order) {
+        console.log(`[TL-sync] rescue ${basket.order.symbol} ${basket.order.direction} limit expired unfilled \u2014 basket slot RELEASED for a later eligible setup today (reason: ${basketReason}).`);
+        _stampBasketRelease(
+          userId,
+          basket.order.symbol,
+          basket.order.direction,
+          basketReason,
+          String(o.id),
+          `${basket.order.direction} rescue limit on TL ${conn.accountId} cancelled unfilled \u2014 basket slot handed back (${basketReason})`
+        );
+      }
     } catch (e) {
       console.error(`[TL-sync] pending-order sweep failed for ${o.id} (non-fatal):`, e?.message || e);
     }
@@ -47431,6 +48183,7 @@ var init_tradelocker_sync = __esm({
     init_prop_trading_day();
     init_fx_brain_writer();
     init_process_guards();
+    init_fx_advisory_rescue();
     lastOpenTickets = /* @__PURE__ */ new Map();
     lastOutcomeReconcile = /* @__PURE__ */ new Map();
     OUTCOME_RECONCILE_MS = 5 * 60 * 1e3;
@@ -47536,267 +48289,6 @@ function serializeEngineState(state) {
 var init_engine_state_serialize = __esm({
   "server/services/engine-state-serialize.ts"() {
     "use strict";
-  }
-});
-
-// server/services/fx-decision-shadow.ts
-var fx_decision_shadow_exports = {};
-__export(fx_decision_shadow_exports, {
-  decisionShadowReport: () => decisionShadowReport,
-  ensureDecisionShadowTable: () => ensureDecisionShadowTable,
-  fxShadowCostPrice: () => fxShadowCostPrice,
-  logDecisionShadow: () => logDecisionShadow,
-  resolveDecisionShadow: () => resolveDecisionShadow
-});
-function ensureDecisionShadowTable() {
-  if (!ensured2) {
-    ensured2 = pool.query(DDL4).then(() => void 0).catch((e) => {
-      console.error("[fx-decision-shadow] ensure table failed (non-fatal):", e?.message || e);
-      ensured2 = null;
-    });
-  }
-  return ensured2;
-}
-function logDecisionShadow(r) {
-  if (!r.picked && r.symbol) {
-    const k2 = `${r.userId}|${r.lane}|${r.symbol}|${r.direction}`;
-    const last3 = _seen.get(k2) || 0;
-    if (Date.now() - last3 < NONPICK_DEDUPE_MS) return;
-    _seen.set(k2, Date.now());
-    if (_seen.size > 5e3) _seen.clear();
-  }
-  const num23 = (v2) => typeof v2 === "number" && Number.isFinite(v2) ? v2 : null;
-  void ensureDecisionShadowTable().then(() => pool.query(
-    `INSERT INTO fx_decision_shadow (user_id, scan_id, symbol, session, hour_utc, lane, mode, acted, picked, ai_status,
-       direction, score, terms, entry, sl, tp, gate_result)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
-    [
-      r.userId,
-      r.scanId,
-      r.symbol ?? null,
-      r.session ?? null,
-      r.hourUtc ?? (/* @__PURE__ */ new Date()).getUTCHours(),
-      r.lane,
-      r.mode,
-      !!r.acted,
-      !!r.picked,
-      r.aiStatus ?? null,
-      r.direction ?? null,
-      num23(r.score),
-      r.terms == null ? null : JSON.stringify(r.terms),
-      num23(r.entry),
-      num23(r.sl),
-      num23(r.tp),
-      r.gateResult ?? null
-    ]
-  )).then(async (res2) => {
-    const id = res2?.rows?.[0]?.id;
-    if (id == null || !r.picked) return;
-    const { stampWinMind: stampWinMind2, strategyFamily: strategyFamily2 } = await Promise.resolve().then(() => (init_win_mind(), win_mind_exports));
-    const score = num23(r.score);
-    stampWinMind2({
-      lane: "fx",
-      userId: r.userId,
-      tradeRef: r.gateResult && r.gateResult !== "filled" ? `blocked:fxds:${id}` : `fxds:${id}`,
-      strategy: `fx_${r.lane}`,
-      family: strategyFamily2(r.lane),
-      confluence: score == null ? 1 : score >= 85 ? 3 : score >= 70 ? 2 : 1,
-      confluenceLegs: { signal: true, score: score != null && score >= 70, acted: !!r.acted },
-      expectancyBucket: `${r.session ?? "unknown"}|${r.lane}`
-    });
-  }).catch(() => {
-  });
-}
-async function resolveDecisionShadow() {
-  if (resolving || Date.now() - lastResolveAt < 15 * 6e4) return;
-  resolving = true;
-  lastResolveAt = Date.now();
-  try {
-    await ensureDecisionShadowTable();
-    if (Date.now() - lastPruneAt > 24 * 36e5) {
-      lastPruneAt = Date.now();
-      await pool.query(`DELETE FROM fx_decision_shadow WHERE created_at < now() - interval '60 days'`).catch(() => {
-      });
-    }
-    await pool.query(
-      `UPDATE fx_decision_shadow SET resolved_at = now(), outcome = 'unpriced'
-        WHERE resolved_at IS NULL AND picked AND (entry IS NULL OR sl IS NULL OR tp IS NULL OR entry = sl)`
-    ).catch(() => {
-    });
-    await pool.query(
-      `UPDATE fx_decision_shadow SET resolved_at = now(), outcome = 'unpriced'
-        WHERE resolved_at IS NULL AND picked AND created_at < now() - interval '48 hours'`
-    ).catch(() => {
-    });
-    const { rows } = await pool.query(
-      `SELECT id, symbol, direction, entry, sl, tp, created_at FROM fx_decision_shadow
-        WHERE resolved_at IS NULL AND picked AND created_at < now() - interval '15 minutes'
-        ORDER BY created_at LIMIT 120`
-    );
-    const bySym = /* @__PURE__ */ new Map();
-    for (const r of rows) {
-      const a = bySym.get(r.symbol) || [];
-      a.push(r);
-      bySym.set(r.symbol, a);
-    }
-    for (const [symbol, list] of Array.from(bySym.entries()).slice(0, 6)) {
-      let bars = [];
-      try {
-        bars = await barsFor2("fx")(symbol, "15m", 200);
-      } catch {
-        continue;
-      }
-      if (!bars.length) continue;
-      const cost = fxShadowCostPrice(symbol);
-      for (const r of list) {
-        const t0 = new Date(r.created_at).getTime();
-        const entry = Number(r.entry), sl = Number(r.sl), tp = Number(r.tp);
-        const risk = Math.abs(entry - sl);
-        if (!(risk > 0)) continue;
-        const _near = bars.filter((b) => {
-          const ts = Number(b.timestamp) < 1e12 ? Number(b.timestamp) * 1e3 : Number(b.timestamp);
-          return ts >= t0 - 36e5 && ts <= t0 + 36e5;
-        });
-        if (risk < Math.abs(entry) * 5e-4 || _near.length && !_near.some((b) => entry >= Math.min(b.low, b.high) * 0.98 && entry <= Math.max(b.low, b.high) * 1.02)) {
-          await pool.query(`UPDATE fx_decision_shadow SET resolved_at=now(), outcome='unpriced' WHERE id=$1 AND resolved_at IS NULL`, [r.id]).catch(() => {
-          });
-          continue;
-        }
-        const buy = String(r.direction).toUpperCase() === "BUY";
-        let outcome = null, exit = 0, mfe = 0, mae = 0, lastClose = entry;
-        const horizon = t0 + 24 * 36e5;
-        for (const b of bars) {
-          const ts = Number(b.timestamp) < 1e12 ? Number(b.timestamp) * 1e3 : Number(b.timestamp);
-          if (ts < t0) continue;
-          if (ts > horizon) break;
-          lastClose = Number(b.close) || lastClose;
-          const fav = buy ? b.high - entry : entry - b.low;
-          const adv = buy ? entry - b.low : b.high - entry;
-          mfe = Math.min(10, Math.max(mfe, fav / risk));
-          mae = Math.min(10, Math.max(mae, adv / risk));
-          const hitSl = buy ? b.low <= sl : b.high >= sl;
-          const hitTp = buy ? b.high >= tp : b.low <= tp;
-          if (hitSl) {
-            outcome = "sl";
-            exit = sl;
-            break;
-          }
-          if (hitTp) {
-            outcome = "tp";
-            exit = tp;
-            break;
-          }
-        }
-        if (!outcome && Date.now() > horizon) {
-          outcome = "timeout";
-          exit = lastClose;
-        }
-        if (!outcome) continue;
-        const move = (buy ? exit - entry : entry - exit) - cost;
-        await pool.query(
-          `UPDATE fx_decision_shadow SET resolved_at = now(), outcome = $2, r_multiple = $3, mfe_r = $4, mae_r = $5
-            WHERE id = $1 AND resolved_at IS NULL`,
-          [r.id, outcome, move / risk, mfe, mae]
-        ).catch(() => {
-        });
-      }
-    }
-  } catch (e) {
-    console.error("[fx-decision-shadow] resolve failed (non-fatal):", e?.message || e);
-  } finally {
-    resolving = false;
-  }
-}
-async function decisionShadowReport(userId, days = 14) {
-  await ensureDecisionShadowTable();
-  const d = Math.max(1, Math.min(90, Math.floor(Number(days) || 14)));
-  const q = (sql19) => pool.query(sql19, [userId, d]).then((r) => r.rows);
-  const W = `user_id = $1 AND created_at > now() - ($2 || ' days')::interval`;
-  const [coverage, lanes, agreement, disagreement, deciles, bySession, byPair] = await Promise.all([
-    q(`SELECT count(DISTINCT scan_id) scans,
-              count(DISTINCT scan_id) FILTER (WHERE lane='ai' AND (ai_status LIKE 'failed%' OR ai_status = 'timeout')) ai_failed_scans,
-              count(DISTINCT scan_id) FILTER (WHERE lane='rules' AND acted) rules_acted_scans
-         FROM fx_decision_shadow WHERE ${W}`),
-    q(`SELECT lane, count(*) FILTER (WHERE picked) picks,
-              count(*) FILTER (WHERE picked AND gate_result = 'filled') filled,
-              count(*) FILTER (WHERE picked AND outcome IN ('tp','sl','timeout')) resolved,
-              round(100.0 * avg((r_multiple > 0)::int) FILTER (WHERE outcome IN ('tp','sl','timeout')), 1) win_rate,
-              round(avg(r_multiple) FILTER (WHERE outcome IN ('tp','sl','timeout'))::numeric, 3) avg_r,
-              round(sum(r_multiple) FILTER (WHERE outcome IN ('tp','sl','timeout'))::numeric, 2) total_r
-         FROM fx_decision_shadow WHERE ${W} GROUP BY lane`),
-    q(`WITH p AS (SELECT scan_id, symbol,
-                         max(direction) FILTER (WHERE lane='ai')    ai_dir,
-                         max(direction) FILTER (WHERE lane='rules') rules_dir
-                    FROM fx_decision_shadow WHERE ${W} AND picked GROUP BY 1,2)
-       SELECT count(*) pair_scans,
-              count(*) FILTER (WHERE ai_dir = rules_dir) agree,
-              count(*) FILTER (WHERE ai_dir IS NOT NULL AND rules_dir IS NULL) ai_only,
-              count(*) FILTER (WHERE rules_dir IS NOT NULL AND ai_dir IS NULL) rules_only,
-              count(*) FILTER (WHERE ai_dir <> rules_dir) opposite
-         FROM p`),
-    q(`WITH p AS (SELECT scan_id, symbol, lane, r_multiple, outcome,
-                         count(*) OVER (PARTITION BY scan_id, symbol) lanes_here
-                    FROM fx_decision_shadow WHERE ${W} AND picked)
-       SELECT lane || '_only' slice, count(*) n,
-              round(avg(r_multiple) FILTER (WHERE outcome IN ('tp','sl','timeout'))::numeric, 3) avg_r
-         FROM p WHERE lanes_here = 1 GROUP BY lane`),
-    q(`SELECT lane, width_bucket(score, 0, 100, 10) decile, count(*) n,
-              round(100.0 * avg((r_multiple > 0)::int), 1) win_rate, round(avg(r_multiple)::numeric, 3) avg_r
-         FROM fx_decision_shadow WHERE ${W} AND picked AND outcome IN ('tp','sl','timeout') GROUP BY 1,2 ORDER BY 1,2`),
-    q(`SELECT lane, session, direction, count(*) n, round(avg(r_multiple)::numeric, 3) avg_r
-         FROM fx_decision_shadow WHERE ${W} AND picked AND outcome IN ('tp','sl','timeout') GROUP BY 1,2,3 ORDER BY 1,2,3`),
-    q(`SELECT lane, symbol, count(*) n, round(sum(r_multiple)::numeric, 2) total_r
-         FROM fx_decision_shadow WHERE ${W} AND picked AND outcome IN ('tp','sl','timeout') GROUP BY 1,2 ORDER BY 1,3 DESC`)
-  ]);
-  return { days: d, coverage: coverage[0], lanes, agreement: agreement[0], disagreement, deciles, bySession, byPair };
-}
-var DDL4, ensured2, _seen, NONPICK_DEDUPE_MS, fxShadowCostPrice, lastResolveAt, lastPruneAt, resolving;
-var init_fx_decision_shadow = __esm({
-  "server/services/fx-decision-shadow.ts"() {
-    "use strict";
-    init_db();
-    init_fx_models();
-    DDL4 = `
-CREATE TABLE IF NOT EXISTS fx_decision_shadow (
-  id serial PRIMARY KEY,
-  user_id integer NOT NULL,
-  scan_id text NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  symbol text,
-  session text,
-  hour_utc smallint,
-  lane text NOT NULL,
-  mode text NOT NULL,
-  acted boolean NOT NULL DEFAULT false,
-  picked boolean NOT NULL DEFAULT false,
-  ai_status text,
-  direction text,
-  score real,
-  terms jsonb,
-  entry real, sl real, tp real,
-  gate_result text,
-  resolved_at timestamptz,
-  outcome text,
-  r_multiple real,
-  mfe_r real,
-  mae_r real
-);
-CREATE INDEX IF NOT EXISTS fx_decision_shadow_user_idx ON fx_decision_shadow (user_id, created_at);
-CREATE INDEX IF NOT EXISTS fx_decision_shadow_open_idx ON fx_decision_shadow (created_at) WHERE resolved_at IS NULL AND picked;
-`;
-    ensured2 = null;
-    _seen = /* @__PURE__ */ new Map();
-    NONPICK_DEDUPE_MS = 15 * 6e4;
-    fxShadowCostPrice = (sym2) => {
-      const s = sym2.toUpperCase();
-      const env = Number(process.env.FX_SHADOW_COST_PIPS);
-      const pips = Number.isFinite(env) && process.env.FX_SHADOW_COST_PIPS ? env : /^XAU/.test(s) ? 3.5 : 1.5;
-      const pip = /JPY/.test(s) ? 0.01 : /^XAU/.test(s) ? 0.1 : 1e-4;
-      return pips * pip;
-    };
-    lastResolveAt = 0;
-    lastPruneAt = 0;
-    resolving = false;
   }
 });
 
@@ -60444,7 +60936,7 @@ function recordBlockedTrade(userId, kind, symbol, plan, detail) {
       const { ensureFxModelTables: ensureFxModelTables2 } = await Promise.resolve().then(() => (init_fx_models(), fx_models_exports));
       await ensureFxModelTables2();
       const conf = Number(plan.confidence);
-      const plannedRR = Math.abs(tp - entry) / Math.abs(entry - sl);
+      const plannedRR2 = Math.abs(tp - entry) / Math.abs(entry - sl);
       const { canonSession: canonSession2 } = await Promise.resolve().then(() => (init_session(), session_exports));
       const session3 = plan.session ? canonSession2(plan.session, (/* @__PURE__ */ new Date()).getUTCHours()) : null;
       await pool.query(
@@ -60462,7 +60954,7 @@ function recordBlockedTrade(userId, kind, symbol, plan, detail) {
           Number.isFinite(conf) ? Math.round(conf) : null,
           plan.setup ? String(plan.setup).slice(0, 120) : null,
           `Blocked by ${kind}${detail ? `: ${String(detail).slice(0, 300)}` : ""}`.slice(0, 500),
-          JSON.stringify({ guard: kind, plannedRR: Math.round(plannedRR * 1e3) / 1e3, ...Number.isFinite(conf) ? { confidence: conf } : {} })
+          JSON.stringify({ guard: kind, plannedRR: Math.round(plannedRR2 * 1e3) / 1e3, ...Number.isFinite(conf) ? { confidence: conf } : {} })
         ]
       );
     } catch {
@@ -88543,242 +89035,6 @@ var init_paper_trade_tracker = __esm({
   }
 });
 
-// server/services/fx-prop-shadow.ts
-var fx_prop_shadow_exports = {};
-__export(fx_prop_shadow_exports, {
-  fxPropShadowOn: () => fxPropShadowOn,
-  gradePropConfirm: () => gradePropConfirm,
-  propConfirmStrategy: () => propConfirmStrategy,
-  propConfirmVerdict: () => propConfirmVerdict,
-  resolveDecisionShadowWithBars: () => resolveDecisionShadowWithBars,
-  shouldGradeNow: () => shouldGradeNow,
-  stampPropConfirmExecution: () => stampPropConfirmExecution,
-  stampPropConfirmTlBlock: () => stampPropConfirmTlBlock
-});
-function propConfirmStrategy(patterns) {
-  const ps = (patterns ?? []).map((x) => String(x));
-  const has2 = (re) => ps.some((x) => re.test(x));
-  if (has2(/Breakout Window:/)) return "orb_breakout";
-  if (has2(/VPALM Aligned/)) return "volume_profile";
-  if (has2(/Breakout Volume Confirmed|\bBreakout\b/) && !has2(/^Approaching/)) return "breakout";
-  if (has2(/ADX Very Strong|Price (above|below) all MAs|MTF Aligned/)) return "trend_momentum";
-  if (has2(/RSI (Overbought|Oversold)|Bollinger Band|Stochastic (OVERBOUGHT|OVERSOLD)/)) return "mean_reversion";
-  return "mt5_composite";
-}
-function propConfirmVerdict(i) {
-  const dir = String(i.signal || "").toUpperCase();
-  const direction = dir === "BUY" || dir === "SELL" ? dir : null;
-  const entry = Number(i.entry), sl = Number(i.stopLoss), tp = Number(i.takeProfit);
-  const levelsOk = !!direction && entry > 0 && sl > 0 && tp > 0 && entry !== sl && (direction === "BUY" ? sl < entry && tp > entry : sl > entry && tp < entry);
-  const acted = String(i.decision || "").toUpperCase() === "CONFIRMED";
-  const gateResult = acted ? "filled" : i.advisoryRescue ? "advisory_rescue_pending_execution" : `blocked:${i.stage || "rejected"}`;
-  return { grade: levelsOk, direction, acted, gateResult };
-}
-function shouldGradeNow(key, now = Date.now()) {
-  const last3 = _seen2.get(key) || 0;
-  if (now - last3 < DEDUPE_MS) return false;
-  _seen2.set(key, now);
-  if (_seen2.size > 5e3) _seen2.clear();
-  return true;
-}
-function gradePropConfirm(i) {
-  try {
-    if (!fxPropShadowOn()) return;
-    if (i.candles?.length) {
-      const bars = i.candles.map((c) => ({
-        timestamp: Number(c.t) < 1e12 ? Number(c.t) * 1e3 : Number(c.t),
-        high: Number(c.h),
-        low: Number(c.l)
-      })).filter((b) => b.timestamp > 0 && b.high > 0 && b.low > 0);
-      if (bars.length) {
-        resolveShadows(i.userId, i.symbol, bars);
-        void resolveDecisionShadowWithBars(i.userId, i.symbol, bars).catch(() => {
-        });
-      }
-    }
-    const v2 = propConfirmVerdict(i);
-    if (!v2.grade || !v2.direction) return;
-    if (!shouldGradeNow(`${i.userId}|${i.symbol}|${v2.direction}`)) return;
-    logDecisionShadow({
-      userId: i.userId,
-      scanId: `prop-${i.userId}-${Date.now()}`,
-      lane: "rules",
-      mode: "prop_confirm",
-      symbol: i.symbol,
-      acted: v2.acted,
-      picked: true,
-      aiStatus: i.stage || null,
-      direction: v2.direction,
-      score: i.confidence ?? null,
-      terms: { source: "mt5_confirm", decision: i.decision ?? null, gateBlock: i.gateBlock ?? null, tl_gate_block: null, strategy: propConfirmStrategy(i.patterns), patterns: (i.patterns ?? []).slice(0, 12), timeframe: i.timeframe ?? null, ai_confidence: i.aiConfidence ?? null, smc_verdict: i.smcVerdict ?? null, advisoryRescue: !!i.advisoryRescue, bos_type: i.bosType ?? null, bos_direction: i.bosDirection ?? null, confluence_conflict: !!i.confluenceConflict, bos_candles_ago: i.bosCandlesAgo ?? null, execution_outcome: null, tl_opened_total: null, ea_execute: null, tl_skip: null, stale_guard: null, size_stamp: null },
-      entry: i.entry,
-      sl: i.stopLoss,
-      tp: i.takeProfit,
-      gateResult: v2.gateResult
-    });
-    if (!v2.acted) {
-      recordShadow(i.userId, {
-        symbol: i.symbol,
-        direction: v2.direction,
-        entry: Number(i.entry),
-        stopLoss: i.stopLoss,
-        takeProfit: i.takeProfit,
-        source: `prop_confirm:${propConfirmStrategy(i.patterns)}`,
-        reason: `prop confirm ${i.decision || "rejected"} (${i.stage || "unknown"})${i.gateBlock ? `: ${i.gateBlock}` : ""}`,
-        rule: "fx_brain_gate"
-      });
-    }
-  } catch {
-  }
-}
-function stampPropConfirmTlBlock(i) {
-  const dir = String(i.direction || "").toUpperCase();
-  if (dir !== "BUY" && dir !== "SELL") return;
-  const reason = String(i.reason || "").slice(0, 300);
-  if (!reason) return;
-  const attempt = async () => {
-    try {
-      const r = await pool.query(
-        `UPDATE fx_decision_shadow
-            SET terms = COALESCE(terms, '{}'::jsonb)
-                        || jsonb_build_object('tl_gate_block', $4::text, 'gateBlock', $4::text),
-                gate_result = 'blocked:tl_gate'
-          WHERE id = (SELECT id FROM fx_decision_shadow
-                       WHERE user_id=$1 AND symbol=$2 AND direction=$3
-                         AND mode='prop_confirm'
-                         AND created_at > now() - interval '20 minutes'
-                       ORDER BY created_at DESC LIMIT 1)`,
-        [i.userId, i.symbol, dir, reason]
-      );
-      return (r.rowCount ?? 0) > 0;
-    } catch {
-      return false;
-    }
-  };
-  void (async () => {
-    if (await attempt()) return;
-    await new Promise((res2) => setTimeout(res2, 3e3));
-    if (await attempt()) return;
-    await new Promise((res2) => setTimeout(res2, 7e3));
-    await attempt();
-  })().catch(() => {
-  });
-}
-function stampPropConfirmExecution(i) {
-  const dir = String(i.direction || "").toUpperCase();
-  if (dir !== "BUY" && dir !== "SELL") return;
-  const opened = Math.max(0, Math.floor(Number(i.tlOpenedTotal) || 0));
-  const outcome = opened > 0 ? "tl_filled" : i.eaExecute ? "ea_execute_no_tl_fill" : "no_tl_fill";
-  const gate = opened > 0 ? "filled" : String(i.gateResult || "").trim() || "blocked:no_tl_fill";
-  const skip = String(i.tlSkipReason || "").slice(0, 500) || null;
-  const attempt = async () => {
-    try {
-      const r = await pool.query(
-        `UPDATE fx_decision_shadow
-            SET acted = $4::boolean,
-                gate_result = $5::text,
-                terms = COALESCE(terms, '{}'::jsonb)
-                        || jsonb_build_object(
-                             'execution_outcome', $6::text,
-                             'tl_opened_total', $7::int,
-                             'ea_execute', $8::boolean,
-                             'tl_skip', $9::text,
-                             'stale_guard', $10::jsonb,
-                             'size_stamp', $11::jsonb,
-                             'tl_gate_block', CASE WHEN $4::boolean THEN NULL ELSE $9::text END)
-          WHERE id = (SELECT id FROM fx_decision_shadow
-                       WHERE user_id=$1 AND symbol=$2 AND direction=$3
-                         AND mode='prop_confirm'
-                         AND terms->>'advisoryRescue' = 'true'
-                         AND created_at > now() - interval '20 minutes'
-                       ORDER BY created_at DESC LIMIT 1)`,
-        [i.userId, i.symbol, dir, opened > 0, gate, outcome, opened, !!i.eaExecute, skip, i.staleGuard ? JSON.stringify(i.staleGuard) : null, i.sizeStamp ? JSON.stringify(i.sizeStamp) : null]
-      );
-      return (r.rowCount ?? 0) > 0;
-    } catch {
-      return false;
-    }
-  };
-  void (async () => {
-    if (await attempt()) return;
-    await new Promise((res2) => setTimeout(res2, 3e3));
-    if (await attempt()) return;
-    await new Promise((res2) => setTimeout(res2, 7e3));
-    await attempt();
-  })().catch(() => {
-  });
-}
-async function resolveDecisionShadowWithBars(userId, symbol, bars) {
-  if (_resolving || !bars.length) return 0;
-  _resolving = true;
-  let resolved = 0;
-  try {
-    const { rows } = await pool.query(
-      `SELECT id, direction, entry, sl, tp, created_at FROM fx_decision_shadow
-        WHERE user_id=$1 AND symbol=$2 AND resolved_at IS NULL AND picked
-          AND entry IS NOT NULL AND sl IS NOT NULL AND tp IS NOT NULL
-        ORDER BY created_at LIMIT 60`,
-      [userId, symbol]
-    );
-    const _now = Date.now();
-    const _last = bars.length ? Math.max(...bars.map((b) => b.timestamp)) : 0;
-    const _shift = _last > _now + 6e4 ? Math.round((_last - _now) / 36e5) * 36e5 : 0;
-    const sorted = bars.map((b) => ({ ...b, timestamp: b.timestamp - _shift })).filter((b) => b.timestamp + 15 * 6e4 <= _now).sort((a, b) => a.timestamp - b.timestamp);
-    for (const r of rows) {
-      const t0 = new Date(r.created_at).getTime();
-      const entry = Number(r.entry), sl = Number(r.sl), tp = Number(r.tp);
-      const risk = Math.abs(entry - sl);
-      if (!(risk > 0)) continue;
-      const buy = String(r.direction).toUpperCase() === "BUY";
-      let outcome = null, exit = 0, lastClose = entry;
-      for (const b of sorted) {
-        if (b.timestamp < t0) continue;
-        if (Number(b.close) > 0) lastClose = Number(b.close);
-        const hitSl = buy ? b.low <= sl : b.high >= sl;
-        const hitTp = buy ? b.high >= tp : b.low <= tp;
-        if (hitSl) {
-          outcome = "sl";
-          exit = sl;
-          break;
-        }
-        if (hitTp) {
-          outcome = "tp";
-          exit = tp;
-          break;
-        }
-      }
-      if (!outcome && Date.now() - t0 > 24 * 36e5) {
-        outcome = "timeout";
-        exit = lastClose;
-      }
-      if (!outcome) continue;
-      const move = (buy ? exit - entry : entry - exit) - fxShadowCostPrice(symbol);
-      const upd = await pool.query(
-        `UPDATE fx_decision_shadow SET resolved_at=now(), outcome=$2, r_multiple=$3
-          WHERE id=$1 AND resolved_at IS NULL`,
-        [r.id, outcome, move / risk]
-      );
-      if (upd.rowCount) resolved++;
-    }
-  } finally {
-    _resolving = false;
-  }
-  return resolved;
-}
-var fxPropShadowOn, DEDUPE_MS, _seen2, _resolving;
-var init_fx_prop_shadow = __esm({
-  "server/services/fx-prop-shadow.ts"() {
-    "use strict";
-    init_db();
-    init_fx_decision_shadow();
-    init_brain_shadow();
-    fxPropShadowOn = () => process.env.FX_PROP_SHADOW !== "off";
-    DEDUPE_MS = 15 * 6e4;
-    _seen2 = /* @__PURE__ */ new Map();
-    _resolving = false;
-  }
-});
-
 // server/services/broker-lookup.ts
 var broker_lookup_exports = {};
 __export(broker_lookup_exports, {
@@ -108260,58 +108516,7 @@ function effectiveStreakView(row, now = /* @__PURE__ */ new Date()) {
 
 // server/routes.ts
 init_prop_trading_day();
-
-// server/services/fx-advisory-rescue.ts
-var ADVISORY_RESCUE_FLOOR = 88;
-function advisoryRescueEnabled() {
-  return process.env.FX_ADVISORY_RESCUE !== "off";
-}
-function rescueTlExecuteEnabled() {
-  return process.env.FX_RESCUE_TL_EXECUTE !== "off";
-}
-function rescueTlFanoutAllowed(i) {
-  if (i.chartAutoOn) return true;
-  return !!i.advisoryRescue && rescueTlExecuteEnabled();
-}
-function shouldReleaseRescueBasket(i) {
-  return !!i.advisoryRescue && Number(i.tlOpenedTotal) === 0 && !!String(i.downstreamReason || "").trim();
-}
-function advisoryRescueDecision(i) {
-  if (!advisoryRescueEnabled()) return { eligible: false, reason: "kill_switch_off" };
-  let prop = Number(i.proposedConfidence) || 0;
-  if (prop > 0 && prop <= 1) prop *= 100;
-  if (prop < ADVISORY_RESCUE_FLOOR) return { eligible: false, reason: `score_below_${ADVISORY_RESCUE_FLOOR}` };
-  if (i.aiErrored) return { eligible: false, reason: "ai_errored_not_clean" };
-  const aiConf = Number(i.aiConfidence);
-  if (!Number.isFinite(aiConf) || aiConf <= 0) return { eligible: false, reason: "no_clean_verdict" };
-  if (i.smcVerdict !== "PASS") return { eligible: false, reason: "smc_not_pass_no_veto_to_exempt" };
-  if (i.confluenceConflicts && i.conflictType === "CHOCH") return { eligible: false, reason: "choch_conflict" };
-  if (i.confluenceConflicts && i.conflictType !== "BOS") return { eligible: false, reason: "unknown_conflict_type" };
-  return { eligible: true, reason: i.confluenceConflicts ? "advisory_rescue_bos_conflict" : "advisory_rescue" };
-}
-var _claims = /* @__PURE__ */ new Map();
-function claimAdvisoryBasket(userId, direction, dayKey) {
-  const dir = String(direction || "").toUpperCase();
-  if (dir !== "BUY" && dir !== "SELL") return false;
-  const k2 = `${userId}|${dir}`;
-  if (_claims.get(k2) === dayKey) return false;
-  _claims.set(k2, dayKey);
-  if (_claims.size > 5e3) _claims.clear();
-  return true;
-}
-function releaseAdvisoryBasket(userId, direction, dayKey) {
-  const dir = String(direction || "").toUpperCase();
-  if (dir !== "BUY" && dir !== "SELL") return false;
-  const k2 = `${userId}|${dir}`;
-  if (_claims.get(k2) !== dayKey) return false;
-  _claims.delete(k2);
-  return true;
-}
-function advisoryReducedLots(lots) {
-  const v2 = Number(lots);
-  if (!Number.isFinite(v2) || v2 <= 0) return 0.01;
-  return Math.max(0.01, Math.floor(v2 * 0.5 * 100) / 100);
-}
+init_fx_advisory_rescue();
 
 // server/services/fx-stale-entry-guard.ts
 var STALE_DRIFT_FRACTION = 0.5;
@@ -109205,9 +109410,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "08309491-dirty";
-var BUILD_BRANCH = "fix/kalshi-wallet-reseed";
-var BUILT_AT = "2026-12-18T13:36:21.714Z";
+var BUILD_COMMIT = "8753c6d2-dirty";
+var BUILD_BRANCH = "fix/fx-basket-expiry-jpy-rr";
+var BUILT_AT = "2026-12-19T01:08:22.380Z";
 
 // server/stripe.ts
 init_db();
@@ -110222,6 +110427,7 @@ init_candleNormalize();
 init_tl_risk_settings();
 
 // server/services/fanout-per-account-risk.ts
+init_pipUtils();
 var round25 = (n) => Math.round(n * 100) / 100;
 function riskLot(equity, riskPercent, slPips, pipValue) {
   const riskUsd = equity * (riskPercent / 100);
@@ -110301,10 +110507,56 @@ function fanoutAssumedLeverage(env) {
   const n = Number(env.FANOUT_ASSUMED_LEVERAGE ?? 50);
   return Number.isFinite(n) && n > 0 ? n : 50;
 }
-function estimateFanoutMarginUsd(input) {
+var FX_CURRENCIES = /* @__PURE__ */ new Set(["USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"]);
+function fxPairOf(symbol) {
+  const s = String(symbol || "").toUpperCase().split(".")[0].replace(/[^A-Z]/g, "");
+  for (let i = 0; i + 6 <= s.length; i++) {
+    const cand = s.slice(i, i + 6);
+    if (FX_CURRENCIES.has(cand.slice(0, 3)) && FX_CURRENCIES.has(cand.slice(3))) return cand;
+  }
+  return null;
+}
+function estimateFanoutMarginDetail(input) {
   const { lots, contractSize: contractSize2, price, leverage } = input;
   if (!(lots > 0) || !(contractSize2 > 0) || !(price > 0) || !(leverage > 0)) return null;
-  return lots * contractSize2 * price / leverage;
+  const symbol = input.symbol ? String(input.symbol).toUpperCase() : null;
+  let quoteToUsd2 = 1;
+  let quoteCurrency = null;
+  let basis = "legacy";
+  if (symbol && !input.legacyMarginFormula) {
+    const pair = fxPairOf(symbol);
+    if (!pair) {
+      basis = "non_fx_usd_price";
+      quoteCurrency = "USD";
+    } else {
+      const base = pair.slice(0, 3);
+      quoteCurrency = pair.slice(3);
+      if (quoteCurrency === "USD") {
+        basis = "quote_usd";
+      } else if (base === "USD") {
+        quoteToUsd2 = 1 / price;
+        basis = "base_usd_exact";
+      } else {
+        const rate = Number(input.quoteToUsd) > 0 ? Number(input.quoteToUsd) : quoteToUsdRate(quoteCurrency);
+        if (!(rate != null && rate > 0)) return null;
+        quoteToUsd2 = rate;
+        basis = "quote_converted";
+      }
+    }
+  }
+  const notionalUsd = lots * contractSize2 * price * quoteToUsd2;
+  return {
+    requiredUsd: notionalUsd / leverage,
+    notionalUsd,
+    lots,
+    contractSize: contractSize2,
+    price,
+    leverage,
+    symbol,
+    quoteCurrency,
+    quoteToUsd: quoteToUsd2,
+    basis
+  };
 }
 function fanoutMarginSkipReason(accountId, requiredUsd, freeUsd) {
   return `RISK SKIP: ${accountId} \u2014 per-account risk: needs $${requiredUsd.toFixed(2)} margin, account has $${freeUsd.toFixed(2)} free.`;
@@ -115776,29 +116028,32 @@ function tlSignalGuard(params) {
   } = params;
   const sym2 = params.symbol || "";
   const dir = (params.direction || "").toUpperCase();
+  let _rrStampValue = null;
+  let _rrMinValue = null;
+  let _rrLaneValue = null;
   if (confidence < minConfidence) {
-    return { allow: false, reason: `Confidence ${confidence}% below ${minConfidence}% minimum \u2014 blocked` };
+    return { allow: false, rr: null, minRR: null, rrLane: null, reason: `Confidence ${confidence}% below ${minConfidence}% minimum \u2014 blocked` };
   }
   if (requireSLTP && (!stopLoss || stopLoss <= 0)) {
-    return { allow: false, reason: `No stop loss on ${sym2} \u2014 undefined risk, blocked` };
+    return { allow: false, rr: null, minRR: null, rrLane: null, reason: `No stop loss on ${sym2} \u2014 undefined risk, blocked` };
   }
   if (requireSLTP && (!takeProfit || takeProfit <= 0)) {
-    return { allow: false, reason: `No take profit on ${sym2} \u2014 no exit target, blocked` };
+    return { allow: false, rr: null, minRR: null, rrLane: null, reason: `No take profit on ${sym2} \u2014 no exit target, blocked` };
   }
   if (entryPrice && entryPrice > 0 && stopLoss && stopLoss > 0 && takeProfit && takeProfit > 0) {
     if (dir === "BUY") {
       if (stopLoss >= entryPrice) {
-        return { allow: false, reason: `BUY ${sym2}: SL ${stopLoss} >= entry ${entryPrice} \u2014 inverted levels, blocked` };
+        return { allow: false, rr: null, minRR: null, rrLane: null, reason: `BUY ${sym2}: SL ${stopLoss} >= entry ${entryPrice} \u2014 inverted levels, blocked` };
       }
       if (takeProfit <= entryPrice) {
-        return { allow: false, reason: `BUY ${sym2}: TP ${takeProfit} <= entry ${entryPrice} \u2014 inverted levels, blocked` };
+        return { allow: false, rr: null, minRR: null, rrLane: null, reason: `BUY ${sym2}: TP ${takeProfit} <= entry ${entryPrice} \u2014 inverted levels, blocked` };
       }
     } else if (dir === "SELL") {
       if (stopLoss <= entryPrice) {
-        return { allow: false, reason: `SELL ${sym2}: SL ${stopLoss} <= entry ${entryPrice} \u2014 inverted levels, blocked` };
+        return { allow: false, rr: null, minRR: null, rrLane: null, reason: `SELL ${sym2}: SL ${stopLoss} <= entry ${entryPrice} \u2014 inverted levels, blocked` };
       }
       if (takeProfit >= entryPrice) {
-        return { allow: false, reason: `SELL ${sym2}: TP ${takeProfit} >= entry ${entryPrice} \u2014 inverted levels, blocked` };
+        return { allow: false, rr: null, minRR: null, rrLane: null, reason: `SELL ${sym2}: TP ${takeProfit} >= entry ${entryPrice} \u2014 inverted levels, blocked` };
       }
     }
     const riskDist = Math.abs(entryPrice - stopLoss);
@@ -115808,14 +116063,22 @@ function tlSignalGuard(params) {
       const slPct = riskDist / entryPrice;
       const isCryptoOrComm = ["BTC", "ETH", "XAU", "GOLD", "OIL", "SILVER"].some((t) => sym2.toUpperCase().includes(t));
       const tightRangeThreshold = isCryptoOrComm ? 3e-3 : 15e-4;
-      const effectiveMinRR = minRR !== void 0 ? minRR : slPct < tightRangeThreshold ? 1.5 : 2;
+      const _rrDecision = rescueRrDecision({
+        advisoryRescue: !!params.advisoryRescue,
+        rr,
+        tightRange: slPct < tightRangeThreshold
+      });
+      const effectiveMinRR = minRR !== void 0 ? minRR : _rrDecision.minRR;
+      _rrStampValue = Math.round(rr * 1e3) / 1e3;
+      _rrMinValue = effectiveMinRR;
+      _rrLaneValue = minRR !== void 0 ? "caller_override" : _rrDecision.lane;
       if (rr < effectiveMinRR) {
-        return { allow: false, reason: `R:R ${rr.toFixed(2)} on ${sym2} ${dir} below ${effectiveMinRR.toFixed(1)} minimum${slPct < tightRangeThreshold ? " (ranging market)" : ""} \u2014 blocked` };
+        return { allow: false, rr: _rrStampValue, minRR: effectiveMinRR, rrLane: _rrLaneValue, reason: `R:R ${rr.toFixed(2)} on ${sym2} ${dir} below ${effectiveMinRR.toFixed(1)} minimum${_rrLaneValue === "rescue" ? " (rescue lane floor)" : slPct < tightRangeThreshold ? " (ranging market)" : ""} \u2014 blocked` };
       }
     }
   }
   if (riskScore != null && riskScore > 7) {
-    return { allow: false, reason: `AI risk score ${riskScore}/10 on ${sym2} exceeds max 7 \u2014 blocked` };
+    return { allow: false, rr: null, minRR: null, rrLane: null, reason: `AI risk score ${riskScore}/10 on ${sym2} exceeds max 7 \u2014 blocked` };
   }
   const nowForNews = /* @__PURE__ */ new Date();
   const dayUTC = nowForNews.getUTCDay();
@@ -115832,15 +116095,15 @@ function tlSignalGuard(params) {
   };
   const isNewsWindow = HIGH_IMPACT_WINDOWS[dayUTC]?.includes(hourUTC_news) ?? false;
   if (isNewsWindow && riskScore != null && riskScore > 6) {
-    return { allow: false, reason: `Risk score ${riskScore} during high-impact news window (${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dayUTC]} ${hourUTC_news}:00 UTC) \u2014 threshold tightened to 6 \u2014 blocked` };
+    return { allow: false, rr: null, minRR: null, rrLane: null, reason: `Risk score ${riskScore} during high-impact news window (${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dayUTC]} ${hourUTC_news}:00 UTC) \u2014 threshold tightened to 6 \u2014 blocked` };
   }
   if (checkSession) {
     const hourUTC = (/* @__PURE__ */ new Date()).getUTCHours();
     if (!isInTradingSession(sym2, hourUTC)) {
-      return { allow: false, reason: `${sym2} outside its best session at ${hourUTC}:00 UTC \u2014 low liquidity, blocked` };
+      return { allow: false, rr: null, minRR: null, rrLane: null, reason: `${sym2} outside its best session at ${hourUTC}:00 UTC \u2014 low liquidity, blocked` };
     }
   }
-  return { allow: true, reason: "Passed all signal quality gates" };
+  return { allow: true, reason: "Passed all signal quality gates", rr: _rrStampValue, minRR: _rrMinValue, rrLane: _rrLaneValue };
 }
 var PLATFORMS3 = ["Instagram", "TikTok", "Facebook", "Twitter", "LinkedIn", "Instagram Reel", "Instagram"];
 var CONTENT_TYPES = ["post", "reel", "post", "post", "post", "reel", "story"];
@@ -125804,6 +126067,11 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
       let _tlOpenedTotal = 0;
       let _staleGuardStamp = null;
       let _sizeStamp = null;
+      let _rrStamp = null;
+      let _marginStamp = null;
+      const _basketPending = [];
+      let _tlPendingTotal = 0;
+      let _tlFilledTotal = 0;
       let mt5PerTradeCapBlocked = false;
       let mt5PerTradeCapReason = "";
       if (analysis.signal !== "NEUTRAL") {
@@ -126308,8 +126576,16 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
                 symbol: sanitizedSymbol,
                 direction: analysis.signal,
                 minConfidence: effectiveConfFloor,
-                requireSLTP: true
+                requireSLTP: true,
+                advisoryRescue: _isAdvisoryRescue
               });
+              if (analysisGuard.minRR != null) {
+                _rrStamp = { rr: analysisGuard.rr, minRR: analysisGuard.minRR, lane: analysisGuard.rrLane || "standard" };
+                aiConfirmation.rrStamp = _rrStamp;
+                if (_isAdvisoryRescue) {
+                  console.log(`[AI Gate] ${sanitizedSymbol} rescue R:R ${analysisGuard.rr?.toFixed(2)} judged at ${_rrStamp.minRR.toFixed(1)} floor (${_rrStamp.lane} lane) \u2014 ${analysisGuard.allow ? "passes geometry as drawn" : "below rescue floor, blocked"}.`);
+                }
+              }
               if (!analysisGuard.allow) {
                 console.log(`[MT5 Chart Data AutoTrade Guard] BLOCKED: ${analysisGuard.reason}`);
                 _markTlSkip("fan-out", `SIGNAL GUARD: ${analysisGuard.reason}`);
@@ -126585,11 +126861,27 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
                       const _mgInfo = await _mgSvc.getAccountInfo();
                       const _mgFree = typeof _mgInfo?.freeMargin === "number" && Number.isFinite(_mgInfo.freeMargin) ? _mgInfo.freeMargin : null;
                       const _mgPrice = _entryPrice ?? _currentPrice ?? null;
-                      const _mgReq = _mgPrice != null ? estimateFanoutMarginUsd({ lots: connLot, contractSize: TradeLockerService.contractSize(sanitizedSymbol), price: _mgPrice, leverage: fanoutAssumedLeverage(process.env) }) : null;
+                      const _mgDetail = _mgPrice != null ? estimateFanoutMarginDetail({ lots: connLot, contractSize: TradeLockerService.contractSize(sanitizedSymbol), price: _mgPrice, leverage: fanoutAssumedLeverage(process.env), symbol: sanitizedSymbol, legacyMarginFormula: process.env.FANOUT_JPY_MARGIN_FIX === "off" }) : null;
+                      const _mgReq = _mgDetail?.requiredUsd ?? null;
+                      if (_mgDetail) {
+                        _marginStamp = {
+                          requiredUsd: Math.round(_mgDetail.requiredUsd * 100) / 100,
+                          notionalUsd: Math.round(_mgDetail.notionalUsd * 100) / 100,
+                          lots: _mgDetail.lots,
+                          contractSize: _mgDetail.contractSize,
+                          price: _mgDetail.price,
+                          leverage: _mgDetail.leverage,
+                          quoteCurrency: _mgDetail.quoteCurrency,
+                          quoteToUsd: _mgDetail.quoteToUsd,
+                          basis: _mgDetail.basis,
+                          freeMargin: _mgFree
+                        };
+                        console.log(`[FanoutRisk] ${tlConn.accountId} ${sanitizedSymbol} margin calc: ${_mgDetail.lots} lots \xD7 ${_mgDetail.contractSize} \xD7 ${_mgDetail.price} \xD7 quoteToUsd ${_mgDetail.quoteToUsd.toFixed(6)} (${_mgDetail.basis}) = $${_mgDetail.notionalUsd.toFixed(2)} notional / ${_mgDetail.leverage} = $${_mgDetail.requiredUsd.toFixed(2)} required vs $${_mgFree?.toFixed(2) ?? "unreadable"} free.`);
+                      }
                       if (_mgFree == null || _mgReq == null) {
                         _mgSkip = `RISK SKIP: ${tlConn.accountId} \u2014 per-account risk: free margin unreadable, trade not sent.`;
                       } else if (_mgReq > _mgFree) {
-                        _mgSkip = fanoutMarginSkipReason(String(tlConn.accountId), _mgReq, _mgFree);
+                        _mgSkip = fanoutMarginSkipReason(String(tlConn.accountId), _mgReq, _mgFree) + (_mgDetail ? ` [margin calc: ${connLot} lots \xD7 ${_mgDetail.contractSize} \xD7 ${_mgPrice} \xD7 quoteToUsd ${_mgDetail.quoteToUsd.toFixed(6)} (${_mgDetail.basis}) / ${_mgDetail.leverage}]` : "");
                       }
                     } catch (_mgErr) {
                       _mgSkip = `RISK SKIP: ${tlConn.accountId} \u2014 per-account risk: margin check errored (${_mgErr?.message ?? "unknown"}), trade not sent.`;
@@ -126678,6 +126970,30 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
                     if (connResult.success) {
                       _tlOpenedCount++;
                       _tlOpenedTotal++;
+                      const _provenFill = _eaOrderType === "market" || Number(connResult.filledQuantity) > 0;
+                      if (_provenFill) _tlFilledTotal++;
+                      else _tlPendingTotal++;
+                      if (_isAdvisoryRescue) {
+                        const _basketDir = aiConfirmation.advisoryBasketDirection || preConfirmSignal;
+                        const _basketDay = aiConfirmation.advisoryBasketDayKey || todayPropTradingDayKey();
+                        if (_provenFill) {
+                          markRescueBasketFilled(token.userId, _basketDir, _basketDay);
+                        } else if (registerRescuePendingOrder({
+                          userId: token.userId,
+                          direction: _basketDir,
+                          dayKey: _basketDay,
+                          symbol: sanitizedSymbol,
+                          orderId: String(connResult.orderId || ""),
+                          connectionId: String(tlConn.id),
+                          orderType: _eaOrderType,
+                          placedMs: Date.now()
+                        })) {
+                          _basketPending.push({ orderId: String(connResult.orderId), connectionId: String(tlConn.id), orderType: _eaOrderType });
+                          console.log(`[AI Gate] ${sanitizedSymbol} rescue ${_eaOrderType} order ${connResult.orderId} working unfilled on ${tlConn.accountId} \u2014 basket slot held until fill or expiry/cancel hand-back.`);
+                        } else {
+                          console.warn(`[AI Gate] ${sanitizedSymbol} rescue ${_eaOrderType} accepted on ${tlConn.accountId} but NOT tracked for basket hand-back (orderId=${connResult.orderId || "none"}, kill switch or missing id) \u2014 slot held for the prop day.`);
+                        }
+                      }
                       await storage.updateTradelockerConnection(tlConn.id, {
                         tradeCount: tlConn.tradeCount + 1,
                         lastConnectedAt: /* @__PURE__ */ new Date(),
@@ -126843,7 +127159,8 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
             aiConfirmation.advisoryBasketDayKey || todayPropTradingDayKey()
           );
           aiConfirmation.advisoryBasketReleased = _released;
-          console.log(`[AI Gate] ${sanitizedSymbol} advisory rescue no TL fill (${_downstreamReason}) \u2014 basket slot ${_released ? "RELEASED for a later eligible setup today" : "not held (already released/rolled)"}.`);
+          aiConfirmation.advisoryBasketReleaseReason = "downstream_no_fill";
+          console.log(`[AI Gate] ${sanitizedSymbol} advisory rescue no TL fill (${_downstreamReason}) \u2014 basket slot ${_released ? "RELEASED for a later eligible setup today" : "not held (already released/rolled)"} (reason: downstream_no_fill).`);
           _markGateBlock(_downstreamReason);
         }
         void Promise.resolve().then(() => (init_fx_prop_shadow(), fx_prop_shadow_exports)).then((m) => m.stampPropConfirmExecution({
@@ -126851,11 +127168,19 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
           symbol: sanitizedSymbol,
           direction: preConfirmSignal,
           tlOpenedTotal: _tlOpenedTotal,
+          tlFilledTotal: _tlFilledTotal,
           eaExecute: shouldMT5Execute,
           tlSkipReason: _tlOpenedTotal > 0 ? null : _downstreamReason || _tlSkips.join(" | ") || null,
-          gateResult: _tlOpenedTotal > 0 ? "filled" : tlGateBlocked || tlFullGatesBlocked ? "blocked:tl_gate" : "blocked:no_tl_fill",
+          gateResult: _tlFilledTotal > 0 ? "filled" : _tlPendingTotal > 0 ? "pending_unfilled" : tlGateBlocked || tlFullGatesBlocked ? "blocked:tl_gate" : "blocked:no_tl_fill",
           staleGuard: _staleGuardStamp,
-          sizeStamp: _sizeStamp
+          sizeStamp: _sizeStamp,
+          rrStamp: _rrStamp ?? (() => {
+            const _rr = plannedRR(analysis.tradePlan?.entry, analysis.tradePlan?.stopLoss, analysis.tradePlan?.takeProfit);
+            return _rr != null ? { rr: Math.round(_rr * 1e3) / 1e3, minRR: 1.5, lane: "rescue_unjudged" } : null;
+          })(),
+          marginStamp: _marginStamp,
+          basketReleaseReason: aiConfirmation.advisoryBasketReleaseReason ?? (_basketPending.length ? "pending_working_slot_held" : null),
+          basketPending: _basketPending.length ? _basketPending : null
         })).catch(() => {
         });
       }

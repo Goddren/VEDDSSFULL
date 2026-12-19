@@ -14,6 +14,10 @@ import { recordRealizedPnl } from './prop-firm-consistency';
 import { propTradingDayKey } from './prop-trading-day';
 import { resolveCloseTime } from './fx-brain-writer';
 import { safeInterval } from '../process-guards';
+import {
+  rescuePendingOrdersForConnection, releaseRescueBasketForPendingEnd,
+  markRescueBasketFilled, rescuePendingGoneDecision, basketExpiryReleaseEnabled,
+} from './fx-advisory-rescue';
 
 // ── Self-learning Brain visibility for TradeLocker trades ──────────────────
 // storage.resolveConfirmationOutcome only UPDATES an existing PENDING row
@@ -412,17 +416,87 @@ async function _feedEngineBrain(userId: number, symbol: string, profit: number, 
 // from Friday 20:30 UTC. Orders not placed by this app are never touched.
 const PENDING_SWEEP_MS = 5 * 60_000;
 const _lastPendingSweep = new Map<number, number>();
+/** Stamp a basket hand-back durably: guard event + prop_confirm terms.
+ *  Fire-and-forget — stamping must never break the sweep. */
+function _stampBasketRelease(userId: number, symbol: string, direction: string, reason: string, orderId: string, detail: string): void {
+  void import('./guard-events').then(({ logGuard }) =>
+    logGuard(userId, 'basket_released_pending_end', symbol, detail, { reason, orderId, direction })).catch(() => {});
+  void import('./fx-prop-shadow').then((m) =>
+    m.stampPropConfirmBasketRelease({ userId, symbol, direction, reason, orderId })).catch(() => {});
+}
+
 async function sweepStalePendingOrders(userId: number, conn: any, svc: any): Promise<void> {
-  if (process.env.TL_PENDING_EXPIRY === 'off' || typeof svc?.getPendingOrders !== 'function') return;
+  if (typeof svc?.getPendingOrders !== 'function') return;
   const now = Date.now();
   if (now - (_lastPendingSweep.get(conn.id) || 0) < PENDING_SWEEP_MS) return;
   _lastPendingSweep.set(conn.id, now);
+  const expiryOn = process.env.TL_PENDING_EXPIRY !== 'off';
   const maxMs = Math.max(0.5, Number(process.env.TL_PENDING_MAX_HOURS ?? 4)) * 3_600_000;
   const d = new Date(now);
   const fridayClose = d.getUTCDay() === 5 && (d.getUTCHours() > 20 || (d.getUTCHours() === 20 && d.getUTCMinutes() >= 30));
-  const orders = await svc.getPendingOrders().catch(() => [] as any[]);
-  for (const o of orders) {
-    if (!/limit|stop/.test(o.type) || /filled|cancel|reject/i.test(o.status)) continue;
+  // A failed read is NOT an empty book: treating it as [] would make every
+  // registered rescue pending look gone and free basket slots on a 429.
+  const orders = await svc.getPendingOrders().catch(() => null);
+  if (!Array.isArray(orders)) return;
+  const working = orders.filter((o: any) => /limit|stop/.test(o.type) && !/filled|cancel|reject/i.test(o.status));
+
+  // ── Rescue basket reconcile (Dec 18) ────────────────────────────────────
+  // A registered rescue limit that is no longer working either filled or
+  // ended unfilled (manual/broker cancel, expiry outside this sweep).
+  // Fill evidence (open position on symbol/side, or the order id in
+  // filled history) consumes the claim; no evidence hands the slot back.
+  // Runs even when TL_PENDING_EXPIRY=off — that switch stops OUR cancels,
+  // not the hand-back. Kill switch: FX_BASKET_EXPIRY_RELEASE=off.
+  if (basketExpiryReleaseEnabled()) {
+    const registered = rescuePendingOrdersForConnection(conn.id);
+    const workingIds = new Set(working.map((o: any) => String(o.id)));
+    const gone = registered.filter((o) => !workingIds.has(String(o.orderId)));
+    if (gone.length) {
+      let positions: any[] | null = null;
+      try { positions = await svc.getPositionsNormalized(); } catch { positions = null; }
+      if (Array.isArray(positions)) {
+        for (const reg of gone) {
+          try {
+            const wantSym = String(reg.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+            const wantSide = reg.direction === 'BUY' ? 'buy' : 'sell';
+            const hasOpenPosition = positions.some((pos: any) => {
+              const ps = String(pos.symbol || '').toUpperCase().split('.')[0].replace(/[^A-Z0-9]/g, '');
+              return (ps === wantSym || ps.startsWith(wantSym))
+                && String(pos.side || '').toLowerCase() === wantSide;
+            });
+            let inFilledHistory = false;
+            if (!hasOpenPosition && typeof svc.getFilledOrders === 'function') {
+              const fills = await svc.getFilledOrders(Math.floor(reg.placedMs / 1000) - 120).catch(() => null);
+              // Unreadable fill history + no position: stay conservative,
+              // keep the slot held and retry next sweep.
+              if (!Array.isArray(fills)) continue;
+              inFilledHistory = fills.some((f: any) => String(f.id) === String(reg.orderId));
+            }
+            if (rescuePendingGoneDecision({ hasOpenPosition, inFilledHistory }) === 'filled') {
+              markRescueBasketFilled(reg.userId, reg.direction, reg.dayKey);
+              console.log(`[TL-sync] rescue pending ${reg.orderId} (${reg.symbol} ${reg.direction}) filled — basket slot consumed for ${reg.dayKey}.`);
+            } else {
+              const res = releaseRescueBasketForPendingEnd({
+                connectionId: conn.id, orderId: reg.orderId, reason: 'pending_gone_unfilled',
+              });
+              if (res.tracked) {
+                console.log(`[TL-sync] rescue pending ${reg.orderId} (${reg.symbol} ${reg.direction}) ended unfilled — basket slot ${res.released ? 'RELEASED for a later eligible setup today' : `held (${res.remainingPending} sibling pending still working)`} (reason: pending_gone_unfilled).`);
+                if (res.released) {
+                  _stampBasketRelease(userId, reg.symbol, reg.direction, 'pending_gone_unfilled', reg.orderId,
+                    `${reg.direction} rescue limit on TL ${conn.accountId} ended unfilled — basket slot handed back (pending_gone_unfilled)`);
+                }
+              }
+            }
+          } catch (e: any) {
+            console.error(`[TL-sync] rescue basket reconcile failed for ${reg.orderId} (non-fatal):`, e?.message || e);
+          }
+        }
+      }
+    }
+  }
+
+  if (!expiryOn) return;
+  for (const o of working) {
     const age = o.createdMs > 0 ? now - o.createdMs : 0;
     if (!fridayClose && age < maxMs) continue;
     try {
@@ -433,13 +507,29 @@ async function sweepStalePendingOrders(userId: number, conn: any, svc: any): Pro
       if (!rows.length) continue; // not ours — leave it
       const why = fridayClose ? 'Friday close — no pending orders over the weekend' : `unfilled for ${(age / 3_600_000).toFixed(1)}h (limit ${maxMs / 3_600_000}h)`;
       const r = await svc.cancelOrder(o.id);
+      // Dec 18: if this was a rescue limit, its expiry/cancel unfilled
+      // hands the basket slot back — the hand-back that never happened
+      // for the XAUUSD SELL (SELL lane shut all day, 17 cap blocks).
+      // Only on a CONFIRMED cancel; a failed cancel leaves it working.
+      const basketReason = fridayClose ? 'pending_friday_close_unfilled' : 'pending_expired_unfilled';
+      const basket = r.success
+        ? releaseRescueBasketForPendingEnd({ connectionId: conn.id, orderId: o.id, reason: basketReason })
+        : null;
+      const basketNote = basket?.tracked
+        ? ` | rescue basket slot ${basket.released ? 'RELEASED' : `held (${basket.remainingPending} sibling pending working)`} (${basketReason})`
+        : '';
       await pool.query(
         `INSERT INTO tradelocker_trade_logs (user_id, connection_id, action, symbol, direction, volume, status, error_message, created_at)
          VALUES ($1,$2,'CANCEL',$3,$4,$5,$6,$7,now())`,
         [userId, conn.id, rows[0].symbol, rows[0].direction, o.qty, r.success ? 'executed' : 'failed',
-         `Pending ${o.type} order ${o.id} cancelled: ${why}${r.success ? '' : ` | FAILED: ${r.error}`}`.slice(0, 1000)]);
+         `Pending ${o.type} order ${o.id} cancelled: ${why}${r.success ? '' : ` | FAILED: ${r.error}`}${basketNote}`.slice(0, 1000)]);
       const { logGuard } = await import('./guard-events');
-      logGuard(userId, 'pending_order_expired', rows[0].symbol, `${rows[0].direction} ${o.type} order on TL ${conn.accountId} cancelled — ${why}${r.success ? '' : ' (cancel FAILED)'}`);
+      logGuard(userId, 'pending_order_expired', rows[0].symbol, `${rows[0].direction} ${o.type} order on TL ${conn.accountId} cancelled — ${why}${r.success ? '' : ' (cancel FAILED)'}${basketNote}`);
+      if (basket?.released && basket.order) {
+        console.log(`[TL-sync] rescue ${basket.order.symbol} ${basket.order.direction} limit expired unfilled — basket slot RELEASED for a later eligible setup today (reason: ${basketReason}).`);
+        _stampBasketRelease(userId, basket.order.symbol, basket.order.direction, basketReason, String(o.id),
+          `${basket.order.direction} rescue limit on TL ${conn.accountId} cancelled unfilled — basket slot handed back (${basketReason})`);
+      }
     } catch (e: any) {
       console.error(`[TL-sync] pending-order sweep failed for ${o.id} (non-fatal):`, e?.message || e);
     }
