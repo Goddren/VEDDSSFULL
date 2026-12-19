@@ -32721,9 +32721,12 @@ var init_sol_shadow_stats = __esm({
 var sol_brain_exports = {};
 __export(sol_brain_exports, {
   BAD_PRICE_SYMBOLS: () => BAD_PRICE_SYMBOLS,
+  backfillSolDeadBrainOutcomes: () => backfillSolDeadBrainOutcomes,
+  clampSolBrainReturn: () => clampSolBrainReturn,
   getOrRefreshSolBrain: () => getOrRefreshSolBrain,
   learnFromSolTrades: () => learnFromSolTrades,
   recordSolBrainOutcome: () => recordSolBrainOutcome,
+  solBrainClampOn: () => solBrainClampOn,
   solBrainGate: () => solBrainGate,
   solBrainSizeMultiplier: () => solBrainSizeMultiplier
 });
@@ -32796,6 +32799,8 @@ async function backfillIfEmpty2(userId) {
 async function learnFromSolTrades(userId) {
   await ensureTable4();
   await backfillIfEmpty2(userId).catch(() => {
+  });
+  await backfillSolDeadBrainOutcomes(userId).catch(() => {
   });
   const { rows } = await pool.query(
     `SELECT symbol, strategy, direction, result, profit_loss, hour_utc FROM sol_brain_outcomes
@@ -32884,13 +32889,79 @@ function solBrainGate(userId, symbol, strategy, hourUtc) {
   }
   return { blocked: false, reason: "" };
 }
+function solBrainClampOn() {
+  return process.env.SOL_BRAIN_CLAMP !== "off";
+}
+function clampSolBrainReturn(returnPct, exitReason) {
+  if (returnPct == null || !Number.isFinite(returnPct)) return { ok: true, returnPct: returnPct ?? null, clamped: false };
+  if (returnPct > 1e3) return { ok: false, returnPct, clamped: false };
+  if (returnPct >= -100) return { ok: true, returnPct, clamped: false };
+  const terminal = !!exitReason && (exitReason.startsWith("dead_") || exitReason === "junk_print_terminal");
+  if (solBrainClampOn() && terminal && returnPct >= -110) return { ok: true, returnPct: -100, clamped: true };
+  return { ok: false, returnPct, clamped: false };
+}
+async function backfillSolDeadBrainOutcomes(userId) {
+  if (!solBrainClampOn()) return 0;
+  const last3 = _deadBackfillAt.get(userId) ?? 0;
+  if (Date.now() - last3 < 36e5) return 0;
+  _deadBackfillAt.set(userId, Date.now());
+  try {
+    const { rows } = await pool.query(
+      `SELECT p.symbol, p.strategy_id, p.mode, p.size, p.close_pnl_pct, p.exit_reason, p.opened_at, p.closed_at
+         FROM sol_engine_positions p
+        WHERE p.user_id=$1 AND p.status='closed'
+          AND p.exit_reason LIKE 'dead_%'
+          AND p.close_pnl_pct < -100 AND p.close_pnl_pct >= -110
+          AND NOT EXISTS (
+            SELECT 1 FROM sol_brain_outcomes b
+             WHERE b.user_id=p.user_id AND b.symbol=p.symbol AND b.exit_reason=p.exit_reason
+               AND b.source = CASE p.mode WHEN 'shadow' THEN 'shadow' WHEN 'paper' THEN 'paper' ELSE 'live' END
+               AND p.closed_at IS NOT NULL
+               AND abs(extract(epoch FROM (b.closed_at - p.closed_at::timestamptz))) < 86400)
+        ORDER BY p.closed_at DESC LIMIT 50`,
+      [userId]
+    );
+    let n = 0;
+    for (const r of rows) {
+      const openedMs = r.opened_at ? Date.parse(r.opened_at) : NaN;
+      const closedMs = r.closed_at ? Date.parse(r.closed_at) : NaN;
+      const holdMin = Number.isFinite(openedMs) && Number.isFinite(closedMs) ? Math.max(0, Math.round((closedMs - openedMs) / 6e4)) : null;
+      const size = Number(r.size) || 0;
+      await pool.query(
+        `INSERT INTO sol_brain_outcomes (user_id, symbol, strategy, direction, return_pct, hour_utc, holding_minutes, exit_reason, result, profit_loss, source, closed_at)
+         VALUES ($1,$2,$3,'long',-100,$4,$5,$6,'LOSS',$7,$8,$9)`,
+        [
+          userId,
+          r.symbol || "UNKNOWN",
+          r.strategy_id || "unknown",
+          Number.isFinite(closedMs) ? new Date(closedMs).getUTCHours() : (/* @__PURE__ */ new Date()).getUTCHours(),
+          holdMin,
+          r.exit_reason,
+          -Math.abs(size),
+          r.mode === "shadow" ? "shadow" : r.mode === "paper" ? "paper" : "live",
+          Number.isFinite(closedMs) ? new Date(closedMs) : /* @__PURE__ */ new Date()
+        ]
+      );
+      n++;
+      console.log(`[sol-brain] backfilled clamped dead-coin lesson ${r.symbol} ${r.exit_reason} net ${r.close_pnl_pct}% -> -100% LOSS (${r.mode})`);
+    }
+    return n;
+  } catch (err) {
+    console.error("[sol-brain] dead-coin backfill failed (non-fatal):", err?.message ?? err);
+    return 0;
+  }
+}
 async function recordSolBrainOutcome(o) {
   try {
     await ensureTable4();
-    if (o.returnPct != null && (o.returnPct > 1e3 || o.returnPct < -100)) {
+    const _clamp = clampSolBrainReturn(o.returnPct, o.exitReason);
+    if (!_clamp.ok) {
       console.warn(`[sol-brain] rejected impossible return ${o.returnPct}% for ${o.symbol} \u2014 not recorded (bad price data)`);
       return;
     }
+    if (_clamp.clamped) console.log(`[sol-brain] clamped terminal dead-coin net ${o.returnPct}% -> -100% for ${o.symbol} (${o.exitReason}) \u2014 lesson graded`);
+    const returnPct = _clamp.returnPct;
+    const profitLoss = _clamp.clamped && o.returnPct ? o.profitLoss * (-100 / o.returnPct) : o.profitLoss;
     if (isFakeWinSignature(o.holdingMinutes, o.returnPct)) {
       console.warn(`[sol-brain] rejected instant-huge outcome ${o.returnPct}% in ${o.holdingMinutes}min for ${o.symbol} \u2014 quarantined (bad-price signature)`);
       return;
@@ -32904,12 +32975,12 @@ async function recordSolBrainOutcome(o) {
         o.strategy || "unknown",
         o.direction || "long",
         o.entryConfidence ?? null,
-        o.returnPct ?? null,
+        returnPct ?? null,
         (/* @__PURE__ */ new Date()).getUTCHours(),
         o.holdingMinutes ?? null,
         o.exitReason ?? null,
-        o.profitLoss > 0 ? "WIN" : o.profitLoss < 0 ? "LOSS" : "BREAKEVEN",
-        o.profitLoss,
+        profitLoss > 0 ? "WIN" : profitLoss < 0 ? "LOSS" : "BREAKEVEN",
+        profitLoss,
         o.source ?? "live"
       ]
     );
@@ -32918,7 +32989,7 @@ async function recordSolBrainOutcome(o) {
     console.error("[sol-brain] recordSolBrainOutcome failed (non-fatal):", err?.message ?? err);
   }
 }
-var MIN_TRADES5, REFRESH_TTL_MS2, BAD_PRICE_ERA_END, QUARANTINE_MAX_HOLD_MIN, QUARANTINE_MIN_ABS_RETURN_PCT, BAD_PRICE_SYMBOLS, _ensured16, _cache7;
+var MIN_TRADES5, REFRESH_TTL_MS2, BAD_PRICE_ERA_END, QUARANTINE_MAX_HOLD_MIN, QUARANTINE_MIN_ABS_RETURN_PCT, BAD_PRICE_SYMBOLS, _ensured16, _cache7, _deadBackfillAt;
 var init_sol_brain = __esm({
   "server/services/sol-brain.ts"() {
     "use strict";
@@ -32931,6 +33002,7 @@ var init_sol_brain = __esm({
     BAD_PRICE_SYMBOLS = ["RAY", "mSOL"];
     _ensured16 = false;
     _cache7 = /* @__PURE__ */ new Map();
+    _deadBackfillAt = /* @__PURE__ */ new Map();
   }
 });
 
@@ -110473,9 +110545,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "bb7467a6-dirty";
-var BUILD_BRANCH = "fix/university-explainer-audio-sync";
-var BUILT_AT = "2026-12-19T06:58:27.904Z";
+var BUILD_COMMIT = "95a4b506-dirty";
+var BUILD_BRANCH = "fix/sol-brain-clamp";
+var BUILT_AT = "2026-12-19T07:05:05.454Z";
 
 // server/stripe.ts
 init_db();
