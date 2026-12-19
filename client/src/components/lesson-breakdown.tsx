@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import {
-  buildBreakdownSteps, pickBreakdownVisual, seekFractionForStep,
+  buildBreakdownSteps, pickBreakdownVisual, pickStepVisual, seekFractionForStep,
   stepIndexForProgress, BREAKDOWN_VISUAL_LABELS,
   type BreakdownSection, type BreakdownStep, type BreakdownVisual,
 } from "@shared/lesson-breakdown";
@@ -46,9 +46,20 @@ function short(s: string, n = 11) {
 
 /* 1 — Candle map: candles print left to right, entry line, target
    zone up top, stop zone below. Chart lessons look like a chart. */
-function CandleVisual({ steps, step, onStep }: VisualProps) {
+function CandleVisual({ steps, step, title, onStep }: VisualProps) {
   const n = steps.length;
-  const closes = [150, 138, 146, 118, 104, 84];
+  // Subject shape: doji = tiny body/long wicks, hammer = long lower
+  // wick, engulfing = small then big body, breakout = range then jump.
+  const t = title.toLowerCase();
+  const closes = /doji/.test(t) ? [132, 130, 133, 131, 132, 130]
+    : /hammer|hanging/.test(t) ? [96, 92, 94, 90, 92, 88]
+    : /engulfing/.test(t) ? [140, 132, 148, 112, 104, 92]
+    : /breakout|flag|pennant|triangle|wedge/.test(t) ? [138, 140, 136, 138, 104, 82]
+    : /double top|head and shoulders/.test(t) ? [104, 84, 112, 82, 118, 140]
+    : /double bottom|cup/.test(t) ? [140, 152, 138, 150, 118, 96]
+    : [150, 138, 146, 118, 104, 84];
+  const wick = /doji/.test(t) ? 34 : /hammer|hanging/.test(t) ? 8 : 12;
+  const wickDown = /hammer|hanging/.test(t) ? 52 : wick;
   return (
     <svg viewBox="0 0 320 210" className="w-full max-w-md mx-auto" role="img" aria-label="Candle map breakdown">
       <rect x="8" y="18" width="304" height="34" fill="rgba(47,191,113,.13)" />
@@ -64,10 +75,10 @@ function CandleVisual({ steps, step, onStep }: VisualProps) {
         const up = close < open;
         const lit = i <= step;
         const col = !lit ? DIM : up ? GREEN : RED;
-        const top = Math.min(open, close), h = Math.max(10, Math.abs(open - close));
+        const top = Math.min(open, close), h = /doji/.test(t) ? 5 : Math.max(10, Math.abs(open - close));
         return (
           <g key={i} onClick={() => onStep(i)} className="cursor-pointer" style={TRANS} opacity={lit ? 1 : 0.45}>
-            <line x1={x} y1={top - 12} x2={x} y2={top + h + 12} stroke={col} strokeWidth="2" style={TRANS} />
+            <line x1={x} y1={top - wick} x2={x} y2={top + h + wickDown} stroke={col} strokeWidth="2" style={TRANS} />
             <rect x={x - 11} y={top} width="22" height={h} rx="3" fill={i === step ? GOLD : col} stroke={i === step ? "#fff" : col} strokeWidth={i === step ? 2.5 : 1} style={TRANS} />
             <text x={x} y="206" textAnchor="middle" fontSize="8.5" fontWeight="700" fill={i === step ? GOLD : FAINT}>{short(s.label, 10)}</text>
           </g>
@@ -136,25 +147,67 @@ function NetworkVisual({ steps, step, title, centerLabel, onStep }: VisualProps)
   );
 }
 
-/* 4 — Meter: segments fill toward the cap line. */
-function MeterVisual({ steps, step, onStep }: VisualProps) {
-  const n = steps.length, w = 272 / n;
+/* 4 — Meter/gauge: subject-specific. Confidence lessons render the
+   lesson's OWN % zones (40-55 / 56-74 / 75-95) as a gauge; budget
+   renders its split; token/cap lessons fill toward the cap. Never
+   a generic template with the title swapped. */
+function MeterVisual({ steps, step, title, onStep }: VisualProps) {
+  const n = steps.length;
+  const text = [title, ...steps.map((x) => `${x.heading} ${x.body}`)].join(" ");
+  const ranges = [...text.matchAll(/(\d{1,3})\s*[-–]\s*(\d{1,3})\s*%/g)]
+    .map((m) => [Number(m[1]), Number(m[2])] as const)
+    .filter(([a, b], i, arr) => b > a && arr.findIndex(([x, y]) => x === a && y === b) === i)
+    .slice(0, 4);
+  const isGauge = /confidence|gauge|sentiment|probability/i.test(title) || ranges.length >= 2;
+  if (isGauge && ranges.length >= 2) {
+    const zoneCols = [RED, "#f59e0b", GREEN, GOLD];
+    const total = ranges.reduce((a, [lo, hi]) => a + (hi - lo), 0) || 1;
+    let x = 16;
+    const needle = 16 + ((step + 0.5) / n) * 288;
+    return (
+      <svg viewBox="0 0 320 190" className="w-full max-w-md mx-auto" role="img" aria-label="Confidence gauge breakdown">
+        <text x="160" y="34" textAnchor="middle" fontSize="11" fontWeight="900" fill={GOLD}>
+          {short(title.toUpperCase(), 34)}
+        </text>
+        <text x="160" y="50" textAnchor="middle" fontSize="9" fill={FAINT}>a gauge, not a promise — read where it sits</text>
+        {ranges.map(([lo, hi], i) => {
+          const w = ((hi - lo) / total) * 288; const zx = x; x += w;
+          return (
+            <g key={i}>
+              <rect x={zx} y="72" width={Math.max(w - 4, 8)} height="40" rx="7" fill={zoneCols[i % 4]} opacity={0.88} style={TRANS} />
+              <text x={zx + w / 2} y="96" textAnchor="middle" fontSize="10" fontWeight="900" fill="#111">{lo}–{hi}%</text>
+            </g>
+          );
+        })}
+        <path d={`M${needle} 62 L${needle - 7} 50 L${needle + 7} 50 Z`} fill="#fff" style={TRANS} />
+        <line x1={needle} y1="62" x2={needle} y2="118" stroke="#fff" strokeWidth="2.5" style={TRANS} />
+        {steps.map((st, i) => (
+          <g key={i} onClick={() => onStep(i)} className="cursor-pointer">
+            <circle cx={28 + i * (264 / Math.max(1, n - 1))} cy="140" r={i === step ? 13 : 10}
+              fill={nodeFill(i, step)} stroke={nodeStroke(i, step)} strokeWidth={i === step ? 2.5 : 1.5} style={TRANS} />
+            <text x={28 + i * (264 / Math.max(1, n - 1))} y="144" textAnchor="middle" fontSize="8" fontWeight="800" fill={nodeText(i, step)}>{i + 1}</text>
+            <text x={28 + i * (264 / Math.max(1, n - 1))} y="166" textAnchor="middle" fontSize="7.5" fontWeight="700" fill={i === step ? GOLD : FAINT}>{short(st.label, 9)}</text>
+          </g>
+        ))}
+      </svg>
+    );
+  }
+  const w = 272 / n;
   const pct = Math.round(((step + 1) / n) * 100);
   return (
     <svg viewBox="0 0 320 190" className="w-full max-w-md mx-auto" role="img" aria-label="Meter breakdown">
       <text x="160" y="42" textAnchor="middle" fontSize="26" fontWeight="900" fill={GOLD}>{pct}%</text>
-      <text x="160" y="60" textAnchor="middle" fontSize="9" fill={FAINT}>OF THE CAP — STEP BY STEP</text>
-      {steps.map((s, i) => (
+      <text x="160" y="60" textAnchor="middle" fontSize="9" fill={FAINT}>{short(title.toUpperCase(), 36)}</text>
+      {steps.map((st, i) => (
         <g key={i} onClick={() => onStep(i)} className="cursor-pointer">
           <rect x={16 + i * w} y="78" width={w - 6} height="42" rx="7"
             fill={nodeFill(i, step)} stroke={nodeStroke(i, step)} strokeWidth={i === step ? 2.5 : 1.5} style={TRANS} />
-          <text x={16 + i * w + (w - 6) / 2} y="103" textAnchor="middle" fontSize="8" fontWeight="700" fill={nodeText(i, step)}>{short(s.label, 9)}</text>
+          <text x={16 + i * w + (w - 6) / 2} y="103" textAnchor="middle" fontSize="8" fontWeight="700" fill={nodeText(i, step)}>{short(st.label, 9)}</text>
         </g>
       ))}
       <line x1="296" y1="66" x2="296" y2="132" stroke={RED} strokeWidth="2.5" />
       <text x="296" y="146" textAnchor="middle" fontSize="9" fontWeight="800" fill={RED}>CAP</text>
       <text x="16" y="146" fontSize="9" fill={FAINT}>0 — start</text>
-      <text x="160" y="174" textAnchor="middle" fontSize="9" fill={FAINT}>fill it steady, never blow past the cap</text>
     </svg>
   );
 }
@@ -413,7 +466,7 @@ export function LessonBreakdown({
     () => buildBreakdownSteps({ title, concept, sections, takeaways }),
     [title, concept, sections, takeaways],
   );
-  const visual = useMemo(
+  const lessonVisual = useMemo(
     () => pickBreakdownVisual({ title, concept, sections, takeaways }),
     [title, concept, sections, takeaways],
   );
@@ -436,6 +489,8 @@ export function LessonBreakdown({
   if (steps.length < 2) return null;
   const current = steps[Math.min(step, steps.length - 1)];
   const hasAudio = !!audioUrl && !audioError;
+  // Picture follows the step's concept, not one diagram on loop.
+  const visual = pickStepVisual(current, lessonVisual);
   const Visual = VISUALS[visual];
 
   const seekStep = (i: number) => {

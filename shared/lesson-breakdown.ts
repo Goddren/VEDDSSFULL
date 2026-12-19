@@ -146,7 +146,7 @@ const VISUAL_KEYWORDS: Record<Exclude<BreakdownVisual, "compare">, string[]> = {
   candle: ["candlestick", "candle", "chart", "support", "resistance", "entry", "exit", "trend", "breakout", "price level", "forex", "trading plan", "stop loss", "take profit", "pattern"],
   pipeline: ["pipeline", "funnel", "process", "workflow", "onboard", "hiring", "new hire", "system", "steps to", "how to build", "setup", "getting started", "action plan", "facilitator", "teaching"],
   network: ["network", "referral", "duplicate", "duplication", "team", "ambassador", "commission", "split", "share", "community", "circle", "recruit", "downline", "30%"],
-  meter: ["token", "earn", "cap", "credit score", "budget", "50/30/20", "debt", "savings", "staking", "liquidity pool", "percentage", "ratio", "probability", "statistics", "score", "limit"],
+  meter: ["confidence", "gauge", "percent", "%", "sentiment", "token", "earn", "cap", "credit score", "budget", "50/30/20", "debt", "savings", "staking", "liquidity pool", "percentage", "ratio", "probability", "statistics", "score", "limit", "balance tracking", "xp"],
   shield: ["protect", "guard", "security", "password", "scam", "safety", "insurance", "risk management", "preservation", "privacy", "consent", "wallet security", "revenge"],
   stairs: ["rank", "level up", "growth", "journey", "day ", "build wealth", "retirement", "long-term", "scale", "climb", "mastery", "career", "future"],
   target: ["niche", "audience", "focus", "goal", "target", "who you serve", "ideal", "market structure"],
@@ -172,6 +172,25 @@ function hashString(s: string): number {
  * otherwise the strongest keyword family wins; no signal at all
  * rotates by title hash so back-to-back lessons still differ.
  */
+/* Semantic title priority (Chris screenshot, Dec 18, 2026): the
+   lesson TITLE names the concept — "AI Confidence %" is a gauge even
+   though its body mentions entry/trend/timeframe. Strong title
+   concepts win outright; body keywords can never outvote the title. */
+const TITLE_RULES: Array<[RegExp, BreakdownVisual]> = [
+  [/\bvs\.?\b|versus|before and after|before\/after|comparison|choosing the right/, "compare"],
+  [/confidence|gauge|probability|sentiment/, "meter"],
+  [/risk management|protect|security|password|scam|safety|insurance|compliance|disclosure|what not to do|wallet security|preservation/, "shield"],
+  [/candlestick|doji|hammer|engulfing|morning.*star|evening star|head and shoulders|double top|double bottom|triangle|flag|pennant|cup and handle|wedge|support|resistance|stop loss|take profit|breakout|rsi|macd|moving average|bollinger|volume analysis|trend analysis|chart/, "candle"],
+  [/commission|referral|duplicat|community|network|team|tribe|split|downline|recruit/, "network"],
+  [/percent|%|credit score|budget|token|\bearn|cap\b|limit|debt|savings|balance tracking|xp\b|score/, "meter"],
+  [/scripture|devotional|faith|prayer|wisdom|journal|literacy/, "book"],
+  [/schedule|calendar|timeline|trading hours|weekly|90-minute|history/, "timeline"],
+  [/niche|audience|who you serve|ideal customer/, "target"],
+  [/rank|journey|level up|growth plan|scaling|long-term|retirement|climb|mastery|tiers/, "stairs"],
+  [/equality|balance scale|fair|bias|scarcity|abundance/, "balance"],
+  [/daily routine|habit|cycle|the loop|discipline|consistency/, "cycle"],
+];
+
 export function pickBreakdownVisual(input: {
   title: string;
   concept?: string;
@@ -185,18 +204,36 @@ export function pickBreakdownVisual(input: {
     ...(input.takeaways || []),
   ].join(" ").toLowerCase();
 
-  if (/\bvs\.?\b|versus|before and after|before\/after/.test(title)) return "compare";
+  for (const [re, visual] of TITLE_RULES) if (re.test(title)) return visual;
 
   let best: BreakdownVisual | null = null;
   let bestScore = 0;
   (Object.keys(VISUAL_KEYWORDS) as Array<keyof typeof VISUAL_KEYWORDS>).forEach((visual) => {
-    let score = 0;
+    let titleScore = 0, bodyScore = 0;
     for (const kw of VISUAL_KEYWORDS[visual]) {
-      if (title.includes(kw)) score += 3;
-      else if (body.includes(kw)) score += 1;
+      // Word-boundary match: "earn" must not fire inside "learning",
+      // "cap" inside "capital", "when" inside other words.
+      const re = new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
+      if (re.test(title)) titleScore += 6;
+      else if (re.test(body)) bodyScore += 1;
     }
+    // Body evidence is capped: generic words (entry/trend/chart) in
+    // the body can support a title signal, never outvote it.
+    const score = titleScore + Math.min(bodyScore, 3);
     if (score > bestScore) { bestScore = score; best = visual; }
   });
   if (best && bestScore >= 2) return best;
   return FALLBACK_ROTATION[hashString(title || body) % FALLBACK_ROTATION.length];
+}
+
+/** Per-step visual: the picture changes as the concept changes, so a
+    lesson is never one diagram on loop. Strong semantic signal in
+    the step's own heading/body wins; otherwise the lesson visual. */
+export function pickStepVisual(
+  step: { heading: string; body: string },
+  lessonVisual: BreakdownVisual,
+): BreakdownVisual {
+  const text = `${step.heading} ${step.body}`.toLowerCase();
+  for (const [re, visual] of TITLE_RULES) if (re.test(text)) return visual;
+  return lessonVisual;
 }
