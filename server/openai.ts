@@ -3349,9 +3349,11 @@ function makeFailoverClient(clients: UniversalAIClient[], userId?: number, opts?
           // Pool tiers (2026-11-23, FX tier 2026-12-14): engine clients
           // carry a budget lane. 'protected' clients (the shadow AI
           // judges, watch plans) stop at cap − FX reserve; 'general'
-          // stops at cap − reserve. The 'fx' top tier is never claimed
-          // here — only the MT5 chart-data confirmations in routes.ts
-          // buy on it, so the FX reserve is theirs alone.
+          // stops at cap − reserve. The 'fx' top tier is claimed only
+          // by MT5 chart-data confirmations + the FX live scan.
+          // 'fx-models' (Dec 20) is the capped Model 1/2 shadow
+          // sub-lane: session-bucket access under its own caps + a
+          // confirm hold, never the top tier itself.
           const engineLane: EngineAiLane = opts?.engineLane ?? 'general';
           if (engineBudget) {
             const gate = await engineAiBudgetGate(userId!, engineLane);

@@ -28,6 +28,11 @@ interface PropSimSummary {
 interface RegimeSourceSummary {
   trades: number; wins: number; winRate: number; avgR: number; totalR: number;
 }
+interface ModelHeartbeat {
+  lastDecisionAt: string | null; lastSymbol: string | null; lastDirection: string | null;
+  todayDecisions: number; todayNoTrade: number; todayTradeIdeas: number;
+  openNow: number; resolvedToday: number;
+}
 interface RegimeSummary {
   votes: number; agreements: number; disagreements: number; agreementRate: number | null;
   bySource: Record<"scorecard" | "ai_tiebreak", RegimeSourceSummary>;
@@ -72,7 +77,7 @@ export function FxModelsPanel({ className = "", engine = "fx" }: { className?: s
   const [tab, setTab] = useState<"today" | "mastery" | "ideas">("today");
   const isCrypto = engine === "crypto";
   const dayTypes = useQuery<{ dayTypes: DayTypeRow[] }>({ queryKey: [`/api/fx-models/day-types?engine=${engine}`], refetchInterval: 60000 });
-  const mastery = useQuery<{ models: MasteryRow[]; slices: MasteryRow[]; importedSlices?: MasteryRow[]; propSim?: Record<string, PropSimSummary>; regimeStats?: Record<string, RegimeSummary> }>({ queryKey: [`/api/fx-models/mastery?engine=${engine}`], refetchInterval: 120000 });
+  const mastery = useQuery<{ models: MasteryRow[]; slices: MasteryRow[]; importedSlices?: MasteryRow[]; propSim?: Record<string, PropSimSummary>; regimeStats?: Record<string, RegimeSummary>; heartbeat?: Record<string, ModelHeartbeat> }>({ queryKey: [`/api/fx-models/mastery?engine=${engine}`], refetchInterval: 60000 });
   const decisions = useQuery<{ decisions: DecisionRow[] }>({ queryKey: [`/api/fx-models/decisions?limit=60&engine=${engine}`], refetchInterval: 60000, enabled: tab === "ideas" });
 
   const settingsQ = useQuery<{ settings: { live: boolean; m1DailyCap: number; m2DailyCap: number }; eligible: MasteryRow[] }>({ queryKey: ["/api/fx-models/settings"], refetchInterval: 120000, enabled: !isCrypto });
@@ -168,6 +173,7 @@ export function FxModelsPanel({ className = "", engine = "fx" }: { className?: s
               ) : (
                 <p className="text-[10px] text-gray-500">No resolved ideas yet</p>
               )}
+              <HeartbeatLine heartbeat={mastery.data?.heartbeat?.[m]} />
               <RegimeLine stats={mastery.data?.regimeStats?.[m]} />
             </div>
           );
@@ -217,6 +223,33 @@ function PropSimLine({ sim }: { sim?: PropSimSummary }) {
   return (
     <p className="text-[11px] text-gray-300 mt-1" title={PROP_SIM_TITLE}>
       Prop sim — live shadow record ($100k): {fmtMoney(sim.endBalance)} ({sim.totalReturnPct >= 0 ? "+" : ""}{sim.totalReturnPct.toFixed(1)}%) · {sim.tradesTaken} trades · worst day {sim.worstDayPct.toFixed(1)}%
+    </p>
+  );
+}
+
+const HEARTBEAT_TITLE = "Live movement: the cards above only change when a trade idea resolves, and most checks end in no-trade. This line shows the lane is awake — last check, today's checks / no-trades / trade ideas, ideas still open, and resolutions landed today (UTC day).";
+
+function fmtAgo(iso: string | null) {
+  if (!iso) return "never";
+  const ms = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(ms)) return "—";
+  if (ms < 90_000) return "just now";
+  const mins = Math.round(ms / 60_000);
+  if (mins < 90) return `${mins}m ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 48) return `${hrs}h ago`;
+  return `${Math.round(hrs / 24)}d ago`;
+}
+
+function HeartbeatLine({ heartbeat }: { heartbeat?: ModelHeartbeat }) {
+  if (!heartbeat) return null;
+  const last = heartbeat.lastDecisionAt
+    ? `last check ${fmtAgo(heartbeat.lastDecisionAt)}${heartbeat.lastSymbol ? ` · ${heartbeat.lastSymbol}` : ""}${heartbeat.lastDirection ? ` ${heartbeat.lastDirection === "NONE" ? "no-trade" : heartbeat.lastDirection}` : ""}`
+    : "no checks recorded yet";
+  return (
+    <p className="text-[10px] text-gray-300 mt-1" title={HEARTBEAT_TITLE} data-testid="fx-model-heartbeat">
+      <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1 align-middle" />
+      {last} · today {heartbeat.todayDecisions} checks ({heartbeat.todayNoTrade} no-trade · {heartbeat.todayTradeIdeas} ideas) · {heartbeat.openNow} open · {heartbeat.resolvedToday} resolved today
     </p>
   );
 }

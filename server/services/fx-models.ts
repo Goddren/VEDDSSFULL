@@ -1257,6 +1257,11 @@ export interface DecideModelIdeasResult {
 export async function decideModelIdeas(userId: number, session: string, pairs: Array<{ symbol: string; ctx: any }>, engine: ModelEngine, deps: {
   masteryLines: string;
   rangeFor: (symbol: string) => Promise<any | null>;
+  /** AI pool lane for this call. Live shadow passes fxModelsAiLane
+   *  (capped session sub-lane, FX only); the 14-day replay omits it
+   *  and stays 'general' — a simulation must never draw the live
+   *  session bucket or eat the shadow cap. */
+  aiLane?: 'fx-models' | 'general';
 }): Promise<DecideModelIdeasResult> {
   const out: DecideModelIdeasResult = { outcomes: [], aiCalls: 0, paused: false, failed: false, regimeSummary: { votes: 0, agreements: 0, disagreements: 0, tiebreaks: 0, agreementRate: null } };
   try {
@@ -1266,7 +1271,7 @@ export async function decideModelIdeas(userId: number, session: string, pairs: A
   let ai: any;
   try {
     const { getUniversalAIClientForUser } = await import('../openai');
-    ai = await getUniversalAIClientForUser(userId, { engine: true });
+    ai = await getUniversalAIClientForUser(userId, { engine: true, engineLane: deps.aiLane ?? 'general' });
   } catch { out.failed = true; return out; }
 
   for (const p of pairs) {
@@ -1449,9 +1454,11 @@ export async function getDeadSlices(userId: number, engine: ModelEngine): Promis
 async function shadowDecide(userId: number, session: string, pairs: Array<{ symbol: string; ctx: any }>, engine: ModelEngine = 'fx'): Promise<void> {
   const mastery = await getModelMastery(userId, { engine }).catch(() => null);
   const masteryLines = formatMasteryLines(mastery?.slices);
+  const { fxModelsAiLane } = await import('./ai-engine-budget');
   const res = await decideModelIdeas(userId, session, pairs, engine, {
     masteryLines,
     rangeFor: (s) => rangeFeatures(s, engine).catch(() => null),
+    aiLane: fxModelsAiLane(engine) === 'fx-models' ? 'fx-models' : 'general',
   });
   // Regime-vote accounting for the cycle: how the AI's regime calls
   // compare with the scorecard's (the record v1 exists to build).
@@ -2132,7 +2139,13 @@ export function summarizeRegimeStats(rows: Array<{ model?: any; result?: any; r_
   return out;
 }
 
-export async function getModelMastery(userId: number, opts: { ownOnly?: boolean; engine?: ModelEngine } = {}): Promise<{ models: any[]; slices: any[]; importedSlices: any[]; propSim: Record<'M1' | 'M2', PropSimResult>; regimeStats: Record<'M1' | 'M2', RegimeModelStats> }> {
+export interface ModelHeartbeat {
+  lastDecisionAt: string | null; lastSymbol: string | null; lastDirection: string | null;
+  todayDecisions: number; todayNoTrade: number; todayTradeIdeas: number;
+  openNow: number; resolvedToday: number;
+}
+
+export async function getModelMastery(userId: number, opts: { ownOnly?: boolean; engine?: ModelEngine } = {}): Promise<{ models: any[]; slices: any[]; importedSlices: any[]; propSim: Record<'M1' | 'M2', PropSimResult>; regimeStats: Record<'M1' | 'M2', RegimeModelStats>; heartbeat: Record<'M1' | 'M2', ModelHeartbeat> }> {
   const _eng = opts.engine === 'crypto' ? 'crypto' : 'fx';
   await ensureFxModelTables();
   const agg = async (group: string) => (await pool.query(
@@ -2228,7 +2241,46 @@ export async function getModelMastery(userId: number, opts: { ownOnly?: boolean;
     `SELECT model, result, r_multiple, context FROM fx_model_decisions
       WHERE user_id=$1 AND engine='${_eng}' AND source='own' AND epoch = ${MODELS_EPOCH} AND context ? 'aiRegime'`, [userId],
   ).catch(() => ({ rows: [] as any[] }))).rows;
+  // Heartbeat (2026-12-20): the summary cards only move on RESOLVED
+  // trades, and ~95% of decisions are NONE — so a live lane looked
+  // frozen for days. This aggregate proves movement per model: last
+  // decision (any direction), today's decision / no-trade / trade-idea
+  // counts, ideas still open, and resolutions landed today. Own rows
+  // only (guard_block/lesson_gate/purchased never inflate it). "Today"
+  // is the UTC day the engine itself buckets by (fx_day_regimes.day).
+  const heartbeatRows = (await pool.query(
+    `SELECT model,
+            MAX(created_at) AS last_decision_at,
+            (ARRAY_AGG(symbol ORDER BY created_at DESC))[1] AS last_symbol,
+            (ARRAY_AGG(direction ORDER BY created_at DESC))[1] AS last_direction,
+            COUNT(*) FILTER (WHERE created_at >= date_trunc('day', now()))::int AS today_decisions,
+            COUNT(*) FILTER (WHERE created_at >= date_trunc('day', now()) AND direction='NONE')::int AS today_no_trade,
+            COUNT(*) FILTER (WHERE created_at >= date_trunc('day', now()) AND direction IN ('BUY','SELL'))::int AS today_trade_ideas,
+            COUNT(*) FILTER (WHERE direction IN ('BUY','SELL') AND result IS NULL)::int AS open_now,
+            COUNT(*) FILTER (WHERE resolved_at >= date_trunc('day', now()) AND result IN ('WIN','LOSS','EXPIRED'))::int AS resolved_today
+       FROM fx_model_decisions
+      WHERE user_id=$1 AND engine='${_eng}' AND source='own' AND model IN ('M1','M2')
+      GROUP BY model`, [userId],
+  ).catch(() => ({ rows: [] as any[] }))).rows;
+  const emptyHeartbeat = (): ModelHeartbeat => ({
+    lastDecisionAt: null, lastSymbol: null, lastDirection: null,
+    todayDecisions: 0, todayNoTrade: 0, todayTradeIdeas: 0, openNow: 0, resolvedToday: 0,
+  });
+  const heartbeat: Record<'M1' | 'M2', ModelHeartbeat> = { M1: emptyHeartbeat(), M2: emptyHeartbeat() };
+  for (const r of heartbeatRows) {
+    const h = heartbeat[r.model as 'M1' | 'M2'];
+    if (!h) continue;
+    h.lastDecisionAt = r.last_decision_at ? new Date(r.last_decision_at).toISOString() : null;
+    h.lastSymbol = r.last_symbol ?? null;
+    h.lastDirection = r.last_direction ?? null;
+    h.todayDecisions = Number(r.today_decisions) || 0;
+    h.todayNoTrade = Number(r.today_no_trade) || 0;
+    h.todayTradeIdeas = Number(r.today_trade_ideas) || 0;
+    h.openNow = Number(r.open_now) || 0;
+    h.resolvedToday = Number(r.resolved_today) || 0;
+  }
   return {
+    heartbeat,
     models: (await agg('model')).map(shape),
     slices: (await agg('model, day_type, symbol, session')).map(shape),
     importedSlices,
