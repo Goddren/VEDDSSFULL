@@ -11935,19 +11935,19 @@ function cleanSym(symbol) {
   return String(symbol ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 function canonicalIndexSymbol(symbol) {
-  const clean3 = cleanSym(symbol);
-  if (ALIAS_TO_CANONICAL[clean3]) return ALIAS_TO_CANONICAL[clean3];
-  const stripped = clean3.replace(TRAILING_SUFFIX, "");
-  if (stripped !== clean3 && ALIAS_TO_CANONICAL[stripped]) return ALIAS_TO_CANONICAL[stripped];
-  return clean3;
+  const clean2 = cleanSym(symbol);
+  if (ALIAS_TO_CANONICAL[clean2]) return ALIAS_TO_CANONICAL[clean2];
+  const stripped = clean2.replace(TRAILING_SUFFIX, "");
+  if (stripped !== clean2 && ALIAS_TO_CANONICAL[stripped]) return ALIAS_TO_CANONICAL[stripped];
+  return clean2;
 }
 function indexSymbolVariants(symbol) {
-  const clean3 = cleanSym(symbol);
+  const clean2 = cleanSym(symbol);
   const canonical = canonicalIndexSymbol(symbol);
   const family = INDEX_SYMBOL_ALIASES[canonical];
-  if (!family) return [clean3];
+  if (!family) return [clean2];
   const out = [];
-  for (const name of [canonical, ...family, clean3]) {
+  for (const name of [canonical, ...family, clean2]) {
     if (name && !out.includes(name)) out.push(name);
   }
   return out;
@@ -19500,11 +19500,11 @@ ${headlines}`
         };
       }
       normalizeSymbol(symbol) {
-        let clean3 = symbol.toUpperCase().replace(/[^A-Z0-9]/g, "");
+        let clean2 = symbol.toUpperCase().replace(/[^A-Z0-9]/g, "");
         const forexPairs = ["EUR", "GBP", "USD", "JPY", "CHF", "AUD", "CAD", "NZD"];
-        const isForex = forexPairs.some((c) => clean3.startsWith(c) && clean3.length <= 7);
+        const isForex = forexPairs.some((c) => clean2.startsWith(c) && clean2.length <= 7);
         if (isForex) {
-          return clean3.slice(0, 3);
+          return clean2.slice(0, 3);
         }
         const cryptoMap = {
           "BTCUSD": "COIN",
@@ -19512,27 +19512,27 @@ ${headlines}`
           "BTC": "COIN",
           "ETH": "COIN"
         };
-        if (cryptoMap[clean3]) {
-          return cryptoMap[clean3];
+        if (cryptoMap[clean2]) {
+          return cryptoMap[clean2];
         }
-        return clean3;
+        return clean2;
       }
       isForexPair(symbol) {
-        const clean3 = symbol.toUpperCase().replace(/[^A-Z]/g, "");
+        const clean2 = symbol.toUpperCase().replace(/[^A-Z]/g, "");
         const currencies = ["EUR", "GBP", "USD", "JPY", "CHF", "AUD", "CAD", "NZD"];
-        if (clean3.length === 6) {
-          const base = clean3.slice(0, 3);
-          const quote = clean3.slice(3, 6);
+        if (clean2.length === 6) {
+          const base = clean2.slice(0, 3);
+          const quote = clean2.slice(3, 6);
           return currencies.includes(base) && currencies.includes(quote);
         }
         return false;
       }
       getForexCurrencies(symbol) {
-        const clean3 = symbol.toUpperCase().replace(/[^A-Z]/g, "");
-        if (clean3.length === 6) {
+        const clean2 = symbol.toUpperCase().replace(/[^A-Z]/g, "");
+        if (clean2.length === 6) {
           return {
-            base: clean3.slice(0, 3),
-            quote: clean3.slice(3, 6)
+            base: clean2.slice(0, 3),
+            quote: clean2.slice(3, 6)
           };
         }
         return null;
@@ -26422,9 +26422,9 @@ function assembleFundingFadeBook(histories, nowMs, windowDays = fundingFadeWindo
   const byTicker = /* @__PURE__ */ new Map();
   const pool2 = [];
   for (const [ticker, hist] of Array.from(histories.entries())) {
-    const clean3 = (hist || []).filter((r) => Number.isFinite(r?.rate) && Number.isFinite(r?.fundingTimeMs)).slice().sort((a, b) => a.fundingTimeMs - b.fundingTimeMs);
-    const series = clean3.filter((r) => r.fundingTimeMs >= cutoff).map((r) => r.rate);
-    byTicker.set(ticker, { latestRate: clean3.length ? clean3[clean3.length - 1].rate : null, series });
+    const clean2 = (hist || []).filter((r) => Number.isFinite(r?.rate) && Number.isFinite(r?.fundingTimeMs)).slice().sort((a, b) => a.fundingTimeMs - b.fundingTimeMs);
+    const series = clean2.filter((r) => r.fundingTimeMs >= cutoff).map((r) => r.rate);
+    byTicker.set(ticker, { latestRate: clean2.length ? clean2[clean2.length - 1].rate : null, series });
     pool2.push(...series);
   }
   return { byTicker, pool: pool2 };
@@ -43859,12 +43859,12 @@ function computeGameProgress(input) {
   };
 }
 function computeMastery(strategy, rows, nowMs = Date.now(), lane) {
-  const clean3 = dedupeMasteryRows(rows).filter((x) => x.r != null && Number.isFinite(Number(x.r))).map((x) => ({ r: winsorizeR(Number(x.r)), at: x.closedAtMs ?? 0 })).sort((a, b) => a.at - b.at);
-  const trades = clean3.length;
-  const avgR = trades ? clean3.reduce((a, x) => a + x.r, 0) / trades : null;
-  const winRate2 = trades ? clean3.filter((x) => x.r > 0).length / trades : null;
+  const clean2 = dedupeMasteryRows(rows).filter((x) => x.r != null && Number.isFinite(Number(x.r))).map((x) => ({ r: winsorizeR(Number(x.r)), at: x.closedAtMs ?? 0 })).sort((a, b) => a.at - b.at);
+  const trades = clean2.length;
+  const avgR = trades ? clean2.reduce((a, x) => a + x.r, 0) / trades : null;
+  const winRate2 = trades ? clean2.filter((x) => x.r > 0).length / trades : null;
   let cum = 0, peak = 0, maxDdR = 0;
-  for (const x of clean3) {
+  for (const x of clean2) {
     cum += x.r;
     peak = Math.max(peak, cum);
     maxDdR = Math.max(maxDdR, peak - cum);
@@ -43873,7 +43873,7 @@ function computeMastery(strategy, rows, nowMs = Date.now(), lane) {
   const weekMs = 7 * 864e5;
   let losingWeeks = 0;
   for (let w = 0; w < 4; w++) {
-    const inWeek = clean3.filter((x) => x.at > nowMs - (w + 1) * weekMs && x.at <= nowMs - w * weekMs);
+    const inWeek = clean2.filter((x) => x.at > nowMs - (w + 1) * weekMs && x.at <= nowMs - w * weekMs);
     if (inWeek.length && inWeek.reduce((a, x) => a + x.r, 0) < 0) losingWeeks++;
   }
   const gaps = [];
@@ -43882,17 +43882,17 @@ function computeMastery(strategy, rows, nowMs = Date.now(), lane) {
   if (winRate2 == null || winRate2 < MASTERY_BAR.winRate) gaps.push(`win rate ${winRate2 == null ? "\u2014" : Math.round(winRate2 * 100) + "%"} vs 40% bar`);
   if (losingWeeks > 0) gaps.push(`${losingWeeks} losing week${losingWeeks > 1 ? "s" : ""} in last 4`);
   if (maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct) gaps.push(`drawdown ${maxDrawdownPct}% over 10% bar`);
-  const spanStamps = clean3.map((x) => x.at).filter((t) => t > 0);
+  const spanStamps = clean2.map((x) => x.at).filter((t) => t > 0);
   const spanDays = spanStamps.length > 1 ? (Math.max(...spanStamps) - Math.min(...spanStamps)) / 864e5 : 0;
   if (trades >= MASTERY_BAR.trades && spanDays < MASTERY_BAR.spanDays)
     gaps.push(`record is only ${spanDays < 1 ? Math.max(1, Math.round(spanDays * 24)) + "h" : spanDays.toFixed(1) + "d"} old \u2014 mastery needs a 7-day record span, not one session's move`);
-  const activeDays = new Set(clean3.filter((x) => x.at > 0).map((x) => new Date(x.at).toISOString().slice(0, 10))).size;
+  const activeDays = new Set(clean2.filter((x) => x.at > 0).map((x) => new Date(x.at).toISOString().slice(0, 10))).size;
   if (trades >= MASTERY_BAR.trades && activeDays < MASTERY_BAR.activeDays)
     gaps.push(`record covers only ${activeDays} active day${activeDays === 1 ? "" : "s"} \u2014 mastery needs ${MASTERY_BAR.activeDays}+ active days, not one trend counted over and over`);
   const mastered = gaps.length === 0;
   const proving = !mastered && trades >= 25 && (avgR ?? -Infinity) >= 0 && (winRate2 ?? 0) >= 0.3;
   const stage = mastered ? "mastered" : proving ? "proving" : "learning";
-  const stamps = clean3.map((x) => x.at).filter((t) => t > 0);
+  const stamps = clean2.map((x) => x.at).filter((t) => t > 0);
   const firstClosedAtMs = stamps.length ? Math.min(...stamps) : null;
   const lastClosedAtMs = stamps.length ? Math.max(...stamps) : null;
   return {
@@ -50362,27 +50362,27 @@ var init_tl_risk_settings = __esm({
 function serializeEngineState(state) {
   if (!state) return null;
   const seen = /* @__PURE__ */ new WeakSet();
-  const clean3 = (v2) => {
+  const clean2 = (v2) => {
     if (v2 === null || v2 === void 0) return v2;
     if (typeof v2 === "function") return void 0;
     if (typeof v2 !== "object") return v2;
     if (v2 instanceof Date) return v2.toISOString();
-    if (v2 instanceof Set) return Array.from(v2).map(clean3);
-    if (v2 instanceof Map) return Object.fromEntries(Array.from(v2.entries()).map(([k2, val]) => [k2, clean3(val)]));
+    if (v2 instanceof Set) return Array.from(v2).map(clean2);
+    if (v2 instanceof Map) return Object.fromEntries(Array.from(v2.entries()).map(([k2, val]) => [k2, clean2(val)]));
     const proto = Object.getPrototypeOf(v2);
     if (!Array.isArray(v2) && proto !== Object.prototype && proto !== null) return void 0;
     if (seen.has(v2)) return void 0;
     seen.add(v2);
-    if (Array.isArray(v2)) return v2.map(clean3);
+    if (Array.isArray(v2)) return v2.map(clean2);
     const out = {};
     for (const [k2, val] of Object.entries(v2)) {
       if (k2.startsWith("_")) continue;
-      const c = clean3(val);
+      const c = clean2(val);
       if (c !== void 0) out[k2] = c;
     }
     return out;
   };
-  return clean3(state);
+  return clean2(state);
 }
 var init_engine_state_serialize = __esm({
   "server/services/engine-state-serialize.ts"() {
@@ -80415,24 +80415,24 @@ function getKalshiEngineState(userId) {
 }
 function updateKalshiEngineConfig(userId, patch) {
   const s = getKalshiEngineState(userId);
-  const clean3 = { ...patch };
-  if (clean3.strategy && !STRATEGY_LABELS[clean3.strategy]) delete clean3.strategy;
-  if (clean3.symbols) {
-    const deduped = Array.from(new Set(clean3.symbols)).filter((c) => KALSHI_TRADEABLE_COINS.includes(c));
-    clean3.symbols = deduped.length ? deduped : ["BTC"];
+  const clean2 = { ...patch };
+  if (clean2.strategy && !STRATEGY_LABELS[clean2.strategy]) delete clean2.strategy;
+  if (clean2.symbols) {
+    const deduped = Array.from(new Set(clean2.symbols)).filter((c) => KALSHI_TRADEABLE_COINS.includes(c));
+    clean2.symbols = deduped.length ? deduped : ["BTC"];
   }
-  if (clean3.timeframe && clean3.timeframe !== "hourly" && clean3.timeframe !== "fifteen_min") delete clean3.timeframe;
-  if (clean3.minValueScore != null) clean3.minValueScore = Math.max(1, Math.min(50, clean3.minValueScore));
-  if (clean3.minEntryPriceCents != null) clean3.minEntryPriceCents = Math.max(1, Math.min(95, clean3.minEntryPriceCents));
-  if (clean3.takeProfitCents != null) clean3.takeProfitCents = Math.max(0, Math.min(500, clean3.takeProfitCents));
-  if (clean3.stopLossCents != null) clean3.stopLossCents = Math.max(0, Math.min(99, clean3.stopLossCents));
-  if (clean3.riskPctPerTrade != null) clean3.riskPctPerTrade = Math.max(1, Math.min(25, clean3.riskPctPerTrade));
-  if (clean3.startingBankroll != null) clean3.startingBankroll = Math.max(10, Math.min(1e6, clean3.startingBankroll));
-  if (clean3.dailyLossLimitPct != null) clean3.dailyLossLimitPct = Math.max(1, Math.min(100, clean3.dailyLossLimitPct));
-  if (clean3.maxDrawdownLimitPct != null) clean3.maxDrawdownLimitPct = Math.max(1, Math.min(100, clean3.maxDrawdownLimitPct));
-  if (clean3.weatherMinEdgeCents != null) clean3.weatherMinEdgeCents = Math.max(1, Math.min(50, clean3.weatherMinEdgeCents));
-  if (clean3.weatherMaxBiasDegrees != null) clean3.weatherMaxBiasDegrees = Math.max(1, Math.min(15, clean3.weatherMaxBiasDegrees));
-  s.config = { ...s.config, ...clean3 };
+  if (clean2.timeframe && clean2.timeframe !== "hourly" && clean2.timeframe !== "fifteen_min") delete clean2.timeframe;
+  if (clean2.minValueScore != null) clean2.minValueScore = Math.max(1, Math.min(50, clean2.minValueScore));
+  if (clean2.minEntryPriceCents != null) clean2.minEntryPriceCents = Math.max(1, Math.min(95, clean2.minEntryPriceCents));
+  if (clean2.takeProfitCents != null) clean2.takeProfitCents = Math.max(0, Math.min(500, clean2.takeProfitCents));
+  if (clean2.stopLossCents != null) clean2.stopLossCents = Math.max(0, Math.min(99, clean2.stopLossCents));
+  if (clean2.riskPctPerTrade != null) clean2.riskPctPerTrade = Math.max(1, Math.min(25, clean2.riskPctPerTrade));
+  if (clean2.startingBankroll != null) clean2.startingBankroll = Math.max(10, Math.min(1e6, clean2.startingBankroll));
+  if (clean2.dailyLossLimitPct != null) clean2.dailyLossLimitPct = Math.max(1, Math.min(100, clean2.dailyLossLimitPct));
+  if (clean2.maxDrawdownLimitPct != null) clean2.maxDrawdownLimitPct = Math.max(1, Math.min(100, clean2.maxDrawdownLimitPct));
+  if (clean2.weatherMinEdgeCents != null) clean2.weatherMinEdgeCents = Math.max(1, Math.min(50, clean2.weatherMinEdgeCents));
+  if (clean2.weatherMaxBiasDegrees != null) clean2.weatherMaxBiasDegrees = Math.max(1, Math.min(15, clean2.weatherMaxBiasDegrees));
+  s.config = { ...s.config, ...clean2 };
   _persistKalshiConfig(userId, s.config);
 }
 function _persistKalshiConfig(userId, config) {
@@ -83952,14 +83952,14 @@ function getPmUsEngineState(userId) {
 }
 function updatePmUsEngineConfig(userId, patch) {
   const s = getPmUsEngineState(userId);
-  const clean3 = { ...patch };
-  if (clean3.strategy && !STRATEGY_LABELS2[clean3.strategy]) delete clean3.strategy;
-  if (clean3.minValueScore != null) clean3.minValueScore = Math.max(1, Math.min(50, clean3.minValueScore));
-  if (clean3.takeProfitCents != null) clean3.takeProfitCents = Math.max(0, Math.min(99, clean3.takeProfitCents));
-  if (clean3.stopLossCents != null) clean3.stopLossCents = Math.max(0, Math.min(95, clean3.stopLossCents));
-  if (clean3.riskPctPerTrade != null) clean3.riskPctPerTrade = Math.max(1, Math.min(25, clean3.riskPctPerTrade));
-  if (clean3.startingBankroll != null) clean3.startingBankroll = Math.max(10, Math.min(1e6, clean3.startingBankroll));
-  s.config = { ...s.config, ...clean3 };
+  const clean2 = { ...patch };
+  if (clean2.strategy && !STRATEGY_LABELS2[clean2.strategy]) delete clean2.strategy;
+  if (clean2.minValueScore != null) clean2.minValueScore = Math.max(1, Math.min(50, clean2.minValueScore));
+  if (clean2.takeProfitCents != null) clean2.takeProfitCents = Math.max(0, Math.min(99, clean2.takeProfitCents));
+  if (clean2.stopLossCents != null) clean2.stopLossCents = Math.max(0, Math.min(95, clean2.stopLossCents));
+  if (clean2.riskPctPerTrade != null) clean2.riskPctPerTrade = Math.max(1, Math.min(25, clean2.riskPctPerTrade));
+  if (clean2.startingBankroll != null) clean2.startingBankroll = Math.max(10, Math.min(1e6, clean2.startingBankroll));
+  s.config = { ...s.config, ...clean2 };
 }
 function pmUsBankroll(s) {
   return Math.max(1, (s.config.startingBankroll || 100) + (s.totalRealizedPnl || 0));
@@ -95098,10 +95098,10 @@ function sanitizeCopilotSuggestions(raw, spec) {
     if (!text3) continue;
     let action;
     if (item?.action != null) {
-      const clean3 = sanitizeCopilotAction(item.action);
-      if (clean3) {
-        const applied = applyCopilotAction(spec, clean3);
-        if (applied && validateStrategySpec(applied).ok) action = clean3;
+      const clean2 = sanitizeCopilotAction(item.action);
+      if (clean2) {
+        const applied = applyCopilotAction(spec, clean2);
+        if (applied && validateStrategySpec(applied).ok) action = clean2;
       }
     }
     out.push(action ? { text: text3, action } : { text: text3 });
@@ -96495,8 +96495,8 @@ ${pairHint ? `The user seems to be discussing ${pairHint} \u2014 use that as the
     ]
   });
   const raw = response.choices[0]?.message?.content?.trim() ?? "";
-  const clean3 = raw.replace(/```json?\n?/g, "").replace(/```/g, "").trim();
-  return JSON.parse(clean3);
+  const clean2 = raw.replace(/```json?\n?/g, "").replace(/```/g, "").trim();
+  return JSON.parse(clean2);
 }
 async function generateMQL5Code(userId, strategy, liveContext) {
   const ai = await getUniversalAIClientForUser(userId);
@@ -99296,9 +99296,9 @@ function resolveMusicBed() {
 }
 function capNarrationText(raw, maxWords = MAX_NARRATION_WORDS) {
   const cap = Math.max(1, Math.floor(maxWords) || MAX_NARRATION_WORDS);
-  const clean3 = String(raw || "").replace(/https?:\/\/\S+/g, "").replace(/[*_~`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, Math.max(600, cap * 12));
-  if (!clean3) return "";
-  const sentences = clean3.match(/[^.!?]+[.!?]+/g) || [clean3];
+  const clean2 = String(raw || "").replace(/https?:\/\/\S+/g, "").replace(/[*_~`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, Math.max(600, cap * 12));
+  if (!clean2) return "";
+  const sentences = clean2.match(/[^.!?]+[.!?]+/g) || [clean2];
   const out = [];
   let words = 0;
   for (const s of sentences) {
@@ -99308,7 +99308,7 @@ function capNarrationText(raw, maxWords = MAX_NARRATION_WORDS) {
     words += w;
   }
   if (out.length) return out.join(" ");
-  return clean3.split(/\s+/).slice(0, cap).join(" ");
+  return clean2.split(/\s+/).slice(0, cap).join(" ");
 }
 async function generateNarrationText(sourceText, userId) {
   const { getUniversalAIClientForUser: getUniversalAIClientForUser2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
@@ -103737,239 +103737,6 @@ Drop a \u{1F64B}\u200D\u2642\uFE0F if you want me to walk you through it`
       });
     }
     SALES_SCRIPT_SECTIONS[SALES_SCRIPT_SECTIONS.length - 1].text = join11(SALES_SCRIPT_SECTIONS.slice(0, -1).map((s) => `${s.title}. ${s.text}`));
-  }
-});
-
-// shared/lesson-breakdown.ts
-function clean2(s) {
-  return (s || "").replace(/\s+/g, " ").trim();
-}
-function splitSentences(text3) {
-  const t = clean2(text3).replace(/•/g, " ").replace(/(\d)\.(\d)/g, "$1$2").replace(/\b(e\.g|i\.e|etc|vs|Mr|Dr|St)\./gi, "$1");
-  if (!t) return [];
-  const parts = t.match(/[^.!?]+[.!?]+["')\]]*\s*/g) || [t];
-  return parts.map((p2) => p2.replace(/\u0001/g, ".").trim()).filter(Boolean);
-}
-var init_lesson_breakdown = __esm({
-  "shared/lesson-breakdown.ts"() {
-    "use strict";
-  }
-});
-
-// shared/street-narration.ts
-var street_narration_exports = {};
-__export(street_narration_exports, {
-  STREET_GLOSSARY: () => STREET_GLOSSARY,
-  buildStreetSegments: () => buildStreetSegments,
-  streetNarrationText: () => streetNarrationText,
-  streetifySentence: () => streetifySentence
-});
-function capFirst(s) {
-  return s ? s[0].toUpperCase() + s.slice(1) : s;
-}
-function streetifySentence(sentence) {
-  let out = sentence.trim();
-  const wasCap = /^[A-Z]/.test(out);
-  for (const [re, rep] of PLAIN_SWAPS) out = out.replace(re, rep);
-  out = out.replace(/\s+/g, " ").replace(/\s+([,.!?;:])/g, "$1").trim();
-  return wasCap ? capFirst(out) : out;
-}
-function streetOpener(heading, index) {
-  const h = heading.toLowerCase();
-  if (isScripture(h)) return "Now hear the Word itself, word for word.";
-  if (isPrayer(h)) return "Let's pray it plain.";
-  if (/affirmation/.test(h)) return "Say it like you mean it.";
-  if (/warning|trap|mistake|risk|danger|avoid|pitfall/.test(h)) return "Watch the trap right here.";
-  if (/example|real[- ]world|story|scenario/.test(h)) return "Peep how this looks in real life.";
-  if (/takeaway|key point|lock|rule|remember|tips?\b/.test(h)) return "Lock it in.";
-  if (/create today|your move|action|assignment|practice/.test(h)) return "Now your move.";
-  if (/trading (lesson|tie)|tie[- ]in/.test(h)) return "Here's how it hits your trading.";
-  if (/reflection|devotional|sit with/.test(h)) return "Sit with this a second.";
-  if (/definition|what is|simple/.test(h)) return "Plain and simple first.";
-  if (/how|step|process|play/.test(h)) return "Here's the play.";
-  if (/why/.test(h)) return "Here's why it matters.";
-  return index === 0 ? "" : "Check this part.";
-}
-function buildStreetSegments(title, segments) {
-  const decoded = /* @__PURE__ */ new Set();
-  const cleanTitle = (title || "").trim();
-  return (segments || []).filter((s) => s && s.text && s.text.trim()).map((seg, idx) => {
-    const heading = (seg.heading || "").trim();
-    if (isScripture(heading)) {
-      const verbatim = seg.text.trim().replace(/\s+/g, " ").replace(/\.\.+/g, ".");
-      const landed = /[.!?]["')\]]*$/.test(verbatim) ? verbatim : `${verbatim}.`;
-      return {
-        heading,
-        text: `${streetOpener(heading, idx)} ${landed} That's the foundation. Everything else today sits on that.`
-      };
-    }
-    let sentences = splitSentences(seg.text);
-    const parts = [];
-    if (idx === 0) {
-      parts.push(`Real talk, let's break down ${cleanTitle || heading} plain, no fancy talk.`);
-      sentences = sentences.filter(
-        (s) => s.replace(/[.!?]+$/, "").trim().toLowerCase() !== cleanTitle.toLowerCase() && s.replace(/[.!?]+$/, "").trim().toLowerCase() !== heading.toLowerCase()
-      );
-    } else {
-      const opener = streetOpener(heading, idx);
-      if (opener) parts.push(opener);
-    }
-    for (const raw of sentences) {
-      if (raw.replace(/[.!?]+$/, "").trim().toLowerCase() === heading.toLowerCase()) continue;
-      const plain = streetifySentence(raw);
-      parts.push(/[.!?]["')\]]*$/.test(plain) ? plain : `${plain}.`);
-      const inQuote = (raw.match(/'/g) || []).length % 2 === 1;
-      let decodedHere = inQuote ? 2 : 0;
-      STREET_GLOSSARY.forEach(([re, decode], gi) => {
-        if (decodedHere >= 2) return;
-        if (!decoded.has(gi) && re.test(raw)) {
-          decoded.add(gi);
-          decodedHere++;
-          parts.push(`Plain talk: ${decode}.`);
-        }
-      });
-    }
-    return { heading, text: parts.join(" ").replace(/\s+/g, " ").trim() };
-  }).filter((s) => s.text);
-}
-function streetNarrationText(title, segments) {
-  return buildStreetSegments(title, segments).map((s) => s.text).join(" ");
-}
-var STREET_GLOSSARY, PLAIN_SWAPS, isScripture, isPrayer;
-var init_street_narration = __esm({
-  "shared/street-narration.ts"() {
-    "use strict";
-    init_lesson_breakdown();
-    STREET_GLOSSARY = [
-      [/\bcandlesticks?\b/i, "candlestick \u2014 one candle is just the open, high, low and close of a time slice, drawn as a body with wicks"],
-      [/\bdoji\b/i, "doji \u2014 open and close land almost on top of each other, long wicks, nobody won that round"],
-      [/\bengulfing\b/i, "engulfing \u2014 one candle swallows the whole body of the one before it, momentum just flipped"],
-      [/\bhammer\b/i, "hammer \u2014 small body up top, long lower wick, buyers stepped in and pushed it back up"],
-      [/\bstop loss\b/i, "stop loss \u2014 your exit door picked before you enter, so one bad trade can't clean you out"],
-      [/\btake profit\b/i, "take profit \u2014 the price where you grab the bag and get out, picked before you enter"],
-      [/\bsupport\b/i, "support \u2014 a floor price keeps bouncing off, buyers defend that level"],
-      [/\bresistance\b/i, "resistance \u2014 a ceiling price keeps getting rejected at, sellers defend that level"],
-      [/\bbreakout\b/i, "breakout \u2014 price finally punches through the ceiling or floor it was stuck under"],
-      [/\bliquidity\b/i, "liquidity \u2014 how much money is actually sitting there to trade against, thin liquidity means your fill gets ugly"],
-      [/\bvolatility\b/i, "volatility \u2014 how wild the price swings are, big swings mean size down or get shook out"],
-      [/\bleverage\b/i, "leverage \u2014 borrowed size, it multiplies the win and the loss the same way"],
-      [/\bdrawdown\b/i, "drawdown \u2014 how far your account fell from its highest point, the hole you gotta climb out of"],
-      [/\bconfluence\b/i, "confluence \u2014 two or three separate signals all pointing the same way at the same time"],
-      [/\bposition sizing\b/i, "position sizing \u2014 deciding how much money rides on one trade before you take it"],
-      [/\brisk management\b/i, "risk management \u2014 protecting the bag first, so you still got money to trade tomorrow"],
-      [/\bmargin\b/i, "margin \u2014 the deposit the broker holds while your trade is open"],
-      [/\bspread\b/i, "spread \u2014 the gap between buy price and sell price, that's a cost you pay every entry"],
-      [/\btrend\b/i, "trend \u2014 the direction price keeps leaning, up stairs or down stairs"],
-      [/\breversal\b/i, "reversal \u2014 the move flips direction for real, not just a pause"],
-      [/\bconsolidation\b/i, "consolidation \u2014 price going sideways in a box, building energy before the next move"],
-      [/\bcommission\b/i, "commission \u2014 your cut of the sale, the percentage that lands in your pocket"],
-      [/\bduplication\b/i, "duplication \u2014 your people teach their people the same play, so it multiplies without you"],
-      [/\bconversion\b/i, "conversion \u2014 a looker turns into a buyer, that's the whole game"],
-      [/\bretention\b/i, "retention \u2014 keeping people around month after month instead of them bouncing"],
-      [/\bchurn\b/i, "churn \u2014 people canceling and leaving, the leak in the bucket"],
-      [/\bfunnel\b/i, "funnel \u2014 the path from stranger to buyer, wide at the top, narrow at the money"],
-      [/\bcall to action\b/i, "call to action \u2014 the one clear next step you tell them to take"],
-      [/\bonboarding\b/i, "onboarding \u2014 walking a new person through their first steps so they don't get lost"],
-      [/\btokenomics\b/i, "tokenomics \u2014 the rules for how the token is earned, capped and spent"],
-      [/\bwallet\b/i, "wallet \u2014 your digital pocket, your keys, your money, nobody holds it for you"],
-      [/\bblockchain\b/i, "blockchain \u2014 a public ledger everybody can check, nobody can quietly rewrite"],
-      [/\bsmart contract\b/i, "smart contract \u2014 code that runs the deal by itself when the conditions hit"],
-      [/\bstaking\b/i, "staking \u2014 locking coins up to earn a yield, like rent money on your crypto"],
-      [/\bDeFi\b/, "DeFi \u2014 finance with no bank in the middle, code runs the lending and trading"],
-      [/\bcredit score\b/i, "credit score \u2014 your money reputation number, lenders judge you off it"],
-      [/\bcompound interest\b/i, "compound interest \u2014 your money earning money, then that money earning money too"],
-      [/\bdiversification\b/i, "diversification \u2014 not putting the whole bag in one basket"],
-      [/\bdebt\b/i, "debt \u2014 money you owe, it charges you rent every month till it's gone"],
-      [/\bbudget\b/i, "budget \u2014 telling your money where to go before it wanders off"],
-      [/\bretirement\b/i, "retirement \u2014 the season where your money works so you don't have to"],
-      [/\bAI\b/, "AI \u2014 a computer that learns patterns from examples instead of following fixed rules"],
-      [/\bmachine learning\b/i, "machine learning \u2014 show the computer enough examples and it learns the pattern itself"],
-      [/\balgorithm\b/i, "algorithm \u2014 a step-by-step recipe the computer follows every single time"],
-      [/\bdata\b/i, "data \u2014 the facts and numbers the computer learns from"],
-      [/\bbias\b/i, "bias \u2014 the system leaning one way because of what it was fed"],
-      [/\bautomation\b/i, "automation \u2014 the system does the repetitive work while you sleep"],
-      [/\bcertification\b/i, "certification \u2014 proof on paper you can do the work, not just talk it"],
-      [/\bcurriculum\b/i, "curriculum \u2014 the full lesson plan, what gets taught and in what order"],
-      [/\bmentorship\b/i, "mentorship \u2014 somebody further down the road showing you the shortcuts and the traps"],
-      [/\bstewardship\b/i, "stewardship \u2014 handling what you got like it matters, because it does"],
-      [/\bdiscipline\b/i, "discipline \u2014 doing the right move even when you don't feel like it"],
-      [/\bpatience\b/i, "patience \u2014 waiting for your setup instead of forcing a trade out of boredom"],
-      [/\bjournal\b/i, "journal \u2014 writing every trade down so your losses teach you instead of repeating"],
-      [/\bbacktest(?:ing)?\b/i, "backtesting \u2014 running your game plan on old charts to see if it would have survived"],
-      [/\bpaper trading\b/i, "paper trading \u2014 practice money, real lessons, no real loss while you learn"],
-      [/\bprop firm\b/i, "prop firm \u2014 a company that funds your trading account if you pass their rules"],
-      [/\bconsistency\b/i, "consistency \u2014 same solid moves day after day, not one lucky swing"],
-      [/\bRSI\b/, "RSI \u2014 a 0 to 100 energy meter, over 70 buyers getting tired, under 30 sellers getting tired"],
-      [/\bMACD\b/, "MACD \u2014 two moving averages racing, when the fast one crosses the slow one momentum is shifting"],
-      [/\bmoving average\b/i, "moving average \u2014 the average price over a window, it smooths the noise so you see the real direction"],
-      [/\bmomentum\b/i, "momentum \u2014 how much push is behind the move, strong push keeps going, weak push stalls"],
-      [/\bdivergence\b/i, "divergence \u2014 price says one thing, the indicator says another, that disagreement is the warning"],
-      [/\boverbought\b/i, "overbought \u2014 buyers ran it up too far too fast, a pullback is due"],
-      [/\boversold\b/i, "oversold \u2014 sellers beat it down too far too fast, a bounce is due"],
-      [/\bindicator\b/i, "indicator \u2014 a tool that reads price and draws you a signal, it assists, it don't decide"],
-      [/\bvolume\b/i, "volume \u2014 how much actually traded, big volume means real money showed up"],
-      [/\btrendline\b/i, "trendline \u2014 a line connecting the highs or lows, price respects it till it breaks it"],
-      [/\bFibonacci\b/i, "Fibonacci \u2014 retracement levels traders watch for price to bounce or stall"]
-    ];
-    PLAIN_SWAPS = [
-      [/\bdue to the fact that\b/gi, "because"],
-      [/\bin order to\b/gi, "to"],
-      [/\bin the event that\b/gi, "if"],
-      [/\ba large number of\b/gi, "a lot of"],
-      [/\bit is important to\b/gi, "you gotta"],
-      [/\bit is essential to\b/gi, "you gotta"],
-      [/\bmake sure to\b/gi, "make sure you"],
-      [/\bin this (?:lesson|section|module|course),? we (?:will|'ll|are going to)\b/gi, "we about to"],
-      [/\bin today's lesson,? we (?:will|'ll)\b/gi, "we about to"],
-      [/\blet's explore\b/gi, "let's peep"],
-      [/\blet us explore\b/gi, "let's peep"],
-      [/\butilize\b/gi, "use"],
-      [/\butilizing\b/gi, "using"],
-      [/\bapproximately\b/gi, "about"],
-      [/\bprior to\b/gi, "before"],
-      [/\bsubsequent to\b/gi, "after"],
-      [/\bdemonstrate\b/gi, "show"],
-      [/\bdemonstrates\b/gi, "shows"],
-      [/\bpurchase\b/gi, "buy"],
-      [/\bobtain\b/gi, "get"],
-      [/\brequire\b/gi, "need"],
-      [/\brequires\b/gi, "needs"],
-      [/\bsufficient\b/gi, "enough"],
-      [/\bnumerous\b/gi, "plenty of"],
-      [/\bindividuals\b/gi, "people"],
-      [/\bassist\b/gi, "help"],
-      [/\battempt\b/gi, "try"],
-      [/\bcommence\b/gi, "start"],
-      [/\bregarding\b/gi, "about"],
-      [/\bfurthermore\b/gi, "plus"],
-      [/\badditionally\b/gi, "plus"],
-      [/\bconsequently\b/gi, "so"],
-      [/\bnevertheless\b/gi, "still"],
-      [/\bessentially\b/gi, "basically"],
-      [/\btypically\b/gi, "usually"],
-      [/\bgenerally\b/gi, "most times"],
-      [/\bspecifically\b/gi, "exactly"],
-      [/\bparticularly\b/gi, "especially"],
-      [/\bsignificantly\b/gi, "a lot"],
-      [/\bultimately\b/gi, "in the end"],
-      [/\bensure\b/gi, "make sure"],
-      [/\bmaintain\b/gi, "keep"],
-      [/\bestablish\b/gi, "set up"],
-      [/\bimplement\b/gi, "put in place"],
-      [/\bdo not\b/gi, "don't"],
-      [/\bcannot\b/gi, "can't"],
-      [/\bwill not\b/gi, "won't"],
-      [/\bit is\b/gi, "it's"],
-      [/\bthat is\b/gi, "that's"],
-      [/\byou are\b/gi, "you're"],
-      [/\bwe are\b/gi, "we're"],
-      [/\bthey are\b/gi, "they're"],
-      [/\bthere is\b/gi, "there's"],
-      [/\bwhat is\b/gi, "what's"],
-      [/\bhere is\b/gi, "here's"]
-    ];
-    isScripture = (heading) => /scripture/i.test(heading);
-    isPrayer = (heading) => /prayer/i.test(heading);
   }
 });
 
@@ -111473,9 +111240,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "e37bf634-dirty";
-var BUILD_BRANCH = "feat/university-street-audio";
-var BUILT_AT = "2026-12-20T07:31:51.308Z";
+var BUILD_COMMIT = "06428548-dirty";
+var BUILD_BRANCH = "fix/remove-street-audio";
+var BUILT_AT = "2026-12-20T07:40:29.627Z";
 
 // server/stripe.ts
 init_db();
@@ -121913,8 +121680,8 @@ For summary, write a 1-sentence human-readable description of the plan.`;
         temperature: 0.1
       });
       const raw = completion.choices[0].message.content || "{}";
-      const clean3 = raw.replace(/^```[a-z]*\n?/i, "").replace(/\n?```$/i, "").trim();
-      const parsed = JSON.parse(clean3);
+      const clean2 = raw.replace(/^```[a-z]*\n?/i, "").replace(/\n?```$/i, "").trim();
+      const parsed = JSON.parse(clean2);
       if (!parsed.accountBalance && knownBalance > 0) {
         parsed.accountBalance = knownBalance;
         parsed.missingFields = (parsed.missingFields || []).filter((f) => f !== "accountBalance");
@@ -122202,8 +121969,8 @@ IMPORTANT:
     const userId = req.user.id;
     const { text: text3 } = req.body;
     if (!text3?.trim()) return res2.status(400).json({ error: "text required" });
-    const clean3 = text3.replace(/\[NAV:.*?\]/g, "").replace(/\[PLAN_PROPOSAL:.*?\]/gs, "").replace(/https?:\/\/\S+/g, "").replace(/[*_~`#>]/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, 4096);
-    if (!clean3) return res2.status(400).json({ error: "No speakable text" });
+    const clean2 = text3.replace(/\[NAV:.*?\]/g, "").replace(/\[PLAN_PROPOSAL:.*?\]/gs, "").replace(/https?:\/\/\S+/g, "").replace(/[*_~`#>]/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, 4096);
+    if (!clean2) return res2.status(400).json({ error: "No speakable text" });
     const attempts = [];
     const cleanErr = (s) => (s || "unknown error").replace(/\s+/g, " ").trim().slice(0, 160);
     const recordAttempt = (name, slug, status, rawError) => {
@@ -122262,7 +122029,7 @@ IMPORTANT:
               method: "POST",
               headers: { "xi-api-key": elKey, "Content-Type": "application/json", "Accept": "audio/mpeg" },
               body: JSON.stringify({
-                text: clean3,
+                text: clean2,
                 model_id: "eleven_turbo_v2_5",
                 voice_settings: {
                   stability: 0.32,
@@ -122320,7 +122087,7 @@ IMPORTANT:
               // response_format pinned to mp3 — the endpoint defaults to pcm.
               // voice_settings are not part of the OpenAI-compatible speech
               // schema and are not forwarded.
-              body: JSON.stringify({ model, input: clean3, voice, response_format: "mp3" })
+              body: JSON.stringify({ model, input: clean2, voice, response_format: "mp3" })
             });
           } finally {
             clearTimeout(timer3);
@@ -122356,7 +122123,7 @@ IMPORTANT:
         try {
           const ttsClient = new OpenAILib({ apiKey: openaiKey });
           const ttsVoice = OPENAI_VOICE;
-          const mp3 = await ttsClient.audio.speech.create({ model: "tts-1-hd", voice: ttsVoice, input: clean3, speed: 1 });
+          const mp3 = await ttsClient.audio.speech.create({ model: "tts-1-hd", voice: ttsVoice, input: clean2, speed: 1 });
           const buffer = Buffer.from(await mp3.arrayBuffer());
           console.log(`[ABBA TTS] OpenAI OK \u2014 ${buffer.length} bytes`);
           return sendAudio(buffer, "openai");
@@ -122375,7 +122142,7 @@ IMPORTANT:
         const tts = new MsEdgeTTS();
         const voice = process.env.EDGE_TTS_VOICE || (requestedVoiceGender === "female" ? "en-US-JennyNeural" : "en-US-GuyNeural");
         await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
-        const { audioStream } = tts.toStream(clean3);
+        const { audioStream } = tts.toStream(clean2);
         const chunks = [];
         await new Promise((resolve, reject) => {
           audioStream.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
@@ -136391,8 +136158,8 @@ Respond with ONLY valid JSON:
       let provider = "none";
       try {
         const { marketDataService: marketDataService2 } = await Promise.resolve().then(() => (init_service(), service_exports));
-        const clean3 = spec.symbol.replace(/[^A-Za-z]/g, "").toUpperCase();
-        const assetType = /^(BTC|ETH|SOL|XRP|LTC|DOGE)/.test(clean3) ? "crypto" : "forex";
+        const clean2 = spec.symbol.replace(/[^A-Za-z]/g, "").toUpperCase();
+        const assetType = /^(BTC|ETH|SOL|XRP|LTC|DOGE)/.test(clean2) ? "crypto" : "forex";
         const result2 = await marketDataService2.fetchMarketData({
           symbol: spec.symbol,
           timeframe: wizardTfMap[spec.timeframe] || "1h",
@@ -138874,10 +138641,10 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
     const userId = req.user.id;
     const { privateKey } = req.body;
     if (!privateKey || typeof privateKey !== "string") return res2.status(400).json({ error: "privateKey required" });
-    const clean3 = privateKey.startsWith("0x") ? privateKey : `0x${privateKey}`;
-    if (!/^0x[0-9a-fA-F]{64}$/.test(clean3)) return res2.status(400).json({ error: "Invalid private key format (must be 32-byte hex)" });
+    const clean2 = privateKey.startsWith("0x") ? privateKey : `0x${privateKey}`;
+    if (!/^0x[0-9a-fA-F]{64}$/.test(clean2)) return res2.status(400).json({ error: "Invalid private key format (must be 32-byte hex)" });
     const map = _loadPolyKeys();
-    map[String(userId)] = encryptPassword(clean3);
+    map[String(userId)] = encryptPassword(clean2);
     _savePolyKeys(map);
     res2.json({ success: true });
   });
@@ -140109,8 +139876,8 @@ Format your response as JSON with exactly these keys:
         }
         throw aiErr;
       }
-      const clean3 = rawContent.replace(/^```[a-z]*\n?/i, "").replace(/\n?```$/i, "").trim();
-      const generatedContent = JSON.parse(clean3 || "{}");
+      const clean2 = rawContent.replace(/^```[a-z]*\n?/i, "").replace(/\n?```$/i, "").trim();
+      const generatedContent = JSON.parse(clean2 || "{}");
       const progress2 = await storage.upsertAmbassadorDayProgress(userId, dayNumber2, {
         aiGeneratedContent: JSON.stringify(generatedContent),
         status: "in_progress"
@@ -146275,48 +146042,6 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       res2.status(503).json({ error: "G's voice is warming up \u2014 try Listen again in a minute." });
     }
   });
-  const streetNarrationDaily = /* @__PURE__ */ new Map();
-  app2.post("/api/university/street-narration", async (req, res2) => {
-    try {
-      if (process.env.STREET_NARRATION === "off") return res2.status(503).json({ error: "Street narration is off" });
-      if (!req.isAuthenticated?.()) return res2.status(401).json({ error: "Authentication required" });
-      const { surface, lessonKey, title, segments } = req.body || {};
-      const surfaces = ["initiative", "ambassador", "journey44", "devotional"];
-      if (!surfaces.includes(surface)) return res2.status(400).json({ error: "Unknown University surface" });
-      if (typeof lessonKey !== "string" || !/^[a-z0-9][a-z0-9-]{0,48}$/.test(lessonKey)) {
-        return res2.status(400).json({ error: "Bad lesson key" });
-      }
-      if (typeof title !== "string" || !title.trim() || title.length > 200) {
-        return res2.status(400).json({ error: "Bad lesson title" });
-      }
-      if (!Array.isArray(segments) || segments.length < 1 || segments.length > 24) {
-        return res2.status(400).json({ error: "Bad narration segments" });
-      }
-      let total = 0;
-      const cleanSegments = segments.map((s) => {
-        const heading = typeof s?.heading === "string" ? s.heading.slice(0, 160) : "";
-        const text3 = typeof s?.text === "string" ? s.text.slice(0, 6e3) : "";
-        total += text3.length;
-        return { heading, text: text3 };
-      }).filter((s) => s.text.trim());
-      if (!cleanSegments.length || total > 12e3) return res2.status(400).json({ error: "Narration too long" });
-      const dayKey = `${req.user.id}:${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}`;
-      const used = streetNarrationDaily.get(dayKey) || 0;
-      if (used >= 40) return res2.status(429).json({ error: "Street Listen daily limit \u2014 try again tomorrow" });
-      streetNarrationDaily.set(dayKey, used + 1);
-      const { streetNarrationText: streetNarrationText2 } = await Promise.resolve().then(() => (init_street_narration(), street_narration_exports));
-      const streetText = streetNarrationText2(title.trim(), cleanSegments);
-      if (!streetText.trim()) return res2.status(400).json({ error: "No speakable text" });
-      const { ensureGVoiceNarration: ensureGVoiceNarration2 } = await Promise.resolve().then(() => (init_devotional_narration(), devotional_narration_exports));
-      const file = await ensureGVoiceNarration2(`street-${surface}-${lessonKey}`, streetText);
-      res2.set({ "Content-Type": "audio/mpeg", "Cache-Control": "private, max-age=86400" });
-      const { createReadStream } = await import("fs");
-      createReadStream(file).pipe(res2);
-    } catch (err) {
-      console.warn("[street-narration] failed:", err?.message);
-      res2.status(503).json({ error: "G's street voice is warming up \u2014 try Street Listen again in a minute." });
-    }
-  });
   app2.post("/api/devotionals/generate", async (req, res2) => {
     if (!req.isAuthenticated() || !req.user?.isAdmin) {
       return res2.status(403).json({ error: "Admin only" });
@@ -150714,11 +150439,11 @@ import { sql as sql18 } from "drizzle-orm";
     "OPENROUTER_TOKEN",
     "OPENROUTER"
   ];
-  const clean3 = (v2) => (v2 || "").trim().replace(/^["']|["']$/g, "");
-  let found = clean3(process.env.OPENROUTER_API_KEY);
+  const clean2 = (v2) => (v2 || "").trim().replace(/^["']|["']$/g, "");
+  let found = clean2(process.env.OPENROUTER_API_KEY);
   if (!found) {
     for (const name of ALIASES2) {
-      const v2 = clean3(process.env[name]);
+      const v2 = clean2(process.env[name]);
       if (v2) {
         found = v2;
         console.log(`[env] OPENROUTER_API_KEY not set \u2014 using alternate env var "${name}"`);
