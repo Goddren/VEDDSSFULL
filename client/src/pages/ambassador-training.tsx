@@ -185,7 +185,7 @@ function KeyPointCarousel({ keyPoints }: { keyPoints: KeyPoint[] }) {
         </div>
       </div>
 
-      <div className="relative h-32">
+      <div className="relative min-h-32" onTouchStart={(e)=>{(e.currentTarget as any)._x=e.touches[0].clientX}} onTouchEnd={(e)=>{const x=(e.currentTarget as any)._x; if(x==null) return; const dx=e.changedTouches[0].clientX-x; if(dx<-40) nextPoint(); if(dx>40) prevPoint();}}>
         <AnimatePresence mode="wait">
           <motion.div
             key={currentIndex}
@@ -193,7 +193,7 @@ function KeyPointCarousel({ keyPoints }: { keyPoints: KeyPoint[] }) {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -50 }}
             transition={{ duration: 0.3 }}
-            className="absolute inset-0"
+            className="relative"
           >
             {(() => {
               const currentPoint = keyPoints[currentIndex];
@@ -223,7 +223,7 @@ function KeyPointCarousel({ keyPoints }: { keyPoints: KeyPoint[] }) {
             aria-selected={idx === currentIndex}
             aria-label={`Go to key point ${idx + 1}: ${point.title}`}
             onClick={() => setCurrentIndex(idx)}
-            className={`w-2 h-2 rounded-full transition-all focus:outline-none focus:ring-2 focus:ring-green-500/50 ${
+            className={`h-6 min-w-6 px-1 rounded-full transition-all focus:outline-none focus:ring-2 focus:ring-green-500/50 ${
               idx === currentIndex ? 'bg-green-400 w-6' : 'bg-gray-600 hover:bg-gray-500'
             }`}
           />
@@ -3663,7 +3663,7 @@ export default function AmbassadorTrainingPage() {
                       ...(lesson.realWorldExamples || []).flatMap(e => [e.scenario, e.outcome, e.lesson]),
                     ].filter(Boolean).join('. ');
                     const hasQuiz = !!lesson.quiz;
-                    const quizPassed = hasQuiz && quizAnswers[lesson.id] === lesson.quiz?.correct;
+                    const quizPassed = hasQuiz && quizAnswers[lesson.id] === 100; // stored 100/0, correct is index
 
                     return (
                       <Card 
@@ -3705,15 +3705,16 @@ export default function AmbassadorTrainingPage() {
                               <LessonBreakdown
                                 title={lesson.title}
                                 sections={[
-                                  ...lesson.content.map((point: string) => ({ heading: subjectHeading(point), body: point })),
+                                  ...lesson.content.filter((pt: string) => pt && pt.trim()).map((point: string) => ({ heading: subjectHeading(point), body: point })),
                                   ...(lesson.keyPoints || []).map((k: any) => ({ heading: k.title || 'Key point', body: k.description || k.text || '' })),
                                 ]}
                                 takeaways={lesson.tips || []}
                                 audioUrl={ambassadorAudioFor(lesson.id)}
                                 listenText={lessonListenText}
+                                sceneVisual={ambassadorLessonVisualFor(lesson.id)}
                                 narration={[
                                   { heading: lesson.title, text: lesson.title },
-                                  ...lesson.content.map((point: string) => ({ heading: subjectHeading(point), text: point })),
+                                  ...lesson.content.filter((pt: string) => pt && pt.trim()).map((point: string) => ({ heading: subjectHeading(point), text: point })),
                                   ...(lesson.keyPoints || []).map((k: any) => ({ heading: k.title || 'Key point', text: `${k.title || ''}. ${k.description || k.text || ''}` })),
                                   ...(lesson.tips?.length ? [{ heading: 'Tips', text: lesson.tips.join('. ') }] : []),
                                   ...(lesson.realWorldExamples || []).map((e: any) => ({ heading: 'Real-world example', text: [e.scenario, e.outcome, e.lesson].filter(Boolean).join('. ') })),
@@ -3734,7 +3735,7 @@ export default function AmbassadorTrainingPage() {
                               <div>
                                 <h4 className="font-medium mb-2 text-gray-300">Key Points:</h4>
                                 <ul className="space-y-2">
-                                  {lesson.content.map((point, pIdx) => (
+                                  {lesson.content.filter((pt: string) => pt && pt.trim()).map((point, pIdx) => (
                                     <li key={pIdx} className="flex items-start gap-2 text-gray-400">
                                       <ChevronRight className="w-4 h-4 mt-0.5 text-amber-400 flex-shrink-0" />
                                       {point}
@@ -3743,9 +3744,9 @@ export default function AmbassadorTrainingPage() {
                                 </ul>
                               </div>
 
-                              {lesson.keyPoints && lesson.keyPoints.length > 0 && (
-                                <KeyPointCarousel keyPoints={lesson.keyPoints} />
-                              )}
+                              <KeyPointCarousel keyPoints={(lesson.keyPoints && lesson.keyPoints.length > 0)
+                                ? lesson.keyPoints
+                                : lesson.content.filter((pt: string) => pt && pt.trim()).slice(0, 6).map((pt: string) => ({ title: subjectHeading(pt), description: pt }))} />
 
                               {lesson.realWorldExamples && lesson.realWorldExamples.length > 0 && (
                                 <div className="space-y-3">
@@ -4214,7 +4215,7 @@ export default function AmbassadorTrainingPage() {
 
               <div className="flex items-center justify-between">
                 <p className="text-sm text-gray-400">
-                  6 comprehensive modules with quizzes & certification
+                  19 comprehensive modules with quizzes & certification
                 </p>
                 <Button 
                   variant="outline" 

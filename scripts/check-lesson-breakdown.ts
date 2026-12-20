@@ -2,11 +2,12 @@
    Step building from real lesson content, audio-sync math, and wiring
    on all four lesson surfaces. Run: npx tsx scripts/check-lesson-breakdown.ts */
 import { readFileSync } from "fs";
+import { CANDLESTICK_PATTERNS, detectSubjectImage } from "../shared/subject-images";
 import {
   buildBreakdownSteps, firstSentences, wheelLabel,
   stepIndexForProgress, seekFractionForStep, BREAKDOWN_MAX_STEPS,
   pickBreakdownVisual, pickStepVisual, BREAKDOWN_VISUAL_LABELS,
-  buildNarrationCues, buildNarrationChapters, cueIndexForProgress, chapterIndexForProgress, spokenWeight, splitSentences, subjectHeading,
+  buildNarrationCues, buildNarrationChapters, cueIndexForProgress, chapterIndexForProgress, spokenWeight, splitSentences, subjectHeading, buildLessonDepth, extractPercentSplit, activeScenePart, buildExplainerScene,
 } from "../shared/lesson-breakdown";
 
 let pass = 0, fail = 0;
@@ -52,7 +53,7 @@ ok("devotional wired", read("client/src/pages/devotional.tsx").includes("<Lesson
 const comp = read("client/src/components/lesson-breakdown.tsx");
 ok("component syncs audio playhead", comp.includes("onTimeUpdate") && comp.includes("cueIndexForProgress"));
 ok("component tap-step seeks audio", comp.includes("chapters[i].start"));
-ok("SW v412", read("client/public/sw.js").includes("vedd-v412"));
+ok("SW v413", read("client/public/sw.js").includes("vedd-v413"));
 
 /* Varied mechanisms (Chris correction): concept picks the visual. */
 const pick = (title: string, body = "") =>
@@ -158,6 +159,39 @@ ok("decimal not a sentence split", splitSentences("Risk 1.5R max. Then stop.").l
 ok("rAF playhead sync", comp.includes("requestAnimationFrame"));
 const shortCues = buildNarrationCues([{heading:"A",text:"Go. Stop. Wait. ".repeat(10)},{heading:"B",text:"This one long sentence carries the same word count as all those short ones combined together here today friend."}]);
 ok("short-sentence stretch gets pause time", shortCues[29].end > 0.55);
+
+
+/* Dec 20 depth/scene/carousel fixes. */
+const collapsed = buildNarrationChapters(buildNarrationCues([{heading:"A",text:"One very long opening sentence that carries most of the spoken weight in this whole lesson narration today. Short. Tiny. Brief. Small. Quick. Done."}]));
+ok("chapters guaranteed not collapsed", collapsed.length >= 5);
+const scene = buildExplainerScene({type:"split",heading:"50/30/20 budget",caption:"Split it",items:[{label:"Needs",note:"rent food",value:"50%"},{label:"Wants",note:"fun",value:"30%"},{label:"Save",note:"debt",value:"20%"}]});
+ok("scene parts real", !!scene && scene.parts.length===3 && scene.parts[0].value==="50%");
+ok("scene active by spoken part", !!scene && activeScenePart(scene,"your wants spending",0,6)===1);
+ok("percent split extracted", JSON.stringify(extractPercentSplit("use 50/30/20 rule"))==="[50,30,20]");
+ok("no invented split", extractPercentSplit("no numbers here")===null);
+const depth = buildLessonDepth({title:"Position Sizing",sections:[{heading:"The formula",body:"Account $10,000 risk 1% equals $100. Divide by stop."},{heading:"Watch out",body:"Never risk rent money. That trap ends accounts.",isWarning:true}],takeaways:["Size from the stop, every time."]});
+ok("depth objectives+example+mistake+rule", depth.objectives.length>0 && !!depth.workedExample?.includes("$10,000") && !!depth.commonMistake && !!depth.rule);
+ok("scene wired ambassador+workforce", read("client/src/pages/ambassador-training.tsx").includes("sceneVisual={ambassadorLessonVisualFor") && read("client/src/pages/workforce-academy.tsx").includes("sceneVisual={academyLessonVisualFor"));
+ok("workforce depth panel", read("client/src/pages/workforce-academy.tsx").includes("GO DEEPER"));
+ok("quiz completion reachable", read("client/src/pages/ambassador-training.tsx").includes("quizAnswers[lesson.id] === 100"));
+ok("carousel derived all lessons", read("client/src/pages/ambassador-training.tsx").includes("subjectHeading(pt)"));
+ok("cards media fallback", read("client/src/components/zoomable-cards.tsx").includes("onError"));
+ok("no fake meter cap", !comp.includes(">CAP<"));
+ok("auto-walk paused", comp.includes("animate on open, paused too"));
+
+
+/* Exact candlestick shapes verified from OHLC specs (Dec 20). */
+const pat = (id: string) => CANDLESTICK_PATTERNS.find((x) => x.id === id)!;
+const hot = (id: string) => pat(id).highlight.map((i) => pat(id).candles[i]);
+ok("doji body tiny open~close", Math.abs(hot("doji")[0][3] - hot("doji")[0][0]) <= 1 && hot("doji")[0][1] - hot("doji")[0][2] >= 25);
+ok("dragonfly long lower tail only", hot("dragonfly-doji")[0][1] - Math.max(hot("dragonfly-doji")[0][0], hot("dragonfly-doji")[0][3]) <= 3 && Math.min(hot("dragonfly-doji")[0][0], hot("dragonfly-doji")[0][3]) - hot("dragonfly-doji")[0][2] >= 25);
+ok("gravestone long upper wick only", hot("gravestone-doji")[0][1] - Math.max(hot("gravestone-doji")[0][0], hot("gravestone-doji")[0][3]) >= 25 && Math.min(hot("gravestone-doji")[0][0], hot("gravestone-doji")[0][3]) - hot("gravestone-doji")[0][2] <= 3);
+ok("hammer long lower wick small body", Math.min(hot("hammer")[0][0], hot("hammer")[0][3]) - hot("hammer")[0][2] >= 20 && Math.abs(hot("hammer")[0][3] - hot("hammer")[0][0]) <= 4);
+ok("bullish engulfing body swallows prior", hot("bullish-engulfing")[1][0] < hot("bullish-engulfing")[0][3] && hot("bullish-engulfing")[1][3] > hot("bullish-engulfing")[0][0]);
+ok("marubozu no wicks", hot("marubozu")[0][1] === hot("marubozu")[0][3] && hot("marubozu")[0][2] === hot("marubozu")[0][0]);
+ok("tweezer same low", hot("tweezer-bottom")[0][2] === hot("tweezer-bottom")[1][2]);
+ok("doji detected exact", detectSubjectImage("Today: the doji candle")?.id === "doji");
+ok("44-day exact subject wired", comp.includes("exact-subject-image") && comp.includes("planSubjectImages"));
 
 console.log(`\nnarration-sync checks included above`);
 console.log(`\nlesson-breakdown checks: ${pass}/${pass + fail}`);
