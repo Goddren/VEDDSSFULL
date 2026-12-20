@@ -1,8 +1,14 @@
 // ── Telegram Signal Snatcher (Dec 11, 2026, Chris's direction) ─────────────
 // Watches Telegram signal chats (default: t.me/goldtradermo — gold signals)
 // with Chris's own Telegram account session, parses each signal, and opens a
-// matching FX PAPER trade (source='telegram') so outside signals get graded
-// on the same record as VEDD's own engine and the brain learns from closes.
+// matching FX paper-book trade (source='telegram') so outside signals get
+// graded on the same record as VEDD's own engine and the brain learns from
+// closes. TELEGRAM-ONLY GRADING LANE (Dec 19, 2026): grading does NOT depend
+// on the FX paper toggle — Chris keeps paper OFF while the prop trades, and
+// that must not burn telegram signals ungraded (status='paper_off' trap).
+// The lane is grading-only: it never touches the paper account balance,
+// never flips paper on, and has no live-order path. Kill switch
+// TELEGRAM_GRADING_LANE=off restores the old paper-toggle gate.
 //
 // PAPER ONLY. This module has no live-order path of any kind.
 // Kill switch: TELEGRAM_SNATCHER=off.
@@ -104,6 +110,39 @@ export function signalIsCoherent(s: ParsedSignal): boolean {
   return true;
 }
 
+
+export const TELEGRAM_MAX_SIGNAL_AGE_MS = 15 * 60 * 1000;
+
+export type TelegramSignalVerdict =
+  | { ok: true; status: 'ok' }
+  | { ok: false; status: 'incoherent' | 'no_stop_loss' | 'stale_signal' };
+
+/**
+ * Grading-lane admission for a parsed signal. A signal only grades when it
+ * is coherent, carries a real stop loss (R math is meaningless without one),
+ * and is fresh — a signal read late (restart backlog, poll gap) must not
+ * open a grading trade at a price the market already left.
+ */
+export function evaluateTelegramSignal(
+  s: ParsedSignal,
+  messageDateMs: number | null,
+  nowMs: number = Date.now(),
+  maxAgeMs: number = TELEGRAM_MAX_SIGNAL_AGE_MS,
+): TelegramSignalVerdict {
+  if (!signalIsCoherent(s)) return { ok: false, status: 'incoherent' };
+  if (s.stopLoss === null || Math.abs(s.entry - s.stopLoss) < 0.5) {
+    return { ok: false, status: 'no_stop_loss' };
+  }
+  if (messageDateMs !== null && nowMs - messageDateMs > maxAgeMs) {
+    return { ok: false, status: 'stale_signal' };
+  }
+  return { ok: true, status: 'ok' };
+}
+
+export function telegramGradingLaneOn(): boolean {
+  return process.env.TELEGRAM_GRADING_LANE !== 'off';
+}
+
 let started = false;
 let client: TelegramClient | null = null;
 
@@ -126,7 +165,7 @@ async function ensureTable(): Promise<void> {
     )`);
 }
 
-async function handleMessage(chat: string, messageId: number, text: string): Promise<void> {
+async function handleMessage(chat: string, messageId: number, text: string, messageDateMs: number | null = null): Promise<void> {
   const parsed = parseGoldSignal(text);
   // Record every message we process once (dedupe across restarts).
   const rows: any = await db.execute(sql`
@@ -141,30 +180,46 @@ async function handleMessage(chat: string, messageId: number, text: string): Pro
   if (!row) return; // already processed
   if (!parsed) return;
 
-  if (!signalIsCoherent(parsed)) {
-    await db.execute(sql`UPDATE telegram_signals SET status='incoherent' WHERE id=${row.id}`);
-    console.log(`[tg-snatcher] incoherent signal skipped (${chat} #${messageId})`);
+  const verdict = evaluateTelegramSignal(parsed, messageDateMs);
+  if (!verdict.ok) {
+    await db.execute(sql`UPDATE telegram_signals SET status=${verdict.status} WHERE id=${row.id}`);
+    console.log(`[tg-snatcher] ${verdict.status} signal skipped (${chat} #${messageId})`);
     return;
   }
 
   const userId = parseInt(process.env.TELEGRAM_PAPER_USER_ID || '1', 10);
   const lot = parseFloat(process.env.TELEGRAM_PAPER_LOT || '0.01');
 
-  // Paper gate: only trade when the user's FX paper account is enabled.
-  const acctRows: any = await db.execute(
-    sql`SELECT is_enabled FROM fx_paper_accounts WHERE user_id=${userId} LIMIT 1`);
-  const acct = (Array.isArray(acctRows) ? acctRows[0] : acctRows?.rows?.[0]);
-  if (!acct?.is_enabled) {
-    await db.execute(sql`UPDATE telegram_signals SET status='paper_off' WHERE id=${row.id}`);
-    console.log('[tg-snatcher] signal parsed but FX paper mode is off — no trade');
-    return;
+  // Grading lane: telegram signals grade regardless of the FX paper toggle
+  // (paper stays OFF while prop trades — Chris's call, never flipped here).
+  // Only with the lane killed does the old paper-toggle gate apply.
+  if (!telegramGradingLaneOn()) {
+    const acctRows: any = await db.execute(
+      sql`SELECT is_enabled FROM fx_paper_accounts WHERE user_id=${userId} LIMIT 1`);
+    const acct = (Array.isArray(acctRows) ? acctRows[0] : acctRows?.rows?.[0]);
+    if (!acct?.is_enabled) {
+      await db.execute(sql`UPDATE telegram_signals SET status='paper_off' WHERE id=${row.id}`);
+      console.log('[tg-snatcher] grading lane off + FX paper off — no trade');
+      return;
+    }
   }
 
-  // Concentration cap parity with the FX engine: max open per symbol.
+  // Concentration cap inside the telegram lane only — engine paper trades
+  // (or their absence) must not starve or flood signal grading.
   const openRows: any = await db.execute(sql`
-    SELECT COUNT(*)::int AS c FROM fx_paper_trades
-    WHERE user_id=${userId} AND pair=${parsed.pair} AND status='open'`);
-  const openCount = Number((Array.isArray(openRows) ? openRows[0] : openRows?.rows?.[0])?.c ?? 0);
+    SELECT COUNT(*)::int AS c,
+      COUNT(*) FILTER (WHERE direction=${parsed.direction}
+        AND abs(entry_price - ${parsed.entry}) <= 2)::int AS dup
+    FROM fx_paper_trades
+    WHERE user_id=${userId} AND pair=${parsed.pair} AND status='open'
+      AND source='telegram'`);
+  const openRow = (Array.isArray(openRows) ? openRows[0] : openRows?.rows?.[0]);
+  const openCount = Number(openRow?.c ?? 0);
+  if (Number(openRow?.dup ?? 0) > 0) {
+    await db.execute(sql`UPDATE telegram_signals SET status='duplicate_signal' WHERE id=${row.id}`);
+    console.log(`[tg-snatcher] duplicate ${parsed.direction} ${parsed.pair} @ ${parsed.entry} already grading — skipped`);
+    return;
+  }
   if (openCount >= 3) {
     await db.execute(sql`UPDATE telegram_signals SET status='concentration_cap' WHERE id=${row.id}`);
     console.log(`[tg-snatcher] ${parsed.pair} concentration cap (${openCount} open) — skipped`);
@@ -178,9 +233,9 @@ async function handleMessage(chat: string, messageId: number, text: string): Pro
     RETURNING id`);
   const tradeId = (Array.isArray(tradeRows) ? tradeRows[0] : tradeRows?.rows?.[0])?.id;
   await db.execute(sql`
-    UPDATE telegram_signals SET status='paper_opened', paper_trade_id=${tradeId ?? null} WHERE id=${row.id}`);
+    UPDATE telegram_signals SET status='grading_opened', paper_trade_id=${tradeId ?? null} WHERE id=${row.id}`);
   console.log(
-    `[tg-snatcher] PAPER ${parsed.direction} ${parsed.pair} @ ${parsed.entry}` +
+    `[tg-snatcher] GRADING ${parsed.direction} ${parsed.pair} @ ${parsed.entry}` +
     ` SL ${parsed.stopLoss ?? '—'} TP ${parsed.takeProfit ?? '—'} (from ${chat} #${messageId}, trade ${tradeId})`);
 }
 
@@ -207,7 +262,7 @@ export async function startTelegramSnatcher(): Promise<void> {
       connectionRetries: 5,
     });
     await client.connect();
-    console.log(`[tg-snatcher] connected — watching ${chats.join(', ')} (paper only)`);
+    console.log(`[tg-snatcher] connected — watching ${chats.join(', ')} (grading lane, paper toggle untouched)`);
 
     // Seed: mark current history as seen without trading it, so a restart
     // never paper-trades stale signals. Only messages after boot count.
@@ -225,7 +280,7 @@ export async function startTelegramSnatcher(): Promise<void> {
             .filter((m) => m.id > (lastSeen.get(chat) ?? 0) && m.message?.trim())
             .sort((a, b) => a.id - b.id);
           for (const m of fresh) {
-            await handleMessage(chat, m.id, m.message);
+            await handleMessage(chat, m.id, m.message, m.date ? m.date * 1000 : null);
             lastSeen.set(chat, Math.max(lastSeen.get(chat) ?? 0, m.id));
           }
         } catch (err: any) {

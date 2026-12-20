@@ -20,7 +20,7 @@ function arr(r: any): any[] { return Array.isArray(r) ? r : ((r as any)?.rows ??
 // Approximate pips + P&L for a paper fill. W/L is exact (SL/TP based); the
 // dollar figure is a reasonable simulation — good enough for a paper journal and
 // for the brain, which weights win-rate/direction far more than exact profit.
-function computePipsAndPnl(pair: string, direction: string, entry: number, exit: number, lot: number): { pips: number; pnl: number } {
+export function computePipsAndPnl(pair: string, direction: string, entry: number, exit: number, lot: number): { pips: number; pnl: number } {
   const dir = /sell|short/i.test(direction) ? -1 : 1;
   const diff = (exit - entry) * dir;
   const isJpy = /JPY/i.test(pair);
@@ -28,13 +28,18 @@ function computePipsAndPnl(pair: string, direction: string, entry: number, exit:
   let pips: number, pnl: number;
   if (isJpy) { pips = diff / 0.01; pnl = pips * lot * 9; }            // ~$9/pip/std-lot for JPY crosses
   else if (isFxPair) { pips = diff / 0.0001; pnl = pips * lot * 10; } // ~$10/pip/std-lot for USD-quoted FX
-  else { pips = diff; pnl = diff * lot; }                            // crypto/metal/index — raw diff * lot
+  else if (/XAU/i.test(pair)) { pips = diff * 10; pnl = diff * 100 * lot; } // gold: 100 oz/lot, $1 move = $100/lot (was diff*lot — 100x under)
+  else { pips = diff; pnl = diff * lot; }                            // crypto/index — raw diff * lot
   return { pips: Math.round(pips * 10) / 10, pnl: Math.round(pnl * 100) / 100 };
 }
 
 async function closeCascade(t: any, exit: number, pnl: number, pips: number, hit: string): Promise<void> {
   await db.execute(sql`UPDATE fx_paper_trades SET status='closed', exit_price=${exit}, pnl=${pnl}, pnl_pips=${pips}, closed_at=now() WHERE id=${t.id} AND status='open'`);
-  await db.execute(sql`UPDATE fx_paper_accounts SET balance=balance+${pnl}, updated_at=now() WHERE user_id=${t.user_id}`);
+  // Telegram grading lane is grading-only: its closes grade the signal record
+  // but never move the user's paper account balance (paper may be OFF).
+  if (t.source !== 'telegram') {
+    await db.execute(sql`UPDATE fx_paper_accounts SET balance=balance+${pnl}, updated_at=now() WHERE user_id=${t.user_id}`);
+  }
 
   // Close any copier mirrors of this trade (same cascade as the manual close route).
   try {
@@ -71,7 +76,7 @@ async function closeCascade(t: any, exit: number, pnl: number, pips: number, hit
 async function tick(): Promise<void> {
   let open: any[];
   try {
-    open = arr(await db.execute(sql`SELECT id, user_id, pair, direction, entry_price, stop_loss, take_profit, lot_size, opened_at FROM fx_paper_trades WHERE status='open'`));
+    open = arr(await db.execute(sql`SELECT id, user_id, pair, direction, entry_price, stop_loss, take_profit, lot_size, source, opened_at FROM fx_paper_trades WHERE status='open'`));
   } catch (e: any) {
     console.error('[fx-paper-monitor] load failed:', e.message); return;
   }

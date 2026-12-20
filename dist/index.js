@@ -44285,7 +44285,7 @@ async function laneTradeRows(lane, userId) {
     WHERE user_id=$1 AND realised_rr IS NOT NULL LIMIT 5000`);
   const paper = await q(`SELECT coalesce(source,'fx_paper') AS strategy,
       CASE WHEN stop_loss IS NOT NULL AND entry_price > 0 AND abs(entry_price - stop_loss) > 0 AND pnl IS NOT NULL AND lot_size > 0
-        THEN pnl / (lot_size * 100000 * abs(entry_price - stop_loss)) END AS r, closed_at
+        THEN pnl / (lot_size * (CASE WHEN pair ILIKE 'XAU%' THEN 100 ELSE 100000 END) * abs(entry_price - stop_loss)) END AS r, closed_at
     FROM fx_paper_trades WHERE user_id=$1 AND status='closed' LIMIT 5000`);
   const paperClean = paper.filter((r) => r.r != null && Number.isFinite(Number(r.r)));
   const last3 = await q(`SELECT greatest(
@@ -109244,6 +109244,7 @@ var init_prop_firm_consistency_audit_loop = __esm({
 // server/services/fx-paper-monitor.ts
 var fx_paper_monitor_exports = {};
 __export(fx_paper_monitor_exports, {
+  computePipsAndPnl: () => computePipsAndPnl,
   startFxPaperMonitor: () => startFxPaperMonitor
 });
 import { sql as sql16 } from "drizzle-orm";
@@ -109262,6 +109263,9 @@ function computePipsAndPnl(pair, direction, entry, exit, lot) {
   } else if (isFxPair) {
     pips = diff / 1e-4;
     pnl = pips * lot * 10;
+  } else if (/XAU/i.test(pair)) {
+    pips = diff * 10;
+    pnl = diff * 100 * lot;
   } else {
     pips = diff;
     pnl = diff * lot;
@@ -109270,7 +109274,9 @@ function computePipsAndPnl(pair, direction, entry, exit, lot) {
 }
 async function closeCascade(t, exit, pnl, pips, hit) {
   await db.execute(sql16`UPDATE fx_paper_trades SET status='closed', exit_price=${exit}, pnl=${pnl}, pnl_pips=${pips}, closed_at=now() WHERE id=${t.id} AND status='open'`);
-  await db.execute(sql16`UPDATE fx_paper_accounts SET balance=balance+${pnl}, updated_at=now() WHERE user_id=${t.user_id}`);
+  if (t.source !== "telegram") {
+    await db.execute(sql16`UPDATE fx_paper_accounts SET balance=balance+${pnl}, updated_at=now() WHERE user_id=${t.user_id}`);
+  }
   try {
     const logsRes = await db.execute(sql16`
       SELECT ctl.id, ctl.copier_id, ctl.lot_size, ctl.copier_fx_trade_id, ctl.broker_order_id,
@@ -109308,7 +109314,7 @@ async function closeCascade(t, exit, pnl, pips, hit) {
 async function tick2() {
   let open2;
   try {
-    open2 = arr(await db.execute(sql16`SELECT id, user_id, pair, direction, entry_price, stop_loss, take_profit, lot_size, opened_at FROM fx_paper_trades WHERE status='open'`));
+    open2 = arr(await db.execute(sql16`SELECT id, user_id, pair, direction, entry_price, stop_loss, take_profit, lot_size, source, opened_at FROM fx_paper_trades WHERE status='open'`));
   } catch (e) {
     console.error("[fx-paper-monitor] load failed:", e.message);
     return;
@@ -109405,9 +109411,12 @@ var init_fx_paper_monitor = __esm({
 // server/services/telegram-snatcher.ts
 var telegram_snatcher_exports = {};
 __export(telegram_snatcher_exports, {
+  TELEGRAM_MAX_SIGNAL_AGE_MS: () => TELEGRAM_MAX_SIGNAL_AGE_MS,
+  evaluateTelegramSignal: () => evaluateTelegramSignal,
   parseGoldSignal: () => parseGoldSignal,
   signalIsCoherent: () => signalIsCoherent,
-  startTelegramSnatcher: () => startTelegramSnatcher
+  startTelegramSnatcher: () => startTelegramSnatcher,
+  telegramGradingLaneOn: () => telegramGradingLaneOn
 });
 import { TelegramClient as TelegramClient2 } from "telegram";
 import { StringSession as StringSession2 } from "telegram/sessions/index.js";
@@ -109464,6 +109473,19 @@ function signalIsCoherent(s) {
   }
   return true;
 }
+function evaluateTelegramSignal(s, messageDateMs, nowMs = Date.now(), maxAgeMs = TELEGRAM_MAX_SIGNAL_AGE_MS) {
+  if (!signalIsCoherent(s)) return { ok: false, status: "incoherent" };
+  if (s.stopLoss === null || Math.abs(s.entry - s.stopLoss) < 0.5) {
+    return { ok: false, status: "no_stop_loss" };
+  }
+  if (messageDateMs !== null && nowMs - messageDateMs > maxAgeMs) {
+    return { ok: false, status: "stale_signal" };
+  }
+  return { ok: true, status: "ok" };
+}
+function telegramGradingLaneOn() {
+  return process.env.TELEGRAM_GRADING_LANE !== "off";
+}
 async function ensureTable8() {
   await db.execute(sql17`
     CREATE TABLE IF NOT EXISTS telegram_signals (
@@ -109482,7 +109504,7 @@ async function ensureTable8() {
       UNIQUE (chat, message_id)
     )`);
 }
-async function handleMessage(chat, messageId, text3) {
+async function handleMessage(chat, messageId, text3, messageDateMs = null) {
   const parsed = parseGoldSignal(text3);
   const rows = await db.execute(sql17`
     INSERT INTO telegram_signals (chat, message_id, raw_text, pair, direction, entry_price, stop_loss, take_profit, status)
@@ -109495,26 +109517,39 @@ async function handleMessage(chat, messageId, text3) {
   const row = Array.isArray(rows) ? rows[0] : rows?.rows?.[0];
   if (!row) return;
   if (!parsed) return;
-  if (!signalIsCoherent(parsed)) {
-    await db.execute(sql17`UPDATE telegram_signals SET status='incoherent' WHERE id=${row.id}`);
-    console.log(`[tg-snatcher] incoherent signal skipped (${chat} #${messageId})`);
+  const verdict = evaluateTelegramSignal(parsed, messageDateMs);
+  if (!verdict.ok) {
+    await db.execute(sql17`UPDATE telegram_signals SET status=${verdict.status} WHERE id=${row.id}`);
+    console.log(`[tg-snatcher] ${verdict.status} signal skipped (${chat} #${messageId})`);
     return;
   }
   const userId = parseInt(process.env.TELEGRAM_PAPER_USER_ID || "1", 10);
   const lot = parseFloat(process.env.TELEGRAM_PAPER_LOT || "0.01");
-  const acctRows = await db.execute(
-    sql17`SELECT is_enabled FROM fx_paper_accounts WHERE user_id=${userId} LIMIT 1`
-  );
-  const acct = Array.isArray(acctRows) ? acctRows[0] : acctRows?.rows?.[0];
-  if (!acct?.is_enabled) {
-    await db.execute(sql17`UPDATE telegram_signals SET status='paper_off' WHERE id=${row.id}`);
-    console.log("[tg-snatcher] signal parsed but FX paper mode is off \u2014 no trade");
-    return;
+  if (!telegramGradingLaneOn()) {
+    const acctRows = await db.execute(
+      sql17`SELECT is_enabled FROM fx_paper_accounts WHERE user_id=${userId} LIMIT 1`
+    );
+    const acct = Array.isArray(acctRows) ? acctRows[0] : acctRows?.rows?.[0];
+    if (!acct?.is_enabled) {
+      await db.execute(sql17`UPDATE telegram_signals SET status='paper_off' WHERE id=${row.id}`);
+      console.log("[tg-snatcher] grading lane off + FX paper off \u2014 no trade");
+      return;
+    }
   }
   const openRows = await db.execute(sql17`
-    SELECT COUNT(*)::int AS c FROM fx_paper_trades
-    WHERE user_id=${userId} AND pair=${parsed.pair} AND status='open'`);
-  const openCount = Number((Array.isArray(openRows) ? openRows[0] : openRows?.rows?.[0])?.c ?? 0);
+    SELECT COUNT(*)::int AS c,
+      COUNT(*) FILTER (WHERE direction=${parsed.direction}
+        AND abs(entry_price - ${parsed.entry}) <= 2)::int AS dup
+    FROM fx_paper_trades
+    WHERE user_id=${userId} AND pair=${parsed.pair} AND status='open'
+      AND source='telegram'`);
+  const openRow = Array.isArray(openRows) ? openRows[0] : openRows?.rows?.[0];
+  const openCount = Number(openRow?.c ?? 0);
+  if (Number(openRow?.dup ?? 0) > 0) {
+    await db.execute(sql17`UPDATE telegram_signals SET status='duplicate_signal' WHERE id=${row.id}`);
+    console.log(`[tg-snatcher] duplicate ${parsed.direction} ${parsed.pair} @ ${parsed.entry} already grading \u2014 skipped`);
+    return;
+  }
   if (openCount >= 3) {
     await db.execute(sql17`UPDATE telegram_signals SET status='concentration_cap' WHERE id=${row.id}`);
     console.log(`[tg-snatcher] ${parsed.pair} concentration cap (${openCount} open) \u2014 skipped`);
@@ -109527,9 +109562,9 @@ async function handleMessage(chat, messageId, text3) {
     RETURNING id`);
   const tradeId = (Array.isArray(tradeRows) ? tradeRows[0] : tradeRows?.rows?.[0])?.id;
   await db.execute(sql17`
-    UPDATE telegram_signals SET status='paper_opened', paper_trade_id=${tradeId ?? null} WHERE id=${row.id}`);
+    UPDATE telegram_signals SET status='grading_opened', paper_trade_id=${tradeId ?? null} WHERE id=${row.id}`);
   console.log(
-    `[tg-snatcher] PAPER ${parsed.direction} ${parsed.pair} @ ${parsed.entry} SL ${parsed.stopLoss ?? "\u2014"} TP ${parsed.takeProfit ?? "\u2014"} (from ${chat} #${messageId}, trade ${tradeId})`
+    `[tg-snatcher] GRADING ${parsed.direction} ${parsed.pair} @ ${parsed.entry} SL ${parsed.stopLoss ?? "\u2014"} TP ${parsed.takeProfit ?? "\u2014"} (from ${chat} #${messageId}, trade ${tradeId})`
   );
 }
 async function startTelegramSnatcher() {
@@ -109553,7 +109588,7 @@ async function startTelegramSnatcher() {
       connectionRetries: 5
     });
     await client2.connect();
-    console.log(`[tg-snatcher] connected \u2014 watching ${chats.join(", ")} (paper only)`);
+    console.log(`[tg-snatcher] connected \u2014 watching ${chats.join(", ")} (grading lane, paper toggle untouched)`);
     const lastSeen = /* @__PURE__ */ new Map();
     for (const chat of chats) {
       const msgs = await client2.getMessages(chat, { limit: 1 });
@@ -109565,7 +109600,7 @@ async function startTelegramSnatcher() {
           const msgs = await client2.getMessages(chat, { limit: 20 });
           const fresh = msgs.filter((m) => m.id > (lastSeen.get(chat) ?? 0) && m.message?.trim()).sort((a, b) => a.id - b.id);
           for (const m of fresh) {
-            await handleMessage(chat, m.id, m.message);
+            await handleMessage(chat, m.id, m.message, m.date ? m.date * 1e3 : null);
             lastSeen.set(chat, Math.max(lastSeen.get(chat) ?? 0, m.id));
           }
         } catch (err) {
@@ -109578,12 +109613,13 @@ async function startTelegramSnatcher() {
     console.error("[tg-snatcher] startup failed (non-fatal):", err?.message ?? err);
   }
 }
-var PRICE, started9, client2;
+var PRICE, TELEGRAM_MAX_SIGNAL_AGE_MS, started9, client2;
 var init_telegram_snatcher = __esm({
   "server/services/telegram-snatcher.ts"() {
     "use strict";
     init_db();
     PRICE = String.raw`(\d{3,5}(?:\.\d{1,2})?)`;
+    TELEGRAM_MAX_SIGNAL_AGE_MS = 15 * 60 * 1e3;
     started9 = false;
     client2 = null;
   }
@@ -110545,9 +110581,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "12325463-dirty";
-var BUILD_BRANCH = "fix/university-sync-timing";
-var BUILT_AT = "2026-12-19T19:35:19.294Z";
+var BUILD_COMMIT = "3e1f1dd0-dirty";
+var BUILD_BRANCH = "fix/telegram-grading-lane";
+var BUILT_AT = "2026-12-20T02:27:15.597Z";
 
 // server/stripe.ts
 init_db();
