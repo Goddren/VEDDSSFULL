@@ -461,6 +461,7 @@ import camsCenterRouter from "./routes/cams-center";
 import carouselsRouter from "./routes/carousels";
 import agentCenterRouter from "./routes/agent-center";
 import campaignTrackingRouter from "./routes/campaign-tracking";
+import seminarRouter from "./routes/seminar";
 import salesBrainRouter from "./routes/sales-brain";
 import trainingDropRouter from "./routes/training-drop";
 import tradovateRouter from "./routes/tradovate";
@@ -1306,6 +1307,7 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
   app.use('/api/carousels', carouselsRouter);
   app.use('/api/agent-center', agentCenterRouter);
   app.use('/api/track', campaignTrackingRouter);
+  app.use('/api/seminar', seminarRouter);
   app.use('/api/sales-brain', salesBrainRouter);
   app.use('/api/training-drop', trainingDropRouter);
   app.use('/api', tradovateRouter);

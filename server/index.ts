@@ -1625,6 +1625,19 @@ async function withRetry<T>(
       console.error('[startup] campaign tracking tables (non-fatal):', (err as Error).message);
     }
 
+    // VEDD Beginner Night seminar registrations (Dec 20, 2026):
+    // seminar_registrations, date TBD. Lazy ensure in
+    // server/services/seminar-registration.ts covers first use; this boot
+    // pass creates it up front so Agent Center counts read a real table.
+    // Kill switch SEMINAR_REGISTRATION=off (writes refused; table stays).
+    try {
+      const { ensureSeminarTables } = await import('./services/seminar-registration');
+      await ensureSeminarTables();
+      console.log('[startup] seminar registrations table ready (Beginner Night, date TBD).');
+    } catch (err) {
+      console.error('[startup] seminar registrations table (non-fatal):', (err as Error).message);
+    }
+
     await withRetry(() => seedSubscriptionPlans(), 'seedSubscriptionPlans');
     await withRetry(() => seedAchievements(), 'seedAchievements');
 

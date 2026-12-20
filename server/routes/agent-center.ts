@@ -16,6 +16,7 @@ import {
   validateSnapshotInput,
 } from '../services/agent-center-core';
 import { getCampaignStats } from '../services/campaign-tracking';
+import { getSeminarStats } from '../services/seminar-registration';
 import { EARN_YOUR_WAY_LINKS } from '@shared/campaign-tracking';
 
 /* ─── Agent Center Dashboard (Dec 5, 2026) ─────────────────────────────────
@@ -288,6 +289,26 @@ router.get('/campaigns', requireAgentCenterAccess, async (req: Request, res: Res
   } catch (err: any) {
     console.error('[agent-center campaigns]', err);
     res.status(500).json({ error: 'Failed to load campaign numbers' });
+  }
+});
+
+/* VEDD Beginner Night registrations (Dec 20, 2026): seat + waitlist counts
+   for /seminar, counted live from seminar_registrations. ADMIN-ONLY (the
+   list is owner business data, same gate as Campaign Captain numbers).
+   Counts only — no names or emails leave through here. Kill switch
+   SEMINAR_REGISTRATION=off reports enabled:false; counts still read. */
+router.get('/seminar', requireAgentCenterAccess, async (req: Request, res: Response) => {
+  try {
+    if (!agentCenterEnabled()) return; // middleware already answered
+    const access = (req as any).agentCenterAccess as AccessInfo | undefined;
+    if (!access?.isAdmin) {
+      return res.status(403).json({ error: 'Seminar numbers are admin-only' });
+    }
+    const stats = await getSeminarStats();
+    res.json(stats);
+  } catch (err: any) {
+    console.error('[agent-center seminar]', err);
+    res.status(500).json({ error: 'Failed to load seminar numbers' });
   }
 });
 

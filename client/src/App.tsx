@@ -133,6 +133,7 @@ import JoinPage from "@/pages/join";
 import TraderFeedPage from "@/pages/trader-feed";
 import CamsCenterPage from "@/pages/cams-center";
 import AgentCenterPage from "@/pages/agent-center";
+import SeminarPage from "@/pages/seminar";
 import SalesBrainPage from "@/pages/sales-brain";
 import TrainingDropPage from "@/pages/training-drop";
 import TokenInvestmentsPage from "@/pages/token-investments";
@@ -270,6 +271,7 @@ function AppLayout() {
             <ProtectedRoute path="/ambassador/propfirm-event" component={AmbassadorPropFirmEventPage} />
             <ProtectedRoute path="/certifications" component={CertificationsPage} />
             <Route path="/university" component={UniversityPage} />
+            <Route path="/seminar" component={SeminarPage} />
             <Route path="/workforce-academy" component={WorkforceAcademyPage} />
             <Route path="/training-calendar" component={TrainingCalendar} />
             <Route path="/training-calendar/day/:dayNumber" component={TrainingDay} />
