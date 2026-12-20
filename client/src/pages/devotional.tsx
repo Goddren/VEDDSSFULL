@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { ListenButton } from '@/components/listen-button';
+import { StreetListenButton } from '@/components/street-listen';
 import { LessonBreakdown } from '@/components/lesson-breakdown';
 import { ShareButton } from '@/components/share-button';
 import { devotionalShareText, devotionalShareUrl } from '@shared/share-links';
@@ -419,6 +420,15 @@ export default function DevotionalPage() {
     retry: 1,
   });
 
+  const devotionalNarrationSegments = devotional ? [
+    { heading: devotional.title, text: devotional.title },
+    { heading: 'Scripture', text: `${devotional.scripture_text}. ${devotional.scripture}` },
+    { heading: 'Reflection', text: devotional.reflection },
+    ...(devotional.prayer_points?.length ? [{ heading: 'Prayer', text: devotional.prayer_points.join('. ') }] : []),
+    ...(devotional.affirmation ? [{ heading: 'Affirmation', text: devotional.affirmation }] : []),
+    ...(devotional.trading_tie_in ? [{ heading: 'Trading tie-in', text: devotional.trading_tie_in }] : []),
+  ] : [];
+
   // Fetch user stats
   const { data: stats, refetch: refetchStats } = useQuery<DevotionalStats>({
     queryKey: ['/api/devotionals/my-stats'],
@@ -627,7 +637,8 @@ export default function DevotionalPage() {
 
                 <div className="flex items-center gap-2">
                   <ListenButton text={[devotional.title, devotional.scripture_text, devotional.scripture, devotional.reflection, ...(devotional.prayer_points || []), devotional.affirmation, devotional.trading_tie_in].filter(Boolean).join('. ')} audioUrl={`/api/devotionals/${devotional.date}/narration`} requireRecordedVoice />
-                  <span className="text-xs text-gray-500">Listen to today's devotional</span>
+                  <StreetListenButton street={{ surface: 'devotional', lessonKey: devotional.date }} title={devotional.title} segments={devotionalNarrationSegments} />
+                  <span className="text-xs text-gray-500">Listen to today's devotional — plain or street version</span>
                 </div>
 
                 <LessonBreakdown
@@ -642,14 +653,8 @@ export default function DevotionalPage() {
                   ]}
                   takeaways={devotional.affirmation ? [devotional.affirmation] : []}
                   audioUrl={`/api/devotionals/${devotional.date}/narration`}
-                  narration={[
-                    { heading: devotional.title, text: devotional.title },
-                    { heading: 'Scripture', text: `${devotional.scripture_text}. ${devotional.scripture}` },
-                    { heading: 'Reflection', text: devotional.reflection },
-                    ...(devotional.prayer_points?.length ? [{ heading: 'Prayer', text: devotional.prayer_points.join('. ') }] : []),
-                    ...(devotional.affirmation ? [{ heading: 'Affirmation', text: devotional.affirmation }] : []),
-                    ...(devotional.trading_tie_in ? [{ heading: 'Trading tie-in', text: devotional.trading_tie_in }] : []),
-                  ]}
+                  narration={devotionalNarrationSegments}
+                  street={{ surface: 'devotional', lessonKey: devotional.date }}
                 />
 
                 {/* Scripture */}

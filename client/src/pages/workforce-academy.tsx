@@ -22,6 +22,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { BUSINESS_LESSONS } from "@shared/lesson-videos";
 import { academyCardsFor, academyAudioFor } from "@shared/academy-visuals";
 import { ListenButton } from "@/components/listen-button";
+import { StreetListenButton } from "@/components/street-listen";
 import { LessonBreakdown } from "@/components/lesson-breakdown";
 import { buildLessonDepth } from "@shared/lesson-breakdown";
 import { COURSE14_NARRATION } from "@shared/course14-narration";
@@ -1425,6 +1426,13 @@ function LessonPlayer({
     ...lesson.sections.flatMap(s => [s.heading, s.content]),
     ...(lesson.keyTakeaways.length ? ["Key takeaways.", ...lesson.keyTakeaways] : []),
   ].join(". ");
+  const lessonNarrationSegments = courseId === 14 && COURSE14_NARRATION[lesson.number]
+    ? [{ heading: lesson.title, text: COURSE14_NARRATION[lesson.number] }]
+    : [
+        { heading: lesson.title, text: lesson.title },
+        ...lesson.sections.map(sec => ({ heading: sec.heading, text: `${sec.heading}. ${sec.content}` })),
+        ...(lesson.keyTakeaways.length ? [{ heading: "Key takeaways", text: `Key takeaways. ${lesson.keyTakeaways.join(". ")}` }] : []),
+      ];
   const totalLessons = lessons.length;
   const isLastLesson = currentLesson === totalLessons - 1;
 
@@ -1478,6 +1486,7 @@ function LessonPlayer({
               <h2 className="text-xl font-bold text-white">{lesson.title}</h2>
               <span className="text-xs text-gray-500 flex items-center gap-1"><Clock className="w-3 h-3" />{lesson.timeEstimate}</span>
               <ListenButton text={lessonListenText} audioUrl={lesson.media?.audioUrl ?? academyAudioFor(courseId, lesson.number)} requireRecordedVoice />
+              <StreetListenButton street={{ surface: "initiative", lessonKey: `course-${courseId}-lesson-${lesson.number}` }} title={lesson.title} segments={lessonNarrationSegments} />
               <ShareButton title={lesson.title}
                 text={lessonShareText(lesson.title, `${courseTitle} — Lesson ${lesson.number}. Read it or listen in G's voice.`)}
                 url={lessonShareUrl("academy", String(courseId), lesson.number)} />
@@ -1489,13 +1498,8 @@ function LessonPlayer({
               audioUrl={lesson.media?.audioUrl ?? academyAudioFor(courseId, lesson.number)}
               listenText={lessonListenText}
               sceneVisual={academyLessonVisualFor(courseId, lesson.number)}
-              narration={courseId === 14 && COURSE14_NARRATION[lesson.number]
-                ? [{ heading: lesson.title, text: COURSE14_NARRATION[lesson.number] }]
-                : [
-                    { heading: lesson.title, text: lesson.title },
-                    ...lesson.sections.map(sec => ({ heading: sec.heading, text: `${sec.heading}. ${sec.content}` })),
-                    ...(lesson.keyTakeaways.length ? [{ heading: "Key takeaways", text: `Key takeaways. ${lesson.keyTakeaways.join(". ")}` }] : []),
-                  ]}
+              narration={lessonNarrationSegments}
+              street={{ surface: "initiative", lessonKey: `course-${courseId}-lesson-${lesson.number}` }}
             />
             {academyLessonVisualFor(courseId, lesson.number) && (
               <LessonVisualBlock
