@@ -34,6 +34,7 @@ import { academyLessonVisualFor } from "@shared/academy-lesson-visuals";
 import { LessonVisualBlock } from "@/components/lesson-visual";
 import { Link } from "wouter";
 import { UniversityCrest } from "@/components/university-crest";
+import { KnowledgeWorthCard, LessonWorthStrip } from "@/components/knowledge-worth-card";
 import VeddLogo from "@/components/ui/vedd-logo";
 import { ACADEMY_COURSES, ACADEMY_LESSONS, COURSE14, COURSE14_PROOF_LINE, INITIATIVE_HONEST_LINE, ORG_NAME, PORTFOLIO_HOST, TESTIMONIAL_EMPTY_STATE } from "@shared/academy-proof";
 
@@ -1497,6 +1498,7 @@ function LessonPlayer({
                     ...(lesson.keyTakeaways.length ? [{ heading: "Key takeaways", text: `Key takeaways. ${lesson.keyTakeaways.join(". ")}` }] : []),
                   ]}
             />
+            <LessonWorthStrip courseId="academy-lessons" />
             {academyLessonVisualFor(courseId, lesson.number) && (
               <LessonVisualBlock
                 visual={academyLessonVisualFor(courseId, lesson.number)!}
@@ -2258,6 +2260,12 @@ export default function WorkforceAcademyPage() {
             </div>
           </div>
         </motion.section>
+
+        {/* Knowledge Worth — INITIATIVE + Academy (Chris approved Dec 20, 2026) */}
+        <div className="grid md:grid-cols-2 gap-4 mb-6">
+          <KnowledgeWorthCard courseId="vedd-initiative-ai-workforce" completed={completedCourses >= ACADEMY_COURSES} completionLabel={`${completedCourses} of ${ACADEMY_COURSES} courses finished`} />
+          <KnowledgeWorthCard courseId="academy-lessons" completed={completedCourses >= ACADEMY_COURSES} completionLabel={`${completedCourses} of ${ACADEMY_COURSES} courses finished`} />
+        </div>
 
         {/* How class works */}
         <section className="grid sm:grid-cols-3 gap-3 mb-6" aria-label="How the VEDD Initiative works">

@@ -15,6 +15,7 @@ import { AMBASSADOR_PRACTICE } from '@shared/ambassador-practice';
 import { ZoomableCards } from '@/components/zoomable-cards';
 import { ambassadorLessonVisualFor } from '@shared/ambassador-lesson-visuals';
 import { LessonVisualBlock } from '@/components/lesson-visual';
+import { KnowledgeWorthCard, LessonWorthStrip } from '@/components/knowledge-worth-card';
 
 // Import module images
 import socialMediaImg from '@assets/stock_images/social_media_marketi_1d2f1efd.jpg';
@@ -3551,6 +3552,10 @@ export default function AmbassadorTrainingPage() {
           </div>
         </div>
 
+        <div className="max-w-3xl mx-auto mb-8">
+          <KnowledgeWorthCard courseId="ambassador-training" completed={isComplete} completionLabel={`${completedLessons.size} of ${totalLessons} lessons done`} />
+        </div>
+
         <Separator className="my-8" />
         
         <h2 id="training-modules" className="scroll-mt-24 text-2xl font-bold mb-6 flex items-center gap-3">
@@ -3720,6 +3725,7 @@ export default function AmbassadorTrainingPage() {
                                   ...(lesson.realWorldExamples || []).map((e: any) => ({ heading: 'Real-world example', text: [e.scenario, e.outcome, e.lesson].filter(Boolean).join('. ') })),
                                 ]}
                               />
+                              <LessonWorthStrip courseId="ambassador-training" />
                               {ambassadorLessonVisualFor(lesson.id) && (
                                 <LessonVisualBlock
                                   visual={ambassadorLessonVisualFor(lesson.id)!}
