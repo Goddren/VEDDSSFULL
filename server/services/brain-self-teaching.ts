@@ -551,7 +551,7 @@ async function laneTradeRows(lane: BrainLane, userId: number): Promise<LaneRows>
     WHERE user_id=$1 AND realised_rr IS NOT NULL LIMIT 5000`);
   const paper = await q(`SELECT coalesce(source,'fx_paper') AS strategy,
       CASE WHEN stop_loss IS NOT NULL AND entry_price > 0 AND abs(entry_price - stop_loss) > 0 AND pnl IS NOT NULL AND lot_size > 0
-        THEN pnl / (lot_size * 100000 * abs(entry_price - stop_loss)) END AS r, closed_at
+        THEN pnl / (lot_size * (CASE WHEN pair ILIKE 'XAU%' THEN 100 ELSE 100000 END) * abs(entry_price - stop_loss)) END AS r, closed_at
     FROM fx_paper_trades WHERE user_id=$1 AND status='closed' LIMIT 5000`);
   const paperClean = paper.filter((r: any) => r.r != null && Number.isFinite(Number(r.r)));
   const last = await q(`SELECT greatest(
