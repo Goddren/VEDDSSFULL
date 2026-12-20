@@ -20,7 +20,12 @@ import { Volume2, Pause, Play, Square, Loader2 } from "lucide-react";
  */
 
 let activeListenId: string | null = null;
-const LISTEN_START_EVENT = "vedd-listen-start";
+export const LISTEN_START_EVENT = "vedd-listen-start";
+
+/** Shared with StreetListenButton so plain + street never overlap. */
+export function claimActiveListen(id: string) {
+  claimActive(id);
+}
 
 function claimActive(id: string) {
   activeListenId = id;

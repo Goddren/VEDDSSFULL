@@ -34069,6 +34069,60 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
     }
   });
 
+  // POST University street-style narration (Dec 20, 2026, Chris):
+  // every VEDD University lesson (Initiative / Ambassador / 44-day /
+  // Devotional) gets a second G-voice track that says the same
+  // lesson plain for better comprehension. Client sends the lesson's
+  // plain narration segments; the street script is built HERE with
+  // the shared builder the client uses for animation cues, so voice
+  // and on-screen description match sentence for sentence. Auth
+  // required, surface allowlist, size caps, per-user daily cap,
+  // cached mp3 (same lesson = same file for everybody), generated
+  // on first Street Listen. Kill switch STREET_NARRATION=off.
+  // Never robotic fallback.
+  const streetNarrationDaily = new Map<string, number>();
+  app.post("/api/university/street-narration", async (req, res) => {
+    try {
+      if (process.env.STREET_NARRATION === 'off') return res.status(503).json({ error: 'Street narration is off' });
+      if (!(req as any).isAuthenticated?.()) return res.status(401).json({ error: 'Authentication required' });
+      const { surface, lessonKey, title, segments } = req.body || {};
+      const surfaces = ['initiative', 'ambassador', 'journey44', 'devotional'];
+      if (!surfaces.includes(surface)) return res.status(400).json({ error: 'Unknown University surface' });
+      if (typeof lessonKey !== 'string' || !/^[a-z0-9][a-z0-9-]{0,48}$/.test(lessonKey)) {
+        return res.status(400).json({ error: 'Bad lesson key' });
+      }
+      if (typeof title !== 'string' || !title.trim() || title.length > 200) {
+        return res.status(400).json({ error: 'Bad lesson title' });
+      }
+      if (!Array.isArray(segments) || segments.length < 1 || segments.length > 24) {
+        return res.status(400).json({ error: 'Bad narration segments' });
+      }
+      let total = 0;
+      const cleanSegments = segments.map((s: any) => {
+        const heading = typeof s?.heading === 'string' ? s.heading.slice(0, 160) : '';
+        const text = typeof s?.text === 'string' ? s.text.slice(0, 6000) : '';
+        total += text.length;
+        return { heading, text };
+      }).filter((s: any) => s.text.trim());
+      if (!cleanSegments.length || total > 12000) return res.status(400).json({ error: 'Narration too long' });
+      const dayKey = `${(req.user as any).id}:${new Date().toISOString().slice(0, 10)}`;
+      const used = streetNarrationDaily.get(dayKey) || 0;
+      if (used >= 40) return res.status(429).json({ error: 'Street Listen daily limit — try again tomorrow' });
+      streetNarrationDaily.set(dayKey, used + 1);
+      const { streetNarrationText } = await import('@shared/street-narration');
+      const streetText = streetNarrationText(title.trim(), cleanSegments);
+      if (!streetText.trim()) return res.status(400).json({ error: 'No speakable text' });
+      const { ensureGVoiceNarration } = await import('./services/devotional-narration');
+      const file = await ensureGVoiceNarration(`street-${surface}-${lessonKey}`, streetText);
+      res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400' });
+      const { createReadStream } = await import('fs');
+      createReadStream(file).pipe(res);
+    } catch (err: any) {
+      console.warn('[street-narration] failed:', err?.message);
+      res.status(503).json({ error: "G's street voice is warming up — try Street Listen again in a minute." });
+    }
+  });
+
   // Admin: manually trigger generation for a specific date
   app.post("/api/devotionals/generate", async (req, res) => {
     if (!(req as any).isAuthenticated() || !(req.user as any)?.isAdmin) {
