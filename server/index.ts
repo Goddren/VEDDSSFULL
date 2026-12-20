@@ -1839,6 +1839,15 @@ async function withRetry<T>(
     const { startPerpMimicLoop } = await import('./services/perp-mimic');
     startPerpMimicLoop();
 
+    // Polymarket SHADOW lane — virtual YES positions on BTC sentiment
+    // extremes with TP/SL/time/resolution exits, persisted and graded
+    // into brain outcomes + Win-Mind + shadow_ledger. Boot-started and
+    // independent of ENABLE_POLYMARKET, the US engine, and any engine
+    // run-state row (the Dec 19 audit: nothing graded before this).
+    // No credentials, no orders; kill switch POLYMARKET_SHADOW_LANE=off.
+    const { startPolymarketShadow } = await import('./services/polymarket-shadow');
+    startPolymarketShadow();
+
     // Content Studio video-job watchdog — resumes explainer/clip/reel jobs
     // whose in-process runner died with a previous boot (deploy/restart),
     // so a video finishes server-side even when the user has closed the

@@ -18954,14 +18954,21 @@ Rules:
         FROM polymarket_brain_outcomes WHERE user_id=$1 AND r_multiple IS NOT NULL`);
       const buckets = await polymarketBuckets(userId).catch(() => []);
       const n = Number(agg[0]?.n ?? 0);
+      // Shadow lane status (Dec 19): boot-started, independent of the
+      // paper/live engines — its opens/closes/last cycle ride along so
+      // this page tells the truth even when no engine was ever started.
+      const shadow = await import('./services/polymarket-shadow')
+        .then((m) => m.getPolymarketShadowStatus(userId))
+        .catch(() => null);
+      const wired = n > 0 || blocks.length > 0 || shadow?.wired === true;
       res.json({
-        wired: n > 0 || blocks.length > 0,
-        note: n > 0 || blocks.length > 0
-          ? 'Paper/shadow book is recording — brain buckets and Win-Mind grades flow from these rows.'
-          : 'Not wired yet — tables are ensured, but no paper/shadow outcomes or brain blocks have recorded. Start the Polymarket engine in paper mode and this book fills.',
+        wired,
+        note: wired
+          ? 'Paper/shadow book is recording — brain buckets and Win-Mind grades flow from these rows. Shadow lane closes stamp deduped brain outcomes (counted once).'
+          : 'Not wired yet — tables are ensured, but no paper/shadow outcomes or brain blocks have recorded. The boot-started shadow lane fills this on its own cycle (kill switch POLYMARKET_SHADOW_LANE=off).',
         totals: { trades: n, wins: Number(agg[0]?.wins ?? 0), winRate: n ? Number(agg[0].wins) / n : null,
           avgR: agg[0]?.avg_r == null ? null : Number(agg[0].avg_r), lastAt: agg[0]?.last_at ?? null },
-        outcomes, blocks, buckets: buckets.slice(0, 12),
+        outcomes, blocks, buckets: buckets.slice(0, 12), shadow,
       });
     } catch (err: any) { res.status(500).json({ error: err.message }); }
   });

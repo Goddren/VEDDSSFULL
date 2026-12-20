@@ -89,7 +89,14 @@ export function ensurePolymarketBrainTables(): Promise<void> {
         created_at timestamptz NOT NULL DEFAULT now());
       CREATE INDEX IF NOT EXISTS polymarket_brain_outcomes_user_idx ON polymarket_brain_outcomes(user_id, closed_at);
       CREATE INDEX IF NOT EXISTS polymarket_brain_blocks_user_idx ON polymarket_brain_blocks(user_id, created_at);
-    `).then(() => undefined).catch((e) => { _ensured = null; throw e; });
+    `).then(() => pool.query(`
+      -- Shadow lane dedupe (Dec 19): one brain outcome per shadow close,
+      -- DB-enforced. Paper/live outcome rows keep shadow_trade_id NULL
+      -- (partial index, so NULLs never collide).
+      ALTER TABLE polymarket_brain_outcomes ADD COLUMN IF NOT EXISTS shadow_trade_id int;
+      CREATE UNIQUE INDEX IF NOT EXISTS polymarket_brain_outcomes_shadow_uniq
+        ON polymarket_brain_outcomes (shadow_trade_id) WHERE shadow_trade_id IS NOT NULL;
+    `)).then(() => undefined).catch((e) => { _ensured = null; throw e; });
   }
   return _ensured;
 }
