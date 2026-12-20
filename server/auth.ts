@@ -19,6 +19,8 @@ import {
 } from "./services/sso-login";
 import { fireConversionHook } from "./veddConversionHook";
 import { sendWelcomeEmail, sendPasswordResetEmail } from "./email";
+import { recordSignupAttribution, touchLastLogin } from "./services/campaign-tracking";
+import { parseAttributionFromSearch, sanitizeAttribution } from "@shared/campaign-tracking";
 import jwt from "jsonwebtoken";
 
 declare global {
@@ -103,10 +105,29 @@ export function setupAuth(app: Express) {
       }
 
       const hashedPassword = await hashPassword(req.body.password);
+      // Explicit field pick (Campaign Captain, Dec 20): the old spread let
+      // any extra body key ride into the insert. Only profile fields are
+      // client-settable; referral/attribution are handled below, and flags
+      // like isAdmin can never be self-granted at signup.
       const user = await storage.createUser({
-        ...req.body,
+        username: req.body.username,
+        email: req.body.email,
+        fullName: req.body.fullName,
+        profileImage: req.body.profileImage,
         password: hashedPassword,
-      });
+      } as any);
+
+      // Campaign Captain: first-touch signup source + last_login stamp.
+      // Attribution arrives from the client's stored first touch; a direct
+      // POST with UTM query params works too. Fail-open, never blocks signup.
+      const attribution = sanitizeAttribution(
+        req.body.attribution ?? parseAttributionFromSearch(
+          new URLSearchParams(req.query as Record<string, string>), "/auth"));
+      if (!attribution.ref && (req.body.referralCode || req.query.ref)) {
+        attribution.ref = String(req.body.referralCode || req.query.ref);
+      }
+      recordSignupAttribution(user.id, attribution).catch(() => {});
+      touchLastLogin(user.id).catch(() => {});
 
       // Handle referral code if provided during signup
       const refCode = req.body.referralCode || req.query.ref;
@@ -184,6 +205,7 @@ export function setupAuth(app: Express) {
       
       req.login(user, (loginErr) => {
         if (loginErr) return next(loginErr);
+        touchLastLogin(user.id).catch(() => {});
         // Omit password from response
         const { password, ...userWithoutPassword } = user;
         res.json({

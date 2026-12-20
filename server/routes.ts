@@ -460,6 +460,7 @@ import traderFeedRouter from "./routes/trader-feed";
 import camsCenterRouter from "./routes/cams-center";
 import carouselsRouter from "./routes/carousels";
 import agentCenterRouter from "./routes/agent-center";
+import campaignTrackingRouter from "./routes/campaign-tracking";
 import salesBrainRouter from "./routes/sales-brain";
 import trainingDropRouter from "./routes/training-drop";
 import tradovateRouter from "./routes/tradovate";
@@ -1304,6 +1305,7 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
   app.use('/api/cams-center', camsCenterRouter);
   app.use('/api/carousels', carouselsRouter);
   app.use('/api/agent-center', agentCenterRouter);
+  app.use('/api/track', campaignTrackingRouter);
   app.use('/api/sales-brain', salesBrainRouter);
   app.use('/api/training-drop', trainingDropRouter);
   app.use('/api', tradovateRouter);
@@ -28854,6 +28856,15 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
           subscriptionStatus: user.stripeSubscriptionId ? 'active' : 'none',
           membershipTier: 'none',
         });
+      }
+
+      // Campaign Captain: wallet signups carry first-touch source too, and
+      // every wallet login stamps last_login_at. Fail-open.
+      if (user) {
+        import('./services/campaign-tracking').then((m) => {
+          if (isNewUser) m.recordSignupAttribution(user!.id, req.body?.attribution).catch(() => {});
+          m.touchLastLogin(user!.id).catch(() => {});
+        }).catch(() => {});
       }
 
       // Log the user in via session (wallet-based login)

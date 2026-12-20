@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { getStoredAttribution } from "@/lib/campaign-tracking";
 import { motion } from 'framer-motion';
 import { Wallet, Check, X, Coins, Award, RefreshCw, ExternalLink, Crown, Shield, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -60,6 +61,7 @@ export function WalletLoginButton({ onWalletLogin, className }: WalletLoginButto
         veddBalance: walletData.veddBalance,
         isAmbassador: walletData.isAmbassador,
         ambassadorNftMint: walletData.ambassadorNftMint,
+        attribution: getStoredAttribution(),
       });
 
       const data = await response.json();

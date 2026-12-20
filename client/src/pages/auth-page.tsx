@@ -13,6 +13,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2, AlertTriangle } from "lucide-react";
 import logoPath from "@assets/IMG_3645.png";
+import { captureAttribution, getStoredAttribution } from "@/lib/campaign-tracking";
+import { EARN_YOUR_WAY_CAMPAIGN } from "@shared/campaign-tracking";
 
 type LoginFormValues = z.infer<typeof loginUserSchema> & { acceptDisclaimer: boolean };
 type RegisterFormValues = z.infer<typeof insertUserSchema>;
@@ -20,10 +22,18 @@ type RegisterFormValues = z.infer<typeof insertUserSchema>;
 export default function AuthPage() {
   const [activeTab, setActiveTab] = useState<string>("login");
   const [referralCode, setReferralCode] = useState<string | null>(null);
+  const [campaign, setCampaign] = useState<string | null>(null);
   const { user, isLoading, loginMutation, registerMutation } = useAuth();
 
   // Capture referral code from URL and store in sessionStorage
   useEffect(() => {
+    // Campaign Captain: a tracked campaign landing opens on Register and
+    // names the challenge the visitor came for. First touch is stored by
+    // captureAttribution and rides into the register payload (use-auth).
+    const attribution = captureAttribution();
+    const storedAttribution = getStoredAttribution();
+    const camp = attribution.utmCampaign || storedAttribution?.utmCampaign || null;
+    if (camp) { setCampaign(camp); setActiveTab("register"); }
     const params = new URLSearchParams(window.location.search);
     const ref = params.get('ref');
     const stored = sessionStorage.getItem('referralCode');
@@ -271,6 +281,12 @@ export default function AuthPage() {
             </TabsContent>
 
             <TabsContent value="register">
+              {campaign === EARN_YOUR_WAY_CAMPAIGN && (
+                <div className="mb-3 p-3 rounded-2xl text-sm" style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.25)' }}>
+                  <span className="text-amber-300 font-bold">Earn-Your-Way 7-Day Challenge</span>
+                  <span className="text-gray-400 text-xs block mt-0.5">Start free, finish Day 1's lesson, stack VEDD toward free Premium time. Tokens have no cash value — the learning is the bag.</span>
+                </div>
+              )}
               {referralCode && (
                 <div className="mb-3 p-3 rounded-2xl flex items-center gap-2 text-sm" style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.25)' }}>
                   <span className="text-amber-400">🎁</span>

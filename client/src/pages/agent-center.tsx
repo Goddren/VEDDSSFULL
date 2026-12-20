@@ -1,11 +1,13 @@
+import { useState } from "react";
 import { Link, useSearch } from "wouter";
 import {
   Gauge, Users, MessageSquare, Handshake, UserPlus, Crown,
-  Filter, ListChecks, Target, BookOpen, Radio, StickyNote, Zap, ChevronRight,
+  Filter, ListChecks, Target, BookOpen, Radio, StickyNote, Zap, ChevronRight, Megaphone, Copy, Check,
 } from "lucide-react";
 import { RevealSection } from "@/components/vault-motion";
 import {
   useAgentCenterReport,
+  useCampaignStats,
   type AgentCenterMetricView,
   type AgentCenterReportView,
 } from "@/components/agent-center-hooks";
@@ -89,6 +91,145 @@ const FUNNEL_STAGES: { key: keyof AgentCenterReportView["funnel"]; label: string
   { key: "free", label: "Free signup" },
   { key: "paidAmbassador", label: "Paid / Ambassador" },
 ];
+
+
+/* ── Campaign Captain board (Dec 20, 2026) ────────────────────────────────
+   Live per-campaign funnel counted by the app itself: views -> signups ->
+   first lesson -> paid. Admin-only on the server; non-admins get a 403 and
+   this section renders nothing. Numbers are never blended into the
+   published daily report above. */
+function CampaignCaptainSection() {
+  const [days, setDays] = useState(30);
+  const [copied, setCopied] = useState<string | null>(null);
+  const { data, isLoading, isError } = useCampaignStats(days);
+  if (isLoading) return null;
+  if (isError || !data) return null; // non-admin (403) or read failed: no card, no fake zeros
+
+  const copyLink = (label: string, path: string) => {
+    const url = `${window.location.origin}${path}`;
+    navigator.clipboard?.writeText(url).then(() => {
+      setCopied(label);
+      setTimeout(() => setCopied(null), 2000);
+    }).catch(() => {});
+  };
+  const pct = (v: number | null) => (v == null ? "—" : `${v}%`);
+
+  return (
+    <section>
+      <h2 className="flex items-center gap-2 font-extrabold mb-3">
+        <Megaphone className="h-5 w-5 text-amber-400" /> Campaign Captain — views to paid
+      </h2>
+      <div className="rounded-2xl border border-amber-900/60 bg-gray-900/60 p-5 space-y-4">
+        {!data.enabled ? (
+          <p className="text-sm text-gray-300">Campaign tracking is turned off (CAMPAIGN_TRACKING=off). No views or signup sources are being recorded.</p>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              {[7, 30, 90].map((d) => (
+                <button
+                  key={d}
+                  onClick={() => setDays(d)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold ${days === d ? "bg-amber-400 text-black" : "bg-gray-800 text-gray-300"}`}
+                >
+                  {d} days
+                </button>
+              ))}
+              <span className="text-xs text-gray-500 ml-auto">Counted live by the app · separate from the published report</span>
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-center">
+              {[
+                { label: "Page views", value: data.totals.views },
+                { label: "Signups", value: data.totals.signups },
+                { label: "From a campaign", value: data.totals.attributedSignups },
+                { label: "First lesson", value: data.totals.firstLesson },
+                { label: "Paid", value: data.totals.paid },
+              ].map((t) => (
+                <div key={t.label} className="rounded-xl bg-black/30 border border-gray-800 p-3">
+                  <p className="text-2xl font-extrabold">{t.value == null ? "—" : t.value.toLocaleString("en-US")}</p>
+                  <p className="text-[11px] text-gray-400 mt-0.5">{t.label}</p>
+                </div>
+              ))}
+            </div>
+
+            {data.campaigns.length === 0 ? (
+              <p className="text-sm text-gray-400">
+                No page views or signups recorded in this window yet. Tracking starts when this ships —
+                post a tracked link below and the first views land here. Nothing is backfilled.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm min-w-[560px]">
+                  <thead>
+                    <tr className="text-left text-[11px] uppercase tracking-wide text-gray-500 border-b border-gray-800">
+                      <th className="py-2 pr-3">Campaign</th>
+                      <th className="py-2 pr-3">Views</th>
+                      <th className="py-2 pr-3">Signups</th>
+                      <th className="py-2 pr-3">View→Signup</th>
+                      <th className="py-2 pr-3">First lesson</th>
+                      <th className="py-2">Paid</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.campaigns.map((c) => (
+                      <tr key={`${c.campaign}|${c.source ?? ""}|${c.medium ?? ""}`} className="border-b border-gray-800/60">
+                        <td className="py-2 pr-3">
+                          <span className="font-bold text-gray-100">{c.campaign}</span>
+                          {(c.source || c.medium) && (
+                            <span className="block text-xs text-gray-500">{[c.source, c.medium].filter(Boolean).join(" / ")}</span>
+                          )}
+                        </td>
+                        <td className="py-2 pr-3">{c.views.toLocaleString("en-US")}</td>
+                        <td className="py-2 pr-3 font-bold">{c.signups.toLocaleString("en-US")}</td>
+                        <td className="py-2 pr-3">{pct(c.viewToSignupPct)}</td>
+                        <td className="py-2 pr-3">
+                          {c.firstLesson == null ? "—" : c.firstLesson.toLocaleString("en-US")}
+                          {c.signupToLessonPct != null && <span className="text-xs text-gray-500"> ({pct(c.signupToLessonPct)})</span>}
+                        </td>
+                        <td className="py-2 font-bold text-emerald-300">{c.paid.toLocaleString("en-US")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {data.topPaths.length > 0 && (
+              <p className="text-xs text-gray-400">
+                Top pages: {data.topPaths.map((t) => `${t.path} (${t.views.toLocaleString("en-US")})`).join(" · ")}
+              </p>
+            )}
+
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wide text-gray-400 mb-2">
+                Earn-Your-Way 7-Day Challenge — tracked links to post
+              </p>
+              <div className="space-y-1.5">
+                {data.links.map((l) => (
+                  <div key={l.label} className="flex items-center gap-2 text-sm">
+                    <button
+                      onClick={() => copyLink(l.label, l.path)}
+                      className="flex items-center gap-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 px-2.5 py-1.5 text-xs font-bold shrink-0"
+                    >
+                      {copied === l.label ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copied === l.label ? "Copied" : "Copy"}
+                    </button>
+                    <span className="font-semibold text-gray-200 shrink-0">{l.label}</span>
+                    <span className="text-xs text-gray-500 truncate">{l.path}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <ul className="text-[11px] text-gray-500 space-y-1 list-disc pl-4">
+              {data.definitions.map((d) => <li key={d}>{d}</li>)}
+            </ul>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
 
 export default function AgentCenterPage() {
   const search = useSearch();
@@ -388,6 +529,8 @@ export default function AgentCenterPage() {
               )}
             </>
           )}
+
+          <CampaignCaptainSection />
         </>
       )}
     </div>

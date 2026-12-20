@@ -1612,6 +1612,19 @@ async function withRetry<T>(
       console.error('[startup] users.allow_copiers column (non-fatal):', (err as Error).message);
     }
 
+    // Campaign Captain measurement (Dec 20, 2026): page_views + first-touch
+    // signup source + last_login_at. Lazy ensure in
+    // server/services/campaign-tracking.ts covers first use; this boot pass
+    // creates them up front so the dashboard reads real tables on day one.
+    // Kill switch CAMPAIGN_TRACKING=off (writes no-op; tables stay).
+    try {
+      const { ensureCampaignTables } = await import('./services/campaign-tracking');
+      await ensureCampaignTables();
+      console.log('[startup] campaign tracking tables ready (page_views, signup source, last_login_at).');
+    } catch (err) {
+      console.error('[startup] campaign tracking tables (non-fatal):', (err as Error).message);
+    }
+
     await withRetry(() => seedSubscriptionPlans(), 'seedSubscriptionPlans');
     await withRetry(() => seedAchievements(), 'seedAchievements');
 
