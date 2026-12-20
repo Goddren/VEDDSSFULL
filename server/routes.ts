@@ -31425,7 +31425,7 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
         {
           key: 'training',
           title: `Lesson ${tradingLessonNum} — ${tradingCourse.title}`,
-          description: `Today's trading lesson from the Workforce Academy.`,
+          description: `Today's trading lesson from the VEDD Initiative.`,
           link: '/workforce-academy',
           completed: completedKeys.has('training'),
         },
@@ -34891,7 +34891,7 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
         courseId: courseId != null ? parseInt(courseId, 10) : null,
         certificateType: 'workforce',
         certificateId: certId || `VEDD-CERT-${Date.now()}`,
-        title: title || 'Workforce Academy Certificate',
+        title: title || 'VEDD Initiative Certificate',
         recipientName: (req.user as any).fullName || (req.user as any).username,
         score: score != null ? Math.round(score) : null,
         ceuHours: ceuHours != null ? Number(ceuHours) : null,
@@ -34986,7 +34986,7 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
           courseTitle: dbCert.title,
           score: dbCert.score,
           issuedDate: dbCert.issuedAt,
-          issuer: `${ORG_NAME} — Workforce Academy`,
+          issuer: `${ORG_NAME} — VEDD Initiative`,
           ceuHours: dbCert.ceuHours,
           grantFrameworks: dbCert.grantFrameworks,
         });
@@ -35003,7 +35003,7 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
         courseTitle: cert.title,
         score: cert.score,
         issuedDate: cert.date,
-        issuer: `${ORG_NAME} — Workforce Academy`,
+        issuer: `${ORG_NAME} — VEDD Initiative`,
         ceuHours: cert.ceuHours,
         grantFrameworks: cert.grantFrameworks,
       });
@@ -35068,7 +35068,7 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
       res.json({
         score: 78,
         pillars: [
-          { name: "Workforce Academy", score: 85, status: "active" },
+          { name: "VEDD Initiative", score: 85, status: "active" },
           { name: "Community Impact", score: 80, status: "active" },
           { name: "AI Ethics & Governance", score: 90, status: "active" },
           { name: "Research & Innovation", score: 65, status: "in_progress" },

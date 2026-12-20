@@ -370,7 +370,7 @@ const Header: React.FC = () => {
     { name: 'Market Trend Game', path: '/market-trend-game', active: location === '/market-trend-game', icon: <Target className="h-4 w-4 mr-2" /> },
     { name: 'SOL Scanner', path: '/sol-scanner', active: location === '/sol-scanner', icon: <Scan className="h-4 w-4 mr-2" /> },
     { name: 'SOL Scanner Trades', path: '/sol-scanner/trades', active: location === '/sol-scanner/trades', icon: <Scan className="h-4 w-4 mr-2" /> },
-    { name: 'Workforce Academy', path: '/workforce-academy', active: location === '/workforce-academy', icon: <GraduationCap className="h-4 w-4 mr-2" /> },
+    { name: 'VEDD Initiative', path: '/workforce-academy', active: location === '/workforce-academy', icon: <GraduationCap className="h-4 w-4 mr-2" /> },
     { name: 'Ecosystem Hub', path: '/vedd-ecosystem', active: location === '/vedd-ecosystem', icon: <Building2 className="h-4 w-4 mr-2" /> },
     { name: 'Community Impact', path: '/community-impact', active: location === '/community-impact', icon: <Users className="h-4 w-4 mr-2" /> },
     { name: 'Impact Dashboard', path: '/impact-dashboard', active: location === '/impact-dashboard', icon: <BarChart3 className="h-4 w-4 mr-2" /> },

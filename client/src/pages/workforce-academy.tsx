@@ -35,7 +35,7 @@ import { LessonVisualBlock } from "@/components/lesson-visual";
 import { Link } from "wouter";
 import { UniversityCrest } from "@/components/university-crest";
 import VeddLogo from "@/components/ui/vedd-logo";
-import { ACADEMY_COURSES, ACADEMY_LESSONS, COURSE14, COURSE14_PROOF_LINE, ORG_NAME, PORTFOLIO_HOST, TESTIMONIAL_EMPTY_STATE } from "@shared/academy-proof";
+import { ACADEMY_COURSES, ACADEMY_LESSONS, COURSE14, COURSE14_PROOF_LINE, INITIATIVE_HONEST_LINE, ORG_NAME, PORTFOLIO_HOST, TESTIMONIAL_EMPTY_STATE } from "@shared/academy-proof";
 
 // ─── Real Lesson Content ─────────────────────────────────────────────────────
 
@@ -1341,7 +1341,7 @@ const LESSON_CONTENT: Record<number, CourseContent> = {
     ],
     assessment: {
       passingScore: 80,
-      certTitle: "AI for Business Owners — VEDD Workforce Academy Certified",
+      certTitle: "AI for Business Owners — VEDD Initiative Certified",
       questions: [
         { q: "Why do most owners get generic, useless answers the first time they try AI?", options: ["The AI tools are all broken", "They treated it like a search engine instead of training it on their business first", "AI only works for big companies", "They used the free version"], correct: 1, explanation: "AI performs like a new hire: useless on day one, valuable once trained. The Business Profile — what you sell, who you serve, your prices, your voice — is that training." },
         { q: "What are the three parts of a well-given AI order?", options: ["Please, thank you, and a deadline", "The job, the background, and what 'done' looks like", "Short, shorter, shortest", "The question, the answer, and the follow-up"], correct: 1, explanation: "Job (what to make), background (your profile plus the facts), and the definition of done (length, tone, audience). Thirty extra seconds ordering saves ten minutes fixing." },
@@ -1730,7 +1730,7 @@ const COURSE_ACCREDITATION: Record<number, { code: string; ceu: string; framewor
   9:  { code: "ATS", ceu: "2.00", frameworks: ["NSF Convergence Accelerator", "EDA Build to Scale", "SBA Capital Access"], onet: "13-2099.01" },
   10: { code: "CFL", ceu: "1.00", frameworks: ["CDFI Fund Technical Assistance Grant", "USDA Rural Business Development"], onet: "13-2071.00" },
   11: { code: "DPC", ceu: "0.75", frameworks: ["NIST Cybersecurity Framework 2.0", "CISA Cyber Essentials", "NSF Cybersecurity Education"], onet: "15-1212.00" },
-  14: { code: "AIB", ceu: "1.50", frameworks: ["SBA Small Business AI Readiness", "VEDD Workforce Academy Standard"], onet: "11-1021.00" },
+  14: { code: "AIB", ceu: "1.50", frameworks: ["SBA Small Business AI Readiness", "VEDD Initiative Standard"], onet: "11-1021.00" },
   12: { code: "ENT", ceu: "1.50", frameworks: ["SBA SCORE Entrepreneurship", "EDA Build to Scale", "CDFI Business Finance"], onet: "11-1021.00" },
 };
 
@@ -1753,7 +1753,7 @@ function CertificateCard({
   const { toast } = useToast();
   const acred = courseId ? COURSE_ACCREDITATION[courseId] : null;
   const ceu = ceuHours || acred?.ceu || "0.50";
-  const frameworks = grantFrameworks || acred?.frameworks || ["DOL WIOA Title I", "VEDD Workforce Academy Standard"];
+  const frameworks = grantFrameworks || acred?.frameworks || ["DOL WIOA Title I", "VEDD Initiative Standard"];
   const verifyUrl = `https://veddbuild.xyz/verify/${certId}`;
 
   // Valid for 2 years from issue date
@@ -1775,7 +1775,7 @@ function CertificateCard({
         {/* Issuer header */}
         <div className="text-center mb-3">
           <p className="text-[9px] font-black uppercase tracking-[0.2em] text-amber-400">VEDDBUILD</p>
-          <p className="text-[9px] uppercase tracking-widest text-indigo-400 font-semibold">Workforce Academy</p>
+          <p className="text-[9px] uppercase tracking-widest text-indigo-400 font-semibold">VEDD Initiative</p>
           <div className="w-16 h-px mx-auto mt-2 mb-2" style={{ background: "linear-gradient(90deg, transparent, #f59e0b, transparent)" }} />
           <p className="text-xs text-gray-400 italic">Certificate of Completion</p>
         </div>
@@ -1863,7 +1863,7 @@ function CertificateCard({
 <div class="page"><div class="inner">
   <div>
     <div class="issuer">VEDDBUILD</div>
-    <div class="subtitle">Workforce Academy — Continuing Education</div>
+    <div class="subtitle">VEDD Initiative — Continuing Education</div>
   </div>
   <div class="divider"></div>
   <div class="cert-title">Certificate of Completion</div>
@@ -1951,9 +1951,9 @@ function AICurriculumTab() {
           autoSaved: true,
           savedAt: new Date().toISOString(),
         });
-        toast({ title: "✅ Curriculum generated & auto-saved!", description: "Saved to Academy catalog for grant documentation." });
+        toast({ title: "✅ Curriculum generated & auto-saved!", description: "Saved to VEDD Initiative catalog for grant documentation." });
       } catch {
-        toast({ title: "Curriculum generated!", description: "Review and click 'Save to Academy' to preserve it." });
+        toast({ title: "Curriculum generated!", description: "Review and click 'Save to VEDD Initiative' to preserve it." });
       }
     },
     onError: (err: Error) => toast({ title: "Generation failed", description: err.message, variant: "destructive" }),
@@ -1974,7 +1974,7 @@ function AICurriculumTab() {
       });
       return res.json();
     },
-    onSuccess: () => { toast({ title: "✅ Saved to Academy Catalog!", description: "This curriculum is now documented for grant reporting." }); setResult(null); setForm({ title: "", category: "ai_literacy", audience: "all", difficulty: "beginner", minutes: "45", objectives: "", grantAlignment: [] }); },
+    onSuccess: () => { toast({ title: "✅ Saved to VEDD Initiative Catalog!", description: "This curriculum is now documented for grant reporting." }); setResult(null); setForm({ title: "", category: "ai_literacy", audience: "all", difficulty: "beginner", minutes: "45", objectives: "", grantAlignment: [] }); },
     onError: (err: Error) => toast({ title: "Save failed", description: err.message, variant: "destructive" }),
   });
 
@@ -2080,7 +2080,7 @@ function AICurriculumTab() {
                 <p className="text-xs text-gray-300">{result.grantAlignment}</p>
               </div>
               <Button className="w-full bg-green-600 hover:bg-green-700" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}>
-                {saveMutation.isPending ? "Saving…" : "Save to Academy Catalog"}
+                {saveMutation.isPending ? "Saving…" : "Save to VEDD Initiative Catalog"}
               </Button>
             </CardContent>
           </Card>
@@ -2223,12 +2223,13 @@ export default function WorkforceAcademyPage() {
               <VeddLogo height={30} />
             </div>
             <div className="text-center md:text-left">
-              <p className="text-[11px] font-black tracking-[0.28em] text-amber-300 mb-2">VEDD UNIVERSITY · VOUS ETES DES DIEUX</p>
-              <h1 className="text-3xl sm:text-5xl font-black leading-[1.02]">Workforce Academy</h1>
+              <p className="text-[11px] font-black tracking-[0.28em] text-amber-300 mb-2">VEDD UNIVERSITY · NONPROFIT SECTOR — BEING BUILT · VOUS ETES DES DIEUX</p>
+              <h1 className="text-3xl sm:text-5xl font-black leading-[1.02]">VEDD INITIATIVE</h1>
               <p className="mt-3 text-white/75 text-sm sm:text-base leading-relaxed max-w-2xl">
                 Learn the game plain — AI, money, trading, and business in street language.
                 See the exact picture, hear it in G's voice, practice it, then earn your certificate.
               </p>
+              <p className="mt-2 text-amber-200/80 text-xs leading-relaxed max-w-2xl">{INITIATIVE_HONEST_LINE}</p>
               <div className="mt-5 flex flex-col sm:flex-row gap-3 sm:items-center">
                 <button
                   onClick={() => { if (!nextEnrollment) handleEnroll(nextCourse.id); handleOpenLesson(nextCourse.id, nextEnrollment?.currentLesson || 1); }}
@@ -2259,7 +2260,7 @@ export default function WorkforceAcademyPage() {
         </motion.section>
 
         {/* How class works */}
-        <section className="grid sm:grid-cols-3 gap-3 mb-6" aria-label="How Workforce Academy works">
+        <section className="grid sm:grid-cols-3 gap-3 mb-6" aria-label="How the VEDD Initiative works">
           {[
             { icon: Eye, title: "1 · See it", body: "Animated breakdown shows the exact subject — candle, gauge, network, or rule — not random charts." },
             { icon: Headphones, title: "2 · Hear it", body: "Hit Listen and G walks the lesson while the picture and words track his voice." },

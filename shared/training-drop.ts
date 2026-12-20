@@ -38,7 +38,7 @@ export const TRAINING_CURRICULUM: TrainingConcept[] = [
     example: 'VEDD brain judges: role = risk judge, rules = score never gate, output = fixed JSON. Same shape every time, so the engine can parse it blind.',
     visual: v('flow', 'Anatomy of a work-order prompt', 'Five parts, in order. Skip one and the model fills the gap with its own guess.', [['Role', 'Who it is acting as'], ['Job', 'The one task, plain'], ['Rules', 'Hard lines it cannot cross'], ['Example', 'One good answer shown'], ['Shape', 'Exact output format']]),
     microBuild: 'Rewrite one VEDD prompt (judge, chart read, or DM draft) with all five parts. Run it 5 times — same shape every run wins.',
-    tradingRefresh: { label: 'Academy: reading a chart like a work order', href: '/workforce-academy' },
+    tradingRefresh: { label: 'VEDD Initiative: reading a chart like a work order', href: '/workforce-academy' },
   },
   {
     id: 'apis-json', title: 'APIs + JSON without fear', lane: 'APIs / JSON',
@@ -47,7 +47,7 @@ export const TRAINING_CURRICULUM: TrainingConcept[] = [
     example: 'Kalshi perp prices come in as JSON; the shadow engine reads bid/ask fields and refuses anything malformed instead of trading on garbage.',
     visual: v('flow', 'One API round trip', 'Order out, plate back, check the plate before you eat.', [['Request', 'Method + URL + auth header'], ['Server', 'Does the work'], ['JSON back', 'Labeled fields, fixed shape'], ['Validate', 'Trust nothing unchecked']]),
     microBuild: 'Hit one public API from a script, print the JSON, then deliberately break a field and make your code catch it clean.',
-    tradingRefresh: { label: 'Academy: order types, plain', href: '/workforce-academy' },
+    tradingRefresh: { label: 'VEDD Initiative: order types, plain', href: '/workforce-academy' },
   },
   {
     id: 'rag', title: 'Embeddings + RAG: memory with receipts', lane: 'Embeddings / RAG',
@@ -56,7 +56,7 @@ export const TRAINING_CURRICULUM: TrainingConcept[] = [
     example: 'ABBA answering from VEDD lessons: pull the real lesson text first, answer second, show the source. No source, no claim.',
     visual: v('flow', 'RAG in four moves', 'Look it up first, talk second. That order is the whole trick.', [['Chunk + embed', 'Notes become coordinates'], ['Retrieve', 'Closest notes pulled'], ['Ground', 'Answer from those pages'], ['Cite', 'Show the receipt']]),
     microBuild: 'Embed 10 VEDD lesson paragraphs, query one question, print the top 3 chunks with scores. Eyeball: did the right page win?',
-    tradingRefresh: { label: 'Academy: your trade journal is your RAG', href: '/workforce-academy' },
+    tradingRefresh: { label: 'VEDD Initiative: your trade journal is your RAG', href: '/workforce-academy' },
   },
   {
     id: 'agents-tools', title: 'Agents + tool-calling', lane: 'Agents',
@@ -65,7 +65,7 @@ export const TRAINING_CURRICULUM: TrainingConcept[] = [
     example: 'VEDD sales brain drafts DMs but a human tap sends. The brain grades trades but Chris taps live. Agent speed, human authority.',
     visual: v('cycle', 'The agent loop, leashed', 'Think, act, look, repeat — and a human holds the leash on anything that cannot be undone.', [['Think', 'Pick next move'], ['Act', 'Call one tool'], ['Look', 'Read real result'], ['Decide', 'Done, or loop again']], 'LEASH'),
     microBuild: 'Give a model one tool (read a file / fetch a price). Cap it at 5 steps. Log every call. Break it on purpose and watch the cap save you.',
-    tradingRefresh: { label: 'Academy: rules before entries', href: '/workforce-academy' },
+    tradingRefresh: { label: 'VEDD Initiative: rules before entries', href: '/workforce-academy' },
   },
   {
     id: 'evals', title: 'Evals: prove it, don\'t feel it', lane: 'Evals',
@@ -74,7 +74,7 @@ export const TRAINING_CURRICULUM: TrainingConcept[] = [
     example: 'Win-Mind grades every setup the same way, blocked or taken. The brain\'s report card is an eval that never sleeps.',
     visual: v('flow', 'Eval discipline', 'Same test, every change, score decides.', [['Golden set', 'Real cases, known answers'], ['Run change', 'New prompt / model'], ['Grade', 'Pass rate, no vibes'], ['Ship or revert', 'Score makes the call']]),
     microBuild: 'Write 10 test cases for one VEDD AI feature with expected outputs. Score today\'s version. That number is your baseline forever.',
-    tradingRefresh: { label: 'Academy: expectancy is your eval', href: '/workforce-academy' },
+    tradingRefresh: { label: 'VEDD Initiative: expectancy is your eval', href: '/workforce-academy' },
   },
   {
     id: 'python-js', title: 'Python / JS fundamentals refresh', lane: 'Code basics',
@@ -83,7 +83,7 @@ export const TRAINING_CURRICULUM: TrainingConcept[] = [
     example: 'VEDD server is TypeScript end to end; the ambassador sweeps are Python. Same fundamentals, two accents.',
     visual: v('layers', 'The daily 90%', 'Master the base layer and every framework on top gets easy.', [['Data shapes', 'Lists, dicts, objects'], ['Control flow', 'Loops, branches, errors'], ['Async', 'Network without freezing'], ['Types', 'Bugs caught at write time']]),
     microBuild: 'Rewrite one small VEDD script function pure + typed, with one test. Fifteen minutes, one function, done.',
-    tradingRefresh: { label: 'Academy: position sizing math', href: '/workforce-academy' },
+    tradingRefresh: { label: 'VEDD Initiative: position sizing math', href: '/workforce-academy' },
   },
   {
     id: 'stats-r', title: 'Expectancy, R, drawdown', lane: 'Trading stats',
@@ -92,7 +92,7 @@ export const TRAINING_CURRICULUM: TrainingConcept[] = [
     example: 'Brain mastery bar: 50+ trades, avg ≥ +0.2R, win rate ≥ 40%, drawdown ≤ 10%. Numbers, not hope.',
     visual: v('scale', 'Win rate vs. payoff', 'The scale only cares about both sides together. Small wins often can still lose money.', [['Win rate', 'How often you are right'], ['Payoff (R)', 'How much right pays vs wrong costs']]),
     microBuild: 'Take your last 20 journal trades. Compute avg R and expectancy by hand once. Feel the number, then trust the dashboard.',
-    tradingRefresh: { label: 'Academy: risk rule + journal', href: '/workforce-academy' },
+    tradingRefresh: { label: 'VEDD Initiative: risk rule + journal', href: '/workforce-academy' },
   },
   {
     id: 'model-releases', title: 'Reading a model release like an engineer', lane: 'Model releases',
@@ -101,7 +101,7 @@ export const TRAINING_CURRICULUM: TrainingConcept[] = [
     example: 'VEDD routes video/image/TTS through OpenRouter and benches credit-dead providers — model choice is a routing decision, not a marriage.',
     visual: v('funnel', 'Release-day filter', 'Every claim goes through the funnel. Only what survives your eval ships.', [['Hype + benchmarks', 'Marketing layer'], ['Specs + price', 'Context, tools, cost'], ['Your eval', 'Golden set decides'], ['Route it', 'Right job, right model']]),
     microBuild: 'Pick today\'s headline model. Write its price/context/tool specs next to your current one. Decide: test, watch, or pass — in writing.',
-    tradingRefresh: { label: 'Academy: sentiment vs. signal', href: '/workforce-academy' },
+    tradingRefresh: { label: 'VEDD Initiative: sentiment vs. signal', href: '/workforce-academy' },
   },
   {
     id: 'context', title: 'Context windows + memory', lane: 'Context',
@@ -110,7 +110,7 @@ export const TRAINING_CURRICULUM: TrainingConcept[] = [
     example: 'Brain lessons decay after 21 days so stale rules leave the desk. Fresh evidence stays in view.',
     visual: v('contrast', 'Desk vs. warehouse', 'The model only reads the desk. Your job is what you put on it.', [['Warehouse', 'All your data, unseen'], ['The desk (context)', 'What it can actually use']]),
     microBuild: 'Take one long VEDD prompt. Cut it 30% without losing a rule. Run your eval — same score, cheaper forever.',
-    tradingRefresh: { label: 'Academy: one setup, full focus', href: '/workforce-academy' },
+    tradingRefresh: { label: 'VEDD Initiative: one setup, full focus', href: '/workforce-academy' },
   },
   {
     id: 'fine-tuning', title: 'Fine-tuning vs. prompting vs. RAG', lane: 'Model tuning',
@@ -119,7 +119,7 @@ export const TRAINING_CURRICULUM: TrainingConcept[] = [
     example: 'G voice is a cloned voice, sales scripts are prompted + retrieved — each job got the cheapest teaching that works.',
     visual: v('layers', 'Cheapest teacher first', 'Climb only when the layer below stops working.', [['Prompt', 'Sticky note — minutes'], ['RAG', 'Open book — hours'], ['Fine-tune', 'School — weeks + data']]),
     microBuild: 'List 3 VEDD AI jobs. Label each prompt / RAG / fine-tune and why. If any says fine-tune, write the data you would need.',
-    tradingRefresh: { label: 'Academy: strategy vs. setup', href: '/workforce-academy' },
+    tradingRefresh: { label: 'VEDD Initiative: strategy vs. setup', href: '/workforce-academy' },
   },
   {
     id: 'cost-latency', title: 'Cost + latency stewardship', lane: 'Stewardship',
@@ -128,7 +128,7 @@ export const TRAINING_CURRICULUM: TrainingConcept[] = [
     example: 'VEDD $2/day AI pool: cap hits, engines run rules-only and say so. Spend cap, never a trade lock.',
     visual: v('guardrail', 'Budget with a floor', 'The cap protects the wallet; the fallback protects the work.', [['CALM YOU', 'sets the daily cap'], ['CAP + ROUTING', 'cheap jobs cheap, cache repeats'], ['THE DROP', 'dry credits, dead product']]),
     microBuild: 'Price one VEDD AI feature per 1,000 calls at two models. Write the routing rule you would ship.',
-    tradingRefresh: { label: 'Academy: risk budget per day', href: '/workforce-academy' },
+    tradingRefresh: { label: 'VEDD Initiative: risk budget per day', href: '/workforce-academy' },
   },
   {
     id: 'data-pipelines', title: 'Data pipelines that don\'t lie', lane: 'Data',
@@ -137,7 +137,7 @@ export const TRAINING_CURRICULUM: TrainingConcept[] = [
     example: 'Sentiment brief: a dead source marks the field unavailable, the brief still serves, nothing gets faked.',
     visual: v('flow', 'Trustworthy pipeline', 'Check at the door, tag the source, admit the holes.', [['Ingest', 'Raw feed in'], ['Validate', 'Schema + sanity checks'], ['Tag + store', 'Source + timestamp kept'], ['Serve honest', 'Null beats invented']]),
     microBuild: 'Pick one VEDD feed. Add one validation check + one honest-null path. Log what it catches this week.',
-    tradingRefresh: { label: 'Academy: journal every trade', href: '/workforce-academy' },
+    tradingRefresh: { label: 'VEDD Initiative: journal every trade', href: '/workforce-academy' },
   },
   {
     id: 'security', title: 'AI security basics', lane: 'Security',
@@ -146,7 +146,7 @@ export const TRAINING_CURRICULUM: TrainingConcept[] = [
     example: 'Sales brain blocks cold automation server-side even if a script asks. The gate does not negotiate.',
     visual: v('guardrail', 'Data is not orders', 'The rails decide what the model may do, whatever the text says.', [['YOU', 'set the allow-list'], ['GATES', 'tools, caps, approvals'], ['THE DROP', 'injection, leaks, rogue sends']]),
     microBuild: 'Try to inject one of your own prompts with a fake instruction in the input. Patch until it holds.',
-    tradingRefresh: { label: 'Academy: protect the account first', href: '/workforce-academy' },
+    tradingRefresh: { label: 'VEDD Initiative: protect the account first', href: '/workforce-academy' },
   },
   {
     id: 'shipping', title: 'Shipping: from demo to product', lane: 'Shipping',
@@ -155,7 +155,7 @@ export const TRAINING_CURRICULUM: TrainingConcept[] = [
     example: 'Every VEDD feature ships with a kill switch and a check script. If it breaks, one env var stands it down.',
     visual: v('flow', 'Demo → product', 'Four gates between "it worked once" and "it works for everybody."', [['Error states', 'Fail honest, not blank'], ['Kill switch', 'Off in one move'], ['Logs', 'See it break'], ['Verify live', 'Real phone, real surface']]),
     microBuild: 'Pick one shipped VEDD feature. Write its kill switch + failure message from memory. Gap found = today\'s fix.',
-    tradingRefresh: { label: 'Academy: paper first, live later', href: '/workforce-academy' },
+    tradingRefresh: { label: 'VEDD Initiative: paper first, live later', href: '/workforce-academy' },
   },
 ];
 

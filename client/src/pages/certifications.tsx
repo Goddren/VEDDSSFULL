@@ -66,9 +66,9 @@ export default function CertificationsPage() {
           <div className="rounded-2xl border border-gray-700/60 bg-gray-900/50 p-10 text-center">
             <Award className="w-10 h-10 text-gray-700 mx-auto mb-3" />
             <p className="text-white font-bold mb-1">No certifications yet</p>
-            <p className="text-xs text-gray-500 mb-4">Pass a Workforce Academy course quiz or complete Ambassador Training to earn your first certificate.</p>
+            <p className="text-xs text-gray-500 mb-4">Pass a VEDD Initiative course quiz or complete Ambassador Training to earn your first certificate.</p>
             <div className="flex items-center justify-center gap-3">
-              <Link href="/workforce-academy" className="text-xs font-bold text-indigo-400 hover:text-indigo-300">Workforce Academy →</Link>
+              <Link href="/workforce-academy" className="text-xs font-bold text-indigo-400 hover:text-indigo-300">VEDD Initiative →</Link>
               <Link href="/ambassador-training" className="text-xs font-bold text-amber-400 hover:text-amber-300">Ambassador Training →</Link>
             </div>
           </div>
@@ -119,7 +119,7 @@ export default function CertificationsPage() {
                       <p className="text-[10px] text-gray-500 mt-0.5">Issued {new Date(cert.issuedAt).toLocaleDateString()}</p>
                     </div>
                   </div>
-                  <span className="text-[9px] font-bold uppercase tracking-wide px-2 py-1 rounded bg-indigo-900/30 text-indigo-300 flex-shrink-0">Workforce Academy</span>
+                  <span className="text-[9px] font-bold uppercase tracking-wide px-2 py-1 rounded bg-indigo-900/30 text-indigo-300 flex-shrink-0">VEDD Initiative</span>
                 </div>
                 <div className="flex items-center gap-4 mt-3 text-xs">
                   {cert.score != null && <span className="text-gray-400">Score: <span className="text-white font-semibold">{cert.score}%</span></span>}

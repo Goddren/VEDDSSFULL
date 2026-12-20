@@ -281,7 +281,7 @@ export default function AccountDetailPage() {
                   <br /><br />
                   <span className="font-bold text-gray-300">How VEDD handles it:</span> as today's profit approaches the cap, new trade sizes on this account automatically shrink. If today's profit actually reaches the cap, new trades are blocked on this account until the next trading day — nothing already banked is touched, and the ratio naturally comes back down as future days add to your total profit.
                   <br /><br />
-                  <span className="font-bold text-gray-300">Not every firm has this rule</span> — use the switch above to turn it off for accounts where it doesn't apply. Full walkthrough: Workforce Academy → VEDD Platform Power Features → "Passing Prop Firm Challenges."
+                  <span className="font-bold text-gray-300">Not every firm has this rule</span> — use the switch above to turn it off for accounts where it doesn't apply. Full walkthrough: VEDD Initiative → VEDD Platform Power Features → "Passing Prop Firm Challenges."
                 </p>
               </div>
             )}

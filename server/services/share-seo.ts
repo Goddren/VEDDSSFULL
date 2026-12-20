@@ -116,7 +116,7 @@ export async function injectShareSeoMeta(html: string, url: string): Promise<str
           : undefined;
       return applyOg(html, {
         title: 'Free VEDD lesson — read it or listen in G\u2019s voice | VEDD AI Trading Vault',
-        description: `A free Workforce Academy / Ambassador Training lesson with narrated audio. Learn the words before you risk a dollar, free at veddbuild.xyz. ${SHARE_RISK_LINE}`,
+        description: `A free VEDD Initiative / Ambassador Training lesson with narrated audio. Learn the words before you risk a dollar, free at veddbuild.xyz. ${SHARE_RISK_LINE}`,
         url: `${SHARE_ORIGIN}${url.split('?')[0]}`,
         audio: audioPath ? `${SHARE_ORIGIN}${audioPath}` : undefined,
       });

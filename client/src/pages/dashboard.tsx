@@ -845,7 +845,7 @@ const Dashboard: React.FC = () => {
     refetchInterval: 60000,
   });
 
-  // Workforce Academy certificates
+  // VEDD Initiative certificates
   const { data: certData } = useQuery<{ certificates: Array<{ certId: string; title: string; score: number; date: string; courseId: number; ceuHours?: number; grantFrameworks?: string[] }> }>({
     queryKey: ['/api/workforce/certificates'],
     enabled: !!user,
@@ -3737,11 +3737,11 @@ const Dashboard: React.FC = () => {
                 </div>
                 <div>
                   <p className="text-sm text-gray-300 font-medium">No certificates yet</p>
-                  <p className="text-xs text-gray-500 mt-1">Complete a Workforce Academy course and pass the assessment to earn certificates</p>
+                  <p className="text-xs text-gray-500 mt-1">Complete a VEDD Initiative course and pass the assessment to earn certificates</p>
                 </div>
                 <Link href="/workforce-academy">
                   <Button size="sm" className="bg-amber-500 hover:bg-amber-400 text-black font-semibold text-xs rounded-xl">
-                    <GraduationCap className="w-3 h-3 mr-1" /> Go to Academy
+                    <GraduationCap className="w-3 h-3 mr-1" /> Go to VEDD Initiative
                   </Button>
                 </Link>
               </div>
@@ -3986,7 +3986,7 @@ const Dashboard: React.FC = () => {
                     { name: 'Daily Devotional', path: '/devotional', desc: 'Faith & trading wisdom', icon: '✝️' },
                     { name: 'Training Calendar', path: '/training-calendar', desc: 'Structured learning', icon: '📅' },
                     { name: 'Ambassador Training', path: '/ambassador-training', desc: '44-day challenge', icon: '🌟' },
-                    { name: 'Workforce Academy', path: '/workforce-academy', desc: 'Earn certificates', icon: '🎓' },
+                    { name: 'VEDD Initiative', path: '/workforce-academy', desc: 'Earn certificates', icon: '🎓' },
                   ]
                 },
               ].map(section => (

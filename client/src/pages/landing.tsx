@@ -378,7 +378,7 @@ export default function LandingPage() {
             <p className="lead">VEDD is built for the people the financial industry slept on. Free education, a faith-driven community, and a program that pays you to bring others in.</p>
           </div>
           <div className="community">
-            <div className="ccard reveal"><div className="cic">🎓</div><h3>Free education</h3><p>A free Workforce Academy: 14 courses, 100 lessons with visuals and audio — trading, AI, credit, entrepreneurship, and Course 14, AI for Business Owners. Certificates that stack toward real grants.</p></div>
+            <div className="ccard reveal"><div className="cic">🎓</div><h3>Free education</h3><p>The free VEDD Initiative: 14 courses, 100 lessons with visuals and audio — trading, AI, credit, entrepreneurship, and Course 14, AI for Business Owners. Certificates that stack toward real grants.</p></div>
             <div className="ccard reveal"><div className="cic">🤝</div><h3>A real community</h3><p>Faith-driven and hands-on — hosted meetups, weekly challenges, and mentors who look like you.</p></div>
             <div className="ccard reveal"><div className="cic">🌍</div><h3>Real impact</h3><p>Every member who levels up lifts the next one. Knowledge first, money second.</p></div>
           </div>

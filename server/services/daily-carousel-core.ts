@@ -212,7 +212,7 @@ export const SEED_CAROUSEL_DEC12: DailyCarousel = {
       type: 'scripture-cta',
       kicker: K,
       title: '"Wisdom is the principal thing; therefore get wisdom."',
-      body: 'Learn the levels, the lines, and the discipline — free in the VEDD Workforce Academy.',
+      body: 'Learn the levels, the lines, and the discipline — free in the VEDD Initiative.',
       payload: {
         reference: 'Proverbs 4:7',
         cta: 'START FREE AT VEDDBUILD.XYZ →',
@@ -350,7 +350,7 @@ export const CAROUSEL_RULES_PROMPT = [
   '(5) One chart application with support/resistance + a risk line, labeled an example with approximate levels, not a signal.',
   '(6) Carry the Word + Supreme Mathematics lesson + Scripture; Scripture backs the principle, never a profit promise.',
   '(7) Plain street/urban language for first-time traders. No profit promises, no guaranteed returns, no win-rate claims.',
-  '(8) CTA to veddbuild.xyz (free Workforce Academy). Risk honesty: trading can lose money, controls are not guarantees.',
+  '(8) CTA to veddbuild.xyz (free VEDD Initiative). Risk honesty: trading can lose money, controls are not guarantees.',
 ].join(' ');
 
 export interface ExplainerDeckSlide {

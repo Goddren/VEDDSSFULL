@@ -36,9 +36,18 @@ export const COURSE14 = {
   certificate: true,
 } as const;
 
-/** One-line Academy proof, safe to quote on any surface. */
+/** Display name of the education arm (renamed from Workforce Academy, Dec 20, 2026).
+ *  Route/API/DB names stay /workforce-academy + /api/workforce/* — display only. */
+export const INITIATIVE_NAME = 'VEDD Initiative';
+
+/** Honest nonprofit framing — sector is being built, entity NOT formed yet.
+ *  Never claim 501(c)(3) status, accreditation, or grant eligibility we don't have. */
+export const INITIATIVE_HONEST_LINE =
+  'The VEDD Initiative is the nonprofit sector of VEDD, being built now — straight talk, the nonprofit is not formed yet. Courses and certificates today are real records of your work and carry into the Initiative as it formalizes; we do not claim accreditation or tax-exempt status we do not have yet.';
+
+/** One-line Initiative proof, safe to quote on any surface. */
 export const ACADEMY_PROOF_LINE =
-  `The free Workforce Academy is ${ACADEMY_COURSES} courses, ${ACADEMY_LESSONS} lessons with visuals and G-voice audio, practice, test-outs, and certificates.`;
+  `The free VEDD Initiative — VEDD's nonprofit sector, being built now (nonprofit not formed yet) — is ${ACADEMY_COURSES} courses, ${ACADEMY_LESSONS} lessons with visuals and G-voice audio, practice, test-outs, and certificates.`;
 
 /** One-line Course 14 proof, safe to quote on any surface. */
 export const COURSE14_PROOF_LINE =

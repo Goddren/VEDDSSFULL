@@ -90,7 +90,7 @@ export const INTEREST_SECTIONS: InterestSection[] = [
     voiceScript: 'Quick question before anything: are you trading already, or starting from zero? Either way, the move is the same — start free, watch the AI read a chart in plain words, paper first. No card, no pressure. The controls are the point: hard stops, size limits, a brain that grades itself.',
     followUps: [
       { day: 1, text: `One thing to watch on the free side: open a chart read and see how the AI explains entry, stop and size in plain words. That's the whole game — ${L}` },
-      { day: 3, text: 'Lesson 2 — Wisdom: the risk rule. A line you set while calm, for the moment you won\'t be. Proverbs 4:7 backs it. It\'s free in the Academy whenever you\'re ready.' },
+      { day: 3, text: 'Lesson 2 — Wisdom: the risk rule. A line you set while calm, for the moment you won\'t be. Proverbs 4:7 backs it. It\'s free in the VEDD Initiative whenever you\'re ready.' },
       { day: 7, text: 'Door stays open. When you want the engine watching while you live your life, start free and paper-watch first. No rush, no guilt.' },
     ],
     scalePath: 'Free paper-watch → Starter $49.95 (live engines) → Premium $149.99 (everything + brain marketplace access).',
@@ -112,27 +112,27 @@ export const INTEREST_SECTIONS: InterestSection[] = [
   {
     id: 'chart-analysis', label: 'Chart Analysis AI',
     discovery: 'When you look at a chart, what trips you up — where to get in, where you\'re wrong, or how much to risk?',
-    dmScript: `That's exactly what Chart AI is for: drop a chart, get entry, stop and size explained in street-plain words — support, resistance, the risk line. Free to try, and the Academy teaches you to read it yourself too: ${L}`,
+    dmScript: `That's exactly what Chart AI is for: drop a chart, get entry, stop and size explained in street-plain words — support, resistance, the risk line. Free to try, and the VEDD Initiative teaches you to read it yourself too: ${L}`,
     voiceScript: 'Send the chart, get the read: where buyers defended, where sellers defended, where your line sits if you\'re wrong. Plain words, no guru talk. And every read teaches you one thing, so you get sharper while the AI works.',
     followUps: [
       { day: 1, text: 'Try one chart read free today — look for the three dials: entry, stop, size. If you can name all three, you have a trade. If not, you have a hope.' },
-      { day: 3, text: 'Lesson 1 — Knowledge: chart anatomy. Body, wick, open, close — knowledge before money. Hosea 4:6. Free in the Academy.' },
+      { day: 3, text: 'Lesson 1 — Knowledge: chart anatomy. Body, wick, open, close — knowledge before money. Hosea 4:6. Free in the VEDD Initiative.' },
       { day: 7, text: 'Still here when you want a second set of eyes on your charts. Start free, bring one chart.' },
     ],
     scalePath: 'Free chart reads → Starter (unlimited reads + engines) → Premium (brain-graded reads + marketplace).',
     lesson: 'Lesson 1 — Knowledge / Chart · Hosea 4:6',
   },
   {
-    id: 'academy', label: 'Workforce Academy + Certification',
+    id: 'academy', label: 'VEDD Initiative + Certification',
     discovery: 'You trying to learn a skill you can get paid for, or level up the trading side first?',
-    dmScript: `Respect — that's the builder lane. The Workforce Academy is free: 14 courses, 100 lessons with visuals, G-voice audio, practice and test-outs, all the way to certification-ready skills — including Course 14, AI for Business Owners. Learn first, earn while you learn: ${L}`,
-    voiceScript: 'The Academy is free and it\'s built like a real school: lessons with pictures that teach the exact subject, listen in my voice, do the work, test out. Finish courses, build the record, get certification-ready — that paper opens doors.',
+    dmScript: `Respect — that's the builder lane. The VEDD Initiative is free: 14 courses, 100 lessons with visuals, G-voice audio, practice and test-outs, all the way to certification-ready skills — including Course 14, AI for Business Owners. Learn first, earn while you learn: ${L}`,
+    voiceScript: 'The VEDD Initiative is free and it\'s built like a real school: lessons with pictures that teach the exact subject, listen in my voice, do the work, test out. Finish courses, build the record, get certification-ready — that paper opens doors.',
     followUps: [
       { day: 1, text: 'Start with Course 1, lesson 1 — ten minutes. Every lesson pays VEDD tokens when you complete it, too.' },
-      { day: 3, text: 'Lesson 4 — Culture/Freedom: routine. Freedom is a schedule you keep. John 8:32. The Academy builds the routine with you.' },
+      { day: 3, text: 'Lesson 4 — Culture/Freedom: routine. Freedom is a schedule you keep. John 8:32. The VEDD Initiative builds the routine with you.' },
       { day: 7, text: 'Your pace, your certificate path. The door\'s open — start free and stack one lesson a day.' },
     ],
-    scalePath: 'Free Academy → Premium (certification track + AI-for-business course) → Ambassador (teach + earn).',
+    scalePath: 'Free VEDD Initiative → Premium (certification track + AI-for-business course) → Ambassador (teach + earn).',
     lesson: 'Lesson 4 — Culture/Freedom / Routine · John 8:32',
   },
   {
@@ -197,7 +197,7 @@ export interface ObjectionHandle { id: string; objection: string; handle: string
 export const OBJECTION_LIBRARY: ObjectionHandle[] = [
   { id: 'scam', objection: 'Is this a scam?', source: 'approved', handle: 'Fair question — that\'s why it starts free. No card. Watch the AI read charts and see the risk controls yourself before you decide anything.' },
   { id: 'lose-money', objection: 'Will I lose money?', source: 'approved', handle: 'Trading always has risk — anybody who tells you different is lying. VEDD\'s whole thing is controls: hard stops, size limits, paper first. Controls, not guarantees.' },
-  { id: 'dont-know', objection: 'I don\'t know how to trade.', source: 'approved', handle: 'That\'s who it\'s built for. The AI reads charts in plain words and the free Academy teaches you as you go — knowledge before money.' },
+  { id: 'dont-know', objection: 'I don\'t know how to trade.', source: 'approved', handle: 'That\'s who it\'s built for. The AI reads charts in plain words and the free VEDD Initiative teaches you as you go — knowledge before money.' },
   { id: 'price', objection: 'How much is it?', source: 'approved', handle: 'Free to start. Starter $49.95/mo, Premium $149.99/mo or $999.99/yr when you want everything. Start free first — earn tokens toward a free Premium month.' },
   { id: 'no-time', objection: 'I don\'t have time.', source: 'approved', handle: 'That\'s the point of the engine and the brain — they watch while you live your life. Ten minutes a day for the lesson keeps you in the loop.' },
   { id: 'think-about-it', objection: 'Let me think about it.', source: 'approved', handle: 'Take your time — no pressure here. The free side will be there when you\'re ready, and I\'ll check in once. What part do you want to sit with?' },
@@ -338,12 +338,12 @@ export const LEAD_TOUCH_POST = {
   title: 'Comment VEDD — start free',
   slides: [
     { kicker: 'VEDD / START FREE', heading: 'The brain that trades while you sleep.', body: 'AI chart reads. A self-teaching brain. Risk controls, not promises.', visual: 'brain-monitor' },
-    { kicker: 'LESSON 1 — KNOWLEDGE', heading: 'Knowledge before money.', body: 'Free Workforce Academy: lessons with visuals, G-voice audio, practice and test-outs.', visual: 'candlestick-anatomy' },
+    { kicker: 'LESSON 1 — KNOWLEDGE', heading: 'Knowledge before money.', body: 'Free VEDD Initiative: lessons with visuals, G-voice audio, practice and test-outs.', visual: 'candlestick-anatomy' },
     { kicker: 'LESSON 2 — WISDOM', heading: 'No line, no trade.', body: 'Entry, stop, size — set while calm, honored when it\'s loud. Paper first, always.', visual: 'guardrail-dials' },
     { kicker: 'EARN WHILE YOU LEARN', heading: 'Show up. Stack tokens. Rank up.', body: 'Lessons and the daily carousel pay VEDD tokens. 2,000 covers a free Premium month.', visual: 'rank-ladder' },
     { kicker: 'YOUR MOVE', heading: `Comment ${LEAD_KEYWORD} 👇`, body: 'We\'ll DM you the free start link. No card. Paper first. Trading can lose money — controls, not guarantees.', visual: 'comment-keyword' },
   ],
-  caption: `The brain that trades while you sleep 🧠\n\nAI chart reads in plain words. A brain that grades itself on paper before real money ever moves. A free Academy that teaches you while you earn tokens for showing up.\n\nComment ${LEAD_KEYWORD} and we'll DM you the free start link 👇\nNo card. Paper first. Controls, not guarantees.\n\n"Wisdom is the principal thing; therefore get wisdom." — Proverbs 4:7\n\n${L}\n\n#VEDD #TradingEducation #LearnToTrade #PaperTrading #FaithAndFinance #SupremeMathematics\n\nEducation only, not financial advice. Trading involves risk.`,
+  caption: `The brain that trades while you sleep 🧠\n\nAI chart reads in plain words. A brain that grades itself on paper before real money ever moves. The free VEDD Initiative that teaches you while you earn tokens for showing up.\n\nComment ${LEAD_KEYWORD} and we'll DM you the free start link 👇\nNo card. Paper first. Controls, not guarantees.\n\n"Wisdom is the principal thing; therefore get wisdom." — Proverbs 4:7\n\n${L}\n\n#VEDD #TradingEducation #LearnToTrade #PaperTrading #FaithAndFinance #SupremeMathematics\n\nEducation only, not financial advice. Trading involves risk.`,
   commentReply: `Got you — check your DMs 📩 Start free, paper first: ${L}`,
-  dmScript: `Appreciate you commenting ${LEAD_KEYWORD}. Quick question so I send the right thing: you here for the AI trading, the brain, chart reads, the free Academy/certification, earning tokens, or ambassador income? Start free either way, no card: ${L}`,
+  dmScript: `Appreciate you commenting ${LEAD_KEYWORD}. Quick question so I send the right thing: you here for the AI trading, the brain, chart reads, the free VEDD Initiative/certification, earning tokens, or ambassador income? Start free either way, no card: ${L}`,
 };

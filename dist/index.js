@@ -9207,7 +9207,7 @@ var init_academy_proof = __esm({
       passingScore: 80,
       certificate: true
     };
-    ACADEMY_PROOF_LINE = `The free Workforce Academy is ${ACADEMY_COURSES} courses, ${ACADEMY_LESSONS} lessons with visuals and G-voice audio, practice, test-outs, and certificates.`;
+    ACADEMY_PROOF_LINE = `The free VEDD Initiative \u2014 VEDD's nonprofit sector, being built now (nonprofit not formed yet) \u2014 is ${ACADEMY_COURSES} courses, ${ACADEMY_LESSONS} lessons with visuals and G-voice audio, practice, test-outs, and certificates.`;
     COURSE14_PROOF_LINE = `Course 14, "${COURSE14.title}," is live: the ${COURSE14.flagshipMinutes}-minute flagship "${COURSE14.flagshipTitle}" plus a 3-session series (${COURSE14.series.join(", ")}), with ${COURSE14.narratedVideos} narrated videos, ${COURSE14.explainerCards} explainer cards, a ${COURSE14.assessmentQuestions}-question assessment at ${COURSE14.passingScore}%, and a certificate.`;
     OUTCOMES_EMPTY_STATE = "Outcome numbers are not reported yet. They stay empty until they come from real enrollments, completions, and certificates \u2014 never estimated for a grant or a pitch.";
   }
@@ -87293,7 +87293,7 @@ var init_daily_carousel_core = __esm({
           type: "scripture-cta",
           kicker: K,
           title: '"Wisdom is the principal thing; therefore get wisdom."',
-          body: "Learn the levels, the lines, and the discipline \u2014 free in the VEDD Workforce Academy.",
+          body: "Learn the levels, the lines, and the discipline \u2014 free in the VEDD Initiative.",
           payload: {
             reference: "Proverbs 4:7",
             cta: "START FREE AT VEDDBUILD.XYZ \u2192",
@@ -87314,7 +87314,7 @@ var init_daily_carousel_core = __esm({
       "(5) One chart application with support/resistance + a risk line, labeled an example with approximate levels, not a signal.",
       "(6) Carry the Word + Supreme Mathematics lesson + Scripture; Scripture backs the principle, never a profit promise.",
       "(7) Plain street/urban language for first-time traders. No profit promises, no guaranteed returns, no win-rate claims.",
-      "(8) CTA to veddbuild.xyz (free Workforce Academy). Risk honesty: trading can lose money, controls are not guarantees."
+      "(8) CTA to veddbuild.xyz (free VEDD Initiative). Risk honesty: trading can lose money, controls are not guarantees."
     ].join(" ");
   }
 });
@@ -87513,7 +87513,7 @@ var init_training_drop = __esm({
         example: "VEDD brain judges: role = risk judge, rules = score never gate, output = fixed JSON. Same shape every time, so the engine can parse it blind.",
         visual: v("flow", "Anatomy of a work-order prompt", "Five parts, in order. Skip one and the model fills the gap with its own guess.", [["Role", "Who it is acting as"], ["Job", "The one task, plain"], ["Rules", "Hard lines it cannot cross"], ["Example", "One good answer shown"], ["Shape", "Exact output format"]]),
         microBuild: "Rewrite one VEDD prompt (judge, chart read, or DM draft) with all five parts. Run it 5 times \u2014 same shape every run wins.",
-        tradingRefresh: { label: "Academy: reading a chart like a work order", href: "/workforce-academy" }
+        tradingRefresh: { label: "VEDD Initiative: reading a chart like a work order", href: "/workforce-academy" }
       },
       {
         id: "apis-json",
@@ -87524,7 +87524,7 @@ var init_training_drop = __esm({
         example: "Kalshi perp prices come in as JSON; the shadow engine reads bid/ask fields and refuses anything malformed instead of trading on garbage.",
         visual: v("flow", "One API round trip", "Order out, plate back, check the plate before you eat.", [["Request", "Method + URL + auth header"], ["Server", "Does the work"], ["JSON back", "Labeled fields, fixed shape"], ["Validate", "Trust nothing unchecked"]]),
         microBuild: "Hit one public API from a script, print the JSON, then deliberately break a field and make your code catch it clean.",
-        tradingRefresh: { label: "Academy: order types, plain", href: "/workforce-academy" }
+        tradingRefresh: { label: "VEDD Initiative: order types, plain", href: "/workforce-academy" }
       },
       {
         id: "rag",
@@ -87535,7 +87535,7 @@ var init_training_drop = __esm({
         example: "ABBA answering from VEDD lessons: pull the real lesson text first, answer second, show the source. No source, no claim.",
         visual: v("flow", "RAG in four moves", "Look it up first, talk second. That order is the whole trick.", [["Chunk + embed", "Notes become coordinates"], ["Retrieve", "Closest notes pulled"], ["Ground", "Answer from those pages"], ["Cite", "Show the receipt"]]),
         microBuild: "Embed 10 VEDD lesson paragraphs, query one question, print the top 3 chunks with scores. Eyeball: did the right page win?",
-        tradingRefresh: { label: "Academy: your trade journal is your RAG", href: "/workforce-academy" }
+        tradingRefresh: { label: "VEDD Initiative: your trade journal is your RAG", href: "/workforce-academy" }
       },
       {
         id: "agents-tools",
@@ -87546,7 +87546,7 @@ var init_training_drop = __esm({
         example: "VEDD sales brain drafts DMs but a human tap sends. The brain grades trades but Chris taps live. Agent speed, human authority.",
         visual: v("cycle", "The agent loop, leashed", "Think, act, look, repeat \u2014 and a human holds the leash on anything that cannot be undone.", [["Think", "Pick next move"], ["Act", "Call one tool"], ["Look", "Read real result"], ["Decide", "Done, or loop again"]], "LEASH"),
         microBuild: "Give a model one tool (read a file / fetch a price). Cap it at 5 steps. Log every call. Break it on purpose and watch the cap save you.",
-        tradingRefresh: { label: "Academy: rules before entries", href: "/workforce-academy" }
+        tradingRefresh: { label: "VEDD Initiative: rules before entries", href: "/workforce-academy" }
       },
       {
         id: "evals",
@@ -87557,7 +87557,7 @@ var init_training_drop = __esm({
         example: "Win-Mind grades every setup the same way, blocked or taken. The brain's report card is an eval that never sleeps.",
         visual: v("flow", "Eval discipline", "Same test, every change, score decides.", [["Golden set", "Real cases, known answers"], ["Run change", "New prompt / model"], ["Grade", "Pass rate, no vibes"], ["Ship or revert", "Score makes the call"]]),
         microBuild: "Write 10 test cases for one VEDD AI feature with expected outputs. Score today's version. That number is your baseline forever.",
-        tradingRefresh: { label: "Academy: expectancy is your eval", href: "/workforce-academy" }
+        tradingRefresh: { label: "VEDD Initiative: expectancy is your eval", href: "/workforce-academy" }
       },
       {
         id: "python-js",
@@ -87568,7 +87568,7 @@ var init_training_drop = __esm({
         example: "VEDD server is TypeScript end to end; the ambassador sweeps are Python. Same fundamentals, two accents.",
         visual: v("layers", "The daily 90%", "Master the base layer and every framework on top gets easy.", [["Data shapes", "Lists, dicts, objects"], ["Control flow", "Loops, branches, errors"], ["Async", "Network without freezing"], ["Types", "Bugs caught at write time"]]),
         microBuild: "Rewrite one small VEDD script function pure + typed, with one test. Fifteen minutes, one function, done.",
-        tradingRefresh: { label: "Academy: position sizing math", href: "/workforce-academy" }
+        tradingRefresh: { label: "VEDD Initiative: position sizing math", href: "/workforce-academy" }
       },
       {
         id: "stats-r",
@@ -87579,7 +87579,7 @@ var init_training_drop = __esm({
         example: "Brain mastery bar: 50+ trades, avg \u2265 +0.2R, win rate \u2265 40%, drawdown \u2264 10%. Numbers, not hope.",
         visual: v("scale", "Win rate vs. payoff", "The scale only cares about both sides together. Small wins often can still lose money.", [["Win rate", "How often you are right"], ["Payoff (R)", "How much right pays vs wrong costs"]]),
         microBuild: "Take your last 20 journal trades. Compute avg R and expectancy by hand once. Feel the number, then trust the dashboard.",
-        tradingRefresh: { label: "Academy: risk rule + journal", href: "/workforce-academy" }
+        tradingRefresh: { label: "VEDD Initiative: risk rule + journal", href: "/workforce-academy" }
       },
       {
         id: "model-releases",
@@ -87590,7 +87590,7 @@ var init_training_drop = __esm({
         example: "VEDD routes video/image/TTS through OpenRouter and benches credit-dead providers \u2014 model choice is a routing decision, not a marriage.",
         visual: v("funnel", "Release-day filter", "Every claim goes through the funnel. Only what survives your eval ships.", [["Hype + benchmarks", "Marketing layer"], ["Specs + price", "Context, tools, cost"], ["Your eval", "Golden set decides"], ["Route it", "Right job, right model"]]),
         microBuild: "Pick today's headline model. Write its price/context/tool specs next to your current one. Decide: test, watch, or pass \u2014 in writing.",
-        tradingRefresh: { label: "Academy: sentiment vs. signal", href: "/workforce-academy" }
+        tradingRefresh: { label: "VEDD Initiative: sentiment vs. signal", href: "/workforce-academy" }
       },
       {
         id: "context",
@@ -87601,7 +87601,7 @@ var init_training_drop = __esm({
         example: "Brain lessons decay after 21 days so stale rules leave the desk. Fresh evidence stays in view.",
         visual: v("contrast", "Desk vs. warehouse", "The model only reads the desk. Your job is what you put on it.", [["Warehouse", "All your data, unseen"], ["The desk (context)", "What it can actually use"]]),
         microBuild: "Take one long VEDD prompt. Cut it 30% without losing a rule. Run your eval \u2014 same score, cheaper forever.",
-        tradingRefresh: { label: "Academy: one setup, full focus", href: "/workforce-academy" }
+        tradingRefresh: { label: "VEDD Initiative: one setup, full focus", href: "/workforce-academy" }
       },
       {
         id: "fine-tuning",
@@ -87612,7 +87612,7 @@ var init_training_drop = __esm({
         example: "G voice is a cloned voice, sales scripts are prompted + retrieved \u2014 each job got the cheapest teaching that works.",
         visual: v("layers", "Cheapest teacher first", "Climb only when the layer below stops working.", [["Prompt", "Sticky note \u2014 minutes"], ["RAG", "Open book \u2014 hours"], ["Fine-tune", "School \u2014 weeks + data"]]),
         microBuild: "List 3 VEDD AI jobs. Label each prompt / RAG / fine-tune and why. If any says fine-tune, write the data you would need.",
-        tradingRefresh: { label: "Academy: strategy vs. setup", href: "/workforce-academy" }
+        tradingRefresh: { label: "VEDD Initiative: strategy vs. setup", href: "/workforce-academy" }
       },
       {
         id: "cost-latency",
@@ -87623,7 +87623,7 @@ var init_training_drop = __esm({
         example: "VEDD $2/day AI pool: cap hits, engines run rules-only and say so. Spend cap, never a trade lock.",
         visual: v("guardrail", "Budget with a floor", "The cap protects the wallet; the fallback protects the work.", [["CALM YOU", "sets the daily cap"], ["CAP + ROUTING", "cheap jobs cheap, cache repeats"], ["THE DROP", "dry credits, dead product"]]),
         microBuild: "Price one VEDD AI feature per 1,000 calls at two models. Write the routing rule you would ship.",
-        tradingRefresh: { label: "Academy: risk budget per day", href: "/workforce-academy" }
+        tradingRefresh: { label: "VEDD Initiative: risk budget per day", href: "/workforce-academy" }
       },
       {
         id: "data-pipelines",
@@ -87634,7 +87634,7 @@ var init_training_drop = __esm({
         example: "Sentiment brief: a dead source marks the field unavailable, the brief still serves, nothing gets faked.",
         visual: v("flow", "Trustworthy pipeline", "Check at the door, tag the source, admit the holes.", [["Ingest", "Raw feed in"], ["Validate", "Schema + sanity checks"], ["Tag + store", "Source + timestamp kept"], ["Serve honest", "Null beats invented"]]),
         microBuild: "Pick one VEDD feed. Add one validation check + one honest-null path. Log what it catches this week.",
-        tradingRefresh: { label: "Academy: journal every trade", href: "/workforce-academy" }
+        tradingRefresh: { label: "VEDD Initiative: journal every trade", href: "/workforce-academy" }
       },
       {
         id: "security",
@@ -87645,7 +87645,7 @@ var init_training_drop = __esm({
         example: "Sales brain blocks cold automation server-side even if a script asks. The gate does not negotiate.",
         visual: v("guardrail", "Data is not orders", "The rails decide what the model may do, whatever the text says.", [["YOU", "set the allow-list"], ["GATES", "tools, caps, approvals"], ["THE DROP", "injection, leaks, rogue sends"]]),
         microBuild: "Try to inject one of your own prompts with a fake instruction in the input. Patch until it holds.",
-        tradingRefresh: { label: "Academy: protect the account first", href: "/workforce-academy" }
+        tradingRefresh: { label: "VEDD Initiative: protect the account first", href: "/workforce-academy" }
       },
       {
         id: "shipping",
@@ -87656,7 +87656,7 @@ var init_training_drop = __esm({
         example: "Every VEDD feature ships with a kill switch and a check script. If it breaks, one env var stands it down.",
         visual: v("flow", "Demo \u2192 product", 'Four gates between "it worked once" and "it works for everybody."', [["Error states", "Fail honest, not blank"], ["Kill switch", "Off in one move"], ["Logs", "See it break"], ["Verify live", "Real phone, real surface"]]),
         microBuild: "Pick one shipped VEDD feature. Write its kill switch + failure message from memory. Gap found = today's fix.",
-        tradingRefresh: { label: "Academy: paper first, live later", href: "/workforce-academy" }
+        tradingRefresh: { label: "VEDD Initiative: paper first, live later", href: "/workforce-academy" }
       }
     ];
     WEEKLY_DEEP_READS = [
@@ -99642,7 +99642,7 @@ var init_app_screens = __esm({
       { id: "how-it-works", title: "How it works", shows: 'the "How it works" section: set it up once and it runs itself \u2014 connect your account or drop in a chart, the brain reads structure, momentum and news and decides', file: "how-it-works.jpg" },
       { id: "trading-engine", title: "Engine + brain", shows: 'the "Engine + brain" section: it trades, it learns, it repeats \u2014 the live engine trades while you sleep 24/7 and the self-learning brain grades every trade', file: "trading-engine.jpg" },
       { id: "brain-marketplace", title: "Brain Marketplace", shows: 'the Brain Marketplace section: "Outgrown your brain? Sell it" \u2014 list a trained brain, other traders plug it in, the seller earns VEDD', file: "brain-marketplace.jpg" },
-      { id: "community", title: "The movement / Academy", shows: 'the "Movement" section: more than a platform \u2014 free education through the Workforce Academy (trading, AI, credit and entrepreneurship courses), a faith-driven community, meetups and mentors', file: "community.jpg" },
+      { id: "community", title: "The movement / Academy", shows: 'the "Movement" section: more than a platform \u2014 free education through the VEDD Initiative (trading, AI, credit and entrepreneurship courses), a faith-driven community, meetups and mentors', file: "community.jpg" },
       { id: "ambassador", title: "Ambassador program", shows: 'the Ambassador Program section: "Get paid to put people on" \u2014 share VEDD, earn credits on referrals, recurring monthly commission and the 30% profit split', file: "ambassador.jpg" },
       { id: "pricing", title: "Plans and pricing", shows: "the Plans section: start free, upgrade when it is paying off \u2014 Free at $0 forever (AI chart analysis), Starter at $49.95 a month (live engine, self-learning brain), Premium above it", file: "pricing.jpg" },
       { id: "about", title: "About VEDD", shows: 'the About page: "About VEDD \u2014 AI-powered trading chart analysis platform built for modern traders" and the mission to democratize professional-grade trading tools', file: "about.jpg" }
@@ -103454,7 +103454,7 @@ var init_ambassador_sales_script = __esm({
       { step: "3. Live Trading Engine \u2014 Set It and Secure the Bag", detail: `"The Live Engine is on another level, fr. It monitors 20+ pairs 24/7 \u2014 while you sleep, while you're at work, while you're living your life. It computes indicators, pulls live news sentiment, and executes trades automatically via TradeLocker. Also syncs signals straight to your MT5 via a free EA. You don't have to be locked to a screen. The AI stays on go for you."` },
       { step: "4. EA Generator \u2014 No Code, No Cap", detail: '"This one is slept on. VEDD has 18 built-in trading strategies \u2014 scalping, breakout, momentum, sniper mode. You pick the one that fits your style, click generate, and it builds a full Expert Advisor for MT4 or MT5. Download it, drop it in MetaTrader, and it runs. No coding, no technical knowledge needed. Most people pay hundreds for custom EAs \u2014 VEDD does it with one click."' },
       { step: "5. Solana Scanner \u2014 Crypto Bag Alert", detail: `"For my crypto people \u2014 VEDD has an AI scanner that goes through trending Solana tokens and scores them. Sentiment, tokenomics, whale activity, on-chain data \u2014 all analyzed. You can paper trade first before putting any real money in. It's built so you can move smart in crypto without getting caught in a rug pull. IYKYK."` },
-      { step: "6. Workforce Academy \u2014 Level Up Your Knowledge", detail: `"VEDD isn't just a tool \u2014 it's a whole education ecosystem. The Workforce Academy has 14 full courses and 100 lessons: AI trading, Web3, financial literacy, credit building, entrepreneurship \u2014 including Course 14, AI for Business Owners. You complete courses, earn certificates that stack for grant eligibility, and level up your knowledge while you level up your bag. It's built for communities that been slept on."` },
+      { step: "6. VEDD Initiative \u2014 Level Up Your Knowledge", detail: `"VEDD isn't just a tool \u2014 it's a whole education ecosystem. The VEDD Initiative has 14 full courses and 100 lessons: AI trading, Web3, financial literacy, credit building, entrepreneurship \u2014 including Course 14, AI for Business Owners. You complete courses, earn certificates that stack for grant eligibility, and level up your knowledge while you level up your bag. It's built for communities that been slept on."` },
       { step: "7. VEDD Token Rewards \u2014 Earn While You Learn", detail: `"Every analysis you run, every EA you build, every trade that executes \u2014 you're earning VEDD tokens. Those tokens are redeemable for subscription credits, exclusive features, and governance votes in the ecosystem. You're not just using a platform \u2014 you're building equity in it. That's the difference."` },
       { step: "8. Strategy Studio & Shadow Mode \u2014 Build Your Own, Test It First", detail: `"Now this one is for the traders who got their OWN ideas. The Strategy Studio lets you build your own strategy \u2014 volume profile, ICT, opening range breakout, VWAP, Ichimoku, Supertrend, the serious blocks \u2014 no code, and there's 13 presets to start from. You backtest it on history first. Then you deploy it to Shadow mode: it trades live prices with VIRTUAL money and builds a real record \u2014 no real dollars at risk while you find out if your idea actually holds up. If the record proves out, you deploy it live on your own broker account \u2014 or you list it in the Brain Marketplace with the 'Proven in shadow' label and charge a one-time price or a monthly subscription, and other traders deploy it the same way. Build it, backtest it, prove it in Shadow, then trade it or sell it. And I'ma keep it real \u2014 Shadow is virtual money, so nobody's calling that earnings. It's proof of how the strategy behaves, and that proof is the whole point."` }
     ];
@@ -103495,7 +103495,7 @@ var init_ambassador_sales_script = __esm({
       },
       {
         objection: "I'm new to trading / I don't know enough yet.",
-        response: `"Bro/sis that's literally the best time to get on VEDD \u2014 no cap. The AI does the heavy lifting for you. It tells you the direction, the entry, the stop loss, the take profit, AND explains the reasoning behind it in plain language. VEDD even has a whole Workforce Academy built in \u2014 14 courses, 100 lessons on trading, AI, financial literacy, crypto, and running a business with AI. You're not just getting a tool, you're getting an education. Start where you are and let VEDD level you up."`
+        response: `"Bro/sis that's literally the best time to get on VEDD \u2014 no cap. The AI does the heavy lifting for you. It tells you the direction, the entry, the stop loss, the take profit, AND explains the reasoning behind it in plain language. VEDD even has a whole VEDD Initiative built in \u2014 14 courses, 100 lessons on trading, AI, financial literacy, crypto, and running a business with AI. You're not just getting a tool, you're getting an education. Start where you are and let VEDD level you up."`
       },
       {
         objection: "I've been burned by trading platforms before.",
@@ -103541,7 +103541,7 @@ var init_ambassador_sales_script = __esm({
       },
       {
         title: "Summary Close \u2014 Here's the Full Bag",
-        text: `"Aight let me break it down one more time \u2014 AI chart analysis, live trading engine running 24/7, EA generator with 18 strategies, Solana scanner, multi-timeframe analysis, Workforce Academy with 14 courses and 100 lessons, VEDD token rewards \u2014 all of that for $49.95/month or free to start. You told me [their specific pain point] is the thing holding you back. VEDD directly solves that. So the real question is \u2014 are you gonna keep dealing with that, or are you ready to level up today?"`
+        text: `"Aight let me break it down one more time \u2014 AI chart analysis, live trading engine running 24/7, EA generator with 18 strategies, Solana scanner, multi-timeframe analysis, VEDD Initiative with 14 courses and 100 lessons, VEDD token rewards \u2014 all of that for $49.95/month or free to start. You told me [their specific pain point] is the thing holding you back. VEDD directly solves that. So the real question is \u2014 are you gonna keep dealing with that, or are you ready to level up today?"`
       },
       {
         title: "Soft Close \u2014 No Pressure, Just Facts",
@@ -103673,7 +103673,7 @@ Drop a \u{1F64B}\u200D\u2642\uFE0F if you want me to walk you through it`
       },
       {
         id: "feature-academy",
-        title: "Workforce Academy \u2014 Lessons + Certification Path",
+        title: "VEDD Initiative \u2014 Lessons + Certification Path",
         discovery: '"Be honest \u2014 is it the tools holding you back, or is it that nobody ever actually taught you this game right?"',
         pain: '"YouTube University leaves gaps, and the market charges full price for every gap."',
         proof: `"${ACADEMY_PROOF_LINE} ${COURSE14_PROOF_LINE} Finish courses, stack certificates, build a real record of skills. Education backed by the Word and Supreme Mathematics, in language that sounds like us."`,
@@ -107818,7 +107818,7 @@ var init_daily_carousel_auto_core = __esm({
           cardBody: "Trading can lose money. Reading the chart just stops you paying tuition for lessons that were free."
         },
         hookTie: "Whatever the tape is doing today, the chart already drew it. Read the fight before you join it.",
-        ctaBody: "Learn to read charts free in the VEDD Workforce Academy."
+        ctaBody: "Learn to read charts free in the VEDD Initiative."
       },
       {
         lessonNumber: 2,
@@ -107867,7 +107867,7 @@ var init_daily_carousel_auto_core = __esm({
           cardBody: "Trading can lose money. A risk rule just makes sure one bad day can't take the whole account."
         },
         hookTie: "Moves like today's are exactly when the risk rule earns its keep \u2014 set calm, honored loud.",
-        ctaBody: "Learn the levels, the lines, and the discipline \u2014 free in the VEDD Workforce Academy."
+        ctaBody: "Learn the levels, the lines, and the discipline \u2014 free in the VEDD Initiative."
       },
       {
         lessonNumber: 3,
@@ -107916,7 +107916,7 @@ var init_daily_carousel_auto_core = __esm({
           cardBody: "Trading can lose money. The journal just makes sure every loss teaches instead of just costing."
         },
         hookTie: "Journal what you did in the fear and what you did in the bounce \u2014 same trader, two different heads. Receipts beat feelings.",
-        ctaBody: "Start free, paper first, write every trade down \u2014 in the VEDD Workforce Academy."
+        ctaBody: "Start free, paper first, write every trade down \u2014 in the VEDD Initiative."
       },
       {
         lessonNumber: 4,
@@ -107965,7 +107965,7 @@ var init_daily_carousel_auto_core = __esm({
           cardBody: "Trading can lose money. Routine just makes sure you lose like a professional, small and planned \u2014 not like a gambler."
         },
         hookTie: "Days like today reward the routine: checks ran, plan written, mood irrelevant.",
-        ctaBody: "Build your daily routine free in the VEDD Workforce Academy."
+        ctaBody: "Build your daily routine free in the VEDD Initiative."
       },
       {
         lessonNumber: 5,
@@ -108014,7 +108014,7 @@ var init_daily_carousel_auto_core = __esm({
           cardBody: "Trading can lose money. Refined size makes sure you're still here tomorrow to trade better."
         },
         hookTie: "Whatever today brings, size decides if it's a lesson or a funeral. Count the cost first.",
-        ctaBody: "Learn position sizing free in the VEDD Workforce Academy."
+        ctaBody: "Learn position sizing free in the VEDD Initiative."
       },
       {
         lessonNumber: 6,
@@ -108063,7 +108063,7 @@ var init_daily_carousel_auto_core = __esm({
           cardBody: "Trading can lose money. Equality stops one loss from recruiting the whole account into the fight."
         },
         hookTie: "Red days like these breed revenge trades. Keep the scale level \u2014 same weight, every trade.",
-        ctaBody: "Learn tilt control free in the VEDD Workforce Academy."
+        ctaBody: "Learn tilt control free in the VEDD Initiative."
       },
       {
         lessonNumber: 7,
@@ -108112,7 +108112,7 @@ var init_daily_carousel_auto_core = __esm({
           cardBody: "Trading can lose money. Governing yourself makes sure losses stay small, planned, and instructive."
         },
         hookTie: "Scary tapes test who governs. Today, the plan drives \u2014 not the panic.",
-        ctaBody: "Build self-mastery free in the VEDD Workforce Academy."
+        ctaBody: "Build self-mastery free in the VEDD Initiative."
       },
       {
         lessonNumber: 8,
@@ -108161,7 +108161,7 @@ var init_daily_carousel_auto_core = __esm({
           cardBody: "Trading can lose money. Guards just stop the proven losers from charging you rent."
         },
         hookTie: "The brains graded today's setups against their guards \u2014 destroy the leak, build the account.",
-        ctaBody: "See the brain's guards free in the VEDD Workforce Academy."
+        ctaBody: "See the brain's guards free in the VEDD Initiative."
       },
       {
         lessonNumber: 9,
@@ -108210,7 +108210,7 @@ var init_daily_carousel_auto_core = __esm({
           cardBody: "Trading can lose money. A proven strategy just makes the losses small, counted, and part of a plan."
         },
         hookTie: "Today's graded setups are strategies in the nursery \u2014 born on paper, earning their way up.",
-        ctaBody: "Watch strategies earn promotion free in the VEDD Workforce Academy."
+        ctaBody: "Watch strategies earn promotion free in the VEDD Initiative."
       },
       {
         lessonNumber: 0,
@@ -108259,7 +108259,7 @@ var init_daily_carousel_auto_core = __esm({
           cardBody: "Trading can lose money. Review makes sure the tuition buys a lesson, every single week."
         },
         hookTie: "Whatever this week did, the receipts know. Close the circle before the next cycle opens.",
-        ctaBody: "Review with the cipher free in the VEDD Workforce Academy."
+        ctaBody: "Review with the cipher free in the VEDD Initiative."
       }
     ];
     lv = (type, heading, caption, items, center) => ({
@@ -111240,9 +111240,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "4168d0ca-dirty";
-var BUILD_BRANCH = "feat/workforce-academy-revamp";
-var BUILT_AT = "2026-12-20T06:58:22.658Z";
+var BUILD_COMMIT = "10f3db69-dirty";
+var BUILD_BRANCH = "feat/vedd-initiative-rename";
+var BUILT_AT = "2026-12-20T07:07:37.183Z";
 
 // server/stripe.ts
 init_db();
@@ -115242,7 +115242,7 @@ var INTEREST_SECTIONS = [
     voiceScript: "Quick question before anything: are you trading already, or starting from zero? Either way, the move is the same \u2014 start free, watch the AI read a chart in plain words, paper first. No card, no pressure. The controls are the point: hard stops, size limits, a brain that grades itself.",
     followUps: [
       { day: 1, text: `One thing to watch on the free side: open a chart read and see how the AI explains entry, stop and size in plain words. That's the whole game \u2014 ${L2}` },
-      { day: 3, text: "Lesson 2 \u2014 Wisdom: the risk rule. A line you set while calm, for the moment you won't be. Proverbs 4:7 backs it. It's free in the Academy whenever you're ready." },
+      { day: 3, text: "Lesson 2 \u2014 Wisdom: the risk rule. A line you set while calm, for the moment you won't be. Proverbs 4:7 backs it. It's free in the VEDD Initiative whenever you're ready." },
       { day: 7, text: "Door stays open. When you want the engine watching while you live your life, start free and paper-watch first. No rush, no guilt." }
     ],
     scalePath: "Free paper-watch \u2192 Starter $49.95 (live engines) \u2192 Premium $149.99 (everything + brain marketplace access).",
@@ -115266,11 +115266,11 @@ var INTEREST_SECTIONS = [
     id: "chart-analysis",
     label: "Chart Analysis AI",
     discovery: "When you look at a chart, what trips you up \u2014 where to get in, where you're wrong, or how much to risk?",
-    dmScript: `That's exactly what Chart AI is for: drop a chart, get entry, stop and size explained in street-plain words \u2014 support, resistance, the risk line. Free to try, and the Academy teaches you to read it yourself too: ${L2}`,
+    dmScript: `That's exactly what Chart AI is for: drop a chart, get entry, stop and size explained in street-plain words \u2014 support, resistance, the risk line. Free to try, and the VEDD Initiative teaches you to read it yourself too: ${L2}`,
     voiceScript: "Send the chart, get the read: where buyers defended, where sellers defended, where your line sits if you're wrong. Plain words, no guru talk. And every read teaches you one thing, so you get sharper while the AI works.",
     followUps: [
       { day: 1, text: "Try one chart read free today \u2014 look for the three dials: entry, stop, size. If you can name all three, you have a trade. If not, you have a hope." },
-      { day: 3, text: "Lesson 1 \u2014 Knowledge: chart anatomy. Body, wick, open, close \u2014 knowledge before money. Hosea 4:6. Free in the Academy." },
+      { day: 3, text: "Lesson 1 \u2014 Knowledge: chart anatomy. Body, wick, open, close \u2014 knowledge before money. Hosea 4:6. Free in the VEDD Initiative." },
       { day: 7, text: "Still here when you want a second set of eyes on your charts. Start free, bring one chart." }
     ],
     scalePath: "Free chart reads \u2192 Starter (unlimited reads + engines) \u2192 Premium (brain-graded reads + marketplace).",
@@ -115278,16 +115278,16 @@ var INTEREST_SECTIONS = [
   },
   {
     id: "academy",
-    label: "Workforce Academy + Certification",
+    label: "VEDD Initiative + Certification",
     discovery: "You trying to learn a skill you can get paid for, or level up the trading side first?",
-    dmScript: `Respect \u2014 that's the builder lane. The Workforce Academy is free: 14 courses, 100 lessons with visuals, G-voice audio, practice and test-outs, all the way to certification-ready skills \u2014 including Course 14, AI for Business Owners. Learn first, earn while you learn: ${L2}`,
-    voiceScript: "The Academy is free and it's built like a real school: lessons with pictures that teach the exact subject, listen in my voice, do the work, test out. Finish courses, build the record, get certification-ready \u2014 that paper opens doors.",
+    dmScript: `Respect \u2014 that's the builder lane. The VEDD Initiative is free: 14 courses, 100 lessons with visuals, G-voice audio, practice and test-outs, all the way to certification-ready skills \u2014 including Course 14, AI for Business Owners. Learn first, earn while you learn: ${L2}`,
+    voiceScript: "The VEDD Initiative is free and it's built like a real school: lessons with pictures that teach the exact subject, listen in my voice, do the work, test out. Finish courses, build the record, get certification-ready \u2014 that paper opens doors.",
     followUps: [
       { day: 1, text: "Start with Course 1, lesson 1 \u2014 ten minutes. Every lesson pays VEDD tokens when you complete it, too." },
-      { day: 3, text: "Lesson 4 \u2014 Culture/Freedom: routine. Freedom is a schedule you keep. John 8:32. The Academy builds the routine with you." },
+      { day: 3, text: "Lesson 4 \u2014 Culture/Freedom: routine. Freedom is a schedule you keep. John 8:32. The VEDD Initiative builds the routine with you." },
       { day: 7, text: "Your pace, your certificate path. The door's open \u2014 start free and stack one lesson a day." }
     ],
-    scalePath: "Free Academy \u2192 Premium (certification track + AI-for-business course) \u2192 Ambassador (teach + earn).",
+    scalePath: "Free VEDD Initiative \u2192 Premium (certification track + AI-for-business course) \u2192 Ambassador (teach + earn).",
     lesson: "Lesson 4 \u2014 Culture/Freedom / Routine \xB7 John 8:32"
   },
   {
@@ -115349,7 +115349,7 @@ function detectInterest(text3) {
 var OBJECTION_LIBRARY = [
   { id: "scam", objection: "Is this a scam?", source: "approved", handle: "Fair question \u2014 that's why it starts free. No card. Watch the AI read charts and see the risk controls yourself before you decide anything." },
   { id: "lose-money", objection: "Will I lose money?", source: "approved", handle: "Trading always has risk \u2014 anybody who tells you different is lying. VEDD's whole thing is controls: hard stops, size limits, paper first. Controls, not guarantees." },
-  { id: "dont-know", objection: "I don't know how to trade.", source: "approved", handle: "That's who it's built for. The AI reads charts in plain words and the free Academy teaches you as you go \u2014 knowledge before money." },
+  { id: "dont-know", objection: "I don't know how to trade.", source: "approved", handle: "That's who it's built for. The AI reads charts in plain words and the free VEDD Initiative teaches you as you go \u2014 knowledge before money." },
   { id: "price", objection: "How much is it?", source: "approved", handle: "Free to start. Starter $49.95/mo, Premium $149.99/mo or $999.99/yr when you want everything. Start free first \u2014 earn tokens toward a free Premium month." },
   { id: "no-time", objection: "I don't have time.", source: "approved", handle: "That's the point of the engine and the brain \u2014 they watch while you live your life. Ten minutes a day for the lesson keeps you in the loop." },
   { id: "think-about-it", objection: "Let me think about it.", source: "approved", handle: "Take your time \u2014 no pressure here. The free side will be there when you're ready, and I'll check in once. What part do you want to sit with?" }
@@ -115462,14 +115462,14 @@ var LEAD_TOUCH_POST = {
   title: "Comment VEDD \u2014 start free",
   slides: [
     { kicker: "VEDD / START FREE", heading: "The brain that trades while you sleep.", body: "AI chart reads. A self-teaching brain. Risk controls, not promises.", visual: "brain-monitor" },
-    { kicker: "LESSON 1 \u2014 KNOWLEDGE", heading: "Knowledge before money.", body: "Free Workforce Academy: lessons with visuals, G-voice audio, practice and test-outs.", visual: "candlestick-anatomy" },
+    { kicker: "LESSON 1 \u2014 KNOWLEDGE", heading: "Knowledge before money.", body: "Free VEDD Initiative: lessons with visuals, G-voice audio, practice and test-outs.", visual: "candlestick-anatomy" },
     { kicker: "LESSON 2 \u2014 WISDOM", heading: "No line, no trade.", body: "Entry, stop, size \u2014 set while calm, honored when it's loud. Paper first, always.", visual: "guardrail-dials" },
     { kicker: "EARN WHILE YOU LEARN", heading: "Show up. Stack tokens. Rank up.", body: "Lessons and the daily carousel pay VEDD tokens. 2,000 covers a free Premium month.", visual: "rank-ladder" },
     { kicker: "YOUR MOVE", heading: `Comment ${LEAD_KEYWORD} \u{1F447}`, body: "We'll DM you the free start link. No card. Paper first. Trading can lose money \u2014 controls, not guarantees.", visual: "comment-keyword" }
   ],
   caption: `The brain that trades while you sleep \u{1F9E0}
 
-AI chart reads in plain words. A brain that grades itself on paper before real money ever moves. A free Academy that teaches you while you earn tokens for showing up.
+AI chart reads in plain words. A brain that grades itself on paper before real money ever moves. The free VEDD Initiative that teaches you while you earn tokens for showing up.
 
 Comment ${LEAD_KEYWORD} and we'll DM you the free start link \u{1F447}
 No card. Paper first. Controls, not guarantees.
@@ -115482,7 +115482,7 @@ ${L2}
 
 Education only, not financial advice. Trading involves risk.`,
   commentReply: `Got you \u2014 check your DMs \u{1F4E9} Start free, paper first: ${L2}`,
-  dmScript: `Appreciate you commenting ${LEAD_KEYWORD}. Quick question so I send the right thing: you here for the AI trading, the brain, chart reads, the free Academy/certification, earning tokens, or ambassador income? Start free either way, no card: ${L2}`
+  dmScript: `Appreciate you commenting ${LEAD_KEYWORD}. Quick question so I send the right thing: you here for the AI trading, the brain, chart reads, the free VEDD Initiative/certification, earning tokens, or ambassador income? Start free either way, no card: ${L2}`
 };
 
 // server/routes/sales-brain.ts
@@ -143810,7 +143810,7 @@ This request will not trigger a transaction or cost any fees.`;
         {
           key: "training",
           title: `Lesson ${tradingLessonNum} \u2014 ${tradingCourse.title}`,
-          description: `Today's trading lesson from the Workforce Academy.`,
+          description: `Today's trading lesson from the VEDD Initiative.`,
           link: "/workforce-academy",
           completed: completedKeys.has("training")
         },
@@ -146802,7 +146802,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
         courseId: courseId != null ? parseInt(courseId, 10) : null,
         certificateType: "workforce",
         certificateId: certId || `VEDD-CERT-${Date.now()}`,
-        title: title || "Workforce Academy Certificate",
+        title: title || "VEDD Initiative Certificate",
         recipientName: req.user.fullName || req.user.username,
         score: score != null ? Math.round(score) : null,
         ceuHours: ceuHours != null ? Number(ceuHours) : null,
@@ -146880,7 +146880,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
           courseTitle: dbCert.title,
           score: dbCert.score,
           issuedDate: dbCert.issuedAt,
-          issuer: `${ORG_NAME} \u2014 Workforce Academy`,
+          issuer: `${ORG_NAME} \u2014 VEDD Initiative`,
           ceuHours: dbCert.ceuHours,
           grantFrameworks: dbCert.grantFrameworks
         });
@@ -146900,7 +146900,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
         courseTitle: cert.title,
         score: cert.score,
         issuedDate: cert.date,
-        issuer: `${ORG_NAME} \u2014 Workforce Academy`,
+        issuer: `${ORG_NAME} \u2014 VEDD Initiative`,
         ceuHours: cert.ceuHours,
         grantFrameworks: cert.grantFrameworks
       });
@@ -146950,7 +146950,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       res2.json({
         score: 78,
         pillars: [
-          { name: "Workforce Academy", score: 85, status: "active" },
+          { name: "VEDD Initiative", score: 85, status: "active" },
           { name: "Community Impact", score: 80, status: "active" },
           { name: "AI Ethics & Governance", score: 90, status: "active" },
           { name: "Research & Innovation", score: 65, status: "in_progress" },
@@ -149231,7 +149231,7 @@ async function injectShareSeoMeta(html, url2) {
       const audioPath = academy ? lessonAudioPath("academy", academy[1], Number(academy[2])) : ambassador ? lessonAudioPath("ambassador", ambassador[1]) : void 0;
       return applyOg(html, {
         title: "Free VEDD lesson \u2014 read it or listen in G\u2019s voice | VEDD AI Trading Vault",
-        description: `A free Workforce Academy / Ambassador Training lesson with narrated audio. Learn the words before you risk a dollar, free at veddbuild.xyz. ${SHARE_RISK_LINE}`,
+        description: `A free VEDD Initiative / Ambassador Training lesson with narrated audio. Learn the words before you risk a dollar, free at veddbuild.xyz. ${SHARE_RISK_LINE}`,
         url: `${SHARE_ORIGIN}${url2.split("?")[0]}`,
         audio: audioPath ? `${SHARE_ORIGIN}${audioPath}` : void 0
       });

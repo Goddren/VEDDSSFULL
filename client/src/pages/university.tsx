@@ -14,7 +14,7 @@ import VeddLogo from "@/components/ui/vedd-logo";
 import { TOKEN_REWARDS, DAILY_VEDD_CAP, WEEKLY_VEDD_CAP, JOURNEY_FREE_MONTH_TOKENS } from "@shared/token-rewards";
 
 /* VEDD University (Chris, Dec 15, 2026) — one home for every training:
-   Workforce Academy courses, Ambassador Training, the 44-day journey,
+   VEDD Initiative courses, Ambassador Training, the 44-day journey,
    Daily Devotional, and Vault daily lessons. This page is the primary
    entry; the original pages/routes/deep links stay exactly as they were
    (nothing moved out from under a share link, token earn, or progress
@@ -157,13 +157,13 @@ export default function UniversityPage() {
         : m.journeyDone < JOURNEY_TOTAL_DAYS
           ? { label: `44-Day Journey — Day ${journey.data?.currentDay ?? m.journeyDone + 1}`, href: "/ambassador/free-path" }
           : m.wfDone < WORKFORCE_TOTAL_LESSONS
-            ? { label: "Workforce Academy — pick up your course", href: "/workforce-academy" }
+            ? { label: "VEDD Initiative — pick up your course", href: "/workforce-academy" }
             : { label: "Ambassador Training — keep building", href: "/ambassador-training" };
 
   const tracks = [
     {
-      name: "Workforce Academy",
-      blurb: "14 courses, 100 lessons — AI, money, trading, business. Certificates on completion.",
+      name: "VEDD Initiative",
+      blurb: "VEDD's nonprofit sector, being built — 14 courses, 100 lessons: AI, money, trading, business. Certificates on completion.",
       href: "/workforce-academy",
       icon: <GraduationCap className="h-5 w-5" />,
       done: m.wfDone, total: WORKFORCE_TOTAL_LESSONS, unit: "lessons",
@@ -203,8 +203,8 @@ export default function UniversityPage() {
       ],
     },
     {
-      id: "workforce", block: "BLOCK 2 · LEARN THE GAME", name: "Workforce Academy",
-      blurb: "14 courses, 100 lessons — AI, money, trading, business. Certificates on completion.",
+      id: "workforce", block: "BLOCK 2 · LEARN THE GAME", name: "VEDD Initiative",
+      blurb: "VEDD's nonprofit sector, being built — 14 courses, 100 lessons: AI, money, trading, business. Certificates on completion.",
       href: "/workforce-academy", done: m.wfDone, total: WORKFORCE_TOTAL_LESSONS, unit: "lessons",
       audioUrl: "/lesson-media/audio/academy/course-1/lesson-1.mp3", audioLabel: "Course 1 Lesson 1 narration, G voice — every lesson has Listen",
       visual: "candle",
@@ -473,8 +473,9 @@ export default function UniversityPage() {
             <h2 className="font-bold text-lg">Teach it to others — VEDD Initiative</h2>
           </div>
           <p className="text-white/65 text-sm mb-4">
-            The goal was never just you winning. Through the VEDD Initiative — our nonprofit
-            arm being built to bring free AI, money, and trading education to everyday people —
+            The goal was never just you winning. Through the VEDD Initiative — the nonprofit
+            sector of VEDD, being built now (not formed yet) to bring free AI, money, and
+            trading education to everyday people —
             certified students become teachers in their own neighborhoods.
           </p>
           <div className="grid sm:grid-cols-4 gap-3 mb-4">
@@ -510,8 +511,9 @@ export default function UniversityPage() {
             <Link href="/community-impact" className="rounded-xl bg-white/10 text-sm font-semibold px-4 py-2.5">Community impact</Link>
           </div>
           <p className="text-white/50 text-xs mt-4 leading-relaxed">
-            Straight talk: the VEDD Initiative nonprofit and its certification program are being
-            built now — certificates earned in the Academy and Ambassador Training today are real
+            Straight talk: the VEDD Initiative nonprofit is not formed yet — it and its
+            certification program are being built now. Certificates earned in the VEDD
+            Initiative and Ambassador Training today are real
             records of your work, and they carry into the Initiative program as it formalizes.
             We don't claim accreditation we don't have yet.
           </p>

@@ -40,7 +40,7 @@ export default function PublicCarouselPage() {
       <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 px-6 text-center">
         <h1 className="text-2xl font-extrabold text-white">No carousel for that date</h1>
         <p className="text-gray-400 max-w-md">
-          The daily Word + lesson deck lives free in the VEDD Workforce Academy.
+          The daily Word + lesson deck lives free in the VEDD Initiative.
         </p>
         <a href="/workforce-academy" className="rounded-lg bg-red-600 px-4 py-2.5 text-sm font-bold text-white">
           Start free at veddbuild.xyz
