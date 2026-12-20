@@ -263,6 +263,10 @@ export interface MasteryScore {
     liveEnabled: boolean; liveSince: string | null;
     listingId: number | null; listedAt: string | null;
   } | null;
+  /** Experiment-registry proof (experiment-registry.ts, Dec 20):
+   *  mastered is a SCREEN PASS until forward closes prove it.
+   *  Null/absent = registry off or unreadable — no proof claimed. */
+  proof?: import('./experiment-registry').StrategyProof | null;
 }
 
 export const MASTERY_BAR = { trades: 50, avgR: 0.2, winRate: 0.4, maxDrawdownPct: 10, activeDays: 5, spanDays: 7 };
@@ -472,7 +476,7 @@ export type BrainLane = 'kalshi_perp' | 'sol' | 'crypto' | 'fx' | 'polymarket';
 export const BRAIN_LANES: BrainLane[] = ['kalshi_perp', 'sol', 'crypto', 'fx', 'polymarket'];
 
 export interface LaneSource { label: string; rows: number; note: string }
-interface LaneRows { rows: Array<{ strategy: string } & MasteryRow>; sources: LaneSource[]; lastOpenMs: number | null; wired: boolean; sourceNote: string }
+export interface LaneRows { rows: Array<{ strategy: string } & MasteryRow>; sources: LaneSource[]; lastOpenMs: number | null; wired: boolean; sourceNote: string }
 
 /** Real books per lane (Dec 14 audit): crypto read the EMPTY
  *  crypto_shadow_trades while crypto_paper had 22 closes; FX read the
@@ -481,7 +485,7 @@ interface LaneRows { rows: Array<{ strategy: string } & MasteryRow>; sources: La
  *  labeled and de-duplicated (acted decision picks excluded — they are
  *  the live outcomes; paper-sourced crypto brain outcomes excluded —
  *  they are the paper book). Derived reads only, no destructive DB. */
-async function laneTradeRows(lane: BrainLane, userId: number): Promise<LaneRows> {
+export async function laneTradeRows(lane: BrainLane, userId: number): Promise<LaneRows> {
   const q = async (sql: string) => {
     try { return (await pool.query(sql, [userId])).rows; } catch { return []; }
   };
@@ -596,6 +600,8 @@ export interface BrainMonitorLane {
   lane: BrainLane; label: string;
   grades24h: number; gradesTotal: number; blocks24h: number; warns24h: number; explores24h: number;
   lastOpenAt: string | null; stalled: boolean;
+  /** Rows-moved invariant (experiment-registry.ts, Dec 20). */
+  heartbeat: import('./experiment-registry').LaneHeartbeat | null;
   /** Real source books behind mastery (Dec 14) + honest wired state. */
   sources: LaneSource[]; wired: boolean; sourceNote: string;
   /** Win-Mind grading for this lane — same source Vault Home reads. */
@@ -616,6 +622,12 @@ export interface BrainMonitorReport {
    *  after restart while disk brain held 44 trades / 38%). */
   tradesLearned: { count: number; winRate: number | null; source: string };
   lanes: BrainMonitorLane[];
+  /** Experiment registry + forward validation (Dec 20). Null = off. */
+  experiments: {
+    trialCount: number; trialFloorNote: string;
+    cohortsCollecting: number; cohortsProven: number; cohortsFailed: number;
+    heartbeatAlarms: string[];
+  } | null;
   promotions: AutoPromotionRow[];
   /** Prop-account day grades (prop-pnl-brain.ts, source prop_daily) —
    *  a separate day-level bucket beside the lanes; never counted in
@@ -674,7 +686,7 @@ export async function getBrainMonitorReport(userId: number): Promise<BrainMonito
       propPnlBrain: process.env.PROP_PNL_BRAIN !== 'off',
     },
     tradesLearned: { count: 0, winRate: null, source: 'none yet' },
-    lanes: [], promotions: [], propDaily: null, summary: [],
+    lanes: [], experiments: null, promotions: [], propDaily: null, summary: [],
   };
   if (!base.on) return base;
   const now = Date.now();
@@ -713,6 +725,10 @@ export async function getBrainMonitorReport(userId: number): Promise<BrainMonito
   const stage34 = await import('./brain-stage34').catch(() => null);
   const stageFlags = stage34 ? await stage34.listStageFlags(userId) : [];
   const flagByKey = new Map(stageFlags.map((f) => [`${f.lane}|${f.strategy}`, f]));
+  // Experiment registry (Dec 20): dynamic import, fail-soft to null —
+  // no proof is claimed when the registry cannot answer.
+  const registry = await import('./experiment-registry').catch(() => null);
+  const registryInputs: Array<{ lane: BrainLane; mastery: MasteryScore[]; rows: LaneRows['rows'] }> = [];
 
   for (const lane of BRAIN_LANES) {
     const laneMeta = await laneTradeRows(lane, userId).catch(() => null);
@@ -725,6 +741,7 @@ export async function getBrainMonitorReport(userId: number): Promise<BrainMonito
     const mastery = stage34
       ? rawMastery.map((m) => stage34.applyStageFlag(m, flagByKey.get(`${lane}|${m.strategy}`) ?? null))
       : rawMastery;
+    if (laneMeta) registryInputs.push({ lane, mastery: rawMastery, rows: laneMeta.rows });
     const isKalshi = lane === 'kalshi_perp';
     const isPoly = lane === 'polymarket';
     const laneBlocks = isPoly ? polyBlocks : blocks;
@@ -738,6 +755,10 @@ export async function getBrainMonitorReport(userId: number): Promise<BrainMonito
       explores24h: (isKalshi || isPoly) ? laneBlocks.get('brain_explore')?.n24 ?? 0 : 0,
       lastOpenAt: laneLastOpen ? new Date(laneLastOpen).toISOString() : null,
       stalled: (isKalshi || isPoly) ? isStalled(laneLastOpen, laneBlocks.get('brain_avoid')?.n48 ?? 0, now) : false,
+      heartbeat: registry ? registry.laneHeartbeat({
+        lane, wired: laneMeta?.wired ?? false,
+        grades24h: grades.get(lane) ?? 0, lastOpenMs: laneLastOpen, nowMs: now,
+      }) : null,
       sources: laneMeta?.sources ?? [], wired: laneMeta?.wired ?? false,
       sourceNote: laneMeta?.sourceNote ?? 'Source read failed — showing nothing rather than inventing numbers.',
       winMind: winMindByLane[lane] ?? null,
@@ -755,6 +776,28 @@ export async function getBrainMonitorReport(userId: number): Promise<BrainMonito
         };
       })(),
     });
+  }
+  // Registry sync: register trials, freeze screen passes, grade
+  // forward cohorts, merge proof onto each mastery card.
+  if (registry) {
+    const synced = await registry.syncExperiments(userId, registryInputs).catch(() => null);
+    if (synced) {
+      for (const l of base.lanes) {
+        l.mastery = l.mastery.map((m) => ({
+          ...m, proof: synced.proofs.get(`${l.lane}|${m.strategy}`) ?? null,
+        }));
+      }
+      base.experiments = {
+        trialCount: synced.trialCount,
+        trialFloorNote: registry.TRIAL_FLOOR_NOTE,
+        cohortsCollecting: synced.cohorts.filter((c) => c.status === 'collecting').length,
+        cohortsProven: synced.cohorts.filter((c) => c.status === 'proven').length,
+        cohortsFailed: synced.cohorts.filter((c) => c.status === 'failed').length,
+        heartbeatAlarms: base.lanes
+          .filter((l) => l.heartbeat?.alarm)
+          .map((l) => `${l.label}: ${l.heartbeat!.detail}`),
+      };
+    }
   }
   base.promotions = promotions;
   // Prop day grades beside the lanes (dynamic import, fail-soft to
@@ -776,8 +819,17 @@ export async function getBrainMonitorReport(userId: number): Promise<BrainMonito
       + ` — ${mastered} mastered, ${proving} proving`
       + (liveN ? `, ${liveN} switched live` : '') + (listedN ? `, ${listedN} listed` : '')
       + (top ? `; closest: ${top.strategy} (${top.trades} trades, ${top.game.etaLabel}${top.game.needed.length ? '; still needs: ' + top.game.needed.join(', ') : ''})` : '; no closed shadow record yet')
-      + (l.stalled ? ' ⚠️ STALLED: no opens in 48h while blocking' : '');
+      + (l.stalled ? ' ⚠️ STALLED: no opens in 48h while blocking' : '')
+      + (l.heartbeat?.alarm ? ` ${l.heartbeat.detail}` : '')
+      + (top?.proof ? `; proof: ${top.proof.label}` : '');
   });
+  if (base.experiments) {
+    const ex = base.experiments;
+    base.summary.push(
+      `Experiment registry: ${ex.trialCount} trials logged (${ex.trialFloorNote}); `
+      + `forward cohorts ${ex.cohortsCollecting} collecting / ${ex.cohortsProven} proven / ${ex.cohortsFailed} failed. `
+      + 'Mastered = screen pass; live/listing need forward-proven.');
+  }
   if (base.propDaily && base.propDaily.summary.days > 0) {
     const pd = base.propDaily.summary;
     base.summary.push(

@@ -75,6 +75,10 @@ export interface GateVerdict {
 export function liveSwitchGate(input: {
   on: boolean; confirm?: boolean; killSwitchOff: boolean;
   mastery: MasteryScore | null;
+  /** Forward-validation verdict (experiment-registry.ts, Dec 20).
+   *  Null/absent = registry off, old mastery-only gate. Present and
+   *  not proven = screen pass only, live stays locked. */
+  forward?: { proven: boolean; label: string } | null;
 }): GateVerdict {
   if (!input.on) return { ok: true, status: 200, gaps: [], checklist: [] };
   if (input.confirm !== true) {
@@ -97,11 +101,23 @@ export function liveSwitchGate(input: {
       error: `Not mastered yet — the live switch stays locked: ${gaps.join(' · ')}.`,
     };
   }
+  if (input.forward && !input.forward.proven) {
+    return {
+      ok: false, status: 422,
+      gaps: [`forward validation not proven yet — ${input.forward.label}`],
+      checklist: ['forward closes after the freeze clear the pre-registered bar (screen pass alone can be one-regime noise)'],
+      error: `Screen pass, not proven yet — the live switch stays locked: ${input.forward.label}.`,
+    };
+  }
   return { ok: true, status: 200, gaps: [], checklist: [] };
 }
 
-/** The listing gate: mastered AND a complete 4-week record. */
-export function listingGate(input: { mastery: MasteryScore | null }): GateVerdict {
+/** The listing gate: mastered AND a complete 4-week record AND
+ *  forward-proven when the experiment registry is on. */
+export function listingGate(input: {
+  mastery: MasteryScore | null;
+  forward?: { proven: boolean; label: string } | null;
+}): GateVerdict {
   const m = input.mastery;
   if (!m || m.stage !== 'mastered' || !m.game.listingReady) {
     const gaps = [
@@ -112,6 +128,14 @@ export function listingGate(input: { mastery: MasteryScore | null }): GateVerdic
     return {
       ok: false, status: 422, gaps, checklist: m?.game.sellNeeded ?? [],
       error: `Not listable yet: ${gaps.join(' · ')}.`,
+    };
+  }
+  if (input.forward && !input.forward.proven) {
+    return {
+      ok: false, status: 422,
+      gaps: [`forward validation not proven yet — ${input.forward.label}`],
+      checklist: ['forward closes after the freeze clear the pre-registered bar before this record is sold as proven'],
+      error: `Screen pass, not proven yet — listing stays locked: ${input.forward.label}.`,
     };
   }
   return { ok: true, status: 200, gaps: [], checklist: [] };
@@ -321,8 +345,15 @@ export async function setLiveSwitch(input: {
   // ON — fresh mastery, explicit confirm, kill switch clear.
   const mastery = (await laneMastery(lane, userId).catch(() => [] as MasteryScore[]))
     .find((m) => m.strategy === strategy) ?? null;
+  // Forward proof, synced fresh at tap time (registry off = null =
+  // old mastery-only gate; registry on + unreadable = fail closed).
+  const forward = mastery?.stage === 'mastered'
+    ? await import('./experiment-registry')
+      .then((r) => r.forwardProofFor(userId, lane, strategy))
+      .catch(() => ({ proven: false, label: 'forward proof could not be read — promotion stays locked until it answers' }))
+    : null;
   const gate = liveSwitchGate({
-    on, confirm: input.confirm, killSwitchOff: !brainLiveSwitchOn(), mastery,
+    on, confirm: input.confirm, killSwitchOff: !brainLiveSwitchOn(), mastery, forward,
   });
   if (!gate.ok) {
     await auditStage({
@@ -420,6 +451,9 @@ export interface StrategyListingSnapshot {
   };
   stageHistory: StageHistoryEntry[];
   lessons: { gaps: string[]; checklist: string[]; sellChecklist: string[] };
+  /** Forward-validation verdict at listing time (Dec 20). Null =
+   *  registry was off; the record is screen-pass only, said plain. */
+  proof: { proven: boolean; label: string } | null;
   disclaimer: string;
   frozenAt: string;
 }
@@ -429,6 +463,7 @@ export interface StrategyListingSnapshot {
 export function buildStrategyListingSnapshot(input: {
   lane: BrainLane; mastery: MasteryScore;
   stageHistory: StageHistoryEntry[]; nowMs?: number;
+  proof?: { proven: boolean; label: string } | null;
 }): StrategyListingSnapshot {
   const m = input.mastery;
   const iso = (ms: number | null) => (ms == null ? null : new Date(ms).toISOString());
@@ -442,6 +477,7 @@ export function buildStrategyListingSnapshot(input: {
     },
     stageHistory: input.stageHistory,
     lessons: { gaps: m.gaps, checklist: m.game.needed, sellChecklist: m.game.sellNeeded },
+    proof: input.proof ?? null,
     disclaimer: LISTING_DISCLAIMER,
     frozenAt: new Date(input.nowMs ?? Date.now()).toISOString(),
   };
@@ -503,7 +539,12 @@ export async function listStrategy(input: {
   };
   const mastery = (await laneMastery(lane, userId).catch(() => [] as MasteryScore[]))
     .find((m) => m.strategy === strategy) ?? null;
-  const gate = listingGate({ mastery });
+  const forward = mastery?.stage === 'mastered'
+    ? await import('./experiment-registry')
+      .then((r) => r.forwardProofFor(userId, lane, strategy))
+      .catch(() => ({ proven: false, label: 'forward proof could not be read — listing stays locked until it answers' }))
+    : null;
+  const gate = listingGate({ mastery, forward });
   if (!gate.ok || !mastery) {
     await auditStage({
       userId, lane, strategy, action: 'list', ok: false,
@@ -516,7 +557,7 @@ export async function listStrategy(input: {
   const prior = await getStageFlag(userId, lane, strategy);
 
   const history = await stageHistory(userId, lane, strategy);
-  const snapshot = buildStrategyListingSnapshot({ lane, mastery, stageHistory: history });
+  const snapshot = buildStrategyListingSnapshot({ lane, mastery, stageHistory: history, proof: forward });
   const price = clampPrice(input.priceVedd ?? 100);
   const monthly = input.priceVeddMonthly != null && Number(input.priceVeddMonthly) > 0
     ? clampPrice(Number(input.priceVeddMonthly)) : null;

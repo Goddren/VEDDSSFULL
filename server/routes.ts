@@ -18985,6 +18985,49 @@ Rules:
       res.json(await getPropDailyBrainReport((req.user as User).id));
     } catch (err: any) { res.status(500).json({ error: err.message }); }
   });
+  // Experiment registry + forward validation (experiment-registry.ts,
+  // Dec 20): append-only trial ledger + frozen forward cohorts.
+  // GET = registry report; POST = register a guard/recipe variant
+  // trial by hand (insert-if-absent, never rewritten). Kill switch
+  // EXPERIMENT_REGISTRY=off. Shadow/proof only — no orders, no flips.
+  app.get("/api/brain-monitor/experiments", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const { getExperimentReport } = await import('./services/experiment-registry');
+      res.json(await getExperimentReport((req.user as User).id));
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
+  app.post("/api/brain-monitor/experiments", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const reg = await import('./services/experiment-registry');
+      if (!reg.experimentRegistryOn()) return res.status(409).json({ error: "Experiment registry is switched off (EXPERIMENT_REGISTRY=off)" });
+      const str = (v: any, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+      const lane = str(req.body?.lane, 40);
+      const strategy = str(req.body?.strategy, 120);
+      const kind = str(req.body?.kind, 60);
+      const variantKey = str(req.body?.variantKey, 160);
+      if (!lane || !strategy || !kind || !variantKey) {
+        return res.status(400).json({ error: "lane, strategy, kind and variantKey are required" });
+      }
+      const created = await reg.registerTrial({
+        userId: (req.user as User).id, lane, strategy, kind, variantKey,
+        hypothesis: str(req.body?.hypothesis, 500),
+        params: req.body?.params && typeof req.body.params === 'object' && !Array.isArray(req.body.params)
+          ? req.body.params : null,
+        costModel: str(req.body?.costModel, 200) || undefined,
+        sampleTarget: Number.isFinite(Number(req.body?.sampleTarget)) && req.body?.sampleTarget != null
+          ? Math.floor(Number(req.body.sampleTarget)) : null,
+        stopRule: str(req.body?.stopRule, 500),
+      });
+      res.status(created ? 201 : 200).json({
+        ok: true, created,
+        note: created ? 'trial registered — it counts toward the deflated bar from now on'
+          : 'already registered — the ledger is append-only, nothing was rewritten',
+        trialCount: await reg.countTrials((req.user as User).id),
+      });
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
   // Prediction grades (dead sections wired Dec 14): BTC 5-min,
   // Polymarket sentiment, Kalshi brackets, sports edge — graded vs
   // real outcomes, shadow only.

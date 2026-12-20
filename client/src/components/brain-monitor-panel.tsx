@@ -32,11 +32,21 @@ interface StageFlag {
   liveEnabled: boolean; liveSince: string | null;
   listingId: number | null; listedAt: string | null;
 }
+interface StrategyProof {
+  label: string; trialsLogged: number;
+  forward: {
+    status: "collecting" | "proven" | "failed"; frozenAt: string;
+    n: number; targetN: number; avgR: number | null; winRate: number | null;
+    tStat: number | null; zCrit: number; trialsAtFreeze: number;
+    reasons: string[];
+  } | null;
+}
 interface Mastery {
   strategy: string; trades: number; avgR: number | null; winRate: number | null;
   losingWeeks: number; maxDrawdownPct: number | null;
   stage: "learning" | "proving" | "mastered"; gaps: string[]; game: Game;
   stageFlag?: StageFlag | null;
+  proof?: StrategyProof | null;
 }
 interface WinMindLane {
   lane: string; on: boolean; active: boolean;
@@ -51,6 +61,7 @@ interface Lane {
   lane: string; label: string; grades24h: number; gradesTotal?: number; blocks24h: number;
   warns24h: number; explores24h: number; lastOpenAt: string | null;
   stalled: boolean; mastery: Mastery[];
+  heartbeat?: { lane: string; alarm: boolean; detail: string } | null;
   sources?: Array<{ label: string; rows: number; note: string }>;
   wired?: boolean; sourceNote?: string;
   winMind?: WinMindLane | null;
@@ -86,6 +97,11 @@ interface Monitor {
   switches: { explore: boolean; lessonDecay: boolean; autoPromote: boolean; liveSwitch?: boolean; winMindActive?: boolean; propPnlBrain?: boolean };
   tradesLearned?: { count: number; winRate: number | null; source: string };
   lanes: Lane[];
+  experiments?: {
+    trialCount: number; trialFloorNote: string;
+    cohortsCollecting: number; cohortsProven: number; cohortsFailed: number;
+    heartbeatAlarms: string[];
+  } | null;
   propDaily?: PropDaily | null;
   promotions: Array<{ lane: string; strategy: string; detail: string; sharedN: number | null; deltaR: number | null; appliedAt: string; revertedAt: string | null }>;
   summary: string[];
@@ -257,6 +273,28 @@ function StrategyCard({ lane, laneLabel, m, liveSwitchOn }: {
         <Bar label="To sell" pct={g.sellPct} tone="bg-amber-400" />
       </div>
       <p className="mt-2 text-xs text-muted-foreground">⏱ {g.etaLabel}</p>
+      {m.proof && (
+        <p className="mt-1.5 text-xs">
+          <span className={`rounded-full px-2 py-0.5 font-semibold ${
+            m.proof.label === "proven (forward)"
+              ? "bg-emerald-500/20 text-emerald-300"
+              : m.proof.label.startsWith("screen pass")
+                ? "bg-sky-500/20 text-sky-300"
+                : m.proof.label.startsWith("forward failed")
+                  ? "bg-red-500/20 text-red-300"
+                  : "bg-muted text-muted-foreground"
+          }`}>
+            🧪 {m.proof.label}
+          </span>{" "}
+          <span className="text-muted-foreground">
+            {m.proof.forward
+              ? `forward ${m.proof.forward.n}/${m.proof.forward.targetN} closes since freeze`
+                + (m.proof.forward.avgR != null ? ` · ${m.proof.forward.avgR >= 0 ? "+" : ""}${m.proof.forward.avgR.toFixed(2)}R` : "")
+                + ` · significance bar t≥${m.proof.forward.zCrit.toFixed(2)} (deflated for ${m.proof.forward.trialsAtFreeze} trials searched)`
+              : `${m.proof.trialsLogged} trials logged registry-wide — mastered is a screen pass, forward closes after a freeze are the proof`}
+          </span>
+        </p>
+      )}
       {g.needed.length > 0 && (
         <div className="mt-2">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Last things needed to go live</p>
@@ -288,8 +326,8 @@ function StrategyCard({ lane, laneLabel, m, liveSwitchOn }: {
         ) : (
           <Button
             size="sm"
-            disabled={busy || !mastered || !liveSwitchOn}
-            title={!liveSwitchOn ? "Live switch is off (BRAIN_LIVE_SWITCH=off)" : !mastered ? "Master the bar first — checklist above" : undefined}
+            disabled={busy || !mastered || !liveSwitchOn || (m.proof != null && m.proof.label !== "proven (forward)")}
+            title={!liveSwitchOn ? "Live switch is off (BRAIN_LIVE_SWITCH=off)" : !mastered ? "Master the bar first — checklist above" : m.proof != null && m.proof.label !== "proven (forward)" ? `Screen pass, not proven yet — ${m.proof.label}` : undefined}
             onClick={() => setConfirmOpen(true)}
           >
             💸 Switch live
@@ -303,8 +341,8 @@ function StrategyCard({ lane, laneLabel, m, liveSwitchOn }: {
           <Button
             size="sm"
             variant="outline"
-            disabled={busy || !g.listingReady}
-            title={!g.listingReady ? "Needs mastered + a full 4-week record — checklist above" : undefined}
+            disabled={busy || !g.listingReady || (m.proof != null && m.proof.label !== "proven (forward)")}
+            title={!g.listingReady ? "Needs mastered + a full 4-week record — checklist above" : m.proof != null && m.proof.label !== "proven (forward)" ? `Screen pass, not proven yet — ${m.proof.label}` : undefined}
             onClick={() => setListOpen(true)}
           >
             🏪 List in Marketplace
@@ -669,7 +707,7 @@ export function BrainMonitorPanel({ className = "" }: { className?: string }) {
         Self-teaching {data.switches.explore ? "on (explore tests running)" : "explore off"} ·
         lessons fade without fresh proof {data.switches.lessonDecay ? "on" : "off"} ·
         proven recipes promote themselves in shadow {data.switches.autoPromote ? "on" : "off"}.
-        Mastered = 50+ trades over a 7+ day record, +0.2R avg, 40%+ wins, no losing week in the last 4, drawdown under 10%.
+        Mastered = screen pass (50+ trades over a 7+ day record, +0.2R avg, 40%+ wins, no losing week in the last 4, drawdown under 10%) — forward closes after the freeze are the proof.
         Sellable = mastered + a full 4-week record + listing ready. ETAs are pace estimates, not promises.
         Going live and listing are your taps on each card — nothing flips itself, and the kill switch is always instant.
       </p>
@@ -687,6 +725,7 @@ export function BrainMonitorPanel({ className = "" }: { className?: string }) {
                 </span>
               )}
               {l.stalled && <span className="font-medium text-red-400">⚠️ Stalled — no opens in 48h while blocking</span>}
+              {l.heartbeat?.alarm && <span className="font-medium text-red-400">{l.heartbeat.detail}</span>}
             </div>
             <div className="mt-2 flex gap-3">
               <Bar label="Engine to live" pct={l.game.livePct} tone="bg-emerald-400" />
@@ -719,6 +758,26 @@ export function BrainMonitorPanel({ className = "" }: { className?: string }) {
           </div>
         ))}
       </div>
+      {data.experiments && (
+        <div className="mt-3 rounded-lg border border-sky-400/30 bg-sky-500/5 p-3">
+          <p className="text-sm font-bold">🧪 Experiment registry — proof, not just screens</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {data.experiments.trialCount} trials logged ({data.experiments.trialFloorNote}).
+            Every variant searched counts, so a winner has to clear a significance bar deflated
+            for the search — best-of-hundreds noise don't get crowned. Mastered = screen pass:
+            the strategy freezes, then {50} fresh forward closes decide proven or failed.
+            Live and listing taps stay locked until forward-proven.
+          </p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px]">
+            <span className="rounded-full border border-border px-2 py-0.5">forward collecting: {data.experiments.cohortsCollecting}</span>
+            <span className="rounded-full border border-emerald-500/40 px-2 py-0.5">proven: {data.experiments.cohortsProven}</span>
+            <span className="rounded-full border border-red-500/40 px-2 py-0.5">failed: {data.experiments.cohortsFailed}</span>
+            {data.experiments.heartbeatAlarms.map((a) => (
+              <span key={a} className="rounded-full border border-red-500/40 px-2 py-0.5 text-red-300">{a}</span>
+            ))}
+          </div>
+        </div>
+      )}
       <StrategyMatrixSection />
       <PropDailySection propDaily={data.propDaily} />
       {data.promotions.length > 0 && (
