@@ -17,8 +17,7 @@ import { ListenButton } from "@/components/listen-button";
    teaches guarding, stairs teach the journey, and so on (see
    pickBreakdownVisual in @shared/lesson-breakdown). Steps light up
    in order, synced to the lesson's G-voice audio; tap any step/node
-   and the audio seeks there. No recorded audio (44-day): steps
-   auto-walk and Listen reads the lesson. Steps come from the
+   and the audio seeks there. G-voice audio only — never robotic device speech. Steps come from the
    lesson's own sections/takeaways — never invented copy. */
 
 const GOLD = "#f5b921", GREEN = "#2fbf71", RED = "#e5484d";
@@ -29,6 +28,8 @@ type VisualProps = {
   steps: BreakdownStep[];
   step: number;
   title: string;
+  /** Current sentence subject — candle shape follows what is explained. */
+  subjectText?: string;
   centerLabel?: string;
   onStep: (i: number) => void;
 };
@@ -49,11 +50,11 @@ function short(s: string, n = 11) {
 
 /* 1 — Candle map: candles print left to right, entry line, target
    zone up top, stop zone below. Chart lessons look like a chart. */
-function CandleVisual({ steps, step, title, onStep }: VisualProps) {
+function CandleVisual({ steps, step, title, subjectText, onStep }: VisualProps) {
   const n = steps.length;
   // Subject shape: doji = tiny body/long wicks, hammer = long lower
   // wick, engulfing = small then big body, breakout = range then jump.
-  const t = title.toLowerCase();
+  const t = `${title} ${subjectText || ""}`.toLowerCase();
   const closes = /doji/.test(t) ? [132, 130, 133, 131, 132, 130]
     : /hammer|hanging/.test(t) ? [96, 92, 94, 90, 92, 88]
     : /engulfing/.test(t) ? [140, 132, 148, 112, 104, 92]
@@ -485,7 +486,6 @@ export function LessonBreakdown({
   const [audioError, setAudioError] = useState(false);
   const [manual, setManual] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const ttsRef = useRef<{ cancelled: boolean }>({ cancelled: true });
 
   useEffect(() => { setStep(0); setCue(0); setPlaying(false); setManual(false); audioRef.current?.pause(); }, [title]);
 
@@ -537,37 +537,8 @@ export function LessonBreakdown({
       : seekFractionForStep(i, steps.length);
     if (chapters.length >= 2 && chapters[i]) {
       setCue(chapters[i].cueStart);
-      if (!hasAudio && playing && cues.length) speakCuesFrom(chapters[i].cueStart);
     }
     if (a && hasAudio && a.duration > 0) a.currentTime = frac * a.duration;
-  };
-
-  // 44-day (no recorded track): device speech reads cue by cue and
-  // the animation/description advance on each sentence end, so the
-  // picture still matches the voice instead of a blind timer.
-  const speakCuesFrom = (from: number) => {
-    if (!("speechSynthesis" in window) || !cues.length) return;
-    window.speechSynthesis.cancel();
-    const session = { cancelled: false };
-    ttsRef.current = session;
-    setManual(false);
-    setPlaying(true);
-    const speakAt = (i: number) => {
-      if (session.cancelled) return;
-      if (i >= cues.length) { setPlaying(false); return; }
-      setCue(i);
-      if (chapters.length >= 2) setStep(chapterIndexForProgress(cues[i].start + 0.000001, chapters));
-      const u = new SpeechSynthesisUtterance(cues[i].text);
-      u.onend = () => speakAt(i + 1);
-      u.onerror = () => { if (!session.cancelled) setPlaying(false); };
-      window.speechSynthesis.speak(u);
-    };
-    speakAt(from);
-  };
-  const stopCues = () => {
-    ttsRef.current.cancelled = true;
-    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-    setPlaying(false);
   };
 
   const toggleAudio = () => {
@@ -582,11 +553,14 @@ export function LessonBreakdown({
       <div className="flex items-center justify-between mb-1">
         <p className="text-xs sm:text-sm font-extrabold tracking-[0.18em]" style={{ color: GOLD }}>
           ANIMATED BREAKDOWN · {BREAKDOWN_VISUAL_LABELS[visual].toUpperCase()}
+          <span className="block text-[11px] tracking-normal normal-case text-white/60 font-semibold mt-0.5">
+            Showing: {(currentCue?.heading || current.heading)}
+          </span>
         </p>
         <span className="text-xs text-white/60 font-semibold">Step {step + 1}/{steps.length}</span>
       </div>
 
-      <Visual steps={steps} step={step} title={title} centerLabel={centerLabel} onStep={seekStep} />
+      <Visual steps={steps} step={step} title={title} subjectText={`${currentCue?.heading || current.heading} ${currentCue?.text || current.body}`} centerLabel={centerLabel} onStep={seekStep} />
 
       <div className="h-1.5 rounded-full bg-white/15 overflow-hidden mb-4">
         <div className="h-full rounded-full transition-all duration-500"
@@ -611,20 +585,14 @@ export function LessonBreakdown({
       )}
 
       <div className="flex items-center gap-3 mt-4 flex-wrap">
-        {hasAudio ? (
-          <button onClick={toggleAudio} data-testid="breakdown-audio-toggle"
+        {audioUrl ? (
+          <button onClick={() => { if (audioError) { setAudioError(false); audioRef.current?.load(); } toggleAudio(); }} data-testid="breakdown-audio-toggle"
             className="flex items-center gap-2 rounded-full bg-[#e5484d] hover:bg-[#d63a3f] text-white font-bold px-5 py-2.5 text-sm">
             {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-            {playing ? "Pause" : "Listen"}
-          </button>
-        ) : cues.length ? (
-          <button onClick={() => (playing ? stopCues() : speakCuesFrom(cue))} data-testid="breakdown-tts-toggle"
-            className="flex items-center gap-2 rounded-full bg-[#e5484d] hover:bg-[#d63a3f] text-white font-bold px-5 py-2.5 text-sm">
-            {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-            {playing ? "Pause" : "Listen"}
+            {playing ? "Pause" : audioError ? "G's voice warming up — retry" : "Listen"}
           </button>
         ) : listenText ? (
-          <ListenButton text={listenText} />
+          <ListenButton text={listenText} requireRecordedVoice />
         ) : null}
         <div className="flex items-center gap-1 ml-auto">
           <button aria-label="Previous step" onClick={() => seekStep(Math.max(0, step - 1))}
@@ -647,7 +615,7 @@ export function LessonBreakdown({
           ? "Words on screen match G's voice — tap any step and the audio jumps to that part."
           : "Tap any step to walk the concept."}
       </p>
-      {hasAudio && (
+      {audioUrl && (
         <audio ref={audioRef} src={audioUrl} preload="metadata"
           onTimeUpdate={(e) => {
             const a = e.currentTarget;

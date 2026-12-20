@@ -19,6 +19,7 @@ import { storage } from "./storage";
 import { User, userApiKeys, users, subscriptionPlans, optionsEngineTrades } from "@shared/schema";
 import { safeDisplayName } from "@shared/display-name";
 import { COURSE14_NARRATION } from "@shared/course14-narration";
+import { journeyNarrationText } from "@shared/journey-narration";
 import { TOKEN_REWARDS, REFERRAL_SUBSCRIPTION_BASE_CREDITS, tierCommissionCredits, resolveAmbassadorTier } from "@shared/token-rewards";
 import { ACADEMY_COURSES, ACADEMY_LESSONS, ACADEMY_PROOF_LINE, COURSE14_PROOF_LINE, ORG_NAME, OUTCOMES_EMPTY_STATE, TESTIMONIAL_EMPTY_STATE } from "@shared/academy-proof";
 import { creditWalletWithCap } from "./services/wallet-cap";
@@ -26395,6 +26396,31 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Unknown error' });
+    }
+  });
+
+  // GET 44-day G-voice narration (Dec 20, 2026): canonical curriculum
+  // text, generated+cached mp3 in G's voice — never robotic device
+  // speech. Auth + unlocked-day gate matches the day lesson route.
+  app.get("/api/ambassador/content-flow/day/:dayNumber/narration", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+    try {
+      const dayNumber = parseInt(req.params.dayNumber);
+      if (isNaN(dayNumber) || dayNumber < 1 || dayNumber > 44) return res.status(400).json({ error: "Invalid day number (1-44)" });
+      const stats = await storage.getAmbassadorContentStats(req.user!.id);
+      const currentDay = stats?.currentDay || 1;
+      if (!(dayNumber === 1 || dayNumber <= currentDay)) return res.status(403).json({ error: "Day locked" });
+      const { ambassadorContentCurriculum } = await import('./ambassador-content-data');
+      const lesson = ambassadorContentCurriculum.find(l => l.dayNumber === dayNumber);
+      if (!lesson) return res.status(404).json({ error: "Lesson not found" });
+      const { ensureGVoiceNarration } = await import('./services/devotional-narration');
+      const file = await ensureGVoiceNarration(`journey44-day-${dayNumber}`, journeyNarrationText(lesson));
+      res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400' });
+      const { createReadStream } = await import('fs');
+      createReadStream(file).pipe(res);
+    } catch (err: any) {
+      console.warn('[journey44-narration] failed:', err?.message);
+      res.status(503).json({ error: "G's voice is warming up — try Listen again in a minute." });
     }
   });
 

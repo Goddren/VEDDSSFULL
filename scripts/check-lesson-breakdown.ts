@@ -6,7 +6,7 @@ import {
   buildBreakdownSteps, firstSentences, wheelLabel,
   stepIndexForProgress, seekFractionForStep, BREAKDOWN_MAX_STEPS,
   pickBreakdownVisual, pickStepVisual, BREAKDOWN_VISUAL_LABELS,
-  buildNarrationCues, buildNarrationChapters, cueIndexForProgress, chapterIndexForProgress, spokenWeight, splitSentences,
+  buildNarrationCues, buildNarrationChapters, cueIndexForProgress, chapterIndexForProgress, spokenWeight, splitSentences, subjectHeading,
 } from "../shared/lesson-breakdown";
 
 let pass = 0, fail = 0;
@@ -52,7 +52,7 @@ ok("devotional wired", read("client/src/pages/devotional.tsx").includes("<Lesson
 const comp = read("client/src/components/lesson-breakdown.tsx");
 ok("component syncs audio playhead", comp.includes("onTimeUpdate") && comp.includes("cueIndexForProgress"));
 ok("component tap-step seeks audio", comp.includes("chapters[i].start"));
-ok("SW v408", read("client/public/sw.js").includes("vedd-v408"));
+ok("SW v412", read("client/public/sw.js").includes("vedd-v412"));
 
 /* Varied mechanisms (Chris correction): concept picks the visual. */
 const pick = (title: string, body = "") =>
@@ -134,7 +134,20 @@ for (const f of ["workforce-academy","ambassador-training","content-flow-day","d
   ok(`${f} passes narration transcript`, read(`client/src/pages/${f}.tsx`).includes("narration="));
 }
 ok("component shows exact spoken sentence", comp.includes("currentCue.text"));
-ok("44-day TTS advances per sentence", comp.includes("speakCuesFrom") && comp.includes("u.onend"));
+/* 44-day G voice + no robotic anywhere in University (Dec 20). */
+ok("breakdown has NO robotic speech", !comp.includes("speechSynthesis"));
+ok("44-day G narration endpoint wired", read("client/src/pages/content-flow-day.tsx").includes("/narration") && read("server/routes.ts").includes("journey44-day-"));
+ok("44-day canonical shared narration", read("client/src/pages/content-flow-day.tsx").includes("journeyNarrationSegments") && read("server/routes.ts").includes("journeyNarrationText"));
+ok("ambassador Listen G-only", read("client/src/pages/ambassador-training.tsx").includes("ambassadorAudioFor(lesson.id)} requireRecordedVoice"));
+ok("workforce Listen G-only", read("client/src/pages/workforce-academy.tsx").includes("requireRecordedVoice />"));
+/* Explainers show the subject, not random charts (Dec 20). */
+ok("no-signal lesson = pipeline not random", pick("Zebra Quantum Banana") === "pipeline");
+ok("commission lesson beats chart mention", pick("Earn Commission Sharing Charts") === "network");
+ok("incidental chart word no step flip", pickStepVisual({ heading: "Key point 2", body: "Share the chart with your team and follow up." }, "network") === "network");
+ok("explicit stop loss step = candle", pickStepVisual({ heading: "Key point 2", body: "Place your stop loss below the swing low." }, "network") === "candle");
+ok("subject heading from own clause", subjectHeading("Build trust first: teach before you pitch anyone.") === "Build trust first");
+ok("ambassador headings subject-derived", read("client/src/pages/ambassador-training.tsx").includes("subjectHeading(point)"));
+ok("explainer names subject shown", comp.includes("Showing:"));
 
 /* Spoken-time calibration (Dec 19 audit): pauses + numbers cost time. */
 ok("short sentence pause weighs", spokenWeight("Go.") > 2.5);

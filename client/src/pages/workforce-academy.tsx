@@ -1473,7 +1473,7 @@ function LessonPlayer({
             <div className="flex items-center gap-3 mb-6 flex-wrap">
               <h2 className="text-xl font-bold text-white">{lesson.title}</h2>
               <span className="text-xs text-gray-500 flex items-center gap-1"><Clock className="w-3 h-3" />{lesson.timeEstimate}</span>
-              <ListenButton text={lessonListenText} audioUrl={lesson.media?.audioUrl ?? academyAudioFor(courseId, lesson.number)} requireRecordedVoice={courseId === 14} />
+              <ListenButton text={lessonListenText} audioUrl={lesson.media?.audioUrl ?? academyAudioFor(courseId, lesson.number)} requireRecordedVoice />
               <ShareButton title={lesson.title}
                 text={lessonShareText(lesson.title, `${courseTitle} — Lesson ${lesson.number}. Read it or listen in G's voice.`)}
                 url={lessonShareUrl("academy", String(courseId), lesson.number)} />
