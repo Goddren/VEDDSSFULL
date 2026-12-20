@@ -688,11 +688,14 @@ export async function gradeCryptoShadowCloses(userId: number): Promise<number> {
 
 // ── entry lane ──────────────────────────────────────────────────────────────
 const _lastRun = new Map<number, number>();
-export async function runCryptoShadowAll(userId: number, cfg: any, symbols: string[], chain: string, slippageCapBps: number, deps: ShadowDeps): Promise<{ opened: number; closed: number; costFloorSkips: number }> {
-  if (!shadowAllEnabled()) return { opened: 0, closed: 0, costFloorSkips: 0 };
+export async function runCryptoShadowAll(userId: number, cfg: any, symbols: string[], chain: string, slippageCapBps: number, deps: ShadowDeps): Promise<{ opened: number; closed: number; costFloorSkips: number; capBlocked: boolean; capOpen: number; capLimit: number }> {
+  // capBlocked/capOpen/capLimit (Dec 19): hitting CRYPTO_SHADOW_MAX_OPEN
+  // used to break silently — no stamp, lane looked idle. The caller stamps
+  // open/cap on the entry-truth heartbeat.
+  if (!shadowAllEnabled()) return { opened: 0, closed: 0, costFloorSkips: 0, capBlocked: false, capOpen: 0, capLimit: MAX_OPEN() };
   await ensureCryptoShadowTables();
   const closed = await resolveCryptoShadowTrades(userId).catch(() => 0);
-  if (Date.now() - (_lastRun.get(userId) || 0) < EVERY_MS()) return { opened: 0, closed, costFloorSkips: 0 };
+  if (Date.now() - (_lastRun.get(userId) || 0) < EVERY_MS()) return { opened: 0, closed, costFloorSkips: 0, capBlocked: false, capOpen: 0, capLimit: MAX_OPEN() };
   _lastRun.set(userId, Date.now());
 
   const { isTokenizedAsset, underlyingOf, paperMaxHoursFor } = await import('./crypto-paper');
@@ -713,6 +716,7 @@ export async function runCryptoShadowAll(userId: number, cfg: any, symbols: stri
   const lo = num('CRYPTO_PAPER_SL_MIN', 1.5), hi = num('CRYPTO_PAPER_SL_MAX', 12), atrMult = num('CRYPTO_SL_ATR_MULT', 1.5), rr = num('CRYPTO_MIN_RR', 2);
   let opened = 0;
   let costFloorSkips = 0;
+  let capBlocked = false;
   const shadowCfg = { ...cfg, directionFilter: 'both' };
   // Watch plans (crypto-watch-plans.ts): the plan layer's per-cycle
   // deep-call budget is created here, once, and shared across every
@@ -736,7 +740,7 @@ export async function runCryptoShadowAll(userId: number, cfg: any, symbols: stri
   const planStrategyKeys = new Set([...Object.keys(deps.runners), 'composite_autonomous']);
 
   for (const symbol of symbols) {
-    if (open.length >= MAX_OPEN()) break;
+    if (open.length >= MAX_OPEN()) { capBlocked = true; break; }
     if (isTokenizedAsset(symbol)) continue;
     const uni = deps.universe(symbol);
     if (!uni?.poolAddress) continue;
@@ -768,7 +772,7 @@ export async function runCryptoShadowAll(userId: number, cfg: any, symbols: stri
     const vol24 = bars.slice(-24).reduce((a, b) => a + (b.v || 0) * (b.c || 0), 0);
 
     for (const sig of signals) {
-      if (open.length >= MAX_OPEN()) break;
+      if (open.length >= MAX_OPEN()) { capBlocked = true; break; }
       const strat = sig.strategy;
       if (open.filter((o) => o.strategy === strat).length >= MAX_PER_STRAT()) continue;
       if (open.some((o) => o.strategy === strat && o.underlying === und)) continue;
@@ -959,5 +963,5 @@ export async function runCryptoShadowAll(userId: number, cfg: any, symbols: stri
       opened++;
     }
   }
-  return { opened, closed, costFloorSkips };
+  return { opened, closed, costFloorSkips, capBlocked, capOpen: open.length, capLimit: MAX_OPEN() };
 }

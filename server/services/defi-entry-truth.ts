@@ -95,3 +95,61 @@ export function defiUniverseOpts(): { minLiquidityUsd: number; minVolume24Usd: n
     pages: Math.floor(num('DEFI_UNIVERSE_PAGES', 5)),
   };
 }
+
+// ── Paper max-open cap (Dec 19, 2026) ───────────────────────────────────────
+// Traced: config maxOpenTrades=3 was never the paper cap. checkSafetyGates
+// counted the LIVE table (cryptocom_engine_trades) in paper mode, the paper
+// insert path used CRYPTO_PAPER_MAX_OPEN with a default of 12, the ORB paper
+// lane never saw the config at all, eviction at 7 open / cap 3 freed one and
+// inserted one (stayed at 7 forever), and there was no lock, so concurrent
+// entries could both pass the count. 7 paper trades sat open over a cap of 3.
+//
+// Rule now: effective paper cap = min(config maxOpenTrades, env
+// CRYPTO_PAPER_MAX_OPEN when explicitly set). Env unset no longer means 12 —
+// the config is the cap; no config threaded means the schema default 3.
+// Kill switch DEFI_PAPER_CAP_FROM_CONFIG=off restores the legacy env-only
+// cap (env value, default 12) exactly.
+
+export function defiPaperCapFromConfigOn(): boolean {
+  return process.env.DEFI_PAPER_CAP_FROM_CONFIG !== 'off';
+}
+
+const posIntOrNull = (v: unknown): number | null => {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+
+/** Effective paper max-open. `envRaw` is injectable for checks. */
+export function effectivePaperCap(
+  configMaxOpen?: number | null,
+  envRaw: string | undefined = process.env.CRYPTO_PAPER_MAX_OPEN,
+): number {
+  const envCap = envRaw != null && String(envRaw).trim() !== '' ? posIntOrNull(envRaw) : null;
+  if (!defiPaperCapFromConfigOn()) return envCap ?? 12; // legacy env-only cap
+  const cfgCap = posIntOrNull(configMaxOpen);
+  if (cfgCap != null && envCap != null) return Math.min(cfgCap, envCap);
+  return cfgCap ?? envCap ?? 3; // schema default max_open_trades=3
+}
+
+export type PaperCapDecision = 'allow' | 'evict_then_allow' | 'block_over_cap';
+
+/** At exactly the cap, one flat eviction may free the slot (insert lands
+ *  back AT the cap). Already OVER the cap is a hard block — no evict-and-
+ *  insert churn that keeps the book over; entries resume once closes /
+ *  resolves bring the open count back to the cap. */
+export function paperCapDecision(openCount: number, cap: number): PaperCapDecision {
+  if (openCount > cap) return 'block_over_cap';
+  if (openCount === cap) return 'evict_then_allow';
+  return 'allow';
+}
+
+/** The stamped block reason: open/cap always named, shadow count recounted
+ *  alongside (separate learning lane, own cap — it never eats paper slots). */
+export function paperCapBlockReason(i: {
+  openCount: number; cap: number; configMaxOpen?: number | null;
+  envRaw?: string | undefined; shadowOpenCount?: number | null; overCap: boolean;
+}): string {
+  const env = i.envRaw != null && String(i.envRaw).trim() !== '' ? i.envRaw : 'unset';
+  const shadow = i.shadowOpenCount != null ? `, shadow open ${i.shadowOpenCount} (separate lane, not counted)` : '';
+  return `paper cap block: open ${i.openCount}/${i.cap}${i.overCap ? ' — already over cap, hard block until closes bring it down' : ' — slots full, no flat trade to evict'} (config maxOpenTrades=${i.configMaxOpen ?? 'none'}, CRYPTO_PAPER_MAX_OPEN=${env}${shadow})`;
+}

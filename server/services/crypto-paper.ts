@@ -18,6 +18,7 @@
 // startBalance, walletAddress } — no schema change, no config allow-list.
 // ─────────────────────────────────────────────────────────────────────────────
 import { pool } from '../db';
+import { effectivePaperCap, paperCapDecision, paperCapBlockReason } from './defi-entry-truth';
 
 export interface PaperSettings { enabled: boolean; startBalance: number; walletAddress?: string | null; startedAt?: number }
 const DEFAULTS: PaperSettings = { enabled: false, startBalance: 1000 };
@@ -27,7 +28,10 @@ const PAPER_MAX_HOURS = () => Math.max(1, Number(process.env.CRYPTO_PAPER_MAX_HO
 // Paper is the "what live would do" record, so it only holds trades the live
 // DeFi rail could actually take. Each rule has an env kill switch.
 
-/** Open paper trade cap (paper had none; 24 sat open for days). */
+/** Legacy env-only paper cap (default 12). Since Dec 19 the cap comes from
+ *  config maxOpenTrades via effectivePaperCap (defi-entry-truth.ts):
+ *  min(config, env when set). This stays only as the
+ *  DEFI_PAPER_CAP_FROM_CONFIG=off restore path. */
 export const PAPER_MAX_OPEN = () => Math.max(1, Math.floor(Number(process.env.CRYPTO_PAPER_MAX_OPEN ?? 12)));
 
 /** Time limit by the runner's timeframe: 5m/15m runners 24h, 1h runners 72h.
@@ -120,7 +124,16 @@ export async function savePaperSettings(userId: number, patch: Partial<PaperSett
   return next;
 }
 
-/** Record a paper entry. Returns false (with a reason) when one is already open on this token. */
+export interface PaperCapBlockInfo { openCount: number; cap: number; shadowOpenCount: number | null }
+
+/** Record a paper entry. Returns false (with a reason) when one is already open on this token.
+ *  Cap (Dec 19): effective cap = min(config maxOpenTrades threaded by the
+ *  caller, CRYPTO_PAPER_MAX_OPEN when set) — see effectivePaperCap. The
+ *  count, dedupe, eviction decision and insert all run under a per-user
+ *  advisory lock with a fresh recount of paper AND shadow opens, so two
+ *  concurrent entries (main lane + ORB) can never both slip past the cap.
+ *  Already over cap = hard block, stamped with open/cap in the reason and
+ *  the structured fields. Kill: DEFI_PAPER_CAP_FROM_CONFIG=off. */
 export async function openPaperTrade(t: {
   userId: number; symbol: string; chain: string; tokenAddress?: string | null; poolAddress?: string | null;
   strategy?: string | null; score?: number | null; entry: number; slPct: number; tpPct: number;
@@ -129,15 +142,14 @@ export async function openPaperTrade(t: {
   liquidityUsd?: number | null;
   /** 'long' (default) or 'short'. Shorts are PAPER-ONLY (DeFi spot on Base can't short) so the brain learns from falling markets too. */
   direction?: 'long' | 'short';
-}): Promise<{ ok: boolean; reason?: string; id?: number }> {
+  /** Engine config maxOpenTrades — the paper cap source (Dec 19). Every
+   *  caller must thread it (main lane + ORB); missing = schema default 3. */
+  maxOpenTrades?: number | null;
+}): Promise<{ ok: boolean; reason?: string; id?: number; capBlocked?: boolean; openCount?: number; cap?: number; shadowOpenCount?: number | null }> {
   await ensurePaperTable();
   const dir = t.direction === 'short' ? 'short' : 'long';
   if (dir === 'short' && !paperShortsAllowed()) return { ok: false, reason: 'short signal not recorded — Base spot is long-only (CRYPTO_PAPER_SHORTS=on to record)' };
   if (isTokenizedAsset(t.symbol)) return { ok: false, reason: 'tokenized stock / RWA excluded (CRYPTO_EXCLUDE_RWA)' };
-  const { rows: openRows } = await pool.query(`SELECT id, symbol FROM crypto_paper_trades WHERE user_id=$1 AND status='open'`, [t.userId]);
-  const und = underlyingOf(t.symbol);
-  const same = openRows.find((r: any) => underlyingOf(r.symbol) === und);
-  if (same) return { ok: false, reason: same.symbol.toUpperCase() === t.symbol.toUpperCase() ? 'already holding a paper position in this token' : `already holding ${same.symbol} (same underlying ${und})` };
   const stop = dir === 'short' ? t.entry * (1 + t.slPct / 100) : t.entry * (1 - t.slPct / 100);
   const target = dir === 'short' ? t.entry * (1 - t.tpPct / 100) : t.entry * (1 + t.tpPct / 100);
   // Round-trip cost from the pool's liquidity (fee tier + slippage + impact + gas,
@@ -151,23 +163,84 @@ export async function openPaperTrade(t: {
   if (!defiCostFloorOk(t.slPct, costBps)) {
     return { ok: false, reason: `cost floor: stop ${t.slPct.toFixed(2)}% is under ${defiCostFloorMult()}x the ${(costBps / 100).toFixed(2)}% round-trip cost` };
   }
-  if (openRows.length >= PAPER_MAX_OPEN()) {
-    const freed = await evictOldestFlat(t.userId);
-    if (!freed) return { ok: false, reason: `paper slots full (${PAPER_MAX_OPEN()}) and no flat trade to evict` };
+  const cap = effectivePaperCap(t.maxOpenTrades);
+  const und = underlyingOf(t.symbol);
+  // ── Cap claim under lock ────────────────────────────────────────────────
+  // Recount AFTER taking the lock: the pre-lock count is exactly what raced
+  // (main lane + ORB + a second process all seeing "2/3" and inserting).
+  // Shadow opens are recounted in the same breath and stamped on a block —
+  // the shadow lane keeps its own cap (CRYPTO_SHADOW_MAX_OPEN) and never
+  // eats a paper slot, but a cap block must show both books, not go silent.
+  const client = await pool.connect();
+  let insertedId: number | undefined;
+  let evicted: EvictedPaper | null = null;
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1, $2)', [918274100, t.userId]);
+    const { rows: openRows } = await client.query(
+      `SELECT id, symbol FROM crypto_paper_trades WHERE user_id=$1 AND status='open'`, [t.userId]);
+    let shadowOpenCount: number | null = null;
+    try {
+      const reg = await client.query(`SELECT to_regclass('public.crypto_shadow_trades') AS t`);
+      if (reg.rows[0]?.t) {
+        const sc = await client.query(
+          `SELECT count(*)::int AS n FROM crypto_shadow_trades WHERE user_id=$1 AND status='open'`, [t.userId]);
+        shadowOpenCount = Number(sc.rows[0]?.n ?? 0);
+      }
+    } catch { shadowOpenCount = null; /* stamp is best-effort; cap still enforced */ }
+    const same = openRows.find((r: any) => underlyingOf(r.symbol) === und);
+    if (same) {
+      await client.query('ROLLBACK');
+      return { ok: false, reason: same.symbol.toUpperCase() === t.symbol.toUpperCase() ? 'already holding a paper position in this token' : `already holding ${same.symbol} (same underlying ${und})`, openCount: openRows.length, cap, shadowOpenCount };
+    }
+    const decision = paperCapDecision(openRows.length, cap);
+    if (decision === 'block_over_cap') {
+      await client.query('ROLLBACK');
+      return { ok: false, capBlocked: true, openCount: openRows.length, cap, shadowOpenCount,
+        reason: paperCapBlockReason({ openCount: openRows.length, cap, configMaxOpen: t.maxOpenTrades, envRaw: process.env.CRYPTO_PAPER_MAX_OPEN, shadowOpenCount, overCap: true }) };
+    }
+    if (decision === 'evict_then_allow') {
+      evicted = await evictOldestFlat(t.userId, (sql, params) => client.query(sql, params));
+      if (!evicted) {
+        await client.query('ROLLBACK');
+        return { ok: false, capBlocked: true, openCount: openRows.length, cap, shadowOpenCount,
+          reason: paperCapBlockReason({ openCount: openRows.length, cap, configMaxOpen: t.maxOpenTrades, envRaw: process.env.CRYPTO_PAPER_MAX_OPEN, shadowOpenCount, overCap: false }) };
+      }
+    }
+    const { rows } = await client.query(
+      `INSERT INTO crypto_paper_trades (user_id, symbol, chain, token_address, pool_address, strategy, score, entry_price, stop_loss, take_profit, notional_usd, cost_bps, reasoning, direction, liquidity_usd)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+      [t.userId, t.symbol, t.chain, t.tokenAddress ?? null, t.poolAddress ?? null, t.strategy ?? null, t.score ?? null,
+       t.entry, stop, target, t.notionalUsd, Math.max(1, Math.round(costBps)), (t.reasoning || '').slice(0, 2000), dir,
+       t.liquidityUsd && t.liquidityUsd > 0 ? t.liquidityUsd : null],
+    );
+    insertedId = rows[0]?.id;
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
   }
-  const { rows } = await pool.query(
-    `INSERT INTO crypto_paper_trades (user_id, symbol, chain, token_address, pool_address, strategy, score, entry_price, stop_loss, take_profit, notional_usd, cost_bps, reasoning, direction, liquidity_usd)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
-    [t.userId, t.symbol, t.chain, t.tokenAddress ?? null, t.poolAddress ?? null, t.strategy ?? null, t.score ?? null,
-     t.entry, stop, target, t.notionalUsd, Math.max(1, Math.round(costBps)), (t.reasoning || '').slice(0, 2000), dir,
-     t.liquidityUsd && t.liquidityUsd > 0 ? t.liquidityUsd : null],
-  );
+  // Brain outcome for an evicted trade records only after COMMIT — a rolled
+  // back eviction must never teach the brain a close that did not happen.
+  if (evicted) {
+    try {
+      const { recordCryptoBrainOutcome } = await import('./crypto-brain');
+      await recordCryptoBrainOutcome({
+        userId: t.userId, symbol: evicted.symbol, strategy: evicted.strategy || 'unknown',
+        direction: evicted.short ? 'short' : 'long', entryConfidence: evicted.score ?? null,
+        returnPct: evicted.net, holdingMinutes: evicted.holdingMinutes, exitReason: 'paper evicted',
+        profitLoss: evicted.pnl, source: 'paper',
+      });
+    } catch { /* learning must never break the paper loop */ }
+  }
   // Win-Mind stamp (Dec 14): crypto paper lane grades flow (was 0).
-  if (rows[0]?.id != null) {
+  if (insertedId != null) {
     try {
       const { stampWinMind, strategyFamily, spreadFlag } = await import('./win-mind');
       stampWinMind({
-        lane: 'crypto', userId: t.userId, tradeRef: `crypto:${rows[0].id}`,
+        lane: 'crypto', userId: t.userId, tradeRef: `crypto:${insertedId}`,
         strategy: t.strategy || 'crypto_paper', family: strategyFamily(t.strategy || ''),
         confluence: (t.score ?? 0) >= 85 ? 3 : (t.score ?? 0) >= 70 ? 2 : 1,
         confluenceLegs: { signal: true, score: (t.score ?? 0) >= 70 },
@@ -176,7 +249,7 @@ export async function openPaperTrade(t: {
       });
     } catch { /* grade never blocks paper */ }
   }
-  return { ok: true, id: rows[0]?.id };
+  return { ok: true, id: insertedId, cap };
 }
 
 /** Mark every open paper trade to the pool price; close at stop / target / time limit and teach the brain. */
@@ -227,12 +300,20 @@ export async function resolvePaperTrades(userId: number): Promise<number> {
   return closed;
 }
 
+interface EvictedPaper { symbol: string; strategy: string | null; score: number | null; short: boolean; net: number; pnl: number; holdingMinutes: number }
+
 /** Free one slot: close the OLDEST open paper trade that is still "flat" —
  *  within half its stop distance of entry — at the pool price, exit reason
  *  'evicted'. Trades moving toward a stop or target are never evicted.
- *  Returns true when a slot was freed. */
-async function evictOldestFlat(userId: number): Promise<boolean> {
-  const { rows } = await pool.query(`SELECT * FROM crypto_paper_trades WHERE user_id=$1 AND status='open' ORDER BY opened_at ASC`, [userId]);
+ *  Runs on the caller's query fn so the eviction commits (or rolls back)
+ *  with the cap-claim transaction; the brain outcome is the caller's job,
+ *  after COMMIT. Only ever called at exactly the cap — over cap is a hard
+ *  block (paperCapDecision), never evict-and-insert staying over. */
+async function evictOldestFlat(
+  userId: number,
+  q: (sql: string, params?: any[]) => Promise<any> = (sql, params) => pool.query(sql, params),
+): Promise<EvictedPaper | null> {
+  const { rows } = await q(`SELECT * FROM crypto_paper_trades WHERE user_id=$1 AND status='open' ORDER BY opened_at ASC`, [userId]);
   const { getDefiPrice } = await import('./defi-market-data');
   for (const t of rows) {
     const px = t.pool_address ? await getDefiPrice(t.chain || 'base', t.pool_address).catch(() => null) : null;
@@ -244,21 +325,15 @@ async function evictOldestFlat(userId: number): Promise<boolean> {
     const net = gross - Number(t.cost_bps || 0) / 100;
     const riskPct = (stopDist / t.entry_price) * 100;
     const pnl = Number(t.notional_usd) * net / 100;
-    const upd = await pool.query(
+    const upd = await q(
       `UPDATE crypto_paper_trades SET status='closed', exit_price=$2, exit_reason='evicted', return_pct=$3, r_multiple=$4, pnl_usd=$5, closed_at=now(),
               gross_return_pct=$6, cost_usd=$7 WHERE id=$1 AND status='open'`,
       [t.id, px, net, riskPct > 0 ? net / riskPct : 0, pnl, gross, Number(t.notional_usd) * Number(t.cost_bps || 0) / 10_000]);
     if (!upd.rowCount) continue;
-    try {
-      const { recordCryptoBrainOutcome } = await import('./crypto-brain');
-      await recordCryptoBrainOutcome({
-        userId, symbol: t.symbol, strategy: t.strategy || 'unknown', direction: short ? 'short' : 'long', entryConfidence: t.score ?? null,
-        returnPct: net, holdingMinutes: Math.round((Date.now() - new Date(t.opened_at).getTime()) / 60000), exitReason: 'paper evicted', profitLoss: pnl, source: 'paper',
-      });
-    } catch { /* learning must never break the paper loop */ }
-    return true;
+    return { symbol: t.symbol, strategy: t.strategy ?? null, score: t.score ?? null, short, net, pnl,
+      holdingMinutes: Math.round((Date.now() - new Date(t.opened_at).getTime()) / 60000) };
   }
-  return false;
+  return null;
 }
 
 /** Scorecard + readiness for the UI, using the same go-live bar as the FX shadow models. */
@@ -304,6 +379,10 @@ export async function runCryptoOrbShadow(
   userId: number,
   candidates: Array<{ symbol: string; poolAddress: string; address?: string; liquidityUsd?: number }>,
   chain: string, notionalUsd: number, slippageBps: number,
+  // Dec 19: ORB used to bypass the config cap entirely (it never saw
+  // maxOpenTrades). Thread it, and surface cap blocks to the caller for
+  // stamping instead of swallowing them (ORB blocks were silent).
+  opts?: { maxOpenTrades?: number | null; onCapBlock?: (info: PaperCapBlockInfo & { symbol: string; reason: string }) => void | Promise<void> },
 ): Promise<number> {
   if (process.env.CRYPTO_ORB_SHADOW === 'off') return 0;
   const now = new Date();
@@ -346,9 +425,15 @@ export async function runCryptoOrbShadow(
         userId, symbol: c.symbol, chain, tokenAddress: c.address ?? null, poolAddress: c.poolAddress,
         strategy: 'orb_breakout', score: null, entry: px, slPct, tpPct: slPct * 2, notionalUsd, slippageBps, liquidityUsd: c.liquidityUsd ?? null,
         reasoning: `ORB shadow: NY-open range ${lo}–${hi} (13:30–13:45 UTC), ${dir === 'long' ? 'breakout above' : 'breakdown below'} then retest of ${level}; stop beyond the range, 2R target.`,
-        direction: dir,
+        direction: dir, maxOpenTrades: opts?.maxOpenTrades ?? null,
       });
       if (r.ok) opened++;
+      else if (r.capBlocked) {
+        // Stamp once with open/cap, then stop: every remaining candidate
+        // would hit the same cap — no candle fetches burned proving it.
+        try { await opts?.onCapBlock?.({ symbol: c.symbol, reason: r.reason ?? 'paper cap block', openCount: r.openCount ?? 0, cap: r.cap ?? 0, shadowOpenCount: r.shadowOpenCount ?? null }); } catch { /* stamp never breaks ORB */ }
+        break;
+      }
     } catch { /* one token failing never stops the rest */ }
   }
   return opened;
