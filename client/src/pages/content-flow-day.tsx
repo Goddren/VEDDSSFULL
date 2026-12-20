@@ -23,6 +23,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { SocialShareButton, QuickShareButtons } from "@/components/social-share-button";
 import { LessonBreakdown } from "@/components/lesson-breakdown";
+import { journeyNarrationSegments } from "@shared/journey-narration";
 
 interface SocialDirection {
   id: number;
@@ -550,14 +551,8 @@ export default function ContentFlowDay() {
                 { heading: 'Devotional', body: lesson.devotionalMessage },
                 { heading: 'Create today', body: lesson.contentPrompt },
               ]}
-              listenText={[lesson.title, lesson.tradingTopic, lesson.tradingLesson, lesson.scriptureText, lesson.scriptureReference, lesson.devotionalMessage, lesson.contentPrompt].filter(Boolean).join('. ')}
-              narration={[
-                { heading: lesson.title, text: `${lesson.title}. ${lesson.tradingTopic}` },
-                { heading: 'Trading lesson', text: lesson.tradingLesson },
-                { heading: 'Scripture', text: `${lesson.scriptureText}. ${lesson.scriptureReference}` },
-                { heading: 'Devotional', text: lesson.devotionalMessage },
-                { heading: 'Create today', text: lesson.contentPrompt },
-              ]}
+              audioUrl={`/api/ambassador/content-flow/day/${lesson.dayNumber}/narration`}
+              narration={journeyNarrationSegments(lesson)}
             />
             <Card className="bg-gray-800/50 border-gray-700">
               <CardHeader>

@@ -110656,6 +110656,20 @@ var COURSE14_NARRATION = {
   5: "Stewardship of AI Credits. Credits Are Payroll for Your New Hire. Lesson 1 said AI is a new hire. Well, every hire costs money \u2014 and AI gets paid in credits, a little meter running on every draft, every check, every answer. Owners who never look at the meter get one of two surprises: a bill they did not expect, or the tool going quiet right when they need it most.\n\nStewardship is simple: you decide what the hire may spend, when it may spend it, and what still gets done when the money for today is gone. The AI does not run your shop. You run the bag.. Rule 1 \u2014 Cap the Day. Set a hard daily cap: the most AI credits can cost you in one day, no exceptions. In VEDD's own engine that cap is $3.50 a day \u2014 not because more would break the bank, but because a cap forces every job to earn its spend.\n\nHear this right: the cap is a SPEND limit, never a work lock. When the cap is hit, the business does not stop \u2014 it degrades (Rule 3). A cap with no degrade plan is just a wall. A cap with a plan is stewardship.. Rule 2 \u2014 Reserve for the Money Hours. Real incident from VEDD, December 2026: the AI pool was one shared bag. Overnight helper jobs \u2014 watch plans, judges, background checks \u2014 spent the whole thing before the London market session even opened. The money hours arrived and the bag was empty. The trades that mattered got rules-only answers while low-value jobs had eaten first.\n\nThe fix is session reserves. VEDD now splits the $3.50: $2.00 reserved for London, $1.50 reserved for New York. Nothing else can touch those reserves; background work spends only what a finished session releases. London cannot borrow New York's money either.\n\nYour shop has a London and a New York too \u2014 maybe the morning rush and the evening orders, maybe quote hours and follow-up hours. Name them. Reserve for them first. Everything else eats leftovers.. Rule 3 \u2014 Degrade to Rules, Honestly. When credits run dry, good systems do not fake it and do not freeze. They degrade: templates, checklists, and plain rules carry the work, and the output is labeled for what it is. In VEDD, a dry pool means deterministic rules-only decisions with honest labeling \u2014 never a pretend AI answer.\n\nWrite your degrade list now, while you are calm: which replies go out from saved templates, which checks become a human checklist, which jobs honestly wait until tomorrow. The worst day to design the fallback is the day you need it.. Rule 4 \u2014 Grade Cost Per Outcome, With a Watchdog. Total spend tells you almost nothing. Cost per outcome tells you everything: credits spent this week divided by outcomes that mattered \u2014 replies sent, quotes out the door, hours handed back to you. If that number climbs, the hire is busy, not productive.\n\nAnd somebody has to watch the bag BEFORE the money hours, not after. VEDD runs a pool watchdog: it projects the balance at London open, names which lane is draining it, and tightens the low-value lanes automatically. Your version can be a Friday five-minute check: balance, cost per outcome, one tweak. Steward the bag weekly and it never surprises you daily.. Key takeaways.. AI credits are payroll \u2014 cap the day hard; the cap limits spend, never the work. Reserve for your money hours first ($2.00 London + $1.50 New York in VEDD); background jobs eat leftovers only. When credits run dry, degrade to rules/templates and label it honestly \u2014 never fake an AI answer. Grade cost per outcome weekly, with a watchdog check before the money hours"
 };
 
+// shared/journey-narration.ts
+function journeyNarrationSegments(lesson) {
+  return [
+    { heading: lesson.title, text: `${lesson.title}. ${lesson.tradingTopic}` },
+    { heading: "Trading lesson", text: lesson.tradingLesson },
+    { heading: "Scripture", text: `${lesson.scriptureText}. ${lesson.scriptureReference}` },
+    { heading: "Devotional", text: lesson.devotionalMessage },
+    { heading: "Create today", text: lesson.contentPrompt }
+  ].filter((s) => s.text.trim());
+}
+function journeyNarrationText(lesson) {
+  return journeyNarrationSegments(lesson).map((s) => s.text).join(". ");
+}
+
 // server/routes.ts
 init_token_rewards();
 init_academy_proof();
@@ -111226,9 +111240,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "927e32ca-dirty";
-var BUILD_BRANCH = "fix/polymarket-shadow-lane";
-var BUILT_AT = "2026-12-20T05:18:01.296Z";
+var BUILD_COMMIT = "f0f03904-dirty";
+var BUILD_BRANCH = "fix/university-44-gvoice-explainers";
+var BUILT_AT = "2026-12-20T06:27:22.053Z";
 
 // server/stripe.ts
 init_db();
@@ -139718,6 +139732,27 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       });
     } catch (err) {
       res2.status(500).json({ error: err instanceof Error ? err.message : "Unknown error" });
+    }
+  });
+  app2.get("/api/ambassador/content-flow/day/:dayNumber/narration", async (req, res2) => {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
+    try {
+      const dayNumber2 = parseInt(req.params.dayNumber);
+      if (isNaN(dayNumber2) || dayNumber2 < 1 || dayNumber2 > 44) return res2.status(400).json({ error: "Invalid day number (1-44)" });
+      const stats = await storage.getAmbassadorContentStats(req.user.id);
+      const currentDay = stats?.currentDay || 1;
+      if (!(dayNumber2 === 1 || dayNumber2 <= currentDay)) return res2.status(403).json({ error: "Day locked" });
+      const { ambassadorContentCurriculum: ambassadorContentCurriculum2 } = await Promise.resolve().then(() => (init_ambassador_content_data(), ambassador_content_data_exports));
+      const lesson = ambassadorContentCurriculum2.find((l) => l.dayNumber === dayNumber2);
+      if (!lesson) return res2.status(404).json({ error: "Lesson not found" });
+      const { ensureGVoiceNarration: ensureGVoiceNarration2 } = await Promise.resolve().then(() => (init_devotional_narration(), devotional_narration_exports));
+      const file = await ensureGVoiceNarration2(`journey44-day-${dayNumber2}`, journeyNarrationText(lesson));
+      res2.set({ "Content-Type": "audio/mpeg", "Cache-Control": "private, max-age=86400" });
+      const { createReadStream } = await import("fs");
+      createReadStream(file).pipe(res2);
+    } catch (err) {
+      console.warn("[journey44-narration] failed:", err?.message);
+      res2.status(503).json({ error: "G's voice is warming up \u2014 try Listen again in a minute." });
     }
   });
   app2.post("/api/ambassador/content-flow/day/:dayNumber/start", async (req, res2) => {

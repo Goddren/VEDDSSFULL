@@ -7,6 +7,7 @@ import type { AmbassadorCertification, AmbassadorTrainingProgress } from '@share
 import { ambassadorCardsFor, ambassadorAudioFor } from '@shared/ambassador-visuals';
 import { ListenButton } from '@/components/listen-button';
 import { LessonBreakdown } from '@/components/lesson-breakdown';
+import { subjectHeading } from '@shared/lesson-breakdown';
 import { ShareButton } from '@/components/share-button';
 import { lessonShareText, lessonShareUrl } from '@shared/share-links';
 import { LessonPractice } from '@/components/lesson-practice';
@@ -3695,7 +3696,7 @@ export default function AmbassadorTrainingPage() {
                           <CardContent className="pt-0">
                             <div className="space-y-4">
                               <div className="flex items-center gap-2">
-                                <ListenButton text={lessonListenText} audioUrl={ambassadorAudioFor(lesson.id)} />
+                                <ListenButton text={lessonListenText} audioUrl={ambassadorAudioFor(lesson.id)} requireRecordedVoice />
                                 <ShareButton title={lesson.title}
                                   text={lessonShareText(lesson.title, 'Ambassador Training — read it or listen in G\'s voice.')}
                                   url={lessonShareUrl('ambassador', lesson.id)} />
@@ -3704,7 +3705,7 @@ export default function AmbassadorTrainingPage() {
                               <LessonBreakdown
                                 title={lesson.title}
                                 sections={[
-                                  ...lesson.content.map((point: string, i: number) => ({ heading: `Key point ${i + 1}`, body: point })),
+                                  ...lesson.content.map((point: string) => ({ heading: subjectHeading(point), body: point })),
                                   ...(lesson.keyPoints || []).map((k: any) => ({ heading: k.title || 'Key point', body: k.description || k.text || '' })),
                                 ]}
                                 takeaways={lesson.tips || []}
@@ -3712,7 +3713,7 @@ export default function AmbassadorTrainingPage() {
                                 listenText={lessonListenText}
                                 narration={[
                                   { heading: lesson.title, text: lesson.title },
-                                  ...lesson.content.map((point: string, i: number) => ({ heading: `Key point ${i + 1}`, text: point })),
+                                  ...lesson.content.map((point: string) => ({ heading: subjectHeading(point), text: point })),
                                   ...(lesson.keyPoints || []).map((k: any) => ({ heading: k.title || 'Key point', text: `${k.title || ''}. ${k.description || k.text || ''}` })),
                                   ...(lesson.tips?.length ? [{ heading: 'Tips', text: lesson.tips.join('. ') }] : []),
                                   ...(lesson.realWorldExamples || []).map((e: any) => ({ heading: 'Real-world example', text: [e.scenario, e.outcome, e.lesson].filter(Boolean).join('. ') })),

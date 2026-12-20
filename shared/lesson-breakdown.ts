@@ -156,21 +156,15 @@ const VISUAL_KEYWORDS: Record<Exclude<BreakdownVisual, "compare">, string[]> = {
   cycle: ["daily", "routine", "habit", "cycle", "loop", "review", "repeat", "every day", "discipline", "consistency"],
 };
 
-const FALLBACK_ROTATION: BreakdownVisual[] = [
-  "pipeline", "stairs", "target", "meter", "network", "timeline",
-];
-
-function hashString(s: string): number {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-  return h;
-}
+/* No keyword signal = pipeline (walk the process in order).
+   NEVER a hash-random diagram (Chris, Dec 20, 2026: explainers must
+   show what is being explained, not random charts). */
 
 /**
  * Pick the animated mechanism for a lesson from its own words.
  * "vs / versus / before-after" lessons get the compare visual;
  * otherwise the strongest keyword family wins; no signal at all
- * rotates by title hash so back-to-back lessons still differ.
+ * walks the process (pipeline) — never a random diagram.
  */
 /* Semantic title priority (Chris screenshot, Dec 18, 2026): the
    lesson TITLE names the concept — "AI Confidence %" is a gauge even
@@ -180,9 +174,9 @@ const TITLE_RULES: Array<[RegExp, BreakdownVisual]> = [
   [/\bvs\.?\b|versus|before and after|before\/after|comparison|choosing the right/, "compare"],
   [/confidence|gauge|probability|sentiment/, "meter"],
   [/risk management|protect|security|password|scam|safety|insurance|compliance|disclosure|what not to do|wallet security|preservation/, "shield"],
-  [/candlestick|doji|hammer|engulfing|morning.*star|evening star|head and shoulders|double top|double bottom|triangle|flag|pennant|cup and handle|wedge|support|resistance|stop loss|take profit|breakout|rsi|macd|moving average|bollinger|volume analysis|trend analysis|chart/, "candle"],
   [/commission|referral|duplicat|community|network|team|tribe|split|downline|recruit/, "network"],
   [/percent|%|credit score|budget|token|\bearn|cap\b|limit|debt|savings|balance tracking|xp\b|score/, "meter"],
+  [/candlestick|doji|hammer|engulfing|morning.*star|evening star|head and shoulders|double top|double bottom|triangle|flag|pennant|cup and handle|wedge|support|resistance|stop loss|take profit|breakout|rsi|macd|moving average|bollinger|volume analysis|trend analysis|chart/, "candle"],
   [/scripture|devotional|faith|prayer|wisdom|journal|literacy/, "book"],
   [/schedule|calendar|timeline|trading hours|weekly|90-minute|history/, "timeline"],
   [/niche|audience|who you serve|ideal customer/, "target"],
@@ -223,18 +217,34 @@ export function pickBreakdownVisual(input: {
     if (score > bestScore) { bestScore = score; best = visual; }
   });
   if (best && bestScore >= 2) return best;
-  return FALLBACK_ROTATION[hashString(title || body) % FALLBACK_ROTATION.length];
+  return "pipeline";
 }
 
 /** Per-step visual: the picture changes as the concept changes, so a
     lesson is never one diagram on loop. Strong semantic signal in
     the step's own heading/body wins; otherwise the lesson visual. */
+/* Explicit mechanism phrases: the step is ABOUT this mechanism, not
+   merely mentioning a chart/trend/entry in passing (Chris, Dec 20:
+   ambassador explainers showed random charts). Generic words never
+   flip the picture mid-lesson. */
+const STEP_MECHANISM_RULES: Array<[RegExp, BreakdownVisual]> = [
+  [/commission|referral (link|split|team)|duplicat|downline|30% split|team (grows|building)/, "network"],
+  [/confidence (score|percent|%|gauge)|sentiment (gauge|reading)|token cap|credit score/, "meter"],
+  [/candlestick|doji|hammer candle|engulfing|support (and|&) resistance|stop loss|take profit|breakout (candle|close)|rsi|macd|bollinger/, "candle"],
+  [/password|scam|protect (your|the) (account|wallet)|wallet security|compliance|disclosure/, "shield"],
+  [/scripture|devotional|prayer/, "book"],
+];
 export function pickStepVisual(
   step: { heading: string; body: string },
   lessonVisual: BreakdownVisual,
 ): BreakdownVisual {
-  const text = `${step.heading} ${step.body}`.toLowerCase();
-  for (const [re, visual] of TITLE_RULES) if (re.test(text)) return visual;
+  const heading = step.heading.toLowerCase();
+  // Generic headings ("Key point 2", "Tips") carry no subject signal.
+  if (!/^(key point|tips?|real-world example|lock it in|section)\b/.test(heading)) {
+    for (const [re, visual] of TITLE_RULES) if (re.test(heading)) return visual;
+  }
+  const body = step.body.toLowerCase();
+  for (const [re, visual] of STEP_MECHANISM_RULES) if (re.test(body)) return visual;
   return lessonVisual;
 }
 
@@ -383,4 +393,16 @@ export function chapterIndexForProgress(progress: number, chapters: NarrationCha
   let idx = 0;
   for (let i = 0; i < chapters.length; i++) if (p >= chapters[i].start) idx = i;
   return idx;
+}
+
+/** Subject heading from a lesson point's own first clause — replaces
+    generic "Key point 2" so the explainer names what it is showing
+    (Chris, Dec 20, 2026). Display-only; narration text unchanged. */
+export function subjectHeading(text: string, fallback = "Key point"): string {
+  const t = clean(text).replace(/^[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]+\s*/gu, "");
+  if (!t) return fallback;
+  const clause = t.split(/[:;—–]|\s-\s|\.\s/)[0].trim();
+  const words = clause.split(/\s+/).filter(Boolean);
+  const head = words.slice(0, 6).join(" ").replace(/[,]+$/, "");
+  return head.length >= 3 ? head : fallback;
 }
