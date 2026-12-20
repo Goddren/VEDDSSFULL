@@ -528,11 +528,22 @@ async function laneTradeRows(lane: BrainLane, userId: number): Promise<LaneRows>
       WHERE user_id=$1 AND r_multiple IS NOT NULL LIMIT 5000`);
     const blocks = await q(`SELECT count(*)::int AS n, max(created_at) AS last_at FROM polymarket_brain_blocks WHERE user_id=$1`);
     const last = await q(`SELECT max(coalesce(opened_at, closed_at)) AS last_open FROM polymarket_brain_outcomes WHERE user_id=$1`);
-    const wired = rows.length > 0 || Number(blocks[0]?.n ?? 0) > 0;
-    return { rows: map(rows), lastOpenMs: ms(last[0]?.last_open) ?? ms(blocks[0]?.last_at), wired,
-      sourceNote: wired ? 'Polymarket paper/shadow outcomes + brain blocks.' : 'Not wired yet — tables ensured, no paper/shadow outcomes or blocks recorded. Engine entries will fill this.',
+    // Shadow lane (Dec 19): closes stamp ONE deduped brain-outcome row
+    // above (unique shadow_trade_id), so mastery rows stay single-counted;
+    // the shadow book itself only contributes wired/last-open truth here.
+    try { const { ensurePolymarketShadowTables } = await import('./polymarket-shadow'); await ensurePolymarketShadowTables(); } catch { /* read below fails soft */ }
+    const shadow = await q(`SELECT count(*) FILTER (WHERE status='open')::int AS open_n,
+        count(*) FILTER (WHERE status='closed')::int AS closed_n, max(opened_at) AS last_open
+        FROM polymarket_shadow_trades WHERE user_id=$1`);
+    const shadowOpen = Number(shadow[0]?.open_n ?? 0);
+    const shadowClosed = Number(shadow[0]?.closed_n ?? 0);
+    const wired = rows.length > 0 || Number(blocks[0]?.n ?? 0) > 0 || shadowOpen > 0 || shadowClosed > 0;
+    const lastOpenMs = Math.max(ms(last[0]?.last_open) ?? 0, ms(shadow[0]?.last_open) ?? 0) || null;
+    return { rows: map(rows), lastOpenMs: lastOpenMs ?? ms(blocks[0]?.last_at), wired,
+      sourceNote: wired ? 'Polymarket paper/shadow outcomes + brain blocks + shadow lane book.' : 'Not wired yet — tables ensured, no paper/shadow outcomes or blocks recorded. The boot-started shadow lane fills this on its own cycle.',
       sources: [
-        { label: 'polymarket_brain_outcomes', rows: rows.length, note: 'paper/shadow closes' },
+        { label: 'polymarket_brain_outcomes', rows: rows.length, note: 'paper/shadow closes (shadow closes deduped by shadow_trade_id, counted once)' },
+        { label: 'polymarket_shadow_trades', rows: shadowClosed, note: `${shadowOpen} open shadow position(s); closes counted via brain outcomes above, not twice` },
         { label: 'polymarket_brain_blocks', rows: Number(blocks[0]?.n ?? 0), note: 'brain gate blocks/warns/explores' },
       ] };
   }

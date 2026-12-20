@@ -221,6 +221,24 @@ CREATE OR REPLACE VIEW shadow_ledger AS
     FROM sol_follower_positions f
    WHERE f.status = 'closed' AND f.net_pct IS NOT NULL
      AND NOT (abs(f.net_pct) >= 40 AND extract(epoch from (f.closed_at - f.opened_at)) < 120)
+  UNION ALL
+  -- Polymarket SHADOW lane (polymarket-shadow.ts): virtual YES buys on
+  -- BTC sentiment extremes, TP/SL/time/resolution exits at Gamma mid
+  -- prices (no spread modeled — R is optimistic, cost_model stamped on
+  -- the row). Binary shape: r_multiple = return_pct/100 as stamped at
+  -- close. The same close also stamps ONE polymarket_brain_outcomes row
+  -- for Brain Monitor/mastery — that table is not a ledger arm, so the
+  -- trade is counted once here and once there, never twice in either.
+  SELECT ('polymarket_shadow:' || p.id)::text, 'polymarket_shadow', 'polymarket', p.user_id,
+         p.strategy, 'BTC', CASE WHEN p.side = 'SELL' THEN 'SHORT' ELSE 'LONG' END,
+         p.opened_at, p.closed_at,
+         extract(hour from p.opened_at AT TIME ZONE 'UTC')::int,
+         ${SESSION_SQL("(p.opened_at AT TIME ZONE 'UTC')")},
+         NULL, NULL, NULL, NULL, true,
+         CASE WHEN p.return_pct > 0 THEN 'WIN' WHEN p.return_pct < 0 THEN 'LOSS' ELSE 'FLAT' END,
+         p.r_multiple::float, p.return_pct::float
+    FROM polymarket_shadow_trades p
+   WHERE p.status = 'closed' AND p.return_pct IS NOT NULL AND p.exclude_from_stats IS NOT TRUE
 `;
 
 let _ensured: Promise<void> | null = null;
@@ -237,6 +255,7 @@ export function ensureShadowLedger(): Promise<void> {
       try { const { ensureSolFollowerTables } = await import('./sol-follower'); await ensureSolFollowerTables(); } catch { /* table may already exist */ }
       try { const { ensureStrategyTables } = await import('./strategy-deployments'); await ensureStrategyTables(); } catch { /* table may already exist */ }
       try { const { ensureWizardStrategiesTable } = await import('./wizard-spec-strategies'); await ensureWizardStrategiesTable(); } catch { /* table may already exist */ }
+      try { const { ensurePolymarketShadowTables } = await import('./polymarket-shadow'); await ensurePolymarketShadowTables(); } catch { /* table may already exist */ }
       await pool.query(VIEW_SQL);
     })().catch((e) => { _ensured = null; throw e; });
   }

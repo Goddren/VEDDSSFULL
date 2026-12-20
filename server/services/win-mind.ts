@@ -482,7 +482,15 @@ const LANE_R_SQL: Record<string, string> = {
     WHERE g.lane='fx' AND g.user_id=$1 AND t.status='closed'`,
   polymarket: `SELECT g.id AS gid, t.r_multiple AS r FROM win_mind_grades g
     JOIN prediction_grades t ON g.trade_ref = 'pred:' || t.id::text AND t.user_id = g.user_id
-    WHERE g.lane='polymarket' AND g.user_id=$1 AND t.resolved_at IS NOT NULL AND t.r_multiple IS NOT NULL`, 
+    WHERE g.lane='polymarket' AND g.user_id=$1 AND t.resolved_at IS NOT NULL AND t.r_multiple IS NOT NULL
+    UNION ALL
+    -- Shadow lane (Dec 19): polyshadow:<id> grades join the closed shadow
+    -- row's own R — the first Polymarket grades with a real book behind
+    -- them (prediction_grades above has 0 rows).
+    SELECT g.id AS gid, t.r_multiple AS r FROM win_mind_grades g
+    JOIN polymarket_shadow_trades t ON g.trade_ref = 'polyshadow:' || t.id::text AND t.user_id = g.user_id
+    WHERE g.lane='polymarket' AND g.user_id=$1 AND t.status='closed'
+      AND t.exclude_from_stats IS NOT TRUE AND t.r_multiple IS NOT NULL`,
 };
 export function winMindVerdict(g: { confluence: number | null; regimeWouldBlock: boolean | null; spreadFlag: boolean | null; blocked: boolean }): string {
   if (g.blocked) return 'blocked — graded anyway so the block gotta prove itself';
