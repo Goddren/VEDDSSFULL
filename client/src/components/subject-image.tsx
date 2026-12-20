@@ -24,7 +24,7 @@ function Label({ l, x, y, anchor = "middle" }: { l: SubjectLabel; x: number; y: 
   );
 }
 
-function Candlesticks({ img }: { img: Extract<SubjectImage, { kind: "candlestick" }> }) {
+function Candlesticks({ img, progress = 1 }: { img: Extract<SubjectImage, { kind: "candlestick" }>; progress?: number }) {
   const n = img.candles.length;
   const slot = (W - PADX * 2) / Math.max(n, 3);
   const bw = Math.min(92, slot * 0.52);
@@ -36,7 +36,7 @@ function Candlesticks({ img }: { img: Extract<SubjectImage, { kind: "candlestick
         const col = c >= o ? GREEN : RED;
         const x = cx(i);
         return (
-          <g key={i} opacity={hot ? 1 : 0.45}>
+          <g key={i} opacity={(i + 1) / n <= progress + 0.001 ? (hot ? 1 : 0.45) : 0.08} style={{ transition: 'opacity .5s ease' }}>
             {hot && (
               <rect x={x - slot / 2 + 6} y={TOP - 26} width={slot - 12} height={H - TOP - BOT + 52}
                 rx="18" fill={col} opacity="0.08" stroke={col} strokeWidth="3" strokeDasharray="8 7" />
@@ -191,7 +191,7 @@ function Lines({ img }: { img: Extract<SubjectImage, { kind: "lines" }> }) {
   );
 }
 
-export function SubjectImageDiagram({ imageId }: { imageId: string }) {
+export function SubjectImageDiagram({ imageId, progress = 1 }: { imageId: string; progress?: number }) {
   const img = subjectImageById(imageId);
   if (!img) return null;
   return (
@@ -204,10 +204,11 @@ export function SubjectImageDiagram({ imageId }: { imageId: string }) {
           </span>
         )}
       </p>
-      {img.kind === "candlestick" && <Candlesticks img={img} />}
+      {img.kind === "candlestick" && <Candlesticks img={img} progress={progress} />}
       {img.kind === "chart-pattern" && <ChartPattern img={img} />}
       {img.kind === "indicator" && <Indicator img={img} />}
       {img.kind === "lines" && <Lines img={img} />}
+      {"signal" in img && img.signal && <p className="font-bold text-xs text-center text-white/85 px-2">{img.signal}</p>}
       <p className="font-semibold text-[11px] text-center" style={{ color: GRAY }}>
         Example illustration of the pattern — not a live signal.
       </p>

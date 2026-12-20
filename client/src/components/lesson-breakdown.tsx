@@ -4,11 +4,14 @@ import {
   buildBreakdownSteps, pickBreakdownVisual, pickStepVisual, seekFractionForStep,
   stepIndexForProgress, BREAKDOWN_VISUAL_LABELS,
   buildNarrationCues, buildNarrationChapters, cueIndexForProgress,
-  chapterIndexForProgress,
+  chapterIndexForProgress, buildExplainerScene, activeScenePart, extractPercentSplit,
+  type ExplainerScene,
   type BreakdownSection, type BreakdownStep, type BreakdownVisual,
   type NarrationSegment,
 } from "@shared/lesson-breakdown";
 import { ListenButton } from "@/components/listen-button";
+import { SubjectImageDiagram } from "@/components/subject-image";
+import { detectSubjectImage, planSubjectImages } from "@shared/subject-images";
 
 /* Lesson-level animated breakdown (Chris, Dec 18, 2026) — Seminar
    Study style: EVERY concept gets its own mechanism visual, never
@@ -197,10 +200,11 @@ function MeterVisual({ steps, step, title, onStep }: VisualProps) {
     );
   }
   const w = 272 / n;
-  const pct = Math.round(((step + 1) / n) * 100);
+  // No invented %/CAP (Chris, Dec 20): show step progress only.
+  const pct = null;
   return (
     <svg viewBox="0 0 320 190" className="w-full max-w-md mx-auto" role="img" aria-label="Meter breakdown">
-      <text x="160" y="42" textAnchor="middle" fontSize="26" fontWeight="900" fill={GOLD}>{pct}%</text>
+      <text x="160" y="42" textAnchor="middle" fontSize="20" fontWeight="900" fill={GOLD}>Step {step + 1} of {n}</text>
       <text x="160" y="60" textAnchor="middle" fontSize="9" fill={FAINT}>{short(title.toUpperCase(), 36)}</text>
       {steps.map((st, i) => (
         <g key={i} onClick={() => onStep(i)} className="cursor-pointer">
@@ -209,9 +213,8 @@ function MeterVisual({ steps, step, title, onStep }: VisualProps) {
           <text x={16 + i * w + (w - 6) / 2} y="103" textAnchor="middle" fontSize="8" fontWeight="700" fill={nodeText(i, step)}>{short(st.label, 9)}</text>
         </g>
       ))}
-      <line x1="296" y1="66" x2="296" y2="132" stroke={RED} strokeWidth="2.5" />
-      <text x="296" y="146" textAnchor="middle" fontSize="9" fontWeight="800" fill={RED}>CAP</text>
-      <text x="16" y="146" fontSize="9" fill={FAINT}>0 — start</text>
+      <text x="16" y="146" fontSize="9" fill={FAINT}>start</text>
+      <text x="296" y="146" textAnchor="end" fontSize="9" fill={FAINT}>finish</text>
     </svg>
   );
 }
@@ -440,6 +443,46 @@ function CompareVisual({ steps, step, onStep }: VisualProps) {
   );
 }
 
+
+/* Subject scene: the lesson's OWN curated parts/numbers, lighting
+   up as the voice reaches each part. Split bars use real % widths;
+   other kinds walk labeled part cards with notes — the picture
+   answers "what are the parts, what are the numbers, what's the rule". */
+function SceneVisual({ scene, active, spoken }: { scene: ExplainerScene; active: number; spoken: string }) {
+  const split = extractPercentSplit(`${scene.heading} ${scene.caption} ${scene.parts.map((x) => `${x.label} ${x.value || ""}`).join(" ")} ${spoken}`);
+  const cols = [GREEN, GOLD, "#38bdf8", "#f472b6", "#a78bfa", "#fb923c"];
+  return (
+    <div className="py-2" data-testid="explainer-scene" data-scene-kind={scene.kind}>
+      <p className="text-center text-sm font-extrabold text-white">{scene.heading}</p>
+      <p className="text-center text-xs text-white/60 mt-1 mb-3 leading-snug">{scene.caption}</p>
+      {split && scene.parts.length >= 3 ? (
+        <div className="flex rounded-xl overflow-hidden border border-white/15 mb-3" role="img" aria-label={scene.heading}>
+          {split.map((pct, i) => (
+            <div key={i} style={{ width: `${pct}%`, background: cols[i % cols.length], transition: "all .5s ease", opacity: i === active ? 1 : 0.55 }}
+              className="py-3 px-1 text-center">
+              <div className="text-black font-black text-base leading-none">{pct}%</div>
+              <div className="text-black/80 font-bold text-[10px] mt-1 leading-tight">{scene.parts[i]?.label}</div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <div className={`grid gap-2 ${scene.parts.length > 3 ? "grid-cols-2" : "grid-cols-1 sm:grid-cols-3"}`}>
+        {scene.parts.map((part, i) => (
+          <div key={i} style={{ transition: "all .45s ease" }}
+            className={`rounded-xl border p-3 ${i === active ? "border-[#f5b921] bg-[#f5b921]/15 scale-[1.02]" : i < active ? "border-[#2fbf71]/50 bg-[#2fbf71]/10" : "border-white/10 bg-white/[0.03] opacity-70"}`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-extrabold text-white text-sm leading-tight">{i < active ? "✓ " : i === active ? "▸ " : ""}{part.label}</span>
+              {part.value && <span className="font-black text-[#f5b921] text-sm shrink-0">{part.value}</span>}
+            </div>
+            {part.note && <p className="text-xs text-white/65 mt-1 leading-snug">{part.note}</p>}
+          </div>
+        ))}
+      </div>
+      {scene.center && <p className="text-center text-xs font-bold text-[#f5b921] mt-2">Center: {scene.center}</p>}
+    </div>
+  );
+}
+
 const VISUALS: Record<BreakdownVisual, (p: VisualProps) => ReactElement> = {
   candle: CandleVisual,
   pipeline: PipelineVisual,
@@ -456,7 +499,7 @@ const VISUALS: Record<BreakdownVisual, (p: VisualProps) => ReactElement> = {
 };
 
 export function LessonBreakdown({
-  title, concept, sections, takeaways, audioUrl, listenText, centerLabel, narration,
+  title, concept, sections, takeaways, audioUrl, listenText, centerLabel, narration, sceneVisual,
 }: {
   title: string;
   concept?: string;
@@ -469,6 +512,8 @@ export function LessonBreakdown({
       animation chapters + on-screen description are timed to the
       narration transcript (word-weighted), not an even split. */
   narration?: NarrationSegment[];
+  /** Curated subject visual — its parts/numbers drive the scene. */
+  sceneVisual?: { type: string; heading: string; caption: string; items: Array<{ label: string; note: string; value?: string }>; center?: string } | null;
 }) {
   const cues = useMemo(() => buildNarrationCues(narration || []), [narration]);
   const chapters = useMemo(() => buildNarrationChapters(cues), [cues]);
@@ -512,10 +557,10 @@ export function LessonBreakdown({
   // Auto-walk when audio ain't driving (no recorded track, or paused
   // before first play) — stops the moment the user takes the wheel.
   useEffect(() => {
-    if (playing || manual || steps.length < 2 || cues.length) return;
+    if (playing || manual || steps.length < 2) return; // animate on open, paused too
     const t = setInterval(() => setStep((s) => (s + 1) % steps.length), 3500);
     return () => clearInterval(t);
-  }, [playing, manual, steps.length, cues.length]);
+  }, [playing, manual, steps.length]);
 
   if (steps.length < 2) return null;
   const current = steps[Math.min(step, steps.length - 1)];
@@ -524,6 +569,14 @@ export function LessonBreakdown({
   // Picture follows the step's concept, not one diagram on loop.
   const visual = pickStepVisual(currentCue ? { heading: currentCue.heading, body: currentCue.text } : current, lessonVisual);
   const Visual = VISUALS[visual];
+  const scene = buildExplainerScene(sceneVisual);
+  // Exact candlestick/pattern picture (doji = real doji OHLC shape,
+  // never random candles): current spoken subject wins, else the
+  // lesson topic's family plan deals a different real type per step.
+  const subjectImg = detectSubjectImage(`${currentCue?.heading || current.heading} ${currentCue?.text || current.body}`)
+    || detectSubjectImage(`${title} ${concept || ""}`)
+    || planSubjectImages(`${title} ${concept || ""}`, steps.length)[step]
+    || null;
 
   const seekStep = (i: number) => {
     setManual(true);
@@ -552,7 +605,7 @@ export function LessonBreakdown({
     <div className="mb-6 rounded-2xl bg-black border border-white/10 p-4 sm:p-5" data-testid="lesson-breakdown" data-visual={visual}>
       <div className="flex items-center justify-between mb-1">
         <p className="text-xs sm:text-sm font-extrabold tracking-[0.18em]" style={{ color: GOLD }}>
-          ANIMATED BREAKDOWN · {BREAKDOWN_VISUAL_LABELS[visual].toUpperCase()}
+          ANIMATED BREAKDOWN · {(scene ? scene.kind.replace(/-/g, ' ') : BREAKDOWN_VISUAL_LABELS[visual]).toUpperCase()}
           <span className="block text-[11px] tracking-normal normal-case text-white/60 font-semibold mt-0.5">
             Showing: {(currentCue?.heading || current.heading)}
           </span>
@@ -560,7 +613,16 @@ export function LessonBreakdown({
         <span className="text-xs text-white/60 font-semibold">Step {step + 1}/{steps.length}</span>
       </div>
 
-      <Visual steps={steps} step={step} title={title} subjectText={`${currentCue?.heading || current.heading} ${currentCue?.text || current.body}`} centerLabel={centerLabel} onStep={seekStep} />
+      {subjectImg ? (
+        <div className="rounded-xl bg-[#f7f3e8] p-3 mb-2" data-testid="exact-subject-image" data-image-id={subjectImg.id}>
+          <SubjectImageDiagram imageId={subjectImg.id} progress={(step + 1) / steps.length} />
+        </div>
+      ) : scene ? (
+        <SceneVisual scene={scene} spoken={`${currentCue?.heading || current.heading} ${currentCue?.text || current.body}`}
+          active={activeScenePart(scene, `${currentCue?.heading || current.heading} ${currentCue?.text || current.body}`, step, steps.length)} />
+      ) : (
+        <Visual steps={steps} step={step} title={title} subjectText={`${currentCue?.heading || current.heading} ${currentCue?.text || current.body}`} centerLabel={centerLabel} onStep={seekStep} />
+      )}
 
       <div className="h-1.5 rounded-full bg-white/15 overflow-hidden mb-4">
         <div className="h-full rounded-full transition-all duration-500"
@@ -595,7 +657,7 @@ export function LessonBreakdown({
           <ListenButton text={listenText} requireRecordedVoice />
         ) : null}
         <div className="flex items-center gap-1 ml-auto">
-          <button aria-label="Previous step" onClick={() => seekStep(Math.max(0, step - 1))}
+          <button aria-label="Previous step" onClick={() => seekStep((step - 1 + steps.length) % steps.length)}
             className="p-2 rounded-full border border-white/20 text-white/80 hover:bg-white/10">
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -604,7 +666,7 @@ export function LessonBreakdown({
               className="w-2.5 h-2.5 rounded-full mx-0.5"
               style={{ background: i === step ? GOLD : "rgba(255,255,255,.3)" }} />
           ))}
-          <button aria-label="Next step" onClick={() => seekStep(Math.min(steps.length - 1, step + 1))}
+          <button aria-label="Next step" onClick={() => seekStep((step + 1) % steps.length)}
             className="p-2 rounded-full border border-white/20 text-white/80 hover:bg-white/10">
             <ChevronRight className="w-4 h-4" />
           </button>

@@ -29,6 +29,7 @@ export function ZoomableCards({
   imgClassName?: string;
 }) {
   const [open, setOpen] = useState<number | null>(null);
+  const [failed, setFailed] = useState<Record<number, boolean>>({});
 
   const close = useCallback(() => setOpen(null), []);
   const step = useCallback(
@@ -63,7 +64,7 @@ export function ZoomableCards({
             aria-label={`${altPrefix} card ${i + 1} — tap to view full screen`}
             className="relative block cursor-pointer overflow-hidden rounded-lg [touch-action:manipulation] focus:outline-none focus:ring-2 focus:ring-red-500/70"
           >
-            <img src={src} alt={`${altPrefix} card ${i + 1}`} loading="lazy" className={imgClassName} />
+            {failed[i] ? <span className="flex aspect-[9/16] items-center justify-center bg-white/[0.04] text-[11px] text-gray-400 p-2 text-center">Card warming up — tap Listen, the animation above teaches this lesson</span> : <img src={src} alt={`${altPrefix} card ${i + 1}`} loading="lazy" onError={() => setFailed((f) => ({ ...f, [i]: true }))} className={`${imgClassName} aspect-[9/16] object-cover`} />}
             <span className="absolute bottom-1 right-1 flex items-center justify-center w-5 h-5 rounded-full bg-black/60 text-white">
               <Maximize2 className="w-3 h-3" />
             </span>
@@ -109,7 +110,7 @@ export function ZoomableCards({
           <img
             src={cards[open]}
             alt={`${altPrefix} card ${open + 1} full screen`}
-            className="block h-auto w-auto min-w-0 max-h-[100dvh] max-w-[100vw] object-contain p-2"
+            className="block h-auto w-auto min-w-0 max-h-[100dvh] max-w-[100vw] object-contain p-2" onError={() => setFailed((f) => ({ ...f, [open]: true }))}
             onClick={(e) => e.stopPropagation()}
           />
           <span className="absolute bottom-4 left-1/2 -translate-x-1/2 text-xs text-gray-400">

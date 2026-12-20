@@ -23,6 +23,7 @@ import { BUSINESS_LESSONS } from "@shared/lesson-videos";
 import { academyCardsFor, academyAudioFor } from "@shared/academy-visuals";
 import { ListenButton } from "@/components/listen-button";
 import { LessonBreakdown } from "@/components/lesson-breakdown";
+import { buildLessonDepth } from "@shared/lesson-breakdown";
 import { COURSE14_NARRATION } from "@shared/course14-narration";
 import { ShareButton } from "@/components/share-button";
 import { lessonShareText, lessonShareUrl } from "@shared/share-links";
@@ -1484,6 +1485,7 @@ function LessonPlayer({
               takeaways={lesson.keyTakeaways}
               audioUrl={lesson.media?.audioUrl ?? academyAudioFor(courseId, lesson.number)}
               listenText={lessonListenText}
+              sceneVisual={academyLessonVisualFor(courseId, lesson.number)}
               narration={courseId === 14 && COURSE14_NARRATION[lesson.number]
                 ? [{ heading: lesson.title, text: COURSE14_NARRATION[lesson.number] }]
                 : [
@@ -1525,6 +1527,15 @@ function LessonPlayer({
                 </div>
               ))}
             </div>
+            {(() => { const d = buildLessonDepth({ title: lesson.title, sections: lesson.sections.map(sec => ({ heading: sec.heading, body: sec.content, isExample: sec.isExample, isWarning: sec.isWarning })), takeaways: lesson.keyTakeaways }); return (
+              <div className="mt-6 p-4 rounded-xl border border-amber-400/30 bg-amber-400/[0.06]" data-testid="lesson-depth">
+                <h3 className="text-sm font-extrabold tracking-wide text-amber-300 mb-3">GO DEEPER — {lesson.title.toUpperCase()}</h3>
+                {d.objectives.length > 0 && <><p className="text-xs font-bold text-white/80 mb-1">By the end you can:</p><ul className="space-y-1 mb-3">{d.objectives.map((o,i)=><li key={i} className="text-sm text-gray-300">▸ {o}</li>)}</ul></>}
+                {d.vocabulary.length > 0 && <p className="text-sm text-gray-300 mb-3"><span className="font-bold text-white/80">Words to know: </span>{d.vocabulary.join(" · ")}</p>}
+                {d.workedExample && <p className="text-sm text-gray-300 mb-3"><span className="font-bold text-blue-300">Worked example: </span>{d.workedExample}</p>}
+                {d.commonMistake && <p className="text-sm text-gray-300 mb-3"><span className="font-bold text-red-300">Watch the trap: </span>{d.commonMistake}</p>}
+                {d.rule && <p className="text-sm text-gray-200"><span className="font-bold text-amber-300">The rule: </span>{d.rule}</p>}
+              </div> ); })()}
             {lesson.keyTakeaways.length > 0 && (
               <div className="mt-6 p-4 rounded-xl border" style={{ background: `${courseColor}10`, borderColor: `${courseColor}44` }}>
                 <h3 className="text-sm font-bold mb-3" style={{ color: courseColor }}>Key Takeaways</h3>

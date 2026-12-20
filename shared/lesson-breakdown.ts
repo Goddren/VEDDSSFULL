@@ -367,7 +367,11 @@ export function buildNarrationChapters(
     const last = i === cues.length - 1;
     const chaptersLeft = count - chapters.length - 1;
     const cuesLeft = cues.length - i - 1;
-    if (last || (acc >= target && chaptersLeft > 0 && cuesLeft >= chaptersLeft)) {
+    // Guarantee count chapters: force a break when remaining cues
+    // equal remaining chapters (old math could collapse to 1 chapter
+    // and the whole breakdown vanished — Chris, Dec 20).
+    const force = chaptersLeft > 0 && cuesLeft === chaptersLeft;
+    if (last || force || (acc >= target && chaptersLeft > 0 && cuesLeft > chaptersLeft)) {
       const first = cues[start];
       chapters.push({
         label: wheelLabel(first.heading || first.text),
@@ -405,4 +409,82 @@ export function subjectHeading(text: string, fallback = "Key point"): string {
   const words = clause.split(/\s+/).filter(Boolean);
   const head = words.slice(0, 6).join(" ").replace(/[,]+$/, "");
   return head.length >= 3 ? head : fallback;
+}
+
+/* ---- Subject scene (Chris, Dec 20, 2026) ----
+   The diagram's parts must be the SUBJECT's parts with its real
+   numbers — not narration chapters in a keyword costume. Curated
+   lesson visuals (hand-mapped per lesson) are the source of truth;
+   extractors only pull numbers already in the lesson text. */
+export type ScenePart = { label: string; note: string; value?: string };
+export type ExplainerScene = {
+  kind: string; heading: string; caption: string; parts: ScenePart[]; center?: string;
+};
+export function buildExplainerScene(
+  visual: { type: string; heading: string; caption: string; items: ScenePart[]; center?: string } | null | undefined,
+): ExplainerScene | null {
+  if (!visual || !visual.items?.length) return null;
+  return {
+    kind: visual.type, heading: visual.heading, caption: visual.caption,
+    center: visual.center,
+    parts: visual.items.filter((i) => i.label).map((i) => ({ label: i.label, note: i.note || "", value: i.value })),
+  };
+}
+/** Which scene part the current spoken sentence is about. */
+export function activeScenePart(scene: ExplainerScene, spoken: string, step: number, stepCount: number): number {
+  const t = ` ${spoken.toLowerCase()} `;
+  let best = -1, bestScore = 0;
+  scene.parts.forEach((part, i) => {
+    let score = 0;
+    for (const w of part.label.toLowerCase().split(/[^a-z0-9%$/]+/).filter((x) => x.length > 2))
+      if (t.includes(w)) score += 2;
+    if (part.value && t.includes(part.value.toLowerCase())) score += 3;
+    if (score > bestScore) { bestScore = score; best = i; }
+  });
+  if (best >= 0) return best;
+  return Math.min(scene.parts.length - 1, Math.floor((step / Math.max(1, stepCount)) * scene.parts.length));
+}
+/** Percent split already in the text (50/30/20) — never invented. */
+export function extractPercentSplit(text: string): number[] | null {
+  const m = text.match(/\b(\d{1,3})\/(\d{1,3})\/(\d{1,3})\b/);
+  if (!m) return null;
+  const parts = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return parts.reduce((a, b) => a + b, 0) === 100 ? parts : null;
+}
+
+/* ---- Workforce depth layer (Chris, Dec 20, 2026) ----
+   Lessons averaged ~282 words. This derives a deeper study layer
+   from the lesson's OWN sections/takeaways: objectives, vocabulary,
+   worked example (real numbers), common mistake, and the rule.
+   Display-only — narration/audio text is untouched. */
+export type LessonDepth = {
+  objectives: string[]; vocabulary: string[];
+  workedExample: string | null; commonMistake: string | null; rule: string | null;
+};
+export function buildLessonDepth(input: {
+  title: string;
+  sections?: Array<{ heading: string; body: string; isExample?: boolean; isWarning?: boolean }>;
+  takeaways?: string[];
+}): LessonDepth {
+  const sections = (input.sections || []).filter((s) => clean(s.body));
+  const takeaways = (input.takeaways || []).map(clean).filter(Boolean);
+  const objectives = sections.slice(0, 4).map((s) => `Explain ${clean(s.heading).replace(/^(the|a|an)\s+/i, "").toLowerCase()} in your own words`);
+  const vocab = new Set<string>();
+  for (const s of sections) {
+    for (const m of `${s.heading} ${s.body}`.matchAll(/\b([A-Z]{2,6}|[A-Z][a-z]+(?:\s[A-Z][a-z]+){1,2})\b/g)) {
+      const term = m[1].trim();
+      if (!/^(The|This|That|When|What|How|Why|Your|You|Lesson|Key|Example|Warning)$/.test(term)) vocab.add(term);
+      if (vocab.size >= 8) break;
+    }
+    if (vocab.size >= 8) break;
+  }
+  const exampleSec = sections.find((s) => s.isExample) || sections.find((s) => /\$[\d,]+|\d+\s*%|\d+\s*:\s*\d+/.test(s.body));
+  const warnSec = sections.find((s) => s.isWarning) || sections.find((s) => /mistake|avoid|never|don't|do not|trap|warning/i.test(`${s.heading} ${s.body}`));
+  return {
+    objectives,
+    vocabulary: [...vocab].slice(0, 8),
+    workedExample: exampleSec ? firstSentences(exampleSec.body, 340) : null,
+    commonMistake: warnSec ? firstSentences(warnSec.body, 300) : null,
+    rule: takeaways[0] || null,
+  };
 }
