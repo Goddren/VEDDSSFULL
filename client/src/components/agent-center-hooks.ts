@@ -147,3 +147,32 @@ export function useCampaignStats(days: number) {
     retry: false,
   });
 }
+
+/* VEDD Beginner Night registrations (Dec 20, 2026) — admin-only seat +
+   waitlist counts from /api/agent-center/seminar. A 403 (Gold/Platinum
+   ambassador) resolves to null so the card simply does not render. */
+export type SeminarStatsData = {
+  enabled: boolean;
+  seminarKey: string;
+  cap: number;
+  registered: number;
+  waitlisted: number;
+  total: number;
+  spotsLeft: number;
+  byCampaign: { campaign: string; registered: number; waitlisted: number }[];
+  generatedAt: string;
+};
+
+export function useSeminarStats() {
+  const url = "/api/agent-center/seminar";
+  return useQuery<SeminarStatsData | null>({
+    queryKey: [url],
+    queryFn: async () => {
+      const res = await fetch(url, { credentials: "include" });
+      if (res.status === 403) return null; // non-admin: card does not render
+      if (!res.ok) throw new Error(`seminar ${res.status}`);
+      return res.json();
+    },
+    retry: false,
+  });
+}

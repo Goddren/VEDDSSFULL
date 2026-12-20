@@ -4005,3 +4005,37 @@ export type BizBankLink       = typeof bizBankLinks.$inferSelect;
 export type BizCreditTask     = typeof bizCreditTasks.$inferSelect;
 export type BizFundingMatch   = typeof bizFundingMatches.$inferSelect;
 
+
+// ─── VEDD Beginner Night seminar registrations (Dec 20, 2026) ─────────────
+// Free 90-minute virtual Beginner Night, date TBD. Additive table created
+// by lazy ensure DDL in server/services/seminar-registration.ts (Campaign
+// Captain #247 pattern); this declaration mirrors that DDL. Dedupe is
+// UNIQUE(seminar_key, email) on the normalized lowercased email; status is
+// 'registered' under the cap (SEMINAR_REGISTRATION_CAP, default 100) and
+// 'waitlisted' after it. Kill switch: SEMINAR_REGISTRATION=off.
+export const seminarRegistrations = pgTable("seminar_registrations", {
+  id: serial("id").primaryKey(),
+  seminarKey: text("seminar_key").notNull(),
+  name: text("name").notNull(),
+  email: text("email").notNull(),
+  mobile: text("mobile"),
+  consent: boolean("consent").notNull().default(false),
+  experience: text("experience"),
+  status: text("status").notNull().default('registered'), // 'registered' | 'waitlisted'
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  utmCampaign: text("utm_campaign"),
+  utmContent: text("utm_content"),
+  utmTerm: text("utm_term"),
+  ref: text("ref"),
+  landingPath: text("landing_path"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => {
+  return {
+    uniqueSeminarEmail: unique().on(table.seminarKey, table.email),
+  };
+});
+
+export type SeminarRegistration = typeof seminarRegistrations.$inferSelect;
+export type InsertSeminarRegistration = typeof seminarRegistrations.$inferInsert;

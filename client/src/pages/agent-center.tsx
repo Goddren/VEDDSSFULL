@@ -8,6 +8,7 @@ import { RevealSection } from "@/components/vault-motion";
 import {
   useAgentCenterReport,
   useCampaignStats,
+  useSeminarStats,
   type AgentCenterMetricView,
   type AgentCenterReportView,
 } from "@/components/agent-center-hooks";
@@ -226,6 +227,64 @@ function CampaignCaptainSection() {
             </ul>
           </>
         )}
+      </div>
+    </section>
+  );
+}
+
+/* ── VEDD Beginner Night board (Dec 20, 2026) ─────────────────────────────
+   Live seat + waitlist counts for /seminar from seminar_registrations.
+   Admin-only on the server; non-admins get a 403 and this section renders
+   nothing. Date is TBD — the board says so, never a proposed date. */
+function SeminarSection() {
+  const { data, isLoading, isError } = useSeminarStats();
+  if (isLoading) return null;
+  if (isError || !data) return null; // non-admin (403) or read failed: no card, no fake zeros
+
+  return (
+    <section>
+      <h2 className="flex items-center gap-2 font-extrabold mb-3">
+        <Users className="h-5 w-5 text-amber-400" /> Beginner Night — seminar seats
+      </h2>
+      <div className="rounded-2xl border border-amber-900/60 bg-gray-900/60 p-5 space-y-4">
+        <p className="text-sm text-gray-300">
+          Free 90-minute virtual Beginner Night · date announced soon (not locked yet) ·{" "}
+          <Link href="/seminar" className="font-semibold text-amber-300 underline">/seminar</Link>
+        </p>
+        {!data.enabled && (
+          <p className="text-sm text-amber-200">
+            Registration is turned off (SEMINAR_REGISTRATION=off). The list below is who already signed up.
+          </p>
+        )}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-center">
+          {[
+            { label: "Registered", value: data.registered },
+            { label: "Waitlist", value: data.waitlisted },
+            { label: "Seat cap", value: data.cap },
+            { label: "Spots left", value: data.spotsLeft },
+          ].map((t) => (
+            <div key={t.label} className="rounded-xl bg-black/30 border border-gray-800 p-3">
+              <p className="text-2xl font-extrabold">{t.value.toLocaleString("en-US")}</p>
+              <p className="text-[11px] text-gray-400 mt-0.5">{t.label}</p>
+            </div>
+          ))}
+        </div>
+        {data.total === 0 ? (
+          <p className="text-sm text-gray-400">
+            Nobody on the list yet. Post the tracked link — /seminar?utm_source=instagram&amp;utm_medium=organic_social&amp;utm_campaign=vedd_seminar_virtual
+            — and the first signups land here. Nothing is backfilled.
+          </p>
+        ) : data.byCampaign.length > 0 && (
+          <p className="text-xs text-gray-400">
+            By campaign:{" "}
+            {data.byCampaign
+              .map((c) => `${c.campaign} (${c.registered} in${c.waitlisted ? `, ${c.waitlisted} waitlisted` : ""})`)
+              .join(" · ")}
+          </p>
+        )}
+        <p className="text-[11px] text-gray-500">
+          One signup per email. Past the cap, new signups waitlist in order. Counts only on this card — no names or emails here.
+        </p>
       </div>
     </section>
   );
@@ -531,6 +590,7 @@ export default function AgentCenterPage() {
           )}
 
           <CampaignCaptainSection />
+          <SeminarSection />
         </>
       )}
     </div>

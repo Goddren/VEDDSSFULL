@@ -1465,6 +1465,7 @@ __export(schema_exports, {
   referrals: () => referrals2,
   savedEAs: () => savedEAs,
   scenarioAnalyses: () => scenarioAnalyses,
+  seminarRegistrations: () => seminarRegistrations,
   socialLeadScans: () => socialLeadScans,
   socialPosts: () => socialPosts,
   solEnginePositions: () => solEnginePositions,
@@ -1507,7 +1508,7 @@ __export(schema_exports, {
 import { pgTable, text, serial, integer, boolean, timestamp, jsonb, json, real, unique, doublePrecision, pgEnum, date, varchar } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
-var subscriptionPlans, aiUsageLog, users, chartAnalyses, tradingStrategies, spreadStrategies, insertUserSchema, loginUserSchema, updateUserProfileSchema, insertChartAnalysisSchema, achievements, userAchievements, insertAchievementSchema, insertUserAchievementSchema, userProfiles, follows, analysisFeedback, analysisViews, insertUserProfileSchema, insertFollowSchema, insertAnalysisFeedbackSchema, insertSubscriptionPlanSchema, referrals2, insertReferralSchema, referralVisits, insertReferralVisitSchema, dmKeywords, insertDmKeywordSchema, insertTradingStrategySchema, priceAlerts, insertPriceAlertSchema, savedEAs, eaSubscriptions, insertSavedEASchema, insertEASubscriptionSchema, marketDataSnapshots, insertMarketDataSnapshotSchema, marketDataRefreshJobs, insertMarketDataRefreshJobSchema, eaShareAssets, insertEAShareAssetSchema, userStreaks, insertUserStreakSchema, scenarioAnalyses, insertScenarioAnalysisSchema, webhookConfigs, insertWebhookConfigSchema, webhookLogs, insertWebhookLogSchema, mt5ApiTokens, insertMt5ApiTokenSchema, mt5SignalLogs, insertMt5SignalLogSchema, tradelockerConnections, insertTradelockerConnectionSchema, alpacaConnections, insertAlpacaConnectionSchema, tastytradeConnections, insertTastytradeConnectionSchema, cryptocomConnections, insertCryptocomConnectionSchema, cryptocomEngineConfigs, insertCryptocomEngineConfigSchema, cryptocomEngineActivity, cryptocomEngineTrades, insertCryptocomEngineTradeSchema, optionsEngineConfigs, insertOptionsEngineConfigSchema, liveEngineConfigs, optionsEngineActivity, insertOptionsEngineActivitySchema, optionsEngineTrades, insertOptionsEngineTradeSchema, tradelockerTradeLogs, insertTradelockerTradeLogSchema, tradovateConnections, insertTradovateConnectionSchema, tradovateTradeLogs, insertTradovateTradeLogSchema, futuresEngineConfigs, insertFuturesEngineConfigSchema, futuresEngineActivity, insertFuturesEngineActivitySchema, futuresEngineTrades, insertFuturesEngineTradeSchema, aiTradeResults, insertAiTradeResultSchema, TIER_CONFIG, ambassadorTrainingProgress, insertAmbassadorTrainingProgressSchema, ambassadorCertifications, insertAmbassadorCertificationSchema, governanceProposals, governanceVotes, insertGovernanceProposalSchema, insertGovernanceVoteSchema, ambassadorDailyLessons, ambassadorContentProgress, ambassadorContentStats, insertAmbassadorDailyLessonSchema, insertAmbassadorContentProgressSchema, insertAmbassadorContentStatsSchema, ambassadorSocialDirections, ambassadorChallenges, ambassadorChallengeParticipants, ambassadorEvents, ambassadorEventRegistrations, insertAmbassadorSocialDirectionSchema, insertAmbassadorChallengeSchema, insertAmbassadorChallengeParticipantSchema, insertAmbassadorEventSchema, insertAmbassadorEventRegistrationSchema, ambassadorChallengeSessions, ambassadorEventSchedules, ambassadorScheduleRegistrations, ambassadorCommunityComments, insertAmbassadorChallengeSessionSchema, insertAmbassadorEventScheduleSchema, insertAmbassadorScheduleRegistrationSchema, insertAmbassadorCommunityCommentSchema, veddPoolWallets, veddTransferJobs, veddWalletBlacklist, insertVeddWalletBlacklistSchema, ambassadorActionRewards, subscriptionTokenPayments, veddRewardConfig, insertVeddPoolWalletSchema, insertVeddTransferJobSchema, insertAmbassadorActionRewardSchema, insertSubscriptionTokenPaymentSchema, insertVeddRewardConfigSchema, internalWalletEarnings, internalWallets, withdrawalRequests, insertInternalWalletSchema, insertWithdrawalRequestSchema, connectedSocialAccounts, socialPosts, insertConnectedSocialAccountSchema, insertSocialPostSchema, tradingWallets, tokenPositions, tradingActivityLog, insertTradingWalletSchema, insertTokenPositionSchema, insertTradingActivityLogSchema, userApiKeys, insertUserApiKeySchema, weeklyStrategies, aiModelConfigs, insertAiModelConfigSchema, solEngineSettings, solEnginePositions, wearToEarnClaims, insertWearToEarnClaimSchema, nfcActivations, nfcDailyTaps, paperTrades, insertPaperTradeSchema, aiConfirmationOutcomes, insertAiConfirmationOutcomeSchema, aiConfirmationLogs, propFirmAccountState, propFirmDailyPnl, engineConsensusLog, microGrowthMilestones, microGrowthSessions, brainDataListings, brainDataPurchases, brainMarketplaceSubscriptions, brainMarketplaceSubscriptionCharges, insertBrainDataListingSchema, insertBrainDataPurchaseSchema, grants, insertGrantSchema, grantApplications, insertGrantApplicationSchema, grantScanSessions, insertGrantScanSessionSchema, investmentPools, insertInvestmentPoolSchema, tokenInvestments, insertTokenInvestmentSchema, landingPageQuizzes, quizLeads, socialLeadScans, insertLandingPageQuizSchema, insertQuizLeadSchema, insertSocialLeadScanSchema, leads, leadHunterRuns, ambassadorDailyContent, ambassadorRedditInsights, ambassadorRunSummary, ambassadorWeeklyCalendar, ambassadorDailyKpis, ambassadorHookVariations, ambassadorBonusContent, ambassadorCommunityContent, ambassadorRunStepLog, contentStudioAssets, contentStudioGenerations, insertContentStudioGenerationSchema, ambassadorMarketBriefing, personaPillarRotation, personaArcState, personaContentDays, blogPosts, insertBlogPostSchema, blogNewsletterSubscribers, insertBlogNewsletterSubscriberSchema, ambassadorJourney, ambassadorDailyActions, insertAmbassadorJourneySchema, insertAmbassadorDailyActionSchema, devotionals, devotionalGroups, devotionalSessions, insertDevotionalSchema, insertDevotionalGroupSchema, insertDevotionalSessionSchema, workforceModules, workforceEnrollments, workforceCertificates, impactMetrics, communityPartnerships, auditLogs, biasReports, innovationProjects, insertWorkforceModuleSchema, insertWorkforceEnrollmentSchema, insertWorkforceCertificateSchema, workforceCourseProgress, insertImpactMetricSchema, insertCommunityPartnershipSchema, insertAuditLogSchema, insertBiasReportSchema, insertInnovationProjectSchema, stopOrders, insertStopOrderSchema, allTimeRecords, fxPaperAccounts, fxPaperTrades, insertFxPaperTradeSchema, copyRelationships, copyTradeLogs, engineRunState, kalshiEngineConfigs, kalshiBrainOutcomes, optionsBrainOutcomes, bizEntityTypeEnum, bizStatusEnum, nameCheckSourceEnum, formationProviderEnum, bankProviderEnum, creditTaskTypeEnum, taskStatusEnum, funderTypeEnum, bizProfiles, bizNameChecks, bizFormationLinks, bizBankLinks, bizCreditTasks, bizFundingMatches;
+var subscriptionPlans, aiUsageLog, users, chartAnalyses, tradingStrategies, spreadStrategies, insertUserSchema, loginUserSchema, updateUserProfileSchema, insertChartAnalysisSchema, achievements, userAchievements, insertAchievementSchema, insertUserAchievementSchema, userProfiles, follows, analysisFeedback, analysisViews, insertUserProfileSchema, insertFollowSchema, insertAnalysisFeedbackSchema, insertSubscriptionPlanSchema, referrals2, insertReferralSchema, referralVisits, insertReferralVisitSchema, dmKeywords, insertDmKeywordSchema, insertTradingStrategySchema, priceAlerts, insertPriceAlertSchema, savedEAs, eaSubscriptions, insertSavedEASchema, insertEASubscriptionSchema, marketDataSnapshots, insertMarketDataSnapshotSchema, marketDataRefreshJobs, insertMarketDataRefreshJobSchema, eaShareAssets, insertEAShareAssetSchema, userStreaks, insertUserStreakSchema, scenarioAnalyses, insertScenarioAnalysisSchema, webhookConfigs, insertWebhookConfigSchema, webhookLogs, insertWebhookLogSchema, mt5ApiTokens, insertMt5ApiTokenSchema, mt5SignalLogs, insertMt5SignalLogSchema, tradelockerConnections, insertTradelockerConnectionSchema, alpacaConnections, insertAlpacaConnectionSchema, tastytradeConnections, insertTastytradeConnectionSchema, cryptocomConnections, insertCryptocomConnectionSchema, cryptocomEngineConfigs, insertCryptocomEngineConfigSchema, cryptocomEngineActivity, cryptocomEngineTrades, insertCryptocomEngineTradeSchema, optionsEngineConfigs, insertOptionsEngineConfigSchema, liveEngineConfigs, optionsEngineActivity, insertOptionsEngineActivitySchema, optionsEngineTrades, insertOptionsEngineTradeSchema, tradelockerTradeLogs, insertTradelockerTradeLogSchema, tradovateConnections, insertTradovateConnectionSchema, tradovateTradeLogs, insertTradovateTradeLogSchema, futuresEngineConfigs, insertFuturesEngineConfigSchema, futuresEngineActivity, insertFuturesEngineActivitySchema, futuresEngineTrades, insertFuturesEngineTradeSchema, aiTradeResults, insertAiTradeResultSchema, TIER_CONFIG, ambassadorTrainingProgress, insertAmbassadorTrainingProgressSchema, ambassadorCertifications, insertAmbassadorCertificationSchema, governanceProposals, governanceVotes, insertGovernanceProposalSchema, insertGovernanceVoteSchema, ambassadorDailyLessons, ambassadorContentProgress, ambassadorContentStats, insertAmbassadorDailyLessonSchema, insertAmbassadorContentProgressSchema, insertAmbassadorContentStatsSchema, ambassadorSocialDirections, ambassadorChallenges, ambassadorChallengeParticipants, ambassadorEvents, ambassadorEventRegistrations, insertAmbassadorSocialDirectionSchema, insertAmbassadorChallengeSchema, insertAmbassadorChallengeParticipantSchema, insertAmbassadorEventSchema, insertAmbassadorEventRegistrationSchema, ambassadorChallengeSessions, ambassadorEventSchedules, ambassadorScheduleRegistrations, ambassadorCommunityComments, insertAmbassadorChallengeSessionSchema, insertAmbassadorEventScheduleSchema, insertAmbassadorScheduleRegistrationSchema, insertAmbassadorCommunityCommentSchema, veddPoolWallets, veddTransferJobs, veddWalletBlacklist, insertVeddWalletBlacklistSchema, ambassadorActionRewards, subscriptionTokenPayments, veddRewardConfig, insertVeddPoolWalletSchema, insertVeddTransferJobSchema, insertAmbassadorActionRewardSchema, insertSubscriptionTokenPaymentSchema, insertVeddRewardConfigSchema, internalWalletEarnings, internalWallets, withdrawalRequests, insertInternalWalletSchema, insertWithdrawalRequestSchema, connectedSocialAccounts, socialPosts, insertConnectedSocialAccountSchema, insertSocialPostSchema, tradingWallets, tokenPositions, tradingActivityLog, insertTradingWalletSchema, insertTokenPositionSchema, insertTradingActivityLogSchema, userApiKeys, insertUserApiKeySchema, weeklyStrategies, aiModelConfigs, insertAiModelConfigSchema, solEngineSettings, solEnginePositions, wearToEarnClaims, insertWearToEarnClaimSchema, nfcActivations, nfcDailyTaps, paperTrades, insertPaperTradeSchema, aiConfirmationOutcomes, insertAiConfirmationOutcomeSchema, aiConfirmationLogs, propFirmAccountState, propFirmDailyPnl, engineConsensusLog, microGrowthMilestones, microGrowthSessions, brainDataListings, brainDataPurchases, brainMarketplaceSubscriptions, brainMarketplaceSubscriptionCharges, insertBrainDataListingSchema, insertBrainDataPurchaseSchema, grants, insertGrantSchema, grantApplications, insertGrantApplicationSchema, grantScanSessions, insertGrantScanSessionSchema, investmentPools, insertInvestmentPoolSchema, tokenInvestments, insertTokenInvestmentSchema, landingPageQuizzes, quizLeads, socialLeadScans, insertLandingPageQuizSchema, insertQuizLeadSchema, insertSocialLeadScanSchema, leads, leadHunterRuns, ambassadorDailyContent, ambassadorRedditInsights, ambassadorRunSummary, ambassadorWeeklyCalendar, ambassadorDailyKpis, ambassadorHookVariations, ambassadorBonusContent, ambassadorCommunityContent, ambassadorRunStepLog, contentStudioAssets, contentStudioGenerations, insertContentStudioGenerationSchema, ambassadorMarketBriefing, personaPillarRotation, personaArcState, personaContentDays, blogPosts, insertBlogPostSchema, blogNewsletterSubscribers, insertBlogNewsletterSubscriberSchema, ambassadorJourney, ambassadorDailyActions, insertAmbassadorJourneySchema, insertAmbassadorDailyActionSchema, devotionals, devotionalGroups, devotionalSessions, insertDevotionalSchema, insertDevotionalGroupSchema, insertDevotionalSessionSchema, workforceModules, workforceEnrollments, workforceCertificates, impactMetrics, communityPartnerships, auditLogs, biasReports, innovationProjects, insertWorkforceModuleSchema, insertWorkforceEnrollmentSchema, insertWorkforceCertificateSchema, workforceCourseProgress, insertImpactMetricSchema, insertCommunityPartnershipSchema, insertAuditLogSchema, insertBiasReportSchema, insertInnovationProjectSchema, stopOrders, insertStopOrderSchema, allTimeRecords, fxPaperAccounts, fxPaperTrades, insertFxPaperTradeSchema, copyRelationships, copyTradeLogs, engineRunState, kalshiEngineConfigs, kalshiBrainOutcomes, optionsBrainOutcomes, bizEntityTypeEnum, bizStatusEnum, nameCheckSourceEnum, formationProviderEnum, bankProviderEnum, creditTaskTypeEnum, taskStatusEnum, funderTypeEnum, bizProfiles, bizNameChecks, bizFormationLinks, bizBankLinks, bizCreditTasks, bizFundingMatches, seminarRegistrations;
 var init_schema = __esm({
   "shared/schema.ts"() {
     "use strict";
@@ -5195,6 +5196,30 @@ var init_schema = __esm({
       applyUrl: text("apply_url"),
       notes: text("notes"),
       createdAt: timestamp("created_at").defaultNow().notNull()
+    });
+    seminarRegistrations = pgTable("seminar_registrations", {
+      id: serial("id").primaryKey(),
+      seminarKey: text("seminar_key").notNull(),
+      name: text("name").notNull(),
+      email: text("email").notNull(),
+      mobile: text("mobile"),
+      consent: boolean("consent").notNull().default(false),
+      experience: text("experience"),
+      status: text("status").notNull().default("registered"),
+      // 'registered' | 'waitlisted'
+      utmSource: text("utm_source"),
+      utmMedium: text("utm_medium"),
+      utmCampaign: text("utm_campaign"),
+      utmContent: text("utm_content"),
+      utmTerm: text("utm_term"),
+      ref: text("ref"),
+      landingPath: text("landing_path"),
+      createdAt: timestamp("created_at").defaultNow().notNull(),
+      updatedAt: timestamp("updated_at").defaultNow().notNull()
+    }, (table) => {
+      return {
+        uniqueSeminarEmail: unique().on(table.seminarKey, table.email)
+      };
     });
   }
 });
@@ -42965,9 +42990,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "92613679-dirty";
-    BUILD_BRANCH = "feat/campaign-captain-tracking";
-    BUILT_AT = "2026-12-20T20:58:35.254Z";
+    BUILD_COMMIT = "bae08c4f-dirty";
+    BUILD_BRANCH = "feat/seminar-registration";
+    BUILT_AT = "2026-12-20T23:21:34.965Z";
   }
 });
 
@@ -88331,6 +88356,281 @@ var init_campaign_tracking2 = __esm({
   }
 });
 
+// shared/seminar.ts
+function cleanText(raw, maxLen) {
+  if (typeof raw !== "string") return "";
+  return raw.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, maxLen);
+}
+function normalizeMobile(raw) {
+  if (raw == null) return null;
+  if (typeof raw !== "string") return void 0;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!/^\+?[0-9\s().-]+$/.test(trimmed)) return void 0;
+  const digits = trimmed.replace(/\D/g, "");
+  if (digits.length < 7 || digits.length > 15) return void 0;
+  return trimmed.startsWith("+") ? `+${digits}` : digits;
+}
+function seminarAttribution(input) {
+  const a = sanitizeAttribution(input);
+  return {
+    ...a,
+    utmCampaign: a.utmCampaign ?? SEMINAR_DEFAULT_CAMPAIGN,
+    landingPath: a.landingPath ?? SEMINAR_PATH
+  };
+}
+function validateSeminarRegistration(input) {
+  const o = input && typeof input === "object" ? input : {};
+  const name = cleanText(o.name, 100);
+  if (name.length < 2) {
+    return { ok: false, field: "name", error: "Put your name in \u2014 at least 2 characters." };
+  }
+  const email = cleanText(o.email, 254).toLowerCase();
+  if (!EMAIL_RE.test(email)) {
+    return { ok: false, field: "email", error: "That email does not look right \u2014 check it and try again." };
+  }
+  const mobile = normalizeMobile(o.mobile);
+  if (mobile === void 0) {
+    return { ok: false, field: "mobile", error: "That mobile number does not look right \u2014 fix it or leave it blank." };
+  }
+  let experience = null;
+  if (o.experience != null && o.experience !== "") {
+    if (typeof o.experience !== "string" || !EXPERIENCE_VALUES.has(o.experience)) {
+      return { ok: false, field: "experience", error: "Pick one of the experience options, or leave it blank." };
+    }
+    experience = o.experience;
+  }
+  return {
+    ok: true,
+    value: {
+      name,
+      email,
+      mobile,
+      consent: o.consent === true,
+      experience,
+      attribution: seminarAttribution(o.attribution)
+    }
+  };
+}
+function seminarCapFromEnv(raw) {
+  const n = typeof raw === "string" ? Number(raw) : NaN;
+  if (!Number.isFinite(n) || n < 1) return SEMINAR_DEFAULT_CAP;
+  return Math.min(Math.floor(n), 1e4);
+}
+function decideSeminarStatus(registeredCount, cap) {
+  return registeredCount < cap ? "registered" : "waitlisted";
+}
+var SEMINAR_KEY, SEMINAR_PATH, SEMINAR_DEFAULT_CAMPAIGN, SEMINAR_DEFAULT_CAP, SEMINAR_EXPERIENCE_OPTIONS, EXPERIENCE_VALUES, EMAIL_RE;
+var init_seminar = __esm({
+  "shared/seminar.ts"() {
+    "use strict";
+    init_campaign_tracking();
+    SEMINAR_KEY = "beginner-night-virtual-tbd";
+    SEMINAR_PATH = "/seminar";
+    SEMINAR_DEFAULT_CAMPAIGN = "vedd_seminar_virtual";
+    SEMINAR_DEFAULT_CAP = 100;
+    SEMINAR_EXPERIENCE_OPTIONS = [
+      { value: "brand_new", label: "Brand new \u2014 never traded" },
+      { value: "learning", label: "Learning \u2014 watching, reading, paper trading" },
+      { value: "traded_live", label: "Traded with real money before" },
+      { value: "experienced", label: "Experienced \u2014 here for the system" }
+    ];
+    EXPERIENCE_VALUES = new Set(
+      SEMINAR_EXPERIENCE_OPTIONS.map((o) => o.value)
+    );
+    EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  }
+});
+
+// server/services/seminar-registration.ts
+var seminar_registration_exports = {};
+__export(seminar_registration_exports, {
+  ensureSeminarTables: () => ensureSeminarTables,
+  getSeminarCounts: () => getSeminarCounts,
+  getSeminarStats: () => getSeminarStats,
+  registerForSeminar: () => registerForSeminar,
+  seminarCap: () => seminarCap,
+  seminarRegistrationEnabled: () => seminarRegistrationEnabled
+});
+function seminarRegistrationEnabled(env = process.env) {
+  return env.SEMINAR_REGISTRATION !== "off";
+}
+function seminarCap(env = process.env) {
+  return seminarCapFromEnv(env.SEMINAR_REGISTRATION_CAP);
+}
+function ensureSeminarTables() {
+  if (!ensurePromise2) {
+    ensurePromise2 = (async () => {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS seminar_registrations (
+          id serial PRIMARY KEY,
+          seminar_key text NOT NULL,
+          name text NOT NULL,
+          email text NOT NULL,
+          mobile text,
+          consent boolean NOT NULL DEFAULT false,
+          experience text,
+          status text NOT NULL DEFAULT 'registered',
+          utm_source text,
+          utm_medium text,
+          utm_campaign text,
+          utm_content text,
+          utm_term text,
+          ref text,
+          landing_path text,
+          created_at timestamptz NOT NULL DEFAULT now(),
+          updated_at timestamptz NOT NULL DEFAULT now()
+        )`);
+      await pool.query(
+        `CREATE UNIQUE INDEX IF NOT EXISTS idx_seminar_registrations_key_email
+           ON seminar_registrations(seminar_key, email)`
+      );
+      await pool.query(
+        `CREATE INDEX IF NOT EXISTS idx_seminar_registrations_key_status
+           ON seminar_registrations(seminar_key, status, created_at)`
+      );
+    })().catch((err) => {
+      ensurePromise2 = null;
+      throw err;
+    });
+  }
+  return ensurePromise2;
+}
+async function getSeminarCounts(seminarKey = SEMINAR_KEY) {
+  await ensureSeminarTables();
+  const res2 = await pool.query(
+    `SELECT
+       count(*) FILTER (WHERE status = 'registered')::int AS registered,
+       count(*) FILTER (WHERE status = 'waitlisted')::int AS waitlisted,
+       count(*)::int AS total
+     FROM seminar_registrations
+     WHERE seminar_key = $1`,
+    [seminarKey]
+  );
+  const row = res2.rows[0] ?? {};
+  return {
+    registered: Number(row.registered ?? 0),
+    waitlisted: Number(row.waitlisted ?? 0),
+    total: Number(row.total ?? 0)
+  };
+}
+async function registerForSeminar(input, seminarKey = SEMINAR_KEY) {
+  await ensureSeminarTables();
+  const client3 = await pool.connect();
+  try {
+    await client3.query("BEGIN");
+    await client3.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+      `seminar_registrations:${seminarKey}`
+    ]);
+    const existing = await client3.query(
+      `SELECT status FROM seminar_registrations
+        WHERE seminar_key = $1 AND email = $2`,
+      [seminarKey, input.email]
+    );
+    if (existing.rows[0]) {
+      await client3.query("COMMIT");
+      return {
+        status: existing.rows[0].status,
+        alreadyRegistered: true
+      };
+    }
+    const countRes = await client3.query(
+      `SELECT count(*)::int AS registered FROM seminar_registrations
+        WHERE seminar_key = $1 AND status = 'registered'`,
+      [seminarKey]
+    );
+    const status = decideSeminarStatus(
+      Number(countRes.rows[0]?.registered ?? 0),
+      seminarCap()
+    );
+    const a = input.attribution;
+    const inserted = await client3.query(
+      `INSERT INTO seminar_registrations
+         (seminar_key, name, email, mobile, consent, experience, status,
+          utm_source, utm_medium, utm_campaign, utm_content, utm_term, ref,
+          landing_path)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+       ON CONFLICT (seminar_key, email) DO NOTHING
+       RETURNING status`,
+      [
+        seminarKey,
+        input.name,
+        input.email,
+        input.mobile,
+        input.consent,
+        input.experience,
+        status,
+        a.utmSource,
+        a.utmMedium,
+        a.utmCampaign,
+        a.utmContent,
+        a.utmTerm,
+        a.ref,
+        a.landingPath
+      ]
+    );
+    if (!inserted.rows[0]) {
+      const winner = await client3.query(
+        `SELECT status FROM seminar_registrations
+          WHERE seminar_key = $1 AND email = $2`,
+        [seminarKey, input.email]
+      );
+      await client3.query("COMMIT");
+      return {
+        status: winner.rows[0]?.status ?? status,
+        alreadyRegistered: true
+      };
+    }
+    await client3.query("COMMIT");
+    return { status: inserted.rows[0].status, alreadyRegistered: false };
+  } catch (err) {
+    await client3.query("ROLLBACK").catch(() => {
+    });
+    throw err;
+  } finally {
+    client3.release();
+  }
+}
+async function getSeminarStats() {
+  const cap = seminarCap();
+  const counts = await getSeminarCounts();
+  await ensureSeminarTables();
+  const res2 = await pool.query(
+    `SELECT coalesce(utm_campaign, 'vedd_seminar_virtual') AS campaign,
+            count(*) FILTER (WHERE status = 'registered')::int AS registered,
+            count(*) FILTER (WHERE status = 'waitlisted')::int AS waitlisted
+       FROM seminar_registrations
+      WHERE seminar_key = $1
+      GROUP BY 1
+      ORDER BY count(*) DESC`,
+    [SEMINAR_KEY]
+  );
+  return {
+    enabled: seminarRegistrationEnabled(),
+    seminarKey: SEMINAR_KEY,
+    cap,
+    registered: counts.registered,
+    waitlisted: counts.waitlisted,
+    total: counts.total,
+    spotsLeft: Math.max(0, cap - counts.registered),
+    byCampaign: res2.rows.map((r) => ({
+      campaign: String(r.campaign),
+      registered: Number(r.registered ?? 0),
+      waitlisted: Number(r.waitlisted ?? 0)
+    })),
+    generatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+var ensurePromise2;
+var init_seminar_registration = __esm({
+  "server/services/seminar-registration.ts"() {
+    "use strict";
+    init_db();
+    init_seminar();
+    ensurePromise2 = null;
+  }
+});
+
 // server/services/presenter-voice.ts
 function voiceForPresenterGender(gender) {
   return PRESENTER_VOICES[gender === "female" ? "female" : "male"];
@@ -115918,6 +116218,7 @@ function summarizeHistory(rows) {
 
 // server/routes/agent-center.ts
 init_campaign_tracking2();
+init_seminar_registration();
 init_campaign_tracking();
 var router5 = Router5();
 var reportsEnsured = false;
@@ -116130,6 +116431,20 @@ router5.get("/campaigns", requireAgentCenterAccess, async (req, res2) => {
     res2.status(500).json({ error: "Failed to load campaign numbers" });
   }
 });
+router5.get("/seminar", requireAgentCenterAccess, async (req, res2) => {
+  try {
+    if (!agentCenterEnabled()) return;
+    const access = req.agentCenterAccess;
+    if (!access?.isAdmin) {
+      return res2.status(403).json({ error: "Seminar numbers are admin-only" });
+    }
+    const stats = await getSeminarStats();
+    res2.json(stats);
+  } catch (err) {
+    console.error("[agent-center seminar]", err);
+    res2.status(500).json({ error: "Failed to load seminar numbers" });
+  }
+});
 var agent_center_default = router5;
 
 // server/routes/campaign-tracking.ts
@@ -116174,10 +116489,92 @@ router6.post("/page-view", async (req, res2) => {
 });
 var campaign_tracking_default = router6;
 
+// server/routes/seminar.ts
+init_seminar();
+init_seminar_registration();
+import { Router as Router7 } from "express";
+var router7 = Router7();
+var BOT_RE2 = /bot|crawler|spider|headless|lighthouse|pingdom|uptime/i;
+var RATE_WINDOW_MS2 = 6e4;
+var RATE_MAX2 = 10;
+var rateHits2 = /* @__PURE__ */ new Map();
+function rateLimited2(ip) {
+  const now = Date.now();
+  const entry = rateHits2.get(ip);
+  if (!entry || now - entry.windowStart >= RATE_WINDOW_MS2) {
+    rateHits2.set(ip, { count: 1, windowStart: now });
+    if (rateHits2.size > 5e3) {
+      rateHits2.forEach((v2, k2) => {
+        if (now - v2.windowStart >= RATE_WINDOW_MS2) rateHits2.delete(k2);
+      });
+    }
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > RATE_MAX2;
+}
+router7.get("/status", async (_req, res2) => {
+  try {
+    if (!seminarRegistrationEnabled()) {
+      return res2.json({ enabled: false, full: false });
+    }
+    const counts = await getSeminarCounts();
+    return res2.json({ enabled: true, full: counts.registered >= seminarCap() });
+  } catch (err) {
+    console.error("[seminar status]", err?.message);
+    return res2.json({ enabled: seminarRegistrationEnabled(), full: false });
+  }
+});
+router7.post("/register", async (req, res2) => {
+  try {
+    if (!seminarRegistrationEnabled()) {
+      return res2.status(503).json({
+        enabled: false,
+        error: "Registration is closed right now. Check back soon."
+      });
+    }
+    const ua = String(req.headers["user-agent"] ?? "");
+    if (BOT_RE2.test(ua)) {
+      return res2.status(403).json({ error: "Registration is for people, not bots." });
+    }
+    if (rateLimited2(req.ip ?? "unknown")) {
+      return res2.status(429).json({
+        error: "Too many tries in a row \u2014 wait a minute and try again."
+      });
+    }
+    if (typeof req.body?.website === "string" && req.body.website.trim() !== "") {
+      return res2.json({ ok: true, status: "registered", alreadyRegistered: false });
+    }
+    const parsed = validateSeminarRegistration({
+      name: req.body?.name,
+      email: req.body?.email,
+      mobile: req.body?.mobile,
+      consent: req.body?.consent,
+      experience: req.body?.experience,
+      attribution: req.body?.attribution
+    });
+    if (!parsed.ok) {
+      return res2.status(400).json({ error: parsed.error, field: parsed.field });
+    }
+    const result = await registerForSeminar(parsed.value);
+    return res2.json({
+      ok: true,
+      status: result.status,
+      alreadyRegistered: result.alreadyRegistered
+    });
+  } catch (err) {
+    console.error("[seminar register]", err?.message);
+    return res2.status(500).json({
+      error: "Something broke on our side \u2014 try again in a minute."
+    });
+  }
+});
+var seminar_default = router7;
+
 // server/routes/sales-brain.ts
 init_db();
 init_schema();
-import { Router as Router7 } from "express";
+import { Router as Router8 } from "express";
 import { eq as eq13 } from "drizzle-orm";
 
 // shared/sales-brain.ts
@@ -116470,7 +116867,7 @@ Education only, not financial advice. Trading involves risk.`,
 
 // server/routes/sales-brain.ts
 init_presenter_voice();
-var router7 = Router7();
+var router8 = Router8();
 var enabled = () => process.env.SALES_BRAIN !== "off";
 var ensured10 = false;
 async function ensureTables2() {
@@ -116566,7 +116963,7 @@ async function sentToday(ownerId) {
   );
   return Number(rows[0]?.cnt ?? 0);
 }
-router7.get("/overview", requireAuth, async (req, res2) => {
+router8.get("/overview", requireAuth, async (req, res2) => {
   try {
     if (!enabled()) return;
     await ensureTables2();
@@ -116607,7 +117004,7 @@ router7.get("/overview", requireAuth, async (req, res2) => {
     res2.status(500).json({ error: "Failed to load the Sales Brain" });
   }
 });
-router7.post("/leads", requireAuth, async (req, res2) => {
+router8.post("/leads", requireAuth, async (req, res2) => {
   try {
     if (!enabled()) return;
     await ensureTables2();
@@ -116642,7 +117039,7 @@ router7.post("/leads", requireAuth, async (req, res2) => {
     res2.status(500).json({ error: "Failed to add the lead" });
   }
 });
-router7.get("/leads", requireAuth, async (req, res2) => {
+router8.get("/leads", requireAuth, async (req, res2) => {
   try {
     if (!enabled()) return;
     await ensureTables2();
@@ -116665,7 +117062,7 @@ router7.get("/leads", requireAuth, async (req, res2) => {
     res2.status(500).json({ error: "Failed to load the DM queue" });
   }
 });
-router7.post("/leads/:leadId/touch", requireAuth, async (req, res2) => {
+router8.post("/leads/:leadId/touch", requireAuth, async (req, res2) => {
   try {
     if (!enabled()) return;
     await ensureTables2();
@@ -116711,7 +117108,7 @@ router7.post("/leads/:leadId/touch", requireAuth, async (req, res2) => {
     res2.status(500).json({ error: "Failed to log the touch" });
   }
 });
-router7.get("/voice-script", requireAuth, async (req, res2) => {
+router8.get("/voice-script", requireAuth, async (req, res2) => {
   try {
     if (!enabled()) return;
     const section = sectionById(req.query.sectionId) ?? INTEREST_SECTIONS[0];
@@ -116733,7 +117130,7 @@ router7.get("/voice-script", requireAuth, async (req, res2) => {
     res2.status(500).json({ error: "Failed to load the voice script" });
   }
 });
-router7.post("/voice-sessions", requireAuth, async (req, res2) => {
+router8.post("/voice-sessions", requireAuth, async (req, res2) => {
   try {
     if (!enabled()) return;
     await ensureTables2();
@@ -116765,11 +117162,11 @@ router7.post("/voice-sessions", requireAuth, async (req, res2) => {
     res2.status(500).json({ error: "Failed to log the voice session" });
   }
 });
-router7.get("/lead-touch-post", requireAuth, async (_req, res2) => {
+router8.get("/lead-touch-post", requireAuth, async (_req, res2) => {
   if (!enabled()) return;
   res2.json({ post: LEAD_TOUCH_POST });
 });
-router7.post("/suggestions/:id/decide", requireAuth, async (req, res2) => {
+router8.post("/suggestions/:id/decide", requireAuth, async (req, res2) => {
   try {
     if (!enabled()) return;
     await ensureTables2();
@@ -116788,7 +117185,7 @@ router7.post("/suggestions/:id/decide", requireAuth, async (req, res2) => {
     res2.status(500).json({ error: "Failed to decide the suggestion" });
   }
 });
-var sales_brain_default = router7;
+var sales_brain_default = router8;
 
 // server/routes/training-drop.ts
 init_db();
@@ -116797,8 +117194,8 @@ init_daily_training_drop();
 init_vedd_token_service();
 init_token_rewards();
 init_training_drop();
-import { Router as Router8 } from "express";
-var router8 = Router8();
+import { Router as Router9 } from "express";
+var router9 = Router9();
 var disabled2 = () => !trainingDropOn();
 async function userState(userId, today) {
   await ensureTrainingTables();
@@ -116814,7 +117211,7 @@ async function userState(userId, today) {
     totalCompleted: dates.length
   };
 }
-router8.get("/today", async (req, res2) => {
+router9.get("/today", async (req, res2) => {
   try {
     if (disabled2()) return res2.status(404).json({ enabled: false, error: "Training drop is turned off right now." });
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
@@ -116833,7 +117230,7 @@ router8.get("/today", async (req, res2) => {
     res2.status(500).json({ error: "Failed to load today's training drop" });
   }
 });
-router8.post("/today/complete", async (req, res2) => {
+router9.post("/today/complete", async (req, res2) => {
   try {
     if (disabled2()) return res2.status(404).json({ enabled: false, error: "Training drop is turned off right now." });
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
@@ -116867,7 +117264,7 @@ router8.post("/today/complete", async (req, res2) => {
     res2.status(500).json({ error: "Failed to record training completion" });
   }
 });
-router8.get("/today/narration", async (req, res2) => {
+router9.get("/today/narration", async (req, res2) => {
   try {
     if (disabled2()) return res2.status(404).json({ enabled: false, error: "Training drop is turned off right now." });
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
@@ -116886,13 +117283,13 @@ router8.get("/today/narration", async (req, res2) => {
     res2.status(503).json({ error: "G's voice is warming up \u2014 try Listen again in a minute." });
   }
 });
-var training_drop_default = router8;
+var training_drop_default = router9;
 
 // server/routes/tradovate.ts
 init_storage();
 init_tradovate();
 init_futures_instruments();
-import { Router as Router9 } from "express";
+import { Router as Router10 } from "express";
 
 // server/futures-prop-firms.ts
 var FUTURES_PROP_FIRM_PRESETS = {
@@ -117416,7 +117813,7 @@ namespace NinjaTrader.NinjaScript.Strategies
 
 // server/routes/tradovate.ts
 init_futures_scanner();
-var router9 = Router9();
+var router10 = Router10();
 function requireAuth2(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
@@ -117427,13 +117824,13 @@ function requireAuth2(req, res2) {
 function getUserId(req) {
   return req.user.id;
 }
-router9.get("/tradovate/api-status", (_req, res2) => {
+router10.get("/tradovate/api-status", (_req, res2) => {
   const cid = process.env.TRADOVATE_CID;
   const sec = process.env.TRADOVATE_SEC;
   const configured = !!(cid && parseInt(cid, 10) > 0 && sec && sec.length > 0);
   res2.json({ configured, message: configured ? "Tradovate API ready" : "Tradovate API credentials not yet configured by admin" });
 });
-router9.get("/tradovate/connection", async (req, res2) => {
+router10.get("/tradovate/connection", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   try {
     const connection2 = await storage.getUserTradovateConnection(getUserId(req));
@@ -117444,7 +117841,7 @@ router9.get("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router9.post("/tradovate/connection", async (req, res2) => {
+router10.post("/tradovate/connection", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -117484,7 +117881,7 @@ router9.post("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router9.patch("/tradovate/connection", async (req, res2) => {
+router10.patch("/tradovate/connection", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -117502,7 +117899,7 @@ router9.patch("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router9.delete("/tradovate/connection", async (req, res2) => {
+router10.delete("/tradovate/connection", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -117514,7 +117911,7 @@ router9.delete("/tradovate/connection", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router9.post("/tradovate/test", async (req, res2) => {
+router10.post("/tradovate/test", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -117554,7 +117951,7 @@ router9.post("/tradovate/test", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router9.get("/tradovate/account", async (req, res2) => {
+router10.get("/tradovate/account", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -117593,7 +117990,7 @@ router9.get("/tradovate/account", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router9.get("/tradovate/positions", async (req, res2) => {
+router10.get("/tradovate/positions", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -117614,7 +118011,7 @@ router9.get("/tradovate/positions", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router9.get("/tradovate/trades", async (req, res2) => {
+router10.get("/tradovate/trades", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -117624,7 +118021,7 @@ router9.get("/tradovate/trades", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router9.post("/tradovate/execute", async (req, res2) => {
+router10.post("/tradovate/execute", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -117693,21 +118090,21 @@ router9.post("/tradovate/execute", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router9.get("/futures/instruments", (_req, res2) => {
+router10.get("/futures/instruments", (_req, res2) => {
   res2.json({ instruments: Object.values(FUTURES_INSTRUMENTS) });
 });
-router9.get("/futures/strategies/:symbol", (req, res2) => {
+router10.get("/futures/strategies/:symbol", (req, res2) => {
   const { symbol } = req.params;
   const strategies = getFuturesStrategiesForSymbol(symbol);
   res2.json({ symbol: symbol.toUpperCase(), strategies, total: FUTURES_PROVEN_STRATEGIES.length });
 });
-router9.get("/futures/strategies", (_req, res2) => {
+router10.get("/futures/strategies", (_req, res2) => {
   res2.json({ strategies: FUTURES_PROVEN_STRATEGIES });
 });
-router9.get("/futures/prop-firm-presets", (_req, res2) => {
+router10.get("/futures/prop-firm-presets", (_req, res2) => {
   res2.json({ presets: buildPresetsTableResponse() });
 });
-router9.post("/futures/contract-size", (req, res2) => {
+router10.post("/futures/contract-size", (req, res2) => {
   const { symbol, accountBalance, riskPercent, entryPrice, stopLossPrice } = req.body;
   if (!symbol || !accountBalance || !riskPercent) {
     return res2.status(400).json({ error: "symbol, accountBalance, riskPercent required" });
@@ -117724,7 +118121,7 @@ router9.post("/futures/contract-size", (req, res2) => {
   const maxContracts = Math.floor(accountBalance * riskPercent / 100 / dollarRiskPerContract);
   res2.json({ contracts: Math.max(1, maxContracts), dollarRisk: dollarRiskPerContract * Math.max(1, maxContracts), instrument: inst });
 });
-router9.post("/futures/generate-ninjatrader", async (req, res2) => {
+router10.post("/futures/generate-ninjatrader", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const { symbol, analyses, config } = req.body;
   if (!symbol) return res2.status(400).json({ error: "symbol required" });
@@ -117740,14 +118137,14 @@ router9.post("/futures/generate-ninjatrader", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router9.get("/futures-engine/config", async (req, res2) => {
+router10.get("/futures-engine/config", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   let config = await storage.getUserFuturesEngineConfig(userId);
   if (!config) config = await storage.upsertFuturesEngineConfig(userId, {});
   res2.json(config);
 });
-router9.patch("/futures-engine/config", async (req, res2) => {
+router10.patch("/futures-engine/config", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const allowed = [
@@ -117809,21 +118206,21 @@ router9.patch("/futures-engine/config", async (req, res2) => {
   const config = await storage.upsertFuturesEngineConfig(userId, updateData);
   res2.json(config);
 });
-router9.post("/futures-brain/learn", async (req, res2) => {
+router10.post("/futures-brain/learn", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const { runFuturesBrainLearning: runFuturesBrainLearning2 } = await Promise.resolve().then(() => (init_futures_brain(), futures_brain_exports));
   const brain = await runFuturesBrainLearning2(userId);
   res2.json({ learned: true, ...brain });
 });
-router9.get("/futures-brain/status", async (req, res2) => {
+router10.get("/futures-brain/status", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const { getOrRefreshFuturesBrain: getOrRefreshFuturesBrain2 } = await Promise.resolve().then(() => (init_futures_brain(), futures_brain_exports));
   const brain = await getOrRefreshFuturesBrain2(userId);
   res2.json({ learned: !!brain, ...brain || {} });
 });
-router9.get("/futures-brain/summary", async (req, res2) => {
+router10.get("/futures-brain/summary", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const trades = await storage.getUserFuturesEngineTrades(userId, 500);
@@ -117858,7 +118255,7 @@ router9.get("/futures-brain/summary", async (req, res2) => {
   })).sort((a, b) => b.winRate - a.winRate).slice(0, 15);
   res2.json({ sourceBreakdown, topSetups, totalClosedLast30d: closed.length });
 });
-router9.get("/futures-engine/consensus", (req, res2) => {
+router10.get("/futures-engine/consensus", (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const consensus = global.futuresEngineConsensus?.[userId] || [];
@@ -117870,7 +118267,7 @@ router9.get("/futures-engine/consensus", (req, res2) => {
   };
   res2.json({ consensus, summary, updatedAt: consensus[0]?.timestamp || null });
 });
-router9.post("/tradovate/scanner/start", async (req, res2) => {
+router10.post("/tradovate/scanner/start", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   try {
@@ -117927,7 +118324,7 @@ router9.post("/tradovate/scanner/start", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router9.post("/tradovate/scanner/stop", async (req, res2) => {
+router10.post("/tradovate/scanner/stop", async (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   stopFuturesScanner(userId);
@@ -117935,7 +118332,7 @@ router9.post("/tradovate/scanner/stop", async (req, res2) => {
   });
   res2.json({ success: true, status: "stopped" });
 });
-router9.get("/tradovate/scanner/status", (req, res2) => {
+router10.get("/tradovate/scanner/status", (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const state = getFuturesScannerState(userId);
@@ -117953,19 +118350,19 @@ router9.get("/tradovate/scanner/status", (req, res2) => {
     symbolPerformance: state.symbolPerformance
   });
 });
-router9.get("/tradovate/scanner/activities", (req, res2) => {
+router10.get("/tradovate/scanner/activities", (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const limit = parseInt(req.query.limit || "50", 10);
   res2.json({ activities: getFuturesScannerActivities(userId, limit) });
 });
-router9.get("/tradovate/scanner/signals", (req, res2) => {
+router10.get("/tradovate/scanner/signals", (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const limit = parseInt(req.query.limit || "20", 10);
   res2.json({ signals: getFuturesScannerSignals(userId, limit) });
 });
-router9.post("/tradovate/scanner/outcome", (req, res2) => {
+router10.post("/tradovate/scanner/outcome", (req, res2) => {
   if (!requireAuth2(req, res2)) return;
   const userId = getUserId(req);
   const { symbol, won, rMultiple: rMultiple2 } = req.body;
@@ -117973,12 +118370,12 @@ router9.post("/tradovate/scanner/outcome", (req, res2) => {
   recordFuturesTradeOutcome(userId, symbol, won, rMultiple2 || 0);
   res2.json({ success: true });
 });
-var tradovate_default = router9;
+var tradovate_default = router10;
 
 // server/routes/moomoo.ts
 init_moomoo();
-import { Router as Router10 } from "express";
-var router10 = Router10();
+import { Router as Router11 } from "express";
+var router11 = Router11();
 function requireAuth3(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
@@ -117989,7 +118386,7 @@ function requireAuth3(req, res2) {
 function getUserId2(req) {
   return req.user.id;
 }
-router10.get("/moomoo/status", (req, res2) => {
+router11.get("/moomoo/status", (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc) return res2.json({ connected: false, isPaper: true, message: "Not connected" });
@@ -118000,7 +118397,7 @@ router10.get("/moomoo/status", (req, res2) => {
     message: svc.isConnected() ? svc.isPaperMode() ? "Paper trading active" : "Live OpenD connection active" : "Connecting..."
   });
 });
-router10.post("/moomoo/connect", async (req, res2) => {
+router11.post("/moomoo/connect", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   const userId = getUserId2(req);
   try {
@@ -118025,12 +118422,12 @@ router10.post("/moomoo/connect", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router10.delete("/moomoo/connection", (req, res2) => {
+router11.delete("/moomoo/connection", (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   removeMoomooService(getUserId2(req));
   res2.json({ success: true, message: "Moomoo disconnected" });
 });
-router10.get("/moomoo/account", async (req, res2) => {
+router11.get("/moomoo/account", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
@@ -118041,7 +118438,7 @@ router10.get("/moomoo/account", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router10.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
+router11.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
@@ -118052,7 +118449,7 @@ router10.get("/moomoo/options-chain/:underlyingCode", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-router10.post("/moomoo/options-order", async (req, res2) => {
+router11.post("/moomoo/options-order", async (req, res2) => {
   if (!requireAuth3(req, res2)) return;
   const svc = getMoomooService(getUserId2(req));
   if (!svc || !svc.isConnected()) return res2.status(400).json({ error: "Moomoo not connected. Call POST /api/moomoo/connect first." });
@@ -118067,14 +118464,14 @@ router10.post("/moomoo/options-order", async (req, res2) => {
     res2.status(500).json({ error: err.message });
   }
 });
-var moomoo_default = router10;
+var moomoo_default = router11;
 
 // server/routes/bizBuilder.ts
 init_db();
 init_schema();
-import { Router as Router11 } from "express";
+import { Router as Router12 } from "express";
 import { eq as eq14, desc as desc5 } from "drizzle-orm";
-var router11 = Router11();
+var router12 = Router12();
 function requireAuth4(req, res2) {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
     res2.status(401).json({ error: "Authentication required" });
@@ -118126,7 +118523,7 @@ var BANK_URLS = {
   relay: process.env.RELAY_REF_URL || "https://relayfi.com",
   found: process.env.FOUND_REF_URL || "https://found.com"
 };
-router11.post("/biz-builder/create", async (req, res2) => {
+router12.post("/biz-builder/create", async (req, res2) => {
   if (!requireAuth4(req, res2)) return;
   const userId = getUserId3(req);
   try {
@@ -118162,7 +118559,7 @@ Return JSON: {
     res2.status(500).json({ error: e.message });
   }
 });
-router11.get("/biz-builder/my-profile", async (req, res2) => {
+router12.get("/biz-builder/my-profile", async (req, res2) => {
   if (!requireAuth4(req, res2)) return;
   const userId = getUserId3(req);
   try {
@@ -118182,7 +118579,7 @@ router11.get("/biz-builder/my-profile", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router11.get("/biz-builder/:profileId", async (req, res2) => {
+router12.get("/biz-builder/:profileId", async (req, res2) => {
   if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -118202,7 +118599,7 @@ router11.get("/biz-builder/:profileId", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router11.post("/biz-builder/:profileId/name-check", async (req, res2) => {
+router12.post("/biz-builder/:profileId/name-check", async (req, res2) => {
   if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -118224,7 +118621,7 @@ router11.post("/biz-builder/:profileId/name-check", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router11.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
+router12.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
   if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -118241,7 +118638,7 @@ router11.post("/biz-builder/:profileId/select-formation", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router11.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
+router12.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
   if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -118258,7 +118655,7 @@ router11.post("/biz-builder/:profileId/select-bank", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-router11.post("/biz-builder/:profileId/generate-credit-tasks", async (req, res2) => {
+router12.post("/biz-builder/:profileId/generate-credit-tasks", async (req, res2) => {
   if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -118310,7 +118707,7 @@ Return a JSON array: [{ "task_name": "string", "task_type": "net30"|"credit_moni
     res2.status(500).json({ error: e.message });
   }
 });
-router11.post("/biz-builder/:profileId/generate-funding-matches", async (req, res2) => {
+router12.post("/biz-builder/:profileId/generate-funding-matches", async (req, res2) => {
   if (!requireAuth4(req, res2)) return;
   try {
     const profileId = parseInt(req.params.profileId);
@@ -118343,7 +118740,7 @@ Return a JSON array: [{ "funder_name": "string", "funder_type": "grant"|"cdfi"|"
     res2.status(500).json({ error: e.message });
   }
 });
-router11.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
+router12.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
   if (!requireAuth4(req, res2)) return;
   try {
     const taskId = parseInt(req.params.taskId);
@@ -118361,7 +118758,7 @@ router11.patch("/biz-builder/tasks/:taskId/complete", async (req, res2) => {
     res2.status(500).json({ error: e.message });
   }
 });
-var bizBuilder_default = router11;
+var bizBuilder_default = router12;
 
 // server/routes.ts
 init_vedd_token_service();
@@ -119746,6 +120143,7 @@ async function registerRoutes(app2, existingServer) {
   app2.use("/api/carousels", carousels_default);
   app2.use("/api/agent-center", agent_center_default);
   app2.use("/api/track", campaign_tracking_default);
+  app2.use("/api/seminar", seminar_default);
   app2.use("/api/sales-brain", sales_brain_default);
   app2.use("/api/training-drop", training_drop_default);
   app2.use("/api", tradovate_default);
@@ -152835,6 +153233,13 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       console.log("[startup] campaign tracking tables ready (page_views, signup source, last_login_at).");
     } catch (err) {
       console.error("[startup] campaign tracking tables (non-fatal):", err.message);
+    }
+    try {
+      const { ensureSeminarTables: ensureSeminarTables2 } = await Promise.resolve().then(() => (init_seminar_registration(), seminar_registration_exports));
+      await ensureSeminarTables2();
+      console.log("[startup] seminar registrations table ready (Beginner Night, date TBD).");
+    } catch (err) {
+      console.error("[startup] seminar registrations table (non-fatal):", err.message);
     }
     await withRetry(() => seedSubscriptionPlans(), "seedSubscriptionPlans");
     await withRetry(() => seedAchievements(), "seedAchievements");
