@@ -15210,72 +15210,19 @@ var init_markov_chain = __esm({
   }
 });
 
-// server/services/paper-costs.ts
-var paper_costs_exports = {};
-__export(paper_costs_exports, {
-  estimateCryptoRoundTripBps: () => estimateCryptoRoundTripBps,
-  estimateSolRoundTripCost: () => estimateSolRoundTripCost,
-  priceImpactPct: () => priceImpactPct,
-  solDexFeePct: () => solDexFeePct
-});
-function priceImpactPct(notionalUsd, liquidityUsd) {
-  if (!(liquidityUsd && liquidityUsd > 0) || !(notionalUsd > 0)) return null;
-  return Math.min(50, 2 * notionalUsd / liquidityUsd * 100);
-}
-function solDexFeePct(dex) {
-  const d = (dex || "").toLowerCase();
-  if (d.startsWith("pumpswap")) return num2("SOL_PAPER_FEE_PUMPSWAP_PCT", 0.25);
-  if (d.startsWith("pump")) return num2("SOL_PAPER_FEE_PUMPFUN_PCT", 1);
-  if (d.startsWith("raydium")) return num2("SOL_PAPER_FEE_RAYDIUM_PCT", 0.25);
-  if (d.startsWith("orca")) return num2("SOL_PAPER_FEE_ORCA_PCT", 0.3);
-  if (d.startsWith("meteora")) return num2("SOL_PAPER_FEE_METEORA_PCT", 0.3);
-  return num2("SOL_PAPER_FEE_DEFAULT_PCT", 0.3);
-}
-function estimateSolRoundTripCost(i) {
-  const feePct = solDexFeePct(i.dex);
-  const slippagePct = num2("SOL_PAPER_SLIPPAGE_PCT", 0.5);
-  const notionalUsd = i.solUsd && i.solUsd > 0 ? i.sizeSol * i.solUsd : 0;
-  const impactPct = priceImpactPct(notionalUsd, i.liquidityUsd) ?? num2("SOL_PAPER_IMPACT_FALLBACK_PCT", 1);
-  const txSol = num2("SOL_PAPER_TX_FEE_SOL", 1e-4);
-  const networkPct = i.sizeSol > 0 ? Math.min(5, txSol / i.sizeSol * 100) : 0;
-  const side = feePct + slippagePct + impactPct + networkPct;
-  return { roundTripPct: 2 * side, perSide: { feePct, slippagePct, impactPct, networkPct } };
-}
-function estimateCryptoRoundTripBps(i) {
-  const cap = Math.max(0, i.slippageCapBps || 0);
-  const liq = i.liquidityUsd && i.liquidityUsd > 0 ? i.liquidityUsd : null;
-  if (!liq) {
-    const perSide2 = num2("CRYPTO_PAPER_FEE_BPS", 30) + cap / 2;
-    return { roundTripBps: 2 * perSide2, perSideBps: perSide2, liquidityKnown: false };
-  }
-  const deep = liq >= num2("CRYPTO_PAPER_DEEP_LIQ_USD", 5e6);
-  const feeBps = deep ? num2("CRYPTO_PAPER_FEE_DEEP_BPS", 5) : num2("CRYPTO_PAPER_FEE_BPS", 30);
-  const slipBps = num2("CRYPTO_PAPER_SLIPPAGE_BPS", 5);
-  const impactBps = Math.min(cap || Infinity, (priceImpactPct(i.notionalUsd, liq) ?? 0) * 100);
-  const gasBps = i.notionalUsd > 0 ? Math.min(100, num2("CRYPTO_PAPER_GAS_USD", 0.02) / i.notionalUsd * 1e4) : 0;
-  const perSide = feeBps + slipBps + impactBps + gasBps;
-  return { roundTripBps: 2 * perSide, perSideBps: perSide, liquidityKnown: true };
-}
-var num2;
-var init_paper_costs = __esm({
-  "server/services/paper-costs.ts"() {
-    "use strict";
-    num2 = (name, dflt) => {
-      const v2 = Number(process.env[name]);
-      return Number.isFinite(v2) && v2 >= 0 ? v2 : dflt;
-    };
-  }
-});
-
 // server/services/defi-entry-truth.ts
 var defi_entry_truth_exports = {};
 __export(defi_entry_truth_exports, {
   defiCostFloorMult: () => defiCostFloorMult,
   defiCostFloorOk: () => defiCostFloorOk,
   defiEntryTruthOn: () => defiEntryTruthOn,
+  defiPaperCapFromConfigOn: () => defiPaperCapFromConfigOn,
   defiShadowGradingOn: () => defiShadowGradingOn,
   defiUniverseOpts: () => defiUniverseOpts,
-  entryTruthVerdict: () => entryTruthVerdict
+  effectivePaperCap: () => effectivePaperCap,
+  entryTruthVerdict: () => entryTruthVerdict,
+  paperCapBlockReason: () => paperCapBlockReason,
+  paperCapDecision: () => paperCapDecision
 });
 function defiEntryTruthOn() {
   return process.env.DEFI_ENTRY_TRUTH !== "off";
@@ -15284,7 +15231,7 @@ function defiShadowGradingOn() {
   return process.env.DEFI_SHADOW_GRADING !== "off";
 }
 function defiCostFloorMult() {
-  return num3("DEFI_COST_FLOOR_MULT", Number(process.env.CRYPTO_PAPER_COST_FLOOR_MULT ?? 3) || 3);
+  return num2("DEFI_COST_FLOOR_MULT", Number(process.env.CRYPTO_PAPER_COST_FLOOR_MULT ?? 3) || 3);
 }
 function defiCostFloorOk(slPct, costBps) {
   if (process.env.DEFI_COST_FLOOR === "off") return true;
@@ -15293,7 +15240,7 @@ function defiCostFloorOk(slPct, costBps) {
 }
 function entryTruthVerdict(i) {
   if (!defiEntryTruthOn()) return { alarm: false, level: "unknown", message: "entry-truth off (DEFI_ENTRY_TRUTH=off)", attemptAgeMin: null };
-  const alarmMin = num3("DEFI_ENTRY_ALARM_MIN", 120);
+  const alarmMin = num2("DEFI_ENTRY_ALARM_MIN", 120);
   const hbAgeMin = i.heartbeatMs ? (i.nowMs - i.heartbeatMs) / 6e4 : null;
   const attemptAgeMin = i.lastEntryAttemptMs ? (i.nowMs - i.lastEntryAttemptMs) / 6e4 : null;
   const reason = i.lastEntryReason ? ` Last stamped reason: ${i.lastEntryReason}.` : "";
@@ -15334,20 +15281,268 @@ function defiUniverseOpts() {
     return { minLiquidityUsd: 25e4, minVolume24Usd: 1e5, maxTokens: 40, pages: 3 };
   }
   return {
-    minLiquidityUsd: num3("DEFI_UNIVERSE_MIN_LIQ_USD", 1e5),
-    minVolume24Usd: num3("DEFI_UNIVERSE_MIN_VOL_USD", 5e4),
-    maxTokens: Math.floor(num3("DEFI_UNIVERSE_MAX_TOKENS", 40)),
-    pages: Math.floor(num3("DEFI_UNIVERSE_PAGES", 5))
+    minLiquidityUsd: num2("DEFI_UNIVERSE_MIN_LIQ_USD", 1e5),
+    minVolume24Usd: num2("DEFI_UNIVERSE_MIN_VOL_USD", 5e4),
+    maxTokens: Math.floor(num2("DEFI_UNIVERSE_MAX_TOKENS", 40)),
+    pages: Math.floor(num2("DEFI_UNIVERSE_PAGES", 5))
   };
 }
-var num3;
+function defiPaperCapFromConfigOn() {
+  return process.env.DEFI_PAPER_CAP_FROM_CONFIG !== "off";
+}
+function effectivePaperCap(configMaxOpen, envRaw = process.env.CRYPTO_PAPER_MAX_OPEN) {
+  const envCap = envRaw != null && String(envRaw).trim() !== "" ? posIntOrNull(envRaw) : null;
+  if (!defiPaperCapFromConfigOn()) return envCap ?? 12;
+  const cfgCap = posIntOrNull(configMaxOpen);
+  if (cfgCap != null && envCap != null) return Math.min(cfgCap, envCap);
+  return cfgCap ?? envCap ?? 3;
+}
+function paperCapDecision(openCount, cap) {
+  if (openCount > cap) return "block_over_cap";
+  if (openCount === cap) return "evict_then_allow";
+  return "allow";
+}
+function paperCapBlockReason(i) {
+  const env = i.envRaw != null && String(i.envRaw).trim() !== "" ? i.envRaw : "unset";
+  const shadow = i.shadowOpenCount != null ? `, shadow open ${i.shadowOpenCount} (separate lane, not counted)` : "";
+  return `paper cap block: open ${i.openCount}/${i.cap}${i.overCap ? " \u2014 already over cap, hard block until closes bring it down" : " \u2014 slots full, no flat trade to evict"} (config maxOpenTrades=${i.configMaxOpen ?? "none"}, CRYPTO_PAPER_MAX_OPEN=${env}${shadow})`;
+}
+var num2, posIntOrNull;
 var init_defi_entry_truth = __esm({
   "server/services/defi-entry-truth.ts"() {
     "use strict";
-    num3 = (n, d) => {
+    num2 = (n, d) => {
       const v2 = Number(process.env[n]);
       return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
+    posIntOrNull = (v2) => {
+      const n = Math.floor(Number(v2));
+      return Number.isFinite(n) && n > 0 ? n : null;
+    };
+  }
+});
+
+// server/services/paper-costs.ts
+var paper_costs_exports = {};
+__export(paper_costs_exports, {
+  estimateCryptoRoundTripBps: () => estimateCryptoRoundTripBps,
+  estimateSolRoundTripCost: () => estimateSolRoundTripCost,
+  priceImpactPct: () => priceImpactPct,
+  solDexFeePct: () => solDexFeePct
+});
+function priceImpactPct(notionalUsd, liquidityUsd) {
+  if (!(liquidityUsd && liquidityUsd > 0) || !(notionalUsd > 0)) return null;
+  return Math.min(50, 2 * notionalUsd / liquidityUsd * 100);
+}
+function solDexFeePct(dex) {
+  const d = (dex || "").toLowerCase();
+  if (d.startsWith("pumpswap")) return num3("SOL_PAPER_FEE_PUMPSWAP_PCT", 0.25);
+  if (d.startsWith("pump")) return num3("SOL_PAPER_FEE_PUMPFUN_PCT", 1);
+  if (d.startsWith("raydium")) return num3("SOL_PAPER_FEE_RAYDIUM_PCT", 0.25);
+  if (d.startsWith("orca")) return num3("SOL_PAPER_FEE_ORCA_PCT", 0.3);
+  if (d.startsWith("meteora")) return num3("SOL_PAPER_FEE_METEORA_PCT", 0.3);
+  return num3("SOL_PAPER_FEE_DEFAULT_PCT", 0.3);
+}
+function estimateSolRoundTripCost(i) {
+  const feePct = solDexFeePct(i.dex);
+  const slippagePct = num3("SOL_PAPER_SLIPPAGE_PCT", 0.5);
+  const notionalUsd = i.solUsd && i.solUsd > 0 ? i.sizeSol * i.solUsd : 0;
+  const impactPct = priceImpactPct(notionalUsd, i.liquidityUsd) ?? num3("SOL_PAPER_IMPACT_FALLBACK_PCT", 1);
+  const txSol = num3("SOL_PAPER_TX_FEE_SOL", 1e-4);
+  const networkPct = i.sizeSol > 0 ? Math.min(5, txSol / i.sizeSol * 100) : 0;
+  const side = feePct + slippagePct + impactPct + networkPct;
+  return { roundTripPct: 2 * side, perSide: { feePct, slippagePct, impactPct, networkPct } };
+}
+function estimateCryptoRoundTripBps(i) {
+  const cap = Math.max(0, i.slippageCapBps || 0);
+  const liq = i.liquidityUsd && i.liquidityUsd > 0 ? i.liquidityUsd : null;
+  if (!liq) {
+    const perSide2 = num3("CRYPTO_PAPER_FEE_BPS", 30) + cap / 2;
+    return { roundTripBps: 2 * perSide2, perSideBps: perSide2, liquidityKnown: false };
+  }
+  const deep = liq >= num3("CRYPTO_PAPER_DEEP_LIQ_USD", 5e6);
+  const feeBps = deep ? num3("CRYPTO_PAPER_FEE_DEEP_BPS", 5) : num3("CRYPTO_PAPER_FEE_BPS", 30);
+  const slipBps = num3("CRYPTO_PAPER_SLIPPAGE_BPS", 5);
+  const impactBps = Math.min(cap || Infinity, (priceImpactPct(i.notionalUsd, liq) ?? 0) * 100);
+  const gasBps = i.notionalUsd > 0 ? Math.min(100, num3("CRYPTO_PAPER_GAS_USD", 0.02) / i.notionalUsd * 1e4) : 0;
+  const perSide = feeBps + slipBps + impactBps + gasBps;
+  return { roundTripBps: 2 * perSide, perSideBps: perSide, liquidityKnown: true };
+}
+var num3;
+var init_paper_costs = __esm({
+  "server/services/paper-costs.ts"() {
+    "use strict";
+    num3 = (name, dflt) => {
+      const v2 = Number(process.env[name]);
+      return Number.isFinite(v2) && v2 >= 0 ? v2 : dflt;
+    };
+  }
+});
+
+// server/services/crypto-brain.ts
+var crypto_brain_exports = {};
+__export(crypto_brain_exports, {
+  cryptoBrainGate: () => cryptoBrainGate,
+  cryptoBrainReady: () => cryptoBrainReady,
+  cryptoBrainSizeMultiplier: () => cryptoBrainSizeMultiplier,
+  getOrRefreshCryptoBrain: () => getOrRefreshCryptoBrain,
+  learnFromCryptoTrades: () => learnFromCryptoTrades,
+  recordCryptoBrainOutcome: () => recordCryptoBrainOutcome
+});
+function cryptoBrainReady(userId) {
+  return _cache2.has(userId);
+}
+function bump(map, key, win) {
+  const s = map[key] ??= { trades: 0, wins: 0, winRate: 0 };
+  s.trades++;
+  if (win) s.wins++;
+  s.winRate = Math.round(s.wins / s.trades * 100);
+}
+function sizeMult(winRate2, rr, trades) {
+  if (trades < MIN_TRADES3) return 1;
+  const w = winRate2 / 100, r = rr > 0 ? rr : 1;
+  const kelly = w - (1 - w) / r;
+  return Math.max(0.25, Math.min(1.5, 1 + kelly));
+}
+async function backfillIfEmpty(userId) {
+  const { rows } = await pool.query(`SELECT count(*)::int n FROM crypto_brain_outcomes WHERE user_id=$1`, [userId]);
+  if (rows[0].n > 0) return;
+  const { rows: trades } = await pool.query(
+    `SELECT symbol, strategy, direction, realized_pnl, closed_at FROM cryptocom_engine_trades
+     WHERE user_id=$1 AND status='closed' AND realized_pnl IS NOT NULL ORDER BY closed_at DESC LIMIT 1000`,
+    [userId]
+  );
+  if (!trades.length) return;
+  for (const t of trades) {
+    const pnl = Number(t.realized_pnl) || 0;
+    const d = t.closed_at ? new Date(t.closed_at) : /* @__PURE__ */ new Date();
+    await pool.query(
+      `INSERT INTO crypto_brain_outcomes (user_id, symbol, strategy, direction, result, profit_loss, hour_utc, source, closed_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'backfill',$8)`,
+      [userId, t.symbol, t.strategy || "unknown", t.direction || "long", pnl > 0 ? "WIN" : pnl < 0 ? "LOSS" : "BREAKEVEN", pnl, d.getUTCHours(), d]
+    ).catch(() => {
+    });
+  }
+}
+async function learnFromCryptoTrades(userId) {
+  await backfillIfEmpty(userId).catch(() => {
+  });
+  const { rows } = await pool.query(
+    `SELECT symbol, strategy, direction, result, profit_loss, hour_utc FROM crypto_brain_outcomes
+     WHERE user_id=$1
+       -- Queue 4: shadow closes are recorded (source='shadow') so the
+       -- graded outcome exists, but never feed sizing/gating \u2014 auto
+       -- switches and sizing stay exactly as they were.
+       AND source <> 'shadow'
+     ORDER BY closed_at DESC LIMIT 2000`,
+    [userId]
+  );
+  const symbols = {};
+  const winSum = {}, winN = {}, lossSum = {}, lossN = {};
+  let totalWins = 0, totalDecided = 0, totalPnl = 0;
+  for (const r of rows) {
+    const sym2 = r.symbol || "UNKNOWN";
+    const k2 = symbols[sym2] ??= { totalTrades: 0, wins: 0, losses: 0, winRate: 0, totalPnl: 0, avgWin: 0, avgLoss: 0, riskReward: 0, byStrategy: {}, byHour: {}, bestStrategy: null, recommendedSizeMultiplier: 1 };
+    const pnl = Number(r.profit_loss) || 0;
+    const win = r.result === "WIN", loss = r.result === "LOSS";
+    k2.totalTrades++;
+    k2.totalPnl += pnl;
+    totalPnl += pnl;
+    if (win) {
+      k2.wins++;
+      totalWins++;
+      winSum[sym2] = (winSum[sym2] ?? 0) + pnl;
+      winN[sym2] = (winN[sym2] ?? 0) + 1;
+    }
+    if (loss) {
+      k2.losses++;
+      lossSum[sym2] = (lossSum[sym2] ?? 0) + Math.abs(pnl);
+      lossN[sym2] = (lossN[sym2] ?? 0) + 1;
+    }
+    if (win || loss) totalDecided++;
+    if (r.strategy) bump(k2.byStrategy, r.strategy, win);
+    if (r.hour_utc != null) bump(k2.byHour, String(r.hour_utc), win);
+  }
+  for (const [sym2, k2] of Object.entries(symbols)) {
+    const decided = k2.wins + k2.losses;
+    k2.winRate = decided ? Math.round(k2.wins / decided * 100) : 0;
+    k2.avgWin = winN[sym2] ? winSum[sym2] / winN[sym2] : 0;
+    k2.avgLoss = lossN[sym2] ? lossSum[sym2] / lossN[sym2] : 0;
+    k2.riskReward = k2.avgLoss > 0 ? k2.avgWin / k2.avgLoss : k2.avgWin > 0 ? 2 : 1;
+    k2.recommendedSizeMultiplier = sizeMult(k2.winRate, k2.riskReward, decided);
+    let best = null, bestWr = -1;
+    for (const [s, b] of Object.entries(k2.byStrategy)) if (b.trades >= 3 && b.winRate > bestWr) {
+      best = s;
+      bestWr = b.winRate;
+    }
+    k2.bestStrategy = best;
+  }
+  const insights = [];
+  for (const [sym2, k2] of Object.entries(symbols)) {
+    if (k2.wins + k2.losses >= MIN_TRADES3) insights.push(`${sym2}: ${k2.winRate}% WR over ${k2.wins + k2.losses} \u2192 sizing \xD7${k2.recommendedSizeMultiplier}${k2.bestStrategy ? `, best on ${k2.bestStrategy}` : ""}.`);
+    else insights.push(`${sym2}: still learning (${k2.wins + k2.losses}/${MIN_TRADES3}).`);
+  }
+  const brain = { userId, lastLearned: (/* @__PURE__ */ new Date()).toISOString(), totalTrades: rows.length, overallWinRate: totalDecided ? Math.round(totalWins / totalDecided * 100) : 0, totalPnl: Math.round(totalPnl * 100) / 100, symbolKnowledge: symbols, insights };
+  _cache2.set(userId, { brain, at: Date.now() });
+  return brain;
+}
+async function getOrRefreshCryptoBrain(userId, force = false) {
+  const hit = _cache2.get(userId);
+  if (!force && hit && Date.now() - hit.at < REFRESH_TTL_MS) return hit.brain;
+  return learnFromCryptoTrades(userId);
+}
+function cryptoBrainSizeMultiplier(userId, symbol) {
+  const k2 = _cache2.get(userId)?.brain?.symbolKnowledge[symbol];
+  return k2 ? k2.recommendedSizeMultiplier : 1;
+}
+function cryptoBrainGate(userId, symbol, strategy, hourUtc) {
+  const k2 = _cache2.get(userId)?.brain?.symbolKnowledge[symbol];
+  if (!k2) return { blocked: false, reason: "" };
+  const decided = k2.wins + k2.losses;
+  if (decided >= 15 && k2.winRate < 35) return { blocked: true, reason: `\u{1F9E0} Crypto brain: ${symbol} ${k2.winRate}% WR over ${decided} \u2014 skipping symbol` };
+  if (strategy) {
+    const st = k2.byStrategy[strategy];
+    if (st && st.trades >= 8 && st.winRate < 30) return { blocked: true, reason: `\u{1F9E0} Crypto brain: ${symbol}/${strategy} ${st.winRate}% WR over ${st.trades} \u2014 skipping` };
+  }
+  if (hourUtc != null) {
+    const h = k2.byHour[String(hourUtc)];
+    if (h && h.trades >= 8 && h.winRate < 30) return { blocked: true, reason: `\u{1F9E0} Crypto brain: ${symbol} @ ${hourUtc}:00 UTC ${h.winRate}% WR over ${h.trades} \u2014 skipping this hour` };
+  }
+  return { blocked: false, reason: "" };
+}
+async function recordCryptoBrainOutcome(o) {
+  try {
+    await pool.query(
+      `INSERT INTO crypto_brain_outcomes (user_id, symbol, strategy, direction, entry_confidence, return_pct, hour_utc, holding_minutes, exit_reason, result, profit_loss, source)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [
+        o.userId,
+        o.symbol,
+        o.strategy || "unknown",
+        o.direction,
+        o.entryConfidence ?? null,
+        o.returnPct ?? null,
+        (/* @__PURE__ */ new Date()).getUTCHours(),
+        o.holdingMinutes ?? null,
+        o.exitReason ?? null,
+        o.profitLoss > 0 ? "WIN" : o.profitLoss < 0 ? "LOSS" : "BREAKEVEN",
+        o.profitLoss,
+        o.source ?? "live"
+      ]
+    );
+    await learnFromCryptoTrades(o.userId);
+  } catch (err) {
+    console.error("[crypto-brain] recordCryptoBrainOutcome failed (non-fatal):", err?.message ?? err);
+  }
+}
+var MIN_TRADES3, REFRESH_TTL_MS, _cache2;
+var init_crypto_brain = __esm({
+  "server/services/crypto-brain.ts"() {
+    "use strict";
+    init_db();
+    MIN_TRADES3 = 10;
+    REFRESH_TTL_MS = 60 * 1e3;
+    _cache2 = /* @__PURE__ */ new Map();
   }
 });
 
@@ -15991,173 +16186,6 @@ var init_defi_market_data = __esm({
   }
 });
 
-// server/services/crypto-brain.ts
-var crypto_brain_exports = {};
-__export(crypto_brain_exports, {
-  cryptoBrainGate: () => cryptoBrainGate,
-  cryptoBrainReady: () => cryptoBrainReady,
-  cryptoBrainSizeMultiplier: () => cryptoBrainSizeMultiplier,
-  getOrRefreshCryptoBrain: () => getOrRefreshCryptoBrain,
-  learnFromCryptoTrades: () => learnFromCryptoTrades,
-  recordCryptoBrainOutcome: () => recordCryptoBrainOutcome
-});
-function cryptoBrainReady(userId) {
-  return _cache2.has(userId);
-}
-function bump(map, key, win) {
-  const s = map[key] ??= { trades: 0, wins: 0, winRate: 0 };
-  s.trades++;
-  if (win) s.wins++;
-  s.winRate = Math.round(s.wins / s.trades * 100);
-}
-function sizeMult(winRate2, rr, trades) {
-  if (trades < MIN_TRADES3) return 1;
-  const w = winRate2 / 100, r = rr > 0 ? rr : 1;
-  const kelly = w - (1 - w) / r;
-  return Math.max(0.25, Math.min(1.5, 1 + kelly));
-}
-async function backfillIfEmpty(userId) {
-  const { rows } = await pool.query(`SELECT count(*)::int n FROM crypto_brain_outcomes WHERE user_id=$1`, [userId]);
-  if (rows[0].n > 0) return;
-  const { rows: trades } = await pool.query(
-    `SELECT symbol, strategy, direction, realized_pnl, closed_at FROM cryptocom_engine_trades
-     WHERE user_id=$1 AND status='closed' AND realized_pnl IS NOT NULL ORDER BY closed_at DESC LIMIT 1000`,
-    [userId]
-  );
-  if (!trades.length) return;
-  for (const t of trades) {
-    const pnl = Number(t.realized_pnl) || 0;
-    const d = t.closed_at ? new Date(t.closed_at) : /* @__PURE__ */ new Date();
-    await pool.query(
-      `INSERT INTO crypto_brain_outcomes (user_id, symbol, strategy, direction, result, profit_loss, hour_utc, source, closed_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'backfill',$8)`,
-      [userId, t.symbol, t.strategy || "unknown", t.direction || "long", pnl > 0 ? "WIN" : pnl < 0 ? "LOSS" : "BREAKEVEN", pnl, d.getUTCHours(), d]
-    ).catch(() => {
-    });
-  }
-}
-async function learnFromCryptoTrades(userId) {
-  await backfillIfEmpty(userId).catch(() => {
-  });
-  const { rows } = await pool.query(
-    `SELECT symbol, strategy, direction, result, profit_loss, hour_utc FROM crypto_brain_outcomes
-     WHERE user_id=$1
-       -- Queue 4: shadow closes are recorded (source='shadow') so the
-       -- graded outcome exists, but never feed sizing/gating \u2014 auto
-       -- switches and sizing stay exactly as they were.
-       AND source <> 'shadow'
-     ORDER BY closed_at DESC LIMIT 2000`,
-    [userId]
-  );
-  const symbols = {};
-  const winSum = {}, winN = {}, lossSum = {}, lossN = {};
-  let totalWins = 0, totalDecided = 0, totalPnl = 0;
-  for (const r of rows) {
-    const sym2 = r.symbol || "UNKNOWN";
-    const k2 = symbols[sym2] ??= { totalTrades: 0, wins: 0, losses: 0, winRate: 0, totalPnl: 0, avgWin: 0, avgLoss: 0, riskReward: 0, byStrategy: {}, byHour: {}, bestStrategy: null, recommendedSizeMultiplier: 1 };
-    const pnl = Number(r.profit_loss) || 0;
-    const win = r.result === "WIN", loss = r.result === "LOSS";
-    k2.totalTrades++;
-    k2.totalPnl += pnl;
-    totalPnl += pnl;
-    if (win) {
-      k2.wins++;
-      totalWins++;
-      winSum[sym2] = (winSum[sym2] ?? 0) + pnl;
-      winN[sym2] = (winN[sym2] ?? 0) + 1;
-    }
-    if (loss) {
-      k2.losses++;
-      lossSum[sym2] = (lossSum[sym2] ?? 0) + Math.abs(pnl);
-      lossN[sym2] = (lossN[sym2] ?? 0) + 1;
-    }
-    if (win || loss) totalDecided++;
-    if (r.strategy) bump(k2.byStrategy, r.strategy, win);
-    if (r.hour_utc != null) bump(k2.byHour, String(r.hour_utc), win);
-  }
-  for (const [sym2, k2] of Object.entries(symbols)) {
-    const decided = k2.wins + k2.losses;
-    k2.winRate = decided ? Math.round(k2.wins / decided * 100) : 0;
-    k2.avgWin = winN[sym2] ? winSum[sym2] / winN[sym2] : 0;
-    k2.avgLoss = lossN[sym2] ? lossSum[sym2] / lossN[sym2] : 0;
-    k2.riskReward = k2.avgLoss > 0 ? k2.avgWin / k2.avgLoss : k2.avgWin > 0 ? 2 : 1;
-    k2.recommendedSizeMultiplier = sizeMult(k2.winRate, k2.riskReward, decided);
-    let best = null, bestWr = -1;
-    for (const [s, b] of Object.entries(k2.byStrategy)) if (b.trades >= 3 && b.winRate > bestWr) {
-      best = s;
-      bestWr = b.winRate;
-    }
-    k2.bestStrategy = best;
-  }
-  const insights = [];
-  for (const [sym2, k2] of Object.entries(symbols)) {
-    if (k2.wins + k2.losses >= MIN_TRADES3) insights.push(`${sym2}: ${k2.winRate}% WR over ${k2.wins + k2.losses} \u2192 sizing \xD7${k2.recommendedSizeMultiplier}${k2.bestStrategy ? `, best on ${k2.bestStrategy}` : ""}.`);
-    else insights.push(`${sym2}: still learning (${k2.wins + k2.losses}/${MIN_TRADES3}).`);
-  }
-  const brain = { userId, lastLearned: (/* @__PURE__ */ new Date()).toISOString(), totalTrades: rows.length, overallWinRate: totalDecided ? Math.round(totalWins / totalDecided * 100) : 0, totalPnl: Math.round(totalPnl * 100) / 100, symbolKnowledge: symbols, insights };
-  _cache2.set(userId, { brain, at: Date.now() });
-  return brain;
-}
-async function getOrRefreshCryptoBrain(userId, force = false) {
-  const hit = _cache2.get(userId);
-  if (!force && hit && Date.now() - hit.at < REFRESH_TTL_MS) return hit.brain;
-  return learnFromCryptoTrades(userId);
-}
-function cryptoBrainSizeMultiplier(userId, symbol) {
-  const k2 = _cache2.get(userId)?.brain?.symbolKnowledge[symbol];
-  return k2 ? k2.recommendedSizeMultiplier : 1;
-}
-function cryptoBrainGate(userId, symbol, strategy, hourUtc) {
-  const k2 = _cache2.get(userId)?.brain?.symbolKnowledge[symbol];
-  if (!k2) return { blocked: false, reason: "" };
-  const decided = k2.wins + k2.losses;
-  if (decided >= 15 && k2.winRate < 35) return { blocked: true, reason: `\u{1F9E0} Crypto brain: ${symbol} ${k2.winRate}% WR over ${decided} \u2014 skipping symbol` };
-  if (strategy) {
-    const st = k2.byStrategy[strategy];
-    if (st && st.trades >= 8 && st.winRate < 30) return { blocked: true, reason: `\u{1F9E0} Crypto brain: ${symbol}/${strategy} ${st.winRate}% WR over ${st.trades} \u2014 skipping` };
-  }
-  if (hourUtc != null) {
-    const h = k2.byHour[String(hourUtc)];
-    if (h && h.trades >= 8 && h.winRate < 30) return { blocked: true, reason: `\u{1F9E0} Crypto brain: ${symbol} @ ${hourUtc}:00 UTC ${h.winRate}% WR over ${h.trades} \u2014 skipping this hour` };
-  }
-  return { blocked: false, reason: "" };
-}
-async function recordCryptoBrainOutcome(o) {
-  try {
-    await pool.query(
-      `INSERT INTO crypto_brain_outcomes (user_id, symbol, strategy, direction, entry_confidence, return_pct, hour_utc, holding_minutes, exit_reason, result, profit_loss, source)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-      [
-        o.userId,
-        o.symbol,
-        o.strategy || "unknown",
-        o.direction,
-        o.entryConfidence ?? null,
-        o.returnPct ?? null,
-        (/* @__PURE__ */ new Date()).getUTCHours(),
-        o.holdingMinutes ?? null,
-        o.exitReason ?? null,
-        o.profitLoss > 0 ? "WIN" : o.profitLoss < 0 ? "LOSS" : "BREAKEVEN",
-        o.profitLoss,
-        o.source ?? "live"
-      ]
-    );
-    await learnFromCryptoTrades(o.userId);
-  } catch (err) {
-    console.error("[crypto-brain] recordCryptoBrainOutcome failed (non-fatal):", err?.message ?? err);
-  }
-}
-var MIN_TRADES3, REFRESH_TTL_MS, _cache2;
-var init_crypto_brain = __esm({
-  "server/services/crypto-brain.ts"() {
-    "use strict";
-    init_db();
-    MIN_TRADES3 = 10;
-    REFRESH_TTL_MS = 60 * 1e3;
-    _cache2 = /* @__PURE__ */ new Map();
-  }
-});
-
 // server/services/crypto-paper.ts
 var crypto_paper_exports = {};
 __export(crypto_paper_exports, {
@@ -16239,10 +16267,6 @@ async function openPaperTrade(t) {
   const dir = t.direction === "short" ? "short" : "long";
   if (dir === "short" && !paperShortsAllowed()) return { ok: false, reason: "short signal not recorded \u2014 Base spot is long-only (CRYPTO_PAPER_SHORTS=on to record)" };
   if (isTokenizedAsset(t.symbol)) return { ok: false, reason: "tokenized stock / RWA excluded (CRYPTO_EXCLUDE_RWA)" };
-  const { rows: openRows } = await pool.query(`SELECT id, symbol FROM crypto_paper_trades WHERE user_id=$1 AND status='open'`, [t.userId]);
-  const und = underlyingOf(t.symbol);
-  const same = openRows.find((r) => underlyingOf(r.symbol) === und);
-  if (same) return { ok: false, reason: same.symbol.toUpperCase() === t.symbol.toUpperCase() ? "already holding a paper position in this token" : `already holding ${same.symbol} (same underlying ${und})` };
   const stop = dir === "short" ? t.entry * (1 + t.slPct / 100) : t.entry * (1 - t.slPct / 100);
   const target = dir === "short" ? t.entry * (1 - t.tpPct / 100) : t.entry * (1 + t.tpPct / 100);
   const { estimateCryptoRoundTripBps: estimateCryptoRoundTripBps2 } = await Promise.resolve().then(() => (init_paper_costs(), paper_costs_exports));
@@ -16251,38 +16275,117 @@ async function openPaperTrade(t) {
   if (!defiCostFloorOk2(t.slPct, costBps)) {
     return { ok: false, reason: `cost floor: stop ${t.slPct.toFixed(2)}% is under ${defiCostFloorMult2()}x the ${(costBps / 100).toFixed(2)}% round-trip cost` };
   }
-  if (openRows.length >= PAPER_MAX_OPEN()) {
-    const freed = await evictOldestFlat(t.userId);
-    if (!freed) return { ok: false, reason: `paper slots full (${PAPER_MAX_OPEN()}) and no flat trade to evict` };
+  const cap = effectivePaperCap(t.maxOpenTrades);
+  const und = underlyingOf(t.symbol);
+  const client3 = await pool.connect();
+  let insertedId;
+  let evicted = null;
+  try {
+    await client3.query("BEGIN");
+    await client3.query("SELECT pg_advisory_xact_lock($1, $2)", [918274100, t.userId]);
+    const { rows: openRows } = await client3.query(
+      `SELECT id, symbol FROM crypto_paper_trades WHERE user_id=$1 AND status='open'`,
+      [t.userId]
+    );
+    let shadowOpenCount = null;
+    try {
+      const reg = await client3.query(`SELECT to_regclass('public.crypto_shadow_trades') AS t`);
+      if (reg.rows[0]?.t) {
+        const sc = await client3.query(
+          `SELECT count(*)::int AS n FROM crypto_shadow_trades WHERE user_id=$1 AND status='open'`,
+          [t.userId]
+        );
+        shadowOpenCount = Number(sc.rows[0]?.n ?? 0);
+      }
+    } catch {
+      shadowOpenCount = null;
+    }
+    const same = openRows.find((r) => underlyingOf(r.symbol) === und);
+    if (same) {
+      await client3.query("ROLLBACK");
+      return { ok: false, reason: same.symbol.toUpperCase() === t.symbol.toUpperCase() ? "already holding a paper position in this token" : `already holding ${same.symbol} (same underlying ${und})`, openCount: openRows.length, cap, shadowOpenCount };
+    }
+    const decision = paperCapDecision(openRows.length, cap);
+    if (decision === "block_over_cap") {
+      await client3.query("ROLLBACK");
+      return {
+        ok: false,
+        capBlocked: true,
+        openCount: openRows.length,
+        cap,
+        shadowOpenCount,
+        reason: paperCapBlockReason({ openCount: openRows.length, cap, configMaxOpen: t.maxOpenTrades, envRaw: process.env.CRYPTO_PAPER_MAX_OPEN, shadowOpenCount, overCap: true })
+      };
+    }
+    if (decision === "evict_then_allow") {
+      evicted = await evictOldestFlat(t.userId, (sql19, params) => client3.query(sql19, params));
+      if (!evicted) {
+        await client3.query("ROLLBACK");
+        return {
+          ok: false,
+          capBlocked: true,
+          openCount: openRows.length,
+          cap,
+          shadowOpenCount,
+          reason: paperCapBlockReason({ openCount: openRows.length, cap, configMaxOpen: t.maxOpenTrades, envRaw: process.env.CRYPTO_PAPER_MAX_OPEN, shadowOpenCount, overCap: false })
+        };
+      }
+    }
+    const { rows } = await client3.query(
+      `INSERT INTO crypto_paper_trades (user_id, symbol, chain, token_address, pool_address, strategy, score, entry_price, stop_loss, take_profit, notional_usd, cost_bps, reasoning, direction, liquidity_usd)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+      [
+        t.userId,
+        t.symbol,
+        t.chain,
+        t.tokenAddress ?? null,
+        t.poolAddress ?? null,
+        t.strategy ?? null,
+        t.score ?? null,
+        t.entry,
+        stop,
+        target,
+        t.notionalUsd,
+        Math.max(1, Math.round(costBps)),
+        (t.reasoning || "").slice(0, 2e3),
+        dir,
+        t.liquidityUsd && t.liquidityUsd > 0 ? t.liquidityUsd : null
+      ]
+    );
+    insertedId = rows[0]?.id;
+    await client3.query("COMMIT");
+  } catch (e) {
+    await client3.query("ROLLBACK").catch(() => {
+    });
+    throw e;
+  } finally {
+    client3.release();
   }
-  const { rows } = await pool.query(
-    `INSERT INTO crypto_paper_trades (user_id, symbol, chain, token_address, pool_address, strategy, score, entry_price, stop_loss, take_profit, notional_usd, cost_bps, reasoning, direction, liquidity_usd)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
-    [
-      t.userId,
-      t.symbol,
-      t.chain,
-      t.tokenAddress ?? null,
-      t.poolAddress ?? null,
-      t.strategy ?? null,
-      t.score ?? null,
-      t.entry,
-      stop,
-      target,
-      t.notionalUsd,
-      Math.max(1, Math.round(costBps)),
-      (t.reasoning || "").slice(0, 2e3),
-      dir,
-      t.liquidityUsd && t.liquidityUsd > 0 ? t.liquidityUsd : null
-    ]
-  );
-  if (rows[0]?.id != null) {
+  if (evicted) {
+    try {
+      const { recordCryptoBrainOutcome: recordCryptoBrainOutcome2 } = await Promise.resolve().then(() => (init_crypto_brain(), crypto_brain_exports));
+      await recordCryptoBrainOutcome2({
+        userId: t.userId,
+        symbol: evicted.symbol,
+        strategy: evicted.strategy || "unknown",
+        direction: evicted.short ? "short" : "long",
+        entryConfidence: evicted.score ?? null,
+        returnPct: evicted.net,
+        holdingMinutes: evicted.holdingMinutes,
+        exitReason: "paper evicted",
+        profitLoss: evicted.pnl,
+        source: "paper"
+      });
+    } catch {
+    }
+  }
+  if (insertedId != null) {
     try {
       const { stampWinMind: stampWinMind2, strategyFamily: strategyFamily2, spreadFlag: spreadFlag2 } = await Promise.resolve().then(() => (init_win_mind(), win_mind_exports));
       stampWinMind2({
         lane: "crypto",
         userId: t.userId,
-        tradeRef: `crypto:${rows[0].id}`,
+        tradeRef: `crypto:${insertedId}`,
         strategy: t.strategy || "crypto_paper",
         family: strategyFamily2(t.strategy || ""),
         confluence: (t.score ?? 0) >= 85 ? 3 : (t.score ?? 0) >= 70 ? 2 : 1,
@@ -16293,7 +16396,7 @@ async function openPaperTrade(t) {
     } catch {
     }
   }
-  return { ok: true, id: rows[0]?.id };
+  return { ok: true, id: insertedId, cap };
 }
 async function resolvePaperTrades(userId) {
   await ensurePaperTable();
@@ -16354,8 +16457,8 @@ async function resolvePaperTrades(userId) {
   }
   return closed;
 }
-async function evictOldestFlat(userId) {
-  const { rows } = await pool.query(`SELECT * FROM crypto_paper_trades WHERE user_id=$1 AND status='open' ORDER BY opened_at ASC`, [userId]);
+async function evictOldestFlat(userId, q = (sql19, params) => pool.query(sql19, params)) {
+  const { rows } = await q(`SELECT * FROM crypto_paper_trades WHERE user_id=$1 AND status='open' ORDER BY opened_at ASC`, [userId]);
   const { getDefiPrice: getDefiPrice2 } = await Promise.resolve().then(() => (init_defi_market_data(), defi_market_data_exports));
   for (const t of rows) {
     const px = t.pool_address ? await getDefiPrice2(t.chain || "base", t.pool_address).catch(() => null) : null;
@@ -16367,31 +16470,23 @@ async function evictOldestFlat(userId) {
     const net = gross - Number(t.cost_bps || 0) / 100;
     const riskPct = stopDist / t.entry_price * 100;
     const pnl = Number(t.notional_usd) * net / 100;
-    const upd = await pool.query(
+    const upd = await q(
       `UPDATE crypto_paper_trades SET status='closed', exit_price=$2, exit_reason='evicted', return_pct=$3, r_multiple=$4, pnl_usd=$5, closed_at=now(),
               gross_return_pct=$6, cost_usd=$7 WHERE id=$1 AND status='open'`,
       [t.id, px, net, riskPct > 0 ? net / riskPct : 0, pnl, gross, Number(t.notional_usd) * Number(t.cost_bps || 0) / 1e4]
     );
     if (!upd.rowCount) continue;
-    try {
-      const { recordCryptoBrainOutcome: recordCryptoBrainOutcome2 } = await Promise.resolve().then(() => (init_crypto_brain(), crypto_brain_exports));
-      await recordCryptoBrainOutcome2({
-        userId,
-        symbol: t.symbol,
-        strategy: t.strategy || "unknown",
-        direction: short ? "short" : "long",
-        entryConfidence: t.score ?? null,
-        returnPct: net,
-        holdingMinutes: Math.round((Date.now() - new Date(t.opened_at).getTime()) / 6e4),
-        exitReason: "paper evicted",
-        profitLoss: pnl,
-        source: "paper"
-      });
-    } catch {
-    }
-    return true;
+    return {
+      symbol: t.symbol,
+      strategy: t.strategy ?? null,
+      score: t.score ?? null,
+      short,
+      net,
+      pnl,
+      holdingMinutes: Math.round((Date.now() - new Date(t.opened_at).getTime()) / 6e4)
+    };
   }
-  return false;
+  return null;
 }
 async function paperSummary(userId) {
   await ensurePaperTable();
@@ -16422,7 +16517,7 @@ async function paperSummary(userId) {
     worst: byToken.slice(-5).reverse()
   };
 }
-async function runCryptoOrbShadow(userId, candidates, chain, notionalUsd, slippageBps) {
+async function runCryptoOrbShadow(userId, candidates, chain, notionalUsd, slippageBps, opts) {
   if (process.env.CRYPTO_ORB_SHADOW === "off") return 0;
   const now = /* @__PURE__ */ new Date();
   const mins = now.getUTCHours() * 60 + now.getUTCMinutes();
@@ -16482,9 +16577,17 @@ async function runCryptoOrbShadow(userId, candidates, chain, notionalUsd, slippa
         slippageBps,
         liquidityUsd: c.liquidityUsd ?? null,
         reasoning: `ORB shadow: NY-open range ${lo2}\u2013${hi2} (13:30\u201313:45 UTC), ${dir === "long" ? "breakout above" : "breakdown below"} then retest of ${level}; stop beyond the range, 2R target.`,
-        direction: dir
+        direction: dir,
+        maxOpenTrades: opts?.maxOpenTrades ?? null
       });
       if (r.ok) opened++;
+      else if (r.capBlocked) {
+        try {
+          await opts?.onCapBlock?.({ symbol: c.symbol, reason: r.reason ?? "paper cap block", openCount: r.openCount ?? 0, cap: r.cap ?? 0, shadowOpenCount: r.shadowOpenCount ?? null });
+        } catch {
+        }
+        break;
+      }
     } catch {
     }
   }
@@ -16495,6 +16598,7 @@ var init_crypto_paper = __esm({
   "server/services/crypto-paper.ts"() {
     "use strict";
     init_db();
+    init_defi_entry_truth();
     DEFAULTS = { enabled: false, startBalance: 1e3 };
     PAPER_MAX_HOURS = () => Math.max(1, Number(process.env.CRYPTO_PAPER_MAX_HOURS ?? 72));
     PAPER_MAX_OPEN = () => Math.max(1, Math.floor(Number(process.env.CRYPTO_PAPER_MAX_OPEN ?? 12)));
@@ -22696,10 +22800,10 @@ async function gradeCryptoShadowCloses(userId) {
   return graded;
 }
 async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, deps) {
-  if (!shadowAllEnabled()) return { opened: 0, closed: 0, costFloorSkips: 0 };
+  if (!shadowAllEnabled()) return { opened: 0, closed: 0, costFloorSkips: 0, capBlocked: false, capOpen: 0, capLimit: MAX_OPEN() };
   await ensureCryptoShadowTables();
   const closed = await resolveCryptoShadowTrades(userId).catch(() => 0);
-  if (Date.now() - (_lastRun.get(userId) || 0) < EVERY_MS()) return { opened: 0, closed, costFloorSkips: 0 };
+  if (Date.now() - (_lastRun.get(userId) || 0) < EVERY_MS()) return { opened: 0, closed, costFloorSkips: 0, capBlocked: false, capOpen: 0, capLimit: MAX_OPEN() };
   _lastRun.set(userId, Date.now());
   const { isTokenizedAsset: isTokenizedAsset2, underlyingOf: underlyingOf2, paperMaxHoursFor: paperMaxHoursFor2 } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
   const { estimateCryptoRoundTripBps: estimateCryptoRoundTripBps2 } = await Promise.resolve().then(() => (init_paper_costs(), paper_costs_exports));
@@ -22715,6 +22819,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
   const lo2 = num5("CRYPTO_PAPER_SL_MIN", 1.5), hi2 = num5("CRYPTO_PAPER_SL_MAX", 12), atrMult = num5("CRYPTO_SL_ATR_MULT", 1.5), rr = num5("CRYPTO_MIN_RR", 2);
   let opened = 0;
   let costFloorSkips = 0;
+  let capBlocked = false;
   const shadowCfg = { ...cfg, directionFilter: "both" };
   const plansOn = cryptoWatchPlansEnabled();
   let planStarved = false;
@@ -22734,7 +22839,10 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
   const planCycle = newCryptoPlanCycle();
   const planStrategyKeys = /* @__PURE__ */ new Set([...Object.keys(deps.runners), "composite_autonomous"]);
   for (const symbol of symbols) {
-    if (open2.length >= MAX_OPEN()) break;
+    if (open2.length >= MAX_OPEN()) {
+      capBlocked = true;
+      break;
+    }
     if (isTokenizedAsset2(symbol)) continue;
     const uni = deps.universe(symbol);
     if (!uni?.poolAddress) continue;
@@ -22761,7 +22869,10 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
     const ch1 = pctChange(bars, 1), ch24 = pctChange(bars, 24);
     const vol24 = bars.slice(-24).reduce((a, b) => a + (b.v || 0) * (b.c || 0), 0);
     for (const sig2 of signals) {
-      if (open2.length >= MAX_OPEN()) break;
+      if (open2.length >= MAX_OPEN()) {
+        capBlocked = true;
+        break;
+      }
       const strat = sig2.strategy;
       if (open2.filter((o) => o.strategy === strat).length >= MAX_PER_STRAT()) continue;
       if (open2.some((o) => o.strategy === strat && o.underlying === und)) continue;
@@ -23009,7 +23120,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
       opened++;
     }
   }
-  return { opened, closed, costFloorSkips };
+  return { opened, closed, costFloorSkips, capBlocked, capOpen: open2.length, capLimit: MAX_OPEN() };
 }
 var num5, shadowAllEnabled, MAX_OPEN, MAX_PER_STRAT, COOLDOWN_MS, EVERY_MS, NOTIONAL, _ensured4, _statsCache, cryptoShadowAiJudgeOn, JUDGE_TIMEOUT_MS, NO_VERDICT, _judgeStatsCache, _pct, _r, _usd, toPlanSummary, _lastRun;
 var init_crypto_shadow = __esm({
@@ -34638,8 +34749,22 @@ async function checkSafetyGates(userId, cfg, equity) {
     const count = await storage.getTodayCryptocomEngineTradeCount(userId);
     if (count >= cfg.maxDailyTrades) return { allowed: false, reason: `max daily trades (${cfg.maxDailyTrades}) reached`, riskMultiplier: 1 };
   }
-  const openTrades = await storage.getOpenCryptocomEngineTrades(userId);
-  if (openTrades.length >= cfg.maxOpenTrades) return { allowed: false, reason: `max open trades (${cfg.maxOpenTrades}) reached`, riskMultiplier: 1 };
+  if (cfg._paper) {
+    const cap = effectivePaperCap(cfg.maxOpenTrades);
+    try {
+      const { pool: pool2 } = await Promise.resolve().then(() => (init_db(), db_exports));
+      const { rows } = await pool2.query(
+        `SELECT count(*)::int AS n FROM crypto_paper_trades WHERE user_id=$1 AND status='open'`,
+        [userId]
+      );
+      const open2 = Number(rows[0]?.n ?? 0);
+      if (open2 > cap) return { allowed: false, reason: `paper cap block: open ${open2}/${cap} \u2014 already over cap, hard block until closes bring it down (config maxOpenTrades=${cfg.maxOpenTrades})`, riskMultiplier: 1 };
+    } catch {
+    }
+  } else {
+    const openTrades = await storage.getOpenCryptocomEngineTrades(userId);
+    if (openTrades.length >= cfg.maxOpenTrades) return { allowed: false, reason: `max open trades (${cfg.maxOpenTrades}) reached`, riskMultiplier: 1 };
+  }
   let riskMultiplier = 1;
   if (equity > 0) {
     const todayPnl = await storage.getTodayCryptocomEngineRealizedPnl(userId);
@@ -35031,8 +35156,10 @@ async function executeSignalSingle(service, connection2, userId, symbol, result,
         slippageBps: slip,
         reasoning: result.reasoning,
         liquidityUsd: discP?.liquidityUsd ?? null,
-        direction: result.direction === "SELL" ? "short" : "long"
+        direction: result.direction === "SELL" ? "short" : "long",
+        maxOpenTrades: cfg.maxOpenTrades
       }).catch((e) => ({ ok: false, reason: e?.message ?? String(e) }));
+      if (pr.capBlocked) await stampEntryTruth(`paper_cap_block open ${pr.openCount}/${pr.cap} shadow ${pr.shadowOpenCount ?? "?"}`);
       await storage.createCryptocomEngineActivity({
         userId,
         symbol,
@@ -35314,7 +35441,14 @@ async function scanOneUser(userId) {
         const { runCryptoOrbShadow: runCryptoOrbShadow2 } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
         const _chain = config.defiChain || "base";
         const _n = Math.max(5, (Number(_ps.startBalance) || 1e3) * Number(process.env.CRYPTO_PAPER_SIZE_PCT ?? 2) / 100);
-        const _o = await runCryptoOrbShadow2(userId, topDefiUniverse(_chain, 10), _chain, _n, config.defiSlippageBps ?? 100);
+        const _o = await runCryptoOrbShadow2(userId, topDefiUniverse(_chain, 10), _chain, _n, config.defiSlippageBps ?? 100, {
+          maxOpenTrades: config.maxOpenTrades,
+          onCapBlock: async (info2) => {
+            await stampEntryTruth(`paper_cap_block orb open ${info2.openCount}/${info2.cap} shadow ${info2.shadowOpenCount ?? "?"}`);
+            await storage.createCryptocomEngineActivity({ userId, symbol: info2.symbol, decision: "skipped", strategy: "orb_breakout", reasoning: `${info2.symbol}: paper ORB entry skipped \u2014 ${info2.reason}.`, score: null, price: null, dailyChangePercent: null, source: "cryptocom" }).catch(() => {
+            });
+          }
+        });
         if (_o > 0) await storage.createCryptocomEngineActivity({ userId, symbol: "\u2014", decision: "signal", strategy: "orb_breakout", reasoning: `\u{1F4DD} PAPER ORB: ${_o} NY-open breakout retest${_o > 1 ? "s" : ""} recorded (shadow, no wallet).`, score: null, price: null, dailyChangePercent: null, source: "cryptocom" }).catch(() => {
         });
       } catch (e) {
@@ -35438,7 +35572,8 @@ async function scanOneUser(userId) {
           universe: (sym2) => getDefiUniverseEntry(sym2, _chainS),
           h1: (sym2) => h1Atr(sym2, _chainS, getDefiUniverseEntry(sym2, _chainS)?.poolAddress)
         });
-        if (_r2.opened > 0 || _r2.costFloorSkips > 0) await storage.createCryptocomEngineActivity({ userId, symbol: "\u2014", decision: "watching", strategy: "shadow_all", reasoning: `\u{1F576}\uFE0F SHADOW (all strategies): ${_r2.opened} virtual entr${_r2.opened > 1 ? "ies" : "y"} recorded \u2014 no wallet, not paper.${_r2.costFloorSkips ? ` Cost floor (SL<3x cost) skipped ${_r2.costFloorSkips}.` : ""}`, score: null, price: null, dailyChangePercent: null, source: "cryptocom" }).catch(() => {
+        if (_r2.capBlocked) await stampEntryTruth(`shadow_cap_block open ${_r2.capOpen}/${_r2.capLimit}`);
+        if (_r2.opened > 0 || _r2.costFloorSkips > 0) await storage.createCryptocomEngineActivity({ userId, symbol: "\u2014", decision: "watching", strategy: "shadow_all", reasoning: `\u{1F576}\uFE0F SHADOW (all strategies): ${_r2.opened} virtual entr${_r2.opened > 1 ? "ies" : "y"} recorded \u2014 no wallet, not paper.${_r2.costFloorSkips ? ` Cost floor (SL<3x cost) skipped ${_r2.costFloorSkips}.` : ""}${_r2.capBlocked ? ` Shadow cap reached: open ${_r2.capOpen}/${_r2.capLimit} \u2014 no new shadow entries until closes.` : ""}`, score: null, price: null, dailyChangePercent: null, source: "cryptocom" }).catch(() => {
         });
         await (async () => {
           try {
@@ -110581,9 +110716,9 @@ async function getStopOrdersForUser(userId, filters = {}) {
 init_schema();
 
 // server/build-info.ts
-var BUILD_COMMIT = "3e1f1dd0-dirty";
-var BUILD_BRANCH = "fix/telegram-grading-lane";
-var BUILT_AT = "2026-12-20T02:27:15.597Z";
+var BUILD_COMMIT = "61480f49-dirty";
+var BUILD_BRANCH = "fix/defi-max-open-cap";
+var BUILT_AT = "2026-12-20T02:53:39.612Z";
 
 // server/stripe.ts
 init_db();

@@ -22,7 +22,7 @@ import { trailBrainConsult, trailBrainDecide, stampTrailBrainTrade, logTrailBrai
 import { cefiEntryBuy, cefiExitSell, baseCoin, type CefiVenue } from './cefi-executor';
 import { consensusThrowAllowsTrade, promotionErrorSkipsEntry, evaluateCostFloor, realizedPnlAfterGas, partialCloseSplit, mergePeakEquity } from './crypto-fix-pack';
 import { aiBudgetDegradeEnabled, isBudgetRefusalError, cryptoBudgetDegradedAllowed, cryptoBudgetDegradedText } from './ai-budget-degrade';
-import { defiEntryTruthOn, defiUniverseOpts } from './defi-entry-truth';
+import { defiEntryTruthOn, defiUniverseOpts, effectivePaperCap } from './defi-entry-truth';
 // NOTE: defi-executor is imported LAZILY (dynamic import at the two call sites
 // below) — it pulls in defi-swap → ethers, a heavy stack. Keeping it out of the
 // module's static graph means the crypto scanner boots without loading ethers,
@@ -1153,8 +1153,26 @@ async function checkSafetyGates(userId: number, cfg: CryptocomEngineConfig, equi
     const count = await storage.getTodayCryptocomEngineTradeCount(userId);
     if (count >= cfg.maxDailyTrades) return { allowed: false, reason: `max daily trades (${cfg.maxDailyTrades}) reached`, riskMultiplier: 1 };
   }
-  const openTrades = await storage.getOpenCryptocomEngineTrades(userId);
-  if (openTrades.length >= cfg.maxOpenTrades) return { allowed: false, reason: `max open trades (${cfg.maxOpenTrades}) reached`, riskMultiplier: 1 };
+  if ((cfg as any)._paper) {
+    // Paper mode counts the PAPER book, not the live table (Dec 19: this
+    // gate read cryptocom_engine_trades while 7 paper trades sat open over
+    // a config cap of 3 — the gate never saw them). Over cap = hard block
+    // here; exactly at cap passes through so openPaperTrade's locked claim
+    // can evict one flat trade or stamp the block with open/cap. A failed
+    // count fails OPEN at the gate only — openPaperTrade re-counts under
+    // the advisory lock and is the hard authority either way.
+    const cap = effectivePaperCap(cfg.maxOpenTrades);
+    try {
+      const { pool } = await import('../db');
+      const { rows } = await pool.query(
+        `SELECT count(*)::int AS n FROM crypto_paper_trades WHERE user_id=$1 AND status='open'`, [userId]);
+      const open = Number(rows[0]?.n ?? 0);
+      if (open > cap) return { allowed: false, reason: `paper cap block: open ${open}/${cap} — already over cap, hard block until closes bring it down (config maxOpenTrades=${cfg.maxOpenTrades})`, riskMultiplier: 1 };
+    } catch { /* paper table unreadable/missing — locked insert claim still enforces */ }
+  } else {
+    const openTrades = await storage.getOpenCryptocomEngineTrades(userId);
+    if (openTrades.length >= cfg.maxOpenTrades) return { allowed: false, reason: `max open trades (${cfg.maxOpenTrades}) reached`, riskMultiplier: 1 };
+  }
 
   let riskMultiplier = 1;
   if (equity > 0) {
@@ -1658,7 +1676,11 @@ async function executeSignalSingle(service: CryptoComService, connection: Crypto
         notionalUsd: notionalD, slippageBps: slip, reasoning: result.reasoning,
         liquidityUsd: discP?.liquidityUsd ?? null,
         direction: result.direction === 'SELL' ? 'short' : 'long',
-      }).catch((e: any) => ({ ok: false, reason: e?.message ?? String(e) }));
+        maxOpenTrades: cfg.maxOpenTrades,
+      }).catch((e: any) => ({ ok: false, reason: e?.message ?? String(e) } as any));
+      // Cap blocks stamp open/cap on the entry-truth heartbeat too — the
+      // activity row below names it, the stamp keeps it visible on health.
+      if ((pr as any).capBlocked) await stampEntryTruth(`paper_cap_block open ${(pr as any).openCount}/${(pr as any).cap} shadow ${(pr as any).shadowOpenCount ?? '?'}`);
       await storage.createCryptocomEngineActivity({
         userId, symbol, decision: pr.ok ? 'signal' : 'skipped', strategy: result.strategy,
         reasoning: pr.ok
@@ -1948,7 +1970,13 @@ async function scanOneUser(userId: number): Promise<void> {
         const { runCryptoOrbShadow } = await import('./crypto-paper');
         const _chain = (config as any).defiChain || 'base';
         const _n = Math.max(5, (Number(_ps.startBalance) || 1000) * Number(process.env.CRYPTO_PAPER_SIZE_PCT ?? 2) / 100);
-        const _o = await runCryptoOrbShadow(userId, topDefiUniverse(_chain, 10), _chain, _n, (config as any).defiSlippageBps ?? 100);
+        const _o = await runCryptoOrbShadow(userId, topDefiUniverse(_chain, 10), _chain, _n, (config as any).defiSlippageBps ?? 100, {
+          maxOpenTrades: config.maxOpenTrades,
+          onCapBlock: async (info) => {
+            await stampEntryTruth(`paper_cap_block orb open ${info.openCount}/${info.cap} shadow ${info.shadowOpenCount ?? '?'}`);
+            await storage.createCryptocomEngineActivity({ userId, symbol: info.symbol, decision: 'skipped', strategy: 'orb_breakout', reasoning: `${info.symbol}: paper ORB entry skipped — ${info.reason}.`, score: null, price: null, dailyChangePercent: null, source: 'cryptocom' }).catch(() => {});
+          },
+        });
         if (_o > 0) await storage.createCryptocomEngineActivity({ userId, symbol: '—', decision: 'signal', strategy: 'orb_breakout', reasoning: `📝 PAPER ORB: ${_o} NY-open breakout retest${_o > 1 ? 's' : ''} recorded (shadow, no wallet).`, score: null, price: null, dailyChangePercent: null, source: 'cryptocom' }).catch(() => {});
       } catch (e: any) { console.error('[crypto-paper] ORB shadow failed (non-fatal):', e?.message ?? e); }
     }
@@ -2127,7 +2155,9 @@ async function scanOneUser(userId: number): Promise<void> {
         universe: (sym) => getDefiUniverseEntry(sym, _chainS) as any,
         h1: (sym) => h1Atr(sym, _chainS, getDefiUniverseEntry(sym, _chainS)?.poolAddress) as any,
       });
-      if (_r.opened > 0 || _r.costFloorSkips > 0) await storage.createCryptocomEngineActivity({ userId, symbol: '—', decision: 'watching', strategy: 'shadow_all', reasoning: `🕶️ SHADOW (all strategies): ${_r.opened} virtual entr${_r.opened > 1 ? 'ies' : 'y'} recorded — no wallet, not paper.${_r.costFloorSkips ? ` Cost floor (SL<3x cost) skipped ${_r.costFloorSkips}.` : ''}`, score: null, price: null, dailyChangePercent: null, source: 'cryptocom' }).catch(() => {});
+      // Shadow cap blocks stamp open/cap (Dec 19: the break was silent).
+      if (_r.capBlocked) await stampEntryTruth(`shadow_cap_block open ${_r.capOpen}/${_r.capLimit}`);
+      if (_r.opened > 0 || _r.costFloorSkips > 0) await storage.createCryptocomEngineActivity({ userId, symbol: '—', decision: 'watching', strategy: 'shadow_all', reasoning: `🕶️ SHADOW (all strategies): ${_r.opened} virtual entr${_r.opened > 1 ? 'ies' : 'y'} recorded — no wallet, not paper.${_r.costFloorSkips ? ` Cost floor (SL<3x cost) skipped ${_r.costFloorSkips}.` : ''}${_r.capBlocked ? ` Shadow cap reached: open ${_r.capOpen}/${_r.capLimit} — no new shadow entries until closes.` : ''}`, score: null, price: null, dailyChangePercent: null, source: 'cryptocom' }).catch(() => {});
       // All-engine strategies (crypto): canonical strategies this engine
       // didn't have run shadow-first on 120 H1 bars into
       // crypto_shadow_trades (same book/resolver as the native lane).
