@@ -42905,6 +42905,441 @@ var init_shadow_live_toggles = __esm({
   }
 });
 
+// server/build-info.ts
+var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
+var init_build_info = __esm({
+  "server/build-info.ts"() {
+    "use strict";
+    BUILD_COMMIT = "edbe6e09-dirty";
+    BUILD_BRANCH = "feat/experiment-registry-forward-validation";
+    BUILT_AT = "2026-12-20T14:47:08.946Z";
+  }
+});
+
+// server/services/experiment-registry.ts
+var experiment_registry_exports = {};
+__export(experiment_registry_exports, {
+  FORWARD_RULE: () => FORWARD_RULE,
+  TRIAL_FLOOR_NOTE: () => TRIAL_FLOOR_NOTE,
+  countTrials: () => countTrials,
+  deflatedZcrit: () => deflatedZcrit,
+  ensureExperimentTables: () => ensureExperimentTables,
+  experimentRegistryOn: () => experimentRegistryOn,
+  forwardProofFor: () => forwardProofFor,
+  forwardStats: () => forwardStats,
+  forwardVerdict: () => forwardVerdict,
+  getExperimentReport: () => getExperimentReport,
+  laneHeartbeat: () => laneHeartbeat,
+  normalQuantile: () => normalQuantile,
+  proofLabel: () => proofLabel,
+  registerTrial: () => registerTrial,
+  syncExperiments: () => syncExperiments
+});
+function normalQuantile(p2) {
+  if (p2 <= 0) return -Infinity;
+  if (p2 >= 1) return Infinity;
+  const a = [
+    -39.69683028665376,
+    220.9460984245205,
+    -275.9285984469534,
+    138.357751867269,
+    -30.66479806614716,
+    2.506628277459239
+  ];
+  const b = [
+    -54.47609879822406,
+    161.5858368580409,
+    -155.6989798598866,
+    66.80131188771972,
+    -13.28068155288572
+  ];
+  const c = [
+    -0.007784894002430293,
+    -0.3223964580411365,
+    -2.400758277161838,
+    -2.549732539343734,
+    4.374664141464968,
+    2.938163982698783
+  ];
+  const d = [
+    0.007784695709041462,
+    0.3224671290700398,
+    2.445134137142996,
+    3.754408661907416
+  ];
+  const pLow = 0.02425;
+  if (p2 < pLow) {
+    const q2 = Math.sqrt(-2 * Math.log(p2));
+    return (((((c[0] * q2 + c[1]) * q2 + c[2]) * q2 + c[3]) * q2 + c[4]) * q2 + c[5]) / ((((d[0] * q2 + d[1]) * q2 + d[2]) * q2 + d[3]) * q2 + 1);
+  }
+  if (p2 <= 1 - pLow) {
+    const q2 = p2 - 0.5;
+    const r = q2 * q2;
+    return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q2 / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+  }
+  const q = Math.sqrt(-2 * Math.log(1 - p2));
+  return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
+}
+function deflatedZcrit(trialsSearched, alpha = FORWARD_RULE.alpha) {
+  const n = Math.max(1, Math.floor(trialsSearched) || 1);
+  return normalQuantile(1 - alpha / n);
+}
+function forwardStats(rows, frozenAtMs) {
+  const clean2 = dedupeMasteryRows(rows).filter((x) => x.r != null && Number.isFinite(Number(x.r)) && x.closedAtMs != null && x.closedAtMs > frozenAtMs).map((x) => ({ r: winsorizeR(Number(x.r)), at: x.closedAtMs })).sort((a, b) => a.at - b.at);
+  const n = clean2.length;
+  if (!n) return { n: 0, avgR: null, winRate: null, activeDays: 0, spanDays: 0, tStat: null };
+  const avgR = clean2.reduce((a, x) => a + x.r, 0) / n;
+  const winRate2 = clean2.filter((x) => x.r > 0).length / n;
+  const activeDays = new Set(clean2.map((x) => new Date(x.at).toISOString().slice(0, 10))).size;
+  const spanDays = n > 1 ? (clean2[n - 1].at - clean2[0].at) / 864e5 : 0;
+  let tStat = null;
+  if (n >= 2) {
+    const variance = clean2.reduce((a, x) => a + (x.r - avgR) ** 2, 0) / (n - 1);
+    const se = Math.sqrt(variance / n);
+    tStat = se > 0 ? avgR / se : avgR > 0 ? Infinity : avgR < 0 ? -Infinity : 0;
+  }
+  return { n, avgR, winRate: winRate2, activeDays, spanDays, tStat };
+}
+function forwardVerdict(stats, rule) {
+  if (stats.n < rule.targetN) {
+    return { verdict: "collecting", reasons: [`${stats.n}/${rule.targetN} forward closes`] };
+  }
+  const reasons = [];
+  if (stats.avgR == null || stats.avgR < rule.minAvgR)
+    reasons.push(`forward avgR ${stats.avgR == null ? "\u2014" : stats.avgR.toFixed(2)} vs +${rule.minAvgR} floor`);
+  if (stats.winRate == null || stats.winRate < rule.minWinRate)
+    reasons.push(`forward win rate ${stats.winRate == null ? "\u2014" : Math.round(stats.winRate * 100) + "%"} vs ${Math.round(rule.minWinRate * 100)}% floor`);
+  if (stats.spanDays < rule.minSpanDays)
+    reasons.push(`forward span ${stats.spanDays.toFixed(1)}d vs ${rule.minSpanDays}d floor`);
+  if (stats.activeDays < rule.minActiveDays)
+    reasons.push(`forward active days ${stats.activeDays} vs ${rule.minActiveDays} floor`);
+  if (stats.tStat == null || stats.tStat < rule.zCrit)
+    reasons.push(`significance t=${stats.tStat == null ? "\u2014" : stats.tStat.toFixed(2)} vs deflated bar ${rule.zCrit.toFixed(2)} (trial-count adjusted)`);
+  return reasons.length ? { verdict: "failed", reasons } : { verdict: "proven", reasons: [`forward ${stats.n} closes, avgR +${(stats.avgR ?? 0).toFixed(2)}, t=${(stats.tStat ?? 0).toFixed(2)} clears deflated bar ${rule.zCrit.toFixed(2)}`] };
+}
+function proofLabel(input) {
+  if (input.cohortStatus === "proven") return "proven (forward)";
+  if (input.cohortStatus === "failed" && !input.mastered) return "forward failed \u2014 re-screen to retry";
+  if (input.mastered) return "screen pass \u2014 forward collecting";
+  if (input.cohortStatus === "failed") return "forward failed \u2014 re-screen to retry";
+  return "screening";
+}
+function laneHeartbeat(input) {
+  const ageH = input.lastOpenMs == null ? null : (input.nowMs - input.lastOpenMs) / 36e5;
+  const alarm = input.wired && input.grades24h === 0 && (ageH == null || ageH > 72);
+  return {
+    lane: input.lane,
+    alarm,
+    detail: !input.wired ? "not wired yet \u2014 no rows expected" : alarm ? `\u26A0\uFE0F rows not moving: 0 grades in 24h, last open ${ageH == null ? "never" : `${Math.round(ageH)}h ago`} \u2014 lane may be silently dead` : `rows moving (${input.grades24h} grades/24h${ageH == null ? "" : `, last open ${ageH < 1 ? "<1h" : `${Math.round(ageH)}h`} ago`})`
+  };
+}
+function ensureExperimentTables() {
+  if (!_ensured14) {
+    _ensured14 = (async () => {
+      await pool.query(`CREATE TABLE IF NOT EXISTS brain_experiment_trials (
+        id serial PRIMARY KEY, user_id int NOT NULL, lane text NOT NULL,
+        strategy text NOT NULL, kind text NOT NULL, variant_key text NOT NULL,
+        hypothesis text NOT NULL DEFAULT '', params jsonb,
+        cost_model text NOT NULL DEFAULT 'lane-native R (costs not yet unified)',
+        git_sha text, sample_target int, stop_rule text NOT NULL DEFAULT '',
+        status text NOT NULL DEFAULT 'registered',
+        registered_at timestamptz NOT NULL DEFAULT now(),
+        decided_at timestamptz, decision text, result jsonb,
+        UNIQUE (user_id, lane, strategy, kind, variant_key))`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS brain_forward_cohorts (
+        id serial PRIMARY KEY, user_id int NOT NULL, lane text NOT NULL,
+        strategy text NOT NULL, trial_id int,
+        frozen_at timestamptz NOT NULL DEFAULT now(),
+        screen jsonb NOT NULL, rule jsonb NOT NULL,
+        trials_at_freeze int NOT NULL,
+        status text NOT NULL DEFAULT 'collecting',
+        decided_at timestamptz, verdict_reasons jsonb, forward_stats jsonb)`);
+      await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS brain_forward_cohorts_one_collecting
+        ON brain_forward_cohorts (user_id, lane, strategy) WHERE status='collecting'`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS brain_experiment_trials_user
+        ON brain_experiment_trials (user_id, lane, strategy)`);
+    })().catch((e) => {
+      _ensured14 = null;
+      throw e;
+    });
+  }
+  return _ensured14;
+}
+async function registerTrial(input) {
+  if (!experimentRegistryOn()) return false;
+  await ensureExperimentTables();
+  const { rows } = await pool.query(
+    `INSERT INTO brain_experiment_trials
+       (user_id, lane, strategy, kind, variant_key, hypothesis, params,
+        cost_model, git_sha, sample_target, stop_rule)
+     VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11)
+     ON CONFLICT (user_id, lane, strategy, kind, variant_key) DO NOTHING
+     RETURNING id`,
+    [
+      input.userId,
+      input.lane,
+      input.strategy,
+      input.kind,
+      input.variantKey,
+      input.hypothesis ?? "",
+      input.params ? JSON.stringify(input.params) : null,
+      input.costModel ?? "lane-native R (costs not yet unified)",
+      input.gitSha ?? BUILD_COMMIT,
+      input.sampleTarget ?? null,
+      input.stopRule ?? ""
+    ]
+  );
+  return rows.length > 0;
+}
+async function countTrials(userId) {
+  try {
+    await ensureExperimentTables();
+    const { rows } = await pool.query(
+      `SELECT count(*)::int AS n FROM brain_experiment_trials WHERE user_id=$1`,
+      [userId]
+    );
+    return Number(rows[0]?.n ?? 0);
+  } catch {
+    return 0;
+  }
+}
+async function listCohorts(userId) {
+  const { rows } = await pool.query(
+    `SELECT * FROM brain_forward_cohorts WHERE user_id=$1 ORDER BY frozen_at ASC`,
+    [userId]
+  );
+  return rows.map(cohortFromRow);
+}
+function latestCohorts(cohorts) {
+  const by = /* @__PURE__ */ new Map();
+  for (const c of cohorts) by.set(`${c.lane}|${c.strategy}`, c);
+  return by;
+}
+async function syncExperiments(userId, lanes) {
+  if (!experimentRegistryOn()) return null;
+  try {
+    await ensureExperimentTables();
+    for (const { lane, mastery: mastery2 } of lanes) {
+      for (const m of mastery2) {
+        await registerTrial({
+          userId,
+          lane,
+          strategy: m.strategy,
+          kind: "strategy_screen",
+          variantKey: BUILD_COMMIT,
+          hypothesis: `screen bar: ${MASTERY_BAR.trades}+ trades, +${MASTERY_BAR.avgR}R avg, ${Math.round(MASTERY_BAR.winRate * 100)}%+ wins, no losing week in last 4, DD \u2264${MASTERY_BAR.maxDrawdownPct}%, ${MASTERY_BAR.spanDays}d span, ${MASTERY_BAR.activeDays}+ active days`,
+          params: { bar: MASTERY_BAR },
+          sampleTarget: FORWARD_RULE.targetN,
+          stopRule: `forward verdict at ${FORWARD_RULE.targetN} post-freeze closes, no early stops`
+        });
+      }
+    }
+    const trialCount = await countTrials(userId);
+    let cohorts = await listCohorts(userId);
+    let latest = latestCohorts(cohorts);
+    for (const { lane, mastery: mastery2 } of lanes) {
+      for (const m of mastery2) {
+        if (m.stage !== "mastered") continue;
+        const cur = latest.get(`${lane}|${m.strategy}`);
+        if (cur && cur.status !== "failed") continue;
+        const rule = {
+          targetN: FORWARD_RULE.targetN,
+          minAvgR: FORWARD_RULE.minAvgR,
+          minWinRate: FORWARD_RULE.minWinRate,
+          minSpanDays: FORWARD_RULE.minSpanDays,
+          minActiveDays: FORWARD_RULE.minActiveDays,
+          zCrit: Math.round(deflatedZcrit(trialCount) * 1e3) / 1e3
+        };
+        const screen = {
+          trades: m.trades,
+          avgR: m.avgR,
+          winRate: m.winRate,
+          maxDrawdownPct: m.maxDrawdownPct,
+          losingWeeks: m.losingWeeks,
+          activeDays: m.activeDays,
+          firstClosedAtMs: m.firstClosedAtMs,
+          lastClosedAtMs: m.lastClosedAtMs
+        };
+        const { rows: inserted } = await pool.query(
+          `INSERT INTO brain_forward_cohorts
+             (user_id, lane, strategy, screen, rule, trials_at_freeze)
+           VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6)
+           ON CONFLICT (user_id, lane, strategy) WHERE status='collecting' DO NOTHING
+           RETURNING *`,
+          [userId, lane, m.strategy, JSON.stringify(screen), JSON.stringify(rule), trialCount]
+        );
+        if (inserted[0]) {
+          const c = cohortFromRow(inserted[0]);
+          cohorts = [...cohorts, c];
+          latest.set(`${lane}|${m.strategy}`, c);
+        }
+      }
+    }
+    const rowsByKey = /* @__PURE__ */ new Map();
+    for (const { lane, rows } of lanes) {
+      for (const r of rows) {
+        const key = `${lane}|${r.strategy}`;
+        (rowsByKey.get(key) ?? rowsByKey.set(key, []).get(key)).push(r);
+      }
+    }
+    for (const c of cohorts) {
+      if (c.status !== "collecting") continue;
+      const stats = forwardStats(
+        rowsByKey.get(`${c.lane}|${c.strategy}`) ?? [],
+        new Date(c.frozenAt).getTime()
+      );
+      const { verdict, reasons } = forwardVerdict(stats, c.rule);
+      c.stats = stats;
+      c.reasons = reasons;
+      if (verdict !== "collecting") {
+        c.status = verdict;
+        c.decidedAt = (/* @__PURE__ */ new Date()).toISOString();
+        await pool.query(
+          `UPDATE brain_forward_cohorts
+              SET status=$2, decided_at=now(), verdict_reasons=$3::jsonb, forward_stats=$4::jsonb
+            WHERE id=$1 AND status='collecting'`,
+          [c.id, verdict, JSON.stringify(reasons), JSON.stringify(stats)]
+        );
+        await pool.query(
+          `UPDATE brain_experiment_trials
+              SET status=$4, decided_at=now(), decision=$5, result=$6::jsonb
+            WHERE user_id=$1 AND lane=$2 AND strategy=$3 AND kind='strategy_screen'
+              AND decided_at IS NULL`,
+          [userId, c.lane, c.strategy, verdict, reasons.join(" \xB7 "), JSON.stringify(stats)]
+        );
+      } else {
+        await pool.query(
+          `UPDATE brain_forward_cohorts SET forward_stats=$2::jsonb, verdict_reasons=$3::jsonb WHERE id=$1`,
+          [c.id, JSON.stringify(stats), JSON.stringify(reasons)]
+        );
+      }
+    }
+    latest = latestCohorts(cohorts);
+    const proofs = /* @__PURE__ */ new Map();
+    for (const { lane, mastery: mastery2 } of lanes) {
+      for (const m of mastery2) {
+        const c = latest.get(`${lane}|${m.strategy}`) ?? null;
+        proofs.set(`${lane}|${m.strategy}`, {
+          label: proofLabel({ mastered: m.stage === "mastered", cohortStatus: c?.status ?? null }),
+          trialsLogged: trialCount,
+          forward: c ? {
+            status: c.status,
+            frozenAt: c.frozenAt,
+            n: c.stats?.n ?? 0,
+            targetN: c.rule.targetN,
+            avgR: c.stats?.avgR ?? null,
+            winRate: c.stats?.winRate ?? null,
+            tStat: c.stats?.tStat ?? null,
+            zCrit: c.rule.zCrit,
+            trialsAtFreeze: c.trialsAtFreeze,
+            reasons: c.reasons
+          } : null
+        });
+      }
+    }
+    return { trialCount, proofs, cohorts };
+  } catch (e) {
+    console.error("[experiment-registry] sync failed (non-fatal):", e?.message ?? e);
+    return null;
+  }
+}
+async function forwardProofFor(userId, lane, strategy) {
+  if (!experimentRegistryOn()) return null;
+  try {
+    const { rows } = await laneTradeRows(lane, userId);
+    const by = /* @__PURE__ */ new Map();
+    for (const r of rows) (by.get(r.strategy) ?? by.set(r.strategy, []).get(r.strategy)).push(r);
+    const mastery2 = Array.from(by.entries()).map(([s, rs]) => computeMastery(s, rs, Date.now(), lane));
+    const synced = await syncExperiments(userId, [{ lane, mastery: mastery2, rows }]);
+    const proof = synced?.proofs.get(`${lane}|${strategy}`);
+    if (!proof) {
+      return { proven: false, label: "no forward cohort yet \u2014 screen pass freezes one, then forward closes decide" };
+    }
+    return {
+      proven: proof.label === "proven (forward)",
+      label: proof.forward ? `${proof.label}: ${proof.forward.n}/${proof.forward.targetN} forward closes since freeze` + (proof.forward.reasons.length ? ` (${proof.forward.reasons.join(" \xB7 ")})` : "") : proof.label
+    };
+  } catch (e) {
+    console.error("[experiment-registry] proof read failed:", e?.message ?? e);
+    return { proven: false, label: "forward proof could not be read \u2014 promotion stays locked until it answers" };
+  }
+}
+async function getExperimentReport(userId) {
+  const base = {
+    on: experimentRegistryOn(),
+    generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    trialCount: 0,
+    trialFloorNote: TRIAL_FLOOR_NOTE,
+    forwardRule: FORWARD_RULE,
+    cohorts: [],
+    recentTrials: []
+  };
+  if (!base.on) return base;
+  try {
+    await ensureExperimentTables();
+    base.trialCount = await countTrials(userId);
+    base.cohorts = await listCohorts(userId);
+    const { rows } = await pool.query(
+      `SELECT lane, strategy, kind, variant_key, hypothesis, cost_model, git_sha,
+              sample_target, stop_rule, status, registered_at, decided_at, decision
+         FROM brain_experiment_trials WHERE user_id=$1
+        ORDER BY registered_at DESC LIMIT 50`,
+      [userId]
+    );
+    base.recentTrials = rows.map((r) => ({
+      lane: r.lane,
+      strategy: r.strategy,
+      kind: r.kind,
+      variantKey: r.variant_key,
+      hypothesis: r.hypothesis,
+      costModel: r.cost_model,
+      gitSha: r.git_sha,
+      sampleTarget: r.sample_target,
+      stopRule: r.stop_rule,
+      status: r.status,
+      registeredAt: new Date(r.registered_at).toISOString(),
+      decidedAt: r.decided_at ? new Date(r.decided_at).toISOString() : null,
+      decision: r.decision
+    }));
+  } catch (e) {
+    console.error("[experiment-registry] report failed (non-fatal):", e?.message ?? e);
+  }
+  return base;
+}
+var experimentRegistryOn, FORWARD_RULE, TRIAL_FLOOR_NOTE, _ensured14, cohortFromRow;
+var init_experiment_registry = __esm({
+  "server/services/experiment-registry.ts"() {
+    "use strict";
+    init_db();
+    init_build_info();
+    init_brain_self_teaching();
+    experimentRegistryOn = () => process.env.EXPERIMENT_REGISTRY !== "off";
+    FORWARD_RULE = {
+      targetN: 50,
+      minAvgR: 0.2,
+      minWinRate: 0.4,
+      minSpanDays: 7,
+      minActiveDays: 5,
+      alpha: 0.05
+    };
+    TRIAL_FLOOR_NOTE = "trials logged since the registry started \u2014 a floor, not the full history (older variants were never counted)";
+    _ensured14 = null;
+    cohortFromRow = (r) => ({
+      id: Number(r.id),
+      lane: String(r.lane),
+      strategy: String(r.strategy),
+      frozenAt: new Date(r.frozen_at).toISOString(),
+      status: String(r.status),
+      trialsAtFreeze: Number(r.trials_at_freeze),
+      rule: r.rule,
+      screen: r.screen ?? {},
+      stats: r.forward_stats ?? null,
+      reasons: Array.isArray(r.verdict_reasons) ? r.verdict_reasons : [],
+      decidedAt: r.decided_at ? new Date(r.decided_at).toISOString() : null
+    });
+  }
+});
+
 // server/services/sol-fx-live-gates.ts
 var sol_fx_live_gates_exports = {};
 __export(sol_fx_live_gates_exports, {
@@ -43144,6 +43579,15 @@ function liveSwitchGate(input) {
       error: `Not mastered yet \u2014 the live switch stays locked: ${gaps.join(" \xB7 ")}.`
     };
   }
+  if (input.forward && !input.forward.proven) {
+    return {
+      ok: false,
+      status: 422,
+      gaps: [`forward validation not proven yet \u2014 ${input.forward.label}`],
+      checklist: ["forward closes after the freeze clear the pre-registered bar (screen pass alone can be one-regime noise)"],
+      error: `Screen pass, not proven yet \u2014 the live switch stays locked: ${input.forward.label}.`
+    };
+  }
   return { ok: true, status: 200, gaps: [], checklist: [] };
 }
 function listingGate(input) {
@@ -43161,11 +43605,20 @@ function listingGate(input) {
       error: `Not listable yet: ${gaps.join(" \xB7 ")}.`
     };
   }
+  if (input.forward && !input.forward.proven) {
+    return {
+      ok: false,
+      status: 422,
+      gaps: [`forward validation not proven yet \u2014 ${input.forward.label}`],
+      checklist: ["forward closes after the freeze clear the pre-registered bar before this record is sold as proven"],
+      error: `Screen pass, not proven yet \u2014 listing stays locked: ${input.forward.label}.`
+    };
+  }
   return { ok: true, status: 200, gaps: [], checklist: [] };
 }
 function ensureStage34Tables() {
-  if (!_ensured14) {
-    _ensured14 = (async () => {
+  if (!_ensured15) {
+    _ensured15 = (async () => {
       await pool.query(`CREATE TABLE IF NOT EXISTS brain_strategy_stage_flags (
         user_id int NOT NULL, lane text NOT NULL, strategy text NOT NULL,
         live_enabled boolean NOT NULL DEFAULT false, live_since timestamptz,
@@ -43179,11 +43632,11 @@ function ensureStage34Tables() {
       await pool.query(`CREATE INDEX IF NOT EXISTS brain_stage_audit_user
         ON brain_stage_audit (user_id, lane, strategy, created_at)`);
     })().catch((e) => {
-      _ensured14 = null;
+      _ensured15 = null;
       throw e;
     });
   }
-  return _ensured14;
+  return _ensured15;
 }
 async function listStageFlags(userId) {
   try {
@@ -43330,11 +43783,13 @@ async function setLiveSwitch(input) {
     return { ...base, ok: true, status: 200, blockers: blockers2, flag: flag2 };
   }
   const mastery2 = (await laneMastery(lane, userId).catch(() => [])).find((m) => m.strategy === strategy) ?? null;
+  const forward = mastery2?.stage === "mastered" ? await Promise.resolve().then(() => (init_experiment_registry(), experiment_registry_exports)).then((r) => r.forwardProofFor(userId, lane, strategy)).catch(() => ({ proven: false, label: "forward proof could not be read \u2014 promotion stays locked until it answers" })) : null;
   const gate = liveSwitchGate({
     on,
     confirm: input.confirm,
     killSwitchOff: !brainLiveSwitchOn(),
-    mastery: mastery2
+    mastery: mastery2,
+    forward
   });
   if (!gate.ok) {
     await auditStage({
@@ -43444,6 +43899,7 @@ function buildStrategyListingSnapshot(input) {
     },
     stageHistory: input.stageHistory,
     lessons: { gaps: m.gaps, checklist: m.game.needed, sellChecklist: m.game.sellNeeded },
+    proof: input.proof ?? null,
     disclaimer: LISTING_DISCLAIMER,
     frozenAt: new Date(input.nowMs ?? Date.now()).toISOString()
   };
@@ -43490,7 +43946,8 @@ async function listStrategy(input) {
     flag: null
   };
   const mastery2 = (await laneMastery(lane, userId).catch(() => [])).find((m) => m.strategy === strategy) ?? null;
-  const gate = listingGate({ mastery: mastery2 });
+  const forward = mastery2?.stage === "mastered" ? await Promise.resolve().then(() => (init_experiment_registry(), experiment_registry_exports)).then((r) => r.forwardProofFor(userId, lane, strategy)).catch(() => ({ proven: false, label: "forward proof could not be read \u2014 listing stays locked until it answers" })) : null;
+  const gate = listingGate({ mastery: mastery2, forward });
   if (!gate.ok || !mastery2) {
     await auditStage({
       userId,
@@ -43505,7 +43962,7 @@ async function listStrategy(input) {
   const { storage: storage2 } = await Promise.resolve().then(() => (init_storage(), storage_exports));
   const prior = await getStageFlag(userId, lane, strategy);
   const history = await stageHistory(userId, lane, strategy);
-  const snapshot = buildStrategyListingSnapshot({ lane, mastery: mastery2, stageHistory: history });
+  const snapshot = buildStrategyListingSnapshot({ lane, mastery: mastery2, stageHistory: history, proof: forward });
   const price = clampPrice(input.priceVedd ?? 100);
   const monthly = input.priceVeddMonthly != null && Number(input.priceVeddMonthly) > 0 ? clampPrice(Number(input.priceVeddMonthly)) : null;
   const firstMs = mastery2.firstClosedAtMs ?? Date.now();
@@ -43570,7 +44027,7 @@ async function unlistStrategy(input) {
   await auditStage({ userId, lane, strategy, action: "unlist", ok: true, detail: { listingId: flag.listingId } });
   return { ok: true, status: 200, flag: cleared };
 }
-var brainLiveSwitchOn, isBrainLane, STRATEGY_MASTERY_KIND, LISTING_DISCLAIMER, _ensured14, flagFromRow, SOL_GATE_NOTE, FX_GATE_NOTE, CRYPTO_AUTO_OFF_BLOCKER, isStrategyMasterySnapshot, LANE_LABEL;
+var brainLiveSwitchOn, isBrainLane, STRATEGY_MASTERY_KIND, LISTING_DISCLAIMER, _ensured15, flagFromRow, SOL_GATE_NOTE, FX_GATE_NOTE, CRYPTO_AUTO_OFF_BLOCKER, isStrategyMasterySnapshot, LANE_LABEL;
 var init_brain_stage34 = __esm({
   "server/services/brain-stage34.ts"() {
     "use strict";
@@ -43581,7 +44038,7 @@ var init_brain_stage34 = __esm({
     isBrainLane = (v2) => typeof v2 === "string" && BRAIN_LANES.includes(v2);
     STRATEGY_MASTERY_KIND = "strategy_mastery";
     LISTING_DISCLAIMER = "Past shadow performance does not guarantee future results. This is a frozen record of practice (shadow) trades, not a promise of profit. Trading involves risk of loss \u2014 only risk what you can afford to lose.";
-    _ensured14 = null;
+    _ensured15 = null;
     flagFromRow = (r) => ({
       lane: String(r.lane),
       strategy: String(r.strategy),
@@ -43629,6 +44086,7 @@ __export(brain_self_teaching_exports, {
   getBrainMonitorReport: () => getBrainMonitorReport,
   isStalled: () => isStalled,
   laneMastery: () => laneMastery,
+  laneTradeRows: () => laneTradeRows,
   lessonDecayDays: () => lessonDecayDays,
   listAutoPromotions: () => listAutoPromotions,
   promotionClears: () => promotionClears,
@@ -44099,6 +44557,7 @@ async function getBrainMonitorReport(userId) {
     },
     tradesLearned: { count: 0, winRate: null, source: "none yet" },
     lanes: [],
+    experiments: null,
     promotions: [],
     propDaily: null,
     summary: []
@@ -44137,6 +44596,8 @@ async function getBrainMonitorReport(userId) {
   const stage34 = await Promise.resolve().then(() => (init_brain_stage34(), brain_stage34_exports)).catch(() => null);
   const stageFlags = stage34 ? await stage34.listStageFlags(userId) : [];
   const flagByKey = new Map(stageFlags.map((f) => [`${f.lane}|${f.strategy}`, f]));
+  const registry = await Promise.resolve().then(() => (init_experiment_registry(), experiment_registry_exports)).catch(() => null);
+  const registryInputs = [];
   for (const lane of BRAIN_LANES) {
     const laneMeta = await laneTradeRows(lane, userId).catch(() => null);
     const rawMastery = laneMeta ? (() => {
@@ -44145,6 +44606,7 @@ async function getBrainMonitorReport(userId) {
       return Array.from(by.entries()).map(([strategy, rs]) => computeMastery(strategy, rs, Date.now(), lane)).sort((a, b) => b.game.livePct - a.game.livePct || b.trades - a.trades);
     })() : await laneMastery(lane, userId).catch(() => []);
     const mastery2 = stage34 ? rawMastery.map((m) => stage34.applyStageFlag(m, flagByKey.get(`${lane}|${m.strategy}`) ?? null)) : rawMastery;
+    if (laneMeta) registryInputs.push({ lane, mastery: rawMastery, rows: laneMeta.rows });
     const isKalshi = lane === "kalshi_perp";
     const isPoly = lane === "polymarket";
     const laneBlocks = isPoly ? polyBlocks : blocks;
@@ -44159,6 +44621,13 @@ async function getBrainMonitorReport(userId) {
       explores24h: isKalshi || isPoly ? laneBlocks.get("brain_explore")?.n24 ?? 0 : 0,
       lastOpenAt: laneLastOpen ? new Date(laneLastOpen).toISOString() : null,
       stalled: isKalshi || isPoly ? isStalled(laneLastOpen, laneBlocks.get("brain_avoid")?.n48 ?? 0, now) : false,
+      heartbeat: registry ? registry.laneHeartbeat({
+        lane,
+        wired: laneMeta?.wired ?? false,
+        grades24h: grades.get(lane) ?? 0,
+        lastOpenMs: laneLastOpen,
+        nowMs: now
+      }) : null,
       sources: laneMeta?.sources ?? [],
       wired: laneMeta?.wired ?? false,
       sourceNote: laneMeta?.sourceNote ?? "Source read failed \u2014 showing nothing rather than inventing numbers.",
@@ -44178,6 +44647,25 @@ async function getBrainMonitorReport(userId) {
       })()
     });
   }
+  if (registry) {
+    const synced = await registry.syncExperiments(userId, registryInputs).catch(() => null);
+    if (synced) {
+      for (const l of base.lanes) {
+        l.mastery = l.mastery.map((m) => ({
+          ...m,
+          proof: synced.proofs.get(`${l.lane}|${m.strategy}`) ?? null
+        }));
+      }
+      base.experiments = {
+        trialCount: synced.trialCount,
+        trialFloorNote: registry.TRIAL_FLOOR_NOTE,
+        cohortsCollecting: synced.cohorts.filter((c) => c.status === "collecting").length,
+        cohortsProven: synced.cohorts.filter((c) => c.status === "proven").length,
+        cohortsFailed: synced.cohorts.filter((c) => c.status === "failed").length,
+        heartbeatAlarms: base.lanes.filter((l) => l.heartbeat?.alarm).map((l) => `${l.label}: ${l.heartbeat.detail}`)
+      };
+    }
+  }
   base.promotions = promotions;
   base.propDaily = await Promise.resolve().then(() => (init_prop_pnl_brain(), prop_pnl_brain_exports)).then((m) => m.getPropDailyBrainReport(userId)).catch(() => null);
   base.summary = base.lanes.map((l) => {
@@ -44186,8 +44674,14 @@ async function getBrainMonitorReport(userId) {
     const liveN = l.mastery.filter((m) => m.game.stage === "live" || m.game.stage === "listed").length;
     const listedN = l.mastery.filter((m) => m.game.stage === "listed").length;
     const top = l.mastery[0];
-    return `${l.label}: ${l.game.livePct}% to live, ${l.game.sellPct}% to sell; ${l.grades24h} grades today / ${l.gradesTotal} total; sources: ${l.sources.map((x) => `${x.label} ${x.rows}`).join(", ") || "none"}` + (l.wired ? "" : " (not wired yet)") + (l.winMind ? `; ${l.winMind.summaryLine}` : "") + (l.lane === "kalshi_perp" || l.lane === "polymarket" ? `, ${l.blocks24h} blocked, ${l.warns24h} warned-through, ${l.explores24h} explore tests` : "") + ` \u2014 ${mastered} mastered, ${proving} proving` + (liveN ? `, ${liveN} switched live` : "") + (listedN ? `, ${listedN} listed` : "") + (top ? `; closest: ${top.strategy} (${top.trades} trades, ${top.game.etaLabel}${top.game.needed.length ? "; still needs: " + top.game.needed.join(", ") : ""})` : "; no closed shadow record yet") + (l.stalled ? " \u26A0\uFE0F STALLED: no opens in 48h while blocking" : "");
+    return `${l.label}: ${l.game.livePct}% to live, ${l.game.sellPct}% to sell; ${l.grades24h} grades today / ${l.gradesTotal} total; sources: ${l.sources.map((x) => `${x.label} ${x.rows}`).join(", ") || "none"}` + (l.wired ? "" : " (not wired yet)") + (l.winMind ? `; ${l.winMind.summaryLine}` : "") + (l.lane === "kalshi_perp" || l.lane === "polymarket" ? `, ${l.blocks24h} blocked, ${l.warns24h} warned-through, ${l.explores24h} explore tests` : "") + ` \u2014 ${mastered} mastered, ${proving} proving` + (liveN ? `, ${liveN} switched live` : "") + (listedN ? `, ${listedN} listed` : "") + (top ? `; closest: ${top.strategy} (${top.trades} trades, ${top.game.etaLabel}${top.game.needed.length ? "; still needs: " + top.game.needed.join(", ") : ""})` : "; no closed shadow record yet") + (l.stalled ? " \u26A0\uFE0F STALLED: no opens in 48h while blocking" : "") + (l.heartbeat?.alarm ? ` ${l.heartbeat.detail}` : "") + (top?.proof ? `; proof: ${top.proof.label}` : "");
   });
+  if (base.experiments) {
+    const ex = base.experiments;
+    base.summary.push(
+      `Experiment registry: ${ex.trialCount} trials logged (${ex.trialFloorNote}); forward cohorts ${ex.cohortsCollecting} collecting / ${ex.cohortsProven} proven / ${ex.cohortsFailed} failed. Mastered = screen pass; live/listing need forward-proven.`
+    );
+  }
   if (base.propDaily && base.propDaily.summary.days > 0) {
     const pd = base.propDaily.summary;
     base.summary.push(
@@ -44315,8 +44809,8 @@ function polyStarvationRelax(lastOpenMs, nowMs) {
   return lastOpenMs == null || nowMs - lastOpenMs > 48 * 36e5 ? 10 : 0;
 }
 function ensurePolymarketBrainTables() {
-  if (!_ensured15) {
-    _ensured15 = pool.query(`
+  if (!_ensured16) {
+    _ensured16 = pool.query(`
       CREATE TABLE IF NOT EXISTS polymarket_brain_outcomes (
         id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL,
         market_ref text, side text, dims jsonb, net_pct double precision,
@@ -44336,11 +44830,11 @@ function ensurePolymarketBrainTables() {
       CREATE UNIQUE INDEX IF NOT EXISTS polymarket_brain_outcomes_shadow_uniq
         ON polymarket_brain_outcomes (shadow_trade_id) WHERE shadow_trade_id IS NOT NULL;
     `)).then(() => void 0).catch((e) => {
-      _ensured15 = null;
+      _ensured16 = null;
       throw e;
     });
   }
-  return _ensured15;
+  return _ensured16;
 }
 async function logBlock(userId, strategy, marketRef, reason, detail) {
   try {
@@ -44454,7 +44948,7 @@ async function polymarketLiveAllowed(userId, strategy) {
     return false;
   }
 }
-var polymarketBrainOn, POLYMARKET_STRATEGY, POLY_GENERIC_DIMS, median, _ensured15;
+var polymarketBrainOn, POLYMARKET_STRATEGY, POLY_GENERIC_DIMS, median, _ensured16;
 var init_polymarket_brain = __esm({
   "server/services/polymarket-brain.ts"() {
     "use strict";
@@ -44468,7 +44962,7 @@ var init_polymarket_brain = __esm({
       const s = [...xs].sort((a, b) => a - b);
       return s.length ? s[Math.floor(s.length / 2)] : 0;
     };
-    _ensured15 = null;
+    _ensured16 = null;
   }
 });
 
@@ -44548,8 +45042,8 @@ function shadowExitVerdict(args) {
   return { exit: false };
 }
 function ensurePolymarketShadowTables() {
-  if (!_ensured16) {
-    _ensured16 = (async () => {
+  if (!_ensured17) {
+    _ensured17 = (async () => {
       await ensurePolymarketBrainTables();
       await pool.query(`CREATE TABLE IF NOT EXISTS polymarket_shadow_trades (
         id serial PRIMARY KEY, user_id int NOT NULL,
@@ -44574,11 +45068,11 @@ function ensurePolymarketShadowTables() {
       await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS polymarket_shadow_trades_open_uniq
         ON polymarket_shadow_trades (user_id, market_id, outcome, strategy) WHERE status='open'`);
     })().then(() => void 0).catch((e) => {
-      _ensured16 = null;
+      _ensured17 = null;
       throw e;
     });
   }
-  return _ensured16;
+  return _ensured17;
 }
 function parseGammaMarketState(item) {
   const prices = (() => {
@@ -44901,7 +45395,7 @@ function startPolymarketShadow() {
   setInterval(tick3, EVERY_MS3()).unref?.();
   console.log("[polymarket-shadow] started \u2014 SHADOW lane on public Gamma/CLOB data (no credentials, no orders, ENABLE_POLYMARKET untouched).");
 }
-var POLYMARKET_SHADOW_STRATEGY, polymarketShadowEnabled, num16, MIN_SCORE, MAX_OPEN4, STAKE_USD, TP_POINTS, SL_POINTS, MAX_HOLD_HOURS2, EVERY_MS3, GAMMA_BASE2, _ensured16, _lastCycle, getPolymarketShadowLastCycle, _ownerId3, _started5;
+var POLYMARKET_SHADOW_STRATEGY, polymarketShadowEnabled, num16, MIN_SCORE, MAX_OPEN4, STAKE_USD, TP_POINTS, SL_POINTS, MAX_HOLD_HOURS2, EVERY_MS3, GAMMA_BASE2, _ensured17, _lastCycle, getPolymarketShadowLastCycle, _ownerId3, _started5;
 var init_polymarket_shadow = __esm({
   "server/services/polymarket-shadow.ts"() {
     "use strict";
@@ -44924,7 +45418,7 @@ var init_polymarket_shadow = __esm({
     MAX_HOLD_HOURS2 = () => num16("POLYMARKET_SHADOW_MAX_HOLD_HOURS", 48);
     EVERY_MS3 = () => num16("POLYMARKET_SHADOW_EVERY_MIN", 5) * 6e4;
     GAMMA_BASE2 = "https://gamma-api.polymarket.com";
-    _ensured16 = null;
+    _ensured17 = null;
     _lastCycle = null;
     getPolymarketShadowLastCycle = () => _lastCycle;
     _ownerId3 = null;
@@ -44939,8 +45433,8 @@ __export(shadow_ledger_exports, {
   shadowLedgerSummary: () => shadowLedgerSummary
 });
 function ensureShadowLedger() {
-  if (!_ensured17) {
-    _ensured17 = (async () => {
+  if (!_ensured18) {
+    _ensured18 = (async () => {
       try {
         const { ensurePaperTable: ensurePaperTable2 } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
         await ensurePaperTable2();
@@ -44993,11 +45487,11 @@ function ensureShadowLedger() {
       }
       await pool.query(VIEW_SQL);
     })().catch((e) => {
-      _ensured17 = null;
+      _ensured18 = null;
       throw e;
     });
   }
-  return _ensured17;
+  return _ensured18;
 }
 async function shadowLedgerSummary(userId, days = 30) {
   await ensureShadowLedger();
@@ -45016,7 +45510,7 @@ async function shadowLedgerSummary(userId, days = 30) {
   ]);
   return { days, bySource, bySession, byDirection, best: slices.slice(0, 10), worst: slices.slice(-10).reverse(), h4Alignment: alignment };
 }
-var SESSION_SQL, VIEW_SQL, _ensured17;
+var SESSION_SQL, VIEW_SQL, _ensured18;
 var init_shadow_ledger = __esm({
   "server/services/shadow-ledger.ts"() {
     "use strict";
@@ -45225,7 +45719,7 @@ CREATE OR REPLACE VIEW shadow_ledger AS
     FROM polymarket_shadow_trades p
    WHERE p.status = 'closed' AND p.return_pct IS NOT NULL AND p.exclude_from_stats IS NOT TRUE
 `;
-    _ensured17 = null;
+    _ensured18 = null;
   }
 });
 
@@ -45245,8 +45739,8 @@ __export(shadow_lesson_gate_exports, {
   studioShadowLessonsOn: () => studioShadowLessonsOn
 });
 function ensureShadowLessonBlocksTable() {
-  if (!_ensured18) {
-    _ensured18 = pool.query(`CREATE TABLE IF NOT EXISTS shadow_lesson_blocks (
+  if (!_ensured19) {
+    _ensured19 = pool.query(`CREATE TABLE IF NOT EXISTS shadow_lesson_blocks (
       id serial PRIMARY KEY,
       lane text NOT NULL,
       user_id int NOT NULL,
@@ -45258,11 +45752,11 @@ function ensureShadowLessonBlocksTable() {
       median_pct double precision,
       reason text NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS shadow_lesson_blocks_lane_user_at ON shadow_lesson_blocks (lane, user_id, created_at DESC)`)).then(() => void 0).catch((e) => {
-      _ensured18 = null;
+      _ensured19 = null;
       throw e;
     });
   }
-  return _ensured18;
+  return _ensured19;
 }
 async function logShadowLessonBlock(b) {
   try {
@@ -45377,7 +45871,7 @@ async function getSolFollowerLessonVerdict(userId, force = false) {
   _followerCache.set(userId, { at: Date.now(), verdict });
   return verdict;
 }
-var solShadowLessonsOn, cryptoShadowLessonsOn, studioShadowLessonsOn, fxModelsLessonGateOn, _ensured18, _solCache, _followerCache;
+var solShadowLessonsOn, cryptoShadowLessonsOn, studioShadowLessonsOn, fxModelsLessonGateOn, _ensured19, _solCache, _followerCache;
 var init_shadow_lesson_gate = __esm({
   "server/services/shadow-lesson-gate.ts"() {
     "use strict";
@@ -45386,7 +45880,7 @@ var init_shadow_lesson_gate = __esm({
     cryptoShadowLessonsOn = () => process.env.CRYPTO_SHADOW_LESSONS !== "off";
     studioShadowLessonsOn = () => process.env.STUDIO_SHADOW_LESSONS !== "off";
     fxModelsLessonGateOn = () => process.env.FX_MODELS_LESSON_GATE !== "off";
-    _ensured18 = null;
+    _ensured19 = null;
     _solCache = /* @__PURE__ */ new Map();
     _followerCache = /* @__PURE__ */ new Map();
   }
@@ -92198,19 +92692,19 @@ __export(prediction_grades_exports, {
   startPredictionGradeResolver: () => startPredictionGradeResolver
 });
 function ensureTable6() {
-  if (!_ensured19) {
-    _ensured19 = pool.query(`CREATE TABLE IF NOT EXISTS prediction_grades (
+  if (!_ensured20) {
+    _ensured20 = pool.query(`CREATE TABLE IF NOT EXISTS prediction_grades (
       id serial PRIMARY KEY, user_id int NOT NULL, kind text NOT NULL,
       strategy text NOT NULL, ref text NOT NULL, direction text,
       confidence double precision, entry_price double precision,
       context jsonb, created_at timestamptz NOT NULL DEFAULT now(),
       resolve_after timestamptz, resolved_at timestamptz,
       outcome text, r_multiple double precision)`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS prediction_grades_user_kind ON prediction_grades (user_id, kind, created_at)`)).then(() => void 0).catch((e) => {
-      _ensured19 = null;
+      _ensured20 = null;
       throw e;
     });
   }
-  return _ensured19;
+  return _ensured20;
 }
 function noteKalshiBracketContext(ev) {
   if (!ev) return;
@@ -92427,14 +92921,14 @@ async function predictionGradeSummaries(userId) {
     return [];
   }
 }
-var predictionGradesOn, _ensured19, _bracketCtx, _lastResolveByUser, _loopStarted4;
+var predictionGradesOn, _ensured20, _bracketCtx, _lastResolveByUser, _loopStarted4;
 var init_prediction_grades = __esm({
   "server/services/prediction-grades.ts"() {
     "use strict";
     init_db();
     init_win_mind();
     predictionGradesOn = () => process.env.PREDICTION_GRADES !== "off";
-    _ensured19 = null;
+    _ensured20 = null;
     _bracketCtx = null;
     _lastResolveByUser = /* @__PURE__ */ new Map();
     _loopStarted4 = false;
@@ -92443,18 +92937,18 @@ var init_prediction_grades = __esm({
 
 // server/services/kalshi-price-snapshots.ts
 function ensureKalshiPriceSnapshotTable() {
-  if (!_ensured20) {
-    _ensured20 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_price_snapshots (
+  if (!_ensured21) {
+    _ensured21 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_price_snapshots (
       id serial PRIMARY KEY, lane text NOT NULL, user_id int NOT NULL,
       market_ticker text NOT NULL, event_ticker text, series_ticker text,
       yes_bid_cents int, yes_ask_cents int, last_price_cents int,
       volume double precision, kind text NOT NULL DEFAULT 'interval',
       captured_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_price_snapshots_market_time ON kalshi_price_snapshots (market_ticker, captured_at)`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_price_snapshots_time ON kalshi_price_snapshots (captured_at)`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_price_snapshots_lane_user ON kalshi_price_snapshots (lane, user_id)`)).then(() => void 0).catch((e) => {
-      _ensured20 = null;
+      _ensured21 = null;
       throw e;
     });
   }
-  return _ensured20;
+  return _ensured21;
 }
 async function recordKalshiPriceSnapshots(rows) {
   if (!rows.length) return 0;
@@ -92518,12 +93012,12 @@ async function pruneKalshiPriceSnapshots(nowMs = Date.now()) {
     return -1;
   }
 }
-var _ensured20, centsOrNull, INTERVAL_RETENTION_DAYS, DECISION_RETENTION_DAYS, _lastPruneMs;
+var _ensured21, centsOrNull, INTERVAL_RETENTION_DAYS, DECISION_RETENTION_DAYS, _lastPruneMs;
 var init_kalshi_price_snapshots = __esm({
   "server/services/kalshi-price-snapshots.ts"() {
     "use strict";
     init_db();
-    _ensured20 = null;
+    _ensured21 = null;
     centsOrNull = (v2) => v2 == null || !Number.isFinite(v2) ? null : Math.round(v2);
     INTERVAL_RETENTION_DAYS = 45;
     DECISION_RETENTION_DAYS = 180;
@@ -111238,11 +111732,7 @@ async function getStopOrdersForUser(userId, filters = {}) {
 
 // server/routes.ts
 init_schema();
-
-// server/build-info.ts
-var BUILD_COMMIT = "06428548-dirty";
-var BUILD_BRANCH = "fix/remove-street-audio";
-var BUILT_AT = "2026-12-20T07:40:29.627Z";
+init_build_info();
 
 // server/stripe.ts
 init_db();
@@ -133410,6 +133900,50 @@ Rules:
       res2.status(500).json({ error: err.message });
     }
   });
+  app2.get("/api/brain-monitor/experiments", async (req, res2) => {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
+    try {
+      const { getExperimentReport: getExperimentReport2 } = await Promise.resolve().then(() => (init_experiment_registry(), experiment_registry_exports));
+      res2.json(await getExperimentReport2(req.user.id));
+    } catch (err) {
+      res2.status(500).json({ error: err.message });
+    }
+  });
+  app2.post("/api/brain-monitor/experiments", async (req, res2) => {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
+    try {
+      const reg = await Promise.resolve().then(() => (init_experiment_registry(), experiment_registry_exports));
+      if (!reg.experimentRegistryOn()) return res2.status(409).json({ error: "Experiment registry is switched off (EXPERIMENT_REGISTRY=off)" });
+      const str2 = (v2, max) => typeof v2 === "string" ? v2.trim().slice(0, max) : "";
+      const lane = str2(req.body?.lane, 40);
+      const strategy = str2(req.body?.strategy, 120);
+      const kind = str2(req.body?.kind, 60);
+      const variantKey = str2(req.body?.variantKey, 160);
+      if (!lane || !strategy || !kind || !variantKey) {
+        return res2.status(400).json({ error: "lane, strategy, kind and variantKey are required" });
+      }
+      const created = await reg.registerTrial({
+        userId: req.user.id,
+        lane,
+        strategy,
+        kind,
+        variantKey,
+        hypothesis: str2(req.body?.hypothesis, 500),
+        params: req.body?.params && typeof req.body.params === "object" && !Array.isArray(req.body.params) ? req.body.params : null,
+        costModel: str2(req.body?.costModel, 200) || void 0,
+        sampleTarget: Number.isFinite(Number(req.body?.sampleTarget)) && req.body?.sampleTarget != null ? Math.floor(Number(req.body.sampleTarget)) : null,
+        stopRule: str2(req.body?.stopRule, 500)
+      });
+      res2.status(created ? 201 : 200).json({
+        ok: true,
+        created,
+        note: created ? "trial registered \u2014 it counts toward the deflated bar from now on" : "already registered \u2014 the ledger is append-only, nothing was rewritten",
+        trialCount: await reg.countTrials(req.user.id)
+      });
+    } catch (err) {
+      res2.status(500).json({ error: err.message });
+    }
+  });
   app2.get("/api/prediction-grades", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     try {
@@ -136434,9 +136968,9 @@ Respond with ONLY valid JSON:
       const layer = isShadow ? brain.shadow : brain.live;
       const rRows = rows.filter((r) => r.rMultiple != null && isFinite(Number(r.rMultiple)));
       const avgR = rRows.length ? rRows.reduce((a, r) => a + Number(r.rMultiple), 0) / rRows.length : layer.avgR ?? null;
-      const proofLabel = isShadow ? "Proven in shadow" : "Proven live";
-      const title = String(req.body?.title || `${strat.name} \u2014 ${proofLabel}`);
-      const description = String(req.body?.description || `${proofLabel}: the custom strategy "${strat.name}" (${strat.spec.symbol} ${strat.spec.timeframe}), built in the Strategy Studio. ${layer.trades} ${isShadow ? "shadow (virtual)" : "live"} trades, ${layer.winRate != null ? Math.round(layer.winRate * 100) : "\u2014"}% win rate${avgR != null ? `, avg ${avgR >= 0 ? "+" : ""}${Number(avgR).toFixed(2)}R` : ""}. ${strat.spec.source === "engine" ? "Engine-native strategy: buyers receive its outcome record merged into their brain (it has no deployable spec)." : "Buyers receive their own copy of this strategy, ready to deploy to Shadow or to their own accounts."} Backtest results inform the profile but are never the proof.`);
+      const proofLabel2 = isShadow ? "Proven in shadow" : "Proven live";
+      const title = String(req.body?.title || `${strat.name} \u2014 ${proofLabel2}`);
+      const description = String(req.body?.description || `${proofLabel2}: the custom strategy "${strat.name}" (${strat.spec.symbol} ${strat.spec.timeframe}), built in the Strategy Studio. ${layer.trades} ${isShadow ? "shadow (virtual)" : "live"} trades, ${layer.winRate != null ? Math.round(layer.winRate * 100) : "\u2014"}% win rate${avgR != null ? `, avg ${avgR >= 0 ? "+" : ""}${Number(avgR).toFixed(2)}R` : ""}. ${strat.spec.source === "engine" ? "Engine-native strategy: buyers receive its outcome record merged into their brain (it has no deployable spec)." : "Buyers receive their own copy of this strategy, ready to deploy to Shadow or to their own accounts."} Backtest results inform the profile but are never the proof.`);
       const price = clampPrice2(Number(req.body?.priceVedd ?? stats.suggestedPriceVedd));
       const monthlyRaw = req.body?.priceVeddMonthly;
       let monthlyPrice = null;
