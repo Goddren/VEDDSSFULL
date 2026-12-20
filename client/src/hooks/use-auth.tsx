@@ -7,6 +7,7 @@ import {
 import { insertUserSchema, User as SelectUser, InsertUser } from "@shared/schema";
 import { getQueryFn, apiRequest, queryClient } from "../lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { getStoredAttribution } from "@/lib/campaign-tracking";
 
 type AuthContextType = {
   user: SelectUser | null;
@@ -61,7 +62,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const registerMutation = useMutation({
     mutationFn: async (userData: InsertUser) => {
-      const res = await apiRequest("POST", "/api/register", userData);
+      const attribution = getStoredAttribution();
+      const res = await apiRequest("POST", "/api/register", {
+        ...userData,
+        ...(attribution ? { attribution } : {}),
+      });
       const data = await res.json();
       if (!data.success) {
         throw new Error(data.message || "Registration failed");

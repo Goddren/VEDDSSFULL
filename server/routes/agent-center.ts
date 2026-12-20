@@ -15,6 +15,8 @@ import {
   toReportView,
   validateSnapshotInput,
 } from '../services/agent-center-core';
+import { getCampaignStats } from '../services/campaign-tracking';
+import { EARN_YOUR_WAY_LINKS } from '@shared/campaign-tracking';
 
 /* ─── Agent Center Dashboard (Dec 5, 2026) ─────────────────────────────────
    Spec: workspace/vedd-ambassador-sales-team/AGENT-CENTER-DASHBOARD-SPEC.md.
@@ -264,6 +266,28 @@ router.post('/report', async (req: Request, res: Response) => {
   } catch (err: any) {
     console.error('[agent-center ingest]', err);
     res.status(500).json({ error: 'Failed to publish the report' });
+  }
+});
+
+/* Campaign Captain funnel (Dec 20, 2026): per-campaign views -> signups ->
+   first lesson -> paid, counted live from page_views + first-touch signup
+   source. ADMIN-ONLY (signup-source data is owner business data, narrower
+   than the Gold/Platinum report audience). ?days=7|30|90, default 30.
+   Kill switch CAMPAIGN_TRACKING=off reports enabled:false. */
+router.get('/campaigns', requireAgentCenterAccess, async (req: Request, res: Response) => {
+  try {
+    if (!agentCenterEnabled()) return; // middleware already answered
+    const access = (req as any).agentCenterAccess as AccessInfo | undefined;
+    if (!access?.isAdmin) {
+      return res.status(403).json({ error: 'Campaign numbers are admin-only' });
+    }
+    const daysRaw = Number(req.query.days ?? 30);
+    const days = [7, 30, 90].includes(daysRaw) ? daysRaw : 30;
+    const stats = await getCampaignStats(days);
+    res.json({ ...stats, links: EARN_YOUR_WAY_LINKS });
+  } catch (err: any) {
+    console.error('[agent-center campaigns]', err);
+    res.status(500).json({ error: 'Failed to load campaign numbers' });
   }
 });
 

@@ -433,10 +433,20 @@ export default function UniversityPage() {
           ) : (
             <p className="text-sm text-white/60 mb-4">Sign in free and your earned VEDD balance shows right here.</p>
           )}
+          {/* Earn-Your-Way 7-Day Challenge CTA (Campaign Captain): signed-out
+              visitors start free here; their first-touch campaign source is
+              already captured on this landing and rides into signup. */}
           <div className="flex flex-wrap gap-3">
-            <Link href="/vault-home" className="rounded-xl bg-amber-400 text-black text-sm font-bold px-4 py-2.5">Claim in Vault Home</Link>
+            {user ? (
+              <Link href="/vault-home" className="rounded-xl bg-amber-400 text-black text-sm font-bold px-4 py-2.5">Claim in Vault Home</Link>
+            ) : (
+              <Link href="/auth" className="rounded-xl bg-amber-400 text-black text-sm font-bold px-4 py-2.5">Start free — Earn-Your-Way 7-Day Challenge</Link>
+            )}
             <Link href="/ambassador-training" className="rounded-xl bg-white/10 text-sm font-semibold px-4 py-2.5">Become an Ambassador</Link>
           </div>
+          {!user && (
+            <p className="text-xs text-white/50 mt-3">Day 1 lesson first, pitch last. No card, no profit promises — learn free, earn toward Premium, tokens have no cash value.</p>
+          )}
         </section>
 
         {/* Daily reminder */}

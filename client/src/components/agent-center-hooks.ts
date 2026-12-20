@@ -100,3 +100,50 @@ export function useAgentCenterReport(date: string | null) {
     retry: false,
   });
 }
+
+/* Campaign Captain funnel (Dec 20, 2026) — admin-only live counts from
+   /api/agent-center/campaigns. A 403 (Gold/Platinum ambassador) resolves
+   to null so the card simply does not render for non-admins. */
+export type CampaignStatRow = {
+  campaign: string;
+  source: string | null;
+  medium: string | null;
+  views: number;
+  signups: number;
+  firstLesson: number | null;
+  paid: number;
+  viewToSignupPct: number | null;
+  signupToLessonPct: number | null;
+};
+
+export type CampaignStatsData = {
+  enabled: boolean;
+  days: number;
+  generatedAt: string;
+  totals: {
+    views: number;
+    signups: number;
+    attributedSignups: number;
+    firstLesson: number | null;
+    paid: number;
+    usersWithLastLogin: number;
+  };
+  campaigns: CampaignStatRow[];
+  topPaths: { path: string; views: number }[];
+  definitions: string[];
+  links: { label: string; path: string }[];
+};
+
+export function useCampaignStats(days: number) {
+  const url = `/api/agent-center/campaigns?days=${days}`;
+  return useQuery<CampaignStatsData | null>({
+    queryKey: [url],
+    queryFn: async () => {
+      const res = await fetch(url, { credentials: "include" });
+      if (res.status === 403) return null; // non-admin: card does not render
+      if (!res.ok) throw new Error(`campaigns ${res.status}`);
+      return res.json();
+    },
+    retry: false,
+  });
+}
