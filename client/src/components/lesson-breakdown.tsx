@@ -10,8 +10,6 @@ import {
   type NarrationSegment,
 } from "@shared/lesson-breakdown";
 import { ListenButton } from "@/components/listen-button";
-import { fetchStreetAudio, type StreetRef } from "@/components/street-listen";
-import { buildStreetSegments } from "@shared/street-narration";
 import { SubjectImageDiagram } from "@/components/subject-image";
 import { detectSubjectImage, planSubjectImages } from "@shared/subject-images";
 
@@ -501,7 +499,7 @@ const VISUALS: Record<BreakdownVisual, (p: VisualProps) => ReactElement> = {
 };
 
 export function LessonBreakdown({
-  title, concept, sections, takeaways, audioUrl, listenText, centerLabel, narration, sceneVisual, street,
+  title, concept, sections, takeaways, audioUrl, listenText, centerLabel, narration, sceneVisual,
 }: {
   title: string;
   concept?: string;
@@ -516,20 +514,8 @@ export function LessonBreakdown({
   narration?: NarrationSegment[];
   /** Curated subject visual — its parts/numbers drive the scene. */
   sceneVisual?: { type: string; heading: string; caption: string; items: Array<{ label: string; note: string; value?: string }>; center?: string } | null;
-  /** Street-style G-voice track (Chris, Dec 20, 2026): same lesson
-      said plain. Toggle swaps voice + description together; cues
-      come from the identical shared builder the server speaks. */
-  street?: StreetRef;
 }) {
-  const [mode, setMode] = useState<"plain" | "street">("plain");
-  const [streetUrl, setStreetUrl] = useState<string | null>(null);
-  const [streetLoading, setStreetLoading] = useState(false);
-  const streetSegments = useMemo(
-    () => (street && narration?.length ? buildStreetSegments(title, narration) : []),
-    [street, narration, title],
-  );
-  const activeNarration = mode === "street" && streetSegments.length ? streetSegments : narration;
-  const cues = useMemo(() => buildNarrationCues(activeNarration || []), [activeNarration]);
+  const cues = useMemo(() => buildNarrationCues(narration || []), [narration]);
   const chapters = useMemo(() => buildNarrationChapters(cues), [cues]);
   const steps = useMemo(
     () => (chapters.length >= 2 ? chapters : buildBreakdownSteps({ title, concept, sections, takeaways })),
@@ -546,7 +532,7 @@ export function LessonBreakdown({
   const [manual, setManual] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  useEffect(() => { setStep(0); setCue(0); setPlaying(false); setManual(false); setStreetUrl(null); setAudioError(false); audioRef.current?.pause(); }, [title]);
+  useEffect(() => { setStep(0); setCue(0); setPlaying(false); setManual(false); audioRef.current?.pause(); }, [title]);
 
   // Frame-accurate playhead: onTimeUpdate only fires ~4x/sec, which
   // left the description up to a quarter-second behind the voice.
@@ -579,8 +565,7 @@ export function LessonBreakdown({
   if (steps.length < 2) return null;
   const current = steps[Math.min(step, steps.length - 1)];
   const currentCue = cues.length ? cues[Math.min(cue, cues.length - 1)] : null;
-  const activeAudioUrl = mode === "street" ? (streetUrl || undefined) : audioUrl;
-  const hasAudio = !!activeAudioUrl && !audioError;
+  const hasAudio = !!audioUrl && !audioError;
   // Picture follows the step's concept, not one diagram on loop.
   const visual = pickStepVisual(currentCue ? { heading: currentCue.heading, body: currentCue.text } : current, lessonVisual);
   const Visual = VISUALS[visual];
@@ -609,39 +594,7 @@ export function LessonBreakdown({
     if (a && hasAudio && a.duration > 0) a.currentTime = frac * a.duration;
   };
 
-  const switchMode = (next: "plain" | "street") => {
-    if (next === mode) return;
-    audioRef.current?.pause();
-    setPlaying(false);
-    setAudioError(false);
-    setStep(0);
-    setCue(0);
-    setManual(false);
-    setMode(next);
-  };
-
-  const toggleAudio = async () => {
-    // Street track generates+caches on first play (G voice mp3);
-    // honest loading/error, never robotic fallback.
-    if (mode === "street" && !streetUrl && street && narration?.length) {
-      if (streetLoading) return;
-      setStreetLoading(true);
-      setAudioError(false);
-      try {
-        const url = await fetchStreetAudio(street, title, narration);
-        setStreetUrl(url);
-        setManual(false);
-        // Play once the element picks up the new src.
-        setTimeout(() => {
-          audioRef.current?.play().then(() => setPlaying(true)).catch(() => setAudioError(true));
-        }, 50);
-      } catch {
-        setAudioError(true);
-      } finally {
-        setStreetLoading(false);
-      }
-      return;
-    }
+  const toggleAudio = () => {
     const a = audioRef.current;
     if (!a) return;
     if (playing) { a.pause(); setPlaying(false); }
@@ -659,21 +612,6 @@ export function LessonBreakdown({
         </p>
         <span className="text-xs text-white/60 font-semibold">Step {step + 1}/{steps.length}</span>
       </div>
-      {street && streetSegments.length > 0 && (
-        <div className="flex items-center gap-2 mb-3" data-testid="breakdown-voice-toggle">
-          <button type="button" onClick={() => switchMode("plain")} aria-pressed={mode === "plain"}
-            className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${mode === "plain" ? "bg-white text-black border-white" : "bg-white/5 text-white/70 border-white/20 hover:bg-white/10"}`}>
-            G voice
-          </button>
-          <button type="button" onClick={() => switchMode("street")} aria-pressed={mode === "street"}
-            className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${mode === "street" ? "bg-[#f5b921] text-black border-[#f5b921]" : "bg-[#f5b921]/10 text-[#f5b921] border-[#f5b921]/50 hover:bg-[#f5b921]/20"}`}>
-            Street version
-          </button>
-          <span className="text-[11px] text-white/45 font-semibold">
-            {mode === "street" ? "Same lesson, said plain in G's voice" : "Tap Street version to hear it plain"}
-          </span>
-        </div>
-      )}
 
       {subjectImg ? (
         <div className="rounded-xl bg-[#f7f3e8] p-3 mb-2" data-testid="exact-subject-image" data-image-id={subjectImg.id}>
@@ -709,11 +647,11 @@ export function LessonBreakdown({
       )}
 
       <div className="flex items-center gap-3 mt-4 flex-wrap">
-        {(audioUrl || (mode === "street" && street)) ? (
+        {audioUrl ? (
           <button onClick={() => { if (audioError) { setAudioError(false); audioRef.current?.load(); } toggleAudio(); }} data-testid="breakdown-audio-toggle"
-            className={`flex items-center gap-2 rounded-full text-white font-bold px-5 py-2.5 text-sm ${mode === "street" ? "bg-[#b8860b] hover:bg-[#a0760a]" : "bg-[#e5484d] hover:bg-[#d63a3f]"}`}>
+            className="flex items-center gap-2 rounded-full bg-[#e5484d] hover:bg-[#d63a3f] text-white font-bold px-5 py-2.5 text-sm">
             {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-            {playing ? "Pause" : streetLoading ? "Cooking street version…" : audioError ? "G's voice warming up — retry" : mode === "street" ? "Street Listen" : "Listen"}
+            {playing ? "Pause" : audioError ? "G's voice warming up — retry" : "Listen"}
           </button>
         ) : listenText ? (
           <ListenButton text={listenText} requireRecordedVoice />
@@ -735,14 +673,12 @@ export function LessonBreakdown({
         </div>
       </div>
       <p className="text-xs text-white/45 mt-3">
-        {mode === "street"
-          ? "Street version: words on screen match G's street voice — tap any step and the audio jumps to that part."
-          : hasAudio
-            ? "Words on screen match G's voice — tap any step and the audio jumps to that part."
-            : "Tap any step to walk the concept."}
+        {hasAudio
+          ? "Words on screen match G's voice — tap any step and the audio jumps to that part."
+          : "Tap any step to walk the concept."}
       </p>
-      {(audioUrl || street) && (
-        <audio ref={audioRef} src={activeAudioUrl} preload="metadata"
+      {audioUrl && (
+        <audio ref={audioRef} src={audioUrl} preload="metadata"
           onTimeUpdate={(e) => {
             const a = e.currentTarget;
             if (a.duration > 0) {

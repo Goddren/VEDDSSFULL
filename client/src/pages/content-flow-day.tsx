@@ -553,7 +553,6 @@ export default function ContentFlowDay() {
               ]}
               audioUrl={`/api/ambassador/content-flow/day/${lesson.dayNumber}/narration`}
               narration={journeyNarrationSegments(lesson)}
-              street={{ surface: 'journey44', lessonKey: `day-${lesson.dayNumber}` }}
             />
             <Card className="bg-gray-800/50 border-gray-700">
               <CardHeader>
