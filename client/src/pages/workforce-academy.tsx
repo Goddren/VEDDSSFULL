@@ -14,7 +14,7 @@ import { useAuth } from "@/hooks/use-auth";
 import {
   GraduationCap, Brain, Monitor, TrendingUp, DollarSign, Coins, Shield, Briefcase,
   LineChart, Users, Lock, Rocket, Award, BookOpen, CheckCircle2, Clock, ChevronRight,
-  ChevronLeft, Download, Sparkles, Star, X, AlertTriangle
+  ChevronLeft, Download, Sparkles, Star, X, AlertTriangle, Search, Play, Flame, Headphones, Eye, Target
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,6 +32,9 @@ import { ACADEMY_PRACTICE } from "@shared/academy-practice";
 import { ZoomableCards } from "@/components/zoomable-cards";
 import { academyLessonVisualFor } from "@shared/academy-lesson-visuals";
 import { LessonVisualBlock } from "@/components/lesson-visual";
+import { Link } from "wouter";
+import { UniversityCrest } from "@/components/university-crest";
+import VeddLogo from "@/components/ui/vedd-logo";
 import { ACADEMY_COURSES, ACADEMY_LESSONS, COURSE14, COURSE14_PROOF_LINE, ORG_NAME, PORTFOLIO_HOST, TESTIMONIAL_EMPTY_STATE } from "@shared/academy-proof";
 
 // ─── Real Lesson Content ─────────────────────────────────────────────────────
@@ -1653,7 +1656,8 @@ function CourseCard({ course, enrolled, onEnroll, onOpenLesson }: {
 
   return (
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-      <Card className="bg-white/[0.03] border-white/10 hover:border-white/20 transition-all h-full flex flex-col">
+      <Card className="relative overflow-hidden bg-[#120d06]/90 border-amber-400/20 hover:border-amber-400/50 transition-all h-full flex flex-col rounded-3xl">
+        <div className="h-1.5" style={{ background: `linear-gradient(90deg, ${course.color}, #f5cf6b, #CE1621)` }} />
         <CardContent className="p-5 flex flex-col h-full">
           <div className="flex items-start gap-3 mb-3">
             <div className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0"
@@ -1668,7 +1672,8 @@ function CourseCard({ course, enrolled, onEnroll, onOpenLesson }: {
                 </span>
                 {hasContent && <span className="text-[10px] text-green-400 bg-green-400/10 px-1.5 py-0.5 rounded-full border border-green-400/30">✓ Real Lessons</span>}
               </div>
-              <h3 className="font-bold text-sm text-white leading-snug">{course.title}</h3>
+              <p className="text-[10px] font-black tracking-[0.2em] text-amber-300/80">COURSE {course.id} · VEDD</p>
+              <h3 className="font-black text-base text-white leading-snug">{course.title}</h3>
             </div>
           </div>
 
@@ -1681,7 +1686,7 @@ function CourseCard({ course, enrolled, onEnroll, onOpenLesson }: {
 
           <div className="flex gap-1 flex-wrap mb-4">
             {course.grantTags.map(tag => (
-              <span key={tag} className="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 text-[10px] border border-indigo-500/25">{tag}</span>
+              <span key={tag} className="px-2 py-1 rounded-full bg-amber-400/10 text-amber-200 text-[10px] font-bold border border-amber-400/25">{tag}</span>
             ))}
           </div>
 
@@ -1692,14 +1697,14 @@ function CourseCard({ course, enrolled, onEnroll, onOpenLesson }: {
                 {enrolled.score && <span className="text-green-400">Score: {enrolled.score}%</span>}
               </div>
               {!enrolled.completed && <Progress value={enrolled.progress} className="h-1.5" />}
-              <Button className="w-full text-xs h-8 font-semibold text-white"
+              <Button className="w-full text-sm h-11 rounded-2xl font-black text-white"
                 style={{ background: course.color }}
                 onClick={() => onOpenLesson(course.id, enrolled.currentLesson)}>
                 {enrolled.completed ? "Review Course" : "Continue Lesson"}
               </Button>
             </div>
           ) : (
-            <Button className="w-full text-xs h-8 font-semibold text-white"
+            <Button className="w-full text-sm h-11 rounded-2xl font-black text-white"
               style={{ background: course.color }}
               onClick={() => onEnroll(course.id)}>
               Start Course
@@ -2100,6 +2105,7 @@ export default function WorkforceAcademyPage() {
   const qc = useQueryClient();
   const [catFilter, setCatFilter] = useState("all");
   const [diffFilter, setDiffFilter] = useState("all");
+  const [query, setQuery] = useState("");
   const [enrollments, setEnrollments] = useState<EnrolledCourse[]>([]);
   const [lessonOpen, setLessonOpen] = useState<{ courseId: number; lesson: number } | null>(null);
 
@@ -2154,8 +2160,13 @@ export default function WorkforceAcademyPage() {
   const filteredCourses = COURSES.filter(c => {
     if (catFilter !== "all" && c.category !== catFilter) return false;
     if (diffFilter !== "all" && c.difficulty !== diffFilter) return false;
+    const q = query.trim().toLowerCase();
+    if (q && !`${c.title} ${c.description} ${catLabels[c.category] ?? ""}`.toLowerCase().includes(q)) return false;
     return true;
   });
+  const nextEnrollment = enrollments.find(e => !e.completed);
+  const nextCourse = COURSES.find(c => c.id === nextEnrollment?.courseId) ?? COURSES[0];
+  const completedCourses = enrollments.filter(e => e.completed).length;
 
   function handleEnroll(courseId: number) {
     if (enrollments.find(e => e.courseId === courseId)) return;
@@ -2199,87 +2210,110 @@ export default function WorkforceAcademyPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#080B14] text-white">
-      <div className="container mx-auto px-4 py-8 max-w-7xl">
-        {/* Header */}
-        <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="mb-8">
-          <div className="flex items-center gap-3 mb-2">
-            <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-indigo-500/15 border border-indigo-500/30">
-              <GraduationCap className="w-5 h-5 text-indigo-400" />
+    <div className="min-h-screen text-white" style={{ background: "radial-gradient(120% 55% at 50% 0%, #2a1c05 0%, #0d0904 52%, #050403 100%)" }}>
+      <div className="container mx-auto px-4 py-6 sm:py-8 max-w-7xl">
+        {/* VEDD brand hero — crest, plain words, one clear next tap */}
+        <motion.section initial={{ opacity: 0, y: -14 }} animate={{ opacity: 1, y: 0 }}
+          className="relative overflow-hidden rounded-[2rem] border border-amber-400/30 mb-6"
+          style={{ background: "linear-gradient(135deg, rgba(154,111,18,.28), rgba(206,22,33,.14) 55%, rgba(0,0,0,.55))" }}>
+          <div className="absolute inset-x-0 top-0 h-1.5" style={{ background: "linear-gradient(90deg,#9a6f12,#f5cf6b,#CE1621,#f5cf6b)" }} />
+          <div className="grid md:grid-cols-[auto_1fr] gap-5 items-center p-5 sm:p-8">
+            <div className="flex md:flex-col items-center gap-4 justify-center">
+              <UniversityCrest size={118} />
+              <VeddLogo height={30} />
             </div>
-            <div>
-              <h1 className="text-2xl font-bold">Workforce Academy</h1>
-              <p className="text-gray-400 text-sm">AI • Trading • Financial Literacy — certifications aligned with DOL WIOA, NSF, SBA & CDFI grants</p>
-            </div>
-          </div>
-        </motion.div>
-
-        {/* Accreditation Banner */}
-        <div className="mb-6 p-4 rounded-xl border" style={{ background: "linear-gradient(135deg, rgba(99,102,241,0.08), rgba(6,182,212,0.06))", borderColor: "rgba(99,102,241,0.3)" }}>
-          <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-lg flex-shrink-0 flex items-center justify-center" style={{ background: "rgba(99,102,241,0.15)" }}>
-              <Award className="w-5 h-5 text-indigo-400" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-bold text-white mb-1">Industry-Aligned Certifications — IACET CEU Standard</p>
-              <p className="text-xs text-gray-300 leading-relaxed">
-                All VEDD Workforce Academy certificates are issued under <span className="text-indigo-300 font-semibold">IACET Continuing Education Unit (CEU)</span> guidelines and aligned with federal workforce frameworks including <span className="text-cyan-300 font-semibold">DOL WIOA Title I</span>, <span className="text-cyan-300 font-semibold">NSF AI Workforce</span>, <span className="text-cyan-300 font-semibold">CDFI Fund</span>, <span className="text-cyan-300 font-semibold">SBA Financial Education</span>, and <span className="text-cyan-300 font-semibold">NIST AI Risk Management Framework</span>.
+            <div className="text-center md:text-left">
+              <p className="text-[11px] font-black tracking-[0.28em] text-amber-300 mb-2">VEDD UNIVERSITY · VOUS ETES DES DIEUX</p>
+              <h1 className="text-3xl sm:text-5xl font-black leading-[1.02]">Workforce Academy</h1>
+              <p className="mt-3 text-white/75 text-sm sm:text-base leading-relaxed max-w-2xl">
+                Learn the game plain — AI, money, trading, and business in street language.
+                See the exact picture, hear it in G's voice, practice it, then earn your certificate.
               </p>
-              <div className="flex flex-wrap gap-2 mt-2">
-                {["IACET CEU Standard", "DOL WIOA Title I", "NSF AI Workforce", "CDFI Fund", "NIST AI RMF 1.0", "FINRA Foundation"].map(tag => (
-                  <span key={tag} className="text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: "rgba(99,102,241,0.15)", border: "1px solid rgba(99,102,241,0.3)", color: "#a5b4fc" }}>✓ {tag}</span>
+              <div className="mt-5 flex flex-col sm:flex-row gap-3 sm:items-center">
+                <button
+                  onClick={() => { if (!nextEnrollment) handleEnroll(nextCourse.id); handleOpenLesson(nextCourse.id, nextEnrollment?.currentLesson || 1); }}
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-400 text-black font-black px-5 py-3.5 text-sm shadow-lg shadow-amber-500/20 active:scale-[0.99]"
+                  data-testid="button-continue-learning">
+                  <Play className="h-4 w-4" />
+                  {nextEnrollment ? `Continue: ${nextCourse.title}` : `Start free: ${nextCourse.title}`}
+                </button>
+                <Link href="/university" className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white/10 border border-white/15 font-bold px-5 py-3.5 text-sm">
+                  <GraduationCap className="h-4 w-4 text-amber-300" /> Back to VEDD University
+                </Link>
+              </div>
+              <div className="mt-5 grid grid-cols-3 gap-2 max-w-xl mx-auto md:mx-0 text-center">
+                {[
+                  { value: String(ACADEMY_COURSES), label: "courses" },
+                  { value: String(ACADEMY_LESSONS), label: "lessons" },
+                  { value: String(certificates.length), label: "your certificates" },
+                ].map((x) => (
+                  <div key={x.label} className="rounded-2xl bg-black/35 border border-white/10 px-2 py-3">
+                    <p className="text-xl sm:text-2xl font-black text-amber-300">{x.value}</p>
+                    <p className="text-[11px] text-white/60">{x.label}</p>
+                  </div>
                 ))}
               </div>
+              {completedCourses > 0 && <p className="mt-3 text-xs text-emerald-300 font-semibold flex items-center justify-center md:justify-start gap-1"><Flame className="h-3.5 w-3.5" /> {completedCourses} course{completedCourses === 1 ? "" : "s"} finished — keep stacking.</p>}
             </div>
           </div>
-        </div>
+        </motion.section>
 
-        {/* Course 14 proof — flagship + series, from @shared/academy-proof */}
-        <div className="mb-6 p-4 rounded-xl border" style={{ background: "linear-gradient(135deg, rgba(206,22,33,0.10), rgba(99,102,241,0.06))", borderColor: "rgba(206,22,33,0.35)" }}>
-          <p className="text-sm font-bold text-white mb-1">{ORG_NAME} · Course {COURSE14.id}: {COURSE14.title} — live at {PORTFOLIO_HOST}</p>
-          <p className="text-xs text-gray-300 leading-relaxed">{COURSE14_PROOF_LINE}</p>
-          <p className="text-xs text-gray-500 leading-relaxed mt-2 italic">{TESTIMONIAL_EMPTY_STATE}</p>
-        </div>
-
-        {/* Stats */}
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.1 }}
-          className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+        {/* How class works */}
+        <section className="grid sm:grid-cols-3 gap-3 mb-6" aria-label="How Workforce Academy works">
           {[
-            { label: "Courses Available", value: String(ACADEMY_COURSES), icon: BookOpen, color: "#6366f1" },
-            { label: "Lessons (visuals + audio)", value: String(ACADEMY_LESSONS), icon: Users, color: "#22c55e" },
-            { label: "Your Certificates", value: certificates.length, icon: Award, color: "#f59e0b" },
-            { label: "Grant Tags", value: "7", icon: Star, color: "#06b6d4" },
-          ].map((s, i) => (
-            <Card key={i} className="bg-white/[0.03] border-white/10">
-              <CardContent className="p-4 flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: `${s.color}20`, border: `1px solid ${s.color}40` }}>
-                  <s.icon className="w-5 h-5" style={{ color: s.color }} />
-                </div>
-                <div>
-                  <p className="text-xl font-bold">{s.value}</p>
-                  <p className="text-xs text-gray-400">{s.label}</p>
-                </div>
-              </CardContent>
-            </Card>
+            { icon: Eye, title: "1 · See it", body: "Animated breakdown shows the exact subject — candle, gauge, network, or rule — not random charts." },
+            { icon: Headphones, title: "2 · Hear it", body: "Hit Listen and G walks the lesson while the picture and words track his voice." },
+            { icon: Target, title: "3 · Prove it", body: "Practice, quiz, certificate. Paper first, real money last — no profit promises." },
+          ].map((x) => (
+            <div key={x.title} className="rounded-3xl border border-white/10 bg-white/[0.035] p-4">
+              <x.icon className="h-5 w-5 text-amber-300 mb-2" />
+              <h2 className="font-black text-sm">{x.title}</h2>
+              <p className="text-xs text-white/65 leading-relaxed mt-1">{x.body}</p>
+            </div>
           ))}
-        </motion.div>
+        </section>
+
+        {/* Accreditation + Course 14 proof — compact, below the class door */}
+        <details className="mb-6 rounded-3xl border border-amber-400/25 bg-white/[0.03] p-4 group">
+          <summary className="cursor-pointer list-none flex items-center gap-2 font-bold text-sm">
+            <Award className="h-5 w-5 text-amber-300" /> Certificates & course proof
+            <span className="ml-auto text-xs text-amber-200 group-open:hidden">Tap to open</span>
+          </summary>
+          <div className="mt-3 space-y-3 text-xs text-white/70 leading-relaxed">
+            <p>Certificates are issued under IACET Continuing Education Unit (CEU) guidelines and aligned with DOL WIOA Title I, NSF AI Workforce, CDFI Fund, SBA Financial Education, and NIST AI Risk Management Framework.</p>
+            <div className="flex flex-wrap gap-2">
+              {["IACET CEU Standard", "DOL WIOA Title I", "NSF AI Workforce", "CDFI Fund", "NIST AI RMF 1.0", "FINRA Foundation"].map(tag => (
+                <span key={tag} className="text-[10px] font-bold px-2 py-1 rounded-full bg-amber-400/10 border border-amber-400/30 text-amber-200">✓ {tag}</span>
+              ))}
+            </div>
+            <p><span className="font-bold text-white">{ORG_NAME} · Course {COURSE14.id}: {COURSE14.title} — live at {PORTFOLIO_HOST}</span><br />{COURSE14_PROOF_LINE}</p>
+            <p className="italic text-white/50">{TESTIMONIAL_EMPTY_STATE}</p>
+          </div>
+        </details>
 
         {/* Tabs */}
         <Tabs defaultValue="catalog">
-          <TabsList className="bg-white/[0.05] border border-white/10 mb-6 flex-wrap h-auto gap-1 p-1">
-            <TabsTrigger value="catalog" className="text-xs data-[state=active]:bg-indigo-600/80 data-[state=active]:text-white">Course Catalog</TabsTrigger>
-            <TabsTrigger value="progress" className="text-xs data-[state=active]:bg-indigo-600/80 data-[state=active]:text-white">My Progress {enrollments.length > 0 && `(${enrollments.length})`}</TabsTrigger>
-            <TabsTrigger value="certificates" className="text-xs data-[state=active]:bg-indigo-600/80 data-[state=active]:text-white">Certificates {certificates.length > 0 && `(${certificates.length})`}</TabsTrigger>
-            {isAdmin && <TabsTrigger value="ai-gen" className="text-xs data-[state=active]:bg-indigo-600/80 data-[state=active]:text-white">AI Generator</TabsTrigger>}
+          <TabsList className="bg-black/40 border border-amber-400/25 mb-6 flex-wrap h-auto gap-1 p-1.5 rounded-2xl sticky top-2 z-20 backdrop-blur">
+            <TabsTrigger value="catalog" className="text-xs data-[state=active]:bg-amber-400 data-[state=active]:text-black font-bold rounded-xl px-3 py-2">Course Catalog</TabsTrigger>
+            <TabsTrigger value="progress" className="text-xs data-[state=active]:bg-amber-400 data-[state=active]:text-black font-bold rounded-xl px-3 py-2">My Progress {enrollments.length > 0 && `(${enrollments.length})`}</TabsTrigger>
+            <TabsTrigger value="certificates" className="text-xs data-[state=active]:bg-amber-400 data-[state=active]:text-black font-bold rounded-xl px-3 py-2">Certificates {certificates.length > 0 && `(${certificates.length})`}</TabsTrigger>
+            {isAdmin && <TabsTrigger value="ai-gen" className="text-xs data-[state=active]:bg-amber-400 data-[state=active]:text-black font-bold rounded-xl px-3 py-2">AI Generator</TabsTrigger>}
           </TabsList>
 
           {/* ── Catalog ─────────────────────────────────────────────────────── */}
           <TabsContent value="catalog">
+            <label className="flex items-center gap-2 rounded-2xl bg-black/40 border border-white/15 px-4 py-3 mb-4 focus-within:border-amber-400/60">
+              <Search className="h-5 w-5 text-amber-300 shrink-0" />
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search courses — try AI, credit, candles, business…"
+                className="w-full bg-transparent outline-none text-sm placeholder:text-white/40" aria-label="Search courses" data-testid="input-course-search" />
+              {query && <button onClick={() => setQuery("")} className="text-xs font-bold text-amber-200 shrink-0">Clear</button>}
+            </label>
+            <p className="text-xs text-white/55 mb-3" aria-live="polite">{filteredCourses.length} of {COURSES.length} courses showing{query ? ` for “${query}”` : ""}</p>
             <div className="flex flex-wrap gap-2 mb-5 items-center">
               <div className="flex gap-1.5 flex-wrap">
                 {cats.map(cat => (
                   <button key={cat} onClick={() => setCatFilter(cat)}
-                    className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${catFilter === cat ? "bg-indigo-600 border-indigo-500 text-white" : "bg-white/5 border-white/10 text-gray-400 hover:border-white/25"}`}>
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${catFilter === cat ? "bg-amber-400 border-amber-300 text-black" : "bg-white/5 border-white/10 text-gray-300 hover:border-amber-400/40"}`}>
                     {catLabels[cat]}
                   </button>
                 ))}
@@ -2302,6 +2336,14 @@ export default function WorkforceAcademyPage() {
                   onOpenLesson={handleOpenLesson} />
               ))}
             </div>
+            {filteredCourses.length === 0 && (
+              <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-8 text-center">
+                <Search className="h-10 w-10 mx-auto text-amber-300 mb-3" />
+                <h3 className="font-black">No course matches that search</h3>
+                <p className="text-sm text-white/60 mt-1">Try “AI”, “credit”, “trading”, or clear the filters.</p>
+                <button onClick={() => { setQuery(""); setCatFilter("all"); setDiffFilter("all"); }} className="mt-4 rounded-xl bg-amber-400 text-black font-black text-sm px-4 py-2.5">Show all courses</button>
+              </div>
+            )}
           </TabsContent>
 
           {/* ── Progress ─────────────────────────────────────────────────────── */}
