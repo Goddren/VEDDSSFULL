@@ -495,7 +495,7 @@ function ContentBrowser({ type, selected, onSelect }: {
           <p className="text-[10px] font-bold text-amber-400 uppercase tracking-widest">Add New Testimony</p>
           {[
             { key: 'author', placeholder: "Trader name (e.g. 'Marcus T.')" },
-            { key: 'result', placeholder: "Result (e.g. 'Completed the Workforce Academy')" },
+            { key: 'result', placeholder: "Result (e.g. 'Completed the VEDD Initiative')" },
             { key: 'period', placeholder: "Time period (e.g. '30 days')" },
           ].map(f => (
             <input key={f.key} placeholder={f.placeholder}

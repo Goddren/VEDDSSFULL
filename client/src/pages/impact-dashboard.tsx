@@ -44,7 +44,7 @@ import {
   BarChart3,
 } from "lucide-react";
 import { useState } from "react";
-import { ACADEMY_PROOF_LINE, COURSE14_PROOF_LINE, ORG_NAME, OUTCOMES_EMPTY_STATE, PORTFOLIO_HOST, TESTIMONIAL_EMPTY_STATE } from "@shared/academy-proof";
+import { ACADEMY_PROOF_LINE, COURSE14_PROOF_LINE, INITIATIVE_HONEST_LINE, ORG_NAME, OUTCOMES_EMPTY_STATE, PORTFOLIO_HOST, TESTIMONIAL_EMPTY_STATE } from "@shared/academy-proof";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -104,10 +104,11 @@ const GEO_DATA: { state: string; count: number }[] = [];
 const FUNNEL_DATA: { label: string; value: number; pct: string; color: string }[] = [];
 const PLACEMENTS: Placement[] = [];
 
-const DRAFT_REPORT_TEXT = `${ORG_NAME} — WORKFORCE ACADEMY PROOF SUMMARY
+const DRAFT_REPORT_TEXT = `${ORG_NAME} — VEDD INITIATIVE PROOF SUMMARY
 Live at ${PORTFOLIO_HOST}/workforce-academy
 
 ${ACADEMY_PROOF_LINE}
+${INITIATIVE_HONEST_LINE}
 ${COURSE14_PROOF_LINE}
 
 OUTCOMES
@@ -124,7 +125,7 @@ function exportReport() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "VEDDBUILD_Academy_Proof_Summary.txt";
+  a.download = "VEDDBUILD_Initiative_Proof_Summary.txt";
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

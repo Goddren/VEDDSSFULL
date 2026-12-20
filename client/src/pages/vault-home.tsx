@@ -558,9 +558,9 @@ export default function VaultHomePage() {
             {/* ── Today's Carousel: the daily Word + lesson deck ──── */}
             <TodaysCarouselCard />
 
-            {/* ── Workforce Academy proof (Course 14) ──── */}
+            {/* ── VEDD Initiative proof (Course 14) ──── */}
             <Link href="/workforce-academy" className="block rounded-xl border border-gray-800 bg-gray-900/60 p-4 hover:border-red-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500">
-              <p className="font-bold flex items-center gap-2"><BookOpen className="h-5 w-5 text-red-500" /> Workforce Academy — free</p>
+              <p className="font-bold flex items-center gap-2"><BookOpen className="h-5 w-5 text-red-500" /> VEDD Initiative — free</p>
               <p className="text-xs text-gray-400 mt-1">{ACADEMY_PROOF_LINE}</p>
               <p className="text-xs text-gray-400 mt-1">{COURSE14_PROOF_LINE}</p>
             </Link>

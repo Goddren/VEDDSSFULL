@@ -14,6 +14,6 @@ ok("university back link", page.includes('href="/university"'));
 ok("proof constants preserved", page.includes("COURSE14_PROOF_LINE") && page.includes("TESTIMONIAL_EMPTY_STATE"));
 ok("lesson player + G voice preserved", page.includes("<LessonBreakdown") && page.includes("requireRecordedVoice"));
 ok("progress/cert endpoints preserved", page.includes("/api/workforce/course-progress") && page.includes("/api/workforce/certificates"));
-ok("SW v414", sw.includes("vedd-v414"));
+ok("SW v415", sw.includes("vedd-v415"));
 console.log(`\n${pass}/${pass + fail} passed`);
 if (fail) process.exit(1);

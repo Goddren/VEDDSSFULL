@@ -223,7 +223,7 @@ Prepared: ${new Date().toLocaleDateString("en-US", { month: "long", day: "numeri
 Platform: ${PORTFOLIO_HOST}
 
 ORGANIZATION OVERVIEW
-${ORG_NAME} (est. 2023, Tulsa, Oklahoma; solo founder Christopher Don Chism II) runs a live AI trading vault and a free Workforce Academy. ${ACADEMY_PROOF_LINE}
+${ORG_NAME} (est. 2023, Tulsa, Oklahoma; solo founder Christopher Don Chism II) runs a live AI trading vault and a free VEDD Initiative. ${ACADEMY_PROOF_LINE}
 
 COURSE 14 — AI FOR BUSINESS OWNERS
 ${COURSE14_PROOF_LINE}
@@ -242,7 +242,7 @@ ${ORG_NAME} · ${PORTFOLIO_HOST}`;
 const pillars = [
   {
     icon: GraduationCap,
-    title: "Workforce Academy Engine",
+    title: "VEDD Initiative Engine",
     description: "AI-powered training and certification for job-ready skills",
     features: [
       "AI literacy curriculum",
@@ -344,7 +344,7 @@ const grantMatrix = [
   {
     name: "NSF AI Workforce Initiative",
     amount: "$2.5M",
-    pillars: ["Workforce Academy", "Research Lab", "Ethics"],
+    pillars: ["VEDD Initiative", "Research Lab", "Ethics"],
     deadline: "Aug 15, 2026",
     status: "Active",
     statusColor: "bg-emerald-500/20 text-emerald-400 border-emerald-500/30",
@@ -352,7 +352,7 @@ const grantMatrix = [
   {
     name: "DOL WIOA Title I",
     amount: "$1.8M",
-    pillars: ["Workforce Academy", "Impact Measurement"],
+    pillars: ["VEDD Initiative", "Impact Measurement"],
     deadline: "Oct 1, 2026",
     status: "In Review",
     statusColor: "bg-blue-500/20 text-blue-400 border-blue-500/30",
@@ -376,7 +376,7 @@ const grantMatrix = [
   {
     name: "EDA Tech Hub Program",
     amount: "$3.0M",
-    pillars: ["Research Lab", "Workforce Academy", "Impact"],
+    pillars: ["Research Lab", "VEDD Initiative", "Impact"],
     deadline: "Jan 20, 2027",
     status: "Prospecting",
     statusColor: "bg-purple-500/20 text-purple-400 border-purple-500/30",
@@ -392,7 +392,7 @@ const grantMatrix = [
 ];
 
 const activityFeed = [
-  { icon: "🎓", time: "Live", action: `Workforce Academy: ${ACADEMY_COURSES} courses, ${ACADEMY_LESSONS} lessons with visuals and audio` },
+  { icon: "🎓", time: "Live", action: `VEDD Initiative: ${ACADEMY_COURSES} courses, ${ACADEMY_LESSONS} lessons with visuals and audio` },
   { icon: "🏆", time: "Live", action: "Course 14, AI for Business Owners — flagship + 3-session series, assessment and certificate" },
   { icon: "📝", time: "Note", action: OUTCOMES_EMPTY_STATE },
 ];
@@ -465,14 +465,14 @@ export default function VeddEcosystemPage() {
           <ImpactCard
             icon={Users}
             value={String(ACADEMY_COURSES)}
-            label="Academy Courses"
+            label="Initiative Courses"
             color="bg-blue-500"
             delay={0.1}
           />
           <ImpactCard
             icon={Award}
             value={String(ACADEMY_LESSONS)}
-            label="Academy Lessons"
+            label="Initiative Lessons"
             color="bg-emerald-500"
             delay={0.15}
           />

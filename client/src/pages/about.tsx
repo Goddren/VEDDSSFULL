@@ -64,7 +64,7 @@ const AboutPage: React.FC = () => {
     {
       name: 'Christopher Don Chism II',
       role: 'Founder, CEO & AI Engineer',
-      bio: 'Solo founder of VEDDBUILD (est. 2023), Tulsa, Oklahoma. Builds the AI trading vault and the free Workforce Academy, and teaches AI for local business owners.',
+      bio: 'Solo founder of VEDDBUILD (est. 2023), Tulsa, Oklahoma. Builds the AI trading vault and the free VEDD Initiative, and teaches AI for local business owners.',
     },
   ];
 
@@ -120,7 +120,7 @@ const AboutPage: React.FC = () => {
       </section>
       
       <section className="mb-12">
-        <h2 className="text-2xl font-bold mb-6">Workforce Academy — the proof</h2>
+        <h2 className="text-2xl font-bold mb-6">VEDD Initiative — the proof</h2>
         <p className="mb-4">{ACADEMY_PROOF_LINE}</p>
         <p className="mb-4">{COURSE14_PROOF_LINE}</p>
         <p className="mb-4">
@@ -143,7 +143,7 @@ const AboutPage: React.FC = () => {
         </p>
         <p>
           Today VEDD is a live AI trading vault and free education platform at {PORTFOLIO_HOST},
-          built and run by its solo founder in Tulsa. Proof over promises: the product, the Academy,
+          built and run by its solo founder in Tulsa. Proof over promises: the product, the VEDD Initiative,
           and the record are public — nothing here is padded with invented numbers.
         </p>
       </section>

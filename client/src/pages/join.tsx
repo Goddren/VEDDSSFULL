@@ -82,7 +82,7 @@ const VALUE_BLOCKS: { icon: typeof Coins; title: string; body: string; chip: str
   {
     icon: BookOpen,
     title: "Learn the words",
-    body: "The Academy teaches every trading term in plain language, one lesson a day on the Path. Knowledge before money — you can't trust what you can't understand.",
+    body: "The VEDD Initiative teaches every trading term in plain language, one lesson a day on the Path. Knowledge before money — you can't trust what you can't understand.",
     chip: "Lesson 1 — Knowledge · Hosea 4:6",
   },
   {

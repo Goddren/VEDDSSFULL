@@ -44,7 +44,7 @@ for (let i = 0; i < 4; i++) {
 check('Lesson type has optional media', page.includes('media?: { videoUrl?: string; cards: string[] };'));
 check('player renders a video for lesson media', page.includes('src={lessonVisuals.videoUrl}'));
 check('player renders the card strip', page.includes('lessonVisuals.cards'));
-check('assessment cert title', page.includes('certTitle: "AI for Business Owners — VEDD Workforce Academy Certified"'));
+check('assessment cert title', page.includes('certTitle: "AI for Business Owners — VEDD Initiative Certified"'));
 check('assessment passing score 80', page.includes('passingScore: 80'));
 
 console.log('── sw ──');

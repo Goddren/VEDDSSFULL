@@ -89,7 +89,7 @@ export const CAROUSEL_LESSONS: LessonTemplate[] = [
       cardBody: 'Trading can lose money. Reading the chart just stops you paying tuition for lessons that were free.',
     },
     hookTie: 'Whatever the tape is doing today, the chart already drew it. Read the fight before you join it.',
-    ctaBody: 'Learn to read charts free in the VEDD Workforce Academy.',
+    ctaBody: 'Learn to read charts free in the VEDD Initiative.',
   },
   {
     lessonNumber: 2, principle: 'Wisdom', word: 'Risk rule',
@@ -125,7 +125,7 @@ export const CAROUSEL_LESSONS: LessonTemplate[] = [
       cardBody: 'Trading can lose money. A risk rule just makes sure one bad day can\'t take the whole account.',
     },
     hookTie: 'Moves like today\'s are exactly when the risk rule earns its keep — set calm, honored loud.',
-    ctaBody: 'Learn the levels, the lines, and the discipline — free in the VEDD Workforce Academy.',
+    ctaBody: 'Learn the levels, the lines, and the discipline — free in the VEDD Initiative.',
   },
   {
     lessonNumber: 3, principle: 'Understanding', word: 'Trade journal',
@@ -161,7 +161,7 @@ export const CAROUSEL_LESSONS: LessonTemplate[] = [
       cardBody: 'Trading can lose money. The journal just makes sure every loss teaches instead of just costing.',
     },
     hookTie: 'Journal what you did in the fear and what you did in the bounce — same trader, two different heads. Receipts beat feelings.',
-    ctaBody: 'Start free, paper first, write every trade down — in the VEDD Workforce Academy.',
+    ctaBody: 'Start free, paper first, write every trade down — in the VEDD Initiative.',
   },
   {
     lessonNumber: 4, principle: 'Culture / Freedom', word: 'Routine',
@@ -197,7 +197,7 @@ export const CAROUSEL_LESSONS: LessonTemplate[] = [
       cardBody: 'Trading can lose money. Routine just makes sure you lose like a professional, small and planned — not like a gambler.',
     },
     hookTie: 'Days like today reward the routine: checks ran, plan written, mood irrelevant.',
-    ctaBody: 'Build your daily routine free in the VEDD Workforce Academy.',
+    ctaBody: 'Build your daily routine free in the VEDD Initiative.',
   },
   {
     lessonNumber: 5, principle: 'Power / Refinement', word: 'Position size',
@@ -233,7 +233,7 @@ export const CAROUSEL_LESSONS: LessonTemplate[] = [
       cardBody: 'Trading can lose money. Refined size makes sure you\'re still here tomorrow to trade better.',
     },
     hookTie: 'Whatever today brings, size decides if it\'s a lesson or a funeral. Count the cost first.',
-    ctaBody: 'Learn position sizing free in the VEDD Workforce Academy.',
+    ctaBody: 'Learn position sizing free in the VEDD Initiative.',
   },
   {
     lessonNumber: 6, principle: 'Equality', word: 'Revenge trade',
@@ -269,7 +269,7 @@ export const CAROUSEL_LESSONS: LessonTemplate[] = [
       cardBody: 'Trading can lose money. Equality stops one loss from recruiting the whole account into the fight.',
     },
     hookTie: 'Red days like these breed revenge trades. Keep the scale level — same weight, every trade.',
-    ctaBody: 'Learn tilt control free in the VEDD Workforce Academy.',
+    ctaBody: 'Learn tilt control free in the VEDD Initiative.',
   },
   {
     lessonNumber: 7, principle: 'God', word: 'Self-mastery',
@@ -305,7 +305,7 @@ export const CAROUSEL_LESSONS: LessonTemplate[] = [
       cardBody: 'Trading can lose money. Governing yourself makes sure losses stay small, planned, and instructive.',
     },
     hookTie: 'Scary tapes test who governs. Today, the plan drives — not the panic.',
-    ctaBody: 'Build self-mastery free in the VEDD Workforce Academy.',
+    ctaBody: 'Build self-mastery free in the VEDD Initiative.',
   },
   {
     lessonNumber: 8, principle: 'Build / Destroy', word: 'Guard',
@@ -341,7 +341,7 @@ export const CAROUSEL_LESSONS: LessonTemplate[] = [
       cardBody: 'Trading can lose money. Guards just stop the proven losers from charging you rent.',
     },
     hookTie: 'The brains graded today\'s setups against their guards — destroy the leak, build the account.',
-    ctaBody: 'See the brain\'s guards free in the VEDD Workforce Academy.',
+    ctaBody: 'See the brain\'s guards free in the VEDD Initiative.',
   },
   {
     lessonNumber: 9, principle: 'Born', word: 'Strategy',
@@ -377,7 +377,7 @@ export const CAROUSEL_LESSONS: LessonTemplate[] = [
       cardBody: 'Trading can lose money. A proven strategy just makes the losses small, counted, and part of a plan.',
     },
     hookTie: 'Today\'s graded setups are strategies in the nursery — born on paper, earning their way up.',
-    ctaBody: 'Watch strategies earn promotion free in the VEDD Workforce Academy.',
+    ctaBody: 'Watch strategies earn promotion free in the VEDD Initiative.',
   },
   {
     lessonNumber: 0, principle: 'Cipher', word: 'Review',
@@ -413,7 +413,7 @@ export const CAROUSEL_LESSONS: LessonTemplate[] = [
       cardBody: 'Trading can lose money. Review makes sure the tuition buys a lesson, every single week.',
     },
     hookTie: 'Whatever this week did, the receipts know. Close the circle before the next cycle opens.',
-    ctaBody: 'Review with the cipher free in the VEDD Workforce Academy.',
+    ctaBody: 'Review with the cipher free in the VEDD Initiative.',
   },
 ];
 
