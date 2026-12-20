@@ -130,6 +130,20 @@
 // total can exceed it only by spend that leaked before the fences
 // (legacy rows), never by new gated spend.
 //
+// FX MODELS SUB-LANE (2026-12-20, Chris): Model 1/2 shadow was on
+// 'general', so in London/New York it was fenced off the very session
+// money meant for FX work and only thought on surplus releases. It
+// now buys on 'fx-models': inside a session it may draw that session
+// bucket (metered into fx + the session counter, so bucket identity
+// holds), but ONLY up to a small per-session cap (default 5¢) and a
+// daily cap (default 10¢), and only while the bucket still holds
+// more than the confirm hold (default 50¢) — MT5 confirmations and
+// the FX scan keep priority on the tail and can always outspend it.
+// Outside a session it is a surplus lane like general (FX-priority
+// hold included). Crypto Model 1/2 stays 'general'. Kill switch
+// FX_MODELS_SESSION_LANE=off restores 'general' at the call site.
+// Pool size/reserves/windows unchanged — this is order, not size.
+//
 // PERSISTENCE: in-process counters (authoritative for the single web process
 // that serves chart-data), debounced into runtime_state scope
 // 'ai_engine_budget' so a mid-day restart does not reset the day's spend.
@@ -209,7 +223,7 @@ export function engineAiEstCentsPerCall(): number {
  *  Groq wrap was 'general'), so the London/NY session reserves froze
  *  the very scan they exist to fund — 303 ai_call_failed/24h while only
  *  MT5 confirms could spend the fx reserve. */
-export type EngineAiLane = 'fx' | 'protected' | 'general';
+export type EngineAiLane = 'fx' | 'fx-models' | 'protected' | 'general';
 
 /** Lane for the FX live scan's analysis call (runAILiveAnalysis).
  *  Default 'fx': inside London it spends the $2.00 London allowance,
@@ -224,6 +238,37 @@ export type EngineAiLane = 'fx' | 'protected' | 'general';
  *  economy-Groq wrap — exactly the pre-Dec-15 classification). */
 export function fxScanAiLane(fallback: EngineAiLane = 'protected'): EngineAiLane {
   return process.env.FX_SCAN_SESSION_LANE === 'off' ? fallback : 'fx';
+}
+
+/** Lane for the FX Model 1/2 shadow decision call. FX engine only:
+ *  crypto Model 1/2 stays 'general' (its silence is a separate lane
+ *  question, and crypto must not draw FX session money). Kill switch
+ *  FX_MODELS_SESSION_LANE=off restores the pre-Dec-20 'general'. */
+export function fxModelsAiLane(engine: string = 'fx'): EngineAiLane {
+  return engine === 'fx' && process.env.FX_MODELS_SESSION_LANE !== 'off' ? 'fx-models' : 'general';
+}
+
+function fxModelsCapCents(raw: string | undefined, fallback: number): number {
+  if (raw === undefined) return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+/** Max Model 1/2 metered spend inside ONE session bucket (default
+ *  5¢ — the hourly batched call meters 0.15¢, so ~33 calls of room
+ *  against a 5-call session; the cap binds only if the estimate or
+ *  cadence changes). Explicit 0 = shadow buys nothing in-session. */
+export function fxModelsSessionCapCents(): number {
+  return fxModelsCapCents(process.env.FX_MODELS_SESSION_CAP_CENTS, 5);
+}
+/** Max Model 1/2 metered spend per UTC day, all buckets (default 10¢). */
+export function fxModelsDailyCapCents(): number {
+  return fxModelsCapCents(process.env.FX_MODELS_DAILY_CAP_CENTS, 10);
+}
+/** Bucket balance Model 1/2 may never draw down to: once a session
+ *  bucket holds this much or less (default 50¢, the old FX reserve),
+ *  shadow stops and the tail belongs to confirmations/scan alone. */
+export function fxModelsConfirmHoldCents(): number {
+  return fxModelsCapCents(process.env.FX_MODELS_CONFIRM_HOLD_CENTS, 50);
 }
 
 /** Kill switch for the pool reserve. Default ON. When off, the pool is
@@ -370,6 +415,9 @@ interface EngineAiSpend {
   /** FX confirmation spend inside each session window (the session
    *  allowances are spent against these, not against fxCents). */
   londonFxCents: number; nyFxCents: number;
+  /** Model 1/2 sub-lane spend (subset of fxCents in-session, of the
+   *  surplus bucket outside) + its per-session split, for its caps. */
+  fxModelsCents: number; londonFxModelsCents: number; nyFxModelsCents: number;
   /** Calls stopped by a session reserve / session cap (subset of
    *  blocked + reserveBlocked, for /api/health). */
   sessionBlocked: number;
@@ -391,7 +439,8 @@ function freshSpend(day: string): EngineAiSpend {
   return {
     day, cents: 0, calls: 0, blocked: 0, reserveBlocked: 0, fxReserveBlocked: 0,
     fxCents: 0, protectedCents: 0, generalCents: 0,
-    londonFxCents: 0, nyFxCents: 0, sessionBlocked: 0, samples: [],
+    londonFxCents: 0, nyFxCents: 0, fxModelsCents: 0, londonFxModelsCents: 0, nyFxModelsCents: 0,
+    sessionBlocked: 0, samples: [],
     watchdogLevel: 0, watchdogGeneralCapCents: null, watchdogProtectedCapCents: null,
     watchdogUntil: null, watchdogCulpritLane: null, watchdogLastEvalAt: 0,
     watchdogLastAlertAt: 0, watchdogAlertCount: 0, watchdogLastAlert: null,
@@ -441,6 +490,9 @@ export function applySavedEngineAiSpend(s: EngineAiSpend, saved: any): void {
   s.londonFxCents = Math.max(s.londonFxCents || 0, Number(saved.londonFxCents) || 0);
   s.nyFxCents = Math.max(s.nyFxCents || 0, Number(saved.nyFxCents) || 0);
   s.sessionBlocked = Math.max(s.sessionBlocked || 0, Number(saved.sessionBlocked) || 0);
+  s.fxModelsCents = Math.max(s.fxModelsCents || 0, Number(saved.fxModelsCents) || 0);
+  s.londonFxModelsCents = Math.max(s.londonFxModelsCents || 0, Number(saved.londonFxModelsCents) || 0);
+  s.nyFxModelsCents = Math.max(s.nyFxModelsCents || 0, Number(saved.nyFxModelsCents) || 0);
   if (Array.isArray(saved.samples) && saved.samples.length > (s.samples?.length || 0)) {
     s.samples = saved.samples.filter((x: any) => x && Number.isFinite(Number(x.t))).slice(-240);
   }
@@ -845,7 +897,8 @@ export interface EngineAiBudgetGateResult {
   /** True when a session reserve / session cap stopped the call. */
   sessionBlocked: boolean;
   blockedBy: 'cap' | 'reserve' | 'fx-reserve' | 'watchdog'
-    | 'london-reserve' | 'ny-reserve' | 'london-session-cap' | 'ny-session-cap' | null;
+    | 'london-reserve' | 'ny-reserve' | 'london-session-cap' | 'ny-session-cap'
+    | 'fx-models-cap' | 'fx-models-hold' | null;
 }
 
 /** Full gate: may this user buy another engine AI call in this lane
@@ -891,6 +944,24 @@ export async function engineAiBudgetGate(userId: number, lane: EngineAiLane = 'g
           ? { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy: 'ny-session-cap' }
           : { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
       }
+      if (lane === 'fx-models' && (phase === 'london' || phase === 'new-york')) {
+        // Shadow sub-lane: may draw the live session bucket, but its
+        // own per-session + daily caps bind first, and it stops while
+        // the bucket still holds the confirm hold — confirmations and
+        // the FX scan own the tail and are never starved by shadow.
+        const modelSessionSpend = phase === 'london' ? (s.londonFxModelsCents || 0) : (s.nyFxModelsCents || 0);
+        const bucketRemaining = phase === 'london' ? session.londonRemainingCents : session.nyRemainingCents;
+        if (modelSessionSpend >= fxModelsSessionCapCents() || (s.fxModelsCents || 0) >= fxModelsDailyCapCents()) {
+          return { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy: 'fx-models-cap' };
+        }
+        if (bucketRemaining <= fxModelsConfirmHoldCents()) {
+          return { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy: 'fx-models-hold' };
+        }
+        return { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
+      }
+      if (lane === 'fx-models' && (s.fxModelsCents || 0) >= fxModelsDailyCapCents()) {
+        return { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy: 'fx-models-cap' };
+      }
       // Non-FX lanes always, FX outside its window: the SURPLUS
       // bucket only, and only the part already released. Non-FX
       // lanes stop the FX-priority hold (50¢, the old FX reserve)
@@ -913,6 +984,9 @@ export async function engineAiBudgetGate(userId: number, lane: EngineAiLane = 'g
       }
       return { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
     }
+    if (lane === 'fx-models' && (s.fxModelsCents || 0) >= fxModelsDailyCapCents()) {
+      return { allowed: false, reserveBlocked: true, sessionBlocked: false, blockedBy: 'fx-models-cap' };
+    }
     if (lane !== 'fx' && aiBudgetReserveEnabled()) {
       // Lazy watchdog evaluation (throttled) so tightening arms even
       // between timer ticks; the timer covers idle users/alerts.
@@ -920,9 +994,11 @@ export async function engineAiBudgetGate(userId: number, lane: EngineAiLane = 'g
         try { evaluateAiPoolWatchdog(userId, now); } catch { /* gate still applies the static tiers */ }
       }
       const t = laneThresholds(cap, s, now);
-      let threshold = lane === 'protected' ? t.protected : t.general;
-      let blockedBy: EngineAiBudgetGateResult['blockedBy'] = lane === 'protected' ? 'fx-reserve' : 'reserve';
-      const tightened = lane === 'protected' ? s.watchdogProtectedCapCents : s.watchdogGeneralCapCents;
+      // Legacy mode: fx-models rides the protected threshold (stops
+      // at cap − FX reserve) under its own daily cap above.
+      let threshold = lane === 'protected' || lane === 'fx-models' ? t.protected : t.general;
+      let blockedBy: EngineAiBudgetGateResult['blockedBy'] = lane === 'protected' || lane === 'fx-models' ? 'fx-reserve' : 'reserve';
+      const tightened = lane === 'protected' || lane === 'fx-models' ? s.watchdogProtectedCapCents : s.watchdogGeneralCapCents;
       if (aiPoolWatchdogEnabled() && tightened !== null && s.watchdogUntil && s.watchdogUntil > now.getTime() && tightened < threshold) {
         threshold = tightened;
         blockedBy = 'watchdog';
@@ -956,13 +1032,20 @@ export function meterEngineAiConfirmation(userId: number, units = 1, lane: Engin
   const cost = engineAiEstCentsPerCall() * u;
   s.cents += cost;
   s.calls += u;
-  if (lane === 'fx') {
+  if (lane === 'fx' || lane === 'fx-models') {
     s.fxCents += cost;
     // Session attribution: FX spend inside a window draws that
     // session's allowance down; outside a window it draws surplus.
+    // fx-models meters identically (bucket identity holds) plus its
+    // own sub-counters for the per-session/daily shadow caps.
     const phase = aiPoolSessionPhase(now);
     if (phase === 'london') s.londonFxCents = (s.londonFxCents || 0) + cost;
     else if (phase === 'new-york') s.nyFxCents = (s.nyFxCents || 0) + cost;
+    if (lane === 'fx-models') {
+      s.fxModelsCents = (s.fxModelsCents || 0) + cost;
+      if (phase === 'london') s.londonFxModelsCents = (s.londonFxModelsCents || 0) + cost;
+      else if (phase === 'new-york') s.nyFxModelsCents = (s.nyFxModelsCents || 0) + cost;
+    }
   }
   else if (lane === 'protected') s.protectedCents += cost;
   else s.generalCents += cost;
@@ -998,7 +1081,13 @@ export function engineAiSpendToday(userId: number, now: Date = new Date()) {
     fxCents: round3(s.fxCents || 0),
     protectedCents: round3(s.protectedCents),
     generalCents: round3(s.generalCents),
-    laneSpendCents: { fx: round3(s.fxCents || 0), protected: round3(s.protectedCents), general: round3(s.generalCents) },
+    fxModelsCents: round3(s.fxModelsCents || 0),
+    londonFxModelsCents: round3(s.londonFxModelsCents || 0),
+    nyFxModelsCents: round3(s.nyFxModelsCents || 0),
+    fxModelsSessionCapCents: fxModelsSessionCapCents(),
+    fxModelsDailyCapCents: fxModelsDailyCapCents(),
+    fxModelsConfirmHoldCents: fxModelsConfirmHoldCents(),
+    laneSpendCents: { fx: round3(s.fxCents || 0), fxModels: round3(s.fxModelsCents || 0), protected: round3(s.protectedCents), general: round3(s.generalCents) },
     reserveCents: engineAiBudgetReserveCents(),
     reserveEnabled: aiBudgetReserveEnabled(),
     fxReserveCents: fxReserve,

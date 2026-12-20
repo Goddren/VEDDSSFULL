@@ -14887,6 +14887,10 @@ __export(ai_engine_budget_exports, {
   engineAiPoolStatus: () => engineAiPoolStatus,
   engineAiSpendToday: () => engineAiSpendToday,
   evaluateAiPoolWatchdog: () => evaluateAiPoolWatchdog,
+  fxModelsAiLane: () => fxModelsAiLane,
+  fxModelsConfirmHoldCents: () => fxModelsConfirmHoldCents,
+  fxModelsDailyCapCents: () => fxModelsDailyCapCents,
+  fxModelsSessionCapCents: () => fxModelsSessionCapCents,
   fxScanAiLane: () => fxScanAiLane,
   meterEngineAiConfirmation: () => meterEngineAiConfirmation,
   noteEngineAiBudgetBlock: () => noteEngineAiBudgetBlock,
@@ -14926,6 +14930,23 @@ function engineAiEstCentsPerCall() {
 }
 function fxScanAiLane(fallback = "protected") {
   return process.env.FX_SCAN_SESSION_LANE === "off" ? fallback : "fx";
+}
+function fxModelsAiLane(engine = "fx") {
+  return engine === "fx" && process.env.FX_MODELS_SESSION_LANE !== "off" ? "fx-models" : "general";
+}
+function fxModelsCapCents(raw, fallback) {
+  if (raw === void 0) return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+function fxModelsSessionCapCents() {
+  return fxModelsCapCents(process.env.FX_MODELS_SESSION_CAP_CENTS, 5);
+}
+function fxModelsDailyCapCents() {
+  return fxModelsCapCents(process.env.FX_MODELS_DAILY_CAP_CENTS, 10);
+}
+function fxModelsConfirmHoldCents() {
+  return fxModelsCapCents(process.env.FX_MODELS_CONFIRM_HOLD_CENTS, 50);
 }
 function aiBudgetReserveEnabled() {
   return aiCostDisciplineEnabled() && process.env.AI_BUDGET_RESERVE !== "off";
@@ -15003,6 +15024,9 @@ function freshSpend(day) {
     generalCents: 0,
     londonFxCents: 0,
     nyFxCents: 0,
+    fxModelsCents: 0,
+    londonFxModelsCents: 0,
+    nyFxModelsCents: 0,
     sessionBlocked: 0,
     samples: [],
     watchdogLevel: 0,
@@ -15041,6 +15065,9 @@ function applySavedEngineAiSpend(s, saved) {
   s.londonFxCents = Math.max(s.londonFxCents || 0, Number(saved.londonFxCents) || 0);
   s.nyFxCents = Math.max(s.nyFxCents || 0, Number(saved.nyFxCents) || 0);
   s.sessionBlocked = Math.max(s.sessionBlocked || 0, Number(saved.sessionBlocked) || 0);
+  s.fxModelsCents = Math.max(s.fxModelsCents || 0, Number(saved.fxModelsCents) || 0);
+  s.londonFxModelsCents = Math.max(s.londonFxModelsCents || 0, Number(saved.londonFxModelsCents) || 0);
+  s.nyFxModelsCents = Math.max(s.nyFxModelsCents || 0, Number(saved.nyFxModelsCents) || 0);
   if (Array.isArray(saved.samples) && saved.samples.length > (s.samples?.length || 0)) {
     s.samples = saved.samples.filter((x) => x && Number.isFinite(Number(x.t))).slice(-240);
   }
@@ -15320,6 +15347,20 @@ async function engineAiBudgetGate(userId, lane = "general", now = /* @__PURE__ *
       if (lane === "fx" && phase2 === "new-york") {
         return session2.nyFxSpendCents >= session2.nyReserveCents ? { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy: "ny-session-cap" } : { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
       }
+      if (lane === "fx-models" && (phase2 === "london" || phase2 === "new-york")) {
+        const modelSessionSpend = phase2 === "london" ? s.londonFxModelsCents || 0 : s.nyFxModelsCents || 0;
+        const bucketRemaining = phase2 === "london" ? session2.londonRemainingCents : session2.nyRemainingCents;
+        if (modelSessionSpend >= fxModelsSessionCapCents() || (s.fxModelsCents || 0) >= fxModelsDailyCapCents()) {
+          return { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy: "fx-models-cap" };
+        }
+        if (bucketRemaining <= fxModelsConfirmHoldCents()) {
+          return { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy: "fx-models-hold" };
+        }
+        return { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
+      }
+      if (lane === "fx-models" && (s.fxModelsCents || 0) >= fxModelsDailyCapCents()) {
+        return { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy: "fx-models-cap" };
+      }
       const released = sessionReleasedSurplusCents(s, now);
       const surplusSpend = sessionSurplusSpendCents(s);
       const fxHold = lane === "fx" ? 0 : Math.min(engineAiBudgetFxReserveCents(), released);
@@ -15335,6 +15376,9 @@ async function engineAiBudgetGate(userId, lane = "general", now = /* @__PURE__ *
       }
       return { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
     }
+    if (lane === "fx-models" && (s.fxModelsCents || 0) >= fxModelsDailyCapCents()) {
+      return { allowed: false, reserveBlocked: true, sessionBlocked: false, blockedBy: "fx-models-cap" };
+    }
     if (lane !== "fx" && aiBudgetReserveEnabled()) {
       if (aiPoolWatchdogEnabled() && now.getTime() - (s.watchdogLastEvalAt || 0) >= 5 * 6e4) {
         try {
@@ -15343,9 +15387,9 @@ async function engineAiBudgetGate(userId, lane = "general", now = /* @__PURE__ *
         }
       }
       const t = laneThresholds(cap, s, now);
-      let threshold = lane === "protected" ? t.protected : t.general;
-      let blockedBy = lane === "protected" ? "fx-reserve" : "reserve";
-      const tightened = lane === "protected" ? s.watchdogProtectedCapCents : s.watchdogGeneralCapCents;
+      let threshold = lane === "protected" || lane === "fx-models" ? t.protected : t.general;
+      let blockedBy = lane === "protected" || lane === "fx-models" ? "fx-reserve" : "reserve";
+      const tightened = lane === "protected" || lane === "fx-models" ? s.watchdogProtectedCapCents : s.watchdogGeneralCapCents;
       if (aiPoolWatchdogEnabled() && tightened !== null && s.watchdogUntil && s.watchdogUntil > now.getTime() && tightened < threshold) {
         threshold = tightened;
         blockedBy = "watchdog";
@@ -15367,11 +15411,16 @@ function meterEngineAiConfirmation(userId, units = 1, lane = "general", now = /*
   const cost = engineAiEstCentsPerCall() * u;
   s.cents += cost;
   s.calls += u;
-  if (lane === "fx") {
+  if (lane === "fx" || lane === "fx-models") {
     s.fxCents += cost;
     const phase2 = aiPoolSessionPhase(now);
     if (phase2 === "london") s.londonFxCents = (s.londonFxCents || 0) + cost;
     else if (phase2 === "new-york") s.nyFxCents = (s.nyFxCents || 0) + cost;
+    if (lane === "fx-models") {
+      s.fxModelsCents = (s.fxModelsCents || 0) + cost;
+      if (phase2 === "london") s.londonFxModelsCents = (s.londonFxModelsCents || 0) + cost;
+      else if (phase2 === "new-york") s.nyFxModelsCents = (s.nyFxModelsCents || 0) + cost;
+    }
   } else if (lane === "protected") s.protectedCents += cost;
   else s.generalCents += cost;
   const nowMs = now.getTime();
@@ -15401,7 +15450,13 @@ function engineAiSpendToday(userId, now = /* @__PURE__ */ new Date()) {
     fxCents: round3(s.fxCents || 0),
     protectedCents: round3(s.protectedCents),
     generalCents: round3(s.generalCents),
-    laneSpendCents: { fx: round3(s.fxCents || 0), protected: round3(s.protectedCents), general: round3(s.generalCents) },
+    fxModelsCents: round3(s.fxModelsCents || 0),
+    londonFxModelsCents: round3(s.londonFxModelsCents || 0),
+    nyFxModelsCents: round3(s.nyFxModelsCents || 0),
+    fxModelsSessionCapCents: fxModelsSessionCapCents(),
+    fxModelsDailyCapCents: fxModelsDailyCapCents(),
+    fxModelsConfirmHoldCents: fxModelsConfirmHoldCents(),
+    laneSpendCents: { fx: round3(s.fxCents || 0), fxModels: round3(s.fxModelsCents || 0), protected: round3(s.protectedCents), general: round3(s.generalCents) },
     reserveCents: engineAiBudgetReserveCents(),
     reserveEnabled: aiBudgetReserveEnabled(),
     fxReserveCents: fxReserve,
@@ -35128,7 +35183,7 @@ var BUILD_COMMIT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "edbe6e09-dirty";
+    BUILD_COMMIT = "9cd28e70-dirty";
   }
 });
 
@@ -46294,7 +46349,7 @@ async function decideModelIdeas(userId, session2, pairs, engine, deps) {
   let ai;
   try {
     const { getUniversalAIClientForUser: getUniversalAIClientForUser2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
-    ai = await getUniversalAIClientForUser2(userId, { engine: true });
+    ai = await getUniversalAIClientForUser2(userId, { engine: true, engineLane: deps.aiLane ?? "general" });
   } catch {
     out.failed = true;
     return out;
@@ -46466,9 +46521,11 @@ async function getDeadSlices(userId, engine) {
 async function shadowDecide(userId, session2, pairs, engine = "fx") {
   const mastery = await getModelMastery(userId, { engine }).catch(() => null);
   const masteryLines = formatMasteryLines(mastery?.slices);
+  const { fxModelsAiLane: fxModelsAiLane2 } = await Promise.resolve().then(() => (init_ai_engine_budget(), ai_engine_budget_exports));
   const res2 = await decideModelIdeas(userId, session2, pairs, engine, {
     masteryLines,
-    rangeFor: (s) => rangeFeatures(s, engine).catch(() => null)
+    rangeFor: (s) => rangeFeatures(s, engine).catch(() => null),
+    aiLane: fxModelsAiLane2(engine) === "fx-models" ? "fx-models" : "general"
   });
   if (res2.regimeSummary.votes) {
     console.log(`[fx-models] regime votes (${engine} ${session2}): ${res2.regimeSummary.agreements}/${res2.regimeSummary.votes} agree with the scorecard, ${res2.regimeSummary.disagreements} disagreement(s), ${res2.regimeSummary.tiebreaks} tie-break(s) applied`);
@@ -47172,7 +47229,46 @@ async function getModelMastery(userId, opts = {}) {
       WHERE user_id=$1 AND engine='${_eng}' AND source='own' AND epoch = ${MODELS_EPOCH} AND context ? 'aiRegime'`,
     [userId]
   ).catch(() => ({ rows: [] }))).rows;
+  const heartbeatRows = (await pool.query(
+    `SELECT model,
+            MAX(created_at) AS last_decision_at,
+            (ARRAY_AGG(symbol ORDER BY created_at DESC))[1] AS last_symbol,
+            (ARRAY_AGG(direction ORDER BY created_at DESC))[1] AS last_direction,
+            COUNT(*) FILTER (WHERE created_at >= date_trunc('day', now()))::int AS today_decisions,
+            COUNT(*) FILTER (WHERE created_at >= date_trunc('day', now()) AND direction='NONE')::int AS today_no_trade,
+            COUNT(*) FILTER (WHERE created_at >= date_trunc('day', now()) AND direction IN ('BUY','SELL'))::int AS today_trade_ideas,
+            COUNT(*) FILTER (WHERE direction IN ('BUY','SELL') AND result IS NULL)::int AS open_now,
+            COUNT(*) FILTER (WHERE resolved_at >= date_trunc('day', now()) AND result IN ('WIN','LOSS','EXPIRED'))::int AS resolved_today
+       FROM fx_model_decisions
+      WHERE user_id=$1 AND engine='${_eng}' AND source='own' AND model IN ('M1','M2')
+      GROUP BY model`,
+    [userId]
+  ).catch(() => ({ rows: [] }))).rows;
+  const emptyHeartbeat = () => ({
+    lastDecisionAt: null,
+    lastSymbol: null,
+    lastDirection: null,
+    todayDecisions: 0,
+    todayNoTrade: 0,
+    todayTradeIdeas: 0,
+    openNow: 0,
+    resolvedToday: 0
+  });
+  const heartbeat = { M1: emptyHeartbeat(), M2: emptyHeartbeat() };
+  for (const r of heartbeatRows) {
+    const h = heartbeat[r.model];
+    if (!h) continue;
+    h.lastDecisionAt = r.last_decision_at ? new Date(r.last_decision_at).toISOString() : null;
+    h.lastSymbol = r.last_symbol ?? null;
+    h.lastDirection = r.last_direction ?? null;
+    h.todayDecisions = Number(r.today_decisions) || 0;
+    h.todayNoTrade = Number(r.today_no_trade) || 0;
+    h.todayTradeIdeas = Number(r.today_trade_ideas) || 0;
+    h.openNow = Number(r.open_now) || 0;
+    h.resolvedToday = Number(r.resolved_today) || 0;
+  }
   return {
+    heartbeat,
     models: (await agg2("model")).map(shape),
     slices: (await agg2("model, day_type, symbol, session")).map(shape),
     importedSlices,
