@@ -11,7 +11,7 @@
  * C. Client pins: cards on University hub (44-Day, Academy, INITIATIVE,
  *    Ambassador, Seminar Study, Devotional $0), course-page headers,
  *    lesson footer strips, teach-it locked until completion, guardrails,
- *    honesty label + source/as-of on the card, kill switch, SW v423.
+ *    honesty label + source/as-of on the card, kill switch, SW v424.
  * D. Guardrails: no engine/pool/token/mastery/switch writes in new
  *    modules, no profit/testimonial claims in card copy.
  *
@@ -124,7 +124,7 @@ function main() {
     !/\$(297|797|197|497|399|799|999|697)/.test(card));
   check("kill switch wired", card.includes("knowledgeWorthEnabled") &&
     read("shared/knowledge-worth.ts").includes("KNOWLEDGE_WORTH_ENABLED"));
-  check("SW bumped v423", sw.includes("vedd-v423"));
+  check("SW bumped v424", sw.includes("vedd-v424"));
 
   console.log("D. Guardrails");
   const newCode = card + read("shared/knowledge-worth.ts");

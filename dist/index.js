@@ -9922,19 +9922,19 @@ var init_subject_images = __esm({
       [/\bdoji\b/, "doji"],
       [/\bhammer\b/, "hammer"],
       [/\bengulfing\b/, "bullish-engulfing"],
-      [/\bcandle anatomy\b|\banatomy of a candle\b|\bparts of a candle\b|\bohlc\b/, "candle-anatomy"],
+      [/\bcandle anatomy\b|\bcandlestick anatomy\b|\banatomy of a candlestick\b|\banatomy of a candle\b|\bparts of a candle\b|\bohlc\b/, "candle-anatomy"],
       [/\binverse head and shoulders\b|\binverted head and shoulders\b/, "inverse-head-and-shoulders"],
       [/\bhead and shoulders\b/, "head-and-shoulders"],
       [/\bdouble top\b/, "double-top"],
       [/\bdouble bottom\b/, "double-bottom"],
       [/\bascending triangle\b/, "ascending-triangle"],
       [/\bdescending triangle\b/, "descending-triangle"],
-      [/\bbull flag\b/, "bull-flag"],
+      [/\bbull flag\b|\bflag after the pole\b/, "bull-flag"],
       [/\bbear flag\b/, "bear-flag"],
       [/\brising wedge\b/, "rising-wedge"],
       [/\bfalling wedge\b/, "falling-wedge"],
       [/\bcup and handle\b/, "cup-and-handle"],
-      [/\bsupport and resistance\b|\bsupport & resistance\b|\bs\/r\b/, "support-resistance"],
+      [/\bsupport and resistance\b|\bsupport & resistance\b|\bsupport floor\b|\bresistance ceiling\b|\bs\/r\b/, "support-resistance"],
       [/\brsi divergence\b|\bdivergence\b/, "rsi-divergence"],
       [/\brsi\b|relative strength/, "rsi"],
       [/\bmacd\b/, "macd"],
@@ -42990,9 +42990,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "4c5c3c53-dirty";
+    BUILD_COMMIT = "6552cee8-dirty";
     BUILD_BRANCH = "HEAD";
-    BUILT_AT = "2026-12-21T01:17:26.255Z";
+    BUILT_AT = "2026-12-21T01:48:25.658Z";
   }
 });
 
