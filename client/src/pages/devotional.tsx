@@ -12,6 +12,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { ListenButton } from '@/components/listen-button';
 import { LessonBreakdown } from '@/components/lesson-breakdown';
+import { KnowledgeWorthCard } from '@/components/knowledge-worth-card';
 import { ShareButton } from '@/components/share-button';
 import { devotionalShareText, devotionalShareUrl } from '@shared/share-links';
 import { useAuth } from '@/hooks/use-auth';
@@ -517,6 +518,10 @@ export default function DevotionalPage() {
           <p className="text-gray-400 max-w-xl mx-auto text-sm">
             Build the mindset of a champion. Faith, discipline, and community — the foundation of every great trader and ambassador.
           </p>
+        </div>
+
+        <div className="mb-8">
+          <KnowledgeWorthCard courseId="devotional-stewardship" />
         </div>
 
         {/* ── Stats Row (logged-in users) ── */}

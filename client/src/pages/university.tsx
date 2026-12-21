@@ -11,6 +11,8 @@ import { UniversityCrest } from "@/components/university-crest";
 import { UniversityOrientation, ORIENTATION_SEEN_KEY } from "@/components/university-orientation";
 import { UniversityBlueprint, type BlueprintTrack } from "@/components/university-blueprint";
 import VeddLogo from "@/components/ui/vedd-logo";
+import { KnowledgeWorthCard } from "@/components/knowledge-worth-card";
+import { WORTH_SPEC, fmtRange } from "@shared/knowledge-worth";
 import { TOKEN_REWARDS, DAILY_VEDD_CAP, WEEKLY_VEDD_CAP, JOURNEY_FREE_MONTH_TOKENS } from "@shared/token-rewards";
 
 /* VEDD University (Chris, Dec 15, 2026) — one home for every training:
@@ -385,6 +387,30 @@ export default function UniversityPage() {
           </Link>
         </div>
 
+
+        {/* Knowledge Worth (Chris approved Dec 20, 2026) — comparable
+            training cost out there, never an earnings promise. Teach-it
+            numbers unlock only on real completion from the same progress
+            records above. Seminar Study has no progress feed on this page
+            yet, so its teach-it stays locked here. */}
+        <section className="mb-6" aria-label="Knowledge Worth">
+          <h2 className="text-lg font-bold mb-1">What this knowledge sells for out there</h2>
+          <p className="text-white/60 text-xs mb-4">
+            Bought piece by piece at market prices, the core University paths run{" "}
+            {fmtRange(WORTH_SPEC.vedd_price_vs_worth.core_university_self_paced_worth_piecemeal)}{" "}
+            self-paced. Inside VEDD that same knowledge sits behind Free / $49.95
+            Starter / $149.99 Premium ($999.99/yr), or earned with tokens. Comparable
+            training cost — not a promise of what you will earn.
+          </p>
+          <div className="grid md:grid-cols-2 gap-4">
+            <KnowledgeWorthCard courseId="44-day-trading-foundations" completed={m.journeyDone >= JOURNEY_TOTAL_DAYS} completionLabel={`${Math.floor(m.journeyDone)} of 44 days done`} />
+            <KnowledgeWorthCard courseId="academy-lessons" completed={m.wfDone >= WORKFORCE_TOTAL_LESSONS} completionLabel={`${Math.floor(m.wfDone)} of ${WORKFORCE_TOTAL_LESSONS} lessons done`} />
+            <KnowledgeWorthCard courseId="vedd-initiative-ai-workforce" completed={m.wfDone >= WORKFORCE_TOTAL_LESSONS} completionLabel={`${Math.floor(m.wfDone)} of ${WORKFORCE_TOTAL_LESSONS} lessons done`} />
+            <KnowledgeWorthCard courseId="ambassador-training" completed={m.ambDone >= AMBASSADOR_TOTAL_LESSONS} completionLabel={`${m.ambDone} of ${AMBASSADOR_TOTAL_LESSONS} lessons done`} />
+            <KnowledgeWorthCard courseId="seminar-study-host" completed={false} completionLabel="finish Seminar Study to unlock" />
+            <KnowledgeWorthCard courseId="devotional-stewardship" />
+          </div>
+        </section>
 
         {/* Earn your way in — existing Vault token economy, surfaced plain */}
         <section className="rounded-3xl border border-amber-400/25 bg-white/[0.03] p-5 mb-6">

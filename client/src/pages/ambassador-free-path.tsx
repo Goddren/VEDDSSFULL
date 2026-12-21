@@ -19,6 +19,7 @@ import {
   CheckCircle2, Circle, Award, BarChart3, Calendar,
 } from "lucide-react";
 import { TokenomicsBanner } from '@/components/vedd-rewards/tokenomics-banner';
+import { KnowledgeWorthCard } from '@/components/knowledge-worth-card';
 
 // ─── Types ──────────────────────────────────────────────────────
 
@@ -374,6 +375,10 @@ export default function AmbassadorFreePathPage() {
           { label: 'Journey completion', amount: '500 VEDD bonus', color: 'text-emerald-400' },
         ]}
       />
+
+      <div className="mb-6">
+        <KnowledgeWorthCard courseId="44-day-trading-foundations" completed={completedDays.length >= 44} completionLabel={`${completedDays.length} of 44 days done`} />
+      </div>
 
       {/* Tab navigation */}
       <div className="flex gap-1 overflow-x-auto pb-1 mb-6 scrollbar-none">
