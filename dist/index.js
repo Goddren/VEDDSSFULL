@@ -42990,9 +42990,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "bae08c4f-dirty";
-    BUILD_BRANCH = "feat/seminar-registration";
-    BUILT_AT = "2026-12-20T23:21:34.965Z";
+    BUILD_COMMIT = "b3dba388-dirty";
+    BUILD_BRANCH = "fix/university-g-voice-audio";
+    BUILT_AT = "2026-12-21T00:17:47.648Z";
   }
 });
 

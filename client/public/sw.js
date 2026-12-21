@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'vedd-v421';
+const CACHE_VERSION = 'vedd-v422';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const DYNAMIC_CACHE = `${CACHE_VERSION}-dynamic`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
@@ -107,6 +107,27 @@ self.addEventListener('fetch', (event) => {
           if (response && response.status === 200) {
             const clone = response.clone();
             caches.open(STATIC_CACHE).then(c => c.put(request, clone));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  // Lesson audio (mp3) — network-first with revalidation. Lesson narration
+  // files get replaced in place (same URL, new recording — e.g. the Dec 20,
+  // 2026 G-voice regeneration) while static audio is served with a 7-day
+  // HTTP cache, so cache-first would keep playing the old voice for a week.
+  // no-cache revalidates against Last-Modified/ETag: fresh file when the
+  // recording changed, cheap 304 when it didn't. Cache is the offline fallback.
+  if (url.pathname.endsWith('.mp3')) {
+    event.respondWith(
+      fetch(request, { cache: 'no-cache' })
+        .then(response => {
+          if (response && response.status === 200) {
+            const clone = response.clone();
+            caches.open(RUNTIME_CACHE).then(c => c.put(request, clone));
           }
           return response;
         })
