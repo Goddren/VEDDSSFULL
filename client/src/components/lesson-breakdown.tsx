@@ -4,7 +4,7 @@ import {
   buildBreakdownSteps, pickBreakdownVisual, pickStepVisual, seekFractionForStep,
   stepIndexForProgress, BREAKDOWN_VISUAL_LABELS,
   buildNarrationCues, buildNarrationChapters, cueIndexForProgress,
-  chapterIndexForProgress, buildExplainerScene, activeScenePart, extractPercentSplit,
+  chapterIndexForProgress, buildExplainerScene, activeScenePart,
   type ExplainerScene,
   type BreakdownSection, type BreakdownStep, type BreakdownVisual,
   type NarrationSegment,
@@ -12,6 +12,8 @@ import {
 import { ListenButton } from "@/components/listen-button";
 import { SubjectImageDiagram } from "@/components/subject-image";
 import { detectSubjectImage, planSubjectImages } from "@shared/subject-images";
+import { detectLessonSubjectScene } from "@shared/lesson-subject-scene";
+import { SubjectSceneDiagram } from "@/components/subject-scene";
 
 /* Lesson-level animated breakdown (Chris, Dec 18, 2026) — Seminar
    Study style: EVERY concept gets its own mechanism visual, never
@@ -444,41 +446,38 @@ function CompareVisual({ steps, step, onStep }: VisualProps) {
 }
 
 
-/* Subject scene: the lesson's OWN curated parts/numbers, lighting
-   up as the voice reaches each part. Split bars use real % widths;
-   other kinds walk labeled part cards with notes — the picture
-   answers "what are the parts, what are the numbers, what's the rule". */
-function SceneVisual({ scene, active, spoken }: { scene: ExplainerScene; active: number; spoken: string }) {
-  const split = extractPercentSplit(`${scene.heading} ${scene.caption} ${scene.parts.map((x) => `${x.label} ${x.value || ""}`).join(" ")} ${spoken}`);
-  const cols = [GREEN, GOLD, "#38bdf8", "#f472b6", "#a78bfa", "#fb923c"];
+/* Subject scene: the lesson's OWN subject drawn as itself (Chris,
+   Dec 20, 2026 — "all the lessons show the same exact image just a
+   different color"). Routing in shared/lesson-subject-scene.ts:
+   dials are real dials, the journal is a journal page, tilt is a
+   tilt meter, the split bar is to scale, chart subjects draw the
+   exact pattern. The part the voice is on lights up in the picture;
+   the legend under it carries each part's note. Never a generic
+   card grid as the only picture. */
+function SceneVisual({ scene, title, active }: { scene: ExplainerScene; title: string; active: number }) {
+  const routed = detectLessonSubjectScene({
+    title, heading: scene.heading, caption: scene.caption,
+    type: scene.kind, items: scene.parts,
+  });
   return (
-    <div className="py-2" data-testid="explainer-scene" data-scene-kind={scene.kind}>
+    <div className="py-2" data-testid="explainer-scene" data-scene-kind={routed.scene} data-subject-key={routed.subjectKey}>
       <p className="text-center text-sm font-extrabold text-white">{scene.heading}</p>
-      <p className="text-center text-xs text-white/60 mt-1 mb-3 leading-snug">{scene.caption}</p>
-      {split && scene.parts.length >= 3 ? (
-        <div className="flex rounded-xl overflow-hidden border border-white/15 mb-3" role="img" aria-label={scene.heading}>
-          {split.map((pct, i) => (
-            <div key={i} style={{ width: `${pct}%`, background: cols[i % cols.length], transition: "all .5s ease", opacity: i === active ? 1 : 0.55 }}
-              className="py-3 px-1 text-center">
-              <div className="text-black font-black text-base leading-none">{pct}%</div>
-              <div className="text-black/80 font-bold text-[10px] mt-1 leading-tight">{scene.parts[i]?.label}</div>
-            </div>
-          ))}
-        </div>
-      ) : null}
-      <div className={`grid gap-2 ${scene.parts.length > 3 ? "grid-cols-2" : "grid-cols-1 sm:grid-cols-3"}`}>
+      <p className="text-center text-xs text-white/60 mt-1 mb-2 leading-snug">{scene.caption}</p>
+      <SubjectSceneDiagram scene={routed.scene} imageIds={routed.imageIds} items={scene.parts}
+        heading={scene.heading} center={scene.center} active={active} variant="dark" />
+      <div className="mt-2 space-y-1">
         {scene.parts.map((part, i) => (
-          <div key={i} style={{ transition: "all .45s ease" }}
-            className={`rounded-xl border p-3 ${i === active ? "border-[#f5b921] bg-[#f5b921]/15 scale-[1.02]" : i < active ? "border-[#2fbf71]/50 bg-[#2fbf71]/10" : "border-white/10 bg-white/[0.03] opacity-70"}`}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-extrabold text-white text-sm leading-tight">{i < active ? "✓ " : i === active ? "▸ " : ""}{part.label}</span>
-              {part.value && <span className="font-black text-[#f5b921] text-sm shrink-0">{part.value}</span>}
-            </div>
-            {part.note && <p className="text-xs text-white/65 mt-1 leading-snug">{part.note}</p>}
-          </div>
+          <p key={i} style={{ transition: "all .45s ease" }}
+            className={`text-xs leading-snug rounded-lg px-2.5 py-1.5 ${i === active ? "bg-[#f5b921]/15 text-white" : i < active ? "text-white/75" : "text-white/45"}`}>
+            <span className="font-extrabold">{i < active ? "✓ " : i === active ? "▸ " : ""}{part.label}</span>
+            {part.value && <span className="font-black text-[#f5b921]"> · {part.value}</span>}
+            {part.note && <span> — {part.note}</span>}
+          </p>
         ))}
       </div>
-      {scene.center && <p className="text-center text-xs font-bold text-[#f5b921] mt-2">Center: {scene.center}</p>}
+      {scene.center && routed.scene !== "cycle-loop" && routed.scene !== "network-hub" && (
+        <p className="text-center text-xs font-bold text-[#f5b921] mt-2">Center: {scene.center}</p>
+      )}
     </div>
   );
 }
@@ -570,6 +569,9 @@ export function LessonBreakdown({
   const visual = pickStepVisual(currentCue ? { heading: currentCue.heading, body: currentCue.text } : current, lessonVisual);
   const Visual = VISUALS[visual];
   const scene = buildExplainerScene(sceneVisual);
+  const sceneRouted = scene
+    ? detectLessonSubjectScene({ title, heading: scene.heading, caption: scene.caption, type: scene.kind, items: scene.parts })
+    : null;
   // Exact candlestick/pattern picture (doji = real doji OHLC shape,
   // never random candles): current spoken subject wins, else the
   // lesson topic's family plan deals a different real type per step.
@@ -605,7 +607,7 @@ export function LessonBreakdown({
     <div className="mb-6 rounded-2xl bg-black border border-white/10 p-4 sm:p-5" data-testid="lesson-breakdown" data-visual={visual}>
       <div className="flex items-center justify-between mb-1">
         <p className="text-xs sm:text-sm font-extrabold tracking-[0.18em]" style={{ color: GOLD }}>
-          ANIMATED BREAKDOWN · {(scene ? scene.kind.replace(/-/g, ' ') : BREAKDOWN_VISUAL_LABELS[visual]).toUpperCase()}
+          ANIMATED BREAKDOWN · {(sceneRouted ? sceneRouted.label : BREAKDOWN_VISUAL_LABELS[visual]).toUpperCase()}
           <span className="block text-[11px] tracking-normal normal-case text-white/60 font-semibold mt-0.5">
             Showing: {(currentCue?.heading || current.heading)}
           </span>
@@ -618,7 +620,7 @@ export function LessonBreakdown({
           <SubjectImageDiagram imageId={subjectImg.id} progress={(step + 1) / steps.length} />
         </div>
       ) : scene ? (
-        <SceneVisual scene={scene} spoken={`${currentCue?.heading || current.heading} ${currentCue?.text || current.body}`}
+        <SceneVisual scene={scene} title={title}
           active={activeScenePart(scene, `${currentCue?.heading || current.heading} ${currentCue?.text || current.body}`, step, steps.length)} />
       ) : (
         <Visual steps={steps} step={step} title={title} subjectText={`${currentCue?.heading || current.heading} ${currentCue?.text || current.body}`} centerLabel={centerLabel} onStep={seekStep} />

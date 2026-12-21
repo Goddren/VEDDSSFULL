@@ -2,6 +2,11 @@ import { useState } from "react";
 import { Maximize2, X } from "lucide-react";
 import type { LessonVisual, LessonVisualItem } from "@shared/academy-lesson-visuals";
 import { SubjectImageDiagram } from "./subject-image";
+import { SubjectSceneDiagram } from "./subject-scene";
+import {
+  chartSeriesForSubject, detectLessonSubjectScene, resolveLessonImageIds,
+  type SubjectSceneKind,
+} from "@shared/lesson-subject-scene";
 
 /* Lesson concept visual (Dec 13, 2026) — Chris: visuals must depict the
    EXACT subject of the lesson and thoroughly explain it. Native SVG/React
@@ -227,9 +232,14 @@ function GuardrailDiagram({ visual }: { visual: LessonVisual }) {
   );
 }
 
-function ChartDiagram({ visual }: { visual: LessonVisual }) {
-  const closes = [62, 58, 64, 55, 50, 57, 52, 60, 66, 61, 68, 72];
-  const W = 880, H = 400, top = 84, bottom = 38;
+function ChartDiagram({ visual, lessonTitle }: { visual: LessonVisual; lessonTitle?: string }) {
+  // Per-subject candles (Chris, Dec 20, 2026): an order block returns
+  // to the block, a session breakout ranges then breaks, stop orders
+  // sit flat between triggers — never one hardcoded series for all.
+  const series = chartSeriesForSubject(
+    `${lessonTitle || ""} ${visual.heading} ${visual.caption} ${visual.items.map((i) => i.label).join(" ")}`);
+  const closes = series.closes;
+  const W = 880, H = 400, top = 90, bottom = 34;
   const y = (p: number) => ((top - p) / (top - bottom)) * H;
   const cw = W / closes.length;
   const [res, price, sup, risk] = visual.items;
@@ -241,19 +251,25 @@ function ChartDiagram({ visual }: { visual: LessonVisual }) {
       </text>
     </g>
   );
+  const last = closes[closes.length - 1];
   return (
-    <div>
+    <div data-chart-variant={series.variant}>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img"
-        aria-label="Example chart with resistance, support, and a risk line. Approximate example levels, not a live signal.">
+        aria-label="Example chart for this lesson's subject, with its own levels. Approximate example, not a live signal.">
+        {series.zone && (
+          <rect x="0" y={y(series.zone[1])} width={W} height={Math.max(y(series.zone[0]) - y(series.zone[1]), 8)} fill="#F2C94C" opacity="0.20" />
+        )}
         <rect x="0" y={y(80)} width={W} height={y(74) - y(80)} fill={RED} opacity="0.08" />
         <rect x="0" y={y(54)} width={W} height={y(46) - y(54)} fill={GREEN} opacity="0.10" />
         {closes.map((c, i) => {
-          const o = i === 0 ? c + 3 : closes[i - 1];
+          const o = i === 0 ? c - 3 : closes[i - 1];
           const x = i * cw + cw / 2;
           const col = c >= o ? GREEN : RED;
+          const hi = Math.max(o, c) + 3 + (series.wickUp?.[i] ?? 0);
+          const lo = Math.min(o, c) - 3 - (series.wickDown?.[i] ?? 0);
           return (
             <g key={i}>
-              <line x1={x} y1={y(Math.max(o, c) + 3)} x2={x} y2={y(Math.min(o, c) - 3)} stroke={col} strokeWidth="4" />
+              <line x1={x} y1={y(hi)} x2={x} y2={y(lo)} stroke={col} strokeWidth="4" />
               <rect x={x - cw * 0.29} y={y(Math.max(o, c))} width={cw * 0.58}
                 height={Math.max(6, Math.abs(y(o) - y(c)))} fill={col} rx="3" />
             </g>
@@ -262,11 +278,11 @@ function ChartDiagram({ visual }: { visual: LessonVisual }) {
         {level(77, RED, res)}
         {level(50, GREEN, sup, y(50) + 42)}
         {level(43, INK, risk, y(43) + 42)}
-        <circle cx={W - 30} cy={y(72)} r="11" fill={INK} />
-        {price && <text x={W - 30} y={y(72) - 24} textAnchor="end" fontWeight="900" fontSize="27" fill={INK}>{price.label}</text>}
+        <circle cx={W - 30} cy={y(last)} r="11" fill={INK} />
+        {price && <text x={W - 30} y={y(last) - 24} textAnchor="end" fontWeight="900" fontSize="27" fill={INK}>{price.label}</text>}
       </svg>
       <p className="font-semibold text-[11px] mt-1" style={{ color: GRAY }}>
-        Example illustration, approximate levels — not a live signal.
+        Example illustration of this subject, approximate levels — not a live signal.
       </p>
     </div>
   );
@@ -334,10 +350,44 @@ function NetworkDiagram({ visual }: { visual: LessonVisual }) {
   );
 }
 
-export function LessonDiagram({ visual }: { visual: LessonVisual }) {
+/* Subject scenes that override the generic diagram type: the same
+   guardrail figure used to serve privacy, the 1% rule, insurance,
+   ethics, wallet, news and compliance (Dec 20 trace). Each subject
+   now draws itself. Plain type mechanisms (flow, cycle, funnel…)
+   keep their existing diagrams — those already show how it works. */
+const SUBJECT_OVERRIDES = new Set<SubjectSceneKind>([
+  "position-size", "tilt-meter", "journal-page", "profit-split-close",
+  "invite-network", "risk-one-percent", "privacy-lock",
+  "insurance-umbrella", "ethics-redlines", "wallet-vault",
+  "news-filter", "guardrail-shield", "gauge",
+]);
+
+export function LessonDiagram({ visual, lessonTitle }: { visual: LessonVisual; lessonTitle?: string }) {
   // Real subject picture wins: actual candlestick pattern / chart
-  // pattern / indicator drawing, never the generic diagram.
-  if (visual.imageId) return <SubjectImageDiagram imageId={visual.imageId} />;
+  // pattern / indicator drawing, never the generic diagram. imageId
+  // was never set in the data (0/219) — derive it from the lesson
+  // title + heading so chart lessons draw the real pattern.
+  const imageIds = resolveLessonImageIds(lessonTitle, visual);
+  if (imageIds.length >= 2) {
+    return (
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" data-image-id={imageIds.join("+")}>
+        {imageIds.slice(0, 2).map((id) => <SubjectImageDiagram key={id} imageId={id} />)}
+      </div>
+    );
+  }
+  if (imageIds.length === 1) {
+    return <div data-image-id={imageIds[0]}><SubjectImageDiagram imageId={imageIds[0]} /></div>;
+  }
+  const routed = detectLessonSubjectScene({
+    title: lessonTitle, heading: visual.heading, caption: visual.caption,
+    type: visual.type, items: visual.items,
+  });
+  if (SUBJECT_OVERRIDES.has(routed.scene)) {
+    return (
+      <SubjectSceneDiagram scene={routed.scene} items={visual.items}
+        heading={visual.heading} center={visual.center} variant="light" />
+    );
+  }
   switch (visual.type) {
     case "flow": return <FlowDiagram visual={visual} />;
     case "cycle": return <CycleDiagram visual={visual} />;
@@ -349,7 +399,7 @@ export function LessonDiagram({ visual }: { visual: LessonVisual }) {
     case "gauge": return <GaugeDiagram visual={visual} />;
     case "dials": return <DialsDiagram visual={visual} />;
     case "guardrail": return <GuardrailDiagram visual={visual} />;
-    case "chart": return <ChartDiagram visual={visual} />;
+    case "chart": return <ChartDiagram visual={visual} lessonTitle={lessonTitle} />;
     case "split": return <SplitDiagram visual={visual} />;
     case "layers": return <LayersDiagram visual={visual} />;
     case "network": return <NetworkDiagram visual={visual} />;
@@ -363,7 +413,7 @@ function VisualCard({ visual, lessonTitle }: { visual: LessonVisual; lessonTitle
         See it — {lessonTitle}
       </p>
       <h3 className="font-black text-lg leading-tight mt-1" style={{ color: INK }}>{visual.heading}</h3>
-      <div className="mt-4"><LessonDiagram visual={visual} /></div>
+      <div className="mt-4"><LessonDiagram visual={visual} lessonTitle={lessonTitle} /></div>
       <p className="font-semibold text-sm leading-relaxed mt-4" style={{ color: "#33373b" }}>{visual.caption}</p>
     </div>
   );

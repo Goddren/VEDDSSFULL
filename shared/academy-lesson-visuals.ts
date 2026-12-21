@@ -6,6 +6,8 @@
 // the lesson's own content. Drawn natively (SVG/React) — no AI images, no
 // fabricated screens or numbers; chart levels are labeled example-only.
 
+import { detectSubjectImage } from "./subject-images";
+
 export type LessonVisualType =
   | "flow" | "cycle" | "contrast" | "scale" | "funnel" | "timeline"
   | "anatomy" | "gauge" | "dials" | "guardrail" | "chart" | "split"
@@ -29,6 +31,9 @@ const v = (
   items: [string, string, string?][], center?: string,
 ): LessonVisual => ({
   type, heading, caption, center,
+  // Exact subject picture derived from the heading (doji → real doji,
+  // RSI → real RSI panel). Was never set — 0/219 lessons (Dec 20 trace).
+  imageId: detectSubjectImage(heading)?.id,
   items: items.map(([label, note, value]) => ({ label, note, value })),
 });
 
