@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import {
   parseGoldSignal, evaluateTelegramSignal, telegramGradingLaneOn,
+  telegramTradeR, getTelegramSnatcherState,
   TELEGRAM_MAX_SIGNAL_AGE_MS,
 } from '../server/services/telegram-snatcher';
 
@@ -55,6 +56,32 @@ check('telegram closes skip paper balance', monitor.includes("t.source !== 'tele
 
 const brain = readFileSync(new URL('../server/services/brain-self-teaching.ts', import.meta.url), 'utf8');
 check('brain R uses gold contract size', brain.includes("pair ILIKE 'XAU%' THEN 100"));
+
+// ── Telegram Gold panel (Dec 21, 2026): status read model guards ──
+check('panel R math matches brain (+2R)', telegramTradeR(20, 0.01, 2650, 2640) === 2);
+check('panel R null without stop', telegramTradeR(20, 0.01, 2650, null) === null);
+check('panel R null on zero risk', telegramTradeR(20, 0.01, 2650, 2650) === null);
+check('snatcher state exported, starts off', getTelegramSnatcherState().state === 'off');
+
+const routes = readFileSync(new URL('../server/routes.ts', import.meta.url), 'utf8');
+const tgRoute = routes.slice(routes.indexOf('/api/telegram-gold/status'), routes.indexOf('/api/telegram-gold/status') + 600);
+check('status route exists + auth-gated', tgRoute.includes('req.isAuthenticated()') && tgRoute.includes('401'));
+check('status route delegates to read model', tgRoute.includes('getTelegramGoldStatus'));
+check('owner gate in read model', snatcher.includes('userId !== ownerId'));
+check('missing-table safe (honest zeros)', snatcher.includes('signalsTableMissing'));
+check('no secret values in status payload', snatcher.includes('hasSession: !!process.env.TELEGRAM_SESSION')
+  && !snatcher.includes('session: process.env.TELEGRAM_SESSION')
+  && !snatcher.includes('apiHash:'));
+check('raw_text omitted from recent signals', !/SELECT s\.id[^`]*raw_text/.test(snatcher));
+
+const panel = readFileSync(new URL('../client/src/components/telegram-gold-panel.tsx', import.meta.url), 'utf8');
+check('panel testid + queryKey shape', panel.includes('data-testid="telegram-gold-panel"')
+  && panel.includes('queryKey: ["/api/telegram-gold/status"]'));
+check('panel honest pre-login copy', panel.includes('stays off until the Telegram login lands'));
+
+const weekly = readFileSync(new URL('../client/src/pages/weekly-strategy.tsx', import.meta.url), 'utf8');
+check('panel mounted on paper tab', weekly.includes('<TelegramGoldPanel />'));
+check('telegram source badge in paper tables', (weekly.match(/TELEGRAM<\/span>/g) ?? []).length >= 2);
 
 console.log(failures ? `\n${failures} FAIL` : '\nALL PASS');
 process.exit(failures ? 1 : 0);

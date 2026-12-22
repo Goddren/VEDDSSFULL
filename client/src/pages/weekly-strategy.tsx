@@ -38,6 +38,7 @@ import { TradePerformanceCard, TodayReviewPanel } from "@/components/trade-perfo
 import { FxModelsPanel, PropSimCard } from "@/components/fx-models-panel";
 import { PracticeCostPanel } from "@/components/engine-safeguards-panel";
 import { OrbSignalChartDialog, parseOrbSignalMessage, type OrbSignalLevels } from "@/components/orb-signal-chart";
+import { TelegramGoldPanel } from "@/components/telegram-gold-panel";
 
 const POPULAR_PAIRS = [
   "EURUSD", "GBPUSD", "USDJPY", "USDCHF", "AUDUSD", "NZDUSD", "USDCAD",
@@ -7390,6 +7391,9 @@ export default function WeeklyStrategyPage() {
               </div>
             </div>
 
+            {/* Telegram Gold grading lane — status + record (Dec 21, 2026) */}
+            <TelegramGoldPanel />
+
             {/* Open Positions */}
             <div className="rounded-2xl border border-gray-800 bg-[#0D1117] overflow-hidden">
               <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800">
@@ -7422,7 +7426,7 @@ export default function WeeklyStrategyPage() {
                     <tbody className="divide-y divide-gray-800/50">
                       {openPaperTrades.map((t: any) => (
                         <tr key={t.id} className="hover:bg-gray-800/30">
-                          <td className="px-4 py-2.5 font-mono font-bold text-white">{t.pair}</td>
+                          <td className="px-4 py-2.5 font-mono font-bold text-white">{t.pair}{t.source === 'telegram' && <span className="ml-1.5 rounded-full border border-sky-400/30 bg-sky-500/15 px-1.5 py-px align-middle font-sans text-[8.5px] font-bold tracking-wide text-sky-300">TELEGRAM</span>}</td>
                           <td className="px-4 py-2.5">
                             <span className={`font-bold ${t.direction === 'BUY' ? 'text-emerald-400' : 'text-red-400'}`}>{t.direction}</span>
                           </td>
@@ -7486,7 +7490,7 @@ export default function WeeklyStrategyPage() {
                     <tbody className="divide-y divide-gray-800/50">
                       {closedPaperTrades.slice(0, 50).map((t: any) => (
                         <tr key={t.id} className="hover:bg-gray-800/30">
-                          <td className="px-4 py-2.5 font-mono font-bold text-white">{t.pair}</td>
+                          <td className="px-4 py-2.5 font-mono font-bold text-white">{t.pair}{t.source === 'telegram' && <span className="ml-1.5 rounded-full border border-sky-400/30 bg-sky-500/15 px-1.5 py-px align-middle font-sans text-[8.5px] font-bold tracking-wide text-sky-300">TELEGRAM</span>}</td>
                           <td className="px-4 py-2.5">
                             <span className={`font-bold ${t.direction === 'BUY' ? 'text-emerald-400' : 'text-red-400'}`}>{t.direction}</span>
                           </td>
