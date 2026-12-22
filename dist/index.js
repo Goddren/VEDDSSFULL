@@ -43034,9 +43034,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "acd446e9-dirty";
-    BUILD_BRANCH = "feat/telegram-login-panel";
-    BUILT_AT = "2026-12-22T03:25:47.265Z";
+    BUILD_COMMIT = "00d2ed0f-dirty";
+    BUILD_BRANCH = "fix/signal-receiver-ea-v201";
+    BUILT_AT = "2026-12-22T04:15:52.624Z";
   }
 });
 

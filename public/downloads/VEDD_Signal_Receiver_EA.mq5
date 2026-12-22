@@ -3,30 +3,39 @@
 //|                                    Copyright 2024, VEDD AI       |
 //|                                    https://vedd.ai               |
 //+------------------------------------------------------------------+
-//  v2.00 — Full bug-fix release
-//  Fixes applied vs v1.00:
-//   BUG 1  — Signal marked processed BEFORE execution (lost on crash/restart)
-//   BUG 2  — OrderSend bool return ≠ trade success; retcode was ignored
-//   BUG 3  — positionId field ignored; closed first symbol match instead of specific ticket
-//   BUG 4  — ZeroMemory(result) missing in ExecuteCloseSignal
-//   BUG 5  — Loop exited after first close match; multiple positions not handled
-//   BUG 6  — MODIFY sent non-normalized, unvalidated SL/TP to broker
-//   BUG 7  — searchFrom advanced only 10 chars; same signal re-parsed as duplicates
-//   BUG 8  — ExtractStringValue had no end-of-object bound; values bled across signals
-//   BUG 9  — StringToCharArray omitted null terminator; ConfirmSignal JSON truncated
-//   BUG 11 — NormalizeSymbol stripped dots before suffix-matching (contradictory)
-//   BUG 12 — Hardcoded ORDER_FILLING_IOC unsupported on many brokers
-//   BUG 13 — Close/Modify had no magic number filter; could touch foreign EA positions
-//   BUG 14 — RetryAttempts input declared but never used for trade execution
-//   BUG 15 — ExecuteCloseAllPositions used index-based loop unsafe during close
+//  v2.01 -- Compile-fix release (pure ASCII for MetaEditor)
+//  Fixes vs v2.00:
+//   - All non-ASCII characters (em dashes, box-drawing, symbols)
+//     replaced with ASCII equivalents in comments and strings.
+//   - Removed MQL4-only "#property strict" directive.
+//   - MagicNumber cast to ulong for request.magic assignments.
+//   - ConfirmSignal sends exact JSON byte length, no null terminator.
+//   - Close / CloseAll deal requests now set broker filling mode
+//     via shared GetFillingMode() helper (same as Open).
+//   - ExecuteCloseAllPositions now actually filters by MagicNumber.
+//   - Close volume normalized to broker lot step / minimum.
+//  v2.00 bug fixes (retained):
+//   BUG 1  - Signal marked processed BEFORE execution (lost on crash)
+//   BUG 2  - OrderSend bool return != trade success; retcode ignored
+//   BUG 3  - positionId ignored; closed first symbol match
+//   BUG 4  - ZeroMemory(result) missing in ExecuteCloseSignal
+//   BUG 5  - Loop exited after first close match
+//   BUG 6  - MODIFY sent non-normalized, unvalidated SL/TP
+//   BUG 7  - searchFrom advanced only 10 chars; duplicate re-parse
+//   BUG 8  - ExtractStringValue had no end-of-object bound
+//   BUG 9  - ConfirmSignal JSON body length handling
+//   BUG 11 - NormalizeSymbol stripped dots before suffix-matching
+//   BUG 12 - Hardcoded ORDER_FILLING_IOC unsupported on many brokers
+//   BUG 13 - Close/Modify had no magic number filter
+//   BUG 14 - RetryAttempts input declared but never used
+//   BUG 15 - ExecuteCloseAllPositions index loop unsafe during close
 //+------------------------------------------------------------------+
 #property copyright "Copyright 2024, VEDD AI"
 #property link      "https://vedd.ai"
-#property version   "2.00"
+#property version   "2.01"
 #property description "Receives trade signals from VEDD AI Live Trading Engine"
 #property description "and executes them automatically on your MT5 account."
 #property description "Runs alongside the Chart Data EA without conflicts."
-#property strict
 
 input string   ServerURL             = "https://your-replit-url.repl.co";
 input string   APIKey                = "";
@@ -44,19 +53,52 @@ input int      RetryDelayMs          = 1000;
 input bool     EnableLogging         = true;
 input long     MagicNumber           = 202500; // Only touch positions with this magic
 
-datetime lastPollTime  = 0;
-int      pollCount     = 0;
+datetime lastPollTime   = 0;
+int      pollCount      = 0;
 int      tradesExecuted = 0;
-int      tradesFailed  = 0;
-string   lastError     = "";
+int      tradesFailed   = 0;
+string   lastError      = "";
 string   processedSignals[];
 int      processedCount = 0;
+
+//+------------------------------------------------------------------+
+//| Shared helpers                                                   |
+//+------------------------------------------------------------------+
+// Detect broker-supported filling mode instead of hardcoding IOC.
+// ORDER_FILLING_IOC is not supported on many brokers and causes
+// silent rejection. Used by Open, Close, and CloseAll.
+ENUM_ORDER_TYPE_FILLING GetFillingMode(string symbol)
+{
+   int fillingFlags = (int)SymbolInfoInteger(symbol, SYMBOL_FILLING_MODE);
+   if((fillingFlags & SYMBOL_FILLING_IOC) != 0)
+      return ORDER_FILLING_IOC;
+   if((fillingFlags & SYMBOL_FILLING_FOK) != 0)
+      return ORDER_FILLING_FOK;
+   return ORDER_FILLING_RETURN;
+}
+
+// Normalize a volume to the broker's lot step and minimum.
+// Rounding is DOWN to the step so a partial close never exceeds
+// the requested amount; if that rounds below the minimum, the
+// minimum is used (caller caps against position volume).
+double NormalizeVolume(string symbol, double volume)
+{
+   double volMin  = SymbolInfoDouble(symbol, SYMBOL_VOLUME_MIN);
+   double volMax  = SymbolInfoDouble(symbol, SYMBOL_VOLUME_MAX);
+   double lotStep = SymbolInfoDouble(symbol, SYMBOL_VOLUME_STEP);
+   if(lotStep > 0)
+      volume = MathFloor(volume / lotStep + 0.0000001) * lotStep;
+   if(volume < volMin) volume = volMin;
+   if(volMax > 0 && volume > volMax) volume = volMax;
+   // Clean up floating point dust (e.g. 0.30000000004)
+   return NormalizeDouble(volume, 8);
+}
 
 //+------------------------------------------------------------------+
 int OnInit()
 {
    Print("===========================================");
-   Print("VEDD Signal Receiver EA v2.00 initialized");
+   Print("VEDD Signal Receiver EA v2.01 initialized");
    Print("===========================================");
    Print("Server URL: ",        ServerURL);
    Print("Poll Interval: ",     PollIntervalSeconds, " seconds");
@@ -76,7 +118,7 @@ int OnInit()
    }
 
    EventSetTimer(PollIntervalSeconds);
-   Print("Signal polling started — checking every ", PollIntervalSeconds, " seconds");
+   Print("Signal polling started - checking every ", PollIntervalSeconds, " seconds");
    return(INIT_SUCCEEDED);
 }
 
@@ -127,7 +169,7 @@ void PollForSignals()
 
    if(StringFind(response, "\"signals\"") < 0) return;
 
-   // ── Parse all signals from JSON response ──────────────────────────
+   // Parse all signals from JSON response
    string signalIds[];
    string symbols[];
    string directions[];
@@ -159,12 +201,12 @@ void PollForSignals()
                " | PosID: ", positionIds[i]);
 
       // BUG 1 FIX: Do NOT mark processed here. Mark it after we know the outcome.
-      // Previously the signal was poisoned before the trade attempt — a crash or
+      // Previously the signal was poisoned before the trade attempt - a crash or
       // restart would cause permanent signal loss with no execution.
 
       if(!AutoExecute)
       {
-         Print("Auto-execute OFF — signal logged but not traded");
+         Print("Auto-execute OFF - signal logged but not traded");
          MarkSignalProcessed(signalIds[i]);
          ConfirmSignal(signalIds[i], false);
          continue;
@@ -215,11 +257,8 @@ bool ExecuteOpenSignal(string symbol, string direction, double lots,
    }
 
    double lotSize = UseSignalLotSize ? lots : DefaultLotSize;
-   if(lotSize > MaxLotSize)   lotSize = MaxLotSize;
-   double volMin  = SymbolInfoDouble(mt5Symbol, SYMBOL_VOLUME_MIN);
-   double lotStep = SymbolInfoDouble(mt5Symbol, SYMBOL_VOLUME_STEP);
-   if(lotSize < volMin) lotSize = volMin;
-   if(lotStep > 0) lotSize = MathFloor(lotSize / lotStep) * lotStep;
+   if(lotSize > MaxLotSize) lotSize = MaxLotSize;
+   lotSize = NormalizeVolume(mt5Symbol, lotSize);
 
    ENUM_ORDER_TYPE orderType;
    double brokerPrice;
@@ -243,7 +282,7 @@ bool ExecuteOpenSignal(string symbol, string direction, double lots,
    double point   = SymbolInfoDouble(mt5Symbol, SYMBOL_POINT);
    double pipSize = (digits == 3 || digits == 5) ? point * 10 : point;
 
-   if(signalEntry > 0 && MaxPriceDeviationPips > 0)
+   if(signalEntry > 0 && MaxPriceDeviationPips > 0 && pipSize > 0)
    {
       double priceDiffPips = MathAbs(brokerPrice - signalEntry) / pipSize;
       if(priceDiffPips > MaxPriceDeviationPips)
@@ -271,16 +310,8 @@ bool ExecuteOpenSignal(string symbol, string direction, double lots,
       }
    }
 
-   // BUG 12 FIX: Detect broker-supported filling mode instead of hardcoding IOC.
-   // ORDER_FILLING_IOC is not supported on many brokers and causes silent rejection.
-   ENUM_ORDER_TYPE_FILLING fillingMode = ORDER_FILLING_FOK;
-   int fillingFlags = (int)SymbolInfoInteger(mt5Symbol, SYMBOL_FILLING_MODE);
-   if((fillingFlags & SYMBOL_FILLING_IOC) != 0)
-      fillingMode = ORDER_FILLING_IOC;
-   else if((fillingFlags & SYMBOL_FILLING_FOK) != 0)
-      fillingMode = ORDER_FILLING_FOK;
-   else
-      fillingMode = ORDER_FILLING_RETURN;
+   // BUG 12 FIX: Detect broker-supported filling mode (shared helper).
+   ENUM_ORDER_TYPE_FILLING fillingMode = GetFillingMode(mt5Symbol);
 
    MqlTradeRequest request;
    MqlTradeResult  result;
@@ -292,14 +323,14 @@ bool ExecuteOpenSignal(string symbol, string direction, double lots,
    request.type         = orderType;
    request.sl           = finalSL;
    request.tp           = finalTP;
-   request.deviation    = MaxSlippage;
-   request.magic        = MagicNumber;
+   request.deviation    = (ulong)MaxSlippage;
+   request.magic        = (ulong)MagicNumber;
    request.comment      = "VEDD AI Live Signal";
    request.type_filling = fillingMode;
 
    // BUG 14 FIX: Use RetryAttempts for requote/off-quotes retry loop.
-   // Previously the input was declared but never actually used.
-   for(int attempt = 0; attempt < RetryAttempts; attempt++)
+   int attempts = (RetryAttempts > 0) ? RetryAttempts : 1;
+   for(int attempt = 0; attempt < attempts; attempt++)
    {
       if(attempt > 0) Sleep(RetryDelayMs);
 
@@ -311,8 +342,6 @@ bool ExecuteOpenSignal(string symbol, string direction, double lots,
       ZeroMemory(result);
 
       // BUG 2 FIX: Check result.retcode, not just OrderSend() bool.
-      // OrderSend returning true only means the request was dispatched —
-      // the retcode tells us if it was actually filled.
       bool sent = OrderSend(request, result);
       if(sent && result.retcode == TRADE_RETCODE_DONE)
       {
@@ -336,16 +365,17 @@ bool ExecuteOpenSignal(string symbol, string direction, double lots,
 }
 
 //+------------------------------------------------------------------+
-// BUG 3 FIX: Accept positionId to target the specific ticket when provided.
-// BUG 4 FIX: Added ZeroMemory(result) before OrderSend.
-// BUG 5 FIX: Loop no longer returns on first match — handles multiple positions.
-// BUG 13 FIX: Checks magic number so foreign EA positions are never touched.
+// BUG 3 FIX: Accept positionId to target the specific ticket.
+// BUG 4 FIX: ZeroMemory(result) before OrderSend.
+// BUG 5 FIX: Handles multiple positions.
+// BUG 13 FIX: Magic number filter.
+// v2.01: type_filling set; close volume normalized to lot step/min.
 bool ExecuteCloseSignal(string symbol, double lots, ulong positionId = 0)
 {
    string mt5Symbol = NormalizeSymbol(symbol);
 
-   // BUG 15 FIX pattern: collect tickets first so the loop is stable
-   // even as PositionsTotal() shrinks during the iteration.
+   // Collect tickets first so the loop is stable even as
+   // PositionsTotal() shrinks during iteration.
    ulong tickets[];
    int   total = PositionsTotal();
    int   collected = 0;
@@ -354,10 +384,11 @@ bool ExecuteCloseSignal(string symbol, double lots, ulong positionId = 0)
    for(int i = 0; i < total; i++)
    {
       ulong t = PositionGetTicket(i);
+      if(t == 0) continue;
       if(!PositionSelectByTicket(t)) continue;
       if(PositionGetString(POSITION_SYMBOL) != mt5Symbol) continue;
-      if(PositionGetInteger(POSITION_MAGIC) != MagicNumber) continue; // BUG 13 FIX
-      if(positionId > 0 && t != positionId) continue; // BUG 3 FIX: specific ticket
+      if(PositionGetInteger(POSITION_MAGIC) != MagicNumber) continue;
+      if(positionId > 0 && t != positionId) continue;
       tickets[collected++] = t;
    }
    ArrayResize(tickets, collected);
@@ -365,7 +396,7 @@ bool ExecuteCloseSignal(string symbol, double lots, ulong positionId = 0)
    if(collected == 0)
    {
       Print("CLOSE: No matching position found for ", mt5Symbol,
-            positionId > 0 ? (" ticket=" + IntegerToString((int)positionId)) : "");
+            positionId > 0 ? (" ticket=" + IntegerToString((long)positionId)) : "");
       return false;
    }
 
@@ -375,8 +406,11 @@ bool ExecuteCloseSignal(string symbol, double lots, ulong positionId = 0)
       ulong ticket = tickets[j];
       if(!PositionSelectByTicket(ticket)) continue;
 
-      double vol = (lots > 0 && lots < PositionGetDouble(POSITION_VOLUME))
-                  ? lots : PositionGetDouble(POSITION_VOLUME);
+      double posVol = PositionGetDouble(POSITION_VOLUME);
+      double vol = (lots > 0 && lots < posVol) ? lots : posVol;
+      vol = NormalizeVolume(mt5Symbol, vol);
+      if(vol > posVol) vol = posVol; // never close more than the position
+
       ENUM_ORDER_TYPE closeType = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY)
                                   ? ORDER_TYPE_SELL : ORDER_TYPE_BUY;
       double closePrice = (closeType == ORDER_TYPE_SELL)
@@ -385,19 +419,20 @@ bool ExecuteCloseSignal(string symbol, double lots, ulong positionId = 0)
 
       MqlTradeRequest request;
       MqlTradeResult  result;
-      ZeroMemory(request); // BUG 4 FIX: both zeroed
+      ZeroMemory(request);
       ZeroMemory(result);
 
-      request.action   = TRADE_ACTION_DEAL;
-      request.position = ticket;
-      request.symbol   = mt5Symbol;
-      request.volume   = vol;
-      request.type     = closeType;
-      request.price    = closePrice;
-      request.deviation = MaxSlippage;
-      request.magic    = MagicNumber;
+      request.action       = TRADE_ACTION_DEAL;
+      request.position     = ticket;
+      request.symbol       = mt5Symbol;
+      request.volume       = vol;
+      request.type         = closeType;
+      request.price        = closePrice;
+      request.deviation    = (ulong)MaxSlippage;
+      request.magic        = (ulong)MagicNumber;
+      request.type_filling = GetFillingMode(mt5Symbol);
 
-      bool sent = OrderSend(request, result); // BUG 2 FIX: check retcode
+      bool sent = OrderSend(request, result);
       if(sent && result.retcode == TRADE_RETCODE_DONE)
       {
          if(EnableLogging) Print("CLOSE executed: ticket=", ticket, " ", mt5Symbol);
@@ -409,15 +444,14 @@ bool ExecuteCloseSignal(string symbol, double lots, ulong positionId = 0)
          allOk = false;
       }
 
-      if(lots > 0) break; // partial close — stop after the first match
+      if(lots > 0) break; // partial close - stop after the first match
    }
    return allOk;
 }
 
 //+------------------------------------------------------------------+
-// BUG 6 FIX: Normalize SL/TP to broker digit precision before sending.
-// BUG 13 FIX: Only modify positions opened by this EA (magic number check).
-// BUG 3 FIX: Accept positionId for precise targeting.
+// BUG 6 FIX: Normalize SL/TP to broker digit precision.
+// BUG 13 FIX: Magic number filter. BUG 3 FIX: positionId targeting.
 bool ExecuteModifySignal(string symbol, double sl, double tp, ulong positionId = 0)
 {
    string mt5Symbol = NormalizeSymbol(symbol);
@@ -426,10 +460,11 @@ bool ExecuteModifySignal(string symbol, double sl, double tp, ulong positionId =
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
+      if(ticket == 0) continue;
       if(!PositionSelectByTicket(ticket)) continue;
       if(PositionGetString(POSITION_SYMBOL) != mt5Symbol) continue;
-      if(PositionGetInteger(POSITION_MAGIC) != MagicNumber) continue; // BUG 13 FIX
-      if(positionId > 0 && ticket != positionId) continue;            // BUG 3 FIX
+      if(PositionGetInteger(POSITION_MAGIC) != MagicNumber) continue;
+      if(positionId > 0 && ticket != positionId) continue;
 
       MqlTradeRequest request;
       MqlTradeResult  result;
@@ -439,12 +474,11 @@ bool ExecuteModifySignal(string symbol, double sl, double tp, ulong positionId =
       request.action   = TRADE_ACTION_SLTP;
       request.position = ticket;
       request.symbol   = mt5Symbol;
-      // BUG 6 FIX: NormalizeDouble to broker precision; 0 means "leave unchanged"
       request.sl = (sl > 0) ? NormalizeDouble(sl, digits) : PositionGetDouble(POSITION_SL);
       request.tp = (tp > 0) ? NormalizeDouble(tp, digits) : PositionGetDouble(POSITION_TP);
-      request.magic = MagicNumber;
+      request.magic = (ulong)MagicNumber;
 
-      bool sent = OrderSend(request, result); // BUG 2 FIX: check retcode
+      bool sent = OrderSend(request, result);
       if(sent && result.retcode == TRADE_RETCODE_DONE)
       {
          if(EnableLogging)
@@ -460,30 +494,39 @@ bool ExecuteModifySignal(string symbol, double sl, double tp, ulong positionId =
 }
 
 //+------------------------------------------------------------------+
-// BUG 15 FIX: Collect all tickets into a fixed array before the close loop
-// so that shrinking PositionsTotal() mid-loop doesn't cause index shifts.
-// BUG 13 FIX: Only close positions with the EA's magic number.
+// BUG 15 FIX: Snapshot tickets before the close loop.
+// BUG 13 / v2.01 FIX: Only close positions with this EA's magic
+// number - foreign EA / manual positions are never touched.
+// v2.01: type_filling set on every close deal request.
 bool ExecuteCloseAllPositions()
 {
-   // Snapshot all tickets first
    int   total = PositionsTotal();
    ulong tickets[];
    ArrayResize(tickets, total);
-   for(int i = 0; i < total; i++)
-      tickets[i] = PositionGetTicket(i);
+   int collected = 0;
 
-   if(total == 0) { Print("CLOSE_ALL: No open positions."); return true; }
+   for(int i = 0; i < total; i++)
+   {
+      ulong t = PositionGetTicket(i);
+      if(t == 0) continue;
+      if(!PositionSelectByTicket(t)) continue;
+      if(PositionGetInteger(POSITION_MAGIC) != MagicNumber) continue;
+      tickets[collected++] = t;
+   }
+   ArrayResize(tickets, collected);
+
+   if(collected == 0) { Print("CLOSE_ALL: No open VEDD positions."); return true; }
 
    int closed = 0;
    int failed = 0;
 
-   for(int i = 0; i < total; i++)
+   for(int i = 0; i < collected; i++)
    {
       ulong ticket = tickets[i];
       if(!PositionSelectByTicket(ticket)) continue;
 
       string sym    = PositionGetString(POSITION_SYMBOL);
-      double vol    = PositionGetDouble(POSITION_VOLUME);
+      double vol    = NormalizeVolume(sym, PositionGetDouble(POSITION_VOLUME));
       ENUM_POSITION_TYPE posType = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
 
       MqlTradeRequest request;
@@ -491,17 +534,18 @@ bool ExecuteCloseAllPositions()
       ZeroMemory(request);
       ZeroMemory(result);
 
-      request.action   = TRADE_ACTION_DEAL;
-      request.position = ticket;
-      request.symbol   = sym;
-      request.volume   = vol;
-      request.type     = (posType == POSITION_TYPE_BUY) ? ORDER_TYPE_SELL : ORDER_TYPE_BUY;
-      request.price    = (request.type == ORDER_TYPE_SELL)
-                        ? SymbolInfoDouble(sym, SYMBOL_BID)
-                        : SymbolInfoDouble(sym, SYMBOL_ASK);
-      request.deviation = MaxSlippage;
-      request.magic    = MagicNumber;
-      request.comment  = "VEDD_EMERGENCY_STOP";
+      request.action       = TRADE_ACTION_DEAL;
+      request.position     = ticket;
+      request.symbol       = sym;
+      request.volume       = vol;
+      request.type         = (posType == POSITION_TYPE_BUY) ? ORDER_TYPE_SELL : ORDER_TYPE_BUY;
+      request.price        = (request.type == ORDER_TYPE_SELL)
+                           ? SymbolInfoDouble(sym, SYMBOL_BID)
+                           : SymbolInfoDouble(sym, SYMBOL_ASK);
+      request.deviation    = (ulong)MaxSlippage;
+      request.magic        = (ulong)MagicNumber;
+      request.comment      = "VEDD_EMERGENCY_STOP";
+      request.type_filling = GetFillingMode(sym);
 
       bool sent = OrderSend(request, result);
       if(sent && result.retcode == TRADE_RETCODE_DONE)
@@ -530,12 +574,12 @@ bool ExecuteCloseAllPositions()
    }
 
    Print("CLOSE_ALL complete: Closed=", closed, " Failed=", failed,
-         " of ", total, " positions");
+         " of ", collected, " positions");
    return (failed == 0);
 }
 
 //+------------------------------------------------------------------+
-// Index alias families — brokers name the same index differently:
+// Index alias families - brokers name the same index differently:
 // the S&P 500 is SPX500 on one broker, SP500 / US500 / SPX on
 // another. A server signal using any family name resolves to the
 // name THIS broker actually lists, instead of dying with
@@ -543,7 +587,8 @@ bool ExecuteCloseAllPositions()
 bool TryIndexFamily(string &fam[], string sym, string &resolved)
 {
    bool member = false;
-   for(int i = 0; i < ArraySize(fam); i++) if(fam[i] == sym) { member = true; break; }
+   for(int i = 0; i < ArraySize(fam); i++)
+      if(fam[i] == sym) { member = true; break; }
    if(!member) return false;
    for(int i = 0; i < ArraySize(fam); i++)
       if(SymbolInfoDouble(fam[i], SYMBOL_BID) > 0) { resolved = fam[i]; return true; }
@@ -563,9 +608,10 @@ string ResolveIndexAlias(string sym)
 }
 
 //+------------------------------------------------------------------+
-// BUG 11 FIX: Only strip "/" for forex pairs (EUR/USD → EURUSD).
-// Do NOT pre-strip dots/underscores — many brokers use them in symbol names
-// and stripping them before suffix-matching produces wrong names.
+// BUG 11 FIX: Only strip "/" for forex pairs (EUR/USD -> EURUSD).
+// Do NOT pre-strip dots/underscores - many brokers use them in
+// symbol names and stripping them before suffix-matching produces
+// wrong names.
 string NormalizeSymbol(string symbol)
 {
    string sym = symbol;
@@ -581,8 +627,8 @@ string NormalizeSymbol(string symbol)
       if(SymbolInfoDouble(test, SYMBOL_BID) > 0) return test;
    }
 
-   // Index alias family (SP500 ↔ SPX500 ↔ US500…): the server's name may
-   // not exist on this broker while a sibling name does.
+   // Index alias family (SP500 / SPX500 / US500): the server's name
+   // may not exist on this broker while a sibling name does.
    string aliased = ResolveIndexAlias(sym);
    if(aliased != "") return aliased;
 
@@ -596,9 +642,10 @@ string NormalizeSymbol(string symbol)
 }
 
 //+------------------------------------------------------------------+
-// BUG 9 FIX: Use StringToCharArray without explicit length so the null
-// terminator is included. Previously the closing "}" of the JSON was
-// being cut off, making every confirm call send malformed JSON.
+// v2.01 FIX: Send the exact JSON length with NO trailing null
+// terminator. StringToCharArray(json, postData, 0, StringLen(json))
+// copies exactly the JSON characters, so the POST body is clean
+// JSON (a trailing 0 byte can break strict JSON parsers).
 void ConfirmSignal(string signalId, bool executed)
 {
    string url  = ServerURL + "/api/vedd-live-engine/mt5-signal-confirm";
@@ -610,21 +657,18 @@ void ConfirmSignal(string signalId, bool executed)
    string headers = "Content-Type: application/json\r\nX-API-Key: " + APIKey + "\r\n";
    string responseHeaders;
 
-   // BUG 9 FIX: No explicit length argument — StringToCharArray auto-sizes
-   // including the null terminator, so the full JSON body is always sent.
-   StringToCharArray(json, postData);
+   StringToCharArray(json, postData, 0, StringLen(json));
 
    int res = WebRequest("POST", url, headers, 5000, postData, result, responseHeaders);
    if(res != 200 && EnableLogging)
-      Print("Failed to confirm signal ", signalId, " — HTTP ", res);
+      Print("Failed to confirm signal ", signalId, " - HTTP ", res);
 }
 
 //+------------------------------------------------------------------+
-// BUG 7 FIX: Advance searchFrom past the full parsed object, not just +10.
-//   With +10, StringFind re-found the same "id" key and duplicated signals.
-// BUG 8 FIX: Pass endPos to all Extract calls so values can't bleed
-//   from the current object into the next one.
-// BUG 3 FIX: positionIds array added; positionId field extracted per signal.
+// BUG 7 FIX: Advance searchFrom past the full parsed object.
+// BUG 8 FIX: Pass endPos to all Extract calls so values cannot
+//   bleed from the current object into the next one.
+// BUG 3 FIX: positionIds array added per signal.
 int ParseSignals(string json,
                  string &ids[],   string &syms[],  string &dirs[],  string &acts[],
                  double &lots[],  double &entries[], double &sls[],  double &tps[],
@@ -648,12 +692,9 @@ int ParseSignals(string json,
 
    while(count < maxSignals)
    {
-      // Find start of next signal object by locating "id" key
       int idPos = StringFind(json, "\"id\"", searchFrom);
       if(idPos < 0) break;
 
-      // BUG 8 FIX: Find the closing "}" of this signal object so all Extract
-      // calls are bounded and can't read fields from the next signal.
       int objEnd = StringFind(json, "}", idPos);
       if(objEnd < 0) objEnd = StringLen(json);
 
@@ -674,7 +715,6 @@ int ParseSignals(string json,
       if(lots[count] <= 0) lots[count] = DefaultLotSize;
 
       count++;
-      // BUG 7 FIX: Advance past the closing "}" of this object, not just +10.
       searchFrom = objEnd + 1;
    }
 
@@ -694,7 +734,7 @@ int ParseSignals(string json,
 }
 
 //+------------------------------------------------------------------+
-// BUG 8 FIX: endPos added as upper bound so field lookup can't bleed
+// BUG 8 FIX: endPos upper bound so field lookup cannot bleed
 // across object boundaries into the next signal's data.
 string ExtractStringValue(string json, string key, int startFrom, int endPos = -1)
 {
@@ -730,7 +770,7 @@ double ExtractNumericValue(string json, string key, int startFrom, int endPos = 
    if(keyPos < 0 || (endPos > 0 && keyPos > endPos)) return 0;
 
    int colonPos = StringFind(json, ":", keyPos + StringLen(search));
-   if(colonPos < 0) return 0;
+   if(keyPos < 0 || colonPos < 0) return 0;
 
    string numStr = "";
    int    pos    = colonPos + 1;
