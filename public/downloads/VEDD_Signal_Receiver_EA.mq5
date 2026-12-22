@@ -3,7 +3,10 @@
 //|                                    Copyright 2024, VEDD AI       |
 //|                                    https://vedd.ai               |
 //+------------------------------------------------------------------+
-//  v2.01 -- Compile-fix release (pure ASCII for MetaEditor)
+//  v2.02 -- Compile-fix release (pure ASCII for MetaEditor)
+//  v2.02: the MQL4 off-quotes retcode (undeclared in MQL5)
+//         replaced with TRADE_RETCODE_PRICE_OFF; retry also on
+//         TRADE_RETCODE_CONNECTION / TRADE_RETCODE_TIMEOUT.
 //  Fixes vs v2.00:
 //   - All non-ASCII characters (em dashes, box-drawing, symbols)
 //     replaced with ASCII equivalents in comments and strings.
@@ -32,7 +35,7 @@
 //+------------------------------------------------------------------+
 #property copyright "Copyright 2024, VEDD AI"
 #property link      "https://vedd.ai"
-#property version   "2.01"
+#property version   "2.02"
 #property description "Receives trade signals from VEDD AI Live Trading Engine"
 #property description "and executes them automatically on your MT5 account."
 #property description "Runs alongside the Chart Data EA without conflicts."
@@ -98,7 +101,7 @@ double NormalizeVolume(string symbol, double volume)
 int OnInit()
 {
    Print("===========================================");
-   Print("VEDD Signal Receiver EA v2.01 initialized");
+   Print("VEDD Signal Receiver EA v2.02 initialized");
    Print("===========================================");
    Print("Server URL: ",        ServerURL);
    Print("Poll Interval: ",     PollIntervalSeconds, " seconds");
@@ -358,8 +361,10 @@ bool ExecuteOpenSignal(string symbol, string direction, double lots,
 
       // Only retry on transient requote/price-change errors
       if(retcode != TRADE_RETCODE_REQUOTE &&
-         retcode != TRADE_RETCODE_OFFQUOTES &&
-         retcode != TRADE_RETCODE_PRICE_CHANGED) break;
+         retcode != TRADE_RETCODE_PRICE_OFF &&
+         retcode != TRADE_RETCODE_PRICE_CHANGED &&
+         retcode != TRADE_RETCODE_CONNECTION &&
+         retcode != TRADE_RETCODE_TIMEOUT) break;
    }
    return false;
 }
