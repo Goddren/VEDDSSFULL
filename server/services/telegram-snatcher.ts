@@ -17,11 +17,16 @@
 //   TELEGRAM_CHATS (comma-separated usernames, default "goldtradermo"),
 //   TELEGRAM_PAPER_USER_ID (default 1), TELEGRAM_PAPER_LOT (default 0.01).
 // Without credentials it logs once and stays off — never blocks boot.
+// In-panel login (Dec 21, 2026): Chris can also log in from the Telegram
+// Gold panel; credentials/session then persist encrypted in
+// telegram_credential_store (env still wins). Kill switch
+// TELEGRAM_LOGIN_PANEL=off disables the panel login only.
 
-import { TelegramClient } from 'telegram';
+import { TelegramClient, Api, password as tgPassword } from 'telegram';
 import { StringSession } from 'telegram/sessions/index.js';
 import { db } from '../db';
 import { sql } from 'drizzle-orm';
+import { encryptApiSecret, decryptApiSecret } from '../cryptocom';
 
 export interface ParsedSignal {
   pair: string;
@@ -145,6 +150,7 @@ export function telegramGradingLaneOn(): boolean {
 
 let started = false;
 let client: TelegramClient | null = null;
+let pollInterval: ReturnType<typeof setInterval> | null = null;
 
 // ── Connection state (Dec 21, 2026 — Telegram Gold panel) ──────────────────
 // The lane was invisible in the app: no page, no status light, and the
@@ -239,11 +245,19 @@ export async function getTelegramGoldStatus(userId: number): Promise<any> {
     },
     openPositions: [] as any[],
     recentSignals: [] as any[],
+    login: null as any,
     note: '',
   };
   if (userId !== ownerId) {
     return { ...base, note: 'Telegram gold grading is an owner lane — no counts for this account.' };
   }
+  // In-panel login (Dec 21, 2026): credentials/session may live in the
+  // encrypted store instead of env. Presence booleans only — never values.
+  const stored = await loadStoredTelegramCreds().catch(() => null);
+  base.hasApiId = base.hasApiId || !!stored?.apiId;
+  base.hasApiHash = base.hasApiHash || !!stored?.apiHash;
+  base.hasSession = base.hasSession || !!stored?.session;
+  (base as any).login = getTelegramLoginState();
 
   let signalsTableMissing = false;
   try {
@@ -324,6 +338,343 @@ export async function getTelegramGoldStatus(userId: number): Promise<any> {
       ? 'Not connected — no Telegram session saved yet, so nothing has graded. Login lands the session, then the first graded signal is the proof.'
       : 'Not connected right now — counts below are the recorded grading history. Nothing new grades until the session connects.';
   return base;
+}
+
+// ── In-panel Telegram login (Dec 21, 2026, Chris's direction) ─────────────
+// The lane stayed off because the only login path was a script on the Vultr
+// box behind SSH. Now Chris logs in from the Telegram Gold panel: phone →
+// Telegram sends the code → he types it in the app → session saves on the
+// server and the snatcher (re)starts in-process. No SSH, no code in chat.
+//
+// Secrets discipline: api id/hash, phone, code, 2FA password, and the
+// session string are never logged, never returned by any endpoint, and
+// never stored in plaintext. Persisted credentials/session are encrypted
+// with the same AES helper as broker secrets (cryptocom.ts) in
+// telegram_credential_store; env vars, when set, still win. Owner lane
+// only. Kill switch: TELEGRAM_LOGIN_PANEL=off.
+
+export class TelegramLoginError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function telegramOwnerId(): number {
+  return parseInt(process.env.TELEGRAM_PAPER_USER_ID || '1', 10);
+}
+
+function assertTelegramOwner(userId: number): void {
+  if (userId !== telegramOwnerId()) {
+    throw new TelegramLoginError(403, 'Telegram login is an owner lane.');
+  }
+  if (process.env.TELEGRAM_LOGIN_PANEL === 'off') {
+    throw new TelegramLoginError(409, 'In-panel Telegram login is switched off (TELEGRAM_LOGIN_PANEL=off).');
+  }
+  if (process.env.TELEGRAM_SNATCHER === 'off') {
+    throw new TelegramLoginError(409, 'Telegram snatcher is switched off (TELEGRAM_SNATCHER=off).');
+  }
+}
+
+interface StoredTelegramCreds {
+  apiId: number | null;
+  apiHash: string | null;
+  session: string | null;
+}
+
+async function ensureCredsTable(): Promise<void> {
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS telegram_credential_store (
+      id integer PRIMARY KEY,
+      api_id_enc text,
+      api_hash_enc text,
+      session_enc text,
+      updated_at timestamp NOT NULL DEFAULT now()
+    )`);
+}
+
+export async function loadStoredTelegramCreds(): Promise<StoredTelegramCreds> {
+  await ensureCredsTable();
+  const rows = rowsOf(await db.execute(sql`
+    SELECT api_id_enc, api_hash_enc, session_enc
+    FROM telegram_credential_store WHERE id = 1 LIMIT 1`));
+  const r = rows[0];
+  if (!r) return { apiId: null, apiHash: null, session: null };
+  const dec = (v: any): string | null => {
+    if (!v) return null;
+    try { return decryptApiSecret(String(v)); } catch { return null; }
+  };
+  const apiIdRaw = dec(r.api_id_enc);
+  return {
+    apiId: apiIdRaw ? parseInt(apiIdRaw, 10) || null : null,
+    apiHash: dec(r.api_hash_enc),
+    session: dec(r.session_enc),
+  };
+}
+
+async function saveStoredTelegramCreds(creds: {
+  apiId: number; apiHash: string; session: string;
+}): Promise<void> {
+  await ensureCredsTable();
+  await db.execute(sql`
+    INSERT INTO telegram_credential_store (id, api_id_enc, api_hash_enc, session_enc, updated_at)
+    VALUES (1, ${encryptApiSecret(String(creds.apiId))},
+      ${encryptApiSecret(creds.apiHash)}, ${encryptApiSecret(creds.session)}, now())
+    ON CONFLICT (id) DO UPDATE SET
+      api_id_enc = EXCLUDED.api_id_enc,
+      api_hash_enc = EXCLUDED.api_hash_enc,
+      session_enc = EXCLUDED.session_enc,
+      updated_at = now()`);
+}
+
+/** Env wins; encrypted store fills the gaps (panel login path). */
+async function resolveTelegramCreds(): Promise<StoredTelegramCreds> {
+  const stored = await loadStoredTelegramCreds().catch(
+    () => ({ apiId: null, apiHash: null, session: null } as StoredTelegramCreds));
+  return {
+    apiId: parseInt(process.env.TELEGRAM_API_ID || '0', 10) || stored.apiId,
+    apiHash: process.env.TELEGRAM_API_HASH || stored.apiHash,
+    session: process.env.TELEGRAM_SESSION || stored.session,
+  };
+}
+
+// Pure input validation — exported for checks. Returns normalized value or
+// throws TelegramLoginError with a plain-words message (never echoes input).
+export function normalizeTelegramPhone(raw: unknown): string {
+  const phone = String(raw ?? '').replace(/[\s\-()]/g, '');
+  if (!/^\+?[1-9]\d{7,14}$/.test(phone)) {
+    throw new TelegramLoginError(400, 'Enter the phone number with country code, like +1 918 555 0123.');
+  }
+  return phone.startsWith('+') ? phone : `+${phone}`;
+}
+
+export function normalizeTelegramCode(raw: unknown): string {
+  const code = String(raw ?? '').replace(/\s/g, '');
+  if (!/^\d{5,6}$/.test(code)) {
+    throw new TelegramLoginError(400, 'The Telegram code is 5–6 digits — check the Telegram app and type it exactly.');
+  }
+  return code;
+}
+
+export function normalizeTelegramApiCreds(
+  rawApiId: unknown, rawApiHash: unknown,
+): { apiId: number; apiHash: string } {
+  const apiId = parseInt(String(rawApiId ?? ''), 10);
+  const apiHash = String(rawApiHash ?? '').trim();
+  if (!apiId || apiId <= 0 || !/^[a-f0-9]{32}$/i.test(apiHash)) {
+    throw new TelegramLoginError(400,
+      'Telegram API id/hash missing or malformed — both come from my.telegram.org (API development tools).');
+  }
+  return { apiId, apiHash };
+}
+
+/** Map GramJS RPC errors to plain words. Never echoes secrets or inputs. */
+export function telegramLoginErrorMessage(err: any): { status: number; message: string } {
+  const code = String(err?.errorMessage ?? err?.message ?? '');
+  if (code.includes('PHONE_NUMBER_INVALID')) return { status: 400, message: 'Telegram says that phone number is invalid — check the country code.' };
+  if (code.includes('PHONE_NUMBER_BANNED')) return { status: 400, message: 'Telegram says that number is banned from signing in.' };
+  if (code.includes('API_ID_INVALID') || code.includes('API_ID_PUBLISHED_FLOOD')) return { status: 400, message: 'Telegram rejected the API id/hash — re-check them at my.telegram.org.' };
+  if (code.includes('PHONE_CODE_INVALID')) return { status: 400, message: 'That code is wrong — type the newest code Telegram sent.' };
+  if (code.includes('PHONE_CODE_EXPIRED')) return { status: 400, message: 'That code expired — tap send again for a fresh one.' };
+  if (code.includes('PASSWORD_HASH_INVALID')) return { status: 400, message: 'That 2FA password is wrong — try again.' };
+  const flood = code.match(/FLOOD_WAIT_(\d+)/);
+  if (flood) return { status: 429, message: `Telegram is rate-limiting sign-in — wait about ${Math.ceil(Number(flood[1]) / 60)} minute(s), then try again.` };
+  return { status: 502, message: 'Telegram sign-in hit a snag on their side — wait a moment and try again.' };
+}
+
+interface PendingTelegramLogin {
+  client: TelegramClient;
+  phone: string;
+  phoneCodeHash: string;
+  apiId: number;
+  apiHash: string;
+  stage: 'code' | 'password';
+  hint: string | null;
+  attempts: number;
+  expiresAt: number;
+}
+
+const TELEGRAM_LOGIN_TTL_MS = 5 * 60 * 1000;
+const TELEGRAM_LOGIN_MAX_ATTEMPTS = 5;
+let pendingLogin: PendingTelegramLogin | null = null;
+let lastLoginStartAt = 0;
+
+async function clearPendingLogin(): Promise<void> {
+  const p = pendingLogin;
+  pendingLogin = null;
+  if (p) {
+    try { await p.client.disconnect(); } catch { /* already gone */ }
+  }
+}
+
+function livePendingLogin(): PendingTelegramLogin {
+  if (!pendingLogin) {
+    throw new TelegramLoginError(409, 'No login in progress — enter your phone and tap send code first.');
+  }
+  if (Date.now() > pendingLogin.expiresAt) {
+    void clearPendingLogin();
+    throw new TelegramLoginError(409, 'That login timed out (codes go stale fast) — send a fresh code.');
+  }
+  return pendingLogin;
+}
+
+/** Panel-safe login state: stage + expiry + 2FA hint only. No phone/secrets. */
+export function getTelegramLoginState(): {
+  stage: 'idle' | 'code' | 'password';
+  expiresAt: string | null;
+  hint: string | null;
+} {
+  if (!pendingLogin || Date.now() > pendingLogin.expiresAt) {
+    return { stage: 'idle', expiresAt: null, hint: null };
+  }
+  return {
+    stage: pendingLogin.stage,
+    expiresAt: new Date(pendingLogin.expiresAt).toISOString(),
+    hint: pendingLogin.hint,
+  };
+}
+
+export async function startTelegramLogin(
+  userId: number,
+  input: { phone?: unknown; apiId?: unknown; apiHash?: unknown },
+): Promise<{ stage: 'code'; isCodeViaApp: boolean; expiresAt: string }> {
+  assertTelegramOwner(userId);
+  if (snatcherState.state === 'connected') {
+    throw new TelegramLoginError(409, 'Already connected — the lane is watching. No login needed.');
+  }
+  const phone = normalizeTelegramPhone(input.phone);
+  const existing = await resolveTelegramCreds();
+  const { apiId, apiHash } = existing.apiId && existing.apiHash
+    ? { apiId: existing.apiId, apiHash: existing.apiHash }
+    : normalizeTelegramApiCreds(input.apiId, input.apiHash);
+
+  const now = Date.now();
+  if (now - lastLoginStartAt < 30_000) {
+    throw new TelegramLoginError(429, 'Hold on — a code was just sent. Give it 30 seconds before resending.');
+  }
+  lastLoginStartAt = now;
+  await clearPendingLogin();
+
+  const loginClient = new TelegramClient(new StringSession(''), apiId, apiHash, {
+    connectionRetries: 5,
+    useWSS: true,
+  });
+  try {
+    await loginClient.connect();
+    const sent = await loginClient.sendCode({ apiId, apiHash }, phone);
+    pendingLogin = {
+      client: loginClient,
+      phone,
+      phoneCodeHash: sent.phoneCodeHash,
+      apiId,
+      apiHash,
+      stage: 'code',
+      hint: null,
+      attempts: 0,
+      expiresAt: now + TELEGRAM_LOGIN_TTL_MS,
+    };
+    console.log('[tg-login] code sent — waiting for panel entry (value never logged)');
+    return {
+      stage: 'code',
+      isCodeViaApp: !!sent.isCodeViaApp,
+      expiresAt: new Date(pendingLogin.expiresAt).toISOString(),
+    };
+  } catch (err: any) {
+    try { await loginClient.disconnect(); } catch { /* ignore */ }
+    const mapped = telegramLoginErrorMessage(err);
+    throw new TelegramLoginError(mapped.status, mapped.message);
+  }
+}
+
+async function finishTelegramLogin(p: PendingTelegramLogin): Promise<{ connected: boolean; state: string }> {
+  const session = String(p.client.session.save() ?? '');
+  if (!session) {
+    throw new TelegramLoginError(502, 'Telegram accepted the login but no session came back — try again.');
+  }
+  await saveStoredTelegramCreds({ apiId: p.apiId, apiHash: p.apiHash, session });
+  // Same-process pickup: env mirrors the store so status/readers agree.
+  process.env.TELEGRAM_API_ID = String(p.apiId);
+  process.env.TELEGRAM_API_HASH = p.apiHash;
+  process.env.TELEGRAM_SESSION = session;
+  await clearPendingLogin();
+  console.log('[tg-login] session saved encrypted — restarting snatcher');
+  await startTelegramSnatcher(true);
+  return { connected: snatcherState.state === 'connected', state: snatcherState.state };
+}
+
+function countLoginAttempt(p: PendingTelegramLogin): void {
+  p.attempts += 1;
+  if (p.attempts > TELEGRAM_LOGIN_MAX_ATTEMPTS) {
+    void clearPendingLogin();
+    throw new TelegramLoginError(429, 'Too many wrong tries — login reset. Send a fresh code.');
+  }
+}
+
+export async function verifyTelegramLoginCode(
+  userId: number, rawCode: unknown,
+): Promise<{ stage: 'password'; hint: string | null } | { stage: 'done'; connected: boolean; state: string }> {
+  assertTelegramOwner(userId);
+  const p = livePendingLogin();
+  if (p.stage !== 'code') {
+    throw new TelegramLoginError(409, 'Code already accepted — enter your 2FA password.');
+  }
+  const code = normalizeTelegramCode(rawCode);
+  countLoginAttempt(p);
+  try {
+    await p.client.invoke(new Api.auth.SignIn({
+      phoneNumber: p.phone,
+      phoneCodeHash: p.phoneCodeHash,
+      phoneCode: code,
+    }));
+  } catch (err: any) {
+    const errCode = String(err?.errorMessage ?? err?.message ?? '');
+    if (errCode.includes('SESSION_PASSWORD_NEEDED')) {
+      let hint: string | null = null;
+      try {
+        const pw = await p.client.invoke(new Api.account.GetPassword());
+        hint = (pw as any)?.hint || null;
+      } catch { /* hint is optional */ }
+      p.stage = 'password';
+      p.hint = hint;
+      p.attempts = 0;
+      p.expiresAt = Date.now() + TELEGRAM_LOGIN_TTL_MS;
+      return { stage: 'password', hint };
+    }
+    const mapped = telegramLoginErrorMessage(err);
+    throw new TelegramLoginError(mapped.status, mapped.message);
+  }
+  const done = await finishTelegramLogin(p);
+  return { stage: 'done', ...done };
+}
+
+export async function verifyTelegramLoginPassword(
+  userId: number, rawPassword: unknown,
+): Promise<{ stage: 'done'; connected: boolean; state: string }> {
+  assertTelegramOwner(userId);
+  const p = livePendingLogin();
+  if (p.stage !== 'password') {
+    throw new TelegramLoginError(409, 'Enter the Telegram code first.');
+  }
+  const password = String(rawPassword ?? '');
+  if (!password) throw new TelegramLoginError(400, 'Enter your Telegram 2FA password.');
+  countLoginAttempt(p);
+  try {
+    const pw = await p.client.invoke(new Api.account.GetPassword());
+    const check = await tgPassword.computeCheck(pw as any, password);
+    await p.client.invoke(new Api.auth.CheckPassword({ password: check }));
+  } catch (err: any) {
+    const mapped = telegramLoginErrorMessage(err);
+    throw new TelegramLoginError(mapped.status, mapped.message);
+  }
+  const done = await finishTelegramLogin(p);
+  return { stage: 'done', ...done };
+}
+
+export async function cancelTelegramLogin(userId: number): Promise<{ stage: 'idle' }> {
+  assertTelegramOwner(userId);
+  await clearPendingLogin();
+  return { stage: 'idle' };
 }
 
 async function ensureTable(): Promise<void> {
@@ -419,8 +770,18 @@ async function handleMessage(chat: string, messageId: number, text: string, mess
     ` SL ${parsed.stopLoss ?? '—'} TP ${parsed.takeProfit ?? '—'} (from ${chat} #${messageId}, trade ${tradeId})`);
 }
 
-export async function startTelegramSnatcher(): Promise<void> {
-  if (started) return;
+export async function startTelegramSnatcher(forceRestart = false): Promise<void> {
+  if (started && !forceRestart) return;
+  if (forceRestart) {
+    // Panel login landed a fresh session — tear the old (off/error) lane
+    // down cleanly and reconnect with the new credentials in-process.
+    if (pollInterval) { clearInterval(pollInterval); pollInterval = null; }
+    if (client) {
+      try { await client.disconnect(); } catch { /* already gone */ }
+      client = null;
+    }
+    started = false;
+  }
   started = true;
   snatcherState.startedAt = new Date().toISOString();
   snatcherState.chats = configuredChats();
@@ -430,9 +791,11 @@ export async function startTelegramSnatcher(): Promise<void> {
     console.log('[tg-snatcher] disabled via TELEGRAM_SNATCHER=off');
     return;
   }
-  const apiId = parseInt(process.env.TELEGRAM_API_ID || '0', 10);
-  const apiHash = process.env.TELEGRAM_API_HASH || '';
-  const session = process.env.TELEGRAM_SESSION || '';
+  // Env wins; panel-login credentials/session come from the encrypted store.
+  const resolved = await resolveTelegramCreds();
+  const apiId = resolved.apiId ?? 0;
+  const apiHash = resolved.apiHash ?? '';
+  const session = resolved.session ?? '';
   if (!apiId || !apiHash || !session) {
     const missing = [
       !apiId && 'TELEGRAM_API_ID',
@@ -486,7 +849,7 @@ export async function startTelegramSnatcher(): Promise<void> {
         }
       }
     };
-    setInterval(poll, 30_000);
+    pollInterval = setInterval(poll, 30_000);
   } catch (err: any) {
     snatcherState.state = 'error';
     snatcherState.reason = 'startup failed — see lastError';

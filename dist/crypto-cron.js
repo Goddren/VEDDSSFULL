@@ -35572,7 +35572,7 @@ var BUILD_COMMIT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "109eb723-dirty";
+    BUILD_COMMIT = "acd446e9-dirty";
   }
 });
 

@@ -7,6 +7,8 @@ import { readFileSync } from 'node:fs';
 import {
   parseGoldSignal, evaluateTelegramSignal, telegramGradingLaneOn,
   telegramTradeR, getTelegramSnatcherState,
+  normalizeTelegramPhone, normalizeTelegramCode, normalizeTelegramApiCreds,
+  telegramLoginErrorMessage, getTelegramLoginState,
   TELEGRAM_MAX_SIGNAL_AGE_MS,
 } from '../server/services/telegram-snatcher';
 
@@ -69,9 +71,11 @@ check('status route exists + auth-gated', tgRoute.includes('req.isAuthenticated(
 check('status route delegates to read model', tgRoute.includes('getTelegramGoldStatus'));
 check('owner gate in read model', snatcher.includes('userId !== ownerId'));
 check('missing-table safe (honest zeros)', snatcher.includes('signalsTableMissing'));
-check('no secret values in status payload', snatcher.includes('hasSession: !!process.env.TELEGRAM_SESSION')
-  && !snatcher.includes('session: process.env.TELEGRAM_SESSION')
-  && !snatcher.includes('apiHash:'));
+const statusFn = snatcher.slice(snatcher.indexOf('export async function getTelegramGoldStatus'),
+  snatcher.indexOf('// ── In-panel Telegram login'));
+check('no secret values in status payload', statusFn.includes('hasSession: !!process.env.TELEGRAM_SESSION')
+  && !statusFn.includes('session: process.env.TELEGRAM_SESSION')
+  && statusFn.includes('hasApiHash: !!process.env.TELEGRAM_API_HASH'));
 check('raw_text omitted from recent signals', !/SELECT s\.id[^`]*raw_text/.test(snatcher));
 
 const panel = readFileSync(new URL('../client/src/components/telegram-gold-panel.tsx', import.meta.url), 'utf8');
@@ -82,6 +86,38 @@ check('panel honest pre-login copy', panel.includes('stays off until the Telegra
 const weekly = readFileSync(new URL('../client/src/pages/weekly-strategy.tsx', import.meta.url), 'utf8');
 check('panel mounted on paper tab', weekly.includes('<TelegramGoldPanel />'));
 check('telegram source badge in paper tables', (weekly.match(/TELEGRAM<\/span>/g) ?? []).length >= 2);
+
+// ── In-panel login (Dec 21, 2026): validation + secret-handling guards ──
+check('phone normalized with country code', normalizeTelegramPhone('+1 (918) 555-0123') === '+19185550123');
+check('phone gains + when omitted', normalizeTelegramPhone('19185550123') === '+19185550123');
+check('bad phone rejected', (() => { try { normalizeTelegramPhone('123'); return false; } catch { return true; } })());
+check('code normalized', normalizeTelegramCode('12 345') === '12345');
+check('bad code rejected', (() => { try { normalizeTelegramCode('abc'); return false; } catch { return true; } })());
+check('api creds validated', normalizeTelegramApiCreds('12345', 'a'.repeat(32)).apiId === 12345);
+check('bad api hash rejected', (() => { try { normalizeTelegramApiCreds('12345', 'nope'); return false; } catch { return true; } })());
+check('flood wait mapped plain', telegramLoginErrorMessage({ errorMessage: 'FLOOD_WAIT_120' }).status === 429);
+check('wrong code mapped plain', telegramLoginErrorMessage({ errorMessage: 'PHONE_CODE_INVALID' }).message.includes('newest code'));
+check('login state idle, no secrets', getTelegramLoginState().stage === 'idle'
+  && !('phone' in getTelegramLoginState()));
+
+const loginRoutes = routes.slice(routes.indexOf('/api/telegram-gold/login/start'),
+  routes.indexOf('/api/telegram-gold/login/start') + 1600);
+check('login routes exist', ['login/start', 'login/code', 'login/password', 'login/cancel']
+  .every((r) => routes.includes(`/api/telegram-gold/${r}`)));
+check('login routes auth-gated', loginRoutes.includes('req.isAuthenticated()') || routes.includes('telegramLoginRoute'));
+check('owner gate on login', snatcher.includes('assertTelegramOwner(userId)'));
+check('login kill switch', snatcher.includes("TELEGRAM_LOGIN_PANEL === 'off'"));
+check('session stored encrypted', snatcher.includes('encryptApiSecret(creds.session)')
+  && snatcher.includes('telegram_credential_store'));
+check('boot reads encrypted store', snatcher.includes('resolveTelegramCreds()'));
+check('snatcher restarts after login', snatcher.includes('startTelegramSnatcher(true)'));
+check('no secret logging in login path',
+  !/console\.(log|error)\([^)]*(\$\{[^}]*(code|password|session|apiHash|phone)|,\s*(code|password|session|apiHash|phone)\b)/i.test(
+    snatcher.slice(snatcher.indexOf('In-panel Telegram login'), snatcher.indexOf('async function ensureTable'))));
+check('panel login form present', panel.includes('data-testid="telegram-login-box"')
+  && panel.includes('data-testid="telegram-login-code"')
+  && panel.includes('/api/telegram-gold/login/start'));
+check('panel clears secrets after submit', panel.includes('clearSecrets()'));
 
 console.log(failures ? `\n${failures} FAIL` : '\nALL PASS');
 process.exit(failures ? 1 : 0);

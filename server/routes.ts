@@ -18987,6 +18987,37 @@ Rules:
       res.json(await getTelegramGoldStatus((req.user as User).id));
     } catch (err: any) { res.status(500).json({ error: err.message }); }
   });
+  // Telegram in-panel login (Dec 21, 2026): Chris enters phone → code (→
+  // 2FA password if set) in the Telegram Gold panel; the session saves
+  // encrypted on the server and the snatcher restarts in-process — no SSH.
+  // Owner lane only; secrets are never logged or returned. Kill switch
+  // TELEGRAM_LOGIN_PANEL=off. Grading/paper/prop behavior untouched.
+  const telegramLoginRoute = (
+    fn: (svc: typeof import('./services/telegram-snatcher'), userId: number, body: any) => Promise<any>,
+  ) => async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const svc = await import('./services/telegram-snatcher');
+      res.json(await fn(svc, (req.user as User).id, req.body ?? {}));
+    } catch (err: any) {
+      const status = Number(err?.status) || 500;
+      res.status(status).json({
+        error: status === 500
+          ? 'Telegram login hit a server snag — try again.'
+          : String(err?.message ?? 'Telegram login failed.'),
+      });
+    }
+  };
+  app.post("/api/telegram-gold/login/start", telegramLoginRoute(
+    (svc, userId, body) => svc.startTelegramLogin(userId, {
+      phone: body.phone, apiId: body.apiId, apiHash: body.apiHash,
+    })));
+  app.post("/api/telegram-gold/login/code", telegramLoginRoute(
+    (svc, userId, body) => svc.verifyTelegramLoginCode(userId, body.code)));
+  app.post("/api/telegram-gold/login/password", telegramLoginRoute(
+    (svc, userId, body) => svc.verifyTelegramLoginPassword(userId, body.password)));
+  app.post("/api/telegram-gold/login/cancel", telegramLoginRoute(
+    (svc, userId) => svc.cancelTelegramLogin(userId)));
   // Prop daily P&L day grades (prop-pnl-brain.ts, source prop_daily):
   // whole-day outcomes/lessons from prop_firm_daily_pnl, in their own
   // bucket beside per-trade outcomes — never counted in trade stats
