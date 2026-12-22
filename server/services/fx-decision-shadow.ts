@@ -54,32 +54,128 @@ export interface ShadowRow {
   entry?: number | null; sl?: number | null; tp?: number | null; gateResult?: string | null;
 }
 
+// ── Level guard (Dec 21, 2026 shadow-grading audit) ────────────────────────
+// Root cause of the inflated FX shadow R (AUDUSD et al.): the AI prompt
+// (live-trading-engine.ts) tells the model to emit SL/TP as pip DISTANCES
+// ("Set SL/TP as DISTANCES from entry (e.g. 15 pips SL)"), but every
+// consumer of fx_decision_shadow treats sl/tp as PRICES. A BUY AUDUSD row
+// could land entry=0.66, sl=15, tp=30 and the resolvers would book a
+// fantasy R off levels that were never prices. This guard does NOT convert
+// distances to prices (that guess belongs to the live prompt/processDecision
+// path, flagged separately — shadow code must not invent levels): a picked
+// row whose levels cannot be prices for its direction is stamped
+// outcome='invalid_levels' at write time — row kept for audit, no R, no
+// Win-Mind stamp, never resolved against bars. Both resolvers run the same
+// stamp as a pre-pass so rows written before this guard (or with the kill
+// switch flipped) are caught before pricing too.
+// Kill switch: FX_SHADOW_LEVEL_GUARD=off (restores pre-guard behaviour).
+export const fxShadowLevelGuardOn = () => process.env.FX_SHADOW_LEVEL_GUARD !== 'off';
+/** Max plausible SL distance as a fraction of entry (5%). */
+export const FX_SHADOW_MAX_SL_FRACTION = 0.05;
+/** Max plausible TP distance as a fraction of entry (15%). */
+export const FX_SHADOW_MAX_TP_FRACTION = 0.15;
+
+export interface FxShadowLevelsVerdict { valid: boolean; reason: string | null }
+
+/** Pure level sanity: BUY needs sl < entry < tp, SELL needs tp < entry < sl,
+ *  with SL within 5% and TP within 15% of entry. Anything else cannot be a
+ *  price triple for an FX/index/metal pick (pip distances, wrong-side
+ *  levels, missing/non-finite values) and must never book R. */
+export function fxShadowLevelsVerdict(
+  direction: string | null | undefined,
+  entry: number | null | undefined,
+  sl: number | null | undefined,
+  tp: number | null | undefined,
+): FxShadowLevelsVerdict {
+  const dir = String(direction ?? '').toUpperCase();
+  if (dir !== 'BUY' && dir !== 'SELL') return { valid: false, reason: 'bad_direction' };
+  const e = Number(entry), s = Number(sl), t = Number(tp);
+  if (entry == null || sl == null || tp == null
+    || !Number.isFinite(e) || !Number.isFinite(s) || !Number.isFinite(t) || !(e > 0) || !(s > 0) || !(t > 0)) {
+    return { valid: false, reason: 'missing_levels' };
+  }
+  if (dir === 'BUY' && !(s < e && e < t)) return { valid: false, reason: 'wrong_side' };
+  if (dir === 'SELL' && !(t < e && e < s)) return { valid: false, reason: 'wrong_side' };
+  if (Math.abs(e - s) > e * FX_SHADOW_MAX_SL_FRACTION) return { valid: false, reason: 'sl_too_far' };
+  if (Math.abs(t - e) > e * FX_SHADOW_MAX_TP_FRACTION) return { valid: false, reason: 'tp_too_far' };
+  return { valid: true, reason: null };
+}
+
+/** SQL mirror of fxShadowLevelsVerdict for rows that HAVE all three levels
+ *  (missing-level rows keep their existing 'unpriced' stamp). Used by both
+ *  resolvers' pre-pass; the check script pins the caps/side logic to the
+ *  pure function above. */
+export const FX_SHADOW_INVALID_LEVELS_SQL = `(
+  entry IS NOT NULL AND sl IS NOT NULL AND tp IS NOT NULL AND (
+    entry <= 0 OR sl <= 0 OR tp <= 0
+    OR direction IS NULL OR upper(direction) NOT IN ('BUY', 'SELL')
+    OR (upper(direction) = 'BUY' AND NOT (sl < entry AND entry < tp))
+    OR (upper(direction) = 'SELL' AND NOT (tp < entry AND entry < sl))
+    OR abs(entry - sl) > entry * ${FX_SHADOW_MAX_SL_FRACTION}
+    OR abs(tp - entry) > entry * ${FX_SHADOW_MAX_TP_FRACTION}
+  )
+)`;
+
+/** Bulk-stamp open picked rows with impossible levels as 'invalid_levels'
+ *  (no R). Optionally scoped to one user+symbol (the EA-bars resolver).
+ *  Returns rows stamped; never throws into a resolver. */
+export async function stampInvalidFxShadowLevels(scope?: { userId: number; symbol: string }): Promise<number> {
+  if (!fxShadowLevelGuardOn()) return 0;
+  try {
+    const scoped = scope ? ` AND user_id = $1 AND symbol = $2` : '';
+    const res = await pool.query(
+      `UPDATE fx_decision_shadow
+          SET resolved_at = now(), outcome = 'invalid_levels', r_multiple = NULL,
+              terms = COALESCE(terms, '{}'::jsonb) || jsonb_build_object('invalid_levels', true)
+        WHERE resolved_at IS NULL AND picked AND ${FX_SHADOW_INVALID_LEVELS_SQL}${scoped}`,
+      scope ? [scope.userId, scope.symbol] : [],
+    );
+    return res.rowCount ?? 0;
+  } catch { return 0; }
+}
+
 // Non-picks are only kept for calibration: one per user+symbol+direction per 15 min.
 const _seen = new Map<string, number>();
 const NONPICK_DEDUPE_MS = 15 * 60_000;
 
 export function logDecisionShadow(r: ShadowRow): void {
-  if (!r.picked && r.symbol) {
-    const k = `${r.userId}|${r.lane}|${r.symbol}|${r.direction}`;
+  if (!r.picked) {
+    // Null-symbol status rows (AI timeout / no opens) used to bypass the
+    // dedupe entirely (it required a symbol) and insert one row per scan.
+    // Dedupe them on lane+mode+ai_status+direction instead.
+    const k = r.symbol
+      ? `${r.userId}|${r.lane}|${r.symbol}|${r.direction}`
+      : `${r.userId}|${r.lane}|status|${r.mode}|${r.aiStatus ?? ''}|${r.direction ?? ''}`;
     const last = _seen.get(k) || 0;
     if (Date.now() - last < NONPICK_DEDUPE_MS) return;
     _seen.set(k, Date.now());
     if (_seen.size > 5000) _seen.clear();
   }
   const num = (v: any) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  // Level guard: a picked row with impossible levels is kept for audit but
+  // stamped invalid_levels immediately — no R, no Win-Mind, no bar pricing.
+  // (Missing levels on a pick keep the existing resolver 'unpriced' path;
+  // only present-but-impossible triples are invalid_levels.)
+  const verdict = r.picked ? fxShadowLevelsVerdict(r.direction, num(r.entry), num(r.sl), num(r.tp)) : null;
+  const invalidLevels = !!(verdict && !verdict.valid && verdict.reason !== 'missing_levels' && fxShadowLevelGuardOn());
+  const terms = invalidLevels
+    ? { ...(r.terms && typeof r.terms === 'object' ? r.terms : {}), invalid_levels: true, invalid_levels_reason: verdict!.reason }
+    : r.terms;
   void ensureDecisionShadowTable().then(() => pool.query(
     `INSERT INTO fx_decision_shadow (user_id, scan_id, symbol, session, hour_utc, lane, mode, acted, picked, ai_status,
-       direction, score, terms, entry, sl, tp, gate_result)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
+       direction, score, terms, entry, sl, tp, gate_result, resolved_at, outcome)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
     [r.userId, r.scanId, r.symbol ?? null, r.session ?? null, r.hourUtc ?? new Date().getUTCHours(), r.lane, r.mode,
      !!r.acted, !!r.picked, r.aiStatus ?? null, r.direction ?? null, num(r.score),
-     r.terms == null ? null : JSON.stringify(r.terms), num(r.entry), num(r.sl), num(r.tp), r.gateResult ?? null],
+     terms == null ? null : JSON.stringify(terms), num(r.entry), num(r.sl), num(r.tp), r.gateResult ?? null,
+     invalidLevels ? new Date() : null, invalidLevels ? 'invalid_levels' : null],
   )).then(async (res: any) => {
     // Win-Mind stamp (Dec 14): picked FX decision-shadow setups grade —
     // this is the FX book with 5,597 rows; grades were 0 because nothing
     // stamped it. Blocked picks grade as blocked: for proof.
+    // Invalid-level picks never stamp: their levels were never prices.
     const id = res?.rows?.[0]?.id;
-    if (id == null || !r.picked) return;
+    if (id == null || !r.picked || invalidLevels) return;
     const { stampWinMind, strategyFamily } = await import('./win-mind');
     const score = num(r.score);
     stampWinMind({
@@ -116,6 +212,17 @@ export async function resolveDecisionShadow(): Promise<void> {
       lastPruneAt = Date.now();
       await pool.query(`DELETE FROM fx_decision_shadow WHERE created_at < now() - interval '60 days'`).catch(() => {});
     }
+    // Level-guard pre-pass: picked rows written before the guard (pip
+    // distances stored as prices) stamp invalid_levels before any pricing.
+    await stampInvalidFxShadowLevels();
+    // Backlog: non-pick calibration rows older than 48h were never resolved
+    // by anything and accumulated forever. Stamp them 'calibration' (no R —
+    // they were never picks) so the open queue only holds gradeable rows.
+    // This also clears the pre-dedupe null-symbol status-row backlog.
+    await pool.query(
+      `UPDATE fx_decision_shadow SET resolved_at = now(), outcome = 'calibration'
+        WHERE resolved_at IS NULL AND NOT picked AND created_at < now() - interval '48 hours'`,
+    ).catch(() => {});
     // Nothing to price: no levels. Close them out so they leave the queue.
     await pool.query(
       `UPDATE fx_decision_shadow SET resolved_at = now(), outcome = 'unpriced'
@@ -146,6 +253,11 @@ export async function resolveDecisionShadow(): Promise<void> {
       for (const r of list) {
         const t0 = new Date(r.created_at).getTime();
         const entry = Number(r.entry), sl = Number(r.sl), tp = Number(r.tp);
+        // Belt-and-braces: a row inserted after the pre-pass still never prices.
+        if (fxShadowLevelGuardOn() && !fxShadowLevelsVerdict(r.direction, entry, sl, tp).valid) {
+          await pool.query(`UPDATE fx_decision_shadow SET resolved_at=now(), outcome='invalid_levels', r_multiple=NULL WHERE id=$1 AND resolved_at IS NULL`, [r.id]).catch(() => {});
+          continue;
+        }
         const risk = Math.abs(entry - sl);
         if (!(risk > 0)) continue;
         // bugscan: hallucinated levels (entry far from traded bars / risk <0.05% entry) -> unpriced, never a win

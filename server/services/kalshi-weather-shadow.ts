@@ -36,7 +36,7 @@
 import { pool } from '../db';
 import { loopTick } from '../crash-heartbeat';
 import { ensureKalshiWeatherShadowTables } from './ensure-kalshi-weather-shadow-tables';
-import { syncClosedKalshiEventOutcomes } from './kalshi-event-outcomes';
+import { syncClosedKalshiEventOutcomes, clampBinaryReturnPct } from './kalshi-event-outcomes';
 import {
   WEATHER_CITIES, fetchEnsembleDailyMax, bucketProbFromMembers, type WeatherCity,
 } from './kalshi-weather';
@@ -76,10 +76,13 @@ export function weatherFeePct(entryPriceFrac: number): number {
 
 /** Net return % of stake for a binary YES bought at entryCents once Kalshi
  *  posts the result: YES → +(100−entry)/entry·100, NO → −100; the entry fee
- *  estimate comes off either way. r_multiple = this / 100 (stake = 1R). */
+ *  estimate comes off a win, and a loss floors at −100% (−1R) via the
+ *  shared clampBinaryReturnPct — a binary stake cannot lose more than
+ *  itself. Raw = gross_return_pct − fee_pct on the stored row.
+ *  r_multiple = this / 100 (stake = 1R). */
 export function weatherSettlementReturnPct(entryCents: number, resultYes: boolean, feePct: number): number {
   const gross = resultYes ? ((100 - entryCents) / entryCents) * 100 : -100;
-  return gross - feePct;
+  return clampBinaryReturnPct(gross, feePct);
 }
 
 /** The lane's entry bar: edge at/over threshold, ask inside the tradeable

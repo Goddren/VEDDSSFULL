@@ -30,7 +30,7 @@
 import { pool } from '../db';
 import { loopTick } from '../crash-heartbeat';
 import { ensureKalshiSportsShadowTables } from './ensure-kalshi-sports-shadow-tables';
-import { syncClosedKalshiEventOutcomes } from './kalshi-event-outcomes';
+import { syncClosedKalshiEventOutcomes, clampBinaryReturnPct } from './kalshi-event-outcomes';
 import { getKalshiMarketStatus } from './kalshi';
 import {
   recordKalshiPriceSnapshots, countKalshiPriceSnapshots, pruneKalshiPriceSnapshots,
@@ -82,7 +82,9 @@ export function sportsFeePct(entryPriceFrac: number): number {
 }
 export function sportsSettlementReturnPct(entryCents: number, resultYes: boolean, feePct: number): number {
   const gross = resultYes ? ((100 - entryCents) / entryCents) * 100 : -100;
-  return gross - feePct;
+  // Loss floored at −100% (−1R): shared clamp, see kalshi-event-outcomes.
+  // The late-favorite lane re-exports this, so it inherits the floor.
+  return clampBinaryReturnPct(gross, feePct);
 }
 
 /** De-vig a two-way market: implied p = 1/decimal; true p = implied /

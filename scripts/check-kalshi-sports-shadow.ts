@@ -63,9 +63,9 @@ const approx = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) <= eps;
   check('B4 ask below the floor does not', !sportsEntryQualifies({ ...base, divergencePts: 9, askCents: 4, spreadCents: 3 }));
   check('B5 ask above the cap does not', !sportsEntryQualifies({ ...base, divergencePts: 9, askCents: 97, spreadCents: 3 }));
   check('B6 a wide spread does not', !sportsEntryQualifies({ ...base, divergencePts: 9, askCents: 50, spreadCents: 11 }));
-  check('B7 fee + settlement math matches the binary convention',
+  check('B7 fee + settlement math matches the binary convention (win gross − fee, loss floored −100%)',
     approx(sportsFeePct(0.5), 3.5) && approx(sportsSettlementReturnPct(50, true, sportsFeePct(0.5)), 100 - 3.5)
-    && approx(sportsSettlementReturnPct(50, false, sportsFeePct(0.5)), -100 - 3.5));
+    && approx(sportsSettlementReturnPct(50, false, sportsFeePct(0.5)), -100));
 }
 
 // C — strict matching

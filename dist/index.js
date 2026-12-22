@@ -24455,16 +24455,40 @@ var init_wizard_spec_strategies = __esm({
 // server/services/polymarket.ts
 var polymarket_exports = {};
 __export(polymarket_exports, {
+  POLYMARKET_POOL_SIZE: () => POLYMARKET_POOL_SIZE,
+  buildGammaBtcMarketsUrl: () => buildGammaBtcMarketsUrl,
+  classifyPolymarketDirection: () => classifyPolymarketDirection,
   clearPolymarketCache: () => clearPolymarketCache,
+  computePolymarketBullishScore: () => computePolymarketBullishScore,
   getCachedPolymarketSentiment: () => getCachedPolymarketSentiment,
   getPolymarketBTCLive: () => getPolymarketBTCLive,
   getPolymarketBTCSentiment: () => getPolymarketBTCSentiment
 });
-function classifyDirection(question) {
+function classifyPolymarketDirection(question) {
   const q = question.toLowerCase();
-  if (q.includes("below") || q.includes("under $") || q.includes("crash") || q.includes("drop to") || q.includes("fall below") || q.includes("lose") || q.includes("less than") && (q.includes("btc") || q.includes("bitcoin"))) return "bearish";
-  if (q.includes("above") || q.includes("exceed") || q.includes("over $") || q.includes("reach $") || q.includes("hit $") || q.includes("cross $") || q.includes("surpass") || q.includes("higher than") || q.includes("at least") && (q.includes("btc") || q.includes("bitcoin"))) return "bullish";
+  if (q.includes("below") || q.includes("under $") || q.includes("crash") || q.includes("drop to") || q.includes("drop below") || q.includes("drops to") || q.includes("drops below") || q.includes("fall below") || q.includes("fall to") || q.includes("falls below") || q.includes("falls to") || q.includes("lose") || q.includes("dip to") || q.includes("dip below") || q.includes("dips to") || q.includes("dips below") || q.includes("decline to") || q.includes("declines to") || q.includes("sink to") || q.includes("sinks below") || q.includes("down to $") || q.includes("less than") && (q.includes("btc") || q.includes("bitcoin"))) return "bearish";
+  if (q.includes("above") || q.includes("exceed") || q.includes("over $") || q.includes("reach $") || q.includes("hit $") || q.includes("cross $") || q.includes("surpass") || q.includes("higher than") || q.includes("rise to") || q.includes("rises to") || q.includes("climb to") || q.includes("at least") && (q.includes("btc") || q.includes("bitcoin"))) return "bullish";
   return "neutral";
+}
+function computePolymarketBullishScore(markets) {
+  const eligible = markets.filter((m) => m.direction !== "neutral");
+  const scored = eligible.filter((m) => m.yesProbability > 2 && m.yesProbability < 98);
+  const excludedExtreme = eligible.length - scored.length;
+  if (!scored.length) return { score: 50, scoredCount: 0, excludedExtreme };
+  const vols = scored.map((m) => Math.max(0, m.volume)).sort((a, b) => a - b);
+  const mid = Math.floor(vols.length / 2);
+  const median2 = vols.length % 2 ? vols[mid] : (vols[mid - 1] + vols[mid]) / 2;
+  const cap = Math.max(1e3, median2 * 2);
+  let totalWeight = 0;
+  let weightedBull = 0;
+  for (const m of scored) {
+    const w = Math.min(Math.max(0, m.volume), cap);
+    const bull = m.direction === "bullish" ? m.yesProbability : 100 - m.yesProbability;
+    weightedBull += bull * w;
+    totalWeight += w;
+  }
+  const score = totalWeight > 0 ? Math.round(weightedBull / totalWeight) : 50;
+  return { score, scoredCount: scored.length, excludedExtreme };
 }
 function computeSentimentLabel(score) {
   if (score >= 70) return "Very Bullish";
@@ -24488,17 +24512,19 @@ async function fetchCLOBPrices(tokenIds) {
   const map = /* @__PURE__ */ new Map();
   if (!tokenIds.length) return map;
   try {
-    const ids = tokenIds.slice(0, 20).join(",");
-    const res2 = await fetch(`${CLOB_BASE}/prices?token_ids=${ids}`, {
-      headers: { "Accept": "application/json", "User-Agent": "VEDD-Trading-AI/1.0" },
-      signal: AbortSignal.timeout(6e3)
-    });
-    if (!res2.ok) return map;
-    const data = await res2.json();
-    if (Array.isArray(data)) {
-      for (const item of data) {
-        if (item?.token_id && item?.price != null) {
-          map.set(item.token_id, parseFloat(item.price));
+    for (let i = 0; i < tokenIds.length; i += 20) {
+      const ids = tokenIds.slice(i, i + 20).join(",");
+      const res2 = await fetch(`${CLOB_BASE}/prices?token_ids=${ids}`, {
+        headers: { "Accept": "application/json", "User-Agent": "VEDD-Trading-AI/1.0" },
+        signal: AbortSignal.timeout(6e3)
+      });
+      if (!res2.ok) continue;
+      const data = await res2.json();
+      if (Array.isArray(data)) {
+        for (const item of data) {
+          if (item?.token_id && item?.price != null) {
+            map.set(item.token_id, parseFloat(item.price));
+          }
         }
       }
     }
@@ -24506,27 +24532,36 @@ async function fetchCLOBPrices(tokenIds) {
   }
   return map;
 }
-async function fetchBTCMarketsFromGamma(limit = 30) {
-  const urlSorted = `${GAMMA_BASE}/markets?tag=bitcoin&active=true&closed=false&limit=${limit}&sort_by=end_date_min&order=asc`;
-  const urlFallback = `${GAMMA_BASE}/markets?tag=bitcoin&active=true&closed=false&limit=${limit}`;
-  let res2 = await fetch(urlSorted, {
+function buildGammaBtcMarketsUrl(nowMs, limit = 100) {
+  const min = new Date(nowMs + 2 * 36e5).toISOString();
+  const max = new Date(nowMs + 30 * 24 * 36e5).toISOString();
+  const params = new URLSearchParams({
+    tag_id: "235",
+    active: "true",
+    closed: "false",
+    limit: String(Math.max(1, Math.min(100, Math.floor(limit) || 100))),
+    order: "volume_num",
+    ascending: "false",
+    end_date_min: min,
+    end_date_max: max
+  });
+  return `${GAMMA_BASE}/markets?${params.toString()}`;
+}
+async function fetchBTCMarketsFromGamma(limit = 100) {
+  const now = Date.now();
+  const res2 = await fetch(buildGammaBtcMarketsUrl(now, limit), {
     headers: { "Accept": "application/json", "User-Agent": "VEDD-Trading-AI/1.0" },
     signal: AbortSignal.timeout(1e4)
   });
-  if (!res2.ok) {
-    res2 = await fetch(urlFallback, {
-      headers: { "Accept": "application/json", "User-Agent": "VEDD-Trading-AI/1.0" },
-      signal: AbortSignal.timeout(1e4)
-    });
-  }
   if (!res2.ok) throw new Error(`Polymarket Gamma API ${res2.status}`);
   const raw = await res2.json();
   if (!Array.isArray(raw)) throw new Error("Unexpected Gamma response");
-  const now = Date.now();
   const markets = [];
+  let directionalCount = 0;
   for (const item of raw) {
     const direction = classifyDirection(item.question || "");
     if (direction === "neutral") continue;
+    directionalCount++;
     const outcomes = (() => {
       try {
         return Array.isArray(item.outcomes) ? item.outcomes : JSON.parse(item.outcomes || '["Yes","No"]');
@@ -24568,8 +24603,6 @@ async function fetchBTCMarketsFromGamma(limit = 30) {
       msUntilEnd
     });
   }
-  const MAX_DAYS = 30;
-  const maxMs = MAX_DAYS * 24 * 60 * 60 * 1e3;
   const BLOCK_PHRASES = [
     "gta",
     "grand theft",
@@ -24596,15 +24629,25 @@ async function fetchBTCMarketsFromGamma(limit = 30) {
     const q = question.toLowerCase();
     return BLOCK_PHRASES.some((p2) => q.includes(p2));
   }
-  return markets.filter((m) => m.volume > 500).filter((m) => !isBlockedMarket(m.question)).filter((m) => m.msUntilEnd == null || m.msUntilEnd <= maxMs).sort((a, b) => {
-    const aT = a.msUntilEnd ?? Infinity;
-    const bT = b.msUntilEnd ?? Infinity;
-    if (aT === bT) return b.volume - a.volume;
-    return aT - bT;
-  }).slice(0, 8);
+  const minMs = 2 * 36e5;
+  const maxMs = 30 * 24 * 60 * 60 * 1e3;
+  const pool2 = markets.filter((m) => m.volume > 500).filter((m) => !isBlockedMarket(m.question)).filter((m) => m.msUntilEnd != null && m.msUntilEnd >= minMs && m.msUntilEnd <= maxMs).sort((a, b) => b.volume - a.volume).slice(0, POLYMARKET_POOL_SIZE);
+  const { scoredCount } = computePolymarketBullishScore(pool2);
+  const rejectReason = raw.length === 0 ? "no_raw_markets" : directionalCount === 0 ? "no_directional_markets" : pool2.length === 0 ? "pool_empty_after_filters" : scoredCount === 0 ? "all_markets_extreme_yes" : null;
+  return {
+    markets: pool2,
+    diagnostics: {
+      rawCount: raw.length,
+      directionalCount,
+      poolCount: pool2.length,
+      scoredCount,
+      rejectReason,
+      fetchedAt: new Date(now).toISOString()
+    }
+  };
 }
 async function fetchLiveBTCMarkets() {
-  const markets = await fetchBTCMarketsFromGamma(30);
+  const { markets, diagnostics } = await fetchBTCMarketsFromGamma(100);
   const tokenIds = markets.map((m) => m.yesTokenId).filter(Boolean);
   const clobPrices = await fetchCLOBPrices(tokenIds);
   let livePricesApplied = false;
@@ -24621,17 +24664,15 @@ async function fetchLiveBTCMarkets() {
     }
     return m;
   });
-  return { markets: enriched, livePrices: livePricesApplied };
+  return { markets: enriched, livePrices: livePricesApplied, diagnostics };
 }
-function buildSentiment(markets, livePrices, fromCache, signalDirection, cacheAge) {
-  let totalVolume = 0;
-  let weightedBull = 0;
-  for (const m of markets) {
-    const bull = m.direction === "bullish" ? m.yesProbability : 100 - m.yesProbability;
-    weightedBull += bull * m.volume;
-    totalVolume += m.volume;
-  }
-  const overallBullishScore = totalVolume > 0 ? Math.round(weightedBull / totalVolume) : 50;
+function buildSentiment(markets, livePrices, fromCache, signalDirection, cacheAge, diagnostics) {
+  const { score: overallBullishScore, scoredCount } = computePolymarketBullishScore(markets);
+  const diag = diagnostics ? {
+    ...diagnostics,
+    scoredCount,
+    rejectReason: diagnostics.poolCount === 0 ? diagnostics.rejectReason : scoredCount === 0 ? "all_markets_extreme_yes" : null
+  } : void 0;
   const sentimentLabel = computeSentimentLabel(overallBullishScore);
   const adj = computeConfidenceAdjustment(overallBullishScore, signalDirection);
   const reason = buildReason(overallBullishScore, sentimentLabel, adj, signalDirection);
@@ -24644,7 +24685,8 @@ function buildSentiment(markets, livePrices, fromCache, signalDirection, cacheAg
     fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
     fromCache,
     livePrices,
-    cacheExpiresIn: fromCache && cacheAge != null ? Math.max(0, Math.round((CACHE_TTL_MS2 - cacheAge) / 1e3)) : void 0
+    cacheExpiresIn: fromCache && cacheAge != null ? Math.max(0, Math.round((CACHE_TTL_MS2 - cacheAge) / 1e3)) : void 0,
+    diagnostics: diag
   };
 }
 async function getPolymarketBTCSentiment(signalDirection, forceRefresh = false) {
@@ -24652,12 +24694,12 @@ async function getPolymarketBTCSentiment(signalDirection, forceRefresh = false) 
   const age = now - cacheTimestamp;
   if (!forceRefresh && cachedSentiment && age < CACHE_TTL_MS2) {
     return {
-      ...buildSentiment(cachedSentiment.markets, cachedSentiment.livePrices ?? false, true, signalDirection, age)
+      ...buildSentiment(cachedSentiment.markets, cachedSentiment.livePrices ?? false, true, signalDirection, age, cachedSentiment.diagnostics)
     };
   }
   try {
-    const { markets, livePrices } = await fetchLiveBTCMarkets();
-    const result = buildSentiment(markets, livePrices, false, signalDirection);
+    const { markets, livePrices, diagnostics } = await fetchLiveBTCMarkets();
+    const result = buildSentiment(markets, livePrices, false, signalDirection, void 0, diagnostics);
     cachedSentiment = result;
     cacheTimestamp = now;
     return result;
@@ -24675,8 +24717,8 @@ async function getPolymarketBTCLive() {
     return { ...cachedLiveSentiment, fromCache: true, cacheExpiresIn: Math.max(0, Math.round((LIVE_CACHE_TTL_MS - age) / 1e3)) };
   }
   try {
-    const { markets, livePrices } = await fetchLiveBTCMarkets();
-    const result = buildSentiment(markets, livePrices, false);
+    const { markets, livePrices, diagnostics } = await fetchLiveBTCMarkets();
+    const result = buildSentiment(markets, livePrices, false, void 0, void 0, diagnostics);
     cachedLiveSentiment = result;
     liveCacheTimestamp = now;
     return result;
@@ -24696,7 +24738,7 @@ function clearPolymarketCache() {
 function getCachedPolymarketSentiment() {
   return cachedSentiment;
 }
-var GAMMA_BASE, CLOB_BASE, CACHE_TTL_MS2, LIVE_CACHE_TTL_MS, cachedSentiment, cacheTimestamp, cachedLiveSentiment, liveCacheTimestamp;
+var GAMMA_BASE, CLOB_BASE, CACHE_TTL_MS2, LIVE_CACHE_TTL_MS, cachedSentiment, cacheTimestamp, cachedLiveSentiment, liveCacheTimestamp, classifyDirection, POLYMARKET_POOL_SIZE;
 var init_polymarket = __esm({
   "server/services/polymarket.ts"() {
     "use strict";
@@ -24708,6 +24750,8 @@ var init_polymarket = __esm({
     cacheTimestamp = 0;
     cachedLiveSentiment = null;
     liveCacheTimestamp = 0;
+    classifyDirection = classifyPolymarketDirection;
+    POLYMARKET_POOL_SIZE = 25;
   }
 });
 
@@ -42990,9 +43034,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "6552cee8-dirty";
-    BUILD_BRANCH = "HEAD";
-    BUILT_AT = "2026-12-21T01:48:25.658Z";
+    BUILD_COMMIT = "c20e8407-dirty";
+    BUILD_BRANCH = "fix/shadow-grading";
+    BUILT_AT = "2026-12-22T01:44:03.879Z";
   }
 });
 
@@ -45049,6 +45093,7 @@ var init_polymarket_brain = __esm({
 // server/services/polymarket-shadow.ts
 var polymarket_shadow_exports = {};
 __export(polymarket_shadow_exports, {
+  POLYMARKET_SHADOW_STALE_AFTER_MIN: () => POLYMARKET_SHADOW_STALE_AFTER_MIN,
   POLYMARKET_SHADOW_STRATEGY: () => POLYMARKET_SHADOW_STRATEGY,
   ensurePolymarketShadowTables: () => ensurePolymarketShadowTables,
   getPolymarketShadowLastCycle: () => getPolymarketShadowLastCycle,
@@ -45057,6 +45102,7 @@ __export(polymarket_shadow_exports, {
   polymarketShadowEnabled: () => polymarketShadowEnabled,
   runPolymarketShadowCycle: () => runPolymarketShadowCycle,
   selectShadowCandidate: () => selectShadowCandidate,
+  shadowDiagnosticsStale: () => shadowDiagnosticsStale,
   shadowExitVerdict: () => shadowExitVerdict,
   shadowReturnPct: () => shadowReturnPct,
   shadowTpSl: () => shadowTpSl,
@@ -45147,6 +45193,13 @@ function ensurePolymarketShadowTables() {
         ON polymarket_shadow_trades (user_id, status)`);
       await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS polymarket_shadow_trades_open_uniq
         ON polymarket_shadow_trades (user_id, market_id, outcome, strategy) WHERE status='open'`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS polymarket_shadow_cycles (
+        id serial PRIMARY KEY, user_id int NOT NULL,
+        raw_count int, directional_count int, pool_count int, scored_count int,
+        score int, action text, reason text, reject_reason text,
+        created_at timestamptz NOT NULL DEFAULT now())`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS polymarket_shadow_cycles_user_at
+        ON polymarket_shadow_cycles (user_id, created_at DESC)`);
     })().then(() => void 0).catch((e) => {
       _ensured17 = null;
       throw e;
@@ -45246,9 +45299,40 @@ async function closeShadowTrade(row, verdict) {
   });
   return true;
 }
+function shadowDiagnosticsStale(atIso, nowMs) {
+  if (!atIso) return true;
+  const t = new Date(atIso).getTime();
+  return !Number.isFinite(t) || nowMs - t > POLYMARKET_SHADOW_STALE_AFTER_MIN * 6e4;
+}
+async function persistShadowCycle(userId, d) {
+  await pool.query(
+    `INSERT INTO polymarket_shadow_cycles
+       (user_id, raw_count, directional_count, pool_count, scored_count, score, action, reason, reject_reason)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [
+      userId,
+      d.rawCount,
+      d.directionalCount,
+      d.poolCount,
+      d.scoredCount,
+      d.score,
+      d.action,
+      d.reason?.slice(0, 500) ?? null,
+      d.rejectReason
+    ]
+  ).catch(() => {
+  });
+  await pool.query(
+    `DELETE FROM polymarket_shadow_cycles WHERE user_id=$1 AND created_at < now() - interval '30 days'`,
+    [userId]
+  ).catch(() => {
+  });
+}
 async function runPolymarketShadowCycle(userId) {
   const nowMs = Date.now();
   let score = null;
+  let fetchDiag = null;
+  let rejectReason = null;
   const actions = [];
   await ensurePolymarketShadowTables();
   const { rows: openRows } = await pool.query(
@@ -45296,9 +45380,31 @@ async function runPolymarketShadowCycle(userId) {
   let reason = "";
   if (stillOpen.length >= MAX_OPEN4()) {
     reason = `Max open shadow positions (${MAX_OPEN4()}) reached`;
+    rejectReason = "max_open";
   } else {
-    const sentiment = await getPolymarketBTCSentiment();
+    let sentiment;
+    try {
+      sentiment = await getPolymarketBTCSentiment();
+    } catch (e) {
+      reason = `Sentiment fetch failed: ${e?.message ?? e}`;
+      rejectReason = "fetch_error";
+      _lastCycle = {
+        at: new Date(nowMs).toISOString(),
+        score: null,
+        action: actions.length ? actions.join("; ") : "no trade",
+        reason: actions.length ? actions.join("; ") : reason,
+        rejectReason,
+        rawCount: null,
+        directionalCount: null,
+        poolCount: null,
+        scoredCount: null
+      };
+      await persistShadowCycle(userId, _lastCycle);
+      return _lastCycle;
+    }
     score = sentiment.overallBullishScore;
+    fetchDiag = sentiment.diagnostics ?? null;
+    rejectReason = fetchDiag?.rejectReason ?? null;
     const { rows: lastOpen } = await pool.query(
       `SELECT max(opened_at) AS last_open FROM polymarket_shadow_trades WHERE user_id=$1`,
       [userId]
@@ -45316,6 +45422,9 @@ async function runPolymarketShadowCycle(userId) {
       relax
     });
     reason = pick3.reason;
+    if (!pick3.candidate && !rejectReason) {
+      rejectReason = /neutral/i.test(pick3.reason) ? "score_below_bar" : "no_suitable_market";
+    }
     if (pick3.candidate) {
       const c = pick3.candidate;
       const gate = await checkPolymarketEntry({
@@ -45329,6 +45438,7 @@ async function runPolymarketShadowCycle(userId) {
       });
       if (gate.blocked) {
         reason = `Brain avoid: ${gate.reasons.join("; ")}`;
+        rejectReason = "brain_avoid";
       } else {
         const { tpProb, slProb } = shadowTpSl(c.entryProb);
         const { rows: inserted } = await pool.query(
@@ -45379,16 +45489,24 @@ async function runPolymarketShadowCycle(userId) {
           reason = actions[actions.length - 1];
         } else {
           reason = `Already open on market ${c.market.id} \u2014 one-open dedupe held`;
+          rejectReason = "already_open";
         }
       }
     }
   }
+  const opened = actions.some((a) => a.startsWith("opened"));
   _lastCycle = {
     at: new Date(nowMs).toISOString(),
     score,
     action: actions.length ? actions.join("; ") : "no trade",
-    reason: actions.length ? actions.join("; ") : reason
+    reason: actions.length ? actions.join("; ") : reason,
+    rejectReason: opened ? null : rejectReason,
+    rawCount: fetchDiag?.rawCount ?? null,
+    directionalCount: fetchDiag?.directionalCount ?? null,
+    poolCount: fetchDiag?.poolCount ?? null,
+    scoredCount: fetchDiag?.scoredCount ?? null
   };
+  await persistShadowCycle(userId, _lastCycle);
   return _lastCycle;
 }
 async function getPolymarketShadowStatus(userId) {
@@ -45401,7 +45519,7 @@ async function getPolymarketShadowStatus(userId) {
   };
   try {
     await ensurePolymarketShadowTables();
-    const [open2, agg2, recent] = await Promise.all([
+    const [open2, agg2, recent, latestCycle] = await Promise.all([
       pool.query(`SELECT id,market_id,market_question,outcome,side,entry_prob,tp_prob,sl_prob,
                     stake_usd,score,last_prob,end_date,opened_at
                     FROM polymarket_shadow_trades WHERE user_id=$1 AND status='open'
@@ -45416,12 +45534,35 @@ async function getPolymarketShadowStatus(userId) {
       pool.query(`SELECT id,market_id,market_question,side,entry_prob,exit_prob,exit_reason,
                     return_pct,r_multiple,opened_at,closed_at
                     FROM polymarket_shadow_trades WHERE user_id=$1 AND status='closed'
-                   ORDER BY closed_at DESC LIMIT 20`, [userId])
+                   ORDER BY closed_at DESC LIMIT 20`, [userId]),
+      pool.query(`SELECT raw_count,directional_count,pool_count,scored_count,score,action,reason,reject_reason,created_at
+                    FROM polymarket_shadow_cycles WHERE user_id=$1
+                   ORDER BY created_at DESC LIMIT 1`, [userId]).catch(() => ({ rows: [] }))
     ]);
     const a = agg2.rows[0] ?? {};
     const closedN = Number(a.closed_n ?? 0);
+    const lc = latestCycle.rows[0] ?? null;
+    const diagnostics = lc ? {
+      at: new Date(lc.created_at).toISOString(),
+      score: lc.score == null ? null : Number(lc.score),
+      action: lc.action ?? "no trade",
+      reason: lc.reason ?? "",
+      rejectReason: lc.reject_reason ?? null,
+      rawCount: lc.raw_count == null ? null : Number(lc.raw_count),
+      directionalCount: lc.directional_count == null ? null : Number(lc.directional_count),
+      poolCount: lc.pool_count == null ? null : Number(lc.pool_count),
+      scoredCount: lc.scored_count == null ? null : Number(lc.scored_count),
+      stale: shadowDiagnosticsStale(new Date(lc.created_at).toISOString(), Date.now()),
+      staleAfterMinutes: POLYMARKET_SHADOW_STALE_AFTER_MIN
+    } : _lastCycle ? {
+      ..._lastCycle,
+      stale: shadowDiagnosticsStale(_lastCycle.at, Date.now()),
+      staleAfterMinutes: POLYMARKET_SHADOW_STALE_AFTER_MIN
+    } : null;
     return {
       ...base,
+      diagnostics,
+      diagnosticsStale: diagnostics ? diagnostics.stale : true,
       wired: Number(a.open_n ?? 0) > 0 || closedN > 0 || _lastCycle != null,
       totals: {
         open: Number(a.open_n ?? 0),
@@ -45475,7 +45616,7 @@ function startPolymarketShadow() {
   setInterval(tick3, EVERY_MS3()).unref?.();
   console.log("[polymarket-shadow] started \u2014 SHADOW lane on public Gamma/CLOB data (no credentials, no orders, ENABLE_POLYMARKET untouched).");
 }
-var POLYMARKET_SHADOW_STRATEGY, polymarketShadowEnabled, num16, MIN_SCORE, MAX_OPEN4, STAKE_USD, TP_POINTS, SL_POINTS, MAX_HOLD_HOURS2, EVERY_MS3, GAMMA_BASE2, _ensured17, _lastCycle, getPolymarketShadowLastCycle, _ownerId3, _started5;
+var POLYMARKET_SHADOW_STRATEGY, polymarketShadowEnabled, num16, MIN_SCORE, MAX_OPEN4, STAKE_USD, TP_POINTS, SL_POINTS, MAX_HOLD_HOURS2, EVERY_MS3, GAMMA_BASE2, _ensured17, _lastCycle, getPolymarketShadowLastCycle, POLYMARKET_SHADOW_STALE_AFTER_MIN, _ownerId3, _started5;
 var init_polymarket_shadow = __esm({
   "server/services/polymarket-shadow.ts"() {
     "use strict";
@@ -45501,6 +45642,7 @@ var init_polymarket_shadow = __esm({
     _ensured17 = null;
     _lastCycle = null;
     getPolymarketShadowLastCycle = () => _lastCycle;
+    POLYMARKET_SHADOW_STALE_AFTER_MIN = 15;
     _ownerId3 = null;
     _started5 = false;
   }
@@ -49508,11 +49650,17 @@ var init_fx_brain_writer = __esm({
 // server/services/fx-decision-shadow.ts
 var fx_decision_shadow_exports = {};
 __export(fx_decision_shadow_exports, {
+  FX_SHADOW_INVALID_LEVELS_SQL: () => FX_SHADOW_INVALID_LEVELS_SQL,
+  FX_SHADOW_MAX_SL_FRACTION: () => FX_SHADOW_MAX_SL_FRACTION,
+  FX_SHADOW_MAX_TP_FRACTION: () => FX_SHADOW_MAX_TP_FRACTION,
   decisionShadowReport: () => decisionShadowReport,
   ensureDecisionShadowTable: () => ensureDecisionShadowTable,
   fxShadowCostPrice: () => fxShadowCostPrice,
+  fxShadowLevelGuardOn: () => fxShadowLevelGuardOn,
+  fxShadowLevelsVerdict: () => fxShadowLevelsVerdict,
   logDecisionShadow: () => logDecisionShadow,
-  resolveDecisionShadow: () => resolveDecisionShadow
+  resolveDecisionShadow: () => resolveDecisionShadow,
+  stampInvalidFxShadowLevels: () => stampInvalidFxShadowLevels
 });
 function ensureDecisionShadowTable() {
   if (!ensured2) {
@@ -49523,19 +49671,51 @@ function ensureDecisionShadowTable() {
   }
   return ensured2;
 }
+function fxShadowLevelsVerdict(direction, entry, sl, tp) {
+  const dir = String(direction ?? "").toUpperCase();
+  if (dir !== "BUY" && dir !== "SELL") return { valid: false, reason: "bad_direction" };
+  const e = Number(entry), s = Number(sl), t = Number(tp);
+  if (entry == null || sl == null || tp == null || !Number.isFinite(e) || !Number.isFinite(s) || !Number.isFinite(t) || !(e > 0) || !(s > 0) || !(t > 0)) {
+    return { valid: false, reason: "missing_levels" };
+  }
+  if (dir === "BUY" && !(s < e && e < t)) return { valid: false, reason: "wrong_side" };
+  if (dir === "SELL" && !(t < e && e < s)) return { valid: false, reason: "wrong_side" };
+  if (Math.abs(e - s) > e * FX_SHADOW_MAX_SL_FRACTION) return { valid: false, reason: "sl_too_far" };
+  if (Math.abs(t - e) > e * FX_SHADOW_MAX_TP_FRACTION) return { valid: false, reason: "tp_too_far" };
+  return { valid: true, reason: null };
+}
+async function stampInvalidFxShadowLevels(scope) {
+  if (!fxShadowLevelGuardOn()) return 0;
+  try {
+    const scoped = scope ? ` AND user_id = $1 AND symbol = $2` : "";
+    const res2 = await pool.query(
+      `UPDATE fx_decision_shadow
+          SET resolved_at = now(), outcome = 'invalid_levels', r_multiple = NULL,
+              terms = COALESCE(terms, '{}'::jsonb) || jsonb_build_object('invalid_levels', true)
+        WHERE resolved_at IS NULL AND picked AND ${FX_SHADOW_INVALID_LEVELS_SQL}${scoped}`,
+      scope ? [scope.userId, scope.symbol] : []
+    );
+    return res2.rowCount ?? 0;
+  } catch {
+    return 0;
+  }
+}
 function logDecisionShadow(r) {
-  if (!r.picked && r.symbol) {
-    const k2 = `${r.userId}|${r.lane}|${r.symbol}|${r.direction}`;
+  if (!r.picked) {
+    const k2 = r.symbol ? `${r.userId}|${r.lane}|${r.symbol}|${r.direction}` : `${r.userId}|${r.lane}|status|${r.mode}|${r.aiStatus ?? ""}|${r.direction ?? ""}`;
     const last3 = _seen.get(k2) || 0;
     if (Date.now() - last3 < NONPICK_DEDUPE_MS) return;
     _seen.set(k2, Date.now());
     if (_seen.size > 5e3) _seen.clear();
   }
   const num26 = (v2) => typeof v2 === "number" && Number.isFinite(v2) ? v2 : null;
+  const verdict = r.picked ? fxShadowLevelsVerdict(r.direction, num26(r.entry), num26(r.sl), num26(r.tp)) : null;
+  const invalidLevels = !!(verdict && !verdict.valid && verdict.reason !== "missing_levels" && fxShadowLevelGuardOn());
+  const terms = invalidLevels ? { ...r.terms && typeof r.terms === "object" ? r.terms : {}, invalid_levels: true, invalid_levels_reason: verdict.reason } : r.terms;
   void ensureDecisionShadowTable().then(() => pool.query(
     `INSERT INTO fx_decision_shadow (user_id, scan_id, symbol, session, hour_utc, lane, mode, acted, picked, ai_status,
-       direction, score, terms, entry, sl, tp, gate_result)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
+       direction, score, terms, entry, sl, tp, gate_result, resolved_at, outcome)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
     [
       r.userId,
       r.scanId,
@@ -49549,15 +49729,17 @@ function logDecisionShadow(r) {
       r.aiStatus ?? null,
       r.direction ?? null,
       num26(r.score),
-      r.terms == null ? null : JSON.stringify(r.terms),
+      terms == null ? null : JSON.stringify(terms),
       num26(r.entry),
       num26(r.sl),
       num26(r.tp),
-      r.gateResult ?? null
+      r.gateResult ?? null,
+      invalidLevels ? /* @__PURE__ */ new Date() : null,
+      invalidLevels ? "invalid_levels" : null
     ]
   )).then(async (res2) => {
     const id = res2?.rows?.[0]?.id;
-    if (id == null || !r.picked) return;
+    if (id == null || !r.picked || invalidLevels) return;
     const { stampWinMind: stampWinMind2, strategyFamily: strategyFamily2 } = await Promise.resolve().then(() => (init_win_mind(), win_mind_exports));
     const score = num26(r.score);
     stampWinMind2({
@@ -49584,6 +49766,12 @@ async function resolveDecisionShadow() {
       await pool.query(`DELETE FROM fx_decision_shadow WHERE created_at < now() - interval '60 days'`).catch(() => {
       });
     }
+    await stampInvalidFxShadowLevels();
+    await pool.query(
+      `UPDATE fx_decision_shadow SET resolved_at = now(), outcome = 'calibration'
+        WHERE resolved_at IS NULL AND NOT picked AND created_at < now() - interval '48 hours'`
+    ).catch(() => {
+    });
     await pool.query(
       `UPDATE fx_decision_shadow SET resolved_at = now(), outcome = 'unpriced'
         WHERE resolved_at IS NULL AND picked AND (entry IS NULL OR sl IS NULL OR tp IS NULL OR entry = sl)`
@@ -49617,6 +49805,11 @@ async function resolveDecisionShadow() {
       for (const r of list) {
         const t0 = new Date(r.created_at).getTime();
         const entry = Number(r.entry), sl = Number(r.sl), tp = Number(r.tp);
+        if (fxShadowLevelGuardOn() && !fxShadowLevelsVerdict(r.direction, entry, sl, tp).valid) {
+          await pool.query(`UPDATE fx_decision_shadow SET resolved_at=now(), outcome='invalid_levels', r_multiple=NULL WHERE id=$1 AND resolved_at IS NULL`, [r.id]).catch(() => {
+          });
+          continue;
+        }
         const risk = Math.abs(entry - sl);
         if (!(risk > 0)) continue;
         const _near = bars.filter((b) => {
@@ -49716,7 +49909,7 @@ async function decisionShadowReport(userId, days = 14) {
   ]);
   return { days: d, coverage: coverage[0], lanes, agreement: agreement[0], disagreement, deciles, bySession, byPair };
 }
-var DDL4, ensured2, _seen, NONPICK_DEDUPE_MS, fxShadowCostPrice, lastResolveAt, lastPruneAt, resolving;
+var DDL4, ensured2, fxShadowLevelGuardOn, FX_SHADOW_MAX_SL_FRACTION, FX_SHADOW_MAX_TP_FRACTION, FX_SHADOW_INVALID_LEVELS_SQL, _seen, NONPICK_DEDUPE_MS, fxShadowCostPrice, lastResolveAt, lastPruneAt, resolving;
 var init_fx_decision_shadow = __esm({
   "server/services/fx-decision-shadow.ts"() {
     "use strict";
@@ -49751,6 +49944,19 @@ CREATE INDEX IF NOT EXISTS fx_decision_shadow_user_idx ON fx_decision_shadow (us
 CREATE INDEX IF NOT EXISTS fx_decision_shadow_open_idx ON fx_decision_shadow (created_at) WHERE resolved_at IS NULL AND picked;
 `;
     ensured2 = null;
+    fxShadowLevelGuardOn = () => process.env.FX_SHADOW_LEVEL_GUARD !== "off";
+    FX_SHADOW_MAX_SL_FRACTION = 0.05;
+    FX_SHADOW_MAX_TP_FRACTION = 0.15;
+    FX_SHADOW_INVALID_LEVELS_SQL = `(
+  entry IS NOT NULL AND sl IS NOT NULL AND tp IS NOT NULL AND (
+    entry <= 0 OR sl <= 0 OR tp <= 0
+    OR direction IS NULL OR upper(direction) NOT IN ('BUY', 'SELL')
+    OR (upper(direction) = 'BUY' AND NOT (sl < entry AND entry < tp))
+    OR (upper(direction) = 'SELL' AND NOT (tp < entry AND entry < sl))
+    OR abs(entry - sl) > entry * ${FX_SHADOW_MAX_SL_FRACTION}
+    OR abs(tp - entry) > entry * ${FX_SHADOW_MAX_TP_FRACTION}
+  )
+)`;
     _seen = /* @__PURE__ */ new Map();
     NONPICK_DEDUPE_MS = 15 * 6e4;
     fxShadowCostPrice = (sym2) => {
@@ -49965,6 +50171,7 @@ async function resolveDecisionShadowWithBars(userId, symbol, bars) {
   _resolving = true;
   let resolved = 0;
   try {
+    await stampInvalidFxShadowLevels({ userId, symbol });
     const { rows } = await pool.query(
       `SELECT id, direction, entry, sl, tp, created_at FROM fx_decision_shadow
         WHERE user_id=$1 AND symbol=$2 AND resolved_at IS NULL AND picked
@@ -49979,6 +50186,11 @@ async function resolveDecisionShadowWithBars(userId, symbol, bars) {
     for (const r of rows) {
       const t0 = new Date(r.created_at).getTime();
       const entry = Number(r.entry), sl = Number(r.sl), tp = Number(r.tp);
+      if (fxShadowLevelGuardOn() && !fxShadowLevelsVerdict(r.direction, entry, sl, tp).valid) {
+        await pool.query(`UPDATE fx_decision_shadow SET resolved_at=now(), outcome='invalid_levels', r_multiple=NULL WHERE id=$1 AND resolved_at IS NULL`, [r.id]).catch(() => {
+        });
+        continue;
+      }
       const risk = Math.abs(entry - sl);
       if (!(risk > 0)) continue;
       const buy = String(r.direction).toUpperCase() === "BUY";
@@ -80765,8 +80977,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS "uq_kalshi_brain_outcomes_source_ref"
 // server/services/kalshi-event-outcomes.ts
 var kalshi_event_outcomes_exports = {};
 __export(kalshi_event_outcomes_exports, {
+  clampBinaryReturnPct: () => clampBinaryReturnPct,
   eventSettlementReturnPct: () => eventSettlementReturnPct,
   eventShadowOutcomeRow: () => eventShadowOutcomeRow,
+  kalshiBinaryClampOn: () => kalshiBinaryClampOn,
   kalshiEventOutcomesEnabled: () => kalshiEventOutcomesEnabled,
   recordKalshiOutcome: () => recordKalshiOutcome2,
   resolveExpiredKalshiEventShadow: () => resolveExpiredKalshiEventShadow,
@@ -80848,9 +81062,14 @@ async function recordKalshiOutcome2(row) {
     return false;
   }
 }
+function clampBinaryReturnPct(grossReturnPct, feePct) {
+  const raw = grossReturnPct - (Number(feePct) || 0);
+  if (!kalshiBinaryClampOn()) return raw;
+  return Math.max(-100, raw);
+}
 function eventSettlementReturnPct(entryCents, resultYes, feePct) {
   const gross = resultYes ? (100 - entryCents) / entryCents * 100 : -100;
-  return gross - (Number(feePct) || 0);
+  return clampBinaryReturnPct(gross, feePct);
 }
 async function resolveExpiredKalshiEventShadow(userId, force = false) {
   if (!kalshiEventOutcomesEnabled()) return 0;
@@ -80925,7 +81144,7 @@ async function syncClosedKalshiEventOutcomes(userId) {
   }
   return written;
 }
-var kalshiEventOutcomesEnabled, numOrNull3, resultOf, holdMinutes, hourUtcOf, LANES, _expiredSweepAt;
+var kalshiEventOutcomesEnabled, numOrNull3, resultOf, holdMinutes, hourUtcOf, LANES, kalshiBinaryClampOn, _expiredSweepAt;
 var init_kalshi_event_outcomes = __esm({
   "server/services/kalshi-event-outcomes.ts"() {
     "use strict";
@@ -80953,6 +81172,7 @@ var init_kalshi_event_outcomes = __esm({
       { lane: "sports", table: "kalshi_sports_shadow_trades", context: "kalshi_sports_shadow_context" },
       { lane: "late_favorite", table: "kalshi_late_favorite_shadow_trades", context: "kalshi_late_favorite_shadow_context" }
     ];
+    kalshiBinaryClampOn = () => process.env.KALSHI_BINARY_CLAMP !== "off";
     _expiredSweepAt = /* @__PURE__ */ new Map();
   }
 });
@@ -93788,7 +94008,7 @@ function weatherFeePct(entryPriceFrac) {
 }
 function weatherSettlementReturnPct(entryCents, resultYes, feePct) {
   const gross = resultYes ? (100 - entryCents) / entryCents * 100 : -100;
-  return gross - feePct;
+  return clampBinaryReturnPct(gross, feePct);
 }
 function weatherEntryQualifies(args) {
   return args.edgeCents >= args.minEdgeCents && args.askCents >= args.minEntryCents && args.askCents <= args.maxEntryCents && args.spreadCents <= args.spreadMaxCents;
@@ -94339,7 +94559,7 @@ function sportsFeePct(entryPriceFrac) {
 }
 function sportsSettlementReturnPct(entryCents, resultYes, feePct) {
   const gross = resultYes ? (100 - entryCents) / entryCents * 100 : -100;
-  return gross - feePct;
+  return clampBinaryReturnPct(gross, feePct);
 }
 function devigTwoWay(priceA, priceB) {
   if (!Number.isFinite(priceA) || !Number.isFinite(priceB) || priceA <= 1 || priceB <= 1) return null;
@@ -153320,18 +153540,34 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
     startKalshiStockShadow2();
     const { startKalshiPerpLive: startKalshiPerpLive2 } = await Promise.resolve().then(() => (init_kalshi_perp_live(), kalshi_perp_live_exports));
     startKalshiPerpLive2();
-    const { startKalshiWeatherShadow: startKalshiWeatherShadow2 } = await Promise.resolve().then(() => (init_kalshi_weather_shadow(), kalshi_weather_shadow_exports));
-    startKalshiWeatherShadow2();
-    const { startKalshiSportsShadow: startKalshiSportsShadow2 } = await Promise.resolve().then(() => (init_kalshi_sports_shadow(), kalshi_sports_shadow_exports));
-    startKalshiSportsShadow2();
-    const { startKalshiLateFavoriteShadow: startKalshiLateFavoriteShadow2 } = await Promise.resolve().then(() => (init_kalshi_late_favorite_shadow(), kalshi_late_favorite_shadow_exports));
-    startKalshiLateFavoriteShadow2();
+    try {
+      const { startKalshiWeatherShadow: startKalshiWeatherShadow2 } = await Promise.resolve().then(() => (init_kalshi_weather_shadow(), kalshi_weather_shadow_exports));
+      startKalshiWeatherShadow2();
+    } catch (e) {
+      console.error("[startup] kalshi-weather-shadow start failed (non-fatal):", e?.message ?? e);
+    }
+    try {
+      const { startKalshiSportsShadow: startKalshiSportsShadow2 } = await Promise.resolve().then(() => (init_kalshi_sports_shadow(), kalshi_sports_shadow_exports));
+      startKalshiSportsShadow2();
+    } catch (e) {
+      console.error("[startup] kalshi-sports-shadow start failed (non-fatal):", e?.message ?? e);
+    }
+    try {
+      const { startKalshiLateFavoriteShadow: startKalshiLateFavoriteShadow2 } = await Promise.resolve().then(() => (init_kalshi_late_favorite_shadow(), kalshi_late_favorite_shadow_exports));
+      startKalshiLateFavoriteShadow2();
+    } catch (e) {
+      console.error("[startup] kalshi-late-favorite-shadow start failed (non-fatal):", e?.message ?? e);
+    }
     const { startSolFollowerShadow: startSolFollowerShadow2 } = await Promise.resolve().then(() => (init_sol_follower(), sol_follower_exports));
     startSolFollowerShadow2();
     const { startPerpMimicLoop: startPerpMimicLoop2 } = await Promise.resolve().then(() => (init_perp_mimic(), perp_mimic_exports));
     startPerpMimicLoop2();
-    const { startPolymarketShadow: startPolymarketShadow2 } = await Promise.resolve().then(() => (init_polymarket_shadow(), polymarket_shadow_exports));
-    startPolymarketShadow2();
+    try {
+      const { startPolymarketShadow: startPolymarketShadow2 } = await Promise.resolve().then(() => (init_polymarket_shadow(), polymarket_shadow_exports));
+      startPolymarketShadow2();
+    } catch (e) {
+      console.error("[startup] polymarket-shadow start failed (non-fatal):", e?.message ?? e);
+    }
     const { ensureJobWatchdog: ensureJobWatchdog2 } = await Promise.resolve().then(() => (init_explainer_video(), explainer_video_exports));
     ensureJobWatchdog2();
     try {

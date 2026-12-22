@@ -27,6 +27,7 @@ import {
   weatherEnsembleShadowEnabled, MIN_EDGE_CENTS, extractMemberDailyMaxima, parseNwsForecastHigh,
   weatherFeePct, weatherSettlementReturnPct, weatherEntryQualifies, biasGuardBlocks,
 } from '../server/services/kalshi-weather-shadow';
+import { clampBinaryReturnPct, kalshiBinaryClampOn } from '../server/services/kalshi-event-outcomes';
 import type { KalshiBTCBracket } from '../server/services/kalshi';
 
 let failures = 0;
@@ -90,9 +91,19 @@ const bracket = (partial: Partial<KalshiBTCBracket>): KalshiBTCBracket => ({
 {
   check('D1 fee at a 50¢ entry is 3.5% of stake', approx(weatherFeePct(0.5), 3.5));
   check('D2 fee shrinks as price rises (90¢ → 0.7%)', approx(weatherFeePct(0.9), 0.7));
-  check('D3 a YES at 40¢ nets (150% gross − 4.2% fee)', approx(weatherSettlementReturnPct(40, true, weatherFeePct(0.4)), 150 - 4.2));
-  check('D4 a NO at 40¢ loses the stake plus the entry fee', approx(weatherSettlementReturnPct(40, false, weatherFeePct(0.4)), -100 - 4.2));
-  check('D5 r-multiple convention: return/100 (stake = 1R)', approx(weatherSettlementReturnPct(50, true, 0) / 100, 1));
+  check('D3 a YES at 40¢ nets (150% gross − 4.2% fee) — wins untouched by the clamp', approx(weatherSettlementReturnPct(40, true, weatherFeePct(0.4)), 150 - 4.2));
+  check('D4 a NO at 40¢ floors at −100% (binary stake cannot lose more than itself; was −104.2%)', approx(weatherSettlementReturnPct(40, false, weatherFeePct(0.4)), -100));
+  check('D5 r-multiple convention: return/100 (stake = 1R, loss = −1R)', approx(weatherSettlementReturnPct(50, true, 0) / 100, 1)
+    && approx(weatherSettlementReturnPct(50, false, weatherFeePct(0.5)) / 100, -1));
+  check('D6 clamp: raw fee-inclusive loss reconstructable as gross − fee',
+    approx(clampBinaryReturnPct(-100, 4.2), -100) && approx(-100 - 4.2, -104.2));
+  check('D7 clamp leaves a small fee-eaten win alone', approx(clampBinaryReturnPct(2, 3.5), -1.5));
+  const prevClamp = process.env.KALSHI_BINARY_CLAMP;
+  delete process.env.KALSHI_BINARY_CLAMP;
+  check('D8 clamp on by default', kalshiBinaryClampOn() === true);
+  process.env.KALSHI_BINARY_CLAMP = 'off';
+  check('D9 KALSHI_BINARY_CLAMP=off restores gross − fee', approx(weatherSettlementReturnPct(40, false, 4.2), -104.2));
+  if (prevClamp === undefined) delete process.env.KALSHI_BINARY_CLAMP; else process.env.KALSHI_BINARY_CLAMP = prevClamp;
 }
 
 // E — entry bar
