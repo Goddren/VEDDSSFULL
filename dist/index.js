@@ -43034,9 +43034,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "c20e8407-dirty";
-    BUILD_BRANCH = "fix/shadow-grading";
-    BUILT_AT = "2026-12-22T01:44:03.879Z";
+    BUILD_COMMIT = "109eb723-dirty";
+    BUILD_BRANCH = "feat/telegram-panel";
+    BUILT_AT = "2026-12-22T03:00:24.451Z";
   }
 });
 
@@ -93629,6 +93629,383 @@ var init_trail_brain_learning = __esm({
   }
 });
 
+// server/services/telegram-snatcher.ts
+var telegram_snatcher_exports = {};
+__export(telegram_snatcher_exports, {
+  TELEGRAM_MAX_SIGNAL_AGE_MS: () => TELEGRAM_MAX_SIGNAL_AGE_MS,
+  evaluateTelegramSignal: () => evaluateTelegramSignal,
+  getTelegramGoldStatus: () => getTelegramGoldStatus,
+  getTelegramSnatcherState: () => getTelegramSnatcherState,
+  parseGoldSignal: () => parseGoldSignal,
+  signalIsCoherent: () => signalIsCoherent,
+  startTelegramSnatcher: () => startTelegramSnatcher,
+  telegramGradingLaneOn: () => telegramGradingLaneOn,
+  telegramTradeR: () => telegramTradeR
+});
+import { TelegramClient as TelegramClient2 } from "telegram";
+import { StringSession as StringSession2 } from "telegram/sessions/index.js";
+import { sql as sql12 } from "drizzle-orm";
+function parseGoldSignal(raw) {
+  if (!raw) return null;
+  const text3 = raw.replace(/,/g, " ").replace(/\s+/g, " ");
+  const upper = text3.toUpperCase();
+  const dirMatch = upper.match(/\b(BUY|SELL|LONG|SHORT)\b/);
+  if (!dirMatch) return null;
+  const direction = dirMatch[1] === "BUY" || dirMatch[1] === "LONG" ? "BUY" : "SELL";
+  const num26 = (re) => {
+    const m = upper.match(re);
+    return m ? parseFloat(m[1]) : null;
+  };
+  const stopLoss = num26(new RegExp(String.raw`\b(?:SL|STOP\s*LOSS|STOPLOSS)\b[:\s@]*${PRICE}`)) ?? num26(new RegExp(String.raw`\bSTOP\b[:\s@]*${PRICE}`));
+  const targets = [];
+  for (const m of upper.matchAll(new RegExp(String.raw`\bTP\s*\d?\b[:\s@]*${PRICE}`, "g"))) {
+    targets.push(parseFloat(m[1]));
+  }
+  if (targets.length === 0) {
+    const tp = num26(new RegExp(String.raw`\b(?:TAKE\s*PROFIT|TARGET)\b[:\s@]*${PRICE}`));
+    if (tp) targets.push(tp);
+  }
+  let entry = num26(new RegExp(String.raw`@\s*${PRICE}`)) ?? num26(new RegExp(String.raw`\bENTRY\b[:\s@]*${PRICE}`)) ?? num26(new RegExp(String.raw`\b(?:BUY|SELL|LONG|SHORT)\b[^0-9]{0,20}${PRICE}`));
+  if (entry !== null && (entry === stopLoss || targets.includes(entry))) entry = null;
+  if (entry === null) {
+    for (const m of upper.matchAll(new RegExp(PRICE, "g"))) {
+      const v2 = parseFloat(m[1]);
+      if (v2 > 1e3 && v2 < 8e3 && v2 !== stopLoss && !targets.includes(v2)) {
+        entry = v2;
+        break;
+      }
+    }
+  }
+  if (entry === null || entry < 1e3 || entry > 8e3) return null;
+  const sane = (v2) => v2 !== null && Math.abs(v2 - entry) <= 300 ? v2 : null;
+  return {
+    pair: "XAUUSD",
+    direction,
+    entry,
+    stopLoss: sane(stopLoss),
+    takeProfit: sane(targets[0] ?? null),
+    targets: targets.filter((t) => Math.abs(t - entry) <= 300)
+  };
+}
+function signalIsCoherent(s) {
+  if (s.direction === "BUY") {
+    if (s.stopLoss !== null && s.stopLoss >= s.entry) return false;
+    if (s.takeProfit !== null && s.takeProfit <= s.entry) return false;
+  } else {
+    if (s.stopLoss !== null && s.stopLoss <= s.entry) return false;
+    if (s.takeProfit !== null && s.takeProfit >= s.entry) return false;
+  }
+  return true;
+}
+function evaluateTelegramSignal(s, messageDateMs, nowMs = Date.now(), maxAgeMs = TELEGRAM_MAX_SIGNAL_AGE_MS) {
+  if (!signalIsCoherent(s)) return { ok: false, status: "incoherent" };
+  if (s.stopLoss === null || Math.abs(s.entry - s.stopLoss) < 0.5) {
+    return { ok: false, status: "no_stop_loss" };
+  }
+  if (messageDateMs !== null && nowMs - messageDateMs > maxAgeMs) {
+    return { ok: false, status: "stale_signal" };
+  }
+  return { ok: true, status: "ok" };
+}
+function telegramGradingLaneOn() {
+  return process.env.TELEGRAM_GRADING_LANE !== "off";
+}
+function getTelegramSnatcherState() {
+  return { ...snatcherState, chats: [...snatcherState.chats] };
+}
+function configuredChats() {
+  return (process.env.TELEGRAM_CHATS || "goldtradermo").split(",").map((c) => c.trim().replace(/^@/, "")).filter(Boolean);
+}
+function telegramTradeR(pnl, lotSize, entryPrice, stopLoss) {
+  if (pnl == null || !lotSize || entryPrice == null || stopLoss == null) return null;
+  const risk = lotSize * 100 * Math.abs(entryPrice - stopLoss);
+  if (!Number.isFinite(risk) || risk <= 0) return null;
+  return pnl / risk;
+}
+function rowsOf3(result) {
+  return Array.isArray(result) ? result : result?.rows ?? [];
+}
+async function getTelegramGoldStatus(userId) {
+  const ownerId = parseInt(process.env.TELEGRAM_PAPER_USER_ID || "1", 10);
+  const state = getTelegramSnatcherState();
+  const base = {
+    wired: false,
+    ownerLane: true,
+    connected: state.state === "connected",
+    state: state.state,
+    reason: state.reason,
+    chats: state.chats.length ? state.chats : configuredChats(),
+    gradingLaneOn: telegramGradingLaneOn(),
+    killSwitchOff: process.env.TELEGRAM_SNATCHER === "off",
+    hasApiId: !!parseInt(process.env.TELEGRAM_API_ID || "0", 10),
+    hasApiHash: !!process.env.TELEGRAM_API_HASH,
+    hasSession: !!process.env.TELEGRAM_SESSION,
+    startedAt: state.startedAt,
+    connectedAt: state.connectedAt,
+    lastPollAt: state.lastPollAt,
+    lastPollOkAt: state.lastPollOkAt,
+    lastError: state.lastError,
+    lastSignalAt: null,
+    signals: { processed: 0, byStatus: {} },
+    trades: {
+      open: 0,
+      closed: 0,
+      wins: 0,
+      losses: 0,
+      flat: 0,
+      winRate: null,
+      totalR: null,
+      avgR: null,
+      totalPnl: 0
+    },
+    openPositions: [],
+    recentSignals: [],
+    note: ""
+  };
+  if (userId !== ownerId) {
+    return { ...base, note: "Telegram gold grading is an owner lane \u2014 no counts for this account." };
+  }
+  let signalsTableMissing = false;
+  try {
+    const byStatus = rowsOf3(await db.execute(sql12`
+      SELECT status, COUNT(*)::int AS n, MAX(created_at) AS last_at
+      FROM telegram_signals GROUP BY status`));
+    for (const r of byStatus) {
+      base.signals.byStatus[r.status] = Number(r.n ?? 0);
+      base.signals.processed += Number(r.n ?? 0);
+      if (r.last_at && (!base.lastSignalAt || new Date(r.last_at) > new Date(base.lastSignalAt))) {
+        base.lastSignalAt = new Date(r.last_at).toISOString();
+      }
+    }
+    base.recentSignals = rowsOf3(await db.execute(sql12`
+      SELECT s.id, s.chat, s.pair, s.direction, s.entry_price, s.stop_loss,
+             s.take_profit, s.status, s.paper_trade_id, s.created_at,
+             t.status AS trade_status, t.exit_price, t.pnl, t.lot_size, t.closed_at
+      FROM telegram_signals s
+      LEFT JOIN fx_paper_trades t ON t.id = s.paper_trade_id
+      ORDER BY s.created_at DESC LIMIT 20`)).map((r) => ({
+      ...r,
+      r: r.trade_status === "closed" ? telegramTradeR(r.pnl, r.lot_size, r.entry_price, r.stop_loss) : null
+    }));
+  } catch {
+    signalsTableMissing = true;
+  }
+  try {
+    const agg2 = rowsOf3(await db.execute(sql12`
+      SELECT
+        COUNT(*) FILTER (WHERE status='open')::int AS open_n,
+        COUNT(*) FILTER (WHERE status='closed')::int AS closed_n,
+        COUNT(*) FILTER (WHERE status='closed' AND pnl > 0)::int AS wins,
+        COUNT(*) FILTER (WHERE status='closed' AND pnl < 0)::int AS losses,
+        COUNT(*) FILTER (WHERE status='closed' AND (pnl = 0 OR pnl IS NULL))::int AS flat,
+        COALESCE(SUM(pnl) FILTER (WHERE status='closed'), 0) AS total_pnl,
+        SUM(pnl / (lot_size * 100 * abs(entry_price - stop_loss)))
+          FILTER (WHERE status='closed' AND pnl IS NOT NULL AND stop_loss IS NOT NULL
+                  AND lot_size > 0 AND abs(entry_price - stop_loss) > 0) AS total_r,
+        COUNT(*) FILTER (WHERE status='closed' AND pnl IS NOT NULL AND stop_loss IS NOT NULL
+                  AND lot_size > 0 AND abs(entry_price - stop_loss) > 0)::int AS r_n
+      FROM fx_paper_trades
+      WHERE user_id=${ownerId} AND source='telegram'`))[0];
+    if (agg2) {
+      const closed = Number(agg2.closed_n ?? 0);
+      const wins = Number(agg2.wins ?? 0);
+      const rN = Number(agg2.r_n ?? 0);
+      const totalR = agg2.total_r == null ? null : Number(agg2.total_r);
+      base.trades = {
+        open: Number(agg2.open_n ?? 0),
+        closed,
+        wins,
+        losses: Number(agg2.losses ?? 0),
+        flat: Number(agg2.flat ?? 0),
+        winRate: closed ? wins / closed : null,
+        totalR,
+        avgR: totalR != null && rN ? totalR / rN : null,
+        totalPnl: Number(agg2.total_pnl ?? 0)
+      };
+    }
+    base.openPositions = rowsOf3(await db.execute(sql12`
+      SELECT id, pair, direction, entry_price, stop_loss, take_profit,
+             lot_size, opened_at
+      FROM fx_paper_trades
+      WHERE user_id=${ownerId} AND source='telegram' AND status='open'
+      ORDER BY opened_at DESC LIMIT 20`));
+  } catch {
+  }
+  base.wired = base.connected || base.signals.processed > 0 || base.trades.open > 0 || base.trades.closed > 0;
+  base.note = base.connected ? "Connected \u2014 watching the chat. Signals grade paper-only; the FX paper toggle and prop account stay untouched." : signalsTableMissing ? "Not connected \u2014 no Telegram session saved yet, so nothing has graded. Login lands the session, then the first graded signal is the proof." : "Not connected right now \u2014 counts below are the recorded grading history. Nothing new grades until the session connects.";
+  return base;
+}
+async function ensureTable6() {
+  await db.execute(sql12`
+    CREATE TABLE IF NOT EXISTS telegram_signals (
+      id serial PRIMARY KEY,
+      chat text NOT NULL,
+      message_id bigint NOT NULL,
+      raw_text text NOT NULL,
+      pair text,
+      direction text,
+      entry_price real,
+      stop_loss real,
+      take_profit real,
+      paper_trade_id integer,
+      status text NOT NULL DEFAULT 'seen',
+      created_at timestamp NOT NULL DEFAULT now(),
+      UNIQUE (chat, message_id)
+    )`);
+}
+async function handleMessage(chat, messageId, text3, messageDateMs = null) {
+  const parsed = parseGoldSignal(text3);
+  const rows = await db.execute(sql12`
+    INSERT INTO telegram_signals (chat, message_id, raw_text, pair, direction, entry_price, stop_loss, take_profit, status)
+    VALUES (${chat}, ${messageId}, ${text3.slice(0, 2e3)},
+      ${parsed?.pair ?? null}, ${parsed?.direction ?? null},
+      ${parsed?.entry ?? null}, ${parsed?.stopLoss ?? null}, ${parsed?.takeProfit ?? null},
+      ${parsed ? "parsed" : "unparsed"})
+    ON CONFLICT (chat, message_id) DO NOTHING
+    RETURNING id`);
+  const row = Array.isArray(rows) ? rows[0] : rows?.rows?.[0];
+  if (!row) return;
+  if (!parsed) return;
+  const verdict = evaluateTelegramSignal(parsed, messageDateMs);
+  if (!verdict.ok) {
+    await db.execute(sql12`UPDATE telegram_signals SET status=${verdict.status} WHERE id=${row.id}`);
+    console.log(`[tg-snatcher] ${verdict.status} signal skipped (${chat} #${messageId})`);
+    return;
+  }
+  const userId = parseInt(process.env.TELEGRAM_PAPER_USER_ID || "1", 10);
+  const lot = parseFloat(process.env.TELEGRAM_PAPER_LOT || "0.01");
+  if (!telegramGradingLaneOn()) {
+    const acctRows = await db.execute(
+      sql12`SELECT is_enabled FROM fx_paper_accounts WHERE user_id=${userId} LIMIT 1`
+    );
+    const acct = Array.isArray(acctRows) ? acctRows[0] : acctRows?.rows?.[0];
+    if (!acct?.is_enabled) {
+      await db.execute(sql12`UPDATE telegram_signals SET status='paper_off' WHERE id=${row.id}`);
+      console.log("[tg-snatcher] grading lane off + FX paper off \u2014 no trade");
+      return;
+    }
+  }
+  const openRows = await db.execute(sql12`
+    SELECT COUNT(*)::int AS c,
+      COUNT(*) FILTER (WHERE direction=${parsed.direction}
+        AND abs(entry_price - ${parsed.entry}) <= 2)::int AS dup
+    FROM fx_paper_trades
+    WHERE user_id=${userId} AND pair=${parsed.pair} AND status='open'
+      AND source='telegram'`);
+  const openRow = Array.isArray(openRows) ? openRows[0] : openRows?.rows?.[0];
+  const openCount = Number(openRow?.c ?? 0);
+  if (Number(openRow?.dup ?? 0) > 0) {
+    await db.execute(sql12`UPDATE telegram_signals SET status='duplicate_signal' WHERE id=${row.id}`);
+    console.log(`[tg-snatcher] duplicate ${parsed.direction} ${parsed.pair} @ ${parsed.entry} already grading \u2014 skipped`);
+    return;
+  }
+  if (openCount >= 3) {
+    await db.execute(sql12`UPDATE telegram_signals SET status='concentration_cap' WHERE id=${row.id}`);
+    console.log(`[tg-snatcher] ${parsed.pair} concentration cap (${openCount} open) \u2014 skipped`);
+    return;
+  }
+  const tradeRows = await db.execute(sql12`
+    INSERT INTO fx_paper_trades (user_id, pair, direction, entry_price, stop_loss, take_profit, lot_size, confidence, source, status, opened_at)
+    VALUES (${userId}, ${parsed.pair}, ${parsed.direction}, ${parsed.entry},
+      ${parsed.stopLoss}, ${parsed.takeProfit}, ${lot}, ${null}, 'telegram', 'open', now())
+    RETURNING id`);
+  const tradeId = (Array.isArray(tradeRows) ? tradeRows[0] : tradeRows?.rows?.[0])?.id;
+  await db.execute(sql12`
+    UPDATE telegram_signals SET status='grading_opened', paper_trade_id=${tradeId ?? null} WHERE id=${row.id}`);
+  console.log(
+    `[tg-snatcher] GRADING ${parsed.direction} ${parsed.pair} @ ${parsed.entry} SL ${parsed.stopLoss ?? "\u2014"} TP ${parsed.takeProfit ?? "\u2014"} (from ${chat} #${messageId}, trade ${tradeId})`
+  );
+}
+async function startTelegramSnatcher() {
+  if (started6) return;
+  started6 = true;
+  snatcherState.startedAt = (/* @__PURE__ */ new Date()).toISOString();
+  snatcherState.chats = configuredChats();
+  if (process.env.TELEGRAM_SNATCHER === "off") {
+    snatcherState.state = "off";
+    snatcherState.reason = "disabled via TELEGRAM_SNATCHER=off";
+    console.log("[tg-snatcher] disabled via TELEGRAM_SNATCHER=off");
+    return;
+  }
+  const apiId = parseInt(process.env.TELEGRAM_API_ID || "0", 10);
+  const apiHash = process.env.TELEGRAM_API_HASH || "";
+  const session3 = process.env.TELEGRAM_SESSION || "";
+  if (!apiId || !apiHash || !session3) {
+    const missing = [
+      !apiId && "TELEGRAM_API_ID",
+      !apiHash && "TELEGRAM_API_HASH",
+      !session3 && "TELEGRAM_SESSION"
+    ].filter(Boolean).join(", ");
+    snatcherState.state = "unconfigured";
+    snatcherState.reason = `not configured \u2014 missing ${missing}`;
+    console.log("[tg-snatcher] Telegram credentials/session not configured \u2014 snatcher off");
+    return;
+  }
+  const chats = configuredChats();
+  try {
+    snatcherState.state = "connecting";
+    snatcherState.reason = null;
+    await ensureTable6();
+    client2 = new TelegramClient2(new StringSession2(session3), apiId, apiHash, {
+      connectionRetries: 5
+    });
+    await client2.connect();
+    snatcherState.state = "connected";
+    snatcherState.connectedAt = (/* @__PURE__ */ new Date()).toISOString();
+    snatcherState.reason = null;
+    console.log(`[tg-snatcher] connected \u2014 watching ${chats.join(", ")} (grading lane, paper toggle untouched)`);
+    const lastSeen = /* @__PURE__ */ new Map();
+    for (const chat of chats) {
+      const msgs = await client2.getMessages(chat, { limit: 1 });
+      lastSeen.set(chat, msgs[0]?.id ?? 0);
+    }
+    const poll = async () => {
+      snatcherState.lastPollAt = (/* @__PURE__ */ new Date()).toISOString();
+      for (const chat of chats) {
+        try {
+          const msgs = await client2.getMessages(chat, { limit: 20 });
+          snatcherState.lastPollOkAt = (/* @__PURE__ */ new Date()).toISOString();
+          const fresh = msgs.filter((m) => m.id > (lastSeen.get(chat) ?? 0) && m.message?.trim()).sort((a, b) => a.id - b.id);
+          for (const m of fresh) {
+            await handleMessage(chat, m.id, m.message, m.date ? m.date * 1e3 : null);
+            lastSeen.set(chat, Math.max(lastSeen.get(chat) ?? 0, m.id));
+          }
+        } catch (err) {
+          snatcherState.lastError = String(err?.message ?? err).slice(0, 300);
+          console.error(`[tg-snatcher] poll error (${chat}):`, err?.message ?? err);
+        }
+      }
+    };
+    setInterval(poll, 3e4);
+  } catch (err) {
+    snatcherState.state = "error";
+    snatcherState.reason = "startup failed \u2014 see lastError";
+    snatcherState.lastError = String(err?.message ?? err).slice(0, 300);
+    console.error("[tg-snatcher] startup failed (non-fatal):", err?.message ?? err);
+  }
+}
+var PRICE, TELEGRAM_MAX_SIGNAL_AGE_MS, started6, client2, snatcherState;
+var init_telegram_snatcher = __esm({
+  "server/services/telegram-snatcher.ts"() {
+    "use strict";
+    init_db();
+    PRICE = String.raw`(\d{3,5}(?:\.\d{1,2})?)`;
+    TELEGRAM_MAX_SIGNAL_AGE_MS = 15 * 60 * 1e3;
+    started6 = false;
+    client2 = null;
+    snatcherState = {
+      state: "off",
+      reason: "not started yet",
+      chats: [],
+      startedAt: null,
+      connectedAt: null,
+      lastPollAt: null,
+      lastPollOkAt: null,
+      lastError: null
+    };
+  }
+});
+
 // server/services/prediction-grades.ts
 var prediction_grades_exports = {};
 __export(prediction_grades_exports, {
@@ -93644,7 +94021,7 @@ __export(prediction_grades_exports, {
   sportsPickR: () => sportsPickR,
   startPredictionGradeResolver: () => startPredictionGradeResolver
 });
-function ensureTable6() {
+function ensureTable7() {
   if (!_ensured20) {
     _ensured20 = pool.query(`CREATE TABLE IF NOT EXISTS prediction_grades (
       id serial PRIMARY KEY, user_id int NOT NULL, kind text NOT NULL,
@@ -93696,7 +94073,7 @@ function recordPredictionGrade(g) {
   if (!predictionGradesOn()) return;
   void (async () => {
     try {
-      await ensureTable6();
+      await ensureTable7();
       const { rows: dup } = await pool.query(
         `SELECT id FROM prediction_grades WHERE user_id=$1 AND kind=$2 AND ref=$3
            AND coalesce(direction,'') = coalesce($4,'')
@@ -93752,7 +94129,7 @@ async function resolvePredictionGrades(userId) {
   _lastResolveByUser.set(userId, Date.now());
   let resolved = 0;
   try {
-    await ensureTable6();
+    await ensureTable7();
     const { rows } = await pool.query(
       `SELECT * FROM prediction_grades WHERE user_id=$1 AND resolved_at IS NULL
          AND kind IN ('btc5min','poly_btc_sentiment','kalshi_btc_bracket','sports_edge')
@@ -93831,7 +94208,7 @@ function startPredictionGradeResolver() {
   const tick3 = async () => {
     if (!predictionGradesOn()) return;
     try {
-      await ensureTable6();
+      await ensureTable7();
       const { rows } = await pool.query(
         `SELECT DISTINCT user_id FROM prediction_grades
           WHERE resolved_at IS NULL
@@ -93851,7 +94228,7 @@ function startPredictionGradeResolver() {
 }
 async function predictionGradeSummaries(userId) {
   try {
-    await ensureTable6();
+    await ensureTable7();
     const { rows } = await pool.query(
       `SELECT kind, count(*)::int AS graded,
               count(*) FILTER (WHERE resolved_at IS NOT NULL AND outcome <> 'expired')::int AS resolved,
@@ -103224,7 +103601,7 @@ __export(presenters_exports, {
   listPresenters: () => listPresenters,
   presenterAbsoluteUrl: () => presenterAbsoluteUrl
 });
-function ensureTable7() {
+function ensureTable8() {
   return tableReady6 ??= pool.query(`CREATE TABLE IF NOT EXISTS content_presenters (
       id SERIAL PRIMARY KEY,
       user_id INTEGER NOT NULL,
@@ -103240,7 +103617,7 @@ function rowToPresenter(r) {
   return { id: r.id, name: r.name, imageUrl: r.image_url, createdAt: r.created_at };
 }
 async function listPresenters(userId) {
-  await ensureTable7();
+  await ensureTable8();
   const { rows } = await pool.query(
     `SELECT id, name, image_url, created_at FROM content_presenters WHERE user_id=$1 ORDER BY created_at DESC`,
     [userId]
@@ -103248,7 +103625,7 @@ async function listPresenters(userId) {
   return rows.map(rowToPresenter);
 }
 async function createPresenter(userId, name, imageUrl) {
-  await ensureTable7();
+  await ensureTable8();
   const { rows } = await pool.query(
     `INSERT INTO content_presenters (user_id, name, image_url) VALUES ($1,$2,$3)
      RETURNING id, name, image_url, created_at`,
@@ -103257,7 +103634,7 @@ async function createPresenter(userId, name, imageUrl) {
   return rowToPresenter(rows[0]);
 }
 async function getPresenter(userId, id) {
-  await ensureTable7();
+  await ensureTable8();
   const { rows } = await pool.query(
     `SELECT id, name, image_url, created_at FROM content_presenters WHERE id=$1 AND user_id=$2`,
     [id, userId]
@@ -103265,7 +103642,7 @@ async function getPresenter(userId, id) {
   return rows.length ? rowToPresenter(rows[0]) : null;
 }
 async function deletePresenter(userId, id) {
-  await ensureTable7();
+  await ensureTable8();
   const { rowCount } = await pool.query(
     `DELETE FROM content_presenters WHERE id=$1 AND user_id=$2`,
     [id, userId]
@@ -105576,7 +105953,7 @@ __export(lead_hunter_exports, {
   startLeadHunterScheduler: () => startLeadHunterScheduler
 });
 import OpenAI7 from "openai";
-import { sql as sql12 } from "drizzle-orm";
+import { sql as sql13 } from "drizzle-orm";
 import sgMail2 from "@sendgrid/mail";
 function getAI() {
   const groq = process.env.GROQ_API_KEY;
@@ -105908,7 +106285,7 @@ function isBotOrSpam(lead) {
 async function getExistingKeys() {
   try {
     const rows = await db.execute(
-      sql12`SELECT DISTINCT (platform || '|' || lower(username)) as dedup_key FROM leads WHERE date >= CURRENT_DATE - INTERVAL '30 days'`
+      sql13`SELECT DISTINCT (platform || '|' || lower(username)) as dedup_key FROM leads WHERE date >= CURRENT_DATE - INTERVAL '30 days'`
     );
     const set = /* @__PURE__ */ new Set();
     for (const row of rows.rows || rows) {
@@ -106217,7 +106594,7 @@ async function runLeadHunter() {
       platformBreakdown: JSON.stringify(platformBreakdown),
       errorLog: errors.length > 0 ? errors.join("\n") : null,
       completedAt: /* @__PURE__ */ new Date()
-    }).where(sql12`id = ${runId}`);
+    }).where(sql13`id = ${runId}`);
   } catch {
   }
   await sendDigest(
@@ -110284,7 +110661,7 @@ var tier_credit_scheduler_exports = {};
 __export(tier_credit_scheduler_exports, {
   startTierCreditScheduler: () => startTierCreditScheduler
 });
-import { sql as sql15 } from "drizzle-orm";
+import { sql as sql16 } from "drizzle-orm";
 async function ensureMarkerTable() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tier_grant_log (
@@ -110303,7 +110680,7 @@ async function grantMonthlyTierCreditsOncePerMonth() {
   );
   if (claim.rowCount === 0) return;
   try {
-    const rows = await db.select({ referrerId: referrals2.referrerId, cnt: sql15`count(*)` }).from(referrals2).where(sql15`${referrals2.status} in ('completed','credited')`).groupBy(referrals2.referrerId);
+    const rows = await db.select({ referrerId: referrals2.referrerId, cnt: sql16`count(*)` }).from(referrals2).where(sql16`${referrals2.status} in ('completed','credited')`).groupBy(referrals2.referrerId);
     let credited = 0;
     for (const r of rows) {
       const tier = resolveAmbassadorTier(Number(r.cnt));
@@ -110491,14 +110868,14 @@ async function syncUserDxtradeOutcomes(userId) {
   return added;
 }
 function startDxtradeSync() {
-  if (started6) return;
-  started6 = true;
+  if (started7) return;
+  started7 = true;
   setInterval(() => {
     syncAllDxtradeOutcomes().then(() => loopTick("dxtrade-sync")).catch((e) => recordProcessError("guardedJob", e, "dxtrade-sync"));
   }, SYNC_INTERVAL_MS2);
   console.log("[DX Sync] Background DXtrade outcome sync started (90s interval).");
 }
-var SYNC_INTERVAL_MS2, LOOKBACK_MS, started6, running;
+var SYNC_INTERVAL_MS2, LOOKBACK_MS, started7, running;
 var init_dxtrade_sync = __esm({
   "server/services/dxtrade-sync.ts"() {
     "use strict";
@@ -110510,7 +110887,7 @@ var init_dxtrade_sync = __esm({
     init_prop_trading_day();
     SYNC_INTERVAL_MS2 = 9e4;
     LOOKBACK_MS = 30 * 24 * 3600 * 1e3;
-    started6 = false;
+    started7 = false;
     running = false;
   }
 });
@@ -110634,8 +111011,8 @@ __export(strategy_runner_exports, {
   startStrategyRunner: () => startStrategyRunner
 });
 function startStrategyRunner() {
-  if (started7) return;
-  started7 = true;
+  if (started8) return;
+  started8 = true;
   setInterval(() => {
     tick().then(() => loopTick("strategy-runner")).catch((e) => recordProcessError("guardedJob", e, "strategy-runner"));
   }, TICK_MS5);
@@ -111168,7 +111545,7 @@ async function dispatchBreakeven(dep, open2, newStop, newTp) {
   }
   return false;
 }
-var TICK_MS5, TF_API, TF_MS, CRYPTOS, CONTRACT_SIZE3, started7, ticking, _lessonStateCache;
+var TICK_MS5, TF_API, TF_MS, CRYPTOS, CONTRACT_SIZE3, started8, ticking, _lessonStateCache;
 var init_strategy_runner = __esm({
   "server/services/strategy-runner.ts"() {
     "use strict";
@@ -111187,7 +111564,7 @@ var init_strategy_runner = __esm({
     TF_MS = { M1: 6e4, M5: 3e5, M15: 9e5, M30: 18e5, H1: 36e5, H4: 144e5, D1: 864e5 };
     CRYPTOS = /* @__PURE__ */ new Set(["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "LTCUSD", "DOGEUSD"]);
     CONTRACT_SIZE3 = { XAUUSD: 100, XAGUSD: 5e3, BTCUSD: 1, ETHUSD: 10, SOLUSD: 100, XRPUSD: 1e4 };
-    started7 = false;
+    started8 = false;
     ticking = false;
     _lessonStateCache = /* @__PURE__ */ new Map();
   }
@@ -111339,7 +111716,7 @@ __export(fx_paper_monitor_exports, {
   computePipsAndPnl: () => computePipsAndPnl,
   startFxPaperMonitor: () => startFxPaperMonitor
 });
-import { sql as sql16 } from "drizzle-orm";
+import { sql as sql17 } from "drizzle-orm";
 function arr(r) {
   return Array.isArray(r) ? r : r?.rows ?? [];
 }
@@ -111365,12 +111742,12 @@ function computePipsAndPnl(pair, direction, entry, exit, lot) {
   return { pips: Math.round(pips * 10) / 10, pnl: Math.round(pnl * 100) / 100 };
 }
 async function closeCascade(t, exit, pnl, pips, hit) {
-  await db.execute(sql16`UPDATE fx_paper_trades SET status='closed', exit_price=${exit}, pnl=${pnl}, pnl_pips=${pips}, closed_at=now() WHERE id=${t.id} AND status='open'`);
+  await db.execute(sql17`UPDATE fx_paper_trades SET status='closed', exit_price=${exit}, pnl=${pnl}, pnl_pips=${pips}, closed_at=now() WHERE id=${t.id} AND status='open'`);
   if (t.source !== "telegram") {
-    await db.execute(sql16`UPDATE fx_paper_accounts SET balance=balance+${pnl}, updated_at=now() WHERE user_id=${t.user_id}`);
+    await db.execute(sql17`UPDATE fx_paper_accounts SET balance=balance+${pnl}, updated_at=now() WHERE user_id=${t.user_id}`);
   }
   try {
-    const logsRes = await db.execute(sql16`
+    const logsRes = await db.execute(sql17`
       SELECT ctl.id, ctl.copier_id, ctl.lot_size, ctl.copier_fx_trade_id, ctl.broker_order_id,
              cr.id AS relationship_id, cr.account_type, cr.copier_connection_id, cr.profit_share_pct
       FROM copy_trade_logs ctl JOIN copy_relationships cr ON cr.id = ctl.relationship_id
@@ -111396,7 +111773,7 @@ async function closeCascade(t, exit, pnl, pips, hit) {
           lotSize: parseFloat(String(log2.lot_size)) || 0.01
         };
         const copierPnl = await executeCopyTradeClose2(rel, logForClose, exit, pnl, srcLot, { pair: t.pair, direction: t.direction }).catch(() => 0);
-        await db.execute(sql16`UPDATE copy_trade_logs SET status='closed', exit_price=${exit}, pnl=${copierPnl}, closed_at=now() WHERE id=${log2.id}`);
+        await db.execute(sql17`UPDATE copy_trade_logs SET status='closed', exit_price=${exit}, pnl=${copierPnl}, closed_at=now() WHERE id=${log2.id}`);
       }
     }
   } catch {
@@ -111406,7 +111783,7 @@ async function closeCascade(t, exit, pnl, pips, hit) {
 async function tick2() {
   let open2;
   try {
-    open2 = arr(await db.execute(sql16`SELECT id, user_id, pair, direction, entry_price, stop_loss, take_profit, lot_size, source, opened_at FROM fx_paper_trades WHERE status='open'`));
+    open2 = arr(await db.execute(sql17`SELECT id, user_id, pair, direction, entry_price, stop_loss, take_profit, lot_size, source, opened_at FROM fx_paper_trades WHERE status='open'`));
   } catch (e) {
     console.error("[fx-paper-monitor] load failed:", e.message);
     return;
@@ -111473,8 +111850,8 @@ async function tick2() {
   loopTick("fx-paper-monitor");
 }
 function startFxPaperMonitor() {
-  if (started8) return;
-  started8 = true;
+  if (started9) return;
+  started9 = true;
   console.log(`[fx-paper-monitor] started \u2014 closing open FX paper trades on SL/TP every ${TICK_MS6 / 6e4} min (max-hold ${MAX_HOLD_MS / 36e5}h).`);
   setInterval(() => {
     tick2().catch((e) => {
@@ -111486,7 +111863,7 @@ function startFxPaperMonitor() {
     tick2().catch((e) => recordProcessError("guardedJob", e, "fx-paper-monitor"));
   }, 15e3);
 }
-var TICK_MS6, MAX_HOLD_MS, started8;
+var TICK_MS6, MAX_HOLD_MS, started9;
 var init_fx_paper_monitor = __esm({
   "server/services/fx-paper-monitor.ts"() {
     "use strict";
@@ -111496,224 +111873,7 @@ var init_fx_paper_monitor = __esm({
     init_service();
     TICK_MS6 = 3 * 60 * 1e3;
     MAX_HOLD_MS = 3 * 24 * 60 * 60 * 1e3;
-    started8 = false;
-  }
-});
-
-// server/services/telegram-snatcher.ts
-var telegram_snatcher_exports = {};
-__export(telegram_snatcher_exports, {
-  TELEGRAM_MAX_SIGNAL_AGE_MS: () => TELEGRAM_MAX_SIGNAL_AGE_MS,
-  evaluateTelegramSignal: () => evaluateTelegramSignal,
-  parseGoldSignal: () => parseGoldSignal,
-  signalIsCoherent: () => signalIsCoherent,
-  startTelegramSnatcher: () => startTelegramSnatcher,
-  telegramGradingLaneOn: () => telegramGradingLaneOn
-});
-import { TelegramClient as TelegramClient2 } from "telegram";
-import { StringSession as StringSession2 } from "telegram/sessions/index.js";
-import { sql as sql17 } from "drizzle-orm";
-function parseGoldSignal(raw) {
-  if (!raw) return null;
-  const text3 = raw.replace(/,/g, " ").replace(/\s+/g, " ");
-  const upper = text3.toUpperCase();
-  const dirMatch = upper.match(/\b(BUY|SELL|LONG|SHORT)\b/);
-  if (!dirMatch) return null;
-  const direction = dirMatch[1] === "BUY" || dirMatch[1] === "LONG" ? "BUY" : "SELL";
-  const num26 = (re) => {
-    const m = upper.match(re);
-    return m ? parseFloat(m[1]) : null;
-  };
-  const stopLoss = num26(new RegExp(String.raw`\b(?:SL|STOP\s*LOSS|STOPLOSS)\b[:\s@]*${PRICE}`)) ?? num26(new RegExp(String.raw`\bSTOP\b[:\s@]*${PRICE}`));
-  const targets = [];
-  for (const m of upper.matchAll(new RegExp(String.raw`\bTP\s*\d?\b[:\s@]*${PRICE}`, "g"))) {
-    targets.push(parseFloat(m[1]));
-  }
-  if (targets.length === 0) {
-    const tp = num26(new RegExp(String.raw`\b(?:TAKE\s*PROFIT|TARGET)\b[:\s@]*${PRICE}`));
-    if (tp) targets.push(tp);
-  }
-  let entry = num26(new RegExp(String.raw`@\s*${PRICE}`)) ?? num26(new RegExp(String.raw`\bENTRY\b[:\s@]*${PRICE}`)) ?? num26(new RegExp(String.raw`\b(?:BUY|SELL|LONG|SHORT)\b[^0-9]{0,20}${PRICE}`));
-  if (entry !== null && (entry === stopLoss || targets.includes(entry))) entry = null;
-  if (entry === null) {
-    for (const m of upper.matchAll(new RegExp(PRICE, "g"))) {
-      const v2 = parseFloat(m[1]);
-      if (v2 > 1e3 && v2 < 8e3 && v2 !== stopLoss && !targets.includes(v2)) {
-        entry = v2;
-        break;
-      }
-    }
-  }
-  if (entry === null || entry < 1e3 || entry > 8e3) return null;
-  const sane = (v2) => v2 !== null && Math.abs(v2 - entry) <= 300 ? v2 : null;
-  return {
-    pair: "XAUUSD",
-    direction,
-    entry,
-    stopLoss: sane(stopLoss),
-    takeProfit: sane(targets[0] ?? null),
-    targets: targets.filter((t) => Math.abs(t - entry) <= 300)
-  };
-}
-function signalIsCoherent(s) {
-  if (s.direction === "BUY") {
-    if (s.stopLoss !== null && s.stopLoss >= s.entry) return false;
-    if (s.takeProfit !== null && s.takeProfit <= s.entry) return false;
-  } else {
-    if (s.stopLoss !== null && s.stopLoss <= s.entry) return false;
-    if (s.takeProfit !== null && s.takeProfit >= s.entry) return false;
-  }
-  return true;
-}
-function evaluateTelegramSignal(s, messageDateMs, nowMs = Date.now(), maxAgeMs = TELEGRAM_MAX_SIGNAL_AGE_MS) {
-  if (!signalIsCoherent(s)) return { ok: false, status: "incoherent" };
-  if (s.stopLoss === null || Math.abs(s.entry - s.stopLoss) < 0.5) {
-    return { ok: false, status: "no_stop_loss" };
-  }
-  if (messageDateMs !== null && nowMs - messageDateMs > maxAgeMs) {
-    return { ok: false, status: "stale_signal" };
-  }
-  return { ok: true, status: "ok" };
-}
-function telegramGradingLaneOn() {
-  return process.env.TELEGRAM_GRADING_LANE !== "off";
-}
-async function ensureTable8() {
-  await db.execute(sql17`
-    CREATE TABLE IF NOT EXISTS telegram_signals (
-      id serial PRIMARY KEY,
-      chat text NOT NULL,
-      message_id bigint NOT NULL,
-      raw_text text NOT NULL,
-      pair text,
-      direction text,
-      entry_price real,
-      stop_loss real,
-      take_profit real,
-      paper_trade_id integer,
-      status text NOT NULL DEFAULT 'seen',
-      created_at timestamp NOT NULL DEFAULT now(),
-      UNIQUE (chat, message_id)
-    )`);
-}
-async function handleMessage(chat, messageId, text3, messageDateMs = null) {
-  const parsed = parseGoldSignal(text3);
-  const rows = await db.execute(sql17`
-    INSERT INTO telegram_signals (chat, message_id, raw_text, pair, direction, entry_price, stop_loss, take_profit, status)
-    VALUES (${chat}, ${messageId}, ${text3.slice(0, 2e3)},
-      ${parsed?.pair ?? null}, ${parsed?.direction ?? null},
-      ${parsed?.entry ?? null}, ${parsed?.stopLoss ?? null}, ${parsed?.takeProfit ?? null},
-      ${parsed ? "parsed" : "unparsed"})
-    ON CONFLICT (chat, message_id) DO NOTHING
-    RETURNING id`);
-  const row = Array.isArray(rows) ? rows[0] : rows?.rows?.[0];
-  if (!row) return;
-  if (!parsed) return;
-  const verdict = evaluateTelegramSignal(parsed, messageDateMs);
-  if (!verdict.ok) {
-    await db.execute(sql17`UPDATE telegram_signals SET status=${verdict.status} WHERE id=${row.id}`);
-    console.log(`[tg-snatcher] ${verdict.status} signal skipped (${chat} #${messageId})`);
-    return;
-  }
-  const userId = parseInt(process.env.TELEGRAM_PAPER_USER_ID || "1", 10);
-  const lot = parseFloat(process.env.TELEGRAM_PAPER_LOT || "0.01");
-  if (!telegramGradingLaneOn()) {
-    const acctRows = await db.execute(
-      sql17`SELECT is_enabled FROM fx_paper_accounts WHERE user_id=${userId} LIMIT 1`
-    );
-    const acct = Array.isArray(acctRows) ? acctRows[0] : acctRows?.rows?.[0];
-    if (!acct?.is_enabled) {
-      await db.execute(sql17`UPDATE telegram_signals SET status='paper_off' WHERE id=${row.id}`);
-      console.log("[tg-snatcher] grading lane off + FX paper off \u2014 no trade");
-      return;
-    }
-  }
-  const openRows = await db.execute(sql17`
-    SELECT COUNT(*)::int AS c,
-      COUNT(*) FILTER (WHERE direction=${parsed.direction}
-        AND abs(entry_price - ${parsed.entry}) <= 2)::int AS dup
-    FROM fx_paper_trades
-    WHERE user_id=${userId} AND pair=${parsed.pair} AND status='open'
-      AND source='telegram'`);
-  const openRow = Array.isArray(openRows) ? openRows[0] : openRows?.rows?.[0];
-  const openCount = Number(openRow?.c ?? 0);
-  if (Number(openRow?.dup ?? 0) > 0) {
-    await db.execute(sql17`UPDATE telegram_signals SET status='duplicate_signal' WHERE id=${row.id}`);
-    console.log(`[tg-snatcher] duplicate ${parsed.direction} ${parsed.pair} @ ${parsed.entry} already grading \u2014 skipped`);
-    return;
-  }
-  if (openCount >= 3) {
-    await db.execute(sql17`UPDATE telegram_signals SET status='concentration_cap' WHERE id=${row.id}`);
-    console.log(`[tg-snatcher] ${parsed.pair} concentration cap (${openCount} open) \u2014 skipped`);
-    return;
-  }
-  const tradeRows = await db.execute(sql17`
-    INSERT INTO fx_paper_trades (user_id, pair, direction, entry_price, stop_loss, take_profit, lot_size, confidence, source, status, opened_at)
-    VALUES (${userId}, ${parsed.pair}, ${parsed.direction}, ${parsed.entry},
-      ${parsed.stopLoss}, ${parsed.takeProfit}, ${lot}, ${null}, 'telegram', 'open', now())
-    RETURNING id`);
-  const tradeId = (Array.isArray(tradeRows) ? tradeRows[0] : tradeRows?.rows?.[0])?.id;
-  await db.execute(sql17`
-    UPDATE telegram_signals SET status='grading_opened', paper_trade_id=${tradeId ?? null} WHERE id=${row.id}`);
-  console.log(
-    `[tg-snatcher] GRADING ${parsed.direction} ${parsed.pair} @ ${parsed.entry} SL ${parsed.stopLoss ?? "\u2014"} TP ${parsed.takeProfit ?? "\u2014"} (from ${chat} #${messageId}, trade ${tradeId})`
-  );
-}
-async function startTelegramSnatcher() {
-  if (started9) return;
-  started9 = true;
-  if (process.env.TELEGRAM_SNATCHER === "off") {
-    console.log("[tg-snatcher] disabled via TELEGRAM_SNATCHER=off");
-    return;
-  }
-  const apiId = parseInt(process.env.TELEGRAM_API_ID || "0", 10);
-  const apiHash = process.env.TELEGRAM_API_HASH || "";
-  const session3 = process.env.TELEGRAM_SESSION || "";
-  if (!apiId || !apiHash || !session3) {
-    console.log("[tg-snatcher] Telegram credentials/session not configured \u2014 snatcher off");
-    return;
-  }
-  const chats = (process.env.TELEGRAM_CHATS || "goldtradermo").split(",").map((c) => c.trim().replace(/^@/, "")).filter(Boolean);
-  try {
-    await ensureTable8();
-    client2 = new TelegramClient2(new StringSession2(session3), apiId, apiHash, {
-      connectionRetries: 5
-    });
-    await client2.connect();
-    console.log(`[tg-snatcher] connected \u2014 watching ${chats.join(", ")} (grading lane, paper toggle untouched)`);
-    const lastSeen = /* @__PURE__ */ new Map();
-    for (const chat of chats) {
-      const msgs = await client2.getMessages(chat, { limit: 1 });
-      lastSeen.set(chat, msgs[0]?.id ?? 0);
-    }
-    const poll = async () => {
-      for (const chat of chats) {
-        try {
-          const msgs = await client2.getMessages(chat, { limit: 20 });
-          const fresh = msgs.filter((m) => m.id > (lastSeen.get(chat) ?? 0) && m.message?.trim()).sort((a, b) => a.id - b.id);
-          for (const m of fresh) {
-            await handleMessage(chat, m.id, m.message, m.date ? m.date * 1e3 : null);
-            lastSeen.set(chat, Math.max(lastSeen.get(chat) ?? 0, m.id));
-          }
-        } catch (err) {
-          console.error(`[tg-snatcher] poll error (${chat}):`, err?.message ?? err);
-        }
-      }
-    };
-    setInterval(poll, 3e4);
-  } catch (err) {
-    console.error("[tg-snatcher] startup failed (non-fatal):", err?.message ?? err);
-  }
-}
-var PRICE, TELEGRAM_MAX_SIGNAL_AGE_MS, started9, client2;
-var init_telegram_snatcher = __esm({
-  "server/services/telegram-snatcher.ts"() {
-    "use strict";
-    init_db();
-    PRICE = String.raw`(\d{3,5}(?:\.\d{1,2})?)`;
-    TELEGRAM_MAX_SIGNAL_AGE_MS = 15 * 60 * 1e3;
     started9 = false;
-    client2 = null;
   }
 });
 
@@ -112155,7 +112315,7 @@ init_openai();
 init_twilio();
 init_achievement_tracker();
 init_ea_generators();
-import { eq as eq20, and as and11, sql as sql13, desc as desc11 } from "drizzle-orm";
+import { eq as eq20, and as and11, sql as sql14, desc as desc11 } from "drizzle-orm";
 import { scrypt, randomBytes } from "crypto";
 import { promisify } from "util";
 import { z as z2 } from "zod";
@@ -131817,7 +131977,7 @@ BEAR CASE: ${_bearCase || "n/a"}` : aiConfirmation.reasoning;
       let selectedRisk = riskLevel && riskInstructions[riskLevel] ? riskLevel : "";
       if (!selectedRisk) {
         try {
-          const [_gpRow] = await db.execute(sql13`SELECT risk_profile, current_phase, current_balance FROM account_growth_plans WHERE user_id = ${userId} LIMIT 1`);
+          const [_gpRow] = await db.execute(sql14`SELECT risk_profile, current_phase, current_balance FROM account_growth_plans WHERE user_id = ${userId} LIMIT 1`);
           if (_gpRow && _gpRow.risk_profile) {
             const _gpProfile = _gpRow.risk_profile.toLowerCase();
             if (riskInstructions[_gpProfile]) {
@@ -135003,6 +135163,15 @@ Rules:
       res2.status(500).json({ error: err.message });
     }
   });
+  app2.get("/api/telegram-gold/status", async (req, res2) => {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
+    try {
+      const { getTelegramGoldStatus: getTelegramGoldStatus2 } = await Promise.resolve().then(() => (init_telegram_snatcher(), telegram_snatcher_exports));
+      res2.json(await getTelegramGoldStatus2(req.user.id));
+    } catch (err) {
+      res2.status(500).json({ error: err.message });
+    }
+  });
   app2.get("/api/brain-monitor/prop-daily", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     try {
@@ -135933,7 +136102,7 @@ Format each recommendation as a clear, concise action item.`;
     const lastChartData = global.mt5LastChartData?.[userId] || {};
     let paperClosed = [];
     try {
-      const _pRows = await db.execute(sql13`
+      const _pRows = await db.execute(sql14`
         SELECT pair, direction, pnl, pnl_pips, confidence, entry_price, exit_price, stop_loss, take_profit, closed_at
         FROM fx_paper_trades WHERE user_id=${userId} AND status='closed' ORDER BY closed_at DESC LIMIT 1000`);
       paperClosed = Array.isArray(_pRows) ? _pRows : _pRows.rows ?? [];
@@ -140659,7 +140828,7 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
     const recordType = req.query.type || "best_daily_pnl";
     try {
       const rows = await db.execute(
-        sql13`SELECT value, achieved_at FROM all_time_records WHERE user_id=${userId} AND record_type=${recordType} LIMIT 1`
+        sql14`SELECT value, achieved_at FROM all_time_records WHERE user_id=${userId} AND record_type=${recordType} LIMIT 1`
       );
       const row = Array.isArray(rows) ? rows[0] : rows.rows?.[0];
       if (!row) return res2.json({ value: null, achievedAt: null });
@@ -140675,12 +140844,12 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
     if (typeof value !== "number") return res2.status(400).json({ error: "value must be a number" });
     try {
       const rows = await db.execute(
-        sql13`SELECT value FROM all_time_records WHERE user_id=${userId} AND record_type=${recordType} LIMIT 1`
+        sql14`SELECT value FROM all_time_records WHERE user_id=${userId} AND record_type=${recordType} LIMIT 1`
       );
       const existing = Array.isArray(rows) ? rows[0] : rows.rows?.[0];
       const currentVal = existing ? parseFloat(existing.value) : null;
       if (currentVal === null || value > currentVal) {
-        await db.execute(sql13`
+        await db.execute(sql14`
           INSERT INTO all_time_records (user_id, record_type, value, achieved_at, updated_at)
           VALUES (${userId}, ${recordType}, ${value}, now(), now())
           ON CONFLICT (user_id, record_type)
@@ -145730,7 +145899,7 @@ This request will not trigger a transaction or cost any fees.`;
     const userId = req.user.id;
     try {
       const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-      const rows = await db.execute(sql13`
+      const rows = await db.execute(sql14`
         SELECT
           a.id, a.chip_uid AS "chipUid", a.garment_name AS "garmentName",
           a.activated_at AS "activatedAt", a.total_taps AS "totalTaps",
@@ -145761,7 +145930,7 @@ This request will not trigger a transaction or cost any fees.`;
     const garmentId = parseInt(req.params.id);
     const { icon, dropName, sizeInfo, garmentCode } = req.body;
     try {
-      await db.execute(sql13`
+      await db.execute(sql14`
         UPDATE nfc_activations SET
           icon = COALESCE(${icon ?? null}, icon),
           drop_name = COALESCE(${dropName ?? null}, drop_name),
@@ -145781,7 +145950,7 @@ This request will not trigger a transaction or cost any fees.`;
     if (typeof lat !== "number" || typeof lon !== "number") return res2.status(400).json({ error: "lat and lon required" });
     if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return res2.status(400).json({ error: "Invalid coordinates" });
     try {
-      await db.execute(sql13`
+      await db.execute(sql14`
         UPDATE users SET home_lat = ${lat}, home_lon = ${lon}, home_set_at = NOW()
         WHERE id = ${userId}
       `);
@@ -145794,7 +145963,7 @@ This request will not trigger a transaction or cost any fees.`;
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Auth required" });
     const userId = req.user.id;
     try {
-      const [row] = await db.execute(sql13`
+      const [row] = await db.execute(sql14`
         SELECT home_lat AS lat, home_lon AS lon, home_set_at AS "setAt"
         FROM users WHERE id = ${userId} LIMIT 1
       `).then((r) => r.rows ?? r);
@@ -145817,14 +145986,14 @@ This request will not trigger a transaction or cost any fees.`;
     const tapLat = typeof req.body?.lat === "number" ? req.body.lat : null;
     const tapLon = typeof req.body?.lon === "number" ? req.body.lon : null;
     try {
-      const [activation] = await db.execute(sql13`
+      const [activation] = await db.execute(sql14`
         SELECT * FROM nfc_activations
         WHERE user_id = ${userId} AND (chip_uid = ${uid2} OR garment_code = ${uid2})
         LIMIT 1
       `).then((r) => r.rows ?? r);
       if (!activation) return res2.status(403).json({ error: "Garment not registered to your account. Activate it first." });
       const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-      const [alreadyTapped] = await db.execute(sql13`
+      const [alreadyTapped] = await db.execute(sql14`
         SELECT id FROM nfc_daily_taps
         WHERE user_id = ${userId} AND chip_uid = ${activation.chip_uid} AND day_string = ${today}
         LIMIT 1
@@ -145832,7 +146001,7 @@ This request will not trigger a transaction or cost any fees.`;
       if (alreadyTapped) {
         return res2.status(429).json({ error: "Already tapped today \u2014 come back tomorrow!", alreadyTapped: true });
       }
-      const [userRow] = await db.execute(sql13`
+      const [userRow] = await db.execute(sql14`
         SELECT home_lat, home_lon FROM users WHERE id = ${userId} LIMIT 1
       `).then((r) => r.rows ?? r);
       let distanceMiles = null;
@@ -145844,7 +146013,7 @@ This request will not trigger a transaction or cost any fees.`;
       const _wasYesterday = activation.last_tap_at && new Date(activation.last_tap_at).toISOString().slice(0, 10) === _yStr;
       const _streakForReward = _wasYesterday ? activation.current_streak + 1 : 1;
       const reward = 15 + (_streakForReward >= 30 ? 10 : _streakForReward >= 7 ? 5 : 0);
-      await db.execute(sql13`
+      await db.execute(sql14`
         INSERT INTO nfc_daily_taps(user_id, chip_uid, reward_amount, day_string)
         VALUES (${userId}, ${activation.chip_uid}, ${reward}, ${today})
       `);
@@ -145853,7 +146022,7 @@ This request will not trigger a transaction or cost any fees.`;
       const wasYesterday = activation.last_tap_at && new Date(activation.last_tap_at).toISOString().slice(0, 10) === yesterday.toISOString().slice(0, 10);
       const newStreak = wasYesterday ? activation.current_streak + 1 : 1;
       const newBest = Math.max(newStreak, activation.best_streak || 0);
-      await db.execute(sql13`
+      await db.execute(sql14`
         UPDATE nfc_activations SET
           total_taps = total_taps + 1,
           total_earned = total_earned + ${reward},
@@ -145863,7 +146032,7 @@ This request will not trigger a transaction or cost any fees.`;
         WHERE id = ${activation.id}
       `);
       const cap = await creditWalletWithCap(userId, reward, "nfc_tap", false);
-      const [insertedEvent] = await db.execute(sql13`
+      const [insertedEvent] = await db.execute(sql14`
         INSERT INTO vedd_earn_events(user_id, type, amount, label, garment_id, lat, lon, distance_miles)
         VALUES (
           ${userId}, 'nfc_tap', ${cap.credited},
@@ -145878,7 +146047,7 @@ This request will not trigger a transaction or cost any fees.`;
         reverseGeocode(tapLat, tapLon).then(async (city) => {
           if (city) {
             try {
-              await db.execute(sql13`UPDATE vedd_earn_events SET location = ${city} WHERE id = ${eventId}`);
+              await db.execute(sql14`UPDATE vedd_earn_events SET location = ${city} WHERE id = ${eventId}`);
             } catch {
             }
           }
@@ -145906,7 +146075,7 @@ This request will not trigger a transaction or cost any fees.`;
     try {
       const since = /* @__PURE__ */ new Date();
       since.setDate(since.getDate() - days);
-      const rows = await db.execute(sql13`
+      const rows = await db.execute(sql14`
         SELECT id, type, amount, label, location,
                distance_miles AS "distanceMiles",
                created_at AS "createdAt"
@@ -145924,7 +146093,7 @@ This request will not trigger a transaction or cost any fees.`;
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Auth required" });
     const userId = req.user.id;
     try {
-      const rows = await db.execute(sql13`
+      const rows = await db.execute(sql14`
         SELECT sequence_index AS "sequenceIndex"
         FROM vedd_popup_sequence
         WHERE user_id = ${userId}
@@ -145940,7 +146109,7 @@ This request will not trigger a transaction or cost any fees.`;
     const idx = parseInt(req.body?.sequence_index ?? req.body?.sequenceIndex ?? -1);
     if (isNaN(idx) || idx < 0) return res2.status(400).json({ error: "Invalid sequence_index" });
     try {
-      await db.execute(sql13`
+      await db.execute(sql14`
         INSERT INTO vedd_popup_sequence(user_id, sequence_index)
         VALUES (${userId}, ${idx})
         ON CONFLICT (user_id, sequence_index) DO NOTHING
@@ -147544,10 +147713,10 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
   async function insertDevotional(d) {
     const prayerJson = JSON.stringify(d.prayerPoints);
     const result = await db.execute(
-      sql13`INSERT INTO devotionals (date, title, theme, scripture, scripture_text, reflection, prayer_points, affirmation, trading_tie_in, hero_image, minimum_minutes, ai_generated, is_published)
+      sql14`INSERT INTO devotionals (date, title, theme, scripture, scripture_text, reflection, prayer_points, affirmation, trading_tie_in, hero_image, minimum_minutes, ai_generated, is_published)
           VALUES (
             ${d.date}, ${d.title}, ${d.theme}, ${d.scripture}, ${d.scriptureText},
-            ${d.reflection}, ${sql13.raw(`'${prayerJson.replace(/'/g, "''")}'::jsonb`)},
+            ${d.reflection}, ${sql14.raw(`'${prayerJson.replace(/'/g, "''")}'::jsonb`)},
             ${d.affirmation}, ${d.tradingTieIn}, ${d.heroImage ?? null}, 5, true, true
           )
           ON CONFLICT (date) DO UPDATE SET
@@ -147573,7 +147742,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
           const { generateContentImage: generateContentImage2 } = await Promise.resolve().then(() => (init_image_generation(), image_generation_exports));
           const image = await generateContentImage2(`Devotional hero image for a trading devotional titled "${row.title}" on the theme of ${row.theme}`, "scripture");
           if (image?.url) {
-            await db.execute(sql13`UPDATE devotionals SET hero_image = ${image.url} WHERE date = ${date2} AND hero_image IS NULL`);
+            await db.execute(sql14`UPDATE devotionals SET hero_image = ${image.url} WHERE date = ${date2} AND hero_image IS NULL`);
             console.log(`[devotional] hero backfilled ${date2}`);
           }
         }
@@ -147605,7 +147774,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     try {
       const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
       const existingRaw = await db.execute(
-        sql13`SELECT * FROM devotionals WHERE date = ${today} AND is_published = true LIMIT 1`
+        sql14`SELECT * FROM devotionals WHERE date = ${today} AND is_published = true LIMIT 1`
       );
       const existing = Array.isArray(existingRaw) ? existingRaw : existingRaw.rows || [];
       if (existing.length > 0) {
@@ -147632,7 +147801,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
   app2.get("/api/devotionals", async (req, res2) => {
     try {
       const raw = await db.execute(
-        sql13`SELECT * FROM devotionals WHERE is_published = true ORDER BY date DESC LIMIT 30`
+        sql14`SELECT * FROM devotionals WHERE is_published = true ORDER BY date DESC LIMIT 30`
       );
       const rows = Array.isArray(raw) ? raw : raw.rows || [];
       const heroLess = rows.find((r) => !r.hero_image && !r.heroImage);
@@ -147651,7 +147820,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       if (date2 !== "today" && !/^\d{4}-\d{2}-\d{2}$/.test(date2)) {
         return res2.status(400).json({ error: "date must be YYYY-MM-DD or today" });
       }
-      const raw = date2 === "today" ? await db.execute(sql13`SELECT id, date, title, theme, scripture, scripture_text, reflection, prayer_points, affirmation, trading_tie_in, hero_image, minimum_minutes FROM devotionals WHERE is_published = true AND date <= CURRENT_DATE ORDER BY date DESC LIMIT 1`) : await db.execute(sql13`SELECT id, date, title, theme, scripture, scripture_text, reflection, prayer_points, affirmation, trading_tie_in, hero_image, minimum_minutes FROM devotionals WHERE is_published = true AND date = ${date2} LIMIT 1`);
+      const raw = date2 === "today" ? await db.execute(sql14`SELECT id, date, title, theme, scripture, scripture_text, reflection, prayer_points, affirmation, trading_tie_in, hero_image, minimum_minutes FROM devotionals WHERE is_published = true AND date <= CURRENT_DATE ORDER BY date DESC LIMIT 1`) : await db.execute(sql14`SELECT id, date, title, theme, scripture, scripture_text, reflection, prayer_points, affirmation, trading_tie_in, hero_image, minimum_minutes FROM devotionals WHERE is_published = true AND date = ${date2} LIMIT 1`);
       const rows = Array.isArray(raw) ? raw : raw.rows || [];
       if (!rows.length) return res2.status(404).json({ error: "No devotional for that date" });
       const d = rows[0];
@@ -147667,7 +147836,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const { date: date2 } = req.params;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date2)) return res2.status(400).json({ error: "date must be YYYY-MM-DD" });
       const raw = await db.execute(
-        sql13`SELECT * FROM devotionals WHERE is_published = true AND date = ${date2} LIMIT 1`
+        sql14`SELECT * FROM devotionals WHERE is_published = true AND date = ${date2} LIMIT 1`
       );
       const rows = Array.isArray(raw) ? raw : raw.rows || [];
       if (!rows.length) return res2.status(404).json({ error: "No devotional for that date" });
@@ -147719,7 +147888,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const { devotionalId, groupId } = req.body;
       if (!devotionalId) return res2.status(400).json({ error: "devotionalId required" });
       const existingRaw = await db.execute(
-        sql13`SELECT id FROM devotional_sessions WHERE user_id = ${userId} AND devotional_id = ${devotionalId} AND is_completed = false LIMIT 1`
+        sql14`SELECT id FROM devotional_sessions WHERE user_id = ${userId} AND devotional_id = ${devotionalId} AND is_completed = false LIMIT 1`
       );
       const existing = Array.isArray(existingRaw) ? existingRaw : existingRaw.rows || [];
       if (existing.length > 0) {
@@ -147727,7 +147896,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       }
       const isGroupSession = !!groupId;
       const insertedRaw = await db.execute(
-        sql13`INSERT INTO devotional_sessions (user_id, devotional_id, group_id, is_group_session, started_at)
+        sql14`INSERT INTO devotional_sessions (user_id, devotional_id, group_id, is_group_session, started_at)
             VALUES (${userId}, ${devotionalId}, ${groupId || null}, ${isGroupSession}, NOW())
             RETURNING *`
       );
@@ -147735,7 +147904,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const session3 = inserted[0];
       if (groupId) {
         await db.execute(
-          sql13`UPDATE devotional_groups SET participant_count = participant_count + 1 WHERE id = ${groupId}`
+          sql14`UPDATE devotional_groups SET participant_count = participant_count + 1 WHERE id = ${groupId}`
         );
       }
       res2.json({ sessionId: session3.id, resumed: false });
@@ -147752,7 +147921,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const { sessionId } = req.params;
       const { durationSeconds } = req.body;
       const sessionRaw = await db.execute(
-        sql13`SELECT * FROM devotional_sessions WHERE id = ${parseInt(sessionId)} AND user_id = ${userId} LIMIT 1`
+        sql14`SELECT * FROM devotional_sessions WHERE id = ${parseInt(sessionId)} AND user_id = ${userId} LIMIT 1`
       );
       const sessionRows = Array.isArray(sessionRaw) ? sessionRaw : sessionRaw.rows || [];
       if (!sessionRows.length) return res2.status(404).json({ error: "Session not found" });
@@ -147779,13 +147948,13 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
         }
       }
       await db.execute(
-        sql13`UPDATE devotional_sessions SET is_completed = true, completed_at = NOW(), duration_seconds = ${durationSeconds},
+        sql14`UPDATE devotional_sessions SET is_completed = true, completed_at = NOW(), duration_seconds = ${durationSeconds},
             reward_earned = ${rewardEarned}, reward_amount = ${rewardAmount}
             WHERE id = ${parseInt(sessionId)}`
       );
       if (session3.group_id) {
         await db.execute(
-          sql13`UPDATE devotional_groups SET completed_count = completed_count + 1 WHERE id = ${session3.group_id}`
+          sql14`UPDATE devotional_groups SET completed_count = completed_count + 1 WHERE id = ${session3.group_id}`
         );
       }
       res2.json({ completed: true, rewardEarned, rewardAmount, actionType });
@@ -147806,7 +147975,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       let inviteCode = "";
       for (let i = 0; i < 6; i++) inviteCode += chars[Math.floor(Math.random() * chars.length)];
       const insertedRaw = await db.execute(
-        sql13`INSERT INTO devotional_groups (devotional_id, created_by, invite_code, city, is_active, participant_count)
+        sql14`INSERT INTO devotional_groups (devotional_id, created_by, invite_code, city, is_active, participant_count)
             VALUES (${devotionalId}, ${userId}, ${inviteCode}, ${city || null}, true, 1)
             RETURNING *`
       );
@@ -147819,7 +147988,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
   app2.get("/api/devotionals/groups/:inviteCode", async (req, res2) => {
     try {
       const raw = await db.execute(
-        sql13`SELECT dg.*, d.title as devotional_title, d.theme, d.date, u.username as host_name
+        sql14`SELECT dg.*, d.title as devotional_title, d.theme, d.date, u.username as host_name
             FROM devotional_groups dg
             JOIN devotionals d ON dg.devotional_id = d.id
             JOIN users u ON dg.created_by = u.id
@@ -147838,7 +148007,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     try {
       const userId = req.user.id;
       const statsRaw = await db.execute(
-        sql13`SELECT
+        sql14`SELECT
               COUNT(*) FILTER (WHERE is_completed = true) as total_completed,
               COUNT(*) FILTER (WHERE is_completed = true AND is_group_session = true) as group_completed,
               COALESCE(SUM(reward_amount) FILTER (WHERE is_completed = true), 0) as total_vedd_earned,
@@ -147848,7 +148017,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const statsRows = Array.isArray(statsRaw) ? statsRaw : statsRaw.rows || [];
       const row = statsRows[0] || {};
       const datesRaw = await db.execute(
-        sql13`SELECT DISTINCT DATE(completed_at)::text as d FROM devotional_sessions
+        sql14`SELECT DISTINCT DATE(completed_at)::text as d FROM devotional_sessions
             WHERE user_id = ${userId} AND is_completed = true AND completed_at IS NOT NULL
             ORDER BY d DESC LIMIT 60`
       );
@@ -147865,7 +148034,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       }
       const todayStr = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
       const todaySessionRaw = await db.execute(
-        sql13`SELECT ds.*, dg.invite_code as group_invite_code
+        sql14`SELECT ds.*, dg.invite_code as group_invite_code
             FROM devotional_sessions ds
             LEFT JOIN devotional_groups dg ON ds.group_id = dg.id
             WHERE ds.user_id = ${userId} AND DATE(ds.created_at) = ${todayStr}::date
@@ -147888,7 +148057,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Login required" });
     try {
       const raw = await db.execute(
-        sql13`SELECT u.username, u.id as user_id,
+        sql14`SELECT u.username, u.id as user_id,
               COUNT(*) FILTER (WHERE ds.is_completed = true) as completions,
               COALESCE(SUM(ds.reward_amount), 0) as vedd_earned,
               COUNT(*) FILTER (WHERE ds.is_group_session = true AND ds.is_completed = true) as group_completions
@@ -148628,10 +148797,10 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     const userId = req.user.id;
     try {
-      const [plan] = await db.execute(sql13`SELECT * FROM account_growth_plans WHERE user_id = ${userId} LIMIT 1`);
+      const [plan] = await db.execute(sql14`SELECT * FROM account_growth_plans WHERE user_id = ${userId} LIMIT 1`);
       const rows = plan.rows ?? plan;
       if (!rows || rows.length === 0) return res2.json({ plan: null });
-      const trades = await db.execute(sql13`SELECT * FROM growth_plan_trades WHERE user_id = ${userId} ORDER BY opened_at DESC LIMIT 200`);
+      const trades = await db.execute(sql14`SELECT * FROM growth_plan_trades WHERE user_id = ${userId} ORDER BY opened_at DESC LIMIT 200`);
       const tradeRows = trades.rows ?? trades;
       res2.json({ plan: rows[0], trades: tradeRows });
     } catch (err) {
@@ -148669,7 +148838,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const bal = Number(startingBalance);
       const phase2 = _gpPhaseFromBal(bal);
       const profile = riskProfile || "conservative";
-      await db.execute(sql13`
+      await db.execute(sql14`
         INSERT INTO account_growth_plans (user_id, starting_balance, current_balance, goal_balance, risk_profile, trading_style, current_phase, weekly_target_pct)
         VALUES (${userId}, ${bal}, ${bal}, ${Number(goalBalance)}, ${profile}, ${tradingStyle || "day"}, ${phase2}, ${Number(weeklyTargetPct) || 3})
         ON CONFLICT (user_id) DO UPDATE SET
@@ -148682,7 +148851,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
           weekly_target_pct = EXCLUDED.weekly_target_pct,
           updated_at = now()
       `);
-      const [updated] = await db.execute(sql13`SELECT * FROM account_growth_plans WHERE user_id = ${userId} LIMIT 1`);
+      const [updated] = await db.execute(sql14`SELECT * FROM account_growth_plans WHERE user_id = ${userId} LIMIT 1`);
       const rows = updated.rows ?? updated;
       await _syncGrowthPlanToEngine(userId, phase2, profile);
       res2.json({ success: true, plan: rows[0], currentPhase: phase2 });
@@ -148696,13 +148865,13 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     const { currentBalance } = req.body;
     if (currentBalance === void 0) return res2.status(400).json({ error: "currentBalance required" });
     try {
-      const [before] = await db.execute(sql13`SELECT current_phase, risk_profile FROM account_growth_plans WHERE user_id = ${userId} LIMIT 1`);
+      const [before] = await db.execute(sql14`SELECT current_phase, risk_profile FROM account_growth_plans WHERE user_id = ${userId} LIMIT 1`);
       const beforeRows = before.rows ?? before;
       const oldPhase = beforeRows[0]?.current_phase ?? 1;
       const riskProfile = beforeRows[0]?.risk_profile ?? "conservative";
       const bal = Number(currentBalance);
       const newPhase = _gpPhaseFromBal(bal);
-      await db.execute(sql13`
+      await db.execute(sql14`
         UPDATE account_growth_plans SET current_balance = ${bal}, current_phase = ${newPhase}, updated_at = now()
         WHERE user_id = ${userId}
       `);
@@ -148721,19 +148890,19 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     const { symbol, direction, entryPrice, exitPrice, stopLoss, lotSize, pnlUsd, pnlPct, riskUsd, phaseAtEntry, notes } = req.body;
     if (!symbol) return res2.status(400).json({ error: "symbol required" });
     try {
-      const [planResult] = await db.execute(sql13`SELECT id, current_phase, risk_profile FROM account_growth_plans WHERE user_id = ${userId} LIMIT 1`);
+      const [planResult] = await db.execute(sql14`SELECT id, current_phase, risk_profile FROM account_growth_plans WHERE user_id = ${userId} LIMIT 1`);
       const planRows = planResult.rows ?? planResult;
       const planId = planRows[0]?.id || null;
       const oldPhase = planRows[0]?.current_phase || 1;
       const riskProfile = planRows[0]?.risk_profile || "conservative";
-      await db.execute(sql13`
+      await db.execute(sql14`
         INSERT INTO growth_plan_trades (user_id, plan_id, symbol, direction, entry_price, exit_price, stop_loss, lot_size, pnl_usd, pnl_pct, risk_usd, phase_at_entry, notes, status, closed_at)
         VALUES (${userId}, ${planId}, ${symbol}, ${direction || "long"}, ${entryPrice || null}, ${exitPrice || null}, ${stopLoss || null}, ${lotSize || null}, ${pnlUsd || null}, ${pnlPct || null}, ${riskUsd || null}, ${phaseAtEntry || oldPhase}, ${notes || null}, ${exitPrice ? "closed" : "open"}, ${exitPrice ? /* @__PURE__ */ new Date() : null})
       `);
       let phaseChanged = false;
       let newPhase = oldPhase;
       if (pnlUsd) {
-        const [afterUpdate] = await db.execute(sql13`
+        const [afterUpdate] = await db.execute(sql14`
           UPDATE account_growth_plans
           SET current_balance = current_balance + ${Number(pnlUsd)}, updated_at = now()
           WHERE user_id = ${userId}
@@ -148744,7 +148913,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
         if (newBal !== null) {
           newPhase = _gpPhaseFromBal(Number(newBal));
           if (newPhase !== oldPhase && newPhase > oldPhase) {
-            await db.execute(sql13`
+            await db.execute(sql14`
               UPDATE account_growth_plans SET current_phase = ${newPhase}, updated_at = now()
               WHERE user_id = ${userId}
             `);
@@ -148763,7 +148932,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     const userId = req.user.id;
     try {
-      await db.execute(sql13`DELETE FROM growth_plan_trades WHERE id = ${Number(req.params.id)} AND user_id = ${userId}`);
+      await db.execute(sql14`DELETE FROM growth_plan_trades WHERE id = ${Number(req.params.id)} AND user_id = ${userId}`);
       res2.json({ success: true });
     } catch (err) {
       res2.status(500).json({ error: err.message });
@@ -149123,7 +149292,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
     const userId = req.user.id;
     try {
-      const rows = await db.execute(sql13`
+      const rows = await db.execute(sql14`
         SELECT id, balance, initial_balance, is_enabled, updated_at
         FROM fx_paper_accounts WHERE user_id=${userId} LIMIT 1
       `);
@@ -149131,7 +149300,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       if (!row) {
         return res2.json({ balance: 1e4, initialBalance: 1e4, isEnabled: false, openTrades: 0, closedTrades: 0, totalPnl: 0 });
       }
-      const statsRows = await db.execute(sql13`
+      const statsRows = await db.execute(sql14`
         SELECT
           COUNT(*) FILTER (WHERE status='open') AS open_trades,
           COUNT(*) FILTER (WHERE status='closed') AS closed_trades,
@@ -149156,20 +149325,20 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     const userId = req.user.id;
     const { balance, isEnabled } = req.body;
     try {
-      const existing = await db.execute(sql13`SELECT id FROM fx_paper_accounts WHERE user_id=${userId} LIMIT 1`);
+      const existing = await db.execute(sql14`SELECT id FROM fx_paper_accounts WHERE user_id=${userId} LIMIT 1`);
       const row = Array.isArray(existing) ? existing[0] : existing.rows?.[0];
       if (!row) {
         const initBalance = typeof balance === "number" ? balance : 1e4;
-        await db.execute(sql13`
+        await db.execute(sql14`
           INSERT INTO fx_paper_accounts (user_id, balance, initial_balance, is_enabled, updated_at)
           VALUES (${userId}, ${initBalance}, ${initBalance}, ${!!isEnabled}, now())
         `);
       } else {
         if (typeof balance === "number") {
-          await db.execute(sql13`UPDATE fx_paper_accounts SET balance=${balance}, initial_balance=${balance}, updated_at=now() WHERE user_id=${userId}`);
+          await db.execute(sql14`UPDATE fx_paper_accounts SET balance=${balance}, initial_balance=${balance}, updated_at=now() WHERE user_id=${userId}`);
         }
         if (typeof isEnabled === "boolean") {
-          await db.execute(sql13`UPDATE fx_paper_accounts SET is_enabled=${isEnabled}, updated_at=now() WHERE user_id=${userId}`);
+          await db.execute(sql14`UPDATE fx_paper_accounts SET is_enabled=${isEnabled}, updated_at=now() WHERE user_id=${userId}`);
         }
       }
       res2.json({ success: true });
@@ -149184,11 +149353,11 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     try {
       let rows;
       if (status === "open") {
-        rows = await db.execute(sql13`SELECT * FROM fx_paper_trades WHERE user_id=${userId} AND status='open' ORDER BY opened_at DESC`);
+        rows = await db.execute(sql14`SELECT * FROM fx_paper_trades WHERE user_id=${userId} AND status='open' ORDER BY opened_at DESC`);
       } else if (status === "closed") {
-        rows = await db.execute(sql13`SELECT * FROM fx_paper_trades WHERE user_id=${userId} AND status='closed' ORDER BY closed_at DESC LIMIT 100`);
+        rows = await db.execute(sql14`SELECT * FROM fx_paper_trades WHERE user_id=${userId} AND status='closed' ORDER BY closed_at DESC LIMIT 100`);
       } else {
-        rows = await db.execute(sql13`SELECT * FROM fx_paper_trades WHERE user_id=${userId} ORDER BY opened_at DESC LIMIT 200`);
+        rows = await db.execute(sql14`SELECT * FROM fx_paper_trades WHERE user_id=${userId} ORDER BY opened_at DESC LIMIT 200`);
       }
       const trades = Array.isArray(rows) ? rows : rows.rows ?? [];
       res2.json(trades);
@@ -149204,12 +149373,12 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       return res2.status(400).json({ error: "pair, direction, and entryPrice are required" });
     }
     try {
-      const acctRows = await db.execute(sql13`SELECT id, is_enabled FROM fx_paper_accounts WHERE user_id=${userId} LIMIT 1`);
+      const acctRows = await db.execute(sql14`SELECT id, is_enabled FROM fx_paper_accounts WHERE user_id=${userId} LIMIT 1`);
       const acct = Array.isArray(acctRows) ? acctRows[0] : acctRows.rows?.[0];
       if (!acct) {
-        await db.execute(sql13`INSERT INTO fx_paper_accounts (user_id, balance, initial_balance, is_enabled, updated_at) VALUES (${userId}, 10000, 10000, false, now())`);
+        await db.execute(sql14`INSERT INTO fx_paper_accounts (user_id, balance, initial_balance, is_enabled, updated_at) VALUES (${userId}, 10000, 10000, false, now())`);
       }
-      const tradeRows = await db.execute(sql13`
+      const tradeRows = await db.execute(sql14`
         INSERT INTO fx_paper_trades (user_id, pair, direction, entry_price, stop_loss, take_profit, lot_size, confidence, source, status, opened_at)
         VALUES (${userId}, ${pair}, ${direction}, ${entryPrice}, ${stopLoss ?? null}, ${takeProfit ?? null}, ${lotSize}, ${confidence ?? null}, ${source}, 'open', now())
         RETURNING id
@@ -149217,14 +149386,14 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const newTradeId = (Array.isArray(tradeRows) ? tradeRows[0] : tradeRows.rows?.[0])?.id;
       try {
         const COPY_MAX_OPENS_PER_HOUR = 20;
-        const copiers = await db.execute(sql13`
+        const copiers = await db.execute(sql14`
           SELECT cr.id, cr.copier_id, cr.account_type, cr.max_lot_size, cr.profit_share_pct, cr.copier_connection_id
           FROM copy_relationships cr JOIN users u ON u.id = cr.source_user_id
           WHERE cr.source_user_id=${userId} AND cr.is_active=true AND u.allow_copiers = true
         `);
         let copierList = Array.isArray(copiers) ? copiers : copiers.rows ?? [];
         if (copierList.length) {
-          const _recent = await db.execute(sql13`SELECT count(DISTINCT original_trade_id) AS n FROM copy_trade_logs WHERE source_user_id=${userId} AND opened_at > now() - interval '1 hour'`);
+          const _recent = await db.execute(sql14`SELECT count(DISTINCT original_trade_id) AS n FROM copy_trade_logs WHERE source_user_id=${userId} AND opened_at > now() - interval '1 hour'`);
           const _n = Number((Array.isArray(_recent) ? _recent[0] : _recent.rows?.[0])?.n ?? 0);
           if (_n >= COPY_MAX_OPENS_PER_HOUR) {
             console.warn(`[CopyTrading] source ${userId} hit ${COPY_MAX_OPENS_PER_HOUR} mirrored opens/hour \u2014 not mirroring trade ${newTradeId}`);
@@ -149234,7 +149403,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
         const { executeCopyTradeOpen: executeCopyTradeOpen2, MAX_COPY_LOT: MAX_COPY_LOT2 } = await Promise.resolve().then(() => (init_copy_trade_execution(), copy_trade_execution_exports));
         for (const rel of copierList) {
           const mirrorLot = Math.min(MAX_COPY_LOT2, parseFloat(rel.max_lot_size) || 0.01, parseFloat(String(lotSize)) || 0.01);
-          const logRows = await db.execute(sql13`
+          const logRows = await db.execute(sql14`
             INSERT INTO copy_trade_logs (relationship_id, copier_id, source_user_id, original_trade_id, pair, direction, entry_price, stop_loss, take_profit, lot_size, status, opened_at)
             VALUES (${rel.id}, ${rel.copier_id}, ${userId}, ${newTradeId ?? null}, ${pair}, ${direction}, ${entryPrice}, ${stopLoss ?? null}, ${takeProfit ?? null}, ${mirrorLot}, 'open', now())
             RETURNING id
@@ -149268,21 +149437,21 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       return res2.status(400).json({ error: "tradeId and exitPrice required" });
     }
     try {
-      await db.execute(sql13`
+      await db.execute(sql14`
         UPDATE fx_paper_trades
         SET status='closed', exit_price=${exitPrice}, pnl=${pnl ?? null}, pnl_pips=${pnlPips ?? null}, closed_at=now()
         WHERE id=${tradeId} AND user_id=${userId}
       `);
       if (typeof pnl === "number") {
-        await db.execute(sql13`
+        await db.execute(sql14`
           UPDATE fx_paper_accounts SET balance=balance+${pnl}, updated_at=now() WHERE user_id=${userId}
         `);
       }
       try {
-        const sourceTradeRows = await db.execute(sql13`SELECT lot_size, pair, direction FROM fx_paper_trades WHERE id=${tradeId} LIMIT 1`);
+        const sourceTradeRows = await db.execute(sql14`SELECT lot_size, pair, direction FROM fx_paper_trades WHERE id=${tradeId} LIMIT 1`);
         const sourceTrade = Array.isArray(sourceTradeRows) ? sourceTradeRows[0] : sourceTradeRows.rows?.[0];
         const sourceLotSize = parseFloat(sourceTrade?.lot_size) || 0.01;
-        const copyLogs = await db.execute(sql13`
+        const copyLogs = await db.execute(sql14`
           SELECT ctl.id, ctl.copier_id, ctl.lot_size, ctl.copier_fx_trade_id, ctl.broker_order_id,
                  cr.id AS relationship_id, cr.account_type, cr.copier_connection_id, cr.profit_share_pct
           FROM copy_trade_logs ctl
@@ -149311,7 +149480,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
             lotSize: parseFloat(String(log2.lot_size)) || 0.01
           };
           const copierPnl = typeof pnl === "number" ? await executeCopyTradeClose2(rel, logForClose, exitPrice, pnl, sourceLotSize, { pair: sourceTrade?.pair, direction: sourceTrade?.direction }) : 0;
-          await db.execute(sql13`
+          await db.execute(sql14`
             UPDATE copy_trade_logs
             SET status='closed', exit_price=${exitPrice}, pnl=${copierPnl}, pnl_pips=${pnlPips ?? null}, closed_at=now()
             WHERE id=${log2.id}
@@ -149323,7 +149492,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
             if (veddToTrader > 0) {
               await _stor.addToWalletBalance(userId, veddToTrader);
               totalVeddEarned += veddToTrader;
-              await db.execute(sql13`UPDATE copy_trade_logs SET profit_share_vedd=${veddToTrader} WHERE id=${log2.id}`);
+              await db.execute(sql14`UPDATE copy_trade_logs SET profit_share_vedd=${veddToTrader} WHERE id=${log2.id}`);
             }
           }
         }
@@ -149342,7 +149511,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
     const userId = req.user.id;
     try {
-      await db.execute(sql13`DELETE FROM fx_paper_trades WHERE user_id=${userId} AND status='closed'`);
+      await db.execute(sql14`DELETE FROM fx_paper_trades WHERE user_id=${userId} AND status='closed'`);
       res2.json({ success: true });
     } catch (e) {
       res2.status(500).json({ error: e.message });
@@ -149350,7 +149519,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
   });
   app2.get("/api/copy/settings", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
-    const r = await db.execute(sql13`SELECT allow_copiers FROM users WHERE id=${req.user.id}`);
+    const r = await db.execute(sql14`SELECT allow_copiers FROM users WHERE id=${req.user.id}`);
     const row = Array.isArray(r) ? r[0] : r.rows?.[0];
     res2.json({ allowCopiers: row?.allow_copiers === true });
   });
@@ -149358,9 +149527,9 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
     const userId = req.user.id;
     if (typeof req.body?.allowCopiers !== "boolean") return res2.status(400).json({ error: "allowCopiers (boolean) required" });
-    await db.execute(sql13`UPDATE users SET allow_copiers=${req.body.allowCopiers} WHERE id=${userId}`);
+    await db.execute(sql14`UPDATE users SET allow_copiers=${req.body.allowCopiers} WHERE id=${userId}`);
     if (!req.body.allowCopiers) {
-      await db.execute(sql13`UPDATE copy_relationships SET is_active=false WHERE source_user_id=${userId} AND is_active=true`);
+      await db.execute(sql14`UPDATE copy_relationships SET is_active=false WHERE source_user_id=${userId} AND is_active=true`);
     }
     res2.json({ allowCopiers: req.body.allowCopiers });
   });
@@ -149369,7 +149538,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     try {
       await syncTradeLockerOutcomes(req.user.id).catch(() => {
       });
-      const rows = await db.execute(sql13`
+      const rows = await db.execute(sql14`
         SELECT
           u.id AS user_id,
           u.username,
@@ -149424,7 +149593,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
     const userId = req.user.id;
     try {
-      const rows = await db.execute(sql13`
+      const rows = await db.execute(sql14`
         SELECT cr.id, cr.source_user_id, cr.account_type, cr.max_lot_size, cr.is_active, cr.created_at,
                u.username AS source_username
         FROM copy_relationships cr
@@ -149455,7 +149624,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       return res2.status(400).json({ error: `maxLotSize must be greater than 0 and at most ${MAX_COPY_LOT2}` });
     }
     {
-      const _src = await db.execute(sql13`SELECT allow_copiers FROM users WHERE id=${sourceUserId} LIMIT 1`);
+      const _src = await db.execute(sql14`SELECT allow_copiers FROM users WHERE id=${sourceUserId} LIMIT 1`);
       const _srcRow = Array.isArray(_src) ? _src[0] : _src.rows?.[0];
       if (!_srcRow) return res2.status(404).json({ error: "Trader not found" });
       if (_srcRow.allow_copiers !== true) return res2.status(403).json({ error: "This trader hasn't enabled copy trading" });
@@ -149490,7 +149659,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       }
       await _stor.addToWalletBalance(sourceUserId, COPY_SUBSCRIPTION_FEE_VEDD);
       const clampedPct = Math.min(50, Math.max(5, Number(profitSharePct) || 20));
-      await db.execute(sql13`
+      await db.execute(sql14`
         INSERT INTO copy_relationships (copier_id, source_user_id, account_type, max_lot_size, profit_share_pct, copier_connection_id, vedd_fee_paid, is_active, created_at)
         VALUES (${userId}, ${sourceUserId}, ${accountType}, ${maxLotSize}, ${clampedPct}, ${copierConnectionId}, ${COPY_SUBSCRIPTION_FEE_VEDD}, true, now())
         ON CONFLICT (copier_id, source_user_id)
@@ -149510,7 +149679,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     const { maxLotSize, accountType, copierConnectionId } = req.body;
     try {
       if (accountType === "real") {
-        const _connRows = await db.execute(sql13`SELECT copier_connection_id FROM copy_relationships WHERE id=${relId} AND copier_id=${userId}`);
+        const _connRows = await db.execute(sql14`SELECT copier_connection_id FROM copy_relationships WHERE id=${relId} AND copier_id=${userId}`);
         const _connRow = Array.isArray(_connRows) ? _connRows[0] : _connRows.rows?.[0];
         const targetConnId = copierConnectionId ?? _connRow?.copier_connection_id;
         if (!targetConnId) return res2.status(400).json({ error: "A TradeLocker connection must be selected for real-mode copying" });
@@ -149533,13 +149702,13 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
         if (!(maxLotSize > 0 && maxLotSize <= MAX_COPY_LOT2)) {
           return res2.status(400).json({ error: `maxLotSize must be greater than 0 and at most ${MAX_COPY_LOT2}` });
         }
-        await db.execute(sql13`UPDATE copy_relationships SET max_lot_size=${maxLotSize} WHERE id=${relId} AND copier_id=${userId}`);
+        await db.execute(sql14`UPDATE copy_relationships SET max_lot_size=${maxLotSize} WHERE id=${relId} AND copier_id=${userId}`);
       }
       if (accountType) {
-        await db.execute(sql13`UPDATE copy_relationships SET account_type=${accountType} WHERE id=${relId} AND copier_id=${userId}`);
+        await db.execute(sql14`UPDATE copy_relationships SET account_type=${accountType} WHERE id=${relId} AND copier_id=${userId}`);
       }
       if (typeof copierConnectionId === "number") {
-        await db.execute(sql13`UPDATE copy_relationships SET copier_connection_id=${copierConnectionId} WHERE id=${relId} AND copier_id=${userId}`);
+        await db.execute(sql14`UPDATE copy_relationships SET copier_connection_id=${copierConnectionId} WHERE id=${relId} AND copier_id=${userId}`);
       }
       res2.json({ success: true });
     } catch (e) {
@@ -149551,7 +149720,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     const userId = req.user.id;
     const relId = parseInt(req.params.id);
     try {
-      await db.execute(sql13`UPDATE copy_relationships SET is_active=false WHERE id=${relId} AND copier_id=${userId}`);
+      await db.execute(sql14`UPDATE copy_relationships SET is_active=false WHERE id=${relId} AND copier_id=${userId}`);
       res2.json({ success: true });
     } catch (e) {
       res2.status(500).json({ error: e.message });
@@ -149563,7 +149732,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     try {
       const { storage: _stor } = await Promise.resolve().then(() => (init_storage(), storage_exports));
       const wallet = await _stor.getInternalWallet(userId);
-      const earnedRows = await db.execute(sql13`
+      const earnedRows = await db.execute(sql14`
         SELECT COALESCE(SUM(profit_share_vedd), 0) AS total_vedd_earned,
                COUNT(*) FILTER (WHERE profit_share_vedd > 0) AS trades_earned
         FROM copy_trade_logs WHERE source_user_id=${userId} AND status='closed'
@@ -149585,7 +149754,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
     const userId = req.user.id;
     try {
-      const rows = await db.execute(sql13`
+      const rows = await db.execute(sql14`
         SELECT ctl.*, u.username AS source_username
         FROM copy_trade_logs ctl
         JOIN users u ON u.id = ctl.source_user_id
@@ -151980,7 +152149,7 @@ async function seedVeddRewardConfig() {
 // server/blog-seed.ts
 init_db();
 init_schema();
-import { sql as sql14 } from "drizzle-orm";
+import { sql as sql15 } from "drizzle-orm";
 var staticArticles = [
   {
     title: "Master Chart Pattern Recognition with AI",
@@ -152068,7 +152237,7 @@ var staticArticles = [
 ];
 async function seedBlogPosts() {
   try {
-    const result = await db.execute(sql14`SELECT COUNT(*) as count FROM blog_posts`);
+    const result = await db.execute(sql15`SELECT COUNT(*) as count FROM blog_posts`);
     const rows = result;
     const count = Number(rows[0]?.count ?? 0);
     if (count > 0) {

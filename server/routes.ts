@@ -18977,6 +18977,16 @@ Rules:
       });
     } catch (err: any) { res.status(500).json({ error: err.message }); }
   });
+  // Telegram Gold panel (Dec 21, 2026): status light + grading record for
+  // the telegram-only gold lane (telegram-snatcher.ts). Read-only; owner
+  // lane; honest not-connected zeros pre-login, never demo data.
+  app.get("/api/telegram-gold/status", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const { getTelegramGoldStatus } = await import('./services/telegram-snatcher');
+      res.json(await getTelegramGoldStatus((req.user as User).id));
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
   // Prop daily P&L day grades (prop-pnl-brain.ts, source prop_daily):
   // whole-day outcomes/lessons from prop_firm_daily_pnl, in their own
   // bucket beside per-trade outcomes — never counted in trade stats
