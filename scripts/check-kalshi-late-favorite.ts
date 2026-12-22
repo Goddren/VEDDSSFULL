@@ -48,8 +48,8 @@ async function main() {
   // Fee-net settlement, both directions.
   check('A4 win at 97c nets ≈ +2.88% (small — the favorite tax)',
     near(lane.lateFavSettlementReturnPct(97, true, lane.lateFavFeePct(0.97)), 2.8828, 0.01));
-  check('A5 loss at 85c = full stake + fee (−101.05%)',
-    near(lane.lateFavSettlementReturnPct(85, false, lane.lateFavFeePct(0.85)), -101.05, 0.01));
+  check('A5 loss at 85c floors at −100% (inherits sports clamp; raw gross − fee = −101.05%)',
+    near(lane.lateFavSettlementReturnPct(85, false, lane.lateFavFeePct(0.85)), -100, 0.01));
   check('A6 win at 85c nets ≈ +16.60%',
     near(lane.lateFavSettlementReturnPct(85, true, lane.lateFavFeePct(0.85)), 16.597, 0.01));
   // Edge after fees.
@@ -191,7 +191,7 @@ async function main() {
   check('C14 panel rendered on the Kalshi page', pageSrc.includes('KalshiLateFavoriteShadowPanel'));
   check('C15 panel carries its testid + plain-wording readiness copy',
     panelSrc.includes('data-testid="kalshi-late-favorite-shadow-panel"') && panelSrc.includes('not</strong> one of the gates'));
-  check('C16 service worker bumped to vedd-v308', read('client/public/sw.js').includes("CACHE_VERSION = 'vedd-v308'"));
+  check('C16 service worker bumped to vedd-v425', read('client/public/sw.js').includes("CACHE_VERSION = 'vedd-v425'"));
   check('C17 loopTick heartbeat registered', laneSrc.includes("loopTick('kalshi-late-favorite')"));
 
   console.log('D. diff scope vs c5018bf3');

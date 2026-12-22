@@ -156,11 +156,32 @@ const LANES = [
   { lane: 'late_favorite' as const, table: 'kalshi_late_favorite_shadow_trades', context: 'kalshi_late_favorite_shadow_context' },
 ];
 
+export const kalshiBinaryClampOn = () => process.env.KALSHI_BINARY_CLAMP !== 'off';
+
+/** Net binary return % with the loss floored at −100% (−1R).
+ *  Dec 21, 2026 shadow-grading audit: every event lane booked a NO
+ *  settlement as gross −100% MINUS the entry-fee estimate, i.e.
+ *  −103.99%…−105.81% (R −1.05) — impossible for a binary YES bought
+ *  outright, where the whole stake (fee included in the stake the lane
+ *  notional represents) is the max loss. The fee estimate is a cost
+ *  model stamped on the row, not extra stake at risk. So the booked
+ *  return floors at −100%; wins are untouched (gross − fee, exactly as
+ *  before). The raw fee-inclusive figure stays reconstructable from the
+ *  stored columns: gross_return_pct − fee_pct. Already-resolved prod
+ *  rows are NOT restamped by this change (separate call).
+ *  Kill switch: KALSHI_BINARY_CLAMP=off restores gross − fee. Pure. */
+export function clampBinaryReturnPct(grossReturnPct: number, feePct: number): number {
+  const raw = grossReturnPct - (Number(feePct) || 0);
+  if (!kalshiBinaryClampOn()) return raw;
+  return Math.max(-100, raw);
+}
+
 /** Settlement return % — the identical formula each lane resolver books
- *  (gross binary payoff minus the stamped fee estimate). Pure. */
+ *  (gross binary payoff minus the stamped fee estimate, loss floored at
+ *  −100% via clampBinaryReturnPct). Pure. */
 export function eventSettlementReturnPct(entryCents: number, resultYes: boolean, feePct: number): number {
   const gross = resultYes ? ((100 - entryCents) / entryCents) * 100 : -100;
-  return gross - (Number(feePct) || 0);
+  return clampBinaryReturnPct(gross, feePct);
 }
 
 /**

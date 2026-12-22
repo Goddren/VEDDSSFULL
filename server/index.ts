@@ -1834,22 +1834,31 @@ async function withRetry<T>(
     // the GFS+ECMWF ensemble model vs public Kalshi prices, with a price-
     // snapshot recorder. No credentials, no orders; kill switch
     // KALSHI_WEATHER_ENSEMBLE=off.
-    const { startKalshiWeatherShadow } = await import('./services/kalshi-weather-shadow');
-    startKalshiWeatherShadow();
+    // Boot-starter isolation (Dec 21, 2026): each shadow starter runs in
+    // its own try/catch — one lane throwing at import/start must never
+    // silently prevent the later shadow lanes (incl. Polymarket) booting.
+    try {
+      const { startKalshiWeatherShadow } = await import('./services/kalshi-weather-shadow');
+      startKalshiWeatherShadow();
+    } catch (e: any) { console.error('[startup] kalshi-weather-shadow start failed (non-fatal):', e?.message ?? e); }
     // Kalshi SPORTS odds-benchmark SHADOW lane — virtual game-winner
     // positions from de-vigged book odds (OddsPapi Pinnacle primary, The
     // Odds API fallback; keys from env only) vs public Kalshi prices.
     // No key configured = idle, never a crash. No orders; kill switch
     // KALSHI_SPORTS_ODDS=off.
-    const { startKalshiSportsShadow } = await import('./services/kalshi-sports-shadow');
-    startKalshiSportsShadow();
+    try {
+      const { startKalshiSportsShadow } = await import('./services/kalshi-sports-shadow');
+      startKalshiSportsShadow();
+    } catch (e: any) { console.error('[startup] kalshi-sports-shadow start failed (non-fatal):', e?.message ?? e); }
     // Kalshi LATE-WINDOW FAVORITE SHADOW lane — virtual event-market
     // positions (sports game-winners, weather brackets) taken only in the
     // last stretch before the event ends, when the lane's own model (the
     // same de-vigged book / weather ensemble) beats the ask after fees.
     // No credentials, no orders; kill switch KALSHI_LATE_FAVORITE=off.
-    const { startKalshiLateFavoriteShadow } = await import('./services/kalshi-late-favorite-shadow');
-    startKalshiLateFavoriteShadow();
+    try {
+      const { startKalshiLateFavoriteShadow } = await import('./services/kalshi-late-favorite-shadow');
+      startKalshiLateFavoriteShadow();
+    } catch (e: any) { console.error('[startup] kalshi-late-favorite-shadow start failed (non-fatal):', e?.message ?? e); }
 
     // Sol FOLLOWER (copy-trade) SHADOW lane — polls the wallets users
     // follow and mirrors their pump.fun trades virtually, building a
@@ -1871,8 +1880,10 @@ async function withRetry<T>(
     // independent of ENABLE_POLYMARKET, the US engine, and any engine
     // run-state row (the Dec 19 audit: nothing graded before this).
     // No credentials, no orders; kill switch POLYMARKET_SHADOW_LANE=off.
-    const { startPolymarketShadow } = await import('./services/polymarket-shadow');
-    startPolymarketShadow();
+    try {
+      const { startPolymarketShadow } = await import('./services/polymarket-shadow');
+      startPolymarketShadow();
+    } catch (e: any) { console.error('[startup] polymarket-shadow start failed (non-fatal):', e?.message ?? e); }
 
     // Content Studio video-job watchdog — resumes explainer/clip/reel jobs
     // whose in-process runner died with a previous boot (deploy/restart),

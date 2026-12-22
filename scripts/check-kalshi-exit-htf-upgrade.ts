@@ -23,7 +23,7 @@
  *      ungradeable rows (open/excluded/no return) map to null; lane
  *      cycles call the sync; brain learner excludes shadow/paper.
  *   G. Shadow isolation: no live lane imports the upgrade modules;
- *      legacy setup_grade untouched; SW bumped to vedd-v370.
+ *      legacy setup_grade untouched; SW bumped to vedd-v425.
  */
 import { readFileSync } from 'node:fs';
 import {
@@ -249,8 +249,8 @@ async function main(): Promise<void> {
     eventShadowOutcomeRow('weather', { ...weatherClose, status: 'open' }) === null
     && eventShadowOutcomeRow('weather', { ...weatherClose, status: 'expired', exclude_from_stats: true }) === null
     && eventShadowOutcomeRow('weather', { ...weatherClose, return_pct: null }) === null);
-  check('F4 settlement formula matches lane resolvers',
-    near(eventSettlementReturnPct(40, true, 2), 148) && near(eventSettlementReturnPct(40, false, 2), -102));
+  check('F4 settlement formula matches lane resolvers (win gross − fee, loss floored −100%)',
+    near(eventSettlementReturnPct(40, true, 2), 148) && near(eventSettlementReturnPct(40, false, 2), -100));
   check('F5 idempotency key + partial unique index ensured',
     brainEnsure.includes('source_ref') && brainEnsure.includes('uq_kalshi_brain_outcomes_source_ref'));
   for (const f of ['kalshi-weather-shadow', 'kalshi-sports-shadow', 'kalshi-late-favorite-shadow']) {
@@ -269,7 +269,7 @@ async function main(): Promise<void> {
     !live.includes('kalshi-perp-upgrade') && !live.includes('kalshi-event-outcomes'));
   check('G2 resolver banks only exit_model-stamped non-variant trades',
     lane.includes("bankGeometryForExitModel(t.exit_model)") && lane.includes("!t.variant_id"));
-  check('G3 SW bumped to vedd-v370', sw.includes("vedd-v370"));
+  check('G3 SW bumped to vedd-v425', sw.includes("vedd-v425"));
   check('G4 report carries upgrade proof section',
     lane.includes('KalshiPerpUpgradePanelReport') && lane.includes('avgBankDeltaR'));
 

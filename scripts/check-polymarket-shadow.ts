@@ -7,7 +7,12 @@ import { readFileSync } from 'fs';
 import {
   selectShadowCandidate, shadowExitVerdict, shadowReturnPct, shadowTpSl,
   parseGammaMarketState, polymarketShadowEnabled, POLYMARKET_SHADOW_STRATEGY,
+  shadowDiagnosticsStale, POLYMARKET_SHADOW_STALE_AFTER_MIN,
 } from '../server/services/polymarket-shadow';
+import {
+  buildGammaBtcMarketsUrl, classifyPolymarketDirection,
+  computePolymarketBullishScore, POLYMARKET_POOL_SIZE,
+} from '../server/services/polymarket';
 import type { PolymarketMarket } from '../server/services/polymarket';
 
 let pass = 0, fail = 0;
@@ -102,7 +107,60 @@ ok('shadow_ledger arm', read('server/services/shadow-ledger.ts').includes("'poly
 ok('brain monitor shadow source', read('server/services/brain-self-teaching.ts').includes('polymarket_shadow_trades'));
 ok('paper-book shadow status', read('server/routes.ts').includes('getPolymarketShadowStatus'));
 ok('boot start independent', read('server/index.ts').includes('startPolymarketShadow()'));
-ok('sw v411', read('client/public/sw.js').includes('vedd-v411'));
+ok('sw v425', read('client/public/sw.js').includes('vedd-v425'));
+
+// ── Gamma discovery fix (Dec 21, 2026: 0 shadow rows ever) ──
+{
+  const url = new URL(buildGammaBtcMarketsUrl(now));
+  ok('gamma tag_id=235 (bitcoin), not tag=bitcoin', url.searchParams.get('tag_id') === '235' && !url.searchParams.has('tag'));
+  ok('gamma limit 100, volume order, no sort_by',
+    url.searchParams.get('limit') === '100'
+    && url.searchParams.get('order') === 'volume_num'
+    && url.searchParams.get('ascending') === 'false'
+    && !url.searchParams.has('sort_by'));
+  const min = new Date(url.searchParams.get('end_date_min') ?? '').getTime();
+  const max = new Date(url.searchParams.get('end_date_max') ?? '').getTime();
+  ok('gamma end window +2h..+30d',
+    Math.abs(min - (now + 2 * 3_600_000)) < 1000
+    && Math.abs(max - (now + 30 * 24 * 3_600_000)) < 1000);
+  ok('gamma active/open only', url.searchParams.get('active') === 'true' && url.searchParams.get('closed') === 'false');
+  ok('wider pool for shadow filters', POLYMARKET_POOL_SIZE >= 25);
+}
+ok('bearish dip-to phrasing classifies', classifyPolymarketDirection('Will Bitcoin dip to $90,000 in December?') === 'bearish');
+ok('bearish falls-to phrasing classifies', classifyPolymarketDirection('Will BTC fall to $80k this week?') === 'bearish');
+ok('bullish above still classifies', classifyPolymarketDirection('Will Bitcoin be above $120,000?') === 'bullish');
+ok('election question stays neutral', classifyPolymarketDirection('Will X win the 2028 election?') === 'neutral');
+
+// ── score: per-market weight cap + extreme-YES exclusion ──
+{
+  const huge = { direction: 'bullish' as const, yesProbability: 90, volume: 10_000_000 };
+  const smalls = [0, 1, 2].map(() => ({ direction: 'bearish' as const, yesProbability: 90, volume: 1000 }));
+  const capped = computePolymarketBullishScore([huge, ...smalls]);
+  // Uncapped, the $10M market would pin the score at ~90.
+  ok('per-market weight capped (mega-volume cannot pin score)', capped.score < 60 && capped.scoredCount === 4);
+  const extreme = computePolymarketBullishScore([
+    { direction: 'bullish', yesProbability: 99, volume: 5000 },
+    { direction: 'bullish', yesProbability: 2, volume: 5000 },
+    { direction: 'bullish', yesProbability: 60, volume: 5000 },
+  ]);
+  ok('YES >=98 and <=2 excluded from score', extreme.scoredCount === 1 && extreme.excludedExtreme === 2 && extreme.score === 60);
+  const none = computePolymarketBullishScore([{ direction: 'bullish', yesProbability: 98, volume: 5000 }]);
+  ok('all-extreme pool scores neutral 50 with scoredCount 0', none.score === 50 && none.scoredCount === 0);
+}
+
+// ── persisted cycle diagnostics + stale flag ──
+ok('diagnostics table persisted per cycle', shadow.includes('polymarket_shadow_cycles')
+  && shadow.includes('persistShadowCycle') && shadow.includes('reject_reason'));
+ok('status surfaces diagnostics + stale flag', shadow.includes('diagnosticsStale') && shadow.includes('staleAfterMinutes'));
+ok('stale after 15 min / missing is stale',
+  POLYMARKET_SHADOW_STALE_AFTER_MIN === 15
+  && shadowDiagnosticsStale(new Date(now - 16 * 60_000).toISOString(), now) === true
+  && shadowDiagnosticsStale(new Date(now - 5 * 60_000).toISOString(), now) === false
+  && shadowDiagnosticsStale(null, now) === true);
+ok('fetch failure is a recorded reject, not a dead cycle', shadow.includes("'fetch_error'"));
+ok('boot-starter isolation (each shadow starter own try/catch)',
+  read('server/index.ts').includes('polymarket-shadow start failed')
+  && read('server/index.ts').includes('kalshi-weather-shadow start failed'));
 
 console.log(`check-polymarket-shadow ${pass}/${pass + fail}`);
 if (fail) process.exit(1);

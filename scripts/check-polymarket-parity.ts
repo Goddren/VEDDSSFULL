@@ -43,6 +43,6 @@ ok('us gate+outcome', read('server/services/polymarket-us-engine.ts').includes('
 ok('venue selector both pages', read('client/src/pages/kalshi.tsx').includes('VenueSelector')
   && read('client/src/pages/polymarket-engine.tsx').includes('VenueSelector')
   && read('client/src/pages/polymarket-engine.tsx').includes('BrainMonitorPanel'));
-ok('sw v360', read('client/public/sw.js').includes('vedd-v360'));
+ok('sw v425', read('client/public/sw.js').includes('vedd-v425'));
 console.log(`check-polymarket-parity ${pass}/${pass + fail}`);
 if (fail) process.exit(1);

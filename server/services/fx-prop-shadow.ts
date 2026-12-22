@@ -21,7 +21,7 @@
 // resolve open shadows from the EA's own posted candles. No paper check, no
 // AI spend, no orders. Kill switch FX_PROP_SHADOW=off.
 import { pool } from '../db';
-import { logDecisionShadow, fxShadowCostPrice } from './fx-decision-shadow';
+import { logDecisionShadow, fxShadowCostPrice, stampInvalidFxShadowLevels, fxShadowLevelsVerdict, fxShadowLevelGuardOn } from './fx-decision-shadow';
 import { recordShadow, resolveShadows } from './brain-shadow';
 
 export const fxPropShadowOn = () => process.env.FX_PROP_SHADOW !== 'off';
@@ -308,6 +308,9 @@ export async function resolveDecisionShadowWithBars(
   _resolving = true;
   let resolved = 0;
   try {
+    // Level-guard pre-pass (same stamp as the Twelve Data resolver):
+    // pip-distance levels stored as prices never price against EA bars.
+    await stampInvalidFxShadowLevels({ userId, symbol });
     const { rows } = await pool.query(
       `SELECT id, direction, entry, sl, tp, created_at FROM fx_decision_shadow
         WHERE user_id=$1 AND symbol=$2 AND resolved_at IS NULL AND picked
@@ -326,6 +329,10 @@ export async function resolveDecisionShadowWithBars(
     for (const r of rows) {
       const t0 = new Date(r.created_at).getTime();
       const entry = Number(r.entry), sl = Number(r.sl), tp = Number(r.tp);
+      if (fxShadowLevelGuardOn() && !fxShadowLevelsVerdict(r.direction, entry, sl, tp).valid) {
+        await pool.query(`UPDATE fx_decision_shadow SET resolved_at=now(), outcome='invalid_levels', r_multiple=NULL WHERE id=$1 AND resolved_at IS NULL`, [r.id]).catch(() => {});
+        continue;
+      }
       const risk = Math.abs(entry - sl);
       if (!(risk > 0)) continue;
       const buy = String(r.direction).toUpperCase() === 'BUY';

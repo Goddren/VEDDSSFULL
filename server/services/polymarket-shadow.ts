@@ -43,7 +43,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { pool } from '../db';
 import { loopTick } from '../crash-heartbeat';
-import { getPolymarketBTCSentiment, type PolymarketMarket } from './polymarket';
+import { getPolymarketBTCSentiment, type PolymarketMarket, type PolymarketFetchDiagnostics } from './polymarket';
 import {
   checkPolymarketEntry, ensurePolymarketBrainTables, polymarketDims,
   polyStarvationRelax, POLYMARKET_STRATEGY,
@@ -200,6 +200,17 @@ export function ensurePolymarketShadowTables(): Promise<void> {
       // double-fired cycle or a redeploy overlap can never stack clones.
       await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS polymarket_shadow_trades_open_uniq
         ON polymarket_shadow_trades (user_id, market_id, outcome, strategy) WHERE status='open'`);
+      // Per-cycle funnel diagnostics (Dec 21, 2026): the lane sat at 0 rows
+      // with no persisted evidence of WHY (raw/directional/pool/score/
+      // reject reason lived only in memory and reset on redeploy). One row
+      // per cycle, pruned to 30 days, surfaced in status with a stale flag.
+      await pool.query(`CREATE TABLE IF NOT EXISTS polymarket_shadow_cycles (
+        id serial PRIMARY KEY, user_id int NOT NULL,
+        raw_count int, directional_count int, pool_count int, scored_count int,
+        score int, action text, reason text, reject_reason text,
+        created_at timestamptz NOT NULL DEFAULT now())`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS polymarket_shadow_cycles_user_at
+        ON polymarket_shadow_cycles (user_id, created_at DESC)`);
     })().then(() => undefined).catch((e) => { _ensured = null; throw e; });
   }
   return _ensured;
@@ -286,13 +297,41 @@ async function closeShadowTrade(
 }
 
 // ── cycle ───────────────────────────────────────────────────────────────────
-interface LastCycle { at: string; score: number | null; action: string; reason: string }
+export interface ShadowCycleDiagnostics {
+  at: string; score: number | null; action: string; reason: string;
+  rejectReason: string | null;
+  rawCount: number | null; directionalCount: number | null;
+  poolCount: number | null; scoredCount: number | null;
+}
+type LastCycle = ShadowCycleDiagnostics;
 let _lastCycle: LastCycle | null = null;
 export const getPolymarketShadowLastCycle = () => _lastCycle;
+
+/** A cycle record older than this is stale (3 missed 5-min cycles). */
+export const POLYMARKET_SHADOW_STALE_AFTER_MIN = 15;
+export function shadowDiagnosticsStale(atIso: string | null | undefined, nowMs: number): boolean {
+  if (!atIso) return true;
+  const t = new Date(atIso).getTime();
+  return !Number.isFinite(t) || nowMs - t > POLYMARKET_SHADOW_STALE_AFTER_MIN * 60_000;
+}
+
+async function persistShadowCycle(userId: number, d: ShadowCycleDiagnostics): Promise<void> {
+  await pool.query(
+    `INSERT INTO polymarket_shadow_cycles
+       (user_id, raw_count, directional_count, pool_count, scored_count, score, action, reason, reject_reason)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [userId, d.rawCount, d.directionalCount, d.poolCount, d.scoredCount,
+     d.score, d.action, d.reason?.slice(0, 500) ?? null, d.rejectReason]).catch(() => {});
+  await pool.query(
+    `DELETE FROM polymarket_shadow_cycles WHERE user_id=$1 AND created_at < now() - interval '30 days'`,
+    [userId]).catch(() => {});
+}
 
 export async function runPolymarketShadowCycle(userId: number): Promise<LastCycle> {
   const nowMs = Date.now();
   let score: number | null = null;
+  let fetchDiag: PolymarketFetchDiagnostics | null = null;
+  let rejectReason: string | null = null;
   const actions: string[] = [];
   await ensurePolymarketShadowTables();
 
@@ -337,9 +376,28 @@ export async function runPolymarketShadowCycle(userId: number): Promise<LastCycl
   let reason = '';
   if (stillOpen.length >= MAX_OPEN()) {
     reason = `Max open shadow positions (${MAX_OPEN()}) reached`;
+    rejectReason = 'max_open';
   } else {
-    const sentiment = await getPolymarketBTCSentiment();
+    let sentiment: Awaited<ReturnType<typeof getPolymarketBTCSentiment>>;
+    try {
+      sentiment = await getPolymarketBTCSentiment();
+    } catch (e: any) {
+      // A Gamma outage is a recorded reject, not a dead cycle: exits above
+      // already ran, and diagnostics must show the fetch failed.
+      reason = `Sentiment fetch failed: ${e?.message ?? e}`;
+      rejectReason = 'fetch_error';
+      _lastCycle = {
+        at: new Date(nowMs).toISOString(), score: null,
+        action: actions.length ? actions.join('; ') : 'no trade',
+        reason: actions.length ? actions.join('; ') : reason,
+        rejectReason, rawCount: null, directionalCount: null, poolCount: null, scoredCount: null,
+      };
+      await persistShadowCycle(userId, _lastCycle);
+      return _lastCycle;
+    }
     score = sentiment.overallBullishScore;
+    fetchDiag = sentiment.diagnostics ?? null;
+    rejectReason = fetchDiag?.rejectReason ?? null;
     const { rows: lastOpen } = await pool.query(
       `SELECT max(opened_at) AS last_open FROM polymarket_shadow_trades WHERE user_id=$1`, [userId]);
     const relax = polyStarvationRelax(
@@ -349,6 +407,9 @@ export async function runPolymarketShadowCycle(userId: number): Promise<LastCycl
       markets: sentiment.markets, score, openKeys, nowMs, relax,
     });
     reason = pick.reason;
+    if (!pick.candidate && !rejectReason) {
+      rejectReason = /neutral/i.test(pick.reason) ? 'score_below_bar' : 'no_suitable_market';
+    }
     if (pick.candidate) {
       const c = pick.candidate;
       const gate = await checkPolymarketEntry({
@@ -357,6 +418,7 @@ export async function runPolymarketShadowCycle(userId: number): Promise<LastCycl
       });
       if (gate.blocked) {
         reason = `Brain avoid: ${gate.reasons.join('; ')}`;
+        rejectReason = 'brain_avoid';
       } else {
         const { tpProb, slProb } = shadowTpSl(c.entryProb);
         const { rows: inserted } = await pool.query(
@@ -387,16 +449,24 @@ export async function runPolymarketShadowCycle(userId: number): Promise<LastCycl
           reason = actions[actions.length - 1];
         } else {
           reason = `Already open on market ${c.market.id} — one-open dedupe held`;
+          rejectReason = 'already_open';
         }
       }
     }
   }
 
+  const opened = actions.some(a => a.startsWith('opened'));
   _lastCycle = {
     at: new Date(nowMs).toISOString(), score,
     action: actions.length ? actions.join('; ') : 'no trade',
     reason: actions.length ? actions.join('; ') : reason,
+    rejectReason: opened ? null : rejectReason,
+    rawCount: fetchDiag?.rawCount ?? null,
+    directionalCount: fetchDiag?.directionalCount ?? null,
+    poolCount: fetchDiag?.poolCount ?? null,
+    scoredCount: fetchDiag?.scoredCount ?? null,
   };
+  await persistShadowCycle(userId, _lastCycle);
   return _lastCycle;
 }
 
@@ -409,7 +479,7 @@ export async function getPolymarketShadowStatus(userId: number): Promise<any> {
   };
   try {
     await ensurePolymarketShadowTables();
-    const [open, agg, recent] = await Promise.all([
+    const [open, agg, recent, latestCycle] = await Promise.all([
       pool.query(`SELECT id,market_id,market_question,outcome,side,entry_prob,tp_prob,sl_prob,
                     stake_usd,score,last_prob,end_date,opened_at
                     FROM polymarket_shadow_trades WHERE user_id=$1 AND status='open'
@@ -425,11 +495,33 @@ export async function getPolymarketShadowStatus(userId: number): Promise<any> {
                     return_pct,r_multiple,opened_at,closed_at
                     FROM polymarket_shadow_trades WHERE user_id=$1 AND status='closed'
                    ORDER BY closed_at DESC LIMIT 20`, [userId]),
+      pool.query(`SELECT raw_count,directional_count,pool_count,scored_count,score,action,reason,reject_reason,created_at
+                    FROM polymarket_shadow_cycles WHERE user_id=$1
+                   ORDER BY created_at DESC LIMIT 1`, [userId]).catch(() => ({ rows: [] as any[] })),
     ]);
     const a = agg.rows[0] ?? {};
     const closedN = Number(a.closed_n ?? 0);
+    const lc = latestCycle.rows[0] ?? null;
+    const diagnostics: (ShadowCycleDiagnostics & { stale: boolean; staleAfterMinutes: number }) | null = lc ? {
+      at: new Date(lc.created_at).toISOString(),
+      score: lc.score == null ? null : Number(lc.score),
+      action: lc.action ?? 'no trade', reason: lc.reason ?? '',
+      rejectReason: lc.reject_reason ?? null,
+      rawCount: lc.raw_count == null ? null : Number(lc.raw_count),
+      directionalCount: lc.directional_count == null ? null : Number(lc.directional_count),
+      poolCount: lc.pool_count == null ? null : Number(lc.pool_count),
+      scoredCount: lc.scored_count == null ? null : Number(lc.scored_count),
+      stale: shadowDiagnosticsStale(new Date(lc.created_at).toISOString(), Date.now()),
+      staleAfterMinutes: POLYMARKET_SHADOW_STALE_AFTER_MIN,
+    } : _lastCycle ? {
+      ..._lastCycle,
+      stale: shadowDiagnosticsStale(_lastCycle.at, Date.now()),
+      staleAfterMinutes: POLYMARKET_SHADOW_STALE_AFTER_MIN,
+    } : null;
     return {
       ...base,
+      diagnostics,
+      diagnosticsStale: diagnostics ? diagnostics.stale : true,
       wired: Number(a.open_n ?? 0) > 0 || closedN > 0 || _lastCycle != null,
       totals: {
         open: Number(a.open_n ?? 0), closed: closedN, wins: Number(a.wins ?? 0),
