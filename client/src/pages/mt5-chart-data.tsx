@@ -2875,7 +2875,7 @@ export default function MT5ChartDataPage() {
                       <a href="/downloads/VEDD_Signal_Receiver_EA.mq5" download className="inline-flex w-full">
                         <Button variant="outline" size="sm" className="w-full border-gray-600 text-gray-300 hover:bg-gray-800">
                           <Download className="w-3 h-3 mr-2" />
-                          VEDD_Signal_Receiver_EA.mq5 (v2.01)
+                          VEDD_Signal_Receiver_EA.mq5 (v2.02)
                         </Button>
                       </a>
                     </div>

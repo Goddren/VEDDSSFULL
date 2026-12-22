@@ -5572,7 +5572,7 @@ export default function WeeklyStrategyPage() {
                     download="VEDD_Signal_Receiver_EA.mq5"
                     className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white font-bold text-xs shadow-lg shadow-purple-500/20 transition-all"
                   >
-                    <Download className="w-3.5 h-3.5" /> Download Signal Receiver EA (v2.01)
+                    <Download className="w-3.5 h-3.5" /> Download Signal Receiver EA (v2.02)
                   </a>
                   <Link href="/mt5-chart-data">
                     <Button variant="outline" size="sm" className="text-xs border-cyan-500/40 text-cyan-400 hover:bg-cyan-500/10 w-full sm:w-auto">
