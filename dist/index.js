@@ -43034,9 +43034,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "1b412355-dirty";
-    BUILD_BRANCH = "fix/signal-receiver-ea-v202";
-    BUILT_AT = "2026-12-22T04:24:10.211Z";
+    BUILD_COMMIT = "e245cbc0-dirty";
+    BUILD_BRANCH = "feat/watchdog-split-shadow-calibration";
+    BUILT_AT = "2026-12-23T17:40:27.170Z";
   }
 });
 
@@ -79232,6 +79232,236 @@ var init_account_aggregator = __esm({
   }
 });
 
+// server/services/watchdog-split.ts
+var watchdog_split_exports = {};
+__export(watchdog_split_exports, {
+  aggregateGateCalibration: () => aggregateGateCalibration,
+  classifyGuardKind: () => classifyGuardKind,
+  emptyWatchdogSplit: () => emptyWatchdogSplit,
+  getShadowGateCalibration: () => getShadowGateCalibration,
+  getWatchdogSplit: () => getWatchdogSplit,
+  splitKindCounts: () => splitKindCounts,
+  watchdogSplitOn: () => watchdogSplitOn
+});
+function watchdogSplitOn() {
+  return process.env.WATCHDOG_SPLIT !== "off";
+}
+function classifyGuardKind(kind) {
+  const k2 = String(kind || "").toLowerCase();
+  if (WARN_INFO_EXCEPTIONS.has(k2)) return "warn_info";
+  if (k2.endsWith("_skip") || k2.endsWith("_block")) return "entry_block";
+  return "warn_info";
+}
+function emptyWatchdogSplit(enabled2 = watchdogSplitOn()) {
+  return {
+    enabled: enabled2,
+    windowHours: 24,
+    guardEventsTotal: 0,
+    entryBlocks: 0,
+    warnInfo: 0,
+    topEntryBlockKinds: [],
+    topWarnInfoKinds: [],
+    verdicts: emptyVerdicts()
+  };
+}
+function splitKindCounts(rows) {
+  const kinds = rows.map((r) => ({ kind: String(r.kind), n: Number(r.n) || 0, cls: classifyGuardKind(String(r.kind)) })).filter((k2) => k2.n > 0).sort((a, b) => b.n - a.n);
+  const entry = kinds.filter((k2) => k2.cls === "entry_block");
+  const warn = kinds.filter((k2) => k2.cls === "warn_info");
+  return {
+    total: kinds.reduce((s, k2) => s + k2.n, 0),
+    entryBlocks: entry.reduce((s, k2) => s + k2.n, 0),
+    warnInfo: warn.reduce((s, k2) => s + k2.n, 0),
+    topEntryBlockKinds: entry.slice(0, 8),
+    topWarnInfoKinds: warn.slice(0, 8)
+  };
+}
+async function getWatchdogSplit(userId) {
+  if (!watchdogSplitOn()) return emptyWatchdogSplit(false);
+  const out = emptyWatchdogSplit(true);
+  try {
+    const { rows } = userId == null ? await pool.query(
+      `SELECT kind, count(*)::int AS n FROM engine_guard_events
+            WHERE engine='fx' AND created_at > now() - interval '24 hours'
+            GROUP BY kind ORDER BY n DESC`
+    ) : await pool.query(
+      `SELECT kind, count(*)::int AS n FROM engine_guard_events
+            WHERE engine='fx' AND user_id=$1 AND created_at > now() - interval '24 hours'
+            GROUP BY kind ORDER BY n DESC`,
+      [userId]
+    );
+    Object.assign(out, splitKindCounts(rows));
+    out.guardEventsTotal = out.entryBlocks + out.warnInfo;
+  } catch {
+  }
+  try {
+    const where = userId == null ? "" : "AND user_id=$1";
+    const params = userId == null ? [] : [userId];
+    const { rows } = await pool.query(
+      `SELECT count(*)::int AS total,
+              count(*) FILTER (WHERE upper(coalesce(smc_verdict,''))='CONFIRM')::int AS aligned,
+              count(*) FILTER (WHERE upper(coalesce(smc_verdict,''))='PASS')::int AS opposed,
+              count(*) FILTER (WHERE upper(coalesce(smc_verdict,''))='REQUIRE_BETTER_PRICE')::int AS neutral,
+              count(*) FILTER (WHERE upper(coalesce(ai_decision,'')) IN ('CONFIRMED','CONFIRM')
+                                 AND upper(coalesce(smc_verdict,'')) <> 'PASS')::int AS clean_confirms,
+              count(*) FILTER (WHERE upper(coalesce(ai_decision,'')) IN ('REJECTED','REJECT'))::int AS clean_rejects,
+              count(*) FILTER (WHERE htf_aligned IS TRUE)::int AS htf_aligned,
+              count(*) FILTER (WHERE htf_aligned IS FALSE)::int AS htf_not_aligned,
+              count(*) FILTER (WHERE htf_aligned IS NULL)::int AS htf_null
+         FROM ai_confirmation_outcomes
+        WHERE confirmed_at > now() - interval '24 hours' ${where}`,
+      params
+    );
+    const r = rows[0] || {};
+    const v2 = emptyVerdicts();
+    v2.total = Number(r.total) || 0;
+    v2.aligned = Number(r.aligned) || 0;
+    v2.opposed = Number(r.opposed) || 0;
+    v2.neutral = Number(r.neutral) || 0;
+    v2.null = Math.max(0, v2.total - v2.aligned - v2.opposed - v2.neutral);
+    v2.cleanConfirms = Number(r.clean_confirms) || 0;
+    v2.cleanRejects = Number(r.clean_rejects) || 0;
+    v2.htfAligned = Number(r.htf_aligned) || 0;
+    v2.htfNotAligned = Number(r.htf_not_aligned) || 0;
+    v2.htfNull = Number(r.htf_null) || 0;
+    out.verdicts = v2;
+  } catch {
+  }
+  return out;
+}
+function aggregateGateCalibration(taken, blocked) {
+  const takenScored = taken.filter((t) => t.r != null && Number.isFinite(t.r));
+  const takenWins = takenScored.filter((t) => t.win).length;
+  const takenAvgR = takenScored.length ? Math.round(takenScored.reduce((s, t) => s + t.r, 0) / takenScored.length * 1e3) / 1e3 : null;
+  const byGate = /* @__PURE__ */ new Map();
+  for (const b of blocked) {
+    const arr2 = byGate.get(b.gate) ?? [];
+    arr2.push(b);
+    byGate.set(b.gate, arr2);
+  }
+  const gates = Array.from(byGate.entries()).map(([gate, rows]) => {
+    const resolved = rows.filter((r) => r.resolved && r.r != null && Number.isFinite(r.r));
+    const wins = resolved.filter((r) => r.win).length;
+    const avgR = resolved.length ? Math.round(resolved.reduce((s, r) => s + r.r, 0) / resolved.length * 1e3) / 1e3 : null;
+    const bands = CONF_BANDS.map((b) => ({
+      band: b.key,
+      n: 0,
+      wins: 0,
+      winRate: null,
+      avgR: null,
+      meetsBandFloor: false
+    }));
+    const bandSum = CONF_BANDS.map(() => 0);
+    for (const r of resolved) {
+      if (r.confidence == null || !Number.isFinite(r.confidence)) continue;
+      const i = bandIndexFor(r.confidence);
+      bands[i].n++;
+      if (r.win) bands[i].wins++;
+      bandSum[i] += r.r;
+    }
+    bands.forEach((b, i) => {
+      b.winRate = b.n > 0 ? Math.round(b.wins / b.n * 1e3) / 1e3 : null;
+      b.avgR = b.n > 0 ? Math.round(bandSum[i] / b.n * 1e3) / 1e3 : null;
+      b.meetsBandFloor = b.n >= GC_MIN_BAND_N;
+    });
+    const eligible = takenScored.length >= GC_MIN_TAKEN && resolved.length >= GC_MIN_BLOCKED && bands.some((b) => b.meetsBandFloor);
+    let recommendation = null;
+    if (eligible && avgR != null) {
+      recommendation = avgR <= -0.1 ? `Earning its keep: deduped blocked plans averaged ${avgR.toFixed(2)}R (n=${resolved.length}) \u2014 keep this gate as-is.` : avgR >= 0.1 ? `Mostly stops winners on deduped evidence: blocked plans averaged +${avgR.toFixed(2)}R (n=${resolved.length}) \u2014 loosening candidate for owner review, shadow first.` : `Mixed: deduped blocked plans averaged ${avgR >= 0 ? "+" : ""}${avgR.toFixed(2)}R (n=${resolved.length}) \u2014 no change recommended.`;
+    }
+    return {
+      gate,
+      blockedRecorded: rows.length,
+      blockedResolved: resolved.length,
+      blockedWins: wins,
+      blockedAvgR: avgR,
+      bands,
+      eligible,
+      recommendation
+    };
+  }).sort((a, b) => b.blockedResolved - a.blockedResolved || b.blockedRecorded - a.blockedRecorded);
+  return { takenDeduped: takenScored.length, takenWins, takenAvgR, gates };
+}
+async function getShadowGateCalibration(userId, days = 90) {
+  const d = Math.max(1, Math.min(90, days));
+  const base = {
+    enabled: watchdogSplitOn(),
+    windowDays: d,
+    dedupe: "symbol/direction/day (blocked also per gate), first row wins",
+    takenDeduped: 0,
+    takenWins: 0,
+    takenAvgR: null,
+    floors: { minTaken: GC_MIN_TAKEN, minBlocked: GC_MIN_BLOCKED, minBand: GC_MIN_BAND_N },
+    gates: []
+  };
+  if (!base.enabled) return base;
+  try {
+    const [takenRes, blockedRes] = await Promise.all([
+      pool.query(
+        `SELECT DISTINCT ON (upper(symbol), upper(direction), (closed_at AT TIME ZONE 'UTC')::date)
+                result, realised_rr
+           FROM fx_brain_outcomes
+          WHERE user_id=$1 AND closed_at > now() - ($2 || ' days')::interval
+            AND realised_rr IS NOT NULL
+          ORDER BY upper(symbol), upper(direction), (closed_at AT TIME ZONE 'UTC')::date, closed_at ASC`,
+        [userId, String(d)]
+      ).catch(() => ({ rows: [] })),
+      pool.query(
+        `SELECT DISTINCT ON (upper(symbol), upper(coalesce(direction,'')), (created_at AT TIME ZONE 'UTC')::date, coalesce(context->>'guard','unknown'))
+                coalesce(context->>'guard','unknown') AS gate, confidence, result, r_multiple
+           FROM fx_model_decisions
+          WHERE user_id=$1 AND source='guard_block' AND mode='blocked'
+            AND created_at > now() - ($2 || ' days')::interval
+          ORDER BY upper(symbol), upper(coalesce(direction,'')), (created_at AT TIME ZONE 'UTC')::date,
+                   coalesce(context->>'guard','unknown'), created_at ASC`,
+        [userId, String(d)]
+      ).catch(() => ({ rows: [] }))
+    ]);
+    const taken = takenRes.rows.map((r) => ({
+      win: String(r.result ?? "").toUpperCase() === "WIN",
+      r: r.realised_rr != null ? Number(r.realised_rr) : null
+    }));
+    const blocked = blockedRes.rows.map((r) => ({
+      gate: String(r.gate ?? "unknown"),
+      confidence: r.confidence != null ? Number(r.confidence) : null,
+      resolved: ["WIN", "LOSS", "EXPIRED"].includes(String(r.result ?? "").toUpperCase()),
+      win: String(r.result ?? "").toUpperCase() === "WIN",
+      r: r.r_multiple != null ? Number(r.r_multiple) : null
+    }));
+    Object.assign(base, aggregateGateCalibration(taken, blocked));
+  } catch {
+  }
+  return base;
+}
+var WARN_INFO_EXCEPTIONS, emptyVerdicts;
+var init_watchdog_split = __esm({
+  "server/services/watchdog-split.ts"() {
+    "use strict";
+    init_db();
+    init_gate_calibration();
+    WARN_INFO_EXCEPTIONS = /* @__PURE__ */ new Set([
+      "brain_block_thin_data",
+      // "not blocking (needs N)" — stood down
+      "brain_block_shadow_lift",
+      // unblocked by shadow results
+      "mtf_missing_warn"
+      // missing data warns and proceeds
+    ]);
+    emptyVerdicts = () => ({
+      total: 0,
+      aligned: 0,
+      opposed: 0,
+      neutral: 0,
+      null: 0,
+      cleanConfirms: 0,
+      cleanRejects: 0,
+      htfAligned: 0,
+      htfNotAligned: 0,
+      htfNull: 0
+    });
+  }
+});
+
 // server/services/crypto-health.ts
 var crypto_health_exports = {};
 __export(crypto_health_exports, {
@@ -79481,6 +79711,7 @@ async function computeStatus() {
   const fxHealth = await checkFxBrainHealth2(24).catch(() => null);
   let guardEvents24h = 0;
   let aiDecisions24h = 0;
+  const split = await getWatchdogSplit(null).catch(() => emptyWatchdogSplit(false));
   try {
     const { rows } = await pool.query(
       `SELECT count(*)::int AS n FROM engine_guard_events WHERE engine='fx' AND created_at > now() - interval '24 hours'`
@@ -79514,7 +79745,7 @@ async function computeStatus() {
     fxMessage = `FX: no close for ${fxMarketHours} market-open hours, and the market is closed right now (Fri 21:00 \u2013 Sun 21:00 UTC) \u2014 no alert; the watchdog rechecks when the market reopens.`;
   } else if (guardEvents24h + aiDecisions24h > 0) {
     fxState = "gated";
-    fxMessage = `FX RUNNING BUT FULLY GATED \u2014 no close in ${fxMarketHours} market-open hours, yet ${guardEvents24h} guard firing(s) and ${aiDecisions24h} AI analysis decision(s) in the last 24h. The engine is alive; the guards are blocking everything. See the guard fire-rate view for which ones.`;
+    fxMessage = split.enabled ? `FX RUNNING BUT GATED \u2014 no close in ${fxMarketHours} market-open hours. Last 24h: ${split.entryBlocks} entry block(s) vs ${split.warnInfo} warn/info guard event(s) (${guardEvents24h} total), ${aiDecisions24h} AI analysis decision(s), verdicts ${split.verdicts.cleanConfirms} clean confirm(s) / ${split.verdicts.cleanRejects} clean reject(s), SMC aligned ${split.verdicts.aligned} / opposed ${split.verdicts.opposed} / neutral ${split.verdicts.neutral} / null ${split.verdicts.null}. Top entry block: ${split.topEntryBlockKinds[0] ? `${split.topEntryBlockKinds[0].kind} \xD7${split.topEntryBlockKinds[0].n}` : "none recorded"}.` : `FX RUNNING BUT FULLY GATED \u2014 no close in ${fxMarketHours} market-open hours, yet ${guardEvents24h} guard firing(s) and ${aiDecisions24h} AI analysis decision(s) in the last 24h. The engine is alive; the guards are blocking everything. See the guard fire-rate view for which ones.`;
   } else {
     fxState = "silent";
     fxMessage = `FX SILENT \u2014 no close in ${fxMarketHours} market-open hours and no guard or AI activity in the last 24h. Likely stopped or emergency-stopped (an emergency stop does not auto-resume). Check the FX engine page and press Start if it shows Stopped.`;
@@ -79555,7 +79786,7 @@ async function computeStatus() {
   }
   return {
     checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
-    fx: { state: fxState, lastCloseAt: fxLast, lastBrainRowAt: fxBrainLast, brainWriterLagging, hoursSinceLastClose: fxHours, marketHoursSinceLastClose: fxMarketHours, marketOpen, guardEvents24h, aiDecisions24h, message: fxMessage },
+    fx: { state: fxState, lastCloseAt: fxLast, lastBrainRowAt: fxBrainLast, brainWriterLagging, hoursSinceLastClose: fxHours, marketHoursSinceLastClose: fxMarketHours, marketOpen, guardEvents24h, split, aiDecisions24h, message: fxMessage },
     sol: { state: solState, lastCloseAt: solLast, hoursSinceLastClose: solHours, message: solMessage },
     crypto: { state: cryptoState, lastActivityAt: cryptoLast, ageMinutes: cryptoAge, message: cryptoMessage }
   };
@@ -79652,6 +79883,7 @@ var init_engine_watchdog = __esm({
     "use strict";
     init_db();
     init_crash_heartbeat();
+    init_watchdog_split();
     TICK_MS2 = 30 * 60 * 1e3;
     FX_STALE_HOURS = 24;
     SOL_STALE_HOURS = 48;
@@ -140669,6 +140901,15 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       }
       if (String(req.query.view || "") === "counterfactuals") {
         return res2.json(await guardCounterfactuals2(req.user.id, Number(req.query.days) || 30));
+      }
+      if (String(req.query.view || "") === "watchdog-split") {
+        const { getWatchdogSplit: getWatchdogSplit2, getShadowGateCalibration: getShadowGateCalibration2 } = await Promise.resolve().then(() => (init_watchdog_split(), watchdog_split_exports));
+        const uid2 = req.user.id;
+        const [split, calibration] = await Promise.all([
+          getWatchdogSplit2(uid2),
+          getShadowGateCalibration2(uid2, Number(req.query.days) || 90)
+        ]);
+        return res2.json({ split, calibration });
       }
       if (String(req.query.view || "") === "settings") {
         const { getSettingsOverview: getSettingsOverview2 } = await Promise.resolve().then(() => (init_settings_overview(), settings_overview_exports));
