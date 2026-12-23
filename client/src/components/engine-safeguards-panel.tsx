@@ -86,6 +86,7 @@ const LABEL: Record<string, string> = {
   pending_order_expired: "Unfilled pending order cancelled",
   ai_reply_truncated: "AI reply cut off (too long)",
   stale_entry_skip: "Stale plan skipped",
+  holiday_fence_skip: "🎄 Holiday fence — no new entries (thin tape)",
   early_breakeven_refused: "Early breakeven refused (under 1R)",
   breakeven_reanchored: "Breakeven set from this account's fill",
   consistency_block: "Consistency block",
@@ -1254,6 +1255,7 @@ export function GateCalibrationPanel({ className = "" }: { className?: string })
 // gate × confidence band. Read-only: no threshold moves from here.
 type WsKindT = { kind: string; n: number };
 type WsPayloadT = {
+  holidayFence?: { enabled: boolean; fenced: boolean; ctDate: string; label: string };
   split: {
     enabled: boolean; guardEventsTotal: number; entryBlocks: number; warnInfo: number;
     topEntryBlockKinds: WsKindT[]; topWarnInfoKinds: WsKindT[];
@@ -1277,7 +1279,7 @@ export function WatchdogSplitPanel({ className = "" }: { className?: string }) {
     refetchInterval: 300000,
   });
   if (!data) return null;
-  const { split, calibration: cal } = data;
+  const { split, calibration: cal, holidayFence } = data;
   const fmtR = (v: number | null | undefined) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}R`);
   const kindLine = (kinds: WsKindT[]) => kinds.length
     ? kinds.map((k) => `${LABEL[k.kind] || k.kind} ×${k.n}`).join(" · ")
@@ -1295,6 +1297,11 @@ export function WatchdogSplitPanel({ className = "" }: { className?: string }) {
           <p><b>Shadow calibration</b> scores what each gate's blocked trades would have done, deduped to one per symbol/direction/day so the same move can't be counted over and over. A gate only earns a recommendation with 30+ taken, 30+ resolved blocked, and 10+ in a confidence band. Read-only — nothing here moves a live threshold.</p>
         </InfoExplainer>}
       />
+      {holidayFence ? (
+        <div className={`text-[11px] rounded px-2 py-1.5 mb-2 break-words ${holidayFence.fenced ? "bg-amber-500/15 text-amber-200 border border-amber-400/40" : "bg-black/20 text-gray-400"}`} data-testid="holiday-fence-label">
+          {holidayFence.label}
+        </div>
+      ) : null}
       {!split.enabled ? (
         <div className="text-[10px] text-gray-500">Watchdog split is switched off (WATCHDOG_SPLIT=off) — health is back to the legacy combined guard count.</div>
       ) : (

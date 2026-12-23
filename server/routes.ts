@@ -2,6 +2,7 @@
 import { effectiveStreakView } from './services/streak-view';
 import { propTradingDayKey, todayPropTradingDayKey } from './services/prop-trading-day';
 import { advisoryRescueDecision, claimAdvisoryBasket, releaseAdvisoryBasket, advisoryReducedLots, rescueTlFanoutAllowed, rescueTlExecuteEnabled, shouldReleaseRescueBasket, registerRescuePendingOrder, markRescueBasketFilled, plannedRR, rescueRrDecision } from './services/fx-advisory-rescue';
+import { holidayFenceState } from './services/holiday-fence';
 import { staleEntryDecision, staleEntryGuardEnabled, sizeMismatch } from './services/fx-stale-entry-guard';
 import { brainBucketHour, brainBucketDay } from './services/brain-trade-time';
 import { aiKeyHealthEnabled, probeProviderKey, noteProbeResult, maybeProbeUserKeys, keyHealthView, keyFingerprint, effectiveKeyHealth, pickActiveSourceProvider, warmKeyHealth } from './services/ai-key-health';
@@ -11747,7 +11748,13 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               conflictType: _confluenceConflicts ? (_bos?.type ?? null) : null,
             });
             const _rescueDayKey = todayPropTradingDayKey();
-            const _advisoryRescue = _rescueDecision.eligible
+            // Holiday fence (Dec 23, Chris tap): no NEW FX entries
+            // Dec 24–25, 2026 + Dec 31, 2026–Jan 1, 2027 (Chicago
+            // dates). Checked BEFORE claiming the rescue basket so a
+            // fenced day never burns the slot; the verdict still logs
+            // below as REJECTED for grading. HOLIDAY_FENCE=off kills it.
+            const _holidayFence = holidayFenceState();
+            const _advisoryRescue = !_holidayFence.fenced && _rescueDecision.eligible
               && claimAdvisoryBasket(token.userId, preConfirmSignal, _rescueDayKey);
             (aiConfirmation as any).advisoryRescue = _advisoryRescue;
             // Remember the exact claim so a downstream TL-gate veto can
@@ -11779,9 +11786,10 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               ...(_budgetDegraded ? { aiMode: _budgetDegrade.AI_BUDGET_DEGRADED_MODE } : {}),
               ...(_wpDiag ? { watchPlanId: String(_wpDiag.id), watchPlanTriggered: !!_wpDiag.triggered } : {}),
             };
-            const tradeAllowed = (!_smcSaysNo || _advisoryRescue)
+            const tradeAllowed = !_holidayFence.fenced
+              && (!_smcSaysNo || _advisoryRescue)
               && ((consensusLabel !== 'STRONG_SKIP' && aiPasses && !overrideTooWeak) || _effectiveAdvisory || _degradedDecision.allowed);
-            if (_effectiveAdvisory) {
+            if (_effectiveAdvisory && !_holidayFence.fenced) {
               // Trade proceeds on the strong signal-gen call; confluence was absent
               // (not conflicting). Confirm + temper the sizing confidence since it
               // lacks full ICT confluence → reduced-size advisory entry.
@@ -11807,7 +11815,9 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
             }
 
             if (!tradeAllowed) {
-              const reason = _budgetDegraded
+              const reason = _holidayFence.fenced
+                ? `Holiday fence (${_holidayFence.ctDate} America/Chicago) — no new FX entries Dec 24–25, 2026 + Dec 31, 2026–Jan 1, 2027 on thin holiday tape; setup graded in shadow, open positions still managed`
+                : _budgetDegraded
                 ? _degradedDecision.blockReason
                 : _rescueDecision.eligible
                 ? `Advisory basket cap — 1 rescue entry per direction per prop day already claimed (${preConfirmSignal}); correlated second fill refused`
@@ -25033,7 +25043,7 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
           getWatchdogSplit(uid),
           getShadowGateCalibration(uid, Number(req.query.days) || 90),
         ]);
-        return res.json({ split, calibration });
+        return res.json({ split, calibration, holidayFence: holidayFenceState() });
       }
       if (String(req.query.view || '') === 'settings') {
         const { getSettingsOverview } = await import('./services/settings-overview');

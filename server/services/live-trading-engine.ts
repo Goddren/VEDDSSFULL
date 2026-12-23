@@ -5,6 +5,7 @@ import { trailBrainOn, trailBrainConsult, trailBrainDecide, noteTrailBrainFxGove
 import { lookupPairKnowledge } from '../utils/pair-key';
 import { marketDataService } from '../market-data/service';
 import { logGuard, recordBlockedTrade } from './guard-events';
+import { holidayFenceState } from './holiday-fence';
 import { maybeFxGuardPaperExplore, classifyMtfWhy, mtfEntryVerdict } from './fx-guard-explore';
 import { getGateCalibrationOverridesFor, resolveGateThresholds } from './gate-calibration';
 import { recordShadow, resolveShadows, getShadowSessionStat, SHADOW_WEIGHT, shouldShadowFxBlock, type FxBrainBlockRule } from './brain-shadow';
@@ -5770,6 +5771,48 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
   }
 
   if (decision.action === 'OPEN_TRADE') {
+    // ── Holiday fence order gate (Dec 23, Chris tap) ─────────────────────
+    // No NEW FX entries Dec 24–25, 2026 + Dec 31, 2026–Jan 1, 2027
+    // (America/Chicago dates). Same shape as the daily-halt gate below:
+    // every entry lane funnels through processDecision, the turned-away
+    // setup is shadow-recorded + counterfactual-logged (brain keeps
+    // grading), and position management/closes never come through here.
+    // Kill switch HOLIDAY_FENCE=off. Rescue ≥88 untouched outside fence.
+    {
+      const _fence = holidayFenceState();
+      if (_fence.fenced) {
+        const _dir = String(decision.direction || '').toUpperCase();
+        if ((_dir === 'BUY' || _dir === 'SELL') && (state.config as any).brainShadowEnabled !== false) {
+          try {
+            recordShadow(userId, {
+              symbol: decision.symbol, direction: _dir as 'BUY' | 'SELL',
+              entry: Number(decision.entryPrice) || state.marketSnapshot?.[decision.symbol]?.price || 0,
+              atr: (state as any)._lastATR?.[decision.symbol] || 0,
+              stopLoss: decision.stopLoss || null, takeProfit: decision.takeProfit || null,
+              source: 'holiday_fence', reason: _fence.label, rule: 'holiday_fence',
+            });
+          } catch { /* shadow never blocks the gate */ }
+        }
+        try {
+          recordBlockedTrade(userId, 'holiday_fence_skip', decision.symbol, {
+            direction: decision.direction, entryPrice: decision.entryPrice,
+            stopLoss: decision.stopLoss, takeProfit: decision.takeProfit,
+            confidence, model: decision.fxModel || decision.model, setup: decision.setup,
+            session: sessionForHour(new Date().getUTCHours()),
+          }, _fence.label);
+        } catch { /* counterfactual log never blocks the gate */ }
+        const _fk = `holiday-fence-block:${decision.symbol}:${_fence.ctDate}`;
+        if ((state as any)._holidayFenceBlockKey !== _fk) {
+          (state as any)._holidayFenceBlockKey = _fk;
+          addActivity(userId, {
+            type: 'info', symbol: decision.symbol,
+            message: `🎄 ${decision.symbol} ${_dir} blocked — holiday fence (${_fence.ctDate} CT, no new FX entries on thin holiday tape); setup shadow-recorded for grading, no order placed. Open positions still managed.`,
+          });
+        }
+        state.signalsGenerated++;
+        return;
+      }
+    }
     // ── Daily halt order gate (Dec 15: halt blocks orders, not learning) ──
     // The scan chain now runs while halted; THIS is where new trades stop.
     // Every entry lane funnels through processDecision (AI scan, rules
