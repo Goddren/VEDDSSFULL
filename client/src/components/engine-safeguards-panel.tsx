@@ -1245,3 +1245,102 @@ export function GateCalibrationPanel({ className = "" }: { className?: string })
     </div>
   );
 }
+
+// ── Watchdog split + shadow gate calibration (Dec 23, 2026) ────────────────
+// The watchdog used to count every guard event (warnings, info, unblocks,
+// AI failures) as a "guard firing" and call the engine fully gated. This
+// panel shows the honest split — real entry blocks vs warn/info — plus the
+// 24h verdict distribution and deduped shadow calibration per binding
+// gate × confidence band. Read-only: no threshold moves from here.
+type WsKindT = { kind: string; n: number };
+type WsPayloadT = {
+  split: {
+    enabled: boolean; guardEventsTotal: number; entryBlocks: number; warnInfo: number;
+    topEntryBlockKinds: WsKindT[]; topWarnInfoKinds: WsKindT[];
+    verdicts: { total: number; aligned: number; opposed: number; neutral: number; null: number; cleanConfirms: number; cleanRejects: number };
+  };
+  calibration: {
+    enabled: boolean; windowDays: number; dedupe: string;
+    takenDeduped: number; takenWins: number; takenAvgR: number | null;
+    floors: { minTaken: number; minBlocked: number; minBand: number };
+    gates: Array<{
+      gate: string; blockedRecorded: number; blockedResolved: number; blockedWins: number;
+      blockedAvgR: number | null; eligible: boolean; recommendation: string | null;
+      bands: Array<{ band: string; n: number; winRate: number | null; avgR: number | null; meetsBandFloor: boolean }>;
+    }>;
+  };
+};
+
+export function WatchdogSplitPanel({ className = "" }: { className?: string }) {
+  const { data } = useQuery<WsPayloadT>({
+    queryKey: ["/api/engine/guard-events?view=watchdog-split&days=90"],
+    refetchInterval: 300000,
+  });
+  if (!data) return null;
+  const { split, calibration: cal } = data;
+  const fmtR = (v: number | null | undefined) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}R`);
+  const kindLine = (kinds: WsKindT[]) => kinds.length
+    ? kinds.map((k) => `${LABEL[k.kind] || k.kind} ×${k.n}`).join(" · ")
+    : "none recorded";
+  return (
+    <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="watchdog-split-panel">
+      <PanelHeader
+        icon={<Activity className="w-4 h-4" />}
+        tint="bg-rose-500/15 text-rose-300"
+        title="Watchdog split — real blocks vs warnings"
+        subtitle="Last 24 hours: how many entries the guards actually turned away, separate from warnings and info that never blocked anything."
+        explainer={<InfoExplainer title="Watchdog split & shadow calibration" accent="border-l-rose-300/60">
+          <p>The old watchdog counted <b>every</b> guard event — warnings that proceeded, thin-data stand-downs, unblocks, AI-call failures — as a "guard firing", then called the engine fully gated. Thousands of firings said nothing about blocked entries.</p>
+          <p><b>Entry blocks</b> are guards that actually turned a trade away. <b>Warn/info</b> never blocked an entry. The verdict line shows the AI/SMC reads behind them: aligned, opposed (the SMC PASS veto), neutral, and missing — missing is never counted as a pass.</p>
+          <p><b>Shadow calibration</b> scores what each gate's blocked trades would have done, deduped to one per symbol/direction/day so the same move can't be counted over and over. A gate only earns a recommendation with 30+ taken, 30+ resolved blocked, and 10+ in a confidence band. Read-only — nothing here moves a live threshold.</p>
+        </InfoExplainer>}
+      />
+      {!split.enabled ? (
+        <div className="text-[10px] text-gray-500">Watchdog split is switched off (WATCHDOG_SPLIT=off) — health is back to the legacy combined guard count.</div>
+      ) : (
+        <div className="space-y-2">
+          <div className="text-[11px] text-gray-300 tabular-nums break-words">
+            <span className="text-rose-300 font-bold">{split.entryBlocks} entry blocks</span>
+            {" vs "}<span className="text-gray-100 font-semibold">{split.warnInfo} warn/info</span>
+            <span className="text-gray-500"> ({split.guardEventsTotal} guard events total, 24h)</span>
+          </div>
+          <div className="text-[10px] text-gray-400 break-words"><span className="text-gray-500">Top entry blocks:</span> {kindLine(split.topEntryBlockKinds)}</div>
+          <div className="text-[10px] text-gray-400 break-words"><span className="text-gray-500">Top warn/info:</span> {kindLine(split.topWarnInfoKinds)}</div>
+          <div className="text-[10px] text-gray-400 tabular-nums break-words">
+            <span className="text-gray-500">Verdicts (24h, n={split.verdicts.total}):</span>{" "}
+            {split.verdicts.cleanConfirms} clean confirms · {split.verdicts.cleanRejects} clean rejects · SMC aligned {split.verdicts.aligned} / opposed {split.verdicts.opposed} / neutral {split.verdicts.neutral} / null {split.verdicts.null}
+          </div>
+          <div className="border-t border-white/10 pt-2">
+            <div className="text-[10px] text-gray-400 break-words">
+              <span className="text-gray-200 font-semibold">Shadow calibration</span> ({cal.windowDays}d, deduped {cal.dedupe}):{" "}
+              {cal.takenDeduped} taken ({cal.takenWins} wins, avg {fmtR(cal.takenAvgR)}).
+              Floors: {cal.floors.minTaken} taken / {cal.floors.minBlocked} blocked per gate / {cal.floors.minBand} per band.
+            </div>
+            {!cal.gates.length ? (
+              <div className="text-[10px] text-gray-500 mt-1">No blocked-trade counterfactuals recorded yet — honest zero, this fills as guards turn trades away.</div>
+            ) : (
+              <div className="space-y-1 mt-1 max-h-72 overflow-y-auto overflow-x-hidden pr-1">
+                {cal.gates.map((g) => (
+                  <div key={g.gate} className="rounded bg-black/20 px-2 py-1.5">
+                    <div className="text-[10px] text-gray-200 tabular-nums break-words">
+                      <span className="font-semibold">{LABEL[g.gate] || g.gate}</span>
+                      <span className="text-gray-400"> — {g.blockedResolved} resolved deduped ({g.blockedRecorded} recorded), {g.blockedWins} would-win, avg {fmtR(g.blockedAvgR)}</span>
+                    </div>
+                    <div className="text-[9px] text-gray-500 tabular-nums break-words">
+                      {g.bands.filter((b) => b.n > 0).map((b) => `${b.band}%: n=${b.n}${b.meetsBandFloor ? "" : " (thin)"} avg ${fmtR(b.avgR)}`).join(" · ") || "no scored bands yet"}
+                    </div>
+                    <div className="text-[9px] mt-0.5 break-words">
+                      {g.recommendation
+                        ? <span className="text-rose-200/90">{g.recommendation}</span>
+                        : <span className="text-gray-500">Not enough deduped evidence for a recommendation yet — needs {cal.floors.minTaken} taken + {cal.floors.minBlocked} resolved blocked for this gate + {cal.floors.minBand} in a band.</span>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

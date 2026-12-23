@@ -29,6 +29,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { pool } from '../db';
 import { loopTick } from '../crash-heartbeat';
+import { getWatchdogSplit, emptyWatchdogSplit, type WatchdogSplit } from './watchdog-split';
 
 const TICK_MS = 30 * 60 * 1000;
 const FX_STALE_HOURS = 24;
@@ -76,6 +77,9 @@ export interface EngineWatchdogStatus {
     marketHoursSinceLastClose: number | null;
     marketOpen: boolean;
     guardEvents24h: number;
+    /** Entry-block vs warn/info split + verdict distribution (Dec 23).
+     *  WATCHDOG_SPLIT=off → enabled:false, honest zeros, legacy message. */
+    split: WatchdogSplit;
     aiDecisions24h: number;
     message: string;
   };
@@ -102,6 +106,7 @@ async function computeStatus(): Promise<EngineWatchdogStatus> {
 
   let guardEvents24h = 0;
   let aiDecisions24h = 0;
+  const split = await getWatchdogSplit(null).catch(() => emptyWatchdogSplit(false));
   try {
     const { rows } = await pool.query(
       `SELECT count(*)::int AS n FROM engine_guard_events WHERE engine='fx' AND created_at > now() - interval '24 hours'`);
@@ -136,7 +141,9 @@ async function computeStatus(): Promise<EngineWatchdogStatus> {
     fxMessage = `FX: no close for ${fxMarketHours} market-open hours, and the market is closed right now (Fri 21:00 – Sun 21:00 UTC) — no alert; the watchdog rechecks when the market reopens.`;
   } else if (guardEvents24h + aiDecisions24h > 0) {
     fxState = 'gated';
-    fxMessage = `FX RUNNING BUT FULLY GATED — no close in ${fxMarketHours} market-open hours, yet ${guardEvents24h} guard firing(s) and ${aiDecisions24h} AI analysis decision(s) in the last 24h. The engine is alive; the guards are blocking everything. See the guard fire-rate view for which ones.`;
+    fxMessage = split.enabled
+      ? `FX RUNNING BUT GATED — no close in ${fxMarketHours} market-open hours. Last 24h: ${split.entryBlocks} entry block(s) vs ${split.warnInfo} warn/info guard event(s) (${guardEvents24h} total), ${aiDecisions24h} AI analysis decision(s), verdicts ${split.verdicts.cleanConfirms} clean confirm(s) / ${split.verdicts.cleanRejects} clean reject(s), SMC aligned ${split.verdicts.aligned} / opposed ${split.verdicts.opposed} / neutral ${split.verdicts.neutral} / null ${split.verdicts.null}. Top entry block: ${split.topEntryBlockKinds[0] ? `${split.topEntryBlockKinds[0].kind} ×${split.topEntryBlockKinds[0].n}` : 'none recorded'}.`
+      : `FX RUNNING BUT FULLY GATED — no close in ${fxMarketHours} market-open hours, yet ${guardEvents24h} guard firing(s) and ${aiDecisions24h} AI analysis decision(s) in the last 24h. The engine is alive; the guards are blocking everything. See the guard fire-rate view for which ones.`;
   } else {
     fxState = 'silent';
     fxMessage = `FX SILENT — no close in ${fxMarketHours} market-open hours and no guard or AI activity in the last 24h. Likely stopped or emergency-stopped (an emergency stop does not auto-resume). Check the FX engine page and press Start if it shows Stopped.`;
@@ -180,7 +187,7 @@ async function computeStatus(): Promise<EngineWatchdogStatus> {
 
   return {
     checkedAt: new Date().toISOString(),
-    fx: { state: fxState, lastCloseAt: fxLast, lastBrainRowAt: fxBrainLast, brainWriterLagging, hoursSinceLastClose: fxHours, marketHoursSinceLastClose: fxMarketHours, marketOpen, guardEvents24h, aiDecisions24h, message: fxMessage },
+    fx: { state: fxState, lastCloseAt: fxLast, lastBrainRowAt: fxBrainLast, brainWriterLagging, hoursSinceLastClose: fxHours, marketHoursSinceLastClose: fxMarketHours, marketOpen, guardEvents24h, split, aiDecisions24h, message: fxMessage },
     sol: { state: solState, lastCloseAt: solLast, hoursSinceLastClose: solHours, message: solMessage },
     crypto: { state: cryptoState, lastActivityAt: cryptoLast, ageMinutes: cryptoAge, message: cryptoMessage },
   };

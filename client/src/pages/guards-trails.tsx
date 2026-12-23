@@ -11,6 +11,7 @@ import {
   PromotedRulesPanel,
   SkippedTradesPanel,
   TrailStudyPanel,
+  WatchdogSplitPanel,
 } from "@/components/engine-safeguards-panel";
 
 // Engine Guards & Trails (Nov 12, 2026): the guard and trail panels used to
@@ -45,6 +46,7 @@ export default function GuardsTrailsPage() {
         </InfoExplainer>
       </div>
 
+      <WatchdogSplitPanel />
       <EngineSafeguardsPanel />
       <GuardFireRatesPanel />
       <SkippedTradesPanel />

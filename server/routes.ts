@@ -25024,6 +25024,17 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       if (String(req.query.view || '') === 'counterfactuals') {
         return res.json(await guardCounterfactuals((req.user as User).id, Number(req.query.days) || 30));
       }
+      if (String(req.query.view || '') === 'watchdog-split') {
+        // Dec 23: entry-block vs warn/info split + verdict distribution +
+        // deduped shadow gate calibration (read-only; WATCHDOG_SPLIT=off).
+        const { getWatchdogSplit, getShadowGateCalibration } = await import('./services/watchdog-split');
+        const uid = (req.user as User).id;
+        const [split, calibration] = await Promise.all([
+          getWatchdogSplit(uid),
+          getShadowGateCalibration(uid, Number(req.query.days) || 90),
+        ]);
+        return res.json({ split, calibration });
+      }
       if (String(req.query.view || '') === 'settings') {
         const { getSettingsOverview } = await import('./services/settings-overview');
         return res.json(await getSettingsOverview((req.user as User).id));
