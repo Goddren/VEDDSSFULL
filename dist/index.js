@@ -5413,6 +5413,35 @@ var init_fx_advisory_rescue = __esm({
   }
 });
 
+// server/services/holiday-fence.ts
+function ctDateString(now = /* @__PURE__ */ new Date()) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Chicago",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(now);
+}
+function holidayFenceState(now = /* @__PURE__ */ new Date()) {
+  const enabled2 = process.env.HOLIDAY_FENCE !== "off";
+  const ctDate = ctDateString(now);
+  const fenced = enabled2 && HOLIDAY_FENCE_DATES_CT.includes(ctDate);
+  const label = !enabled2 ? "Holiday fence OFF (HOLIDAY_FENCE=off) \u2014 FX entries follow the normal gates, including Dec 24\u201325 + Dec 31\u2013Jan 1." : fenced ? `\u{1F384} HOLIDAY FENCE ACTIVE (${ctDate} America/Chicago) \u2014 no new FX entries today; scan/shadow/brain grading keep learning, open positions still managed and exited. Fenced dates: Dec 24\u201325, 2026 + Dec 31, 2026\u2013Jan 1, 2027 (Chicago dates).` : `Holiday fence armed \u2014 no new FX entries Dec 24\u201325, 2026 + Dec 31, 2026\u2013Jan 1, 2027 (America/Chicago dates); today (${ctDate} CT) entries follow the normal gates.`;
+  return { enabled: enabled2, fenced, ctDate, timezone: "America/Chicago", dates: HOLIDAY_FENCE_DATES_CT, label };
+}
+var HOLIDAY_FENCE_DATES_CT;
+var init_holiday_fence = __esm({
+  "server/services/holiday-fence.ts"() {
+    "use strict";
+    HOLIDAY_FENCE_DATES_CT = [
+      "2026-12-24",
+      "2026-12-25",
+      "2026-12-31",
+      "2027-01-01"
+    ];
+  }
+});
+
 // server/services/ai-key-health.ts
 import { createHash } from "node:crypto";
 function aiKeyHealthEnabled(env = process.env) {
@@ -43034,9 +43063,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "e245cbc0-dirty";
-    BUILD_BRANCH = "feat/watchdog-split-shadow-calibration";
-    BUILT_AT = "2026-12-23T17:40:27.170Z";
+    BUILD_COMMIT = "483f20b7-dirty";
+    BUILD_BRANCH = "feat/fx-holiday-fence";
+    BUILT_AT = "2026-12-23T20:16:08.129Z";
   }
 });
 
@@ -57308,6 +57337,52 @@ async function processDecision(userId, decision, newsCtx) {
   }
   if (decision.action === "OPEN_TRADE") {
     {
+      const _fence = holidayFenceState();
+      if (_fence.fenced) {
+        const _dir = String(decision.direction || "").toUpperCase();
+        if ((_dir === "BUY" || _dir === "SELL") && state.config.brainShadowEnabled !== false) {
+          try {
+            recordShadow(userId, {
+              symbol: decision.symbol,
+              direction: _dir,
+              entry: Number(decision.entryPrice) || state.marketSnapshot?.[decision.symbol]?.price || 0,
+              atr: state._lastATR?.[decision.symbol] || 0,
+              stopLoss: decision.stopLoss || null,
+              takeProfit: decision.takeProfit || null,
+              source: "holiday_fence",
+              reason: _fence.label,
+              rule: "holiday_fence"
+            });
+          } catch {
+          }
+        }
+        try {
+          recordBlockedTrade(userId, "holiday_fence_skip", decision.symbol, {
+            direction: decision.direction,
+            entryPrice: decision.entryPrice,
+            stopLoss: decision.stopLoss,
+            takeProfit: decision.takeProfit,
+            confidence,
+            model: decision.fxModel || decision.model,
+            setup: decision.setup,
+            session: sessionForHour((/* @__PURE__ */ new Date()).getUTCHours())
+          }, _fence.label);
+        } catch {
+        }
+        const _fk = `holiday-fence-block:${decision.symbol}:${_fence.ctDate}`;
+        if (state._holidayFenceBlockKey !== _fk) {
+          state._holidayFenceBlockKey = _fk;
+          addActivity(userId, {
+            type: "info",
+            symbol: decision.symbol,
+            message: `\u{1F384} ${decision.symbol} ${_dir} blocked \u2014 holiday fence (${_fence.ctDate} CT, no new FX entries on thin holiday tape); setup shadow-recorded for grading, no order placed. Open positions still managed.`
+          });
+        }
+        state.signalsGenerated++;
+        return;
+      }
+    }
+    {
       const _halt = fxTradingHaltState(state);
       if (_halt.tradingHalted) {
         const _dir = String(decision.direction || "").toUpperCase();
@@ -61038,6 +61113,7 @@ var init_live_trading_engine = __esm({
     init_pair_key();
     init_service();
     init_guard_events();
+    init_holiday_fence();
     init_fx_guard_explore();
     init_gate_calibration();
     init_brain_shadow();
@@ -79731,6 +79807,7 @@ async function computeStatus() {
   const fxBrainLast = fxHealth?.lastBrainRowAt ?? null;
   const brainWriterLagging = !!fxHealth?.stalled;
   const marketOpen = isFxMarketOpenAt(/* @__PURE__ */ new Date());
+  const holidayFence = holidayFenceState();
   const fxMarketHours = fxLast ? fxMarketHoursBetween(new Date(fxLast), /* @__PURE__ */ new Date()) : null;
   let fxState;
   let fxMessage;
@@ -79786,7 +79863,7 @@ async function computeStatus() {
   }
   return {
     checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
-    fx: { state: fxState, lastCloseAt: fxLast, lastBrainRowAt: fxBrainLast, brainWriterLagging, hoursSinceLastClose: fxHours, marketHoursSinceLastClose: fxMarketHours, marketOpen, guardEvents24h, split, aiDecisions24h, message: fxMessage },
+    fx: { state: fxState, lastCloseAt: fxLast, lastBrainRowAt: fxBrainLast, brainWriterLagging, hoursSinceLastClose: fxHours, marketHoursSinceLastClose: fxMarketHours, marketOpen, guardEvents24h, split, holidayFence, aiDecisions24h, message: holidayFence.fenced ? `${holidayFence.label} ${fxMessage}` : fxMessage },
     sol: { state: solState, lastCloseAt: solLast, hoursSinceLastClose: solHours, message: solMessage },
     crypto: { state: cryptoState, lastActivityAt: cryptoLast, ageMinutes: cryptoAge, message: cryptoMessage }
   };
@@ -79800,7 +79877,7 @@ async function getEngineWatchdogStatus() {
 }
 async function maybeAlert(status) {
   const alerts = [];
-  if (status.fx.state === "gated" || status.fx.state === "silent") alerts.push(status.fx.message);
+  if (status.fx.state === "gated" && !status.fx.holidayFence?.fenced || status.fx.state === "silent") alerts.push(status.fx.message);
   if (status.sol.state === "stale") alerts.push(status.sol.message);
   if (status.crypto.state === "stale") alerts.push(status.crypto.message);
   if (!alerts.length) return;
@@ -79825,7 +79902,7 @@ async function maybeAlert(status) {
       due.push(text3);
     }
   };
-  check("fx", status.fx.lastCloseAt, status.fx.state === "gated" || status.fx.state === "silent" ? status.fx.message : null);
+  check("fx", status.fx.lastCloseAt, status.fx.state === "gated" && !status.fx.holidayFence?.fenced || status.fx.state === "silent" ? status.fx.message : null);
   check("sol", status.sol.lastCloseAt, status.sol.state === "stale" ? status.sol.message : null);
   check("crypto", status.crypto.lastActivityAt, status.crypto.state === "stale" ? status.crypto.message : null);
   try {
@@ -79884,6 +79961,7 @@ var init_engine_watchdog = __esm({
     init_db();
     init_crash_heartbeat();
     init_watchdog_split();
+    init_holiday_fence();
     TICK_MS2 = 30 * 60 * 1e3;
     FX_STALE_HOURS = 24;
     SOL_STALE_HOURS = 48;
@@ -112480,6 +112558,7 @@ function effectiveStreakView(row, now = /* @__PURE__ */ new Date()) {
 // server/routes.ts
 init_prop_trading_day();
 init_fx_advisory_rescue();
+init_holiday_fence();
 
 // server/services/fx-stale-entry-guard.ts
 var STALE_DRIFT_FRACTION = 0.5;
@@ -129650,7 +129729,8 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               conflictType: _confluenceConflicts ? _bos?.type ?? null : null
             });
             const _rescueDayKey = todayPropTradingDayKey();
-            const _advisoryRescue = _rescueDecision.eligible && claimAdvisoryBasket(token.userId, preConfirmSignal, _rescueDayKey);
+            const _holidayFence = holidayFenceState();
+            const _advisoryRescue = !_holidayFence.fenced && _rescueDecision.eligible && claimAdvisoryBasket(token.userId, preConfirmSignal, _rescueDayKey);
             aiConfirmation.advisoryRescue = _advisoryRescue;
             aiConfirmation.advisoryBasketDayKey = _advisoryRescue ? _rescueDayKey : null;
             aiConfirmation.advisoryBasketDirection = _advisoryRescue ? preConfirmSignal : null;
@@ -129672,8 +129752,8 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               ..._budgetDegraded ? { aiMode: _budgetDegrade.AI_BUDGET_DEGRADED_MODE } : {},
               ..._wpDiag ? { watchPlanId: String(_wpDiag.id), watchPlanTriggered: !!_wpDiag.triggered } : {}
             };
-            const tradeAllowed = (!_smcSaysNo || _advisoryRescue) && (consensusLabel !== "STRONG_SKIP" && aiPasses && !overrideTooWeak || _effectiveAdvisory || _degradedDecision.allowed);
-            if (_effectiveAdvisory) {
+            const tradeAllowed = !_holidayFence.fenced && (!_smcSaysNo || _advisoryRescue) && (consensusLabel !== "STRONG_SKIP" && aiPasses && !overrideTooWeak || _effectiveAdvisory || _degradedDecision.allowed);
+            if (_effectiveAdvisory && !_holidayFence.fenced) {
               aiConfirmation.confirmed = true;
               aiConfirmation.advisoryOverride = true;
               if (_verdictFidelity.verdictFidelityEnabled()) {
@@ -129686,7 +129766,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               analysis.alerts.push(`\u2696\uFE0F ADVISORY ENTRY: strong ${preConfirmConfidence}% signal, no structural conflict \u2014 traded at reduced size despite low ICT confluence.`);
             }
             if (!tradeAllowed) {
-              const reason = _budgetDegraded ? _degradedDecision.blockReason : _rescueDecision.eligible ? `Advisory basket cap \u2014 1 rescue entry per direction per prop day already claimed (${preConfirmSignal}); correlated second fill refused` : _aiErrored ? `AI confirmation unavailable (${aiConfirmation.aiErrorStatus ?? "error"}) \u2014 refusing to trade an unverified signal` : consensusLabel === "STRONG_SKIP" ? `Dual-agent STRONG_SKIP \u2014 Quant:${quantResult.verdict}(${quantResult.score}) + AI:${aiVerdict}(${aiConfirmation.aiConfidence}%) both reject` : overrideTooWeak ? `AI override blocked \u2014 weak confluence (Grade ${breakoutGrade || "?"}${Number.isFinite(_alignedVotes) ? `, ${_alignedVotes} aligned` : ""}); override requires Grade B / \u22652 aligned. EA ${preConfirmConfidence}% < ${EA_MIN_CONFIDENCE_FOR_AI_GATE}%` : useBreakoutMode ? `Breakout grade insufficient (Grade ${breakoutGrade || "PASS"} \u2014 Grade A (\u226570%) or B (\u226550%) required to CONFIRM)` : !eaPasses ? `Both below threshold (AI: ${aiConfirmation.aiConfidence}% < ${AI_MIN_CONFIDENCE}%, EA: ${preConfirmConfidence}% < ${EA_MIN_CONFIDENCE_FOR_AI_GATE}%)` : `AI confidence too low (AI: ${aiConfirmation.aiConfidence}% < ${AI_MIN_CONFIDENCE}%, EA: ${preConfirmConfidence}%)`;
+              const reason = _holidayFence.fenced ? `Holiday fence (${_holidayFence.ctDate} America/Chicago) \u2014 no new FX entries Dec 24\u201325, 2026 + Dec 31, 2026\u2013Jan 1, 2027 on thin holiday tape; setup graded in shadow, open positions still managed` : _budgetDegraded ? _degradedDecision.blockReason : _rescueDecision.eligible ? `Advisory basket cap \u2014 1 rescue entry per direction per prop day already claimed (${preConfirmSignal}); correlated second fill refused` : _aiErrored ? `AI confirmation unavailable (${aiConfirmation.aiErrorStatus ?? "error"}) \u2014 refusing to trade an unverified signal` : consensusLabel === "STRONG_SKIP" ? `Dual-agent STRONG_SKIP \u2014 Quant:${quantResult.verdict}(${quantResult.score}) + AI:${aiVerdict}(${aiConfirmation.aiConfidence}%) both reject` : overrideTooWeak ? `AI override blocked \u2014 weak confluence (Grade ${breakoutGrade || "?"}${Number.isFinite(_alignedVotes) ? `, ${_alignedVotes} aligned` : ""}); override requires Grade B / \u22652 aligned. EA ${preConfirmConfidence}% < ${EA_MIN_CONFIDENCE_FOR_AI_GATE}%` : useBreakoutMode ? `Breakout grade insufficient (Grade ${breakoutGrade || "PASS"} \u2014 Grade A (\u226570%) or B (\u226550%) required to CONFIRM)` : !eaPasses ? `Both below threshold (AI: ${aiConfirmation.aiConfidence}% < ${AI_MIN_CONFIDENCE}%, EA: ${preConfirmConfidence}% < ${EA_MIN_CONFIDENCE_FOR_AI_GATE}%)` : `AI confidence too low (AI: ${aiConfirmation.aiConfidence}% < ${AI_MIN_CONFIDENCE}%, EA: ${preConfirmConfidence}%)`;
               console.log(`[AI Vision Confirmation] BLOCKED trade on ${sanitizedSymbol} - ${reason}: ${aiConfirmation.reasoning}`);
               const _feedReasoning = _budgetDegraded ? reason : `${reason} | ${aiConfirmation.reasoning}`;
               analysis.alerts.push(_budgetDegraded ? `TRADE BLOCKED [${consensusLabel}]: ${reason}` : `TRADE BLOCKED [${consensusLabel}]: ${reason} - ${aiConfirmation.reasoning}`);
@@ -140909,7 +140989,7 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
           getWatchdogSplit2(uid2),
           getShadowGateCalibration2(uid2, Number(req.query.days) || 90)
         ]);
-        return res2.json({ split, calibration });
+        return res2.json({ split, calibration, holidayFence: holidayFenceState() });
       }
       if (String(req.query.view || "") === "settings") {
         const { getSettingsOverview: getSettingsOverview2 } = await Promise.resolve().then(() => (init_settings_overview(), settings_overview_exports));

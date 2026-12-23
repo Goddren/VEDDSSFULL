@@ -30,6 +30,7 @@
 import { pool } from '../db';
 import { loopTick } from '../crash-heartbeat';
 import { getWatchdogSplit, emptyWatchdogSplit, type WatchdogSplit } from './watchdog-split';
+import { holidayFenceState, type HolidayFenceState } from './holiday-fence';
 
 const TICK_MS = 30 * 60 * 1000;
 const FX_STALE_HOURS = 24;
@@ -80,6 +81,9 @@ export interface EngineWatchdogStatus {
     /** Entry-block vs warn/info split + verdict distribution (Dec 23).
      *  WATCHDOG_SPLIT=off → enabled:false, honest zeros, legacy message. */
     split: WatchdogSplit;
+    /** Holiday fence (Dec 23): no new FX entries Dec 24–25, 2026 +
+     *  Dec 31, 2026–Jan 1, 2027 (America/Chicago). HOLIDAY_FENCE=off. */
+    holidayFence: HolidayFenceState;
     aiDecisions24h: number;
     message: string;
   };
@@ -126,6 +130,7 @@ async function computeStatus(): Promise<EngineWatchdogStatus> {
   const fxBrainLast = fxHealth?.lastBrainRowAt ?? null;
   const brainWriterLagging = !!fxHealth?.stalled;
   const marketOpen = isFxMarketOpenAt(new Date());
+  const holidayFence = holidayFenceState();
   const fxMarketHours = fxLast ? fxMarketHoursBetween(new Date(fxLast), new Date()) : null;
 
   let fxState: EngineWatchdogStatus['fx']['state'];
@@ -187,7 +192,7 @@ async function computeStatus(): Promise<EngineWatchdogStatus> {
 
   return {
     checkedAt: new Date().toISOString(),
-    fx: { state: fxState, lastCloseAt: fxLast, lastBrainRowAt: fxBrainLast, brainWriterLagging, hoursSinceLastClose: fxHours, marketHoursSinceLastClose: fxMarketHours, marketOpen, guardEvents24h, split, aiDecisions24h, message: fxMessage },
+    fx: { state: fxState, lastCloseAt: fxLast, lastBrainRowAt: fxBrainLast, brainWriterLagging, hoursSinceLastClose: fxHours, marketHoursSinceLastClose: fxMarketHours, marketOpen, guardEvents24h, split, holidayFence, aiDecisions24h, message: holidayFence.fenced ? `${holidayFence.label} ${fxMessage}` : fxMessage },
     sol: { state: solState, lastCloseAt: solLast, hoursSinceLastClose: solHours, message: solMessage },
     crypto: { state: cryptoState, lastActivityAt: cryptoLast, ageMinutes: cryptoAge, message: cryptoMessage },
   };
@@ -206,7 +211,8 @@ interface Episode { key: string; sent: number; lastAt: number }
 
 async function maybeAlert(status: EngineWatchdogStatus): Promise<void> {
   const alerts: string[] = [];
-  if (status.fx.state === 'gated' || status.fx.state === 'silent') alerts.push(status.fx.message);
+  // Holiday-fenced silence is intentional (Chris tap) — no gated alert.
+  if ((status.fx.state === 'gated' && !status.fx.holidayFence?.fenced) || status.fx.state === 'silent') alerts.push(status.fx.message);
   if (status.sol.state === 'stale') alerts.push(status.sol.message);
   if (status.crypto.state === 'stale') alerts.push(status.crypto.message);
   if (!alerts.length) return;
@@ -235,7 +241,7 @@ async function maybeAlert(status: EngineWatchdogStatus): Promise<void> {
       due.push(text);
     }
   };
-  check('fx', status.fx.lastCloseAt, (status.fx.state === 'gated' || status.fx.state === 'silent') ? status.fx.message : null);
+  check('fx', status.fx.lastCloseAt, ((status.fx.state === 'gated' && !status.fx.holidayFence?.fenced) || status.fx.state === 'silent') ? status.fx.message : null);
   check('sol', status.sol.lastCloseAt, status.sol.state === 'stale' ? status.sol.message : null);
   check('crypto', status.crypto.lastActivityAt, status.crypto.state === 'stale' ? status.crypto.message : null);
 

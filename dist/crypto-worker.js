@@ -24774,6 +24774,35 @@ var init_pair_key = __esm({
   }
 });
 
+// server/services/holiday-fence.ts
+function ctDateString(now = /* @__PURE__ */ new Date()) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Chicago",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(now);
+}
+function holidayFenceState(now = /* @__PURE__ */ new Date()) {
+  const enabled = process.env.HOLIDAY_FENCE !== "off";
+  const ctDate = ctDateString(now);
+  const fenced = enabled && HOLIDAY_FENCE_DATES_CT.includes(ctDate);
+  const label = !enabled ? "Holiday fence OFF (HOLIDAY_FENCE=off) \u2014 FX entries follow the normal gates, including Dec 24\u201325 + Dec 31\u2013Jan 1." : fenced ? `\u{1F384} HOLIDAY FENCE ACTIVE (${ctDate} America/Chicago) \u2014 no new FX entries today; scan/shadow/brain grading keep learning, open positions still managed and exited. Fenced dates: Dec 24\u201325, 2026 + Dec 31, 2026\u2013Jan 1, 2027 (Chicago dates).` : `Holiday fence armed \u2014 no new FX entries Dec 24\u201325, 2026 + Dec 31, 2026\u2013Jan 1, 2027 (America/Chicago dates); today (${ctDate} CT) entries follow the normal gates.`;
+  return { enabled, fenced, ctDate, timezone: "America/Chicago", dates: HOLIDAY_FENCE_DATES_CT, label };
+}
+var HOLIDAY_FENCE_DATES_CT;
+var init_holiday_fence = __esm({
+  "server/services/holiday-fence.ts"() {
+    "use strict";
+    HOLIDAY_FENCE_DATES_CT = [
+      "2026-12-24",
+      "2026-12-25",
+      "2026-12-31",
+      "2027-01-01"
+    ];
+  }
+});
+
 // server/services/fx-guard-explore.ts
 function classifyMtfWhy(why) {
   return why === "opposed" ? "specific" : "generic";
@@ -35416,7 +35445,7 @@ var BUILD_COMMIT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "e245cbc0-dirty";
+    BUILD_COMMIT = "483f20b7-dirty";
   }
 });
 
@@ -41051,6 +41080,52 @@ async function processDecision(userId, decision, newsCtx) {
   }
   if (decision.action === "OPEN_TRADE") {
     {
+      const _fence = holidayFenceState();
+      if (_fence.fenced) {
+        const _dir = String(decision.direction || "").toUpperCase();
+        if ((_dir === "BUY" || _dir === "SELL") && state.config.brainShadowEnabled !== false) {
+          try {
+            recordShadow(userId, {
+              symbol: decision.symbol,
+              direction: _dir,
+              entry: Number(decision.entryPrice) || state.marketSnapshot?.[decision.symbol]?.price || 0,
+              atr: state._lastATR?.[decision.symbol] || 0,
+              stopLoss: decision.stopLoss || null,
+              takeProfit: decision.takeProfit || null,
+              source: "holiday_fence",
+              reason: _fence.label,
+              rule: "holiday_fence"
+            });
+          } catch {
+          }
+        }
+        try {
+          recordBlockedTrade(userId, "holiday_fence_skip", decision.symbol, {
+            direction: decision.direction,
+            entryPrice: decision.entryPrice,
+            stopLoss: decision.stopLoss,
+            takeProfit: decision.takeProfit,
+            confidence,
+            model: decision.fxModel || decision.model,
+            setup: decision.setup,
+            session: sessionForHour((/* @__PURE__ */ new Date()).getUTCHours())
+          }, _fence.label);
+        } catch {
+        }
+        const _fk = `holiday-fence-block:${decision.symbol}:${_fence.ctDate}`;
+        if (state._holidayFenceBlockKey !== _fk) {
+          state._holidayFenceBlockKey = _fk;
+          addActivity(userId, {
+            type: "info",
+            symbol: decision.symbol,
+            message: `\u{1F384} ${decision.symbol} ${_dir} blocked \u2014 holiday fence (${_fence.ctDate} CT, no new FX entries on thin holiday tape); setup shadow-recorded for grading, no order placed. Open positions still managed.`
+          });
+        }
+        state.signalsGenerated++;
+        return;
+      }
+    }
+    {
       const _halt = fxTradingHaltState(state);
       if (_halt.tradingHalted) {
         const _dir = String(decision.direction || "").toUpperCase();
@@ -44781,6 +44856,7 @@ var init_live_trading_engine = __esm({
     init_pair_key();
     init_service();
     init_guard_events();
+    init_holiday_fence();
     init_fx_guard_explore();
     init_gate_calibration();
     init_brain_shadow();
