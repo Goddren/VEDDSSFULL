@@ -211,5 +211,29 @@ const NOW = Date.parse('2026-11-21T12:00:00Z');
     hist.length === 3 && hist[2].at === new Date(NOW + 4000).toISOString() && hist[0].at === new Date(NOW + 2000).toISOString());
 }
 
+// ── G. Strategy names + TOP in health (Dec 23, 2026) ───────────────────
+{
+  const mk = (engine: string, strategy: string, classification: StrategyTrend['classification'], delta: number | null): StrategyTrend => ({
+    userId: 1, engine, strategy, throttleLane: true, classification, metric: 'R', delta,
+    cur: stat(25, 12, 0.3), prior: stat(10, 4, 0.1),
+  });
+  const names = loop.buildStrategyNames([
+    mk('kalshi_perp', 'alpha', 'improving', 0.2),
+    mk('kalshi_perp', 'beta', 'improving', 0.5),
+    mk('kalshi_perp', 'gamma', 'insufficient', null),
+    mk('sol', 'dip', 'degrading', -0.4),
+  ]);
+  check('G1 names grouped by engine x classification', names.kalshi_perp.improving.length === 2 && names.kalshi_perp.insufficient[0].strategy === 'gamma' && names.sol.degrading[0].strategy === 'dip');
+  check('G2 improving sorted by |delta| desc, evidence intact', names.kalshi_perp.improving[0].strategy === 'beta' && names.kalshi_perp.improving[0].curTrades === 25 && names.kalshi_perp.improving[0].curAvgR === 0.3 && names.kalshi_perp.improving[0].delta === 0.5);
+  check('G3 honest empty groups', names.sol.improving.length === 0 && names.sol.flat.length === 0);
+  const top = loop.buildTopStrategies(names);
+  check('G4 TOP = the one improving Kalshi perp strategy', top.kalshi_perp?.strategy === 'beta' && Object.keys(top).length === 1 && !('sol' in top));
+  check('G5 TOP null when no Kalshi lane improving (never crown flat/degrading)', loop.buildTopStrategies({ kalshi_perp: { improving: [], degrading: names.sol.degrading, flat: [], insufficient: [] } }).kalshi_perp === null);
+  check('G6 empty input = honest empty names, TOP null', Object.keys(loop.buildStrategyNames([])).length === 0 && loop.buildTopStrategies({}).kalshi_perp === null);
+  check('G7 kill switch HEALTH_STRATEGY_NAMES', (() => { process.env.HEALTH_STRATEGY_NAMES = 'off'; const off = loop.healthStrategyNamesOn() === false; delete process.env.HEALTH_STRATEGY_NAMES; return off && loop.healthStrategyNamesOn() === true; })());
+  const h = await loop.getImprovementLoopHealth();
+  check('G8 health carries strategyNames + topStrategies fields', 'strategyNames' in h && 'topStrategies' in h);
+}
+
 console.log(`\ncheck-improvement-loop: ${passes} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

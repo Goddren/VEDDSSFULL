@@ -18676,12 +18676,15 @@ __export(improvement_loop_exports, {
   addToAccum: () => addToAccum,
   appendSnapshot: () => appendSnapshot,
   buildSnapshot: () => buildSnapshot2,
+  buildStrategyNames: () => buildStrategyNames,
+  buildTopStrategies: () => buildTopStrategies,
   classifyTrend: () => classifyTrend,
   defaultClassifyThresholds: () => defaultClassifyThresholds,
   emptyAccum: () => emptyAccum,
   emptyWindowStat: () => emptyWindowStat,
   getImprovementLoopHealth: () => getImprovementLoopHealth,
   getStudioImprovementKey: () => getStudioImprovementKey,
+  healthStrategyNamesOn: () => healthStrategyNamesOn,
   improvementDegradingDeltaPct: () => improvementDegradingDeltaPct,
   improvementDegradingDeltaR: () => improvementDegradingDeltaR,
   improvementImprovingDeltaPct: () => improvementImprovingDeltaPct,
@@ -18703,6 +18706,9 @@ __export(improvement_loop_exports, {
 });
 function improvementLoopOn() {
   return process.env.IMPROVEMENT_LOOP !== "off";
+}
+function healthStrategyNamesOn() {
+  return process.env.HEALTH_STRATEGY_NAMES !== "off";
 }
 function emptyWindowStat() {
   return { trades: 0, wins: 0, winRate: null, rTrades: 0, avgR: null, totalR: null, pctTrades: 0, avgPct: null, totalPct: null };
@@ -19083,6 +19089,38 @@ async function runImprovementEvaluation(nowMs = Date.now()) {
     _evaluating = false;
   }
 }
+function buildStrategyNames(strategies) {
+  const out = {};
+  for (const s of strategies ?? []) {
+    const e = out[s.engine] ??= { improving: [], degrading: [], flat: [], insufficient: [] };
+    e[s.classification].push({
+      strategy: s.strategy,
+      classification: s.classification,
+      metric: s.metric ?? null,
+      delta: s.delta ?? null,
+      curTrades: s.cur?.trades ?? 0,
+      curAvgR: s.cur?.avgR ?? null,
+      curAvgPct: s.cur?.avgPct ?? null,
+      curWinRate: s.cur?.winRate ?? null,
+      priorTrades: s.prior?.trades ?? 0,
+      priorAvgR: s.prior?.avgR ?? null,
+      priorAvgPct: s.prior?.avgPct ?? null
+    });
+  }
+  for (const e of Object.values(out)) {
+    for (const list of Object.values(e)) {
+      list.sort((a, b) => {
+        const da = a.delta == null ? -1 : Math.abs(a.delta);
+        const db2 = b.delta == null ? -1 : Math.abs(b.delta);
+        return db2 - da || a.strategy.localeCompare(b.strategy);
+      });
+    }
+  }
+  return out;
+}
+function buildTopStrategies(names) {
+  return { kalshi_perp: names.kalshi_perp?.improving[0] ?? null };
+}
 async function getImprovementLoopHealth() {
   const enabled2 = improvementLoopOn();
   let snap = _lastSnapshot;
@@ -19109,6 +19147,8 @@ async function getImprovementLoopHealth() {
     enabled: enabled2,
     lastEvaluationAt: snap?.at ?? null,
     engines,
+    strategyNames: healthStrategyNamesOn() ? buildStrategyNames(snap?.strategies ?? []) : null,
+    topStrategies: healthStrategyNamesOn() ? buildTopStrategies(buildStrategyNames(snap?.strategies ?? [])) : null,
     throttled: active.map((e) => ({ userId: e.userId, engine: e.engine, strategy: e.strategy, pausedUntil: e.pausedUntil })),
     throttleCount: active.length,
     winSide: snap?.winSide ?? null,
@@ -43239,9 +43279,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "7e1da9e3-dirty";
+    BUILD_COMMIT = "073736f2-dirty";
     BUILD_BRANCH = "feat/undo-holiday-fence";
-    BUILT_AT = "2026-12-24T03:56:59.037Z";
+    BUILT_AT = "2026-12-24T03:58:22.354Z";
   }
 });
 
