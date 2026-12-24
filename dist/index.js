@@ -5442,6 +5442,182 @@ var init_holiday_fence = __esm({
   }
 });
 
+// server/services/verdict-feed.ts
+function verdictFeedFixOn() {
+  return process.env.VERDICT_FEED_FIX !== "off";
+}
+function emptyVerdictDistribution(fixOn = verdictFeedFixOn()) {
+  return {
+    total: 0,
+    aligned: 0,
+    opposed: 0,
+    neutral: 0,
+    null: 0,
+    nullNoModel: 0,
+    nullModel: 0,
+    cleanConfirms: 0,
+    cleanRejects: 0,
+    rejected: 0,
+    rejectedNoModel: 0,
+    approved: 0,
+    adjusted: 0,
+    aiOverride: 0,
+    advisoryOverride: 0,
+    rulesOnlyBudget: 0,
+    eaOnly: 0,
+    breakoutConfirmed: 0,
+    otherDecisions: 0,
+    htfAligned: 0,
+    htfNotAligned: 0,
+    htfNull: 0,
+    verdictFeedFix: fixOn
+  };
+}
+function reasoningSaysNoModel(reasoning) {
+  const r = String(reasoning ?? "");
+  if (!r) return false;
+  return NO_MODEL_REASONING_PATTERNS.some((p2) => {
+    const core = p2.replace(/^%/, "").replace(/%$/, "");
+    if (p2.startsWith("%") && p2.endsWith("%")) return r.includes(core);
+    if (p2.endsWith("%")) return r.startsWith(core);
+    return r === core;
+  });
+}
+function isNoModelRow(row) {
+  const decision = String(row.aiDecision ?? "").toUpperCase();
+  if (decision === "EA_ONLY" || decision === "RULES_ONLY_BUDGET") return true;
+  if (NO_MODEL_MODELS.has(String(row.modelUsed ?? "").toLowerCase())) return true;
+  if (NO_MODEL_PROVIDERS.has(String(row.providerUsed ?? "").toLowerCase())) return true;
+  const source = String(row.tradeSource ?? "").toLowerCase();
+  if (source === "ea_only" || source === "breakout") return true;
+  if (row.reasoningNoModel === true) return true;
+  return reasoningSaysNoModel(row.reasoningText);
+}
+function countVerdictGroups(groups, fixOn = verdictFeedFixOn()) {
+  const v2 = emptyVerdictDistribution(fixOn);
+  for (const g of groups) {
+    const n = Number(g.n) || 0;
+    if (n <= 0) continue;
+    const decision = String(g.aiDecision ?? "").toUpperCase();
+    const smc = String(g.smcVerdict ?? "").toUpperCase();
+    const noModel = isNoModelRow(g);
+    v2.total += n;
+    if (smc === "CONFIRM") v2.aligned += n;
+    else if (smc === "PASS") v2.opposed += n;
+    else if (smc === "REQUIRE_BETTER_PRICE") v2.neutral += n;
+    else {
+      v2.null += n;
+      if (fixOn) {
+        if (noModel) v2.nullNoModel += n;
+        else v2.nullModel += n;
+      }
+    }
+    if (g.htfAligned === true) v2.htfAligned += n;
+    else if (g.htfAligned === false) v2.htfNotAligned += n;
+    else v2.htfNull += n;
+    switch (decision) {
+      case "APPROVED":
+        v2.approved += n;
+        break;
+      case "ADJUSTED":
+        v2.adjusted += n;
+        break;
+      case "AI_OVERRIDE":
+        v2.aiOverride += n;
+        break;
+      case "ADVISORY_OVERRIDE":
+        v2.advisoryOverride += n;
+        break;
+      case "RULES_ONLY_BUDGET":
+        v2.rulesOnlyBudget += n;
+        break;
+      case "EA_ONLY":
+        v2.eaOnly += n;
+        break;
+      case "CONFIRMED":
+      case "CONFIRM":
+        v2.breakoutConfirmed += n;
+        break;
+      case "REJECTED":
+      case "REJECT":
+        v2.rejected += n;
+        if (noModel) v2.rejectedNoModel += n;
+        break;
+      default:
+        v2.otherDecisions += n;
+        break;
+    }
+    if (fixOn) {
+      if ((decision === "APPROVED" || decision === "ADJUSTED") && !noModel && smc !== "PASS") {
+        v2.cleanConfirms += n;
+      }
+      if ((decision === "REJECTED" || decision === "REJECT") && !noModel) {
+        v2.cleanRejects += n;
+      }
+    } else {
+      if ((decision === "CONFIRMED" || decision === "CONFIRM") && smc !== "PASS") {
+        v2.cleanConfirms += n;
+      }
+      if (decision === "REJECTED" || decision === "REJECT") {
+        v2.cleanRejects += n;
+      }
+    }
+  }
+  return v2;
+}
+function htfAlignedFor(htfLevels, signal) {
+  if (!htfLevels || htfLevels.length === 0) return null;
+  return htfLevels.every((tf) => {
+    if (!tf.candles || tf.candles.length < 2) return true;
+    const last3 = tf.candles[0].c;
+    const prev = tf.candles[1].c;
+    const htfDir = last3 > prev ? "BUY" : "SELL";
+    return htfDir === signal;
+  });
+}
+var NO_MODEL_MODELS, NO_MODEL_PROVIDERS, NO_MODEL_REASONING_PATTERNS;
+var init_verdict_feed = __esm({
+  "server/services/verdict-feed.ts"() {
+    "use strict";
+    NO_MODEL_MODELS = /* @__PURE__ */ new Set(["ai-gray-zone-gate", "ai-budget-gate", "breakout-engine"]);
+    NO_MODEL_PROVIDERS = /* @__PURE__ */ new Set(["gray-zone", "budget"]);
+    NO_MODEL_REASONING_PATTERNS = [
+      "AI call skipped by the gray-zone gate%",
+      // gray-zone decisive-reject
+      "%daily AI budget reached%",
+      // budget gate verdict
+      "[Breakout Engine%",
+      // engine-only / gray-zone breakout
+      "%without spending an AI call%",
+      // below-min-grade block
+      "%PROP FIRM NEWS BLOCK%",
+      // prop news block, no call
+      "%PROP FIRM DAILY LIMIT%",
+      // prop daily-limit block, no call
+      "%No OpenRouter API key configured%",
+      // no key
+      "%API key configured. Add your key%",
+      // no key (other providers)
+      "%no OpenAI key is available%",
+      // text-only model, no vision key
+      "Invalid API key%",
+      // provider error return
+      "AI rate limit or quota exceeded%",
+      // provider error return
+      "Model not available%",
+      // provider error return
+      "Network error reaching AI provider%",
+      // provider error return
+      "AI returned an unparseable response%",
+      // provider error return
+      "AI error:%",
+      // provider error return
+      "Breakout engine error:%"
+      // breakout error return
+    ];
+  }
+});
+
 // server/services/ai-key-health.ts
 import { createHash } from "node:crypto";
 function aiKeyHealthEnabled(env = process.env) {
@@ -43063,9 +43239,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "483f20b7-dirty";
-    BUILD_BRANCH = "feat/fx-holiday-fence";
-    BUILT_AT = "2026-12-23T20:16:08.129Z";
+    BUILD_COMMIT = "26fb202a-dirty";
+    BUILD_BRANCH = "feat/verdict-feed-fix";
+    BUILT_AT = "2026-12-24T03:08:41.958Z";
   }
 });
 
@@ -79371,36 +79547,33 @@ async function getWatchdogSplit(userId) {
   } catch {
   }
   try {
-    const where = userId == null ? "" : "AND user_id=$1";
     const params = userId == null ? [] : [userId];
+    const where = userId == null ? "" : "AND user_id=$1";
+    const markerParams = NO_MODEL_REASONING_PATTERNS.map((p2) => {
+      params.push(p2);
+      return `coalesce(reasoning_text,'') ILIKE $${params.length}`;
+    });
     const { rows } = await pool.query(
-      `SELECT count(*)::int AS total,
-              count(*) FILTER (WHERE upper(coalesce(smc_verdict,''))='CONFIRM')::int AS aligned,
-              count(*) FILTER (WHERE upper(coalesce(smc_verdict,''))='PASS')::int AS opposed,
-              count(*) FILTER (WHERE upper(coalesce(smc_verdict,''))='REQUIRE_BETTER_PRICE')::int AS neutral,
-              count(*) FILTER (WHERE upper(coalesce(ai_decision,'')) IN ('CONFIRMED','CONFIRM')
-                                 AND upper(coalesce(smc_verdict,'')) <> 'PASS')::int AS clean_confirms,
-              count(*) FILTER (WHERE upper(coalesce(ai_decision,'')) IN ('REJECTED','REJECT'))::int AS clean_rejects,
-              count(*) FILTER (WHERE htf_aligned IS TRUE)::int AS htf_aligned,
-              count(*) FILTER (WHERE htf_aligned IS FALSE)::int AS htf_not_aligned,
-              count(*) FILTER (WHERE htf_aligned IS NULL)::int AS htf_null
+      `SELECT ai_decision, smc_verdict, model_used, provider_used, trade_source,
+              htf_aligned,
+              (${markerParams.join(" OR ")}) AS reasoning_no_model,
+              count(*)::int AS n
          FROM ai_confirmation_outcomes
-        WHERE confirmed_at > now() - interval '24 hours' ${where}`,
+        WHERE confirmed_at > now() - interval '24 hours' ${where}
+        GROUP BY ai_decision, smc_verdict, model_used, provider_used, trade_source,
+                 htf_aligned, reasoning_no_model`,
       params
     );
-    const r = rows[0] || {};
-    const v2 = emptyVerdicts();
-    v2.total = Number(r.total) || 0;
-    v2.aligned = Number(r.aligned) || 0;
-    v2.opposed = Number(r.opposed) || 0;
-    v2.neutral = Number(r.neutral) || 0;
-    v2.null = Math.max(0, v2.total - v2.aligned - v2.opposed - v2.neutral);
-    v2.cleanConfirms = Number(r.clean_confirms) || 0;
-    v2.cleanRejects = Number(r.clean_rejects) || 0;
-    v2.htfAligned = Number(r.htf_aligned) || 0;
-    v2.htfNotAligned = Number(r.htf_not_aligned) || 0;
-    v2.htfNull = Number(r.htf_null) || 0;
-    out.verdicts = v2;
+    out.verdicts = countVerdictGroups(rows.map((r) => ({
+      aiDecision: r.ai_decision,
+      smcVerdict: r.smc_verdict,
+      modelUsed: r.model_used,
+      providerUsed: r.provider_used,
+      tradeSource: r.trade_source,
+      reasoningNoModel: r.reasoning_no_model === true,
+      htfAligned: r.htf_aligned,
+      n: Number(r.n) || 0
+    })));
   } catch {
   }
   return out;
@@ -79515,6 +79688,7 @@ var init_watchdog_split = __esm({
     "use strict";
     init_db();
     init_gate_calibration();
+    init_verdict_feed();
     WARN_INFO_EXCEPTIONS = /* @__PURE__ */ new Set([
       "brain_block_thin_data",
       // "not blocking (needs N)" — stood down
@@ -79523,18 +79697,7 @@ var init_watchdog_split = __esm({
       "mtf_missing_warn"
       // missing data warns and proceeds
     ]);
-    emptyVerdicts = () => ({
-      total: 0,
-      aligned: 0,
-      opposed: 0,
-      neutral: 0,
-      null: 0,
-      cleanConfirms: 0,
-      cleanRejects: 0,
-      htfAligned: 0,
-      htfNotAligned: 0,
-      htfNull: 0
-    });
+    emptyVerdicts = () => emptyVerdictDistribution();
   }
 });
 
@@ -79822,7 +79985,7 @@ async function computeStatus() {
     fxMessage = `FX: no close for ${fxMarketHours} market-open hours, and the market is closed right now (Fri 21:00 \u2013 Sun 21:00 UTC) \u2014 no alert; the watchdog rechecks when the market reopens.`;
   } else if (guardEvents24h + aiDecisions24h > 0) {
     fxState = "gated";
-    fxMessage = split.enabled ? `FX RUNNING BUT GATED \u2014 no close in ${fxMarketHours} market-open hours. Last 24h: ${split.entryBlocks} entry block(s) vs ${split.warnInfo} warn/info guard event(s) (${guardEvents24h} total), ${aiDecisions24h} AI analysis decision(s), verdicts ${split.verdicts.cleanConfirms} clean confirm(s) / ${split.verdicts.cleanRejects} clean reject(s), SMC aligned ${split.verdicts.aligned} / opposed ${split.verdicts.opposed} / neutral ${split.verdicts.neutral} / null ${split.verdicts.null}. Top entry block: ${split.topEntryBlockKinds[0] ? `${split.topEntryBlockKinds[0].kind} \xD7${split.topEntryBlockKinds[0].n}` : "none recorded"}.` : `FX RUNNING BUT FULLY GATED \u2014 no close in ${fxMarketHours} market-open hours, yet ${guardEvents24h} guard firing(s) and ${aiDecisions24h} AI analysis decision(s) in the last 24h. The engine is alive; the guards are blocking everything. See the guard fire-rate view for which ones.`;
+    fxMessage = split.enabled ? `FX RUNNING BUT GATED \u2014 no close in ${fxMarketHours} market-open hours. Last 24h: ${split.entryBlocks} entry block(s) vs ${split.warnInfo} warn/info guard event(s) (${guardEvents24h} total), ${aiDecisions24h} AI analysis decision(s), verdicts ${split.verdicts.cleanConfirms} clean confirm(s) / ${split.verdicts.cleanRejects} clean reject(s)${split.verdicts.verdictFeedFix ? ` (+${split.verdicts.aiOverride} AI override, +${split.verdicts.advisoryOverride} advisory override, +${split.verdicts.rulesOnlyBudget} rules-only budget, +${split.verdicts.eaOnly} EA-only, ${split.verdicts.rejectedNoModel} no-model reject(s))` : ""}, SMC aligned ${split.verdicts.aligned} / opposed ${split.verdicts.opposed} / neutral ${split.verdicts.neutral} / null ${split.verdicts.null}${split.verdicts.verdictFeedFix ? ` (no-model ${split.verdicts.nullNoModel} / model-null ${split.verdicts.nullModel})` : ""}. Top entry block: ${split.topEntryBlockKinds[0] ? `${split.topEntryBlockKinds[0].kind} \xD7${split.topEntryBlockKinds[0].n}` : "none recorded"}.` : `FX RUNNING BUT FULLY GATED \u2014 no close in ${fxMarketHours} market-open hours, yet ${guardEvents24h} guard firing(s) and ${aiDecisions24h} AI analysis decision(s) in the last 24h. The engine is alive; the guards are blocking everything. See the guard fire-rate view for which ones.`;
   } else {
     fxState = "silent";
     fxMessage = `FX SILENT \u2014 no close in ${fxMarketHours} market-open hours and no guard or AI activity in the last 24h. Likely stopped or emergency-stopped (an emergency stop does not auto-resume). Check the FX engine page and press Start if it shows Stopped.`;
@@ -112559,6 +112722,7 @@ function effectiveStreakView(row, now = /* @__PURE__ */ new Date()) {
 init_prop_trading_day();
 init_fx_advisory_rescue();
 init_holiday_fence();
+init_verdict_feed();
 
 // server/services/fx-stale-entry-guard.ts
 var STALE_DRIFT_FRACTION = 0.5;
@@ -129411,8 +129575,9 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                   const { getLiveEngineState: _fbGetLES } = await Promise.resolve().then(() => (init_live_trading_engine(), live_trading_engine_exports));
                   const _fbState = _fbGetLES(token.userId);
                   const _fbStrat = _fbState?.config?.strategyMode || "aggressive";
+                  const _fbCtx = verdictFeedFixOn();
                   let _visionFallback = null;
-                  const _fbDir = `${analysis.signal}:fallback`;
+                  const _fbDir = _fbCtx ? `${analysis.signal}:fallback-ctx` : `${analysis.signal}:fallback`;
                   const _fbPrice = Number(analysis.tradePlan?.entry ?? candles?.[0]?.c ?? 0);
                   const _fbHit = _costDiscipline.aiCostDisciplineEnabled() ? _getBC(token.userId, sanitizedSymbol, sanitizedTimeframe, _fbDir, analysis.confidence, _fbPrice) : null;
                   if (_fbHit) {
@@ -129428,9 +129593,9 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                       sanitizedSymbol,
                       sanitizedTimeframe,
                       token.userId,
-                      void 0,
-                      void 0,
-                      void 0,
+                      _fbCtx ? newsContextForAI : void 0,
+                      _fbCtx ? ictContext : void 0,
+                      _fbCtx ? smcContext : void 0,
                       htfLevels.length > 0 ? htfLevels : void 0,
                       propFirmCtx,
                       void 0,
@@ -129827,6 +129992,12 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                   macdDirection: _macdHist === null ? "NEUTRAL" : _macdHist > 0 ? "BULLISH" : _macdHist < 0 ? "BEARISH" : "NEUTRAL",
                   ictMacroValid: aiConfirmation.ictMacroValid ?? null,
                   smcVerdict: aiConfirmation.smcVerdict ?? null,
+                  // Verdict-feed fix: stamp HTF alignment on rejects too —
+                  // the approved writer always did, so htf_null was mostly
+                  // "rejected", not "unknown". Computed against the
+                  // proposed signal (analysis.signal is NEUTRAL by now);
+                  // no HTF levels fetched → honest null. =off omits it.
+                  htfAligned: verdictFeedFixOn() ? htfAlignedFor(htfLevels, preConfirmSignal) : void 0,
                   newsConflict: logExtraContext?.newsConflict ?? null,
                   tradeOutcome: "REJECTED",
                   modelUsed: aiConfirmation.modelUsed || modelInfo?.name || void 0,
@@ -130017,13 +130188,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                   const n = Number(v2);
                   return isFinite(n) ? n : null;
                 };
-                const htfAlignedFlag = htfLevels.length > 0 ? htfLevels.every((tf) => {
-                  if (!tf.candles || tf.candles.length < 2) return true;
-                  const last3 = tf.candles[0].c;
-                  const prev = tf.candles[1].c;
-                  const htfDir = last3 > prev ? "BUY" : "SELL";
-                  return htfDir === analysis.signal;
-                }) : null;
+                const htfAlignedFlag = htfAlignedFor(htfLevels, analysis.signal);
                 await storage.createConfirmationOutcome({
                   userId: token.userId,
                   symbol: sanitizedSymbol,

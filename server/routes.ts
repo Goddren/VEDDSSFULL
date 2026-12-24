@@ -3,6 +3,7 @@ import { effectiveStreakView } from './services/streak-view';
 import { propTradingDayKey, todayPropTradingDayKey } from './services/prop-trading-day';
 import { advisoryRescueDecision, claimAdvisoryBasket, releaseAdvisoryBasket, advisoryReducedLots, rescueTlFanoutAllowed, rescueTlExecuteEnabled, shouldReleaseRescueBasket, registerRescuePendingOrder, markRescueBasketFilled, plannedRR, rescueRrDecision } from './services/fx-advisory-rescue';
 import { holidayFenceState } from './services/holiday-fence';
+import { verdictFeedFixOn, htfAlignedFor } from './services/verdict-feed';
 import { staleEntryDecision, staleEntryGuardEnabled, sizeMismatch } from './services/fx-stale-entry-guard';
 import { brainBucketHour, brainBucketDay } from './services/brain-trade-time';
 import { aiKeyHealthEnabled, probeProviderKey, noteProbeResult, maybeProbeUserKeys, keyHealthView, keyFingerprint, effectiveKeyHealth, pickActiveSourceProvider, warmKeyHealth } from './services/ai-key-health';
@@ -11273,14 +11274,20 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                   // AI COST DISCIPLINE: this fallback used to call the vision
                   // model directly — the one confirmation on this route with
                   // no verdict cache and no metering. It now goes through the
-                  // same verdict cache (direction suffix ':fallback' — it
-                  // answers a leaner question than the main vision path: no
-                  // news/ICT/SMC/perf context — so the two never serve each
-                  // other's verdicts) and the same daily budget gate. With
+                  // same verdict cache and the same daily budget gate. With
                   // AI_COST_DISCIPLINE=off it is exactly the old uncached,
                   // ungated direct call.
+                  // VERDICT-FEED FIX (Dec 23): the fallback used to pass
+                  // undefined for the news/ICT/SMC context already computed
+                  // above, so its verdict carried no smcVerdict and read as
+                  // a model-null in the feed. It now receives that context
+                  // (cache suffix ':fallback-ctx' so a lean pre-fix cached
+                  // verdict is never served as a context verdict, and the
+                  // main vision path still never serves this one).
+                  // VERDICT_FEED_FIX=off restores the lean question exactly.
+                  const _fbCtx = verdictFeedFixOn();
                   let _visionFallback: any = null;
-                  const _fbDir = `${analysis.signal}:fallback`;
+                  const _fbDir = _fbCtx ? `${analysis.signal}:fallback-ctx` : `${analysis.signal}:fallback`;
                   const _fbPrice = Number(analysis.tradePlan?.entry ?? candles?.[0]?.c ?? 0);
                   const _fbHit = _costDiscipline.aiCostDisciplineEnabled()
                     ? _getBC(token.userId, sanitizedSymbol, sanitizedTimeframe, _fbDir, analysis.confidence, _fbPrice)
@@ -11292,7 +11299,10 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                     _visionFallback = await getAiVisionConfirmation(
                       candles, analysis.indicators, analysis.signal, analysis.confidence,
                       analysis.tradePlan, sanitizedSymbol, sanitizedTimeframe,
-                      token.userId, undefined, undefined, undefined,
+                      token.userId,
+                      _fbCtx ? newsContextForAI : undefined,
+                      _fbCtx ? ictContext : undefined,
+                      _fbCtx ? smcContext : undefined,
                       htfLevels.length > 0 ? htfLevels : undefined, propFirmCtx,
                       undefined, undefined, _fbStrat, !!_fbState?.config?.deepReasoningMode
                     );
@@ -11901,6 +11911,12 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                   macdDirection: _macdHist === null ? 'NEUTRAL' : _macdHist > 0 ? 'BULLISH' : _macdHist < 0 ? 'BEARISH' : 'NEUTRAL',
                   ictMacroValid: aiConfirmation.ictMacroValid ?? null,
                   smcVerdict: aiConfirmation.smcVerdict ?? null,
+                  // Verdict-feed fix: stamp HTF alignment on rejects too —
+                  // the approved writer always did, so htf_null was mostly
+                  // "rejected", not "unknown". Computed against the
+                  // proposed signal (analysis.signal is NEUTRAL by now);
+                  // no HTF levels fetched → honest null. =off omits it.
+                  htfAligned: verdictFeedFixOn() ? htfAlignedFor(htfLevels, preConfirmSignal) : undefined,
                   newsConflict: logExtraContext?.newsConflict ?? null,
                   tradeOutcome: 'REJECTED',
                   modelUsed: (aiConfirmation as any).modelUsed || (modelInfo?.name) || undefined,
@@ -12127,15 +12143,9 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
                   if (v && typeof v === 'object') { const i = v.value ?? v.current ?? v.val ?? v.close; return typeof i === 'number' && isFinite(i) ? i : null; }
                   const n = Number(v); return isFinite(n) ? n : null;
                 };
-                const htfAlignedFlag = htfLevels.length > 0
-                  ? htfLevels.every((tf: any) => {
-                      if (!tf.candles || tf.candles.length < 2) return true;
-                      const last = tf.candles[0].c;
-                      const prev = tf.candles[1].c;
-                      const htfDir = last > prev ? 'BUY' : 'SELL';
-                      return htfDir === analysis.signal;
-                    })
-                  : null;
+                // Same arithmetic as before, shared with the rejected
+                // writer via htfAlignedFor (verdict-feed.ts).
+                const htfAlignedFlag = htfAlignedFor(htfLevels, analysis.signal);
 
                 await storage.createConfirmationOutcome({
                   userId: token.userId,

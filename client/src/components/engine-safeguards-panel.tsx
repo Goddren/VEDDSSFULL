@@ -1259,7 +1259,16 @@ type WsPayloadT = {
   split: {
     enabled: boolean; guardEventsTotal: number; entryBlocks: number; warnInfo: number;
     topEntryBlockKinds: WsKindT[]; topWarnInfoKinds: WsKindT[];
-    verdicts: { total: number; aligned: number; opposed: number; neutral: number; null: number; cleanConfirms: number; cleanRejects: number };
+    verdicts: {
+      total: number; aligned: number; opposed: number; neutral: number; null: number;
+      nullNoModel?: number; nullModel?: number;
+      cleanConfirms: number; cleanRejects: number;
+      rejected?: number; rejectedNoModel?: number;
+      approved?: number; adjusted?: number; aiOverride?: number; advisoryOverride?: number;
+      rulesOnlyBudget?: number; eaOnly?: number; breakoutConfirmed?: number;
+      htfAligned?: number; htfNotAligned?: number; htfNull?: number;
+      verdictFeedFix?: boolean;
+    };
   };
   calibration: {
     enabled: boolean; windowDays: number; dedupe: string;
@@ -1315,8 +1324,20 @@ export function WatchdogSplitPanel({ className = "" }: { className?: string }) {
           <div className="text-[10px] text-gray-400 break-words"><span className="text-gray-500">Top warn/info:</span> {kindLine(split.topWarnInfoKinds)}</div>
           <div className="text-[10px] text-gray-400 tabular-nums break-words">
             <span className="text-gray-500">Verdicts (24h, n={split.verdicts.total}):</span>{" "}
-            {split.verdicts.cleanConfirms} clean confirms · {split.verdicts.cleanRejects} clean rejects · SMC aligned {split.verdicts.aligned} / opposed {split.verdicts.opposed} / neutral {split.verdicts.neutral} / null {split.verdicts.null}
+            {split.verdicts.cleanConfirms} clean confirms · {split.verdicts.cleanRejects} clean rejects
+            {split.verdicts.verdictFeedFix ? (
+              <> · overrides AI {split.verdicts.aiOverride ?? 0} / advisory {split.verdicts.advisoryOverride ?? 0} · rules-only budget {split.verdicts.rulesOnlyBudget ?? 0} · EA-only {split.verdicts.eaOnly ?? 0} · no-model rejects {split.verdicts.rejectedNoModel ?? 0}</>
+            ) : null}
+            {" "}· SMC aligned {split.verdicts.aligned} / opposed {split.verdicts.opposed} / neutral {split.verdicts.neutral} / null {split.verdicts.null}
+            {split.verdicts.verdictFeedFix ? (
+              <> (no-model {split.verdicts.nullNoModel ?? 0} / model-null {split.verdicts.nullModel ?? 0}) · HTF aligned {split.verdicts.htfAligned ?? 0} / not {split.verdicts.htfNotAligned ?? 0} / unknown {split.verdicts.htfNull ?? 0}</>
+            ) : null}
           </div>
+          {split.verdicts.verdictFeedFix ? (
+            <div className="text-[9px] text-gray-500 break-words">
+              Clean = model actually bought and approved/adjusted with no SMC PASS veto (rejects: model asked, said no). No-model = gray-zone, breakout engine-only, below-grade/news/no-key/error, budget or EA-only rows that never bought an SMC verdict; model-null = model answered without one.
+            </div>
+          ) : null}
           <div className="border-t border-white/10 pt-2">
             <div className="text-[10px] text-gray-400 break-words">
               <span className="text-gray-200 font-semibold">Shadow calibration</span> ({cal.windowDays}d, deduped {cal.dedupe}):{" "}

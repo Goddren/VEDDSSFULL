@@ -19,9 +19,11 @@
 //
 // Plus the 24h AI verdict distribution from ai_confirmation_outcomes:
 // SMC verdict mapped aligned=CONFIRM, opposed=PASS,
-// neutral=REQUIRE_BETTER_PRICE, null=missing/other — and clean
-// confirms/rejects (AI decision CONFIRMED with no SMC PASS veto /
-// REJECTED). Honest zeros when a table is empty or missing.
+// neutral=REQUIRE_BETTER_PRICE, null=missing/other (split no-model vs
+// model-null), and clean confirms/rejects counted from the labels the
+// writers actually write (APPROVED/ADJUSTED, model bought, no SMC PASS /
+// REJECTED with a model bought) — see verdict-feed.ts. Honest zeros when
+// a table is empty or missing.
 //
 // SHADOW CALIBRATION (read-only): deduped (symbol/direction/day, first
 // row wins; blocked rows also keyed by binding gate so two different
@@ -35,10 +37,17 @@
 //
 // Kill switch: WATCHDOG_SPLIT=off — health/panel report enabled:false
 // with honest zeros and the watchdog message reverts to the legacy
-// conflated wording.
+// conflated wording. Verdict counting has its own switch:
+// VERDICT_FEED_FIX=off restores the legacy clean-confirm/null counting.
 // ─────────────────────────────────────────────────────────────────────────────
 import { pool } from '../db';
 import { CONF_BANDS, bandIndexFor, GC_MIN_TAKEN, GC_MIN_BLOCKED, GC_MIN_BAND_N } from './gate-calibration';
+import {
+  countVerdictGroups, emptyVerdictDistribution, NO_MODEL_REASONING_PATTERNS,
+  type VerdictDistribution,
+} from './verdict-feed';
+
+export type { VerdictDistribution };
 
 export function watchdogSplitOn(): boolean {
   return process.env.WATCHDOG_SPLIT !== 'off';
@@ -65,18 +74,7 @@ export function classifyGuardKind(kind: string): GuardKindClass {
 }
 
 export interface KindCount { kind: string; n: number; cls: GuardKindClass }
-export interface VerdictDistribution {
-  total: number;
-  aligned: number;   // smc_verdict = CONFIRM
-  opposed: number;   // smc_verdict = PASS (the hard veto)
-  neutral: number;   // smc_verdict = REQUIRE_BETTER_PRICE
-  null: number;      // smc_verdict missing/other — never counted as a pass
-  cleanConfirms: number; // ai_decision CONFIRMED/CONFIRM and smc not PASS
-  cleanRejects: number;  // ai_decision REJECTED/REJECT
-  htfAligned: number;
-  htfNotAligned: number; // htf_aligned=false (opposed+neutral folded by the boolean)
-  htfNull: number;
-}
+// VerdictDistribution lives in verdict-feed.ts (pure counting logic).
 
 export interface WatchdogSplit {
   enabled: boolean;
@@ -89,10 +87,7 @@ export interface WatchdogSplit {
   verdicts: VerdictDistribution;
 }
 
-const emptyVerdicts = (): VerdictDistribution => ({
-  total: 0, aligned: 0, opposed: 0, neutral: 0, null: 0,
-  cleanConfirms: 0, cleanRejects: 0, htfAligned: 0, htfNotAligned: 0, htfNull: 0,
-});
+const emptyVerdicts = (): VerdictDistribution => emptyVerdictDistribution();
 
 export function emptyWatchdogSplit(enabled = watchdogSplitOn()): WatchdogSplit {
   return {
@@ -143,34 +138,35 @@ export async function getWatchdogSplit(userId: number | null): Promise<WatchdogS
     out.guardEventsTotal = out.entryBlocks + out.warnInfo;
   } catch { /* honest zeros */ }
   try {
+    // Group by everything the pure classifier reads, so counting rules
+    // live in exactly one place (verdict-feed.ts). The reasoning-marker
+    // flag is computed in SQL from the same pattern list the classifier
+    // mirrors — grouping by raw reasoning_text would explode the groups.
+    const params: unknown[] = userId == null ? [] : [userId];
     const where = userId == null ? '' : 'AND user_id=$1';
-    const params = userId == null ? [] : [userId];
+    const markerParams = NO_MODEL_REASONING_PATTERNS.map((p) => {
+      params.push(p);
+      return `coalesce(reasoning_text,'') ILIKE $${params.length}`;
+    });
     const { rows } = await pool.query(
-      `SELECT count(*)::int AS total,
-              count(*) FILTER (WHERE upper(coalesce(smc_verdict,''))='CONFIRM')::int AS aligned,
-              count(*) FILTER (WHERE upper(coalesce(smc_verdict,''))='PASS')::int AS opposed,
-              count(*) FILTER (WHERE upper(coalesce(smc_verdict,''))='REQUIRE_BETTER_PRICE')::int AS neutral,
-              count(*) FILTER (WHERE upper(coalesce(ai_decision,'')) IN ('CONFIRMED','CONFIRM')
-                                 AND upper(coalesce(smc_verdict,'')) <> 'PASS')::int AS clean_confirms,
-              count(*) FILTER (WHERE upper(coalesce(ai_decision,'')) IN ('REJECTED','REJECT'))::int AS clean_rejects,
-              count(*) FILTER (WHERE htf_aligned IS TRUE)::int AS htf_aligned,
-              count(*) FILTER (WHERE htf_aligned IS FALSE)::int AS htf_not_aligned,
-              count(*) FILTER (WHERE htf_aligned IS NULL)::int AS htf_null
+      `SELECT ai_decision, smc_verdict, model_used, provider_used, trade_source,
+              htf_aligned,
+              (${markerParams.join(' OR ')}) AS reasoning_no_model,
+              count(*)::int AS n
          FROM ai_confirmation_outcomes
-        WHERE confirmed_at > now() - interval '24 hours' ${where}`, params);
-    const r = rows[0] || {};
-    const v = emptyVerdicts();
-    v.total = Number(r.total) || 0;
-    v.aligned = Number(r.aligned) || 0;
-    v.opposed = Number(r.opposed) || 0;
-    v.neutral = Number(r.neutral) || 0;
-    v.null = Math.max(0, v.total - v.aligned - v.opposed - v.neutral);
-    v.cleanConfirms = Number(r.clean_confirms) || 0;
-    v.cleanRejects = Number(r.clean_rejects) || 0;
-    v.htfAligned = Number(r.htf_aligned) || 0;
-    v.htfNotAligned = Number(r.htf_not_aligned) || 0;
-    v.htfNull = Number(r.htf_null) || 0;
-    out.verdicts = v;
+        WHERE confirmed_at > now() - interval '24 hours' ${where}
+        GROUP BY ai_decision, smc_verdict, model_used, provider_used, trade_source,
+                 htf_aligned, reasoning_no_model`, params);
+    out.verdicts = countVerdictGroups(rows.map((r: any) => ({
+      aiDecision: r.ai_decision,
+      smcVerdict: r.smc_verdict,
+      modelUsed: r.model_used,
+      providerUsed: r.provider_used,
+      tradeSource: r.trade_source,
+      reasoningNoModel: r.reasoning_no_model === true,
+      htfAligned: r.htf_aligned,
+      n: Number(r.n) || 0,
+    })));
   } catch { /* honest zeros */ }
   return out;
 }
