@@ -6,7 +6,7 @@ import { lookupPairKnowledge } from '../utils/pair-key';
 import { marketDataService } from '../market-data/service';
 import { logGuard, recordBlockedTrade } from './guard-events';
 import { holidayFenceState } from './holiday-fence';
-import { maybeFxGuardPaperExplore, classifyMtfWhy, mtfEntryVerdict } from './fx-guard-explore';
+import { maybeFxGuardPaperExplore, classifyMtfWhy, mtfEntryVerdict, h4BiasExpired } from './fx-guard-explore';
 import { getGateCalibrationOverridesFor, resolveGateThresholds } from './gate-calibration';
 import { recordShadow, resolveShadows, getShadowSessionStat, SHADOW_WEIGHT, shouldShadowFxBlock, type FxBrainBlockRule } from './brain-shadow';
 import { getPacePlan, paceWindowFor, pacePromptSection, computePacePlan } from './goal-pace';
@@ -1466,14 +1466,25 @@ async function refreshH4Bias(symbol: string, assetType: any): Promise<void> {
     if (data) h4BiasCache.set(symbol, { at: Date.now(), data });
   } catch { /* keep the previous value */ }
 }
-/** H1 and H4 bias for a symbol (null when unavailable). */
-function mtfStack(state: any, symbol: string): { h1: HTFBiasData | null; h4: HTFBiasData | null } {
+/** H1 and H4 bias for a symbol (null when unavailable).
+ *  H4 cache older than 2h expires to missing (Dec 23, 2026: refresh keeps
+ *  the previous value forever on fetch failure, so stale H4 blocked or
+ *  falsely aligned entries indefinitely). Missing warns + proceeds under
+ *  strict; neutral/opposed still hard-block. H4_BIAS_EXPIRY=off restores
+ *  never-expire. h4AgeMs/h4Expired ride along for guard-context logging. */
+function mtfStack(state: any, symbol: string): { h1: HTFBiasData | null; h4: HTFBiasData | null; h4AgeMs: number | null; h4Expired: boolean } {
   const sym = String(symbol || '').toUpperCase().replace('/', '');
   const primaryH1 = ((state?.config as any)?.primaryTimeframe || 'M15') === 'H1';
   const htf = state?.htfBiasCache?.[sym] || state?.htfBiasCache?.[symbol] || null;
-  const h4c = h4BiasCache.get(sym)?.data || h4BiasCache.get(symbol)?.data || null;
-  // With an H1 primary timeframe the engine's own HTF cache already IS H4.
-  return primaryH1 ? { h1: null, h4: htf } : { h1: htf, h4: h4c };
+  const hit = h4BiasCache.get(sym) || h4BiasCache.get(symbol) || null;
+  const h4AgeMs = hit ? Date.now() - hit.at : null;
+  const h4Expired = !!hit && h4BiasExpired(hit.at, Date.now());
+  const h4c = hit && !h4Expired ? hit.data : null;
+  // With an H1 primary timeframe the engine's own HTF cache already IS H4
+  // (no cache timestamp tracked there — age unknown, never expired here).
+  return primaryH1
+    ? { h1: null, h4: htf, h4AgeMs: null, h4Expired: false }
+    : { h1: htf, h4: h4c, h4AgeMs, h4Expired };
 }
 /** Has H1 or H4 turned against a position in this direction? null = no data. */
 function htfTurnedAgainst(state: any, symbol: string, direction: string): { turned: boolean; detail: string } | null {
@@ -6170,10 +6181,11 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
       // box, edge, sweep, no fading a trending H4) in fx-models.ts.
       if (_rule !== 'off' && decision.direction && decision.fxModel !== 'M1') {
         const _dir = decision.direction.toUpperCase();
-        const { h1, h4 } = mtfStack(state, decision.symbol);
+        const { h1, h4, h4AgeMs, h4Expired } = mtfStack(state, decision.symbol);
         const _primaryH1 = (config as any).primaryTimeframe === 'H1';
         const _tfs = ([['H1', h1], ['H4', h4]] as Array<[string, HTFBiasData | null]>).filter(([lbl]) => !(lbl === 'H1' && _primaryH1));
-        const _desc = _tfs.map(([l, b]) => `${l} ${b ? b.trend : 'n/a'}`).join(', ');
+        const _h4Age = h4AgeMs != null ? `, H4 age ${(h4AgeMs / 3600000).toFixed(1)}h${h4Expired ? ' EXPIRED->missing' : ''}` : '';
+        const _desc = _tfs.map(([l, b]) => `${l} ${b ? b.trend : 'n/a'}`).join(', ') + _h4Age;
         // Missing-only (no opposed/neutral TF) warns and proceeds to the
         // remaining gates — no data is not opposition (Dec 15 audit:
         // missing-only +0.83R deduped vs neutral -0.65R, opposed -1.00R).

@@ -24976,6 +24976,11 @@ function mtfEntryVerdict(input) {
   }
   return { action: "pass", why: "aligned" };
 }
+function h4BiasExpired(cachedAtMs, nowMs) {
+  if (process.env.H4_BIAS_EXPIRY === "off") return false;
+  if (!cachedAtMs || !Number.isFinite(cachedAtMs)) return true;
+  return nowMs - cachedAtMs > H4_BIAS_MAX_AGE_MS;
+}
 function fxGuardExploreDecision(input) {
   if (!fxGuardExploreOn()) return { explore: false, reason: "kill_switch" };
   if (input.cls === "generic") return { explore: true, reason: "generic_warn_paper" };
@@ -25065,7 +25070,7 @@ async function maybeFxGuardPaperExplore(input) {
     return false;
   }
 }
-var fxGuardExploreOn, fxGuardExploreDailyCap, FX_GUARD_STARVED_MS;
+var fxGuardExploreOn, fxGuardExploreDailyCap, FX_GUARD_STARVED_MS, H4_BIAS_MAX_AGE_MS;
 var init_fx_guard_explore = __esm({
   "server/services/fx-guard-explore.ts"() {
     "use strict";
@@ -25078,6 +25083,7 @@ var init_fx_guard_explore = __esm({
       return Number.isFinite(n) ? Math.max(0, Math.min(20, Math.floor(n))) : 3;
     };
     FX_GUARD_STARVED_MS = 48 * 60 * 60 * 1e3;
+    H4_BIAS_MAX_AGE_MS = 2 * 60 * 60 * 1e3;
   }
 });
 
@@ -35601,7 +35607,7 @@ var BUILD_COMMIT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "073736f2-dirty";
+    BUILD_COMMIT = "69ee26a4-dirty";
   }
 });
 
@@ -37711,8 +37717,11 @@ function mtfStack(state, symbol) {
   const sym = String(symbol || "").toUpperCase().replace("/", "");
   const primaryH1 = (state?.config?.primaryTimeframe || "M15") === "H1";
   const htf = state?.htfBiasCache?.[sym] || state?.htfBiasCache?.[symbol] || null;
-  const h4c = h4BiasCache.get(sym)?.data || h4BiasCache.get(symbol)?.data || null;
-  return primaryH1 ? { h1: null, h4: htf } : { h1: htf, h4: h4c };
+  const hit = h4BiasCache.get(sym) || h4BiasCache.get(symbol) || null;
+  const h4AgeMs = hit ? Date.now() - hit.at : null;
+  const h4Expired = !!hit && h4BiasExpired(hit.at, Date.now());
+  const h4c = hit && !h4Expired ? hit.data : null;
+  return primaryH1 ? { h1: null, h4: htf, h4AgeMs: null, h4Expired: false } : { h1: htf, h4: h4c, h4AgeMs, h4Expired };
 }
 function htfTurnedAgainst(state, symbol, direction) {
   const { h1, h4 } = mtfStack(state, symbol);
@@ -41569,10 +41578,11 @@ async function processDecision(userId, decision, newsCtx) {
       const _rule = (process.env.MTF_ENTRY_RULE || "strict").toLowerCase();
       if (_rule !== "off" && decision.direction && decision.fxModel !== "M1") {
         const _dir = decision.direction.toUpperCase();
-        const { h1, h4 } = mtfStack(state, decision.symbol);
+        const { h1, h4, h4AgeMs, h4Expired } = mtfStack(state, decision.symbol);
         const _primaryH1 = config.primaryTimeframe === "H1";
         const _tfs = [["H1", h1], ["H4", h4]].filter(([lbl]) => !(lbl === "H1" && _primaryH1));
-        const _desc = _tfs.map(([l, b]) => `${l} ${b ? b.trend : "n/a"}`).join(", ");
+        const _h4Age = h4AgeMs != null ? `, H4 age ${(h4AgeMs / 36e5).toFixed(1)}h${h4Expired ? " EXPIRED->missing" : ""}` : "";
+        const _desc = _tfs.map(([l, b]) => `${l} ${b ? b.trend : "n/a"}`).join(", ") + _h4Age;
         const _verdict = mtfEntryVerdict({ rule: _rule, direction: _dir, trends: _tfs.map(([, b]) => b?.trend ?? null) });
         if (_verdict.action === "warn") {
           addActivity(userId, { type: "info", symbol: decision.symbol, message: `\u{1F9ED} MTF WARN (data missing): ${_dir} ${decision.symbol} (${_desc}) \u2014 missing read is not opposition; remaining gates still apply.` });
