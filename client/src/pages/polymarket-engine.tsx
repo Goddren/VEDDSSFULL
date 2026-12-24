@@ -604,6 +604,13 @@ export default function PolymarketEnginePage() {
 
       <div className="max-w-lg mx-auto px-4 pt-4 space-y-4">
         <VenueSelector current="polymarket" />
+
+        {(pmUsEngine?.loops?.stopped ?? (state as any)?.loops?.stopped) && (
+          <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-4">
+            <p className="text-sm font-bold text-amber-200">⏸ Polymarket loops STOPPED</p>
+            <p className="mt-1 text-xs text-amber-100/80">{pmUsEngine?.loops?.label ?? (state as any)?.loops?.label}</p>
+          </div>
+        )}
         <BrainMonitorPanel />
 
         {/* ── Polymarket US (CFTC-regulated, NO VPN) connection ──────────────── */}

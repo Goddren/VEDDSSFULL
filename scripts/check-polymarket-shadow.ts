@@ -88,7 +88,9 @@ ok('gamma parse prob', g.yesProb === 62.5 && g.closed === false);
 ok('gamma parse junk', parseGammaMarketState({ outcomePrices: 'nope' }).yesProb === null);
 
 // ── kill switch ──
-ok('enabled by default', polymarketShadowEnabled() === (process.env.POLYMARKET_SHADOW_LANE !== 'off'));
+// Dec 24, 2026: loops STOPPED by default — shadow needs POLYMARKET_LOOPS=on
+// AND the lane kill switch not off (see check-polymarket-loops-stopped).
+ok('enabled only when loops on + lane not off', polymarketShadowEnabled() === (process.env.POLYMARKET_LOOPS === 'on' && process.env.POLYMARKET_SHADOW_LANE !== 'off'));
 
 // ── wiring pins ──
 const read = (f: string) => readFileSync(f, 'utf8');

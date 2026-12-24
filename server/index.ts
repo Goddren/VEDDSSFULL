@@ -258,9 +258,13 @@ async function withRetry<T>(
       const runningRows = await db.select().from(engineRunState).where(eq(engineRunState.isRunning, true));
       if (runningRows.length > 0) {
         for (const row of runningRows) {
-          if (row.isPaperMode !== false && row.engine === 'polymarket')    { const { restoreEngineStateFromDb } = await import('./services/polymarket-autonomous-engine'); await restoreEngineStateFromDb(row.userId); }
+          // Dec 24, 2026: Polymarket loops STOPPED by default (Chris) —
+          // polymarket/polymarket-us rows are kept, not restored, until
+          // POLYMARKET_LOOPS=on. Kalshi restore untouched.
+          const { polymarketLoopsEnabled } = await import('./services/polymarket-loops');
+          if (polymarketLoopsEnabled() && row.isPaperMode !== false && row.engine === 'polymarket')    { const { restoreEngineStateFromDb } = await import('./services/polymarket-autonomous-engine'); await restoreEngineStateFromDb(row.userId); }
           if (row.isPaperMode === true && row.engine === 'kalshi') { const { restoreKalshiEngineStateFromDb } = await import('./services/kalshi-engine'); await restoreKalshiEngineStateFromDb(row.userId); }
-          if (row.isPaperMode !== false && row.engine === 'polymarket-us')  { const { restorePmUsEngineStateFromDb } = await import('./services/polymarket-us-engine'); await restorePmUsEngineStateFromDb(row.userId); }
+          if (polymarketLoopsEnabled() && row.isPaperMode !== false && row.engine === 'polymarket-us')  { const { restorePmUsEngineStateFromDb } = await import('./services/polymarket-us-engine'); await restorePmUsEngineStateFromDb(row.userId); }
         }
         console.log(`[startup] Restored engine(s) from DB (gated)`);
       }
@@ -1879,7 +1883,9 @@ async function withRetry<T>(
     // into brain outcomes + Win-Mind + shadow_ledger. Boot-started and
     // independent of ENABLE_POLYMARKET, the US engine, and any engine
     // run-state row (the Dec 19 audit: nothing graded before this).
-    // No credentials, no orders; kill switch POLYMARKET_SHADOW_LANE=off.
+    // No credentials, no orders. STOPPED by default Dec 24, 2026 (Chris):
+    // startPolymarketShadow no-ops until POLYMARKET_LOOPS=on re-enables
+    // Polymarket (lane kill switch POLYMARKET_SHADOW_LANE=off still applies).
     try {
       const { startPolymarketShadow } = await import('./services/polymarket-shadow');
       startPolymarketShadow();

@@ -23891,6 +23891,33 @@ var init_polymarket_brain = __esm({
   }
 });
 
+// server/services/polymarket-loops.ts
+function polymarketLoopsEnabled() {
+  return process.env.POLYMARKET_LOOPS === "on";
+}
+function polymarketLoopsState() {
+  const enabled = polymarketLoopsEnabled();
+  const label = enabled ? "Polymarket loops ON (POLYMARKET_LOOPS=on) \u2014 shadow + US + autonomous loops run under their own gates; live/auto switches untouched." : "Polymarket loops STOPPED \u2014 held Dec 24, 2026 at Chris's call. Shadow + US + autonomous loops do not run; tables/data kept. (Re-enable: POLYMARKET_LOOPS=on.)";
+  return {
+    enabled,
+    stopped: !enabled,
+    loops: POLYMARKET_LOOP_NAMES,
+    reEnable: "POLYMARKET_LOOPS=on",
+    label
+  };
+}
+var POLYMARKET_LOOP_NAMES;
+var init_polymarket_loops = __esm({
+  "server/services/polymarket-loops.ts"() {
+    "use strict";
+    POLYMARKET_LOOP_NAMES = [
+      "polymarket-shadow",
+      "polymarket-us",
+      "polymarket-autonomous"
+    ];
+  }
+});
+
 // server/services/polymarket-shadow.ts
 var polymarket_shadow_exports = {};
 __export(polymarket_shadow_exports, {
@@ -24311,12 +24338,15 @@ async function runPolymarketShadowCycle(userId) {
   return _lastCycle;
 }
 async function getPolymarketShadowStatus(userId) {
+  const loops = polymarketLoopsState();
   const base = {
     enabled: polymarketShadowEnabled(),
     strategy: POLYMARKET_SHADOW_STRATEGY,
-    killSwitch: "POLYMARKET_SHADOW_LANE=off",
+    loops,
+    stopped: loops.stopped,
+    killSwitch: "POLYMARKET_LOOPS=on (re-enable); POLYMARKET_SHADOW_LANE=off",
     lastCycle: _lastCycle,
-    note: "Shadow lane: virtual YES positions on BTC sentiment extremes, TP/SL/time/resolution exits, Gamma mid prices (no spread/slippage modeled). No orders, no live switch."
+    note: loops.stopped ? loops.label + " Shadow book below is the kept record \u2014 no new cycles run while stopped." : "Shadow lane: virtual YES positions on BTC sentiment extremes, TP/SL/time/resolution exits, Gamma mid prices (no spread/slippage modeled). No orders, no live switch."
   };
   try {
     await ensurePolymarketShadowTables();
@@ -24401,7 +24431,7 @@ function startPolymarketShadow() {
   if (_started2) return;
   _started2 = true;
   if (!polymarketShadowEnabled()) {
-    console.log("[polymarket-shadow] disabled (POLYMARKET_SHADOW_LANE=off).");
+    console.log(`[polymarket-shadow] not started \u2014 ${polymarketLoopsState().label}`);
     return;
   }
   const tick = async () => {
@@ -24426,8 +24456,9 @@ var init_polymarket_shadow = __esm({
     init_polymarket();
     init_polymarket_brain();
     init_win_mind();
+    init_polymarket_loops();
     POLYMARKET_SHADOW_STRATEGY = POLYMARKET_STRATEGY;
-    polymarketShadowEnabled = () => process.env.POLYMARKET_SHADOW_LANE !== "off";
+    polymarketShadowEnabled = () => polymarketLoopsEnabled() && process.env.POLYMARKET_SHADOW_LANE !== "off";
     num6 = (n, d) => {
       const v = Number(process.env[n]);
       return Number.isFinite(v) && v > 0 ? v : d;
@@ -35607,7 +35638,7 @@ var BUILD_COMMIT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "69ee26a4-dirty";
+    BUILD_COMMIT = "1995dcc3-dirty";
   }
 });
 
