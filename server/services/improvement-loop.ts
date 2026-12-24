@@ -60,6 +60,12 @@ export function improvementLoopOn(): boolean {
   return process.env.IMPROVEMENT_LOOP !== 'off';
 }
 
+/** Kill switch for publishing strategy NAMES in /api/health (Dec 23, 2026).
+ *  Counts always publish; HEALTH_STRATEGY_NAMES=off hides the names only. */
+export function healthStrategyNamesOn(): boolean {
+  return process.env.HEALTH_STRATEGY_NAMES !== 'off';
+}
+
 const num = (name: string, dflt: number, min: number, max: number): number => {
   const n = Number(process.env[name]);
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : dflt;
@@ -635,10 +641,76 @@ export async function runImprovementEvaluation(nowMs: number = Date.now()): Prom
 }
 
 // ── Health surface ───────────────────────────────────────────────────────
+export interface HealthStrategyName {
+  strategy: string;
+  classification: ImprovementClassification;
+  metric: 'R' | 'pct' | null;
+  /** cur − prior in metric units; null when no delta could be computed. */
+  delta: number | null;
+  curTrades: number;
+  curAvgR: number | null;
+  curAvgPct: number | null;
+  curWinRate: number | null;
+  priorTrades: number;
+  priorAvgR: number | null;
+  priorAvgPct: number | null;
+}
+
+export type HealthStrategyNames = Record<string, Record<ImprovementClassification, HealthStrategyName[]>>;
+
+/** Pure: group the latest snapshot's trends by engine × classification,
+ *  names + evidence (n / avgR / delta) intact. Sorted by |delta| desc
+ *  (nulls last), then name — the improving lane reads first, not buried.
+ *  Honest empty groups when a classification has nobody in it. */
+export function buildStrategyNames(strategies: StrategyTrend[]): HealthStrategyNames {
+  const out: HealthStrategyNames = {};
+  for (const s of strategies ?? []) {
+    const e = (out[s.engine] ??= { improving: [], degrading: [], flat: [], insufficient: [] });
+    e[s.classification].push({
+      strategy: s.strategy,
+      classification: s.classification,
+      metric: s.metric ?? null,
+      delta: s.delta ?? null,
+      curTrades: s.cur?.trades ?? 0,
+      curAvgR: s.cur?.avgR ?? null,
+      curAvgPct: s.cur?.avgPct ?? null,
+      curWinRate: s.cur?.winRate ?? null,
+      priorTrades: s.prior?.trades ?? 0,
+      priorAvgR: s.prior?.avgR ?? null,
+      priorAvgPct: s.prior?.avgPct ?? null,
+    });
+  }
+  for (const e of Object.values(out)) {
+    for (const list of Object.values(e)) {
+      list.sort((a, b) => {
+        const da = a.delta == null ? -1 : Math.abs(a.delta);
+        const db = b.delta == null ? -1 : Math.abs(b.delta);
+        return db - da || a.strategy.localeCompare(b.strategy);
+      });
+    }
+  }
+  return out;
+}
+
+/** Pure: TOP = the one improving Kalshi perp strategy (already
+ *  |delta|-sorted), null when none is improving — never crown a
+ *  flat/insufficient lane, and no TOP label for any other engine. */
+export function buildTopStrategies(names: HealthStrategyNames): Record<string, HealthStrategyName | null> {
+  return { kalshi_perp: names.kalshi_perp?.improving[0] ?? null };
+}
+
 export interface ImprovementLoopHealth {
   enabled: boolean;
   lastEvaluationAt: string | null;
   engines: Record<string, { improving: number; degrading: number; flat: number; insufficient: number }>;
+  /** Named strategies per engine × classification (Dec 23, 2026 — counts
+   *  alone hid WHICH Kalshi perp lane was improving). Null only when
+   *  HEALTH_STRATEGY_NAMES=off; {} = no snapshot yet, honest zero. */
+  strategyNames: HealthStrategyNames | null;
+  /** TOP: the ONE improving Kalshi perp strategy by |delta| (Chris,
+   *  Dec 23 2026 — TOP labels that lane only, not every engine).
+   *  { kalshi_perp: name|null }; null overall only when names are off. */
+  topStrategies: Record<string, HealthStrategyName | null> | null;
   throttled: Array<{ userId: number; engine: string; strategy: string; pausedUntil: string }>;
   throttleCount: number;
   /** Latest snapshot's Win-Side Brain section, when present. */
@@ -672,6 +744,8 @@ export async function getImprovementLoopHealth(): Promise<ImprovementLoopHealth>
     enabled,
     lastEvaluationAt: snap?.at ?? null,
     engines,
+    strategyNames: healthStrategyNamesOn() ? buildStrategyNames(snap?.strategies ?? []) : null,
+    topStrategies: healthStrategyNamesOn() ? buildTopStrategies(buildStrategyNames(snap?.strategies ?? [])) : null,
     throttled: active.map((e) => ({ userId: e.userId, engine: e.engine, strategy: e.strategy, pausedUntil: e.pausedUntil })),
     throttleCount: active.length,
     winSide: snap?.winSide ?? null,

@@ -1282,6 +1282,61 @@ type WsPayloadT = {
   };
 };
 
+
+// ── TOP strategy per engine (Dec 23, 2026) ─────────────────────────────────
+// Health used to publish improving/degrading COUNTS with names stripped, so
+// nobody could say WHICH lane was improving. TOP = first improving strategy
+// per engine by |delta|; null = none improving, said plain.
+type TopStratT = { strategy: string; delta: number | null; metric: string | null; curTrades: number; curAvgR: number | null; curWinRate: number | null };
+type HealthTopT = { improvementLoop?: { topStrategies?: Record<string, TopStratT | null> | null; strategyNames?: Record<string, Record<string, TopStratT[]>> | null } };
+function TopStrategiesSection() {
+  const { data } = useQuery<HealthTopT>({ queryKey: ["/api/health"], refetchInterval: 300000 });
+  const top = data?.improvementLoop?.topStrategies;
+  const names = data?.improvementLoop?.strategyNames;
+  if (top === undefined && names === undefined) return null;
+  const fmtR = (v: number | null | undefined) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}R`);
+  const engines = Array.from(new Set([...Object.keys(top ?? {}), ...Object.keys(names ?? {})])).sort();
+  return (
+    <div className="border-t border-white/10 pt-2" data-testid="top-strategies">
+      <div className="text-[10px] text-gray-400 break-words">
+        <span className="text-gray-200 font-semibold">TOP Kalshi perp strategy</span>
+        <span className="text-gray-500"> — the one improving Kalshi perp lane (14d vs prior 14d); trend, not proof of mastery. Other engines list names below, no TOP.</span>
+      </div>
+      {top === null ? (
+        <div className="text-[10px] text-gray-500 mt-1">Strategy names switched off (HEALTH_STRATEGY_NAMES=off).</div>
+      ) : !engines.length ? (
+        <div className="text-[10px] text-gray-500 mt-1">No improvement snapshot yet — honest zero.</div>
+      ) : (
+        <div className="space-y-1 mt-1">
+          {engines.map((engine) => {
+            const t = top?.[engine];
+            const groups = names?.[engine];
+            const line = (label: string, list?: TopStratT[]) => list?.length ? `${label}: ${list.map((x) => x.strategy).join(", ")}` : null;
+            const rest = groups ? [line("degrading", groups.degrading), line("flat", groups.flat), line("insufficient", groups.insufficient)].filter(Boolean).join(" · ") : "";
+            return (
+              <div key={engine} className="rounded bg-black/20 px-2 py-1.5">
+                <div className="text-[10px] text-gray-200 tabular-nums break-words">
+                  <span className="font-semibold">{engine}</span>
+                  {engine === "kalshi_perp" && t ? (
+                    <span className="text-gray-400"> — <span className="text-emerald-300 font-bold">TOP: {t.strategy}</span> (n={t.curTrades}, avg {fmtR(t.curAvgR)}, delta {t.delta == null ? "—" : `${t.delta >= 0 ? "+" : ""}${t.delta.toFixed(2)}${t.metric === "pct" ? "%" : "R"}`}{t.curWinRate != null ? `, ${Math.round(t.curWinRate * 100)}% wins` : ""})</span>
+                  ) : engine === "kalshi_perp" ? (
+                    <span className="text-gray-500"> — TOP: none improving yet</span>
+                  ) : groups?.improving.length ? (
+                    <span className="text-gray-400"> — improving: {groups.improving.map((x) => x.strategy).join(", ")}</span>
+                  ) : (
+                    <span className="text-gray-500"> — none improving yet</span>
+                  )}
+                </div>
+                {rest ? <div className="text-[9px] text-gray-500 break-words">{rest}</div> : null}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function WatchdogSplitPanel({ className = "" }: { className?: string }) {
   const { data } = useQuery<WsPayloadT>({
     queryKey: ["/api/engine/guard-events?view=watchdog-split&days=90"],
@@ -1367,6 +1422,7 @@ export function WatchdogSplitPanel({ className = "" }: { className?: string }) {
               </div>
             )}
           </div>
+          <TopStrategiesSection />
         </div>
       )}
     </div>
