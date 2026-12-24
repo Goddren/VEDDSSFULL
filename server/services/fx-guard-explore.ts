@@ -60,6 +60,22 @@ export function mtfEntryVerdict(input: {
   return { action: 'pass', why: 'aligned' };
 }
 
+/**
+ * H4 bias expiry (Dec 23, 2026 scan). refreshH4Bias keeps the previous
+ * cached value forever on fetch failure and mtfStack read it with no age
+ * check, so a stale H4 could block (or falsely align) entries indefinitely.
+ * A cached H4 older than 2h is expired -> treated as missing data, which
+ * under strict warns and proceeds (missing-only +0.83R deduped; neutral
+ * -0.65R and opposed -1.00R still hard-block — unchanged).
+ * Kill switch H4_BIAS_EXPIRY=off restores never-expire behavior.
+ */
+export const H4_BIAS_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+export function h4BiasExpired(cachedAtMs: number | null | undefined, nowMs: number): boolean {
+  if (process.env.H4_BIAS_EXPIRY === 'off') return false;
+  if (!cachedAtMs || !Number.isFinite(cachedAtMs)) return true;
+  return nowMs - cachedAtMs > H4_BIAS_MAX_AGE_MS;
+}
+
 /** Pure explore decision. Generic = warn-only paper (cap still applies
  *  downstream); specific = starved + hash pick only. */
 export function fxGuardExploreDecision(input: {
