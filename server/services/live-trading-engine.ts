@@ -5777,7 +5777,7 @@ async function processDecision(userId: number, decision: any, newsCtx?: any): Pr
     // every entry lane funnels through processDecision, the turned-away
     // setup is shadow-recorded + counterfactual-logged (brain keeps
     // grading), and position management/closes never come through here.
-    // Kill switch HOLIDAY_FENCE=off. Rescue ≥88 untouched outside fence.
+    // Default OFF since Dec 23, 2026; HOLIDAY_FENCE=on re-arms. Rescue ≥88 untouched outside fence.
     {
       const _fence = holidayFenceState();
       if (_fence.fenced) {

@@ -24940,10 +24940,10 @@ function ctDateString(now = /* @__PURE__ */ new Date()) {
   }).format(now);
 }
 function holidayFenceState(now = /* @__PURE__ */ new Date()) {
-  const enabled = process.env.HOLIDAY_FENCE !== "off";
+  const enabled = process.env.HOLIDAY_FENCE === "on";
   const ctDate = ctDateString(now);
   const fenced = enabled && HOLIDAY_FENCE_DATES_CT.includes(ctDate);
-  const label = !enabled ? "Holiday fence OFF (HOLIDAY_FENCE=off) \u2014 FX entries follow the normal gates, including Dec 24\u201325 + Dec 31\u2013Jan 1." : fenced ? `\u{1F384} HOLIDAY FENCE ACTIVE (${ctDate} America/Chicago) \u2014 no new FX entries today; scan/shadow/brain grading keep learning, open positions still managed and exited. Fenced dates: Dec 24\u201325, 2026 + Dec 31, 2026\u2013Jan 1, 2027 (Chicago dates).` : `Holiday fence armed \u2014 no new FX entries Dec 24\u201325, 2026 + Dec 31, 2026\u2013Jan 1, 2027 (America/Chicago dates); today (${ctDate} CT) entries follow the normal gates.`;
+  const label = !enabled ? "Holiday fence OFF \u2014 undone Dec 23, 2026. FX entries follow the normal gates every day, including Dec 24\u201325 + Dec 31\u2013Jan 1. (Re-arm: HOLIDAY_FENCE=on.)" : fenced ? `\u{1F384} HOLIDAY FENCE ACTIVE (${ctDate} America/Chicago) \u2014 no new FX entries today; scan/shadow/brain grading keep learning, open positions still managed and exited. Fenced dates: Dec 24\u201325, 2026 + Dec 31, 2026\u2013Jan 1, 2027 (Chicago dates).` : `Holiday fence armed (HOLIDAY_FENCE=on) \u2014 no new FX entries Dec 24\u201325, 2026 + Dec 31, 2026\u2013Jan 1, 2027 (America/Chicago dates); today (${ctDate} CT) entries follow the normal gates.`;
   return { enabled, fenced, ctDate, timezone: "America/Chicago", dates: HOLIDAY_FENCE_DATES_CT, label };
 }
 var HOLIDAY_FENCE_DATES_CT;
@@ -35601,7 +35601,7 @@ var BUILD_COMMIT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "7e1da9e3-dirty";
+    BUILD_COMMIT = "073736f2-dirty";
   }
 });
 
