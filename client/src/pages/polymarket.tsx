@@ -18,6 +18,7 @@ interface PolyMarket {
 interface PolyData { overallBullishScore: number; sentimentLabel: string; markets: PolyMarket[]; error?: string }
 interface PaperBook {
   wired: boolean; note: string;
+  loops?: { enabled: boolean; stopped: boolean; label: string };
   totals: { trades: number; wins: number; winRate: number | null; avgR: number | null; lastAt: string | null };
   outcomes: Array<{ id: number; strategy: string; market_ref: string | null; side: string | null; net_pct: number | null; r_multiple: number | null; paper: boolean; closed_at: string }>;
   blocks: Array<{ strategy: string; market_ref: string | null; reason: string; detail: string | null; created_at: string }>;
@@ -48,6 +49,13 @@ export default function PolymarketPage() {
 
       <div className="mx-auto max-w-3xl space-y-4 px-4 pt-4">
         <VenueSelector current="polymarket" />
+
+        {book?.loops?.stopped && (
+          <section className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-4">
+            <p className="text-sm font-bold text-amber-200">⏸ Polymarket loops STOPPED</p>
+            <p className="mt-1 text-xs text-amber-100/80">{book.loops.label}</p>
+          </section>
+        )}
 
         {/* Brain lane + Win-Mind summary (same source as Brain Monitor / Vault Home) */}
         <section className="rounded-xl border border-violet-400/30 bg-violet-500/5 p-4">

@@ -19,6 +19,7 @@ import * as path from 'path';
 import { getPolymarketBTCSentiment, type PolymarketMarket, type PolymarketBTCSentiment } from './polymarket';
 import { decryptPassword } from '../tradelocker';
 import { checkPolymarketEntry, recordPolymarketOutcome, polymarketLiveAllowed, polyStarvationRelax, POLYMARKET_STRATEGY } from './polymarket-brain';
+import { polymarketLoopsEnabled, polymarketLoopsState } from './polymarket-loops';
 
 // Reads the same encrypted-at-rest data/polymarket_keys.json sidecar that
 // routes.ts's private-key endpoints write to (that file lives behind a
@@ -277,6 +278,10 @@ export function updateEngineConfig(userId: number, config: Partial<PolymarketEng
 // ── Engine lifecycle ──────────────────────────────────────────────────────────
 
 export function startEngine(userId: number): void {
+  // Dec 24, 2026: Polymarket loops STOPPED by default (Chris). Refuse the
+  // start WITHOUT rewriting engine_run_state — the kept row is what lets
+  // POLYMARKET_LOOPS=on resume exactly where it left off.
+  if (!polymarketLoopsEnabled()) { console.log(`[Polymarket] start refused — ${polymarketLoopsState().label}`); return; }
   const s = getEngineState(userId);
   if (s.isRunning) return;
   s.isRunning = true;
@@ -371,6 +376,7 @@ async function _restorePolymarketRealizedPnl(userId: number): Promise<void> {
 }
 
 export async function manualScan(userId: number): Promise<{ fired: boolean; reason: string }> {
+  if (!polymarketLoopsEnabled()) return { fired: false, reason: polymarketLoopsState().label };
   return _runScan(userId, true);
 }
 

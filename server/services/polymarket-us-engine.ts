@@ -16,6 +16,7 @@ import {
   hasPmUsCredentials, findPmUsCryptoMarket, getPmUsBbo, placePmUsOrder, testPmUsConnection, toPmUsNum,
 } from './polymarket-us';
 import { checkPolymarketEntry, recordPolymarketOutcome, polymarketLiveAllowed } from './polymarket-brain';
+import { polymarketLoopsEnabled, polymarketLoopsState } from './polymarket-loops';
 
 export interface PmUsEngineConfig {
   contractsPerTrade: number;
@@ -160,6 +161,10 @@ export function pmUsContractsFor(s: PmUsEngineState, priceInCents: number): numb
 }
 
 export function startPmUsEngine(userId: number): void {
+  // Dec 24, 2026: Polymarket loops STOPPED by default (Chris). Refuse the
+  // start WITHOUT rewriting engine_run_state — the kept row is what lets
+  // POLYMARKET_LOOPS=on resume exactly where it left off.
+  if (!polymarketLoopsEnabled()) { console.log(`[PolymarketUS] start refused — ${polymarketLoopsState().label}`); return; }
   const s = getPmUsEngineState(userId);
   if (s.isRunning) return;
   s.isRunning = true;
@@ -241,7 +246,10 @@ async function _restorePmUsRealizedPnl(userId: number): Promise<void> {
   }
 }
 
-export async function manualPmUsScan(userId: number) { return _runScan(userId, true); }
+export async function manualPmUsScan(userId: number) {
+  if (!polymarketLoopsEnabled()) return { fired: false, reason: polymarketLoopsState().label };
+  return _runScan(userId, true);
+}
 
 function _recalc(s: PmUsEngineState) {
   s.totalUnrealizedPnl = Math.round(s.openTrades.reduce((sum, t) => sum + t.unrealizedPnl, 0) * 100) / 100;

@@ -43279,9 +43279,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "69ee26a4-dirty";
-    BUILD_BRANCH = "feat/h4-bias-expiry";
-    BUILT_AT = "2026-12-24T04:19:36.803Z";
+    BUILD_COMMIT = "1995dcc3-dirty";
+    BUILD_BRANCH = "feat/stop-polymarket-loops";
+    BUILT_AT = "2026-12-24T13:26:06.021Z";
   }
 });
 
@@ -45335,6 +45335,39 @@ var init_polymarket_brain = __esm({
   }
 });
 
+// server/services/polymarket-loops.ts
+var polymarket_loops_exports = {};
+__export(polymarket_loops_exports, {
+  POLYMARKET_LOOP_NAMES: () => POLYMARKET_LOOP_NAMES,
+  polymarketLoopsEnabled: () => polymarketLoopsEnabled,
+  polymarketLoopsState: () => polymarketLoopsState
+});
+function polymarketLoopsEnabled() {
+  return process.env.POLYMARKET_LOOPS === "on";
+}
+function polymarketLoopsState() {
+  const enabled2 = polymarketLoopsEnabled();
+  const label = enabled2 ? "Polymarket loops ON (POLYMARKET_LOOPS=on) \u2014 shadow + US + autonomous loops run under their own gates; live/auto switches untouched." : "Polymarket loops STOPPED \u2014 held Dec 24, 2026 at Chris's call. Shadow + US + autonomous loops do not run; tables/data kept. (Re-enable: POLYMARKET_LOOPS=on.)";
+  return {
+    enabled: enabled2,
+    stopped: !enabled2,
+    loops: POLYMARKET_LOOP_NAMES,
+    reEnable: "POLYMARKET_LOOPS=on",
+    label
+  };
+}
+var POLYMARKET_LOOP_NAMES;
+var init_polymarket_loops = __esm({
+  "server/services/polymarket-loops.ts"() {
+    "use strict";
+    POLYMARKET_LOOP_NAMES = [
+      "polymarket-shadow",
+      "polymarket-us",
+      "polymarket-autonomous"
+    ];
+  }
+});
+
 // server/services/polymarket-shadow.ts
 var polymarket_shadow_exports = {};
 __export(polymarket_shadow_exports, {
@@ -45755,12 +45788,15 @@ async function runPolymarketShadowCycle(userId) {
   return _lastCycle;
 }
 async function getPolymarketShadowStatus(userId) {
+  const loops = polymarketLoopsState();
   const base = {
     enabled: polymarketShadowEnabled(),
     strategy: POLYMARKET_SHADOW_STRATEGY,
-    killSwitch: "POLYMARKET_SHADOW_LANE=off",
+    loops,
+    stopped: loops.stopped,
+    killSwitch: "POLYMARKET_LOOPS=on (re-enable); POLYMARKET_SHADOW_LANE=off",
     lastCycle: _lastCycle,
-    note: "Shadow lane: virtual YES positions on BTC sentiment extremes, TP/SL/time/resolution exits, Gamma mid prices (no spread/slippage modeled). No orders, no live switch."
+    note: loops.stopped ? loops.label + " Shadow book below is the kept record \u2014 no new cycles run while stopped." : "Shadow lane: virtual YES positions on BTC sentiment extremes, TP/SL/time/resolution exits, Gamma mid prices (no spread/slippage modeled). No orders, no live switch."
   };
   try {
     await ensurePolymarketShadowTables();
@@ -45845,7 +45881,7 @@ function startPolymarketShadow() {
   if (_started5) return;
   _started5 = true;
   if (!polymarketShadowEnabled()) {
-    console.log("[polymarket-shadow] disabled (POLYMARKET_SHADOW_LANE=off).");
+    console.log(`[polymarket-shadow] not started \u2014 ${polymarketLoopsState().label}`);
     return;
   }
   const tick3 = async () => {
@@ -45870,8 +45906,9 @@ var init_polymarket_shadow = __esm({
     init_polymarket();
     init_polymarket_brain();
     init_win_mind();
+    init_polymarket_loops();
     POLYMARKET_SHADOW_STRATEGY = POLYMARKET_STRATEGY;
-    polymarketShadowEnabled = () => process.env.POLYMARKET_SHADOW_LANE !== "off";
+    polymarketShadowEnabled = () => polymarketLoopsEnabled() && process.env.POLYMARKET_SHADOW_LANE !== "off";
     num16 = (n, d) => {
       const v2 = Number(process.env[n]);
       return Number.isFinite(v2) && v2 > 0 ? v2 : d;
@@ -84804,6 +84841,10 @@ function updateEngineConfig(userId, config) {
   s.config = { ...s.config, ...config };
 }
 function startEngine(userId) {
+  if (!polymarketLoopsEnabled()) {
+    console.log(`[Polymarket] start refused \u2014 ${polymarketLoopsState().label}`);
+    return;
+  }
   const s = getEngineState(userId);
   if (s.isRunning) return;
   s.isRunning = true;
@@ -84873,6 +84914,7 @@ async function _restorePolymarketRealizedPnl(userId) {
   }
 }
 async function manualScan(userId) {
+  if (!polymarketLoopsEnabled()) return { fired: false, reason: polymarketLoopsState().label };
   return _runScan(userId, true);
 }
 async function _runScan(userId, manual = false) {
@@ -85082,6 +85124,7 @@ var init_polymarket_autonomous_engine = __esm({
     init_polymarket();
     init_tradelocker();
     init_polymarket_brain();
+    init_polymarket_loops();
     CLOB_BASE2 = "https://clob.polymarket.com";
     POLY_CHAIN = 137;
     CTF_ADDRESS = "0x4bFb41d5B3570DeFd03C39a9A4D8dE6Bd8B8982E";
@@ -85329,6 +85372,10 @@ function pmUsContractsFor(s, priceInCents) {
   return Math.max(1, Math.min(200, Math.floor(stakeTarget / perContract)));
 }
 function startPmUsEngine(userId) {
+  if (!polymarketLoopsEnabled()) {
+    console.log(`[PolymarketUS] start refused \u2014 ${polymarketLoopsState().label}`);
+    return;
+  }
   const s = getPmUsEngineState(userId);
   if (s.isRunning) return;
   s.isRunning = true;
@@ -85388,6 +85435,7 @@ async function _restorePmUsRealizedPnl(userId) {
   }
 }
 async function manualPmUsScan(userId) {
+  if (!polymarketLoopsEnabled()) return { fired: false, reason: polymarketLoopsState().label };
   return _runScan2(userId, true);
 }
 function _recalc(s) {
@@ -85657,6 +85705,7 @@ var init_polymarket_us_engine = __esm({
     init_kalshi_engine();
     init_polymarket_us();
     init_polymarket_brain();
+    init_polymarket_loops();
     DEFAULT_CONFIG4 = {
       contractsPerTrade: 5,
       maxOpenTrades: 3,
@@ -121495,6 +121544,18 @@ async function registerRoutes(app2, existingServer) {
       // Crypto engine health (2026-11-08): the crypto engine is a standalone
       // cron outside this process — this is its pulse (heartbeat + artifacts),
       // so a stopped timer is visible instead of silent (see crypto-health.ts).
+      // Polymarket loops (Dec 24, 2026): STOPPED by default at Chris's call
+      // — shadow + US + autonomous loops do not run, tables/data kept.
+      // POLYMARKET_LOOPS=on re-enables. Surfaced here so a stopped lane
+      // reads as held, never as silently dead.
+      polymarketLoops: await (async () => {
+        try {
+          const { polymarketLoopsState: polymarketLoopsState2 } = await Promise.resolve().then(() => (init_polymarket_loops(), polymarket_loops_exports));
+          return polymarketLoopsState2();
+        } catch {
+          return null;
+        }
+      })(),
       cryptoEngine: await (async () => {
         try {
           const { getCryptoEngineHealth: getCryptoEngineHealth2 } = await Promise.resolve().then(() => (init_crypto_health(), crypto_health_exports));
@@ -135979,9 +136040,12 @@ Rules:
       const n = Number(agg2[0]?.n ?? 0);
       const shadow = await Promise.resolve().then(() => (init_polymarket_shadow(), polymarket_shadow_exports)).then((m) => m.getPolymarketShadowStatus(userId)).catch(() => null);
       const wired = n > 0 || blocks.length > 0 || shadow?.wired === true;
+      const { polymarketLoopsState: polymarketLoopsState2 } = await Promise.resolve().then(() => (init_polymarket_loops(), polymarket_loops_exports));
+      const loops = polymarketLoopsState2();
       res2.json({
         wired,
-        note: wired ? "Paper/shadow book is recording \u2014 brain buckets and Win-Mind grades flow from these rows. Shadow lane closes stamp deduped brain outcomes (counted once)." : "Not wired yet \u2014 tables are ensured, but no paper/shadow outcomes or brain blocks have recorded. The boot-started shadow lane fills this on its own cycle (kill switch POLYMARKET_SHADOW_LANE=off).",
+        loops,
+        note: loops.stopped ? loops.label + " Book below is the kept record." : wired ? "Paper/shadow book is recording \u2014 brain buckets and Win-Mind grades flow from these rows. Shadow lane closes stamp deduped brain outcomes (counted once)." : "Not wired yet \u2014 tables are ensured, but no paper/shadow outcomes or brain blocks have recorded. The boot-started shadow lane fills this on its own cycle (kill switch POLYMARKET_SHADOW_LANE=off).",
         totals: {
           trades: n,
           wins: Number(agg2[0]?.wins ?? 0),
@@ -139878,8 +139942,11 @@ Respond with ONLY valid JSON:
   app2.get("/api/polymarket-engine/status", (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     const userId = req.user.id;
-    Promise.resolve().then(() => (init_polymarket_autonomous_engine(), polymarket_autonomous_engine_exports)).then(({ getEngineState: getEngineState2 }) => {
-      res2.json(getEngineState2(userId));
+    Promise.all([
+      Promise.resolve().then(() => (init_polymarket_autonomous_engine(), polymarket_autonomous_engine_exports)),
+      Promise.resolve().then(() => (init_polymarket_loops(), polymarket_loops_exports))
+    ]).then(([{ getEngineState: getEngineState2 }, { polymarketLoopsState: polymarketLoopsState2 }]) => {
+      res2.json({ ...getEngineState2(userId), loops: polymarketLoopsState2() });
     }).catch(() => res2.status(500).json({ error: "Engine unavailable" }));
   });
   app2.post("/api/polymarket-us/credentials", async (req, res2) => {
@@ -139927,7 +139994,8 @@ Respond with ONLY valid JSON:
   app2.get("/api/polymarket-us-engine/status", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     const { getPmUsEngineState: getPmUsEngineState2 } = await Promise.resolve().then(() => (init_polymarket_us_engine(), polymarket_us_engine_exports));
-    res2.json(getPmUsEngineState2(req.user.id));
+    const { polymarketLoopsState: polymarketLoopsState2 } = await Promise.resolve().then(() => (init_polymarket_loops(), polymarket_loops_exports));
+    res2.json({ ...getPmUsEngineState2(req.user.id), loops: polymarketLoopsState2() });
   });
   app2.post("/api/polymarket-us-engine/start", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
@@ -153304,7 +153372,8 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
       const runningRows = await db2.select().from(engineRunState2).where(eq23(engineRunState2.isRunning, true));
       if (runningRows.length > 0) {
         for (const row of runningRows) {
-          if (row.isPaperMode !== false && row.engine === "polymarket") {
+          const { polymarketLoopsEnabled: polymarketLoopsEnabled2 } = await Promise.resolve().then(() => (init_polymarket_loops(), polymarket_loops_exports));
+          if (polymarketLoopsEnabled2() && row.isPaperMode !== false && row.engine === "polymarket") {
             const { restoreEngineStateFromDb: restoreEngineStateFromDb2 } = await Promise.resolve().then(() => (init_polymarket_autonomous_engine(), polymarket_autonomous_engine_exports));
             await restoreEngineStateFromDb2(row.userId);
           }
@@ -153312,7 +153381,7 @@ async function withRetry(fn, label, maxAttempts = 6, baseDelayMs = 2e3) {
             const { restoreKalshiEngineStateFromDb: restoreKalshiEngineStateFromDb2 } = await Promise.resolve().then(() => (init_kalshi_engine(), kalshi_engine_exports));
             await restoreKalshiEngineStateFromDb2(row.userId);
           }
-          if (row.isPaperMode !== false && row.engine === "polymarket-us") {
+          if (polymarketLoopsEnabled2() && row.isPaperMode !== false && row.engine === "polymarket-us") {
             const { restorePmUsEngineStateFromDb: restorePmUsEngineStateFromDb2 } = await Promise.resolve().then(() => (init_polymarket_us_engine(), polymarket_us_engine_exports));
             await restorePmUsEngineStateFromDb2(row.userId);
           }

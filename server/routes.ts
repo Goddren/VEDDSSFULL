@@ -1466,6 +1466,16 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
       // Crypto engine health (2026-11-08): the crypto engine is a standalone
       // cron outside this process — this is its pulse (heartbeat + artifacts),
       // so a stopped timer is visible instead of silent (see crypto-health.ts).
+      // Polymarket loops (Dec 24, 2026): STOPPED by default at Chris's call
+      // — shadow + US + autonomous loops do not run, tables/data kept.
+      // POLYMARKET_LOOPS=on re-enables. Surfaced here so a stopped lane
+      // reads as held, never as silently dead.
+      polymarketLoops: await (async () => {
+        try {
+          const { polymarketLoopsState } = await import('./services/polymarket-loops');
+          return polymarketLoopsState();
+        } catch { return null; }
+      })(),
       cryptoEngine: await (async () => {
         try {
           const { getCryptoEngineHealth } = await import('./services/crypto-health');
@@ -18986,11 +18996,16 @@ Rules:
         .then((m) => m.getPolymarketShadowStatus(userId))
         .catch(() => null);
       const wired = n > 0 || blocks.length > 0 || shadow?.wired === true;
+      const { polymarketLoopsState } = await import('./services/polymarket-loops');
+      const loops = polymarketLoopsState();
       res.json({
         wired,
-        note: wired
-          ? 'Paper/shadow book is recording — brain buckets and Win-Mind grades flow from these rows. Shadow lane closes stamp deduped brain outcomes (counted once).'
-          : 'Not wired yet — tables are ensured, but no paper/shadow outcomes or brain blocks have recorded. The boot-started shadow lane fills this on its own cycle (kill switch POLYMARKET_SHADOW_LANE=off).',
+        loops,
+        note: loops.stopped
+          ? loops.label + ' Book below is the kept record.'
+          : wired
+            ? 'Paper/shadow book is recording — brain buckets and Win-Mind grades flow from these rows. Shadow lane closes stamp deduped brain outcomes (counted once).'
+            : 'Not wired yet — tables are ensured, but no paper/shadow outcomes or brain blocks have recorded. The boot-started shadow lane fills this on its own cycle (kill switch POLYMARKET_SHADOW_LANE=off).',
         totals: { trades: n, wins: Number(agg[0]?.wins ?? 0), winRate: n ? Number(agg[0].wins) / n : null,
           avgR: agg[0]?.avg_r == null ? null : Number(agg[0].avg_r), lastAt: agg[0]?.last_at ?? null },
         outcomes, blocks, buckets: buckets.slice(0, 12), shadow,
@@ -23598,8 +23613,11 @@ Respond with ONLY valid JSON:
   app.get("/api/polymarket-engine/status", (req: Request, res: Response) => {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
     const userId = (req.user as User).id;
-    import('./services/polymarket-autonomous-engine').then(({ getEngineState }) => {
-      res.json(getEngineState(userId));
+    Promise.all([
+      import('./services/polymarket-autonomous-engine'),
+      import('./services/polymarket-loops'),
+    ]).then(([{ getEngineState }, { polymarketLoopsState }]) => {
+      res.json({ ...getEngineState(userId), loops: polymarketLoopsState() });
     }).catch(() => res.status(500).json({ error: "Engine unavailable" }));
   });
 
@@ -23657,7 +23675,8 @@ Respond with ONLY valid JSON:
   app.get("/api/polymarket-us-engine/status", async (req: Request, res: Response) => {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
     const { getPmUsEngineState } = await import('./services/polymarket-us-engine');
-    res.json(getPmUsEngineState((req.user as User).id));
+    const { polymarketLoopsState } = await import('./services/polymarket-loops');
+    res.json({ ...getPmUsEngineState((req.user as User).id), loops: polymarketLoopsState() });
   });
   app.post("/api/polymarket-us-engine/start", async (req: Request, res: Response) => {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });

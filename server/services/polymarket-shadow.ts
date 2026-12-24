@@ -37,7 +37,8 @@
 // Honest cost model: Gamma mid prices, no bid/ask spread, no slippage,
 // no fees modeled (cost_model='gamma_mid_no_spread' on every row) —
 // shadow R is optimistic until graded against real fills.
-// Kill switch: POLYMARKET_SHADOW_LANE=off. Owner account only
+// STOPPED by default Dec 24, 2026 (Chris) — POLYMARKET_LOOPS=on re-enables;
+// lane kill switch POLYMARKET_SHADOW_LANE=off still applies. Owner account only
 // (POLYMARKET_SHADOW_USER_ID, else first admin), mirroring the Kalshi
 // shadow lanes.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -49,9 +50,13 @@ import {
   polyStarvationRelax, POLYMARKET_STRATEGY,
 } from './polymarket-brain';
 import { stampWinMind, confluenceScore } from './win-mind';
+import { polymarketLoopsEnabled, polymarketLoopsState } from './polymarket-loops';
 
 export const POLYMARKET_SHADOW_STRATEGY = POLYMARKET_STRATEGY;
-export const polymarketShadowEnabled = () => process.env.POLYMARKET_SHADOW_LANE !== 'off';
+// Dec 24, 2026: loops STOPPED by default (Chris) — shadow runs only when
+// POLYMARKET_LOOPS=on re-enables Polymarket AND the lane kill switch is not off.
+export const polymarketShadowEnabled = () =>
+  polymarketLoopsEnabled() && process.env.POLYMARKET_SHADOW_LANE !== 'off';
 
 const num = (n: string, d: number) => { const v = Number(process.env[n]); return Number.isFinite(v) && v > 0 ? v : d; };
 const MIN_SCORE = () => Math.min(95, Math.max(55, num('POLYMARKET_SHADOW_MIN_SCORE', 70)));
@@ -472,10 +477,14 @@ export async function runPolymarketShadowCycle(userId: number): Promise<LastCycl
 
 // ── status (paper-book surface) ─────────────────────────────────────────────
 export async function getPolymarketShadowStatus(userId: number): Promise<any> {
+  const loops = polymarketLoopsState();
   const base = {
     enabled: polymarketShadowEnabled(), strategy: POLYMARKET_SHADOW_STRATEGY,
-    killSwitch: 'POLYMARKET_SHADOW_LANE=off', lastCycle: _lastCycle,
-    note: 'Shadow lane: virtual YES positions on BTC sentiment extremes, TP/SL/time/resolution exits, Gamma mid prices (no spread/slippage modeled). No orders, no live switch.',
+    loops, stopped: loops.stopped,
+    killSwitch: 'POLYMARKET_LOOPS=on (re-enable); POLYMARKET_SHADOW_LANE=off', lastCycle: _lastCycle,
+    note: loops.stopped
+      ? loops.label + ' Shadow book below is the kept record — no new cycles run while stopped.'
+      : 'Shadow lane: virtual YES positions on BTC sentiment extremes, TP/SL/time/resolution exits, Gamma mid prices (no spread/slippage modeled). No orders, no live switch.',
   };
   try {
     await ensurePolymarketShadowTables();
@@ -557,7 +566,7 @@ let _started = false;
 export function startPolymarketShadow(): void {
   if (_started) return;
   _started = true;
-  if (!polymarketShadowEnabled()) { console.log('[polymarket-shadow] disabled (POLYMARKET_SHADOW_LANE=off).'); return; }
+  if (!polymarketShadowEnabled()) { console.log(`[polymarket-shadow] not started — ${polymarketLoopsState().label}`); return; }
   const tick = async () => {
     try {
       const uid = await resolveOwnerUserId();
