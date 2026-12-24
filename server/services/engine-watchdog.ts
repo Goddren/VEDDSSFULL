@@ -82,7 +82,7 @@ export interface EngineWatchdogStatus {
      *  WATCHDOG_SPLIT=off → enabled:false, honest zeros, legacy message. */
     split: WatchdogSplit;
     /** Holiday fence (Dec 23): no new FX entries Dec 24–25, 2026 +
-     *  Dec 31, 2026–Jan 1, 2027 (America/Chicago). HOLIDAY_FENCE=off. */
+     *  Dec 31, 2026–Jan 1, 2027 (America/Chicago). Default OFF since Dec 23, 2026; HOLIDAY_FENCE=on re-arms. */
     holidayFence: HolidayFenceState;
     aiDecisions24h: number;
     message: string;

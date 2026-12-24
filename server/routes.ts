@@ -11762,7 +11762,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
             // Dec 24–25, 2026 + Dec 31, 2026–Jan 1, 2027 (Chicago
             // dates). Checked BEFORE claiming the rescue basket so a
             // fenced day never burns the slot; the verdict still logs
-            // below as REJECTED for grading. HOLIDAY_FENCE=off kills it.
+            // below as REJECTED for grading. HOLIDAY_FENCE default OFF since Dec 23 2026; =on re-arms.
             const _holidayFence = holidayFenceState();
             const _advisoryRescue = !_holidayFence.fenced && _rescueDecision.eligible
               && claimAdvisoryBasket(token.userId, preConfirmSignal, _rescueDayKey);

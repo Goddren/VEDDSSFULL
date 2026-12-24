@@ -1,15 +1,16 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// FX holiday fence (Dec 23, 2026 — Chris tap).
+// FX holiday fence — UNDONE Dec 23, 2026, 9:54 PM CT (Chris: "Undo fence
+// completely").
 //
-// No NEW FX entries on thin holiday tape: Dec 24–25, 2026 and
-// Dec 31, 2026 – Jan 1, 2027, by America/Chicago calendar date (Chris's
-// timezone; the fence flips at Chicago midnight, not UTC). Scan, shadow
-// recording, and brain grading keep running — turned-away setups are
-// shadow-recorded + counterfactual-logged so the brain still grades what
-// the fence refused. Open positions are still managed/exited (exits never
-// come through the entry gates this fences). Outside these dates nothing
-// changes: rescue ≥88, confidence, MTF/H4 all untouched.
-// Kill switch: HOLIDAY_FENCE=off.
+// The fence built earlier Dec 23 (no new FX entries Dec 24–25, 2026 +
+// Dec 31, 2026–Jan 1, 2027, America/Chicago dates) is now OFF BY DEFAULT:
+// FX entries follow the normal gates on every date, holidays included.
+// Rescue ≥88, confidence, MTF/H4 and every other threshold are untouched —
+// this only removes the date-based entry refusal.
+//
+// The mechanism stays in code, dormant, so it can be re-armed deliberately
+// with HOLIDAY_FENCE=on (never by accident: any other value, or unset,
+// means off). Health/panel label says OFF plainly in the default state.
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const HOLIDAY_FENCE_DATES_CT = [
@@ -20,7 +21,7 @@ export const HOLIDAY_FENCE_DATES_CT = [
 ] as const;
 
 export interface HolidayFenceState {
-  /** Kill switch: false only when HOLIDAY_FENCE=off. */
+  /** True only when HOLIDAY_FENCE=on (default OFF since Dec 23, 2026). */
   enabled: boolean;
   /** True when enabled AND today (America/Chicago) is a fenced date. */
   fenced: boolean;
@@ -45,18 +46,20 @@ export function ctDateString(now: Date = new Date()): string {
 }
 
 export function holidayFenceState(now: Date = new Date()): HolidayFenceState {
-  const enabled = process.env.HOLIDAY_FENCE !== 'off';
+  // Default OFF (Chris undid the fence Dec 23, 2026). Re-arm only with an
+  // explicit HOLIDAY_FENCE=on.
+  const enabled = process.env.HOLIDAY_FENCE === 'on';
   const ctDate = ctDateString(now);
   const fenced = enabled && (HOLIDAY_FENCE_DATES_CT as readonly string[]).includes(ctDate);
   const label = !enabled
-    ? 'Holiday fence OFF (HOLIDAY_FENCE=off) — FX entries follow the normal gates, including Dec 24–25 + Dec 31–Jan 1.'
+    ? 'Holiday fence OFF — undone Dec 23, 2026. FX entries follow the normal gates every day, including Dec 24–25 + Dec 31–Jan 1. (Re-arm: HOLIDAY_FENCE=on.)'
     : fenced
       ? `🎄 HOLIDAY FENCE ACTIVE (${ctDate} America/Chicago) — no new FX entries today; scan/shadow/brain grading keep learning, open positions still managed and exited. Fenced dates: Dec 24–25, 2026 + Dec 31, 2026–Jan 1, 2027 (Chicago dates).`
-      : `Holiday fence armed — no new FX entries Dec 24–25, 2026 + Dec 31, 2026–Jan 1, 2027 (America/Chicago dates); today (${ctDate} CT) entries follow the normal gates.`;
+      : `Holiday fence armed (HOLIDAY_FENCE=on) — no new FX entries Dec 24–25, 2026 + Dec 31, 2026–Jan 1, 2027 (America/Chicago dates); today (${ctDate} CT) entries follow the normal gates.`;
   return { enabled, fenced, ctDate, timezone: 'America/Chicago', dates: HOLIDAY_FENCE_DATES_CT, label };
 }
 
-/** Entry-gate check: true = refuse this new FX entry. */
+/** Entry-gate check: true = refuse this new FX entry. Always false while off. */
 export function isHolidayFenced(now: Date = new Date()): boolean {
   return holidayFenceState(now).fenced;
 }
