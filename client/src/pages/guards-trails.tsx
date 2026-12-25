@@ -16,6 +16,7 @@ import {
   LondonMacroPanel,
   VolumeProfilePanel,
   VwapBandPanel,
+  SmcConfluencePanel,
   WatchdogSplitPanel,
 } from "@/components/engine-safeguards-panel";
 
@@ -57,6 +58,7 @@ export default function GuardsTrailsPage() {
       <LondonMacroPanel />
       <VolumeProfilePanel />
       <VwapBandPanel />
+      <SmcConfluencePanel />
       <EngineSafeguardsPanel />
       <GuardFireRatesPanel />
       <SkippedTradesPanel />

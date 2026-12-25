@@ -1500,6 +1500,12 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
           return vwapBandHealth();
         } catch { return null; }
       })(),
+      smcConfluence: await (async () => {
+        try {
+          const { smcConfluenceHealth } = await import('./services/smc-confluence');
+          return smcConfluenceHealth();
+        } catch { return null; }
+      })(),
       polymarketLoops: await (async () => {
         try {
           const { polymarketLoopsState } = await import('./services/polymarket-loops');
@@ -25128,6 +25134,11 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         // Dec 25 VWAP band exhaustion shadow pack (read-only; VWAP_BAND=off).
         const { getVwapBand } = await import('./services/vwap-band-exhaustion');
         return res.json({ vwapBand: await getVwapBand((req.user as User).id, Number(req.query.days) || 90) });
+      }
+      if (String(req.query.view || '') === 'smc-confluence') {
+        // Dec 25 SMC confluence shadow pack, gaps only (read-only; SMC_CONFLUENCE=off).
+        const { getSmcConfluence } = await import('./services/smc-confluence');
+        return res.json({ smcConfluence: await getSmcConfluence((req.user as User).id, Number(req.query.days) || 90) });
       }
       if (String(req.query.view || '') === 'settings') {
         const { getSettingsOverview } = await import('./services/settings-overview');
