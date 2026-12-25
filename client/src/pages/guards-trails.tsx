@@ -11,6 +11,7 @@ import {
   PromotedRulesPanel,
   SkippedTradesPanel,
   TrailStudyPanel,
+  RulerAuditPanel,
   WatchdogSplitPanel,
 } from "@/components/engine-safeguards-panel";
 
@@ -47,6 +48,7 @@ export default function GuardsTrailsPage() {
       </div>
 
       <WatchdogSplitPanel />
+      <RulerAuditPanel />
       <EngineSafeguardsPanel />
       <GuardFireRatesPanel />
       <SkippedTradesPanel />
