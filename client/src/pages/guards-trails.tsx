@@ -15,6 +15,7 @@ import {
   GoldAplusPanel,
   LondonMacroPanel,
   VolumeProfilePanel,
+  VwapBandPanel,
   WatchdogSplitPanel,
 } from "@/components/engine-safeguards-panel";
 
@@ -55,6 +56,7 @@ export default function GuardsTrailsPage() {
       <GoldAplusPanel />
       <LondonMacroPanel />
       <VolumeProfilePanel />
+      <VwapBandPanel />
       <EngineSafeguardsPanel />
       <GuardFireRatesPanel />
       <SkippedTradesPanel />
