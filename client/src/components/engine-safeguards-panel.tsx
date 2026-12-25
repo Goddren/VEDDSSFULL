@@ -1528,3 +1528,52 @@ export function GoldAplusPanel({ className = "" }: { className?: string }) {
     </div>
   );
 }
+
+// London Macro shadow pack (Dec 25): ICT 2:33 ET window, Asia sweep → NY bias.
+type MacroCellT = { key: string; n: number; winRate: number | null; avgR: number | null; meetsFloor: boolean };
+type MacroPayloadT = { macro: {
+  enabled: boolean; windowDays: number; verdict: string;
+  counts: { fxCloses: number; fxCandidates: number; kalshiStampOnly: number; levelsKnown: number };
+  windows: MacroCellT[]; sweepBias: MacroCellT[]; noSweep: MacroCellT[];
+  premiumDiscount: MacroCellT[]; nyFollowThrough: MacroCellT[]; kalshiWindows: MacroCellT[];
+} };
+export function LondonMacroPanel({ className = "" }: { className?: string }) {
+  const { data } = useQuery<MacroPayloadT>({
+    queryKey: ["/api/engine/guard-events?view=london-macro&days=90"],
+    refetchInterval: 300000,
+  });
+  if (!data?.macro) return null;
+  const m = data.macro;
+  const fmtR = (v: number | null) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}R`);
+  const line = (cells: MacroCellT[], empty: string) => cells.length
+    ? cells.slice(0, 8).map((c) => `${c.key} n=${c.n}${c.meetsFloor ? "" : " (thin)"} avg ${fmtR(c.avgR)}`).join(" · ")
+    : empty;
+  return (
+    <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="london-macro-panel">
+      <PanelHeader
+        icon={<Activity className="w-4 h-4" />}
+        tint="bg-sky-500/15 text-sky-300"
+        title="London Macro — Asia sweep shadow proof"
+        subtitle="2:33–3:00 AM ET window, Asia high/low + midnight open, sweep side sets NY bias, no sweep = no trade. Read-only — nothing here moves a gate."
+        explainer={<InfoExplainer title="London Macro shadow pack" accent="border-l-sky-300/60">
+          <p>Every FX close is stamped by macro window. When Asia/midnight levels are known, a sweep of Asia low below midnight reads low-of-day → NY bias long, mirror for high. No sweep by 3:00 ET is its own cohort.</p>
+          <p>Levels never stored read unknown — unknown is a gap to stamp, not a no-sweep claim. Kalshi perps are stamp-only: timing transfer is measured, never assumed. Bias cohorts need 50 closes before any claim.</p>
+        </InfoExplainer>}
+      />
+      {!m.enabled ? (
+        <div className="text-[10px] text-gray-500">London Macro pack is switched off (LONDON_MACRO=off).</div>
+      ) : (
+        <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
+          <div><span className="text-gray-200 font-semibold">{m.windowDays}d macro:</span> FX {m.counts.fxCloses} deduped closes · {m.counts.fxCandidates} candidates · levels known {m.counts.levelsKnown} · Kalshi stamp-only {m.counts.kalshiStampOnly}</div>
+          <div className="text-amber-200">{m.verdict}</div>
+          <div><span className="text-gray-500">Macro windows (30 floor):</span> {line(m.windows, "no FX closes yet — honest zero")}</div>
+          <div><span className="text-gray-500">Sweep → NY bias (50 floor):</span> {line(m.sweepBias, "unknown — no Asia/midnight stamps yet")}</div>
+          <div><span className="text-gray-500">No-sweep cohort (50 floor):</span> {line(m.noSweep, "unknown — levels not stamped yet")}</div>
+          <div><span className="text-gray-500">Premium/discount vs midnight:</span> {line(m.premiumDiscount, "unknown — no midnight stamps yet")}</div>
+          <div><span className="text-gray-500">NY follow-through (50 floor):</span> {line(m.nyFollowThrough, "no NY-session closes with bias yet")}</div>
+          <div><span className="text-gray-500">Kalshi windows (stamp-only):</span> {line(m.kalshiWindows, "no Kalshi closes yet")}</div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1482,6 +1482,12 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
           return goldAplusHealth();
         } catch { return null; }
       })(),
+      londonMacro: await (async () => {
+        try {
+          const { londonMacroHealth } = await import('./services/london-macro');
+          return londonMacroHealth();
+        } catch { return null; }
+      })(),
       polymarketLoops: await (async () => {
         try {
           const { polymarketLoopsState } = await import('./services/polymarket-loops');
@@ -25095,6 +25101,11 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         // Dec 25 gold A+ checklist shadow pack (read-only; GOLD_APLUS=off).
         const { getGoldAplus } = await import('./services/gold-aplus');
         return res.json({ gold: await getGoldAplus((req.user as User).id, Number(req.query.days) || 90) });
+      }
+      if (String(req.query.view || '') === 'london-macro') {
+        // Dec 25 London Macro shadow pack (read-only; LONDON_MACRO=off).
+        const { getLondonMacro } = await import('./services/london-macro');
+        return res.json({ macro: await getLondonMacro((req.user as User).id, Number(req.query.days) || 90) });
       }
       if (String(req.query.view || '') === 'settings') {
         const { getSettingsOverview } = await import('./services/settings-overview');

@@ -13,6 +13,7 @@ import {
   TrailStudyPanel,
   RulerAuditPanel,
   GoldAplusPanel,
+  LondonMacroPanel,
   WatchdogSplitPanel,
 } from "@/components/engine-safeguards-panel";
 
@@ -51,6 +52,7 @@ export default function GuardsTrailsPage() {
       <WatchdogSplitPanel />
       <RulerAuditPanel />
       <GoldAplusPanel />
+      <LondonMacroPanel />
       <EngineSafeguardsPanel />
       <GuardFireRatesPanel />
       <SkippedTradesPanel />
