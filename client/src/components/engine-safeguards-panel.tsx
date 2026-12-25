@@ -1577,3 +1577,52 @@ export function LondonMacroPanel({ className = "" }: { className?: string }) {
     </div>
   );
 }
+
+// Volume Profile exhaustion/absorption shadow pack (Dec 25): POC hold ruler.
+type VpCellT = { key: string; n: number; winRate: number | null; avgR: number | null; meetsFloor: boolean };
+type VpPayloadT = { volumeProfile: {
+  enabled: boolean; windowDays: number; verdict: string;
+  counts: { kalshiPerp: number; crypto: number; fx: number; sol: number; fxCandidates: number; pocKnown: number; exhaustionKnown: number; absorptionKnown: number };
+  position: VpCellT[]; rubberBand: VpCellT[]; exhaustion: VpCellT[];
+  absorption: VpCellT[]; pocHold: VpCellT[]; baseline: VpCellT[];
+} };
+export function VolumeProfilePanel({ className = "" }: { className?: string }) {
+  const { data } = useQuery<VpPayloadT>({
+    queryKey: ["/api/engine/guard-events?view=volume-profile&days=90"],
+    refetchInterval: 300000,
+  });
+  if (!data?.volumeProfile) return null;
+  const v = data.volumeProfile;
+  const fmtR = (n: number | null) => (n == null ? "—" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}R`);
+  const line = (cells: VpCellT[], empty: string) => cells.length
+    ? cells.slice(0, 8).map((c) => `${c.key} n=${c.n}${c.meetsFloor ? "" : " (thin)"} avg ${fmtR(c.avgR)}`).join(" · ")
+    : empty;
+  return (
+    <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="volume-profile-panel">
+      <PanelHeader
+        icon={<Activity className="w-4 h-4" />}
+        tint="bg-violet-500/15 text-violet-300"
+        title="Volume Profile — exhaustion / absorption shadow proof"
+        subtitle="New highs on declining volume = exhaustion, rubber-band back to POC. Heavy selling at POC that holds = absorption, buy the hold. Slice through POC = stay out. Read-only — nothing here moves a gate."
+        explainer={<InfoExplainer title="Volume profile shadow pack" accent="border-l-violet-300/60">
+          <p>Kalshi perps first — real exchange volume, POC/VAH/VAL already stamped. Crypto next (delta is a buy-share proxy, labeled). FX volume is tick proxy-volume, labeled proxy. Sol last — DEX volume can be wash/thin.</p>
+          <p>Push-by-push volumes and heavy-at-POC were never stored, so exhaustion/absorption read unknown until candidate stamps land — unknown is a gap, not a setup. POC-hold cohorts need 50 closes per lane before any claim.</p>
+        </InfoExplainer>}
+      />
+      {!v.enabled ? (
+        <div className="text-[10px] text-gray-500">Volume Profile pack is switched off (VOLUME_PROFILE=off).</div>
+      ) : (
+        <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
+          <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> Kalshi {v.counts.kalshiPerp} · crypto {v.counts.crypto} · FX {v.counts.fx} (proxy-volume, {v.counts.fxCandidates} candidates) · Sol {v.counts.sol} · POC known {v.counts.pocKnown} · exhaustion known {v.counts.exhaustionKnown} · absorption known {v.counts.absorptionKnown}</div>
+          <div className="text-amber-200">{v.verdict}</div>
+          <div><span className="text-gray-500">Value position (30 floor):</span> {line(v.position, "no closes yet — honest zero")}</div>
+          <div><span className="text-gray-500">Rubber-band stretch vs POC:</span> {line(v.rubberBand, "unknown — no POC/ATR stamps yet")}</div>
+          <div><span className="text-gray-500">Exhaustion (3 pushes):</span> {line(v.exhaustion, "unknown — push volumes not stamped yet")}</div>
+          <div><span className="text-gray-500">Absorption at POC:</span> {line(v.absorption, "unknown — heavy-at-POC not stamped yet")}</div>
+          <div><span className="text-gray-500">POC-hold cohort (50/lane floor):</span> {line(v.pocHold, "unknown — no sequence stamps yet")}</div>
+          <div><span className="text-gray-500">VP/order-flow baselines:</span> {line(v.baseline, "no baseline closes yet")}</div>
+        </div>
+      )}
+    </div>
+  );
+}
