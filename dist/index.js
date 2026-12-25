@@ -43279,9 +43279,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "fe6aba1d-dirty";
-    BUILD_BRANCH = "feat/ruler-shadow-audit-pack";
-    BUILT_AT = "2026-12-25T11:12:53.633Z";
+    BUILD_COMMIT = "c47b45e9-dirty";
+    BUILD_BRANCH = "feat/gold-aplus-checklist-shadow";
+    BUILT_AT = "2026-12-25T11:35:05.596Z";
   }
 });
 
@@ -90657,6 +90657,323 @@ var init_ruler_audit = __esm({
   }
 });
 
+// server/services/gold-aplus.ts
+var gold_aplus_exports = {};
+__export(gold_aplus_exports, {
+  GOLD_CHECKLIST: () => GOLD_CHECKLIST,
+  GOLD_MIN_ARM: () => GOLD_MIN_ARM,
+  GOLD_MIN_CELL: () => GOLD_MIN_CELL,
+  GOLD_SEQUENCE: () => GOLD_SEQUENCE,
+  ensureGoldTables: () => ensureGoldTables,
+  getGoldAplus: () => getGoldAplus,
+  goldAplusHealth: () => goldAplusHealth,
+  goldAplusOn: () => goldAplusOn,
+  goldEntryArm: () => goldEntryArm,
+  goldSequenceState: () => goldSequenceState,
+  gradeTelegramSignal: () => gradeTelegramSignal,
+  scoreGoldChecklist: () => scoreGoldChecklist,
+  smtAlignment: () => smtAlignment,
+  stampGoldCandidate: () => stampGoldCandidate
+});
+function scoreGoldChecklist(input) {
+  const c = input.context && typeof input.context === "object" ? input.context : {};
+  const smc = String(input.smcVerdict ?? c.smc_verdict ?? c.smc ?? "").toUpperCase();
+  const rr = input.plannedRr != null && Number.isFinite(Number(input.plannedRr)) ? Number(input.plannedRr) : input.entry != null && input.stop != null && input.target != null && Number(input.entry) !== Number(input.stop) ? Math.abs(Number(input.target) - Number(input.entry)) / Math.abs(Number(input.entry) - Number(input.stop)) : null;
+  const items = {
+    htf_bias: input.htfAligned != null ? boolItem(input.htfAligned) : ctxBool(c, "htf_bias", "htf_aligned", "htfAligned"),
+    m15_order_flow: ctxBool(c, "m15_order_flow", "order_flow_15m") !== "unknown" ? ctxBool(c, "m15_order_flow", "order_flow_15m") : smc ? smc.includes("PASS") ? "missing" : "present" : String(input.timeframe ?? "").toUpperCase() === "M15" ? "present" : "unknown",
+    htf_key_level: ctxBool(c, "htf_key_level", "key_level_htf", "at_key_level"),
+    first_sweep: ctxBool(c, "first_sweep", "liquidity_sweep", "sweep"),
+    m1_shift: ctxBool(c, "m1_shift", "order_flow_shift_1m", "shift_1m"),
+    second_hunt_smt: ctxBool(c, "second_hunt", "second_stop_hunt", "smt", "smt_divergence"),
+    ltf_key_level: ctxBool(c, "ltf_key_level", "key_level_ltf"),
+    ifvg_confirmation: ctxBool(c, "ifvg", "ifvg_confirmation", "breaker", "order_block", "ob_confirmation"),
+    stop_defined: input.stop != null && Number.isFinite(Number(input.stop)) && Number(input.stop) > 0 ? "present" : ctxBool(c, "stop_defined"),
+    target_1to2: rr == null ? "unknown" : rr >= 2 ? "present" : "missing"
+  };
+  const vals = Object.values(items);
+  const score = vals.filter((v2) => v2 === "present").length;
+  const known = vals.filter((v2) => v2 !== "unknown").length;
+  const band = known < 5 ? "insufficient_known" : score >= 8 ? "aplus_8plus" : score >= 5 ? "mid_5_7" : "low_under5";
+  return { items, score, known, band };
+}
+function goldSequenceState(events) {
+  const norm5 = (e) => {
+    const s = e.toLowerCase();
+    if (s.includes("ifvg") || s.includes("breaker") || s.includes("inversion")) return "ifvg";
+    if (s.includes("second") || s.includes("hunt") || s.includes("smt")) return "second_hunt";
+    if (s.includes("shift") || s.includes("mss") || s.includes("choch")) return "shift";
+    if (s.includes("sweep") || s.includes("grab")) return "sweep";
+    return s;
+  };
+  const completed = [];
+  for (const raw of events) {
+    if (!raw) continue;
+    const e = norm5(String(raw));
+    if (e === GOLD_SEQUENCE[completed.length]) completed.push(e);
+  }
+  return {
+    completed,
+    complete: completed.length === GOLD_SEQUENCE.length,
+    stage: completed.length === GOLD_SEQUENCE.length ? "complete" : completed.length === 0 ? "waiting_sweep" : `waiting_${GOLD_SEQUENCE[completed.length]}`
+  };
+}
+function smtAlignment(direction, xagTrend, dxyTrend) {
+  const long = /^(BUY|LONG)/i.test(String(direction || ""));
+  const short = /^(SELL|SHORT)/i.test(String(direction || ""));
+  if (!long && !short) return "unknown";
+  const votes = [];
+  const xag = String(xagTrend || "").toUpperCase();
+  const dxy = String(dxyTrend || "").toUpperCase();
+  if (xag === "UP" || xag === "DOWN") votes.push(xag === "UP" === long);
+  if (dxy === "UP" || dxy === "DOWN") votes.push(dxy === "DOWN" === long);
+  if (!votes.length) return "unknown";
+  return votes.every(Boolean) ? "aligned" : votes.some(Boolean) ? "mixed" : "divergent";
+}
+function goldEntryArm(raw) {
+  const s = String(raw || "").toLowerCase();
+  if (s.includes("1m") || s.includes("m1")) return "m1_shift_confirm";
+  if (s.includes("retest")) return "retest";
+  if (s.includes("pullback")) return "pullback";
+  return "m15_control";
+}
+function gradeTelegramSignal(sig2) {
+  const scored = scoreGoldChecklist({
+    direction: sig2.direction,
+    entry: sig2.entry,
+    stop: sig2.stopLoss,
+    target: sig2.takeProfit,
+    context: sig2.context ?? null
+  });
+  const rr = sig2.entry != null && sig2.stopLoss != null && sig2.takeProfit != null && Number(sig2.entry) !== Number(sig2.stopLoss) ? Math.round(Math.abs(Number(sig2.takeProfit) - Number(sig2.entry)) / Math.abs(Number(sig2.entry) - Number(sig2.stopLoss)) * 100) / 100 : null;
+  return { ...scored, rr };
+}
+function ensureGoldTables() {
+  if (!_ensured21) {
+    _ensured21 = pool.query(`CREATE TABLE IF NOT EXISTS gold_aplus_stamps (
+      id serial PRIMARY KEY, symbol text NOT NULL DEFAULT 'XAUUSD',
+      direction text, sequence_events jsonb, xag_trend text, dxy_trend text,
+      smt text, checklist jsonb, stamped_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS gold_aplus_stamps_at ON gold_aplus_stamps (stamped_at DESC)`)).then(() => void 0).catch((e) => {
+      _ensured21 = null;
+      throw e;
+    });
+  }
+  return _ensured21;
+}
+function stampGoldCandidate(input) {
+  if (!goldAplusOn()) return Promise.resolve();
+  const smt = smtAlignment(input.direction, input.xagTrend, input.dxyTrend);
+  const checklist = input.checklist ? scoreGoldChecklist(input.checklist) : null;
+  return ensureGoldTables().then(() => pool.query(
+    `INSERT INTO gold_aplus_stamps (direction, sequence_events, xag_trend, dxy_trend, smt, checklist)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+    [
+      input.direction ?? null,
+      JSON.stringify(input.sequenceEvents ?? []),
+      input.xagTrend ?? null,
+      input.dxyTrend ?? null,
+      smt,
+      checklist ? JSON.stringify(checklist) : null
+    ]
+  )).then(() => void 0).catch(() => {
+  });
+}
+async function getGoldAplus(userId, days = 90) {
+  const d = Math.max(1, Math.min(180, days));
+  const out = emptyReport2(d);
+  if (!out.enabled) return out;
+  const rows = [];
+  const mkRow = (p2) => ({
+    lane: "fx",
+    strategy: "gold_continuation",
+    symbol: "XAUUSD",
+    direction: "",
+    day: "",
+    r: null,
+    regime: "unknown",
+    session: "unknown",
+    grade: null,
+    entryArm: "m15_control",
+    macroAlign: "unknown",
+    trap: null,
+    band: p2.checklist.band,
+    score: p2.checklist.score,
+    known: p2.checklist.known,
+    items: p2.checklist.items,
+    sequenceComplete: false,
+    smt: "unknown",
+    ...p2
+  });
+  try {
+    const { rows: fx } = await pool.query(
+      `SELECT direction, realised_rr AS r, timeframe, htf_aligned, smc_verdict,
+              ict_macro_valid, planned_rr, entry_price, stop_loss, take_profit,
+              (closed_at AT TIME ZONE 'UTC')::date::text AS day
+         FROM fx_brain_outcomes
+        WHERE user_id=$1 AND upper(symbol) LIKE 'XAU%'
+          AND closed_at > now() - ($2 || ' days')::interval
+          AND realised_rr IS NOT NULL ORDER BY closed_at ASC`,
+      [userId, String(d)]
+    );
+    for (const x of fx) rows.push(mkRow({
+      direction: String(x.direction),
+      day: String(x.day),
+      r: Number(x.r),
+      checklist: scoreGoldChecklist({
+        direction: x.direction,
+        htfAligned: x.htf_aligned,
+        smcVerdict: x.smc_verdict,
+        ictMacroValid: x.ict_macro_valid,
+        timeframe: x.timeframe,
+        plannedRr: x.planned_rr,
+        entry: x.entry_price,
+        stop: x.stop_loss,
+        target: x.take_profit
+      })
+    }));
+  } catch {
+  }
+  let candidates = 0;
+  try {
+    const { rows: dec } = await pool.query(
+      `SELECT direction, r_multiple AS r, context, setup,
+              (created_at AT TIME ZONE 'UTC')::date::text AS day
+         FROM fx_model_decisions
+        WHERE user_id=$1 AND upper(symbol) LIKE 'XAU%'
+          AND created_at > now() - ($2 || ' days')::interval
+        ORDER BY created_at ASC`,
+      [userId, String(d)]
+    );
+    candidates = dec.length;
+    for (const x of dec) {
+      if (x.r == null) continue;
+      const ctx = x.context && typeof x.context === "object" ? x.context : {};
+      const seq2 = goldSequenceState(Array.isArray(ctx.sequence_events) ? ctx.sequence_events : []);
+      rows.push(mkRow({
+        direction: String(x.direction || ""),
+        day: String(x.day),
+        r: Number(x.r),
+        entryArm: goldEntryArm(ctx.entry_method ?? ctx.entry_arm ?? x.setup),
+        sequenceComplete: seq2.complete,
+        smt: smtAlignment(x.direction, ctx.xag_trend ?? ctx.silver_trend, ctx.dxy_trend),
+        checklist: scoreGoldChecklist({ direction: x.direction, context: ctx })
+      }));
+    }
+  } catch {
+  }
+  const seen = /* @__PURE__ */ new Set();
+  const deduped = [];
+  for (const r of rows) {
+    const k2 = `${r.direction.toUpperCase()}|${r.day}`;
+    if (seen.has(k2)) continue;
+    seen.add(k2);
+    deduped.push(r);
+  }
+  out.counts.goldCloses = deduped.length;
+  out.counts.goldCandidates = candidates;
+  out.bands = aggregateCells(deduped, (r) => `gold:${r.band}`, GOLD_MIN_CELL);
+  out.perItem = GOLD_CHECKLIST.flatMap((item) => aggregateCells(deduped, (r) => `${item}:${r.items[item]}`, GOLD_MIN_CELL).filter((c) => c.key.startsWith(`${item}:`)));
+  out.sequence = aggregateCells(
+    deduped,
+    (r) => `gold_continuation:${r.sequenceComplete ? "sequence_complete" : "sequence_partial_unknown"}`,
+    GOLD_MIN_ARM
+  );
+  out.smt = aggregateCells(deduped, (r) => `smt:${r.smt}`, GOLD_MIN_CELL);
+  out.entryArms = aggregateCells(deduped, (r) => `gold:${r.entryArm}`, GOLD_MIN_ARM);
+  try {
+    const { rows: tg } = await pool.query(
+      `SELECT direction, entry_price, stop_loss, take_profit, status, paper_trade_id
+         FROM telegram_signals
+        WHERE created_at > now() - ($1 || ' days')::interval`,
+      [String(d)]
+    );
+    out.counts.telegramSignals = tg.length;
+    out.counts.telegramGraded = tg.filter((t) => t.paper_trade_id != null).length;
+    for (const t of tg) {
+      out.telegram.byStatus[String(t.status)] = (out.telegram.byStatus[String(t.status)] ?? 0) + 1;
+      const g = gradeTelegramSignal({
+        direction: t.direction,
+        entry: t.entry_price,
+        stopLoss: t.stop_loss,
+        takeProfit: t.take_profit
+      });
+      out.telegram.bands[g.band] = (out.telegram.bands[g.band] ?? 0) + 1;
+    }
+  } catch {
+  }
+  try {
+    await registerTrial({
+      userId,
+      lane: "fx",
+      strategy: "gold_continuation",
+      kind: "gold_aplus_sequence",
+      variantKey: "gold_continuation:sweep_shift_hunt_ifvg",
+      hypothesis: "XAUUSD A+ sequence (sweep\u21921m shift\u2192second hunt/SMT\u2192IFVG, 8+/10 checklist) beats partial-sequence gold in shadow",
+      sampleTarget: GOLD_MIN_ARM,
+      stopRule: "forward shadow only; no gate/sizing/live use without 50 fresh closes + owner tap",
+      params: { checklist: [...GOLD_CHECKLIST], sequence: [...GOLD_SEQUENCE] }
+    });
+  } catch {
+  }
+  const aplus = out.bands.find((b) => b.key === "gold:aplus_8plus");
+  out.verdict = !deduped.length ? "No gold closes in window \u2014 honest zero, nothing claimed." : aplus?.meetsFloor ? `A+ band floored: n=${aplus.n}, avg ${aplus.avgR}R \u2014 shadow evidence only, forward cohort + owner tap before any live talk.` : `Gold closes n=${deduped.length} deduped; A+ 8+/10 band ${aplus ? `n=${aplus.n}` : "n=0"} \u2014 below ${GOLD_MIN_CELL} floor, no claim yet. Unknown checklist items are the gap to stamp, not proof either way.`;
+  return out;
+}
+function goldAplusHealth() {
+  return {
+    enabled: goldAplusOn(),
+    strategy: "gold_continuation",
+    floors: { cell: GOLD_MIN_CELL, arm: GOLD_MIN_ARM },
+    note: "gold A+ checklist shadow: 10-item XAUUSD scorer, sweep\u2192shift\u2192hunt\u2192IFVG sequence, SMT warn-only, 1m arm, Telegram grade hook \u2014 read-only, GOLD_APLUS=off kills"
+  };
+}
+var goldAplusOn, GOLD_MIN_CELL, GOLD_MIN_ARM, GOLD_CHECKLIST, boolItem, ctxBool, GOLD_SEQUENCE, _ensured21, emptyReport2;
+var init_gold_aplus = __esm({
+  "server/services/gold-aplus.ts"() {
+    "use strict";
+    init_db();
+    init_ruler_audit();
+    init_experiment_registry();
+    goldAplusOn = () => process.env.GOLD_APLUS !== "off";
+    GOLD_MIN_CELL = 30;
+    GOLD_MIN_ARM = 50;
+    GOLD_CHECKLIST = [
+      "htf_bias",
+      "m15_order_flow",
+      "htf_key_level",
+      "first_sweep",
+      "m1_shift",
+      "second_hunt_smt",
+      "ltf_key_level",
+      "ifvg_confirmation",
+      "stop_defined",
+      "target_1to2"
+    ];
+    boolItem = (v2) => v2 === true || v2 === "true" || v2 === 1 ? "present" : v2 === false || v2 === "false" || v2 === 0 ? "missing" : "unknown";
+    ctxBool = (c, ...keys) => {
+      for (const k2 of keys) if (c[k2] !== void 0 && c[k2] !== null) return boolItem(c[k2]);
+      return "unknown";
+    };
+    GOLD_SEQUENCE = ["sweep", "shift", "second_hunt", "ifvg"];
+    _ensured21 = null;
+    emptyReport2 = (days) => ({
+      enabled: goldAplusOn(),
+      windowDays: days,
+      strategy: "gold_continuation",
+      floors: { cell: GOLD_MIN_CELL, arm: GOLD_MIN_ARM },
+      counts: { goldCloses: 0, goldCandidates: 0, telegramSignals: 0, telegramGraded: 0 },
+      bands: [],
+      perItem: [],
+      sequence: [],
+      smt: [],
+      entryArms: [],
+      telegram: { byStatus: {}, bands: {}, note: "checklist grade hooks each parsed signal; first graded signal is proof" },
+      verdict: "No gold closes in window \u2014 honest zero, nothing claimed.",
+      note: "shadow only: scorer + gold_continuation sequence + SMT warn + 1m arm; unknown items stay unknown; GOLD_APLUS=off kills"
+    });
+  }
+});
+
 // server/services/persona-content-engine.ts
 var persona_content_engine_exports = {};
 __export(persona_content_engine_exports, {
@@ -95245,19 +95562,19 @@ __export(prediction_grades_exports, {
   startPredictionGradeResolver: () => startPredictionGradeResolver
 });
 function ensureTable7() {
-  if (!_ensured21) {
-    _ensured21 = pool.query(`CREATE TABLE IF NOT EXISTS prediction_grades (
+  if (!_ensured22) {
+    _ensured22 = pool.query(`CREATE TABLE IF NOT EXISTS prediction_grades (
       id serial PRIMARY KEY, user_id int NOT NULL, kind text NOT NULL,
       strategy text NOT NULL, ref text NOT NULL, direction text,
       confidence double precision, entry_price double precision,
       context jsonb, created_at timestamptz NOT NULL DEFAULT now(),
       resolve_after timestamptz, resolved_at timestamptz,
       outcome text, r_multiple double precision)`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS prediction_grades_user_kind ON prediction_grades (user_id, kind, created_at)`)).then(() => void 0).catch((e) => {
-      _ensured21 = null;
+      _ensured22 = null;
       throw e;
     });
   }
-  return _ensured21;
+  return _ensured22;
 }
 function noteKalshiBracketContext(ev) {
   if (!ev) return;
@@ -95474,14 +95791,14 @@ async function predictionGradeSummaries(userId) {
     return [];
   }
 }
-var predictionGradesOn, _ensured21, _bracketCtx, _lastResolveByUser, _loopStarted4;
+var predictionGradesOn, _ensured22, _bracketCtx, _lastResolveByUser, _loopStarted4;
 var init_prediction_grades = __esm({
   "server/services/prediction-grades.ts"() {
     "use strict";
     init_db();
     init_win_mind();
     predictionGradesOn = () => process.env.PREDICTION_GRADES !== "off";
-    _ensured21 = null;
+    _ensured22 = null;
     _bracketCtx = null;
     _lastResolveByUser = /* @__PURE__ */ new Map();
     _loopStarted4 = false;
@@ -95490,18 +95807,18 @@ var init_prediction_grades = __esm({
 
 // server/services/kalshi-price-snapshots.ts
 function ensureKalshiPriceSnapshotTable() {
-  if (!_ensured22) {
-    _ensured22 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_price_snapshots (
+  if (!_ensured23) {
+    _ensured23 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_price_snapshots (
       id serial PRIMARY KEY, lane text NOT NULL, user_id int NOT NULL,
       market_ticker text NOT NULL, event_ticker text, series_ticker text,
       yes_bid_cents int, yes_ask_cents int, last_price_cents int,
       volume double precision, kind text NOT NULL DEFAULT 'interval',
       captured_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_price_snapshots_market_time ON kalshi_price_snapshots (market_ticker, captured_at)`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_price_snapshots_time ON kalshi_price_snapshots (captured_at)`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_price_snapshots_lane_user ON kalshi_price_snapshots (lane, user_id)`)).then(() => void 0).catch((e) => {
-      _ensured22 = null;
+      _ensured23 = null;
       throw e;
     });
   }
-  return _ensured22;
+  return _ensured23;
 }
 async function recordKalshiPriceSnapshots(rows) {
   if (!rows.length) return 0;
@@ -95565,12 +95882,12 @@ async function pruneKalshiPriceSnapshots(nowMs = Date.now()) {
     return -1;
   }
 }
-var _ensured22, centsOrNull, INTERVAL_RETENTION_DAYS, DECISION_RETENTION_DAYS, _lastPruneMs;
+var _ensured23, centsOrNull, INTERVAL_RETENTION_DAYS, DECISION_RETENTION_DAYS, _lastPruneMs;
 var init_kalshi_price_snapshots = __esm({
   "server/services/kalshi-price-snapshots.ts"() {
     "use strict";
     init_db();
-    _ensured22 = null;
+    _ensured23 = null;
     centsOrNull = (v2) => v2 == null || !Number.isFinite(v2) ? null : Math.round(v2);
     INTERVAL_RETENTION_DAYS = 45;
     DECISION_RETENTION_DAYS = 180;
@@ -121899,6 +122216,14 @@ async function registerRoutes(app2, existingServer) {
           return null;
         }
       })(),
+      goldAplus: await (async () => {
+        try {
+          const { goldAplusHealth: goldAplusHealth2 } = await Promise.resolve().then(() => (init_gold_aplus(), gold_aplus_exports));
+          return goldAplusHealth2();
+        } catch {
+          return null;
+        }
+      })(),
       polymarketLoops: await (async () => {
         try {
           const { polymarketLoopsState: polymarketLoopsState2 } = await Promise.resolve().then(() => (init_polymarket_loops(), polymarket_loops_exports));
@@ -141628,6 +141953,10 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       if (String(req.query.view || "") === "ruler-audit") {
         const { getRulerAudit: getRulerAudit2 } = await Promise.resolve().then(() => (init_ruler_audit(), ruler_audit_exports));
         return res2.json({ ruler: await getRulerAudit2(req.user.id, Number(req.query.days) || 90) });
+      }
+      if (String(req.query.view || "") === "gold-aplus") {
+        const { getGoldAplus: getGoldAplus2 } = await Promise.resolve().then(() => (init_gold_aplus(), gold_aplus_exports));
+        return res2.json({ gold: await getGoldAplus2(req.user.id, Number(req.query.days) || 90) });
       }
       if (String(req.query.view || "") === "settings") {
         const { getSettingsOverview: getSettingsOverview2 } = await Promise.resolve().then(() => (init_settings_overview(), settings_overview_exports));

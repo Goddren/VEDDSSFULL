@@ -1480,3 +1480,51 @@ export function RulerAuditPanel({ className = "" }: { className?: string }) {
     </div>
   );
 }
+
+// Gold A+ checklist shadow pack (Dec 25): 10-item XAUUSD scorer, read-only.
+type GoldCellT = { key: string; n: number; winRate: number | null; avgR: number | null; meetsFloor: boolean };
+type GoldPayloadT = { gold: {
+  enabled: boolean; windowDays: number; verdict: string;
+  counts: { goldCloses: number; goldCandidates: number; telegramSignals: number; telegramGraded: number };
+  bands: GoldCellT[]; sequence: GoldCellT[]; smt: GoldCellT[]; entryArms: GoldCellT[];
+  telegram: { byStatus: Record<string, number>; bands: Record<string, number>; note: string };
+} };
+export function GoldAplusPanel({ className = "" }: { className?: string }) {
+  const { data } = useQuery<GoldPayloadT>({
+    queryKey: ["/api/engine/guard-events?view=gold-aplus&days=90"],
+    refetchInterval: 300000,
+  });
+  if (!data?.gold) return null;
+  const g = data.gold;
+  const fmtR = (v: number | null) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}R`);
+  const line = (cells: GoldCellT[], empty: string) => cells.length
+    ? cells.slice(0, 8).map((c) => `${c.key} n=${c.n}${c.meetsFloor ? "" : " (thin)"} avg ${fmtR(c.avgR)}`).join(" · ")
+    : empty;
+  return (
+    <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="gold-aplus-panel">
+      <PanelHeader
+        icon={<Activity className="w-4 h-4" />}
+        tint="bg-yellow-500/15 text-yellow-300"
+        title="Gold A+ checklist — shadow proof"
+        subtitle="10 items in order: HTF bias, 15m flow, key level, sweep, 1m shift, second hunt/SMT, LTF level, IFVG, stop, 1:2. Read-only — nothing here moves a gate."
+        explainer={<InfoExplainer title="Gold A+ checklist shadow pack" accent="border-l-yellow-300/60">
+          <p>Every gold close is scored against the 10-item A+ sequence so we learn whether 8+/10 actually wins more. Items never stored read unknown — unknown is a gap to stamp, not proof.</p>
+          <p>The sweep → 1m shift → second hunt → IFVG sequence runs as shadow strategy gold_continuation with a 50-close screen. SMT divergence is warn-only. Telegram signals get checklist-graded; first graded signal is proof.</p>
+        </InfoExplainer>}
+      />
+      {!g.enabled ? (
+        <div className="text-[10px] text-gray-500">Gold A+ pack is switched off (GOLD_APLUS=off).</div>
+      ) : (
+        <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
+          <div><span className="text-gray-200 font-semibold">{g.windowDays}d gold:</span> {g.counts.goldCloses} deduped closes · {g.counts.goldCandidates} candidates · Telegram {g.counts.telegramSignals} signals / {g.counts.telegramGraded} graded</div>
+          <div className="text-amber-200">{g.verdict}</div>
+          <div><span className="text-gray-500">Score bands (30 floor):</span> {line(g.bands, "no gold closes yet — honest zero")}</div>
+          <div><span className="text-gray-500">Sequence (50 floor):</span> {line(g.sequence, "no sequence data yet")}</div>
+          <div><span className="text-gray-500">SMT warn-only:</span> {line(g.smt, "unknown — no SMT stamps yet")}</div>
+          <div><span className="text-gray-500">Entry arms (50/arm):</span> {line(g.entryArms, "no arm data yet")}</div>
+          <div><span className="text-gray-500">Telegram bands:</span> {Object.entries(g.telegram.bands).map(([k, v]) => `${k} ${v}`).join(" · ") || "none yet — login + first graded signal is proof"}</div>
+        </div>
+      )}
+    </div>
+  );
+}
