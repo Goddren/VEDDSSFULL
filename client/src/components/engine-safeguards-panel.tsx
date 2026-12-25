@@ -1428,3 +1428,55 @@ export function WatchdogSplitPanel({ className = "" }: { className?: string }) {
     </div>
   );
 }
+
+// Ruler shadow audit pack (Dec 25): 7 rulers, FX + Kalshi, read-only.
+type RulerCellT = { key: string; n: number; winRate: number | null; avgR: number | null; meetsFloor: boolean };
+type RulerPayloadT = { ruler: {
+  enabled: boolean; windowDays: number;
+  counts: { fx: number; kalshiPerp: number; blockedCounterfactuals: number };
+  regimeSessionMatrix: RulerCellT[]; entryArms: RulerCellT[];
+  macro: { cells: RulerCellT[]; note: string }; failedSetups: RulerCellT[];
+  asianOvernight: RulerCellT[];
+  gradeSeparation: { working: boolean; verdict: string };
+  hypotheses: { candidates: Array<{ key: string; n: number; avgR: number }>; registered: number; trialsSearched: number; deflatedZcrit: number | null };
+} };
+export function RulerAuditPanel({ className = "" }: { className?: string }) {
+  const { data } = useQuery<RulerPayloadT>({
+    queryKey: ["/api/engine/guard-events?view=ruler-audit&days=90"],
+    refetchInterval: 300000,
+  });
+  if (!data?.ruler) return null;
+  const r = data.ruler;
+  const fmtR = (v: number | null) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}R`);
+  const line = (cells: RulerCellT[], empty: string) => cells.length
+    ? cells.slice(0, 8).map((c) => `${c.key} n=${c.n}${c.meetsFloor ? "" : " (thin)"} avg ${fmtR(c.avgR)}`).join(" · ")
+    : empty;
+  return (
+    <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="ruler-audit-panel">
+      <PanelHeader
+        icon={<Activity className="w-4 h-4" />}
+        tint="bg-amber-500/15 text-amber-300"
+        title="Ruler audit — FX + Kalshi shadow proof"
+        subtitle="Seven rulers: regime/session, grade separation, entry arms, DXY warn, failed setups, hypothesis feeder, Asian/overnight. Read-only — nothing here moves a gate."
+        explainer={<InfoExplainer title="Ruler shadow audit pack" accent="border-l-amber-300/60">
+          <p>Every close is stamped by regime and session so we learn <b>when</b> a strategy works, not just whether. Cells need 30+ deduped closes before they can claim anything; entry arms need 50.</p>
+          <p>Grades only earn trust when A clearly beats C. DXY alignment is warn-only. Floored cells become registered hypotheses, so searching more ideas raises the proof bar instead of faking a winner.</p>
+        </InfoExplainer>}
+      />
+      {!r.enabled ? (
+        <div className="text-[10px] text-gray-500">Ruler audit is switched off (RULER_AUDIT=off).</div>
+      ) : (
+        <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
+          <div><span className="text-gray-200 font-semibold">{r.windowDays}d deduped:</span> FX {r.counts.fx} · Kalshi perp {r.counts.kalshiPerp} · blocked counterfactuals {r.counts.blockedCounterfactuals}</div>
+          <div><span className="text-gray-500">Regime × session:</span> {line(r.regimeSessionMatrix, "no closes yet — honest zero")}</div>
+          <div><span className={r.gradeSeparation.working ? "text-emerald-300" : "text-amber-200"}>{r.gradeSeparation.verdict}</span></div>
+          <div><span className="text-gray-500">Entry arms (50/arm floor):</span> {line(r.entryArms, "no arm data yet")}</div>
+          <div><span className="text-gray-500">DXY/macro warn-only:</span> {line(r.macro.cells, "unknown — no macro stamps yet")}</div>
+          <div><span className="text-gray-500">Failed setups:</span> {line(r.failedSetups, "no blocked counterfactuals yet")}</div>
+          <div><span className="text-gray-500">Asian/overnight:</span> {line(r.asianOvernight, "no Asian/overnight closes yet")}</div>
+          <div><span className="text-gray-500">Hypotheses:</span> {r.hypotheses.candidates.length} floored candidate(s), {r.hypotheses.registered} newly registered, {r.hypotheses.trialsSearched} trials searched, deflated z-bar {r.hypotheses.deflatedZcrit ?? "—"}</div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1470,6 +1470,12 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
       // — shadow + US + autonomous loops do not run, tables/data kept.
       // POLYMARKET_LOOPS=on re-enables. Surfaced here so a stopped lane
       // reads as held, never as silently dead.
+      rulerAudit: await (async () => {
+        try {
+          const { rulerAuditHealth } = await import('./services/ruler-audit');
+          return rulerAuditHealth();
+        } catch { return null; }
+      })(),
       polymarketLoops: await (async () => {
         try {
           const { polymarketLoopsState } = await import('./services/polymarket-loops');
@@ -25073,6 +25079,11 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
           getShadowGateCalibration(uid, Number(req.query.days) || 90),
         ]);
         return res.json({ split, calibration, holidayFence: holidayFenceState() });
+      }
+      if (String(req.query.view || '') === 'ruler-audit') {
+        // Dec 25 ruler shadow audit pack (read-only; RULER_AUDIT=off).
+        const { getRulerAudit } = await import('./services/ruler-audit');
+        return res.json({ ruler: await getRulerAudit((req.user as User).id, Number(req.query.days) || 90) });
       }
       if (String(req.query.view || '') === 'settings') {
         const { getSettingsOverview } = await import('./services/settings-overview');
