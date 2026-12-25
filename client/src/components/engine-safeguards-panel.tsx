@@ -1677,3 +1677,53 @@ export function VwapBandPanel({ className = "" }: { className?: string }) {
     </div>
   );
 }
+
+// SMC confluence shadow pack (Dec 25, after #267 + VWAP): gaps only —
+// the 4 concepts already run in every lane; this grades the sequence.
+type SmcCellT = { key: string; n: number; winRate: number | null; avgR: number | null; meetsFloor: boolean };
+type SmcPayloadT = { smcConfluence: {
+  enabled: boolean; windowDays: number; verdict: string; fillClaim: string;
+  counts: { kalshiPerp: number; crypto: number; fx: number; sol: number; fxCandidates: number; labelKnown: number; sweepKnown: number; fillMeasured: number; fillFully: number; sequenceKnown: number };
+  structureLabel: SmcCellT[]; sweepQuality: SmcCellT[]; fvgFill: SmcCellT[];
+  sequence: SmcCellT[]; baseline: SmcCellT[];
+} };
+export function SmcConfluencePanel({ className = "" }: { className?: string }) {
+  const { data } = useQuery<SmcPayloadT>({
+    queryKey: ["/api/engine/guard-events?view=smc-confluence&days=90"],
+    refetchInterval: 300000,
+  });
+  if (!data?.smcConfluence) return null;
+  const v = data.smcConfluence;
+  const fmtR = (n: number | null) => (n == null ? "—" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}R`);
+  const line = (cells: SmcCellT[], empty: string) => cells.length
+    ? cells.slice(0, 8).map((c) => `${c.key} n=${c.n}${c.meetsFloor ? "" : " (thin)"} avg ${fmtR(c.avgR)}`).join(" · ")
+    : empty;
+  return (
+    <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="smc-confluence-panel">
+      <PanelHeader
+        icon={<Activity className="w-4 h-4" />}
+        tint="bg-emerald-500/15 text-emerald-300"
+        title="SMC Confluence — sequence shadow proof"
+        subtitle="FVG, liquidity sweep, BOS/CHoCH and order blocks already run in every lane. This pack grades what was missing: sweep → structure break → FVG/OB retest scored 0–4, CHoCH reversal vs BOS continuation, long-wick sweep quality, and the FVG 90%-fill claim measured instead of repeated. Read-only — nothing here moves a gate."
+        explainer={<InfoExplainer title="SMC confluence shadow pack" accent="border-l-emerald-300/60">
+          <p>The 4 Smart Money Concepts already run in every lane (ict_fvg / ict_liquidity_sweep / ict_bos / ict_order_blocks) — baselines below are those live shadow closes, nothing rebuilt.</p>
+          <p>Sequence legs, prior trend, gap fills and sweep wicks were never stored together, so confluence reads unknown until candidate stamps land — unknown is a gap, not a setup. Sequence cohorts need 50 closes per lane before any claim.</p>
+        </InfoExplainer>}
+      />
+      {!v.enabled ? (
+        <div className="text-[10px] text-gray-500">SMC Confluence pack is switched off (SMC_CONFLUENCE=off).</div>
+      ) : (
+        <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
+          <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> Kalshi {v.counts.kalshiPerp} · crypto {v.counts.crypto} · FX {v.counts.fx} ({v.counts.fxCandidates} candidates) · Sol {v.counts.sol} · label known {v.counts.labelKnown} · sweep known {v.counts.sweepKnown} · sequence known {v.counts.sequenceKnown}</div>
+          <div className="text-amber-200">{v.verdict}</div>
+          <div className="text-amber-200">{v.fillClaim} (measured {v.counts.fillMeasured}, fully filled {v.counts.fillFully})</div>
+          <div><span className="text-gray-500">Sequence score 0–4 (50/lane floor):</span> {line(v.sequence, "unknown — legs not stamped together yet")}</div>
+          <div><span className="text-gray-500">CHoCH vs BOS label (30 floor):</span> {line(v.structureLabel, "unknown — prior trend not stamped yet")}</div>
+          <div><span className="text-gray-500">Long-wick sweep quality:</span> {line(v.sweepQuality, "unknown — sweep candles not stamped yet")}</div>
+          <div><span className="text-gray-500">FVG fill:</span> {line(v.fvgFill, "unknown — no measured gaps yet")}</div>
+          <div><span className="text-gray-500">SMC baselines (already in brain):</span> {line(v.baseline, "no baseline closes yet")}</div>
+        </div>
+      )}
+    </div>
+  );
+}
