@@ -1494,6 +1494,12 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
           return volumeProfileHealth();
         } catch { return null; }
       })(),
+      vwapBand: await (async () => {
+        try {
+          const { vwapBandHealth } = await import('./services/vwap-band-exhaustion');
+          return vwapBandHealth();
+        } catch { return null; }
+      })(),
       polymarketLoops: await (async () => {
         try {
           const { polymarketLoopsState } = await import('./services/polymarket-loops');
@@ -25117,6 +25123,11 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         // Dec 25 volume profile exhaustion/absorption shadow pack (read-only; VOLUME_PROFILE=off).
         const { getVolumeProfile } = await import('./services/volume-profile-exhaustion');
         return res.json({ volumeProfile: await getVolumeProfile((req.user as User).id, Number(req.query.days) || 90) });
+      }
+      if (String(req.query.view || '') === 'vwap-band') {
+        // Dec 25 VWAP band exhaustion shadow pack (read-only; VWAP_BAND=off).
+        const { getVwapBand } = await import('./services/vwap-band-exhaustion');
+        return res.json({ vwapBand: await getVwapBand((req.user as User).id, Number(req.query.days) || 90) });
       }
       if (String(req.query.view || '') === 'settings') {
         const { getSettingsOverview } = await import('./services/settings-overview');

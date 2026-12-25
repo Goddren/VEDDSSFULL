@@ -1626,3 +1626,54 @@ export function VolumeProfilePanel({ className = "" }: { className?: string }) {
     </div>
   );
 }
+
+// VWAP band exhaustion shadow pack (Dec 25, after #267): fade the 3SD wick to POC.
+type VwapCellT = { key: string; n: number; winRate: number | null; avgR: number | null; meetsFloor: boolean };
+type VwapPayloadT = { vwapBand: {
+  enabled: boolean; windowDays: number; verdict: string;
+  laneAnchor: Record<string, string>;
+  counts: { kalshiPerp: number; crypto: number; fx: number; sol: number; fxCandidates: number; vwapKnown: number; bandKnown: number; pocKnown: number; exhaustionKnown: number; trendKnown: number };
+  band: VwapCellT[]; side: VwapCellT[]; exhaustion: VwapCellT[];
+  trendDay: VwapCellT[]; fade: VwapCellT[]; baseline: VwapCellT[];
+} };
+export function VwapBandPanel({ className = "" }: { className?: string }) {
+  const { data } = useQuery<VwapPayloadT>({
+    queryKey: ["/api/engine/guard-events?view=vwap-band&days=90"],
+    refetchInterval: 300000,
+  });
+  if (!data?.vwapBand) return null;
+  const v = data.vwapBand;
+  const fmtR = (n: number | null) => (n == null ? "—" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}R`);
+  const line = (cells: VwapCellT[], empty: string) => cells.length
+    ? cells.slice(0, 8).map((c) => `${c.key} n=${c.n}${c.meetsFloor ? "" : " (thin)"} avg ${fmtR(c.avgR)}`).join(" · ")
+    : empty;
+  return (
+    <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="vwap-band-panel">
+      <PanelHeader
+        icon={<Activity className="w-4 h-4" />}
+        tint="bg-cyan-500/15 text-cyan-300"
+        title="VWAP Bands — exhaustion fade shadow proof"
+        subtitle="Rallies run out at the outer bands: wick into 3SD + buyers failing + next candle can't go higher = fade, stop beyond the wick, target POC — not VWAP. Trend days ride the band: stay out. Read-only — nothing here moves a gate."
+        explainer={<InfoExplainer title="VWAP band shadow pack" accent="border-l-cyan-300/60">
+          <p>Session VWAP + 1/2/3 SD bands, anchored per lane: Kalshi US open (real volume first), crypto/Sol UTC day, FX London open on proxy tick volume (labeled proxy-volume). Sol last — DEX volume can be wash/thin. POC target reuses the volume-profile stamps.</p>
+          <p>Session VWAP/SD, wick extremes and next-candle failure were never stored, so band/exhaustion/trend-day read unknown until candidate stamps land — unknown is a gap, not a setup. Flow failure is a labeled proxy where footprint is unavailable. Fade cohorts need 50 closes per lane before any claim.</p>
+        </InfoExplainer>}
+      />
+      {!v.enabled ? (
+        <div className="text-[10px] text-gray-500">VWAP Band pack is switched off (VWAP_BAND=off).</div>
+      ) : (
+        <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
+          <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> Kalshi {v.counts.kalshiPerp} · crypto {v.counts.crypto} · FX {v.counts.fx} (proxy-volume, {v.counts.fxCandidates} candidates) · Sol {v.counts.sol} · VWAP known {v.counts.vwapKnown} · band known {v.counts.bandKnown} · POC known {v.counts.pocKnown} · exhaustion known {v.counts.exhaustionKnown} · trend-day known {v.counts.trendKnown}</div>
+          <div className="text-amber-200">{v.verdict}</div>
+          <div><span className="text-gray-500">Anchors:</span> Kalshi {v.laneAnchor.kalshi_perp} · crypto {v.laneAnchor.crypto} · FX {v.laneAnchor.fx} · Sol {v.laneAnchor.sol}</div>
+          <div><span className="text-gray-500">SD band (30 floor):</span> {line(v.band, "unknown — no session VWAP/SD stamps yet")}</div>
+          <div><span className="text-gray-500">Above/below VWAP:</span> {line(v.side, "unknown — no session VWAP stamps yet")}</div>
+          <div><span className="text-gray-500">Exhaustion trigger (3SD wick):</span> {line(v.exhaustion, "unknown — wick/next-candle/flow not stamped yet")}</div>
+          <div><span className="text-gray-500">Trend-day band ride (stay out):</span> {line(v.trendDay, "unknown — band-ride closes not stamped yet")}</div>
+          <div><span className="text-gray-500">Fade cohort (50/lane floor):</span> {line(v.fade, "unknown — no trigger stamps yet")}</div>
+          <div><span className="text-gray-500">VWAP/VP baselines:</span> {line(v.baseline, "no baseline closes yet")}</div>
+        </div>
+      )}
+    </div>
+  );
+}
