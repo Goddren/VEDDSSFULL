@@ -1476,6 +1476,12 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
           return rulerAuditHealth();
         } catch { return null; }
       })(),
+      goldAplus: await (async () => {
+        try {
+          const { goldAplusHealth } = await import('./services/gold-aplus');
+          return goldAplusHealth();
+        } catch { return null; }
+      })(),
       polymarketLoops: await (async () => {
         try {
           const { polymarketLoopsState } = await import('./services/polymarket-loops');
@@ -25084,6 +25090,11 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         // Dec 25 ruler shadow audit pack (read-only; RULER_AUDIT=off).
         const { getRulerAudit } = await import('./services/ruler-audit');
         return res.json({ ruler: await getRulerAudit((req.user as User).id, Number(req.query.days) || 90) });
+      }
+      if (String(req.query.view || '') === 'gold-aplus') {
+        // Dec 25 gold A+ checklist shadow pack (read-only; GOLD_APLUS=off).
+        const { getGoldAplus } = await import('./services/gold-aplus');
+        return res.json({ gold: await getGoldAplus((req.user as User).id, Number(req.query.days) || 90) });
       }
       if (String(req.query.view || '') === 'settings') {
         const { getSettingsOverview } = await import('./services/settings-overview');
