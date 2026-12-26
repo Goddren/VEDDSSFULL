@@ -1506,6 +1506,12 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
           return smcConfluenceHealth();
         } catch { return null; }
       })(),
+      hy41Shadow: await (async () => {
+        try {
+          const { hy41Health } = await import('./services/hy41-shadow');
+          return hy41Health();
+        } catch { return null; }
+      })(),
       polymarketLoops: await (async () => {
         try {
           const { polymarketLoopsState } = await import('./services/polymarket-loops');
@@ -25087,6 +25093,18 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
     }
   });
 
+  // POST /api/engine/hy41-shadow/replay — offline replay arm (capped,
+  // deduped, shadow only; never gates or switches any model).
+  app.post("/api/engine/hy41-shadow/replay", async (req: Request, res: Response) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
+    try {
+      const { replayHy41 } = await import('./services/hy41-shadow');
+      return res.json(await replayHy41((req.user as User).id, Number(req.body?.limit) || 25));
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   // GET /api/engine/guard-events — what the engine safeguards did (stop loosen
   // refused, size capped, partial refused, thin-data brain block skipped, …)
   app.get("/api/engine/guard-events", async (req: Request, res: Response) => {
@@ -25139,6 +25157,11 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         // Dec 25 SMC confluence shadow pack, gaps only (read-only; SMC_CONFLUENCE=off).
         const { getSmcConfluence } = await import('./services/smc-confluence');
         return res.json({ smcConfluence: await getSmcConfluence((req.user as User).id, Number(req.query.days) || 90) });
+      }
+      if (String(req.query.view || '') === 'hy41-shadow') {
+        // Dec 25 Hy4.1 flash shadow test pack (read-only; HY41_SHADOW=off).
+        const { getHy41Shadow } = await import('./services/hy41-shadow');
+        return res.json({ hy41: await getHy41Shadow((req.user as User).id, Number(req.query.days) || 90) });
       }
       if (String(req.query.view || '') === 'settings') {
         const { getSettingsOverview } = await import('./services/settings-overview');

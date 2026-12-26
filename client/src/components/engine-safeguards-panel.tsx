@@ -1727,3 +1727,47 @@ export function SmcConfluencePanel({ className = "" }: { className?: string }) {
     </div>
   );
 }
+
+// Hy4.1 flash shadow test pack (Dec 25): cheap model, shadow only —
+// replay + capped parallel pairs, no surface switched.
+type Hy41SurfaceT = { surface: string; mode: string; paired: number; decisive: number; jsonValidPct: number | null; agreementPct: number | null; confirmInflationPp: number | null; invented: number; p95Ms: number | null; costCentsTotal: number; verdict: string };
+type Hy41PayloadT = { hy41: {
+  enabled: boolean; windowDays: number; model: string; capCentsPerDay: number;
+  spentTodayCents: number; savingsPromoPct: number; savingsListPct: number;
+  verdict: string; bySurface: Hy41SurfaceT[];
+  drift: { surface: string; status: string; alerts: string[] }[];
+  surfaces: { surface: string; risk: string; wired: boolean; sampleFloor: number }[];
+} };
+export function Hy41ShadowPanel({ className = "" }: { className?: string }) {
+  const { data } = useQuery<Hy41PayloadT>({
+    queryKey: ["/api/engine/guard-events?view=hy41-shadow&days=90"],
+    refetchInterval: 300000,
+  });
+  if (!data?.hy41) return null;
+  const v = data.hy41;
+  return (
+    <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="hy41-shadow-panel">
+      <PanelHeader
+        icon={<Activity className="w-4 h-4" />}
+        tint="bg-violet-500/15 text-violet-300"
+        title="Hy4.1 Flash — cheap-model shadow test"
+        subtitle="Tencent Hy4.1 flash costs ~77% less per call than gpt-4o-mini, but a model that confirms looser changes fills, not just cost. Offline replay + capped parallel shadow grade it schema-locked — nothing here gates, rescues, or switches any surface."
+        explainer={<InfoExplainer title="Hy4.1 shadow test pack" accent="border-l-violet-300/60">
+          <p>Parallel shadow duplicates only candidates the live path already bought (FX vision wired first), same prompt, temperature 0, reasoning off, hard daily cap inside the pool. Replay re-asks stored outcomes with reconstructed prompts, labeled as such.</p>
+          <p>Pass bar per surface: 200 paired decisive verdicts, JSON-valid ≥99%, p95 inside the stale guard, no confirm inflation, no invented levels. Chart/content/ABBA surfaces also need a human quality read. Owner tap before any switch.</p>
+        </InfoExplainer>}
+      />
+      {!v.enabled ? (
+        <div className="text-[10px] text-gray-500">Hy4.1 shadow pack is switched off (HY41_SHADOW=off).</div>
+      ) : (
+        <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
+          <div><span className="text-gray-200 font-semibold">{v.model}</span> · cap {v.capCentsPerDay}¢/day · spent today {v.spentTodayCents}¢ · promo savings {v.savingsPromoPct}% vs mini (list {v.savingsListPct}%)</div>
+          <div className="text-amber-200">{v.verdict}</div>
+          <div><span className="text-gray-500">Paired arms:</span> {v.bySurface.length ? v.bySurface.map((s) => `${s.surface}/${s.mode} paired=${s.paired} decisive=${s.decisive} json=${s.jsonValidPct ?? "—"}% agree=${s.agreementPct ?? "—"}% inflation=${s.confirmInflationPp ?? "—"}pp invented=${s.invented} p95=${s.p95Ms ?? "—"}ms cost=${s.costCentsTotal}¢`).join(" · ") : "none yet — honest zero"}</div>
+          <div><span className="text-gray-500">Cost/quality drift watch (7d vs prior):</span> {v.drift?.length ? v.drift.map((x) => `${x.surface}: ${x.status}${x.alerts.length ? " — " + x.alerts.join("; ") : ""}`).join(" · ") : "insufficient paired rows yet"}</div>
+          <div><span className="text-gray-500">Surfaces registered:</span> {v.surfaces.map((s) => `${s.surface} (${s.risk}${s.wired ? ", wired" : ""}, floor ${s.sampleFloor})`).join(" · ")}</div>
+        </div>
+      )}
+    </div>
+  );
+}
