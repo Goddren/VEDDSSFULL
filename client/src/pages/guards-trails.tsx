@@ -17,6 +17,7 @@ import {
   VolumeProfilePanel,
   VwapBandPanel,
   SmcConfluencePanel,
+  Hy41ShadowPanel,
   WatchdogSplitPanel,
 } from "@/components/engine-safeguards-panel";
 
@@ -59,6 +60,7 @@ export default function GuardsTrailsPage() {
       <VolumeProfilePanel />
       <VwapBandPanel />
       <SmcConfluencePanel />
+      <Hy41ShadowPanel />
       <EngineSafeguardsPanel />
       <GuardFireRatesPanel />
       <SkippedTradesPanel />

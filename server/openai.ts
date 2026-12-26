@@ -2798,6 +2798,27 @@ export async function getAiVisionConfirmation(
     const trailRec = validTrailValues.includes(result.trailRecommendation) ? result.trailRecommendation : undefined;
     const _visionConf = coerceConfidenceDetailed(result.confidence);
     noteConfidenceSample(_visionConf.value);
+    // Hy4.1 flash parallel shadow (2026-12-25): duplicate ONLY this
+    // already-bought candidate to the shadow model, same prompt,
+    // schema-locked, capped + deduped inside the service. Fire-and-
+    // forget: it can never delay, gate, rescue, or change this verdict.
+    // HY41_SHADOW=off kills it.
+    void import('./services/hy41-shadow').then(({ shadowHy41Verdict }) =>
+      shadowHy41Verdict({
+        userId: userId ?? null, mode: 'parallel',
+        surface: 'fx_vision_confirmation', lane: 'fx',
+        symbol, direction: proposedSignal, prompt,
+        promptSource: 'live_prompt',
+        baselineModel: answeringModel,
+        baselineConfirmed: !!result.confirmed,
+        baselineConfidence: _visionConf.value,
+        baselineSmc: ['CONFIRM', 'REQUIRE_BETTER_PRICE', 'PASS'].includes(result.smcVerdict) ? result.smcVerdict : null,
+        plan: {
+          entry: typeof tradePlan?.entry === 'number' ? tradePlan.entry : null,
+          stopLoss: typeof tradePlan?.stopLoss === 'number' ? tradePlan.stopLoss : null,
+          takeProfit: typeof tradePlan?.takeProfit === 'number' ? tradePlan.takeProfit : null,
+        },
+      })).catch(() => {});
     return {
       confirmed: !!result.confirmed,
       aiDirection: result.direction || 'NEUTRAL',

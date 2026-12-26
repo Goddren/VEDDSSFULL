@@ -14879,14 +14879,14 @@ function estimateCostCents(model, promptTokens, completionTokens) {
 }
 async function recordAiUsage(params) {
   try {
-    const costCents = estimateCostCents(params.model, params.promptTokens, params.completionTokens);
+    const costCents2 = estimateCostCents(params.model, params.promptTokens, params.completionTokens);
     await db.insert(aiUsageLog).values({
       userId: params.userId,
       provider: params.provider,
       model: params.model,
       promptTokens: params.promptTokens,
       completionTokens: params.completionTokens,
-      costCents,
+      costCents: costCents2,
       usedPlatformKey: params.usedPlatformKey
     });
   } catch (e) {
@@ -16326,14 +16326,14 @@ function getPremiumDiscountContext(currentPrice, candles, signal) {
   const equilibrium = (rangeHigh + rangeLow) / 2;
   const rangeSize = rangeHigh - rangeLow;
   const rawPercentile = rangeSize > 0 ? (currentPrice - rangeLow) / rangeSize * 100 : 50;
-  const percentile = Math.max(0, Math.min(100, Math.round(rawPercentile)));
+  const percentile2 = Math.max(0, Math.min(100, Math.round(rawPercentile)));
   let zone;
-  if (percentile >= 70) zone = "PREMIUM";
-  else if (percentile <= 30) zone = "DISCOUNT";
+  if (percentile2 >= 70) zone = "PREMIUM";
+  else if (percentile2 <= 30) zone = "DISCOUNT";
   else zone = "EQUILIBRIUM";
   const aligns = signal === "SELL" && zone === "PREMIUM" || signal === "BUY" && zone === "DISCOUNT";
-  const description = `Price at ${percentile}th percentile of 20-candle range (${rangeLow.toFixed(5)}-${rangeHigh.toFixed(5)}), equil ${equilibrium.toFixed(5)} \u2014 ${zone}${aligns ? " (ALIGNS with signal)" : " (CONFLICTS with signal)"}`;
-  return { zone, percentile, rangeHigh, rangeLow, equilibrium, aligns, description };
+  const description = `Price at ${percentile2}th percentile of 20-candle range (${rangeLow.toFixed(5)}-${rangeHigh.toFixed(5)}), equil ${equilibrium.toFixed(5)} \u2014 ${zone}${aligns ? " (ALIGNS with signal)" : " (CONFLICTS with signal)"}`;
+  return { zone, percentile: percentile2, rangeHigh, rangeLow, equilibrium, aligns, description };
 }
 function detectStopHunt(candles, signal) {
   if (candles.length < 7) {
@@ -17092,6 +17092,2366 @@ var init_fx_brain = __esm({
   }
 });
 
+// server/build-info.ts
+var BUILD_COMMIT;
+var init_build_info = __esm({
+  "server/build-info.ts"() {
+    "use strict";
+    BUILD_COMMIT = "23160e75-dirty";
+  }
+});
+
+// server/services/polymarket-brain.ts
+var polymarket_brain_exports = {};
+__export(polymarket_brain_exports, {
+  POLYMARKET_STRATEGY: () => POLYMARKET_STRATEGY,
+  POLY_GENERIC_DIMS: () => POLY_GENERIC_DIMS,
+  aggregatePolymarketStats: () => aggregatePolymarketStats,
+  checkPolymarketEntry: () => checkPolymarketEntry,
+  ensurePolymarketBrainTables: () => ensurePolymarketBrainTables,
+  evaluatePolymarketGate: () => evaluatePolymarketGate,
+  polyStarvationRelax: () => polyStarvationRelax,
+  polymarketBrainOn: () => polymarketBrainOn,
+  polymarketBuckets: () => polymarketBuckets,
+  polymarketDims: () => polymarketDims,
+  polymarketLiveAllowed: () => polymarketLiveAllowed,
+  recordPolymarketOutcome: () => recordPolymarketOutcome
+});
+function polymarketDims(input) {
+  const prob = input.entryProb;
+  const probBand = prob < 35 ? "prob<35" : prob < 50 ? "prob35-50" : prob < 65 ? "prob50-65" : "prob65+";
+  const sc = Math.max(input.score, 100 - input.score);
+  const scoreBand = sc < 70 ? "score<70" : sc < 80 ? "score70-80" : "score80+";
+  const et = new Date(new Date(input.nowMs ?? Date.now()).toLocaleString("en-US", { timeZone: "America/New_York" })).getHours();
+  const hourEt = et < 8 ? "00-08ET" : et < 12 ? "08-12ET" : et < 16 ? "12-16ET" : "16-24ET";
+  return { side: input.side.toLowerCase(), prob_band: probBand, score_band: scoreBand, hourEt };
+}
+function aggregatePolymarketStats(rows, nowMs = Date.now()) {
+  const map = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    for (const [dim, value] of Object.entries(r.dims || {})) {
+      const k = `${dim}|${value}`;
+      const b = map.get(k) ?? map.set(k, { dim, value, nets: [], lastConfirm: null }).get(k);
+      b.nets.push(r.netPct);
+    }
+  }
+  return Array.from(map.values()).map((b) => {
+    const med = median(b.nets);
+    let verdict = b.nets.length >= 15 && med < -1 ? "avoid" : b.nets.length >= 15 && med > 0.5 ? "favor" : "learning";
+    if (verdict !== "learning") {
+      const confirming = rows.filter((r) => r.dims?.[b.dim] === b.value && (verdict === "avoid" ? r.netPct < 0 : r.netPct > 0));
+      b.lastConfirm = confirming.length ? Math.max(...confirming.map((r) => r.closedAtMs)) : null;
+      verdict = decayedVerdict(verdict, b.lastConfirm, nowMs);
+    }
+    return { dim: b.dim, value: b.value, n: b.nets.length, medianNetPct: Math.round(med * 100) / 100, verdict };
+  });
+}
+function evaluatePolymarketGate(dims, buckets) {
+  const reasons = [];
+  let blocked = false;
+  let warned = false;
+  for (const b of buckets) {
+    if (b.verdict !== "avoid" || dims[b.dim] !== b.value) continue;
+    if (POLY_GENERIC_DIMS.has(b.dim)) {
+      warned = true;
+      reasons.push(`warn ${b.dim}=${b.value} (n=${b.n}, median ${b.medianNetPct}%)`);
+    } else {
+      blocked = true;
+      reasons.push(`avoid ${b.dim}=${b.value} (n=${b.n}, median ${b.medianNetPct}%)`);
+    }
+  }
+  return { blocked, warned, reasons };
+}
+function polyStarvationRelax(lastOpenMs, nowMs) {
+  return lastOpenMs == null || nowMs - lastOpenMs > 48 * 36e5 ? 10 : 0;
+}
+function ensurePolymarketBrainTables() {
+  if (!_ensured3) {
+    _ensured3 = pool.query(`
+      CREATE TABLE IF NOT EXISTS polymarket_brain_outcomes (
+        id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL,
+        market_ref text, side text, dims jsonb, net_pct double precision,
+        r_multiple double precision, paper boolean NOT NULL DEFAULT true,
+        opened_at timestamptz, closed_at timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE IF NOT EXISTS polymarket_brain_blocks (
+        id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL,
+        market_ref text, reason text NOT NULL, detail text,
+        created_at timestamptz NOT NULL DEFAULT now());
+      CREATE INDEX IF NOT EXISTS polymarket_brain_outcomes_user_idx ON polymarket_brain_outcomes(user_id, closed_at);
+      CREATE INDEX IF NOT EXISTS polymarket_brain_blocks_user_idx ON polymarket_brain_blocks(user_id, created_at);
+    `).then(() => pool.query(`
+      -- Shadow lane dedupe (Dec 19): one brain outcome per shadow close,
+      -- DB-enforced. Paper/live outcome rows keep shadow_trade_id NULL
+      -- (partial index, so NULLs never collide).
+      ALTER TABLE polymarket_brain_outcomes ADD COLUMN IF NOT EXISTS shadow_trade_id int;
+      CREATE UNIQUE INDEX IF NOT EXISTS polymarket_brain_outcomes_shadow_uniq
+        ON polymarket_brain_outcomes (shadow_trade_id) WHERE shadow_trade_id IS NOT NULL;
+    `)).then(() => void 0).catch((e) => {
+      _ensured3 = null;
+      throw e;
+    });
+  }
+  return _ensured3;
+}
+async function logBlock(userId, strategy, marketRef, reason, detail) {
+  try {
+    await ensurePolymarketBrainTables();
+    await pool.query(
+      `INSERT INTO polymarket_brain_blocks (user_id,strategy,market_ref,reason,detail) VALUES ($1,$2,$3,$4,$5)`,
+      [userId, strategy, marketRef, reason, detail.slice(0, 500)]
+    );
+  } catch {
+  }
+}
+async function polymarketBuckets(userId) {
+  try {
+    await ensurePolymarketBrainTables();
+    const { rows } = await pool.query(
+      `SELECT dims, net_pct, closed_at FROM polymarket_brain_outcomes
+        WHERE user_id=$1 AND net_pct IS NOT NULL AND closed_at >= now() - interval '60 days' LIMIT 5000`,
+      [userId]
+    );
+    return aggregatePolymarketStats(rows.map((r) => ({
+      dims: r.dims || {},
+      netPct: Number(r.net_pct),
+      closedAtMs: new Date(r.closed_at).getTime()
+    })));
+  } catch {
+    return [];
+  }
+}
+async function exploresTodayPoly(userId) {
+  try {
+    await ensurePolymarketBrainTables();
+    const { rows } = await pool.query(
+      `SELECT count(*)::int n FROM polymarket_brain_blocks WHERE user_id=$1 AND reason='brain_explore'
+        AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`,
+      [userId]
+    );
+    return Number(rows[0]?.n ?? 0);
+  } catch {
+    return exploreDailyCap();
+  }
+}
+async function checkPolymarketEntry(input) {
+  const dims = polymarketDims(input);
+  if (!polymarketBrainOn()) return { blocked: false, warned: false, explore: false, reasons: [] };
+  const gate = evaluatePolymarketGate(dims, await polymarketBuckets(input.userId));
+  let explore = false;
+  if (gate.blocked && input.paper && exploreSelected({ userId: input.userId, lane: "polymarket", strategy: input.strategy, ticker: input.marketRef, direction: input.side }) && await exploresTodayPoly(input.userId) < exploreDailyCap()) {
+    explore = true;
+  }
+  const blocked = gate.blocked && !explore;
+  if (blocked) void logBlock(input.userId, input.strategy, input.marketRef, "brain_avoid", gate.reasons.join("; "));
+  else if (explore) void logBlock(input.userId, input.strategy, input.marketRef, "brain_explore", gate.reasons.join("; "));
+  else if (gate.warned) void logBlock(input.userId, input.strategy, input.marketRef, "brain_warn", gate.reasons.join("; "));
+  const conf = confluenceScore({ viaPlan: null, htfAligned: input.score >= 70 || input.score <= 30, direction: input.side, fundingRate: null });
+  stampWinMind({
+    lane: "polymarket",
+    userId: input.userId,
+    tradeRef: blocked ? `blocked:${input.marketRef}:${Date.now()}` : `${input.marketRef}:${Date.now()}`,
+    strategy: input.strategy,
+    family: "other",
+    confluence: conf.score,
+    confluenceLegs: conf.legs,
+    expectancyBucket: `${dims.score_band}|${dims.prob_band}`
+  });
+  return { blocked, warned: gate.warned, explore, reasons: gate.reasons };
+}
+function recordPolymarketOutcome(input) {
+  if (!polymarketBrainOn() || !(input.stake > 0)) return;
+  const dims = polymarketDims(input);
+  const r = input.realizedPnl / input.stake;
+  ensurePolymarketBrainTables().then(() => pool.query(
+    `INSERT INTO polymarket_brain_outcomes (user_id,strategy,market_ref,side,dims,net_pct,r_multiple,paper,opened_at)
+       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9) RETURNING id`,
+    [
+      input.userId,
+      input.strategy,
+      input.marketRef,
+      input.side,
+      JSON.stringify(dims),
+      r * 100,
+      r,
+      input.paper,
+      input.openedAt ?? null
+    ]
+  )).then((res2) => {
+    const id = res2?.rows?.[0]?.id;
+    if (id != null) {
+      const conf = confluenceScore({ viaPlan: null, htfAligned: input.score >= 70 || input.score <= 30, direction: input.side, fundingRate: null });
+      stampWinMind({
+        lane: "polymarket",
+        userId: input.userId,
+        tradeRef: `polyoutcome:${id}`,
+        strategy: input.strategy,
+        family: "other",
+        confluence: conf.score,
+        confluenceLegs: conf.legs,
+        expectancyBucket: `${dims.score_band}|${dims.prob_band}`
+      });
+    }
+  }).catch(() => {
+  });
+}
+async function polymarketLiveAllowed(userId, strategy) {
+  try {
+    const { rows } = await pool.query(
+      `SELECT live_enabled FROM brain_strategy_stage_flags WHERE user_id=$1 AND lane='polymarket' AND strategy=$2`,
+      [userId, strategy]
+    );
+    return rows[0]?.live_enabled === true;
+  } catch {
+    return false;
+  }
+}
+var polymarketBrainOn, POLYMARKET_STRATEGY, POLY_GENERIC_DIMS, median, _ensured3;
+var init_polymarket_brain = __esm({
+  "server/services/polymarket-brain.ts"() {
+    "use strict";
+    init_db();
+    init_brain_self_teaching();
+    init_win_mind();
+    polymarketBrainOn = () => process.env.POLYMARKET_BRAIN !== "off";
+    POLYMARKET_STRATEGY = "polymarket_sentiment";
+    POLY_GENERIC_DIMS = /* @__PURE__ */ new Set(["side", "prob_band"]);
+    median = (xs) => {
+      const s = [...xs].sort((a, b) => a - b);
+      return s.length ? s[Math.floor(s.length / 2)] : 0;
+    };
+    _ensured3 = null;
+  }
+});
+
+// server/services/polymarket.ts
+function classifyPolymarketDirection(question) {
+  const q = question.toLowerCase();
+  if (q.includes("below") || q.includes("under $") || q.includes("crash") || q.includes("drop to") || q.includes("drop below") || q.includes("drops to") || q.includes("drops below") || q.includes("fall below") || q.includes("fall to") || q.includes("falls below") || q.includes("falls to") || q.includes("lose") || q.includes("dip to") || q.includes("dip below") || q.includes("dips to") || q.includes("dips below") || q.includes("decline to") || q.includes("declines to") || q.includes("sink to") || q.includes("sinks below") || q.includes("down to $") || q.includes("less than") && (q.includes("btc") || q.includes("bitcoin"))) return "bearish";
+  if (q.includes("above") || q.includes("exceed") || q.includes("over $") || q.includes("reach $") || q.includes("hit $") || q.includes("cross $") || q.includes("surpass") || q.includes("higher than") || q.includes("rise to") || q.includes("rises to") || q.includes("climb to") || q.includes("at least") && (q.includes("btc") || q.includes("bitcoin"))) return "bullish";
+  return "neutral";
+}
+function computePolymarketBullishScore(markets) {
+  const eligible = markets.filter((m) => m.direction !== "neutral");
+  const scored = eligible.filter((m) => m.yesProbability > 2 && m.yesProbability < 98);
+  const excludedExtreme = eligible.length - scored.length;
+  if (!scored.length) return { score: 50, scoredCount: 0, excludedExtreme };
+  const vols = scored.map((m) => Math.max(0, m.volume)).sort((a, b) => a - b);
+  const mid = Math.floor(vols.length / 2);
+  const median2 = vols.length % 2 ? vols[mid] : (vols[mid - 1] + vols[mid]) / 2;
+  const cap = Math.max(1e3, median2 * 2);
+  let totalWeight = 0;
+  let weightedBull = 0;
+  for (const m of scored) {
+    const w = Math.min(Math.max(0, m.volume), cap);
+    const bull = m.direction === "bullish" ? m.yesProbability : 100 - m.yesProbability;
+    weightedBull += bull * w;
+    totalWeight += w;
+  }
+  const score = totalWeight > 0 ? Math.round(weightedBull / totalWeight) : 50;
+  return { score, scoredCount: scored.length, excludedExtreme };
+}
+function computeSentimentLabel(score) {
+  if (score >= 70) return "Very Bullish";
+  if (score >= 55) return "Bullish";
+  if (score >= 45) return "Neutral";
+  if (score >= 30) return "Bearish";
+  return "Very Bearish";
+}
+function computeConfidenceAdjustment(score, dir) {
+  if (!dir) return 0;
+  const raw = Math.round((score - 50) / 50 * 8);
+  return dir === "BUY" ? raw : -raw;
+}
+function buildReason(score, label, adj, dir) {
+  if (!dir) return `Polymarket BTC: ${label} (${score}% bullish)`;
+  const alignText = adj > 0 ? `aligns with ${dir}` : adj < 0 ? `conflicts with ${dir}` : "neutral vs";
+  const adjText = adj !== 0 ? ` \u2192 ${adj > 0 ? "+" : ""}${adj}%` : " \u2192 no adjustment";
+  return `\u{1F4CA} Polymarket BTC: ${label} (${score}%) ${alignText}${adjText}`;
+}
+async function fetchCLOBPrices(tokenIds) {
+  const map = /* @__PURE__ */ new Map();
+  if (!tokenIds.length) return map;
+  try {
+    for (let i = 0; i < tokenIds.length; i += 20) {
+      const ids = tokenIds.slice(i, i + 20).join(",");
+      const res2 = await fetch(`${CLOB_BASE}/prices?token_ids=${ids}`, {
+        headers: { "Accept": "application/json", "User-Agent": "VEDD-Trading-AI/1.0" },
+        signal: AbortSignal.timeout(6e3)
+      });
+      if (!res2.ok) continue;
+      const data = await res2.json();
+      if (Array.isArray(data)) {
+        for (const item of data) {
+          if (item?.token_id && item?.price != null) {
+            map.set(item.token_id, parseFloat(item.price));
+          }
+        }
+      }
+    }
+  } catch {
+  }
+  return map;
+}
+function buildGammaBtcMarketsUrl(nowMs, limit = 100) {
+  const min = new Date(nowMs + 2 * 36e5).toISOString();
+  const max = new Date(nowMs + 30 * 24 * 36e5).toISOString();
+  const params = new URLSearchParams({
+    tag_id: "235",
+    active: "true",
+    closed: "false",
+    limit: String(Math.max(1, Math.min(100, Math.floor(limit) || 100))),
+    order: "volume_num",
+    ascending: "false",
+    end_date_min: min,
+    end_date_max: max
+  });
+  return `${GAMMA_BASE}/markets?${params.toString()}`;
+}
+async function fetchBTCMarketsFromGamma(limit = 100) {
+  const now = Date.now();
+  const res2 = await fetch(buildGammaBtcMarketsUrl(now, limit), {
+    headers: { "Accept": "application/json", "User-Agent": "VEDD-Trading-AI/1.0" },
+    signal: AbortSignal.timeout(1e4)
+  });
+  if (!res2.ok) throw new Error(`Polymarket Gamma API ${res2.status}`);
+  const raw = await res2.json();
+  if (!Array.isArray(raw)) throw new Error("Unexpected Gamma response");
+  const markets = [];
+  let directionalCount = 0;
+  for (const item of raw) {
+    const direction = classifyDirection(item.question || "");
+    if (direction === "neutral") continue;
+    directionalCount++;
+    const outcomes = (() => {
+      try {
+        return Array.isArray(item.outcomes) ? item.outcomes : JSON.parse(item.outcomes || '["Yes","No"]');
+      } catch {
+        return ["Yes", "No"];
+      }
+    })();
+    const prices = (() => {
+      try {
+        const p = Array.isArray(item.outcomePrices) ? item.outcomePrices : JSON.parse(item.outcomePrices || "[0.5,0.5]");
+        return p.map((x) => parseFloat(String(x)));
+      } catch {
+        return [0.5, 0.5];
+      }
+    })();
+    const clobTokenIds = (() => {
+      try {
+        return Array.isArray(item.clobTokenIds) ? item.clobTokenIds : JSON.parse(item.clobTokenIds || "[]");
+      } catch {
+        return [];
+      }
+    })();
+    const endDate = item.endDate || item.endDateIso || null;
+    const msUntilEnd = endDate ? new Date(endDate).getTime() - now : null;
+    const volume = parseFloat(item.volumeNum ?? item.volume ?? "0") || 0;
+    const yesProb = Math.round((prices[0] ?? 0.5) * 100);
+    markets.push({
+      id: item.id || item.conditionId || "",
+      question: item.question || "Unknown market",
+      yesProbability: yesProb,
+      noProbability: 100 - yesProb,
+      volume,
+      endDate,
+      closed: item.closed ?? false,
+      direction,
+      outcomes,
+      yesTokenId: clobTokenIds[0] || void 0,
+      noTokenId: clobTokenIds[1] || void 0,
+      msUntilEnd
+    });
+  }
+  const BLOCK_PHRASES = [
+    "gta",
+    "grand theft",
+    "before 20",
+    "by 202",
+    "end of 202",
+    "never",
+    "all time high",
+    "all-time high",
+    "ath",
+    "halving",
+    "etf",
+    "election",
+    "president",
+    "trump",
+    "biden",
+    "$1 million",
+    "$1m",
+    "1,000,000",
+    "500,000",
+    "$500k"
+  ];
+  function isBlockedMarket(question) {
+    const q = question.toLowerCase();
+    return BLOCK_PHRASES.some((p) => q.includes(p));
+  }
+  const minMs = 2 * 36e5;
+  const maxMs = 30 * 24 * 60 * 60 * 1e3;
+  const pool2 = markets.filter((m) => m.volume > 500).filter((m) => !isBlockedMarket(m.question)).filter((m) => m.msUntilEnd != null && m.msUntilEnd >= minMs && m.msUntilEnd <= maxMs).sort((a, b) => b.volume - a.volume).slice(0, POLYMARKET_POOL_SIZE);
+  const { scoredCount } = computePolymarketBullishScore(pool2);
+  const rejectReason = raw.length === 0 ? "no_raw_markets" : directionalCount === 0 ? "no_directional_markets" : pool2.length === 0 ? "pool_empty_after_filters" : scoredCount === 0 ? "all_markets_extreme_yes" : null;
+  return {
+    markets: pool2,
+    diagnostics: {
+      rawCount: raw.length,
+      directionalCount,
+      poolCount: pool2.length,
+      scoredCount,
+      rejectReason,
+      fetchedAt: new Date(now).toISOString()
+    }
+  };
+}
+async function fetchLiveBTCMarkets() {
+  const { markets, diagnostics } = await fetchBTCMarketsFromGamma(100);
+  const tokenIds = markets.map((m) => m.yesTokenId).filter(Boolean);
+  const clobPrices = await fetchCLOBPrices(tokenIds);
+  let livePricesApplied = false;
+  const enriched = markets.map((m) => {
+    if (m.yesTokenId && clobPrices.has(m.yesTokenId)) {
+      const livePrice = clobPrices.get(m.yesTokenId);
+      livePricesApplied = true;
+      return {
+        ...m,
+        yesProbability: Math.round(livePrice * 100),
+        noProbability: Math.round((1 - livePrice) * 100),
+        livePrice: true
+      };
+    }
+    return m;
+  });
+  return { markets: enriched, livePrices: livePricesApplied, diagnostics };
+}
+function buildSentiment(markets, livePrices, fromCache, signalDirection, cacheAge, diagnostics) {
+  const { score: overallBullishScore, scoredCount } = computePolymarketBullishScore(markets);
+  const diag = diagnostics ? {
+    ...diagnostics,
+    scoredCount,
+    rejectReason: diagnostics.poolCount === 0 ? diagnostics.rejectReason : scoredCount === 0 ? "all_markets_extreme_yes" : null
+  } : void 0;
+  const sentimentLabel = computeSentimentLabel(overallBullishScore);
+  const adj = computeConfidenceAdjustment(overallBullishScore, signalDirection);
+  const reason = buildReason(overallBullishScore, sentimentLabel, adj, signalDirection);
+  return {
+    overallBullishScore,
+    sentimentLabel,
+    markets,
+    confidenceAdjustment: adj,
+    reason,
+    fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    fromCache,
+    livePrices,
+    cacheExpiresIn: fromCache && cacheAge != null ? Math.max(0, Math.round((CACHE_TTL_MS2 - cacheAge) / 1e3)) : void 0,
+    diagnostics: diag
+  };
+}
+async function getPolymarketBTCSentiment(signalDirection, forceRefresh = false) {
+  const now = Date.now();
+  const age = now - cacheTimestamp;
+  if (!forceRefresh && cachedSentiment && age < CACHE_TTL_MS2) {
+    return {
+      ...buildSentiment(cachedSentiment.markets, cachedSentiment.livePrices ?? false, true, signalDirection, age, cachedSentiment.diagnostics)
+    };
+  }
+  try {
+    const { markets, livePrices, diagnostics } = await fetchLiveBTCMarkets();
+    const result = buildSentiment(markets, livePrices, false, signalDirection, void 0, diagnostics);
+    cachedSentiment = result;
+    cacheTimestamp = now;
+    return result;
+  } catch (err) {
+    if (cachedSentiment) {
+      return { ...cachedSentiment, fromCache: true, confidenceAdjustment: 0, reason: "Polymarket: using stale cache (fetch failed)" };
+    }
+    throw err;
+  }
+}
+var GAMMA_BASE, CLOB_BASE, CACHE_TTL_MS2, LIVE_CACHE_TTL_MS, cachedSentiment, cacheTimestamp, classifyDirection, POLYMARKET_POOL_SIZE;
+var init_polymarket = __esm({
+  "server/services/polymarket.ts"() {
+    "use strict";
+    GAMMA_BASE = "https://gamma-api.polymarket.com";
+    CLOB_BASE = "https://clob.polymarket.com";
+    CACHE_TTL_MS2 = 30 * 1e3;
+    LIVE_CACHE_TTL_MS = 10 * 1e3;
+    cachedSentiment = null;
+    cacheTimestamp = 0;
+    classifyDirection = classifyPolymarketDirection;
+    POLYMARKET_POOL_SIZE = 25;
+  }
+});
+
+// server/services/polymarket-loops.ts
+function polymarketLoopsEnabled() {
+  return process.env.POLYMARKET_LOOPS === "on";
+}
+function polymarketLoopsState() {
+  const enabled = polymarketLoopsEnabled();
+  const label = enabled ? "Polymarket loops ON (POLYMARKET_LOOPS=on) \u2014 shadow + US + autonomous loops run under their own gates; live/auto switches untouched." : "Polymarket loops STOPPED \u2014 held Dec 24, 2026 at Chris's call. Shadow + US + autonomous loops do not run; tables/data kept. (Re-enable: POLYMARKET_LOOPS=on.)";
+  return {
+    enabled,
+    stopped: !enabled,
+    loops: POLYMARKET_LOOP_NAMES,
+    reEnable: "POLYMARKET_LOOPS=on",
+    label
+  };
+}
+var POLYMARKET_LOOP_NAMES;
+var init_polymarket_loops = __esm({
+  "server/services/polymarket-loops.ts"() {
+    "use strict";
+    POLYMARKET_LOOP_NAMES = [
+      "polymarket-shadow",
+      "polymarket-us",
+      "polymarket-autonomous"
+    ];
+  }
+});
+
+// server/services/polymarket-shadow.ts
+var polymarket_shadow_exports = {};
+__export(polymarket_shadow_exports, {
+  POLYMARKET_SHADOW_STALE_AFTER_MIN: () => POLYMARKET_SHADOW_STALE_AFTER_MIN,
+  POLYMARKET_SHADOW_STRATEGY: () => POLYMARKET_SHADOW_STRATEGY,
+  ensurePolymarketShadowTables: () => ensurePolymarketShadowTables,
+  getPolymarketShadowLastCycle: () => getPolymarketShadowLastCycle,
+  getPolymarketShadowStatus: () => getPolymarketShadowStatus,
+  parseGammaMarketState: () => parseGammaMarketState,
+  polymarketShadowEnabled: () => polymarketShadowEnabled,
+  runPolymarketShadowCycle: () => runPolymarketShadowCycle,
+  selectShadowCandidate: () => selectShadowCandidate,
+  shadowDiagnosticsStale: () => shadowDiagnosticsStale,
+  shadowExitVerdict: () => shadowExitVerdict,
+  shadowReturnPct: () => shadowReturnPct,
+  shadowTpSl: () => shadowTpSl,
+  startPolymarketShadow: () => startPolymarketShadow
+});
+function shadowTpSl(entryProb, tpPoints = TP_POINTS(), slPoints = SL_POINTS()) {
+  return {
+    tpProb: Math.min(97, entryProb + tpPoints),
+    slProb: Math.max(3, entryProb - slPoints)
+  };
+}
+function shadowReturnPct(entryProb, exitProb) {
+  if (!(entryProb > 0)) return 0;
+  return (exitProb - entryProb) / entryProb * 100;
+}
+function selectShadowCandidate(args) {
+  const bar = (args.minScore ?? MIN_SCORE()) - (args.relax ?? 0);
+  const isBullish = args.score >= bar;
+  const isBearish = 100 - args.score >= bar;
+  if (!isBullish && !isBearish) {
+    return { candidate: null, reason: `Sentiment neutral \u2014 score ${args.score}% (need \u2265${bar}% bullish or \u2264${100 - bar}% bearish)` };
+  }
+  const side = isBullish ? "BUY" : "SELL";
+  const wantDirection = side === "BUY" ? "bullish" : "bearish";
+  const candidates = args.markets.filter((m) => {
+    if (m.closed || m.direction !== wantDirection) return false;
+    if (args.openKeys.has(`${m.id}|YES|${POLYMARKET_SHADOW_STRATEGY}`)) return false;
+    if (m.endDate && new Date(m.endDate).getTime() - args.nowMs < 2 * 36e5) return false;
+    return m.yesProbability > 5 && m.yesProbability < 95;
+  }).sort((a, b) => b.volume - a.volume);
+  if (!candidates.length) {
+    return { candidate: null, reason: `No suitable open ${side} market available on Polymarket` };
+  }
+  const market = candidates[0];
+  return {
+    candidate: { market, side, outcome: "YES", entryProb: market.yesProbability },
+    reason: `${side} YES on "${market.question.slice(0, 60)}" at ${market.yesProbability}% (score ${args.score}%)`
+  };
+}
+function shadowExitVerdict(args) {
+  const { row, currentProb, marketClosed, nowMs } = args;
+  if (marketClosed && currentProb != null && Number.isFinite(currentProb)) {
+    const snapped = currentProb >= 99 ? 100 : currentProb <= 1 ? 0 : currentProb;
+    return { exit: true, reason: "resolution", exitProb: snapped };
+  }
+  if (currentProb != null && Number.isFinite(currentProb)) {
+    if (currentProb >= row.tp_prob) return { exit: true, reason: "take_profit", exitProb: currentProb };
+    if (currentProb <= row.sl_prob) return { exit: true, reason: "stop_loss", exitProb: currentProb };
+  }
+  const holdMs = nowMs - new Date(row.opened_at).getTime();
+  if (holdMs >= (args.maxHoldHours ?? MAX_HOLD_HOURS()) * 36e5) {
+    if (currentProb != null && Number.isFinite(currentProb)) {
+      return { exit: true, reason: "time_limit", exitProb: currentProb };
+    }
+    if (row.end_date && nowMs - new Date(row.end_date).getTime() > 24 * 36e5) {
+      return { exit: true, reason: "expired_unresolved", exitProb: null, excludeFromStats: true };
+    }
+    return { exit: false };
+  }
+  if (currentProb == null && row.end_date && nowMs - new Date(row.end_date).getTime() > 24 * 36e5) {
+    return { exit: true, reason: "expired_unresolved", exitProb: null, excludeFromStats: true };
+  }
+  return { exit: false };
+}
+function ensurePolymarketShadowTables() {
+  if (!_ensured4) {
+    _ensured4 = (async () => {
+      await ensurePolymarketBrainTables();
+      await pool.query(`CREATE TABLE IF NOT EXISTS polymarket_shadow_trades (
+        id serial PRIMARY KEY, user_id int NOT NULL,
+        strategy text NOT NULL DEFAULT '${POLYMARKET_SHADOW_STRATEGY}',
+        market_id text NOT NULL, market_question text,
+        outcome text NOT NULL DEFAULT 'YES', side text NOT NULL,
+        entry_prob double precision NOT NULL,
+        tp_prob double precision NOT NULL, sl_prob double precision NOT NULL,
+        stake_usd double precision NOT NULL DEFAULT 10,
+        score int, sentiment_label text, volume double precision,
+        end_date timestamptz, token_id text,
+        cost_model text NOT NULL DEFAULT 'gamma_mid_no_spread',
+        status text NOT NULL DEFAULT 'open',
+        exit_prob double precision, exit_reason text,
+        return_pct double precision, r_multiple double precision,
+        realized_pnl_usd double precision,
+        exclude_from_stats boolean NOT NULL DEFAULT false,
+        last_prob double precision, last_checked_at timestamptz,
+        opened_at timestamptz NOT NULL DEFAULT now(), closed_at timestamptz)`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS polymarket_shadow_trades_user_status
+        ON polymarket_shadow_trades (user_id, status)`);
+      await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS polymarket_shadow_trades_open_uniq
+        ON polymarket_shadow_trades (user_id, market_id, outcome, strategy) WHERE status='open'`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS polymarket_shadow_cycles (
+        id serial PRIMARY KEY, user_id int NOT NULL,
+        raw_count int, directional_count int, pool_count int, scored_count int,
+        score int, action text, reason text, reject_reason text,
+        created_at timestamptz NOT NULL DEFAULT now())`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS polymarket_shadow_cycles_user_at
+        ON polymarket_shadow_cycles (user_id, created_at DESC)`);
+    })().then(() => void 0).catch((e) => {
+      _ensured4 = null;
+      throw e;
+    });
+  }
+  return _ensured4;
+}
+function parseGammaMarketState(item) {
+  const prices = (() => {
+    try {
+      const p = Array.isArray(item?.outcomePrices) ? item.outcomePrices : JSON.parse(item?.outcomePrices || "[]");
+      return p.map((x) => parseFloat(String(x)));
+    } catch {
+      return [];
+    }
+  })();
+  const yes = prices[0];
+  return {
+    yesProb: Number.isFinite(yes) ? Math.round(yes * 1e3) / 10 : null,
+    closed: item?.closed === true,
+    endDate: item?.endDate || item?.endDateIso || null
+  };
+}
+async function fetchGammaMarketState(marketId) {
+  try {
+    const res2 = await fetch(`${GAMMA_BASE2}/markets/${encodeURIComponent(marketId)}`, {
+      headers: { "Accept": "application/json", "User-Agent": "VEDD-Trading-AI/1.0" },
+      signal: AbortSignal.timeout(8e3)
+    });
+    if (!res2.ok) return null;
+    return parseGammaMarketState(await res2.json());
+  } catch {
+    return null;
+  }
+}
+async function closeShadowTrade(row, verdict) {
+  const exitProb = verdict.exitProb;
+  const returnPct = exitProb == null ? null : shadowReturnPct(Number(row.entry_prob), exitProb);
+  const rMultiple = returnPct == null ? null : returnPct / 100;
+  const pnl = returnPct == null ? null : Number(row.stake_usd) * returnPct / 100;
+  const { rows: claimed } = await pool.query(
+    `UPDATE polymarket_shadow_trades
+        SET status='closed', exit_prob=$2, exit_reason=$3, return_pct=$4,
+            r_multiple=$5, realized_pnl_usd=$6, exclude_from_stats=$7,
+            last_prob=COALESCE($2, last_prob), last_checked_at=now(), closed_at=now()
+      WHERE id=$1 AND status='open' RETURNING id`,
+    [row.id, exitProb, verdict.reason, returnPct, rMultiple, pnl, verdict.excludeFromStats === true]
+  );
+  if (!claimed.length) return false;
+  if (returnPct != null && rMultiple != null) {
+    const dims2 = polymarketDims({
+      side: row.side,
+      entryProb: Number(row.entry_prob),
+      score: row.score ?? 50,
+      nowMs: new Date(row.opened_at).getTime()
+    });
+    await pool.query(
+      `INSERT INTO polymarket_brain_outcomes
+         (user_id,strategy,market_ref,side,dims,net_pct,r_multiple,paper,opened_at,shadow_trade_id)
+       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,true,$8,$9)
+       ON CONFLICT (shadow_trade_id) WHERE shadow_trade_id IS NOT NULL DO NOTHING`,
+      [
+        row.user_id,
+        row.strategy,
+        row.market_id,
+        row.side,
+        JSON.stringify(dims2),
+        returnPct,
+        rMultiple,
+        row.opened_at,
+        row.id
+      ]
+    ).catch(() => {
+    });
+  }
+  const conf = confluenceScore({
+    viaPlan: null,
+    htfAligned: (row.score ?? 50) >= 70 || (row.score ?? 50) <= 30,
+    direction: row.side,
+    fundingRate: null
+  });
+  const dims = polymarketDims({
+    side: row.side,
+    entryProb: Number(row.entry_prob),
+    score: row.score ?? 50,
+    nowMs: new Date(row.opened_at).getTime()
+  });
+  stampWinMind({
+    lane: "polymarket",
+    userId: row.user_id,
+    tradeRef: `polyshadow:${row.id}`,
+    strategy: row.strategy,
+    family: "other",
+    confluence: conf.score,
+    confluenceLegs: conf.legs,
+    expectancyBucket: `${dims.score_band}|${dims.prob_band}`
+  });
+  return true;
+}
+function shadowDiagnosticsStale(atIso, nowMs) {
+  if (!atIso) return true;
+  const t = new Date(atIso).getTime();
+  return !Number.isFinite(t) || nowMs - t > POLYMARKET_SHADOW_STALE_AFTER_MIN * 6e4;
+}
+async function persistShadowCycle(userId, d) {
+  await pool.query(
+    `INSERT INTO polymarket_shadow_cycles
+       (user_id, raw_count, directional_count, pool_count, scored_count, score, action, reason, reject_reason)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [
+      userId,
+      d.rawCount,
+      d.directionalCount,
+      d.poolCount,
+      d.scoredCount,
+      d.score,
+      d.action,
+      d.reason?.slice(0, 500) ?? null,
+      d.rejectReason
+    ]
+  ).catch(() => {
+  });
+  await pool.query(
+    `DELETE FROM polymarket_shadow_cycles WHERE user_id=$1 AND created_at < now() - interval '30 days'`,
+    [userId]
+  ).catch(() => {
+  });
+}
+async function runPolymarketShadowCycle(userId) {
+  const nowMs = Date.now();
+  let score = null;
+  let fetchDiag = null;
+  let rejectReason = null;
+  const actions = [];
+  await ensurePolymarketShadowTables();
+  const { rows: openRows } = await pool.query(
+    `SELECT id,user_id,strategy,market_id,market_question,outcome,side,entry_prob,
+            tp_prob,sl_prob,stake_usd,score,end_date,opened_at
+       FROM polymarket_shadow_trades WHERE user_id=$1 AND status='open' ORDER BY opened_at`,
+    [userId]
+  );
+  for (const raw of openRows) {
+    const row = {
+      ...raw,
+      entry_prob: Number(raw.entry_prob),
+      tp_prob: Number(raw.tp_prob),
+      sl_prob: Number(raw.sl_prob),
+      stake_usd: Number(raw.stake_usd),
+      opened_at: new Date(raw.opened_at).toISOString(),
+      end_date: raw.end_date ? new Date(raw.end_date).toISOString() : null
+    };
+    const state = await fetchGammaMarketState(row.market_id);
+    const verdict = shadowExitVerdict({
+      row,
+      currentProb: state?.yesProb ?? null,
+      marketClosed: state?.closed === true,
+      nowMs
+    });
+    if (verdict.exit && verdict.reason) {
+      const closed = await closeShadowTrade(row, {
+        reason: verdict.reason,
+        exitProb: verdict.exitProb ?? null,
+        excludeFromStats: verdict.excludeFromStats
+      }).catch(() => false);
+      if (closed) actions.push(`closed #${row.id} ${verdict.reason}${verdict.exitProb != null ? ` @${verdict.exitProb}%` : ""}`);
+    } else if (state?.yesProb != null) {
+      await pool.query(
+        `UPDATE polymarket_shadow_trades SET last_prob=$2, last_checked_at=now() WHERE id=$1 AND status='open'`,
+        [row.id, state.yesProb]
+      ).catch(() => {
+      });
+    }
+  }
+  const { rows: stillOpen } = await pool.query(
+    `SELECT market_id,outcome,strategy FROM polymarket_shadow_trades WHERE user_id=$1 AND status='open'`,
+    [userId]
+  );
+  let reason = "";
+  if (stillOpen.length >= MAX_OPEN()) {
+    reason = `Max open shadow positions (${MAX_OPEN()}) reached`;
+    rejectReason = "max_open";
+  } else {
+    let sentiment;
+    try {
+      sentiment = await getPolymarketBTCSentiment();
+    } catch (e) {
+      reason = `Sentiment fetch failed: ${e?.message ?? e}`;
+      rejectReason = "fetch_error";
+      _lastCycle = {
+        at: new Date(nowMs).toISOString(),
+        score: null,
+        action: actions.length ? actions.join("; ") : "no trade",
+        reason: actions.length ? actions.join("; ") : reason,
+        rejectReason,
+        rawCount: null,
+        directionalCount: null,
+        poolCount: null,
+        scoredCount: null
+      };
+      await persistShadowCycle(userId, _lastCycle);
+      return _lastCycle;
+    }
+    score = sentiment.overallBullishScore;
+    fetchDiag = sentiment.diagnostics ?? null;
+    rejectReason = fetchDiag?.rejectReason ?? null;
+    const { rows: lastOpen } = await pool.query(
+      `SELECT max(opened_at) AS last_open FROM polymarket_shadow_trades WHERE user_id=$1`,
+      [userId]
+    );
+    const relax = polyStarvationRelax(
+      lastOpen[0]?.last_open ? new Date(lastOpen[0].last_open).getTime() : null,
+      nowMs
+    );
+    const openKeys = new Set(stillOpen.map((r) => `${r.market_id}|${r.outcome}|${r.strategy}`));
+    const pick = selectShadowCandidate({
+      markets: sentiment.markets,
+      score,
+      openKeys,
+      nowMs,
+      relax
+    });
+    reason = pick.reason;
+    if (!pick.candidate && !rejectReason) {
+      rejectReason = /neutral/i.test(pick.reason) ? "score_below_bar" : "no_suitable_market";
+    }
+    if (pick.candidate) {
+      const c = pick.candidate;
+      const gate = await checkPolymarketEntry({
+        userId,
+        strategy: POLYMARKET_SHADOW_STRATEGY,
+        marketRef: c.market.id,
+        side: c.side,
+        entryProb: c.entryProb,
+        score,
+        paper: true
+      });
+      if (gate.blocked) {
+        reason = `Brain avoid: ${gate.reasons.join("; ")}`;
+        rejectReason = "brain_avoid";
+      } else {
+        const { tpProb, slProb } = shadowTpSl(c.entryProb);
+        const { rows: inserted } = await pool.query(
+          `INSERT INTO polymarket_shadow_trades
+             (user_id,strategy,market_id,market_question,outcome,side,entry_prob,
+              tp_prob,sl_prob,stake_usd,score,sentiment_label,volume,end_date,token_id,last_prob,last_checked_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$7,now())
+           ON CONFLICT (user_id, market_id, outcome, strategy) WHERE status='open' DO NOTHING
+           RETURNING id`,
+          [
+            userId,
+            POLYMARKET_SHADOW_STRATEGY,
+            c.market.id,
+            c.market.question,
+            c.outcome,
+            c.side,
+            c.entryProb,
+            tpProb,
+            slProb,
+            STAKE_USD(),
+            score,
+            sentiment.sentimentLabel,
+            c.market.volume,
+            c.market.endDate,
+            c.market.yesTokenId ?? null
+          ]
+        );
+        if (inserted.length) {
+          const id = Number(inserted[0].id);
+          const dims = polymarketDims({ side: c.side, entryProb: c.entryProb, score, nowMs });
+          const conf = confluenceScore({
+            viaPlan: null,
+            htfAligned: score >= 70 || score <= 30,
+            direction: c.side,
+            fundingRate: null
+          });
+          stampWinMind({
+            lane: "polymarket",
+            userId,
+            tradeRef: `polyshadow:${id}`,
+            strategy: POLYMARKET_SHADOW_STRATEGY,
+            family: "other",
+            confluence: conf.score,
+            confluenceLegs: conf.legs,
+            expectancyBucket: `${dims.score_band}|${dims.prob_band}`
+          });
+          actions.push(`opened #${id} ${reason} TP ${tpProb}% SL ${slProb}%${gate.explore ? " (brain explore)" : ""}`);
+          reason = actions[actions.length - 1];
+        } else {
+          reason = `Already open on market ${c.market.id} \u2014 one-open dedupe held`;
+          rejectReason = "already_open";
+        }
+      }
+    }
+  }
+  const opened = actions.some((a) => a.startsWith("opened"));
+  _lastCycle = {
+    at: new Date(nowMs).toISOString(),
+    score,
+    action: actions.length ? actions.join("; ") : "no trade",
+    reason: actions.length ? actions.join("; ") : reason,
+    rejectReason: opened ? null : rejectReason,
+    rawCount: fetchDiag?.rawCount ?? null,
+    directionalCount: fetchDiag?.directionalCount ?? null,
+    poolCount: fetchDiag?.poolCount ?? null,
+    scoredCount: fetchDiag?.scoredCount ?? null
+  };
+  await persistShadowCycle(userId, _lastCycle);
+  return _lastCycle;
+}
+async function getPolymarketShadowStatus(userId) {
+  const loops = polymarketLoopsState();
+  const base = {
+    enabled: polymarketShadowEnabled(),
+    strategy: POLYMARKET_SHADOW_STRATEGY,
+    loops,
+    stopped: loops.stopped,
+    killSwitch: "POLYMARKET_LOOPS=on (re-enable); POLYMARKET_SHADOW_LANE=off",
+    lastCycle: _lastCycle,
+    note: loops.stopped ? loops.label + " Shadow book below is the kept record \u2014 no new cycles run while stopped." : "Shadow lane: virtual YES positions on BTC sentiment extremes, TP/SL/time/resolution exits, Gamma mid prices (no spread/slippage modeled). No orders, no live switch."
+  };
+  try {
+    await ensurePolymarketShadowTables();
+    const [open, agg2, recent, latestCycle] = await Promise.all([
+      pool.query(`SELECT id,market_id,market_question,outcome,side,entry_prob,tp_prob,sl_prob,
+                    stake_usd,score,last_prob,end_date,opened_at
+                    FROM polymarket_shadow_trades WHERE user_id=$1 AND status='open'
+                   ORDER BY opened_at DESC LIMIT 20`, [userId]),
+      pool.query(`SELECT count(*) FILTER (WHERE status='open')::int AS open_n,
+                    count(*) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE AND r_multiple IS NOT NULL)::int AS closed_n,
+                    count(*) FILTER (WHERE status='closed' AND r_multiple > 0)::int AS wins,
+                    avg(r_multiple) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE) AS avg_r,
+                    sum(r_multiple) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE) AS total_r,
+                    max(closed_at) AS last_closed_at, max(opened_at) AS last_opened_at
+                    FROM polymarket_shadow_trades WHERE user_id=$1`, [userId]),
+      pool.query(`SELECT id,market_id,market_question,side,entry_prob,exit_prob,exit_reason,
+                    return_pct,r_multiple,opened_at,closed_at
+                    FROM polymarket_shadow_trades WHERE user_id=$1 AND status='closed'
+                   ORDER BY closed_at DESC LIMIT 20`, [userId]),
+      pool.query(`SELECT raw_count,directional_count,pool_count,scored_count,score,action,reason,reject_reason,created_at
+                    FROM polymarket_shadow_cycles WHERE user_id=$1
+                   ORDER BY created_at DESC LIMIT 1`, [userId]).catch(() => ({ rows: [] }))
+    ]);
+    const a = agg2.rows[0] ?? {};
+    const closedN = Number(a.closed_n ?? 0);
+    const lc = latestCycle.rows[0] ?? null;
+    const diagnostics = lc ? {
+      at: new Date(lc.created_at).toISOString(),
+      score: lc.score == null ? null : Number(lc.score),
+      action: lc.action ?? "no trade",
+      reason: lc.reason ?? "",
+      rejectReason: lc.reject_reason ?? null,
+      rawCount: lc.raw_count == null ? null : Number(lc.raw_count),
+      directionalCount: lc.directional_count == null ? null : Number(lc.directional_count),
+      poolCount: lc.pool_count == null ? null : Number(lc.pool_count),
+      scoredCount: lc.scored_count == null ? null : Number(lc.scored_count),
+      stale: shadowDiagnosticsStale(new Date(lc.created_at).toISOString(), Date.now()),
+      staleAfterMinutes: POLYMARKET_SHADOW_STALE_AFTER_MIN
+    } : _lastCycle ? {
+      ..._lastCycle,
+      stale: shadowDiagnosticsStale(_lastCycle.at, Date.now()),
+      staleAfterMinutes: POLYMARKET_SHADOW_STALE_AFTER_MIN
+    } : null;
+    return {
+      ...base,
+      diagnostics,
+      diagnosticsStale: diagnostics ? diagnostics.stale : true,
+      wired: Number(a.open_n ?? 0) > 0 || closedN > 0 || _lastCycle != null,
+      totals: {
+        open: Number(a.open_n ?? 0),
+        closed: closedN,
+        wins: Number(a.wins ?? 0),
+        winRate: closedN ? Number(a.wins ?? 0) / closedN : null,
+        avgR: a.avg_r == null ? null : Number(a.avg_r),
+        totalR: a.total_r == null ? null : Number(a.total_r),
+        lastOpenedAt: a.last_opened_at ?? null,
+        lastClosedAt: a.last_closed_at ?? null
+      },
+      openPositions: open.rows,
+      recentCloses: recent.rows
+    };
+  } catch (e) {
+    return { ...base, wired: false, error: e?.message ?? String(e), totals: null, openPositions: [], recentCloses: [] };
+  }
+}
+async function resolveOwnerUserId() {
+  if (_ownerId) return _ownerId;
+  const env = Number(process.env.POLYMARKET_SHADOW_USER_ID);
+  if (Number.isFinite(env) && env > 0) {
+    _ownerId = env;
+    return _ownerId;
+  }
+  try {
+    const { rows } = await pool.query(`SELECT id FROM users WHERE is_admin = true ORDER BY id LIMIT 1`);
+    _ownerId = rows[0]?.id ?? 1;
+  } catch {
+    _ownerId = 1;
+  }
+  return _ownerId;
+}
+function startPolymarketShadow() {
+  if (_started) return;
+  _started = true;
+  if (!polymarketShadowEnabled()) {
+    console.log(`[polymarket-shadow] not started \u2014 ${polymarketLoopsState().label}`);
+    return;
+  }
+  const tick = async () => {
+    try {
+      const uid = await resolveOwnerUserId();
+      if (uid) await runPolymarketShadowCycle(uid);
+      loopTick("polymarket-shadow");
+    } catch (e) {
+      console.error("[polymarket-shadow] tick failed (non-fatal):", e?.message ?? e);
+    }
+  };
+  setTimeout(tick, 3 * 6e4).unref?.();
+  setInterval(tick, EVERY_MS()).unref?.();
+  console.log("[polymarket-shadow] started \u2014 SHADOW lane on public Gamma/CLOB data (no credentials, no orders, ENABLE_POLYMARKET untouched).");
+}
+var POLYMARKET_SHADOW_STRATEGY, polymarketShadowEnabled, num4, MIN_SCORE, MAX_OPEN, STAKE_USD, TP_POINTS, SL_POINTS, MAX_HOLD_HOURS, EVERY_MS, GAMMA_BASE2, _ensured4, _lastCycle, getPolymarketShadowLastCycle, POLYMARKET_SHADOW_STALE_AFTER_MIN, _ownerId, _started;
+var init_polymarket_shadow = __esm({
+  "server/services/polymarket-shadow.ts"() {
+    "use strict";
+    init_db();
+    init_crash_heartbeat();
+    init_polymarket();
+    init_polymarket_brain();
+    init_win_mind();
+    init_polymarket_loops();
+    POLYMARKET_SHADOW_STRATEGY = POLYMARKET_STRATEGY;
+    polymarketShadowEnabled = () => polymarketLoopsEnabled() && process.env.POLYMARKET_SHADOW_LANE !== "off";
+    num4 = (n, d) => {
+      const v = Number(process.env[n]);
+      return Number.isFinite(v) && v > 0 ? v : d;
+    };
+    MIN_SCORE = () => Math.min(95, Math.max(55, num4("POLYMARKET_SHADOW_MIN_SCORE", 70)));
+    MAX_OPEN = () => Math.floor(num4("POLYMARKET_SHADOW_MAX_OPEN", 3));
+    STAKE_USD = () => num4("POLYMARKET_SHADOW_STAKE_USD", 10);
+    TP_POINTS = () => num4("POLYMARKET_SHADOW_TP_POINTS", 15);
+    SL_POINTS = () => num4("POLYMARKET_SHADOW_SL_POINTS", 12);
+    MAX_HOLD_HOURS = () => num4("POLYMARKET_SHADOW_MAX_HOLD_HOURS", 48);
+    EVERY_MS = () => num4("POLYMARKET_SHADOW_EVERY_MIN", 5) * 6e4;
+    GAMMA_BASE2 = "https://gamma-api.polymarket.com";
+    _ensured4 = null;
+    _lastCycle = null;
+    getPolymarketShadowLastCycle = () => _lastCycle;
+    POLYMARKET_SHADOW_STALE_AFTER_MIN = 15;
+    _ownerId = null;
+    _started = false;
+  }
+});
+
+// server/services/brain-self-teaching.ts
+function exploreHash(key) {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h;
+}
+function exploreSelected(input) {
+  if (!brainExploreOn()) return false;
+  const hour = new Date(input.nowMs ?? Date.now()).toISOString().slice(0, 13);
+  const key = `${input.userId}|${input.lane}|${input.strategy}|${input.ticker}|${input.direction}|${hour}`;
+  return exploreHash(key) % Math.max(2, input.oneIn ?? exploreOneIn()) === 0;
+}
+function decayedVerdict(verdict, lastConfirmMs, nowMs, decayDays = lessonDecayDays()) {
+  if (verdict === "learning" || !brainLessonDecayOn()) return verdict;
+  if (lastConfirmMs == null || !Number.isFinite(lastConfirmMs)) return "learning";
+  return nowMs - lastConfirmMs > decayDays * 864e5 ? "learning" : verdict;
+}
+function dedupeMasteryRows(rows) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const row of [...rows].sort((a, b) => (a.closedAtMs ?? 0) - (b.closedAtMs ?? 0))) {
+    if (row.dedupeKey) {
+      if (seen.has(row.dedupeKey)) continue;
+      seen.add(row.dedupeKey);
+    }
+    out.push(row);
+  }
+  return out;
+}
+function computeGameProgress(input) {
+  const { trades, avgR, winRate, losingWeeks, maxDrawdownPct } = input;
+  const mastered = input.stage === "mastered";
+  const parts = {
+    trades: clamp01(trades / MASTERY_BAR.trades),
+    // -1R avg = 0, +0.2R bar = full; no record = 0.
+    avgR: avgR == null ? 0 : clamp01((avgR + 1) / (MASTERY_BAR.avgR + 1)),
+    winRate: winRate == null ? 0 : clamp01(winRate / MASTERY_BAR.winRate),
+    weeks: trades === 0 ? 0 : clamp01(1 - losingWeeks / 4),
+    drawdown: maxDrawdownPct == null ? 0 : maxDrawdownPct <= MASTERY_BAR.maxDrawdownPct ? 1 : clamp01(1 - (maxDrawdownPct - MASTERY_BAR.maxDrawdownPct) / 20)
+  };
+  const raw = 30 * parts.trades + 30 * parts.avgR + 20 * parts.winRate + 10 * parts.weeks + 10 * parts.drawdown;
+  const livePct = mastered ? 100 : Math.min(99, Math.round(raw));
+  const spanDays = input.firstClosedAtMs != null && input.lastClosedAtMs != null ? (input.lastClosedAtMs - input.firstClosedAtMs) / 864e5 : 0;
+  const recordComplete = trades >= MASTERY_BAR.trades && spanDays >= 28;
+  const listingReady = mastered && recordComplete;
+  const sellPct = input.listed ? 100 : Math.round(livePct / 100 * 60 + (recordComplete ? 20 : 0) + (listingReady ? 20 : 0));
+  const tradesPerDay = trades >= 10 && spanDays >= 3 ? Math.round(trades / spanDays * 100) / 100 : null;
+  const tradeGap = Math.max(0, MASTERY_BAR.trades - trades);
+  const qualityGap = avgR == null || avgR < MASTERY_BAR.avgR || (winRate == null || winRate < MASTERY_BAR.winRate) || maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct;
+  let etaDays = null;
+  let etaLabel;
+  if (input.live) {
+    etaDays = 0;
+    etaLabel = "live \u2014 kill switch on this card";
+  } else if (mastered) {
+    etaDays = 0;
+    etaLabel = "ready now \u2014 waiting on your tap";
+  } else if (tradesPerDay == null) {
+    etaLabel = "not enough data yet \u2014 need 10+ closes over 3+ days to call a pace";
+  } else {
+    etaDays = Math.ceil(Math.max(
+      tradeGap / tradesPerDay,
+      losingWeeks * 7
+      // a losing week needs its week to roll off the 4
+    ));
+    etaLabel = `~${etaDays} day${etaDays === 1 ? "" : "s"} at the current pace (${tradesPerDay} closes/day) \u2014 estimate, not a promise` + (qualityGap ? "; the numbers still have to flip, pace alone don't clear the bar" : "");
+  }
+  const needed = [];
+  if (input.live) {
+    needed.push("live \u2014 kill switch on this card");
+  } else if (!mastered) {
+    if (tradeGap > 0) needed.push(`${tradeGap} more trade${tradeGap === 1 ? "" : "s"}`);
+    if (avgR == null || avgR < MASTERY_BAR.avgR)
+      needed.push(`avg R needs +${(MASTERY_BAR.avgR - (avgR ?? 0)).toFixed(2)} to hit the bar`);
+    if (winRate == null || winRate < MASTERY_BAR.winRate)
+      needed.push(`win rate needs ${Math.ceil((MASTERY_BAR.winRate - (winRate ?? 0)) * 100)} more points (40% bar)`);
+    if (losingWeeks === 1) needed.push("one clean week to roll the losing one off");
+    else if (losingWeeks > 1) needed.push(`${losingWeeks} clean weeks to roll the losing ones off`);
+    if (maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct)
+      needed.push(`drawdown gotta cool under 10% (sitting at ${maxDrawdownPct}%)`);
+    if (input.activeDays != null && input.activeDays < MASTERY_BAR.activeDays && trades >= MASTERY_BAR.trades)
+      needed.push(`record needs ${MASTERY_BAR.activeDays - input.activeDays} more active day${MASTERY_BAR.activeDays - input.activeDays === 1 ? "" : "s"} (5-day floor, sitting at ${input.activeDays})`);
+  } else {
+    if (input.lane === "kalshi_perp") needed.push("margin check on Kalshi");
+    if (input.lane === "polymarket") needed.push("Polymarket wallet/key connected + venue picked");
+    if (input.lane === "fx") needed.push("MT5 connected + fresh balance (15-min window)");
+    if (input.lane === "sol") needed.push("Sol Live Trade on + wallet connected in engine settings");
+    needed.push("your live tap \u2014 nothing flips without it");
+  }
+  const sellNeeded = [];
+  if (input.listed) {
+    sellNeeded.push("listed in Marketplace \u2014 unlist from this card");
+    return {
+      stage: "listed",
+      livePct: input.live ? 100 : livePct,
+      sellPct,
+      recordComplete,
+      listingReady,
+      tradesPerDay,
+      etaDays: 0,
+      etaLabel: "listed in Marketplace",
+      needed,
+      sellNeeded
+    };
+  }
+  if (!mastered) sellNeeded.push("master the bar first");
+  if (!recordComplete)
+    sellNeeded.push(trades < MASTERY_BAR.trades ? `full record: ${MASTERY_BAR.trades - trades} more trades across a 4-week window` : `full record: ${Math.ceil(28 - spanDays)} more day${Math.ceil(28 - spanDays) === 1 ? "" : "s"} of history (4-week window)`);
+  if (listingReady) sellNeeded.push("your listing tap \u2014 snapshot + price ready to freeze");
+  else if (mastered) sellNeeded.push("listing unlocks when the record is complete");
+  return {
+    stage: input.listed ? "listed" : input.live ? "live" : input.stage,
+    livePct,
+    sellPct,
+    recordComplete,
+    listingReady,
+    tradesPerDay,
+    etaDays,
+    etaLabel,
+    needed,
+    sellNeeded
+  };
+}
+function computeMastery(strategy, rows, nowMs = Date.now(), lane) {
+  const clean2 = dedupeMasteryRows(rows).filter((x) => x.r != null && Number.isFinite(Number(x.r))).map((x) => ({ r: winsorizeR(Number(x.r)), at: x.closedAtMs ?? 0 })).sort((a, b) => a.at - b.at);
+  const trades = clean2.length;
+  const avgR = trades ? clean2.reduce((a, x) => a + x.r, 0) / trades : null;
+  const winRate = trades ? clean2.filter((x) => x.r > 0).length / trades : null;
+  let cum = 0, peak = 0, maxDdR = 0;
+  for (const x of clean2) {
+    cum += x.r;
+    peak = Math.max(peak, cum);
+    maxDdR = Math.max(maxDdR, peak - cum);
+  }
+  const maxDrawdownPct = trades ? Math.round(maxDdR * 10) / 10 : null;
+  const weekMs = 7 * 864e5;
+  let losingWeeks = 0;
+  for (let w = 0; w < 4; w++) {
+    const inWeek = clean2.filter((x) => x.at > nowMs - (w + 1) * weekMs && x.at <= nowMs - w * weekMs);
+    if (inWeek.length && inWeek.reduce((a, x) => a + x.r, 0) < 0) losingWeeks++;
+  }
+  const gaps = [];
+  if (trades < MASTERY_BAR.trades) gaps.push(`needs ${MASTERY_BAR.trades - trades} more trades`);
+  if (avgR == null || avgR < MASTERY_BAR.avgR) gaps.push(`avg R ${avgR == null ? "\u2014" : avgR.toFixed(2)} vs +${MASTERY_BAR.avgR} bar`);
+  if (winRate == null || winRate < MASTERY_BAR.winRate) gaps.push(`win rate ${winRate == null ? "\u2014" : Math.round(winRate * 100) + "%"} vs 40% bar`);
+  if (losingWeeks > 0) gaps.push(`${losingWeeks} losing week${losingWeeks > 1 ? "s" : ""} in last 4`);
+  if (maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct) gaps.push(`drawdown ${maxDrawdownPct}% over 10% bar`);
+  const spanStamps = clean2.map((x) => x.at).filter((t) => t > 0);
+  const spanDays = spanStamps.length > 1 ? (Math.max(...spanStamps) - Math.min(...spanStamps)) / 864e5 : 0;
+  if (trades >= MASTERY_BAR.trades && spanDays < MASTERY_BAR.spanDays)
+    gaps.push(`record is only ${spanDays < 1 ? Math.max(1, Math.round(spanDays * 24)) + "h" : spanDays.toFixed(1) + "d"} old \u2014 mastery needs a 7-day record span, not one session's move`);
+  const activeDays = new Set(clean2.filter((x) => x.at > 0).map((x) => new Date(x.at).toISOString().slice(0, 10))).size;
+  if (trades >= MASTERY_BAR.trades && activeDays < MASTERY_BAR.activeDays)
+    gaps.push(`record covers only ${activeDays} active day${activeDays === 1 ? "" : "s"} \u2014 mastery needs ${MASTERY_BAR.activeDays}+ active days, not one trend counted over and over`);
+  const mastered = gaps.length === 0;
+  const proving = !mastered && trades >= 25 && (avgR ?? -Infinity) >= 0 && (winRate ?? 0) >= 0.3;
+  const stage = mastered ? "mastered" : proving ? "proving" : "learning";
+  const stamps = clean2.map((x) => x.at).filter((t) => t > 0);
+  const firstClosedAtMs = stamps.length ? Math.min(...stamps) : null;
+  const lastClosedAtMs = stamps.length ? Math.max(...stamps) : null;
+  return {
+    strategy,
+    trades,
+    avgR,
+    winRate,
+    losingWeeks,
+    maxDrawdownPct,
+    activeDays,
+    stage,
+    gaps,
+    firstClosedAtMs,
+    lastClosedAtMs,
+    game: computeGameProgress({
+      lane,
+      stage,
+      trades,
+      avgR,
+      winRate,
+      losingWeeks,
+      maxDrawdownPct,
+      firstClosedAtMs,
+      lastClosedAtMs,
+      nowMs,
+      activeDays
+    })
+  };
+}
+async function laneTradeRows(lane, userId) {
+  const q = async (sql5) => {
+    try {
+      return (await pool.query(sql5, [userId])).rows;
+    } catch {
+      return [];
+    }
+  };
+  const ms = (v) => v ? new Date(v).getTime() : null;
+  const map = (rows) => rows.map((r) => ({ strategy: String(r.strategy || "unknown"), r: Number(r.r), closedAtMs: ms(r.closed_at) }));
+  if (lane === "kalshi_perp") {
+    const rows = await q(`SELECT strategy, r_multiple AS r, closed_at FROM kalshi_perp_shadow_trades
+      WHERE user_id=$1 AND status='closed' AND exclude_from_stats IS NOT TRUE AND r_multiple IS NOT NULL LIMIT 5000`);
+    const last4 = await q(`SELECT max(opened_at) AS last_open FROM kalshi_perp_shadow_trades WHERE user_id=$1`);
+    return {
+      rows: map(rows),
+      sources: [{ label: "kalshi_perp_shadow_trades", rows: rows.length, note: "perp shadow book" }],
+      lastOpenMs: ms(last4[0]?.last_open),
+      wired: true,
+      sourceNote: "Perp shadow book."
+    };
+  }
+  if (lane === "sol") {
+    const rows = await q(`SELECT strategy_id AS strategy, net_pct / sl_pct AS r, closed_at FROM sol_shadow_context
+      WHERE user_id=$1 AND closed_at IS NOT NULL AND net_pct IS NOT NULL AND sl_pct > 0 LIMIT 5000`);
+    const last4 = await q(`SELECT max(opened_at) AS last_open FROM sol_shadow_context WHERE user_id=$1`);
+    return {
+      rows: map(rows),
+      sources: [{ label: "sol_shadow_context", rows: rows.length, note: "Sol shadow closes" }],
+      lastOpenMs: ms(last4[0]?.last_open),
+      wired: true,
+      sourceNote: "Sol shadow book."
+    };
+  }
+  if (lane === "crypto") {
+    const paper2 = await q(`SELECT coalesce(strategy,'crypto_paper') AS strategy, r_multiple AS r, closed_at FROM crypto_paper_trades
+      WHERE user_id=$1 AND status='closed' AND r_multiple IS NOT NULL LIMIT 5000`);
+    const shadow2 = await q(`SELECT strategy, r_multiple AS r, closed_at FROM crypto_shadow_trades
+      WHERE user_id=$1 AND status='closed' AND r_multiple IS NOT NULL LIMIT 5000`);
+    const outcomes2 = await q(`SELECT coalesce(strategy,'crypto_brain') AS strategy, return_pct / 10 AS r, closed_at FROM crypto_brain_outcomes
+      WHERE user_id=$1 AND return_pct IS NOT NULL AND coalesce(source,'') <> 'paper' LIMIT 5000`);
+    const last4 = await q(`SELECT greatest(
+      coalesce((SELECT max(opened_at) FROM crypto_paper_trades WHERE user_id=$1), '-infinity'::timestamptz),
+      coalesce((SELECT max(opened_at) FROM crypto_shadow_trades WHERE user_id=$1), '-infinity'::timestamptz)) AS last_open`);
+    const rows = [...map(paper2), ...map(shadow2), ...map(outcomes2)];
+    return {
+      rows,
+      lastOpenMs: last4[0]?.last_open && new Date(last4[0].last_open).getTime() > 0 ? ms(last4[0].last_open) : null,
+      wired: true,
+      sourceNote: "Crypto paper + shadow + brain outcomes (paper-sourced outcomes excluded, no double count).",
+      sources: [
+        { label: "crypto_paper_trades", rows: paper2.length, note: "paper book closes" },
+        { label: "crypto_shadow_trades", rows: shadow2.length, note: "shadow book closes" },
+        { label: "crypto_brain_outcomes", rows: outcomes2.length, note: "non-paper outcomes, R in 10%-stop units" }
+      ]
+    };
+  }
+  if (lane === "polymarket") {
+    try {
+      const { ensurePolymarketBrainTables: ensurePolymarketBrainTables2 } = await Promise.resolve().then(() => (init_polymarket_brain(), polymarket_brain_exports));
+      await ensurePolymarketBrainTables2();
+    } catch {
+    }
+    const rows = await q(`SELECT strategy, r_multiple AS r, closed_at FROM polymarket_brain_outcomes
+      WHERE user_id=$1 AND r_multiple IS NOT NULL LIMIT 5000`);
+    const blocks = await q(`SELECT count(*)::int AS n, max(created_at) AS last_at FROM polymarket_brain_blocks WHERE user_id=$1`);
+    const last4 = await q(`SELECT max(coalesce(opened_at, closed_at)) AS last_open FROM polymarket_brain_outcomes WHERE user_id=$1`);
+    try {
+      const { ensurePolymarketShadowTables: ensurePolymarketShadowTables2 } = await Promise.resolve().then(() => (init_polymarket_shadow(), polymarket_shadow_exports));
+      await ensurePolymarketShadowTables2();
+    } catch {
+    }
+    const shadow2 = await q(`SELECT count(*) FILTER (WHERE status='open')::int AS open_n,
+        count(*) FILTER (WHERE status='closed')::int AS closed_n, max(opened_at) AS last_open
+        FROM polymarket_shadow_trades WHERE user_id=$1`);
+    const shadowOpen = Number(shadow2[0]?.open_n ?? 0);
+    const shadowClosed = Number(shadow2[0]?.closed_n ?? 0);
+    const wired = rows.length > 0 || Number(blocks[0]?.n ?? 0) > 0 || shadowOpen > 0 || shadowClosed > 0;
+    const lastOpenMs = Math.max(ms(last4[0]?.last_open) ?? 0, ms(shadow2[0]?.last_open) ?? 0) || null;
+    return {
+      rows: map(rows),
+      lastOpenMs: lastOpenMs ?? ms(blocks[0]?.last_at),
+      wired,
+      sourceNote: wired ? "Polymarket paper/shadow outcomes + brain blocks + shadow lane book." : "Not wired yet \u2014 tables ensured, no paper/shadow outcomes or blocks recorded. The boot-started shadow lane fills this on its own cycle.",
+      sources: [
+        { label: "polymarket_brain_outcomes", rows: rows.length, note: "paper/shadow closes (shadow closes deduped by shadow_trade_id, counted once)" },
+        { label: "polymarket_shadow_trades", rows: shadowClosed, note: `${shadowOpen} open shadow position(s); closes counted via brain outcomes above, not twice` },
+        { label: "polymarket_brain_blocks", rows: Number(blocks[0]?.n ?? 0), note: "brain gate blocks/warns/explores" }
+      ]
+    };
+  }
+  const decision = await q(`SELECT 'fx_' || lane AS strategy, r_multiple AS r, resolved_at AS closed_at, symbol, direction, created_at FROM fx_decision_shadow
+    WHERE user_id=$1 AND picked AND NOT acted AND coalesce(mode,'') <> 'prop_confirm' AND outcome IN ('tp','sl','timeout') AND r_multiple IS NOT NULL LIMIT 5000`);
+  const shadow = await q(`SELECT coalesce(source,'fx_shadow') AS strategy, r_multiple AS r, resolved_at AS closed_at, symbol, direction, created_at FROM brain_shadow_trades
+    WHERE user_id=$1 AND status IN ('win','loss') AND r_multiple IS NOT NULL LIMIT 5000`);
+  const outcomes = await q(`SELECT 'fx_live_outcomes' AS strategy, realised_rr AS r, closed_at FROM fx_brain_outcomes
+    WHERE user_id=$1 AND realised_rr IS NOT NULL LIMIT 5000`);
+  const paper = await q(`SELECT coalesce(source,'fx_paper') AS strategy,
+      CASE WHEN stop_loss IS NOT NULL AND entry_price > 0 AND abs(entry_price - stop_loss) > 0 AND pnl IS NOT NULL AND lot_size > 0
+        THEN pnl / (lot_size * (CASE WHEN pair ILIKE 'XAU%' THEN 100 ELSE 100000 END) * abs(entry_price - stop_loss)) END AS r, closed_at
+    FROM fx_paper_trades WHERE user_id=$1 AND status='closed' LIMIT 5000`);
+  const paperClean = paper.filter((r) => r.r != null && Number.isFinite(Number(r.r)));
+  const last3 = await q(`SELECT greatest(
+    coalesce((SELECT max(created_at) FROM fx_decision_shadow WHERE user_id=$1), '-infinity'::timestamptz),
+    coalesce((SELECT max(created_at) FROM brain_shadow_trades WHERE user_id=$1), '-infinity'::timestamptz),
+    coalesce((SELECT max(opened_at) FROM fx_paper_trades WHERE user_id=$1), '-infinity'::timestamptz)) AS last_open`);
+  const dedupeMap = (rows) => rows.map((r) => ({
+    strategy: String(r.strategy || "unknown"),
+    r: Number(r.r),
+    closedAtMs: ms(r.closed_at),
+    dedupeKey: r.symbol && r.direction ? `${String(r.symbol).toUpperCase()}|${String(r.direction).toLowerCase()}|${new Date(r.created_at ?? r.closed_at).toISOString().slice(0, 10)}` : null
+  }));
+  return {
+    rows: [...dedupeMap(decision), ...dedupeMap(shadow), ...map(outcomes), ...map(paperClean)],
+    lastOpenMs: last3[0]?.last_open && new Date(last3[0].last_open).getTime() > 0 ? ms(last3[0].last_open) : null,
+    wired: true,
+    sourceNote: "FX decision shadow (unacted picks, prop_confirm excluded \u2014 counted once in brain shadow) + brain shadow + live outcomes + paper \u2014 labeled, no double count.",
+    sources: [
+      { label: "fx_decision_shadow", rows: decision.length, note: "resolved unacted picks" },
+      { label: "brain_shadow_trades", rows: shadow.length, note: "blocked-entry shadows" },
+      { label: "fx_brain_outcomes", rows: outcomes.length, note: "live closes with realised R" },
+      { label: "fx_paper_trades", rows: paperClean.length, note: "paper closes, R from stop distance" }
+    ]
+  };
+}
+async function laneMastery(lane, userId) {
+  const { rows } = await laneTradeRows(lane, userId);
+  const by = /* @__PURE__ */ new Map();
+  for (const r of rows) (by.get(r.strategy) ?? by.set(r.strategy, []).get(r.strategy)).push(r);
+  return Array.from(by.entries()).map(([strategy, rs]) => computeMastery(strategy, rs, Date.now(), lane)).sort((a, b) => b.game.livePct - a.game.livePct || b.trades - a.trades);
+}
+var num5, brainExploreOn, brainLessonDecayOn, exploreDailyCap, exploreOneIn, lessonDecayDays, MASTERY_BAR, winsorizeR, clamp01, BRAIN_LANES;
+var init_brain_self_teaching = __esm({
+  "server/services/brain-self-teaching.ts"() {
+    "use strict";
+    init_db();
+    num5 = (key, dflt, lo, hi) => {
+      const v = Number(process.env[key]);
+      return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : dflt;
+    };
+    brainExploreOn = () => process.env.BRAIN_EXPLORE !== "off";
+    brainLessonDecayOn = () => process.env.BRAIN_LESSON_DECAY !== "off";
+    exploreDailyCap = () => Math.floor(num5("BRAIN_EXPLORE_DAILY_CAP", 3, 0, 50));
+    exploreOneIn = () => Math.floor(num5("BRAIN_EXPLORE_ONE_IN", 10, 2, 100));
+    lessonDecayDays = () => num5("BRAIN_LESSON_DECAY_DAYS", 21, 1, 365);
+    MASTERY_BAR = { trades: 50, avgR: 0.2, winRate: 0.4, maxDrawdownPct: 10, activeDays: 5, spanDays: 7 };
+    winsorizeR = (r) => Math.max(-2, Math.min(5, r));
+    clamp01 = (v) => Math.max(0, Math.min(1, v));
+    BRAIN_LANES = ["kalshi_perp", "sol", "crypto", "fx", "polymarket"];
+  }
+});
+
+// server/services/experiment-registry.ts
+var experiment_registry_exports = {};
+__export(experiment_registry_exports, {
+  FORWARD_RULE: () => FORWARD_RULE,
+  TRIAL_FLOOR_NOTE: () => TRIAL_FLOOR_NOTE,
+  countTrials: () => countTrials,
+  deflatedZcrit: () => deflatedZcrit,
+  ensureExperimentTables: () => ensureExperimentTables,
+  experimentRegistryOn: () => experimentRegistryOn,
+  forwardProofFor: () => forwardProofFor,
+  forwardStats: () => forwardStats,
+  forwardVerdict: () => forwardVerdict,
+  getExperimentReport: () => getExperimentReport,
+  laneHeartbeat: () => laneHeartbeat,
+  normalQuantile: () => normalQuantile,
+  proofLabel: () => proofLabel,
+  registerTrial: () => registerTrial,
+  syncExperiments: () => syncExperiments
+});
+function normalQuantile(p) {
+  if (p <= 0) return -Infinity;
+  if (p >= 1) return Infinity;
+  const a = [
+    -39.69683028665376,
+    220.9460984245205,
+    -275.9285984469534,
+    138.357751867269,
+    -30.66479806614716,
+    2.506628277459239
+  ];
+  const b = [
+    -54.47609879822406,
+    161.5858368580409,
+    -155.6989798598866,
+    66.80131188771972,
+    -13.28068155288572
+  ];
+  const c = [
+    -0.007784894002430293,
+    -0.3223964580411365,
+    -2.400758277161838,
+    -2.549732539343734,
+    4.374664141464968,
+    2.938163982698783
+  ];
+  const d = [
+    0.007784695709041462,
+    0.3224671290700398,
+    2.445134137142996,
+    3.754408661907416
+  ];
+  const pLow = 0.02425;
+  if (p < pLow) {
+    const q2 = Math.sqrt(-2 * Math.log(p));
+    return (((((c[0] * q2 + c[1]) * q2 + c[2]) * q2 + c[3]) * q2 + c[4]) * q2 + c[5]) / ((((d[0] * q2 + d[1]) * q2 + d[2]) * q2 + d[3]) * q2 + 1);
+  }
+  if (p <= 1 - pLow) {
+    const q2 = p - 0.5;
+    const r = q2 * q2;
+    return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q2 / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+  }
+  const q = Math.sqrt(-2 * Math.log(1 - p));
+  return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
+}
+function deflatedZcrit(trialsSearched, alpha = FORWARD_RULE.alpha) {
+  const n = Math.max(1, Math.floor(trialsSearched) || 1);
+  return normalQuantile(1 - alpha / n);
+}
+function forwardStats(rows, frozenAtMs) {
+  const clean2 = dedupeMasteryRows(rows).filter((x) => x.r != null && Number.isFinite(Number(x.r)) && x.closedAtMs != null && x.closedAtMs > frozenAtMs).map((x) => ({ r: winsorizeR(Number(x.r)), at: x.closedAtMs })).sort((a, b) => a.at - b.at);
+  const n = clean2.length;
+  if (!n) return { n: 0, avgR: null, winRate: null, activeDays: 0, spanDays: 0, tStat: null };
+  const avgR = clean2.reduce((a, x) => a + x.r, 0) / n;
+  const winRate = clean2.filter((x) => x.r > 0).length / n;
+  const activeDays = new Set(clean2.map((x) => new Date(x.at).toISOString().slice(0, 10))).size;
+  const spanDays = n > 1 ? (clean2[n - 1].at - clean2[0].at) / 864e5 : 0;
+  let tStat = null;
+  if (n >= 2) {
+    const variance = clean2.reduce((a, x) => a + (x.r - avgR) ** 2, 0) / (n - 1);
+    const se = Math.sqrt(variance / n);
+    tStat = se > 0 ? avgR / se : avgR > 0 ? Infinity : avgR < 0 ? -Infinity : 0;
+  }
+  return { n, avgR, winRate, activeDays, spanDays, tStat };
+}
+function forwardVerdict(stats, rule) {
+  if (stats.n < rule.targetN) {
+    return { verdict: "collecting", reasons: [`${stats.n}/${rule.targetN} forward closes`] };
+  }
+  const reasons = [];
+  if (stats.avgR == null || stats.avgR < rule.minAvgR)
+    reasons.push(`forward avgR ${stats.avgR == null ? "\u2014" : stats.avgR.toFixed(2)} vs +${rule.minAvgR} floor`);
+  if (stats.winRate == null || stats.winRate < rule.minWinRate)
+    reasons.push(`forward win rate ${stats.winRate == null ? "\u2014" : Math.round(stats.winRate * 100) + "%"} vs ${Math.round(rule.minWinRate * 100)}% floor`);
+  if (stats.spanDays < rule.minSpanDays)
+    reasons.push(`forward span ${stats.spanDays.toFixed(1)}d vs ${rule.minSpanDays}d floor`);
+  if (stats.activeDays < rule.minActiveDays)
+    reasons.push(`forward active days ${stats.activeDays} vs ${rule.minActiveDays} floor`);
+  if (stats.tStat == null || stats.tStat < rule.zCrit)
+    reasons.push(`significance t=${stats.tStat == null ? "\u2014" : stats.tStat.toFixed(2)} vs deflated bar ${rule.zCrit.toFixed(2)} (trial-count adjusted)`);
+  return reasons.length ? { verdict: "failed", reasons } : { verdict: "proven", reasons: [`forward ${stats.n} closes, avgR +${(stats.avgR ?? 0).toFixed(2)}, t=${(stats.tStat ?? 0).toFixed(2)} clears deflated bar ${rule.zCrit.toFixed(2)}`] };
+}
+function proofLabel(input) {
+  if (input.cohortStatus === "proven") return "proven (forward)";
+  if (input.cohortStatus === "failed" && !input.mastered) return "forward failed \u2014 re-screen to retry";
+  if (input.mastered) return "screen pass \u2014 forward collecting";
+  if (input.cohortStatus === "failed") return "forward failed \u2014 re-screen to retry";
+  return "screening";
+}
+function laneHeartbeat(input) {
+  const ageH = input.lastOpenMs == null ? null : (input.nowMs - input.lastOpenMs) / 36e5;
+  const alarm = input.wired && input.grades24h === 0 && (ageH == null || ageH > 72);
+  return {
+    lane: input.lane,
+    alarm,
+    detail: !input.wired ? "not wired yet \u2014 no rows expected" : alarm ? `\u26A0\uFE0F rows not moving: 0 grades in 24h, last open ${ageH == null ? "never" : `${Math.round(ageH)}h ago`} \u2014 lane may be silently dead` : `rows moving (${input.grades24h} grades/24h${ageH == null ? "" : `, last open ${ageH < 1 ? "<1h" : `${Math.round(ageH)}h`} ago`})`
+  };
+}
+function ensureExperimentTables() {
+  if (!_ensured5) {
+    _ensured5 = (async () => {
+      await pool.query(`CREATE TABLE IF NOT EXISTS brain_experiment_trials (
+        id serial PRIMARY KEY, user_id int NOT NULL, lane text NOT NULL,
+        strategy text NOT NULL, kind text NOT NULL, variant_key text NOT NULL,
+        hypothesis text NOT NULL DEFAULT '', params jsonb,
+        cost_model text NOT NULL DEFAULT 'lane-native R (costs not yet unified)',
+        git_sha text, sample_target int, stop_rule text NOT NULL DEFAULT '',
+        status text NOT NULL DEFAULT 'registered',
+        registered_at timestamptz NOT NULL DEFAULT now(),
+        decided_at timestamptz, decision text, result jsonb,
+        UNIQUE (user_id, lane, strategy, kind, variant_key))`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS brain_forward_cohorts (
+        id serial PRIMARY KEY, user_id int NOT NULL, lane text NOT NULL,
+        strategy text NOT NULL, trial_id int,
+        frozen_at timestamptz NOT NULL DEFAULT now(),
+        screen jsonb NOT NULL, rule jsonb NOT NULL,
+        trials_at_freeze int NOT NULL,
+        status text NOT NULL DEFAULT 'collecting',
+        decided_at timestamptz, verdict_reasons jsonb, forward_stats jsonb)`);
+      await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS brain_forward_cohorts_one_collecting
+        ON brain_forward_cohorts (user_id, lane, strategy) WHERE status='collecting'`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS brain_experiment_trials_user
+        ON brain_experiment_trials (user_id, lane, strategy)`);
+    })().catch((e) => {
+      _ensured5 = null;
+      throw e;
+    });
+  }
+  return _ensured5;
+}
+async function registerTrial(input) {
+  if (!experimentRegistryOn()) return false;
+  await ensureExperimentTables();
+  const { rows } = await pool.query(
+    `INSERT INTO brain_experiment_trials
+       (user_id, lane, strategy, kind, variant_key, hypothesis, params,
+        cost_model, git_sha, sample_target, stop_rule)
+     VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11)
+     ON CONFLICT (user_id, lane, strategy, kind, variant_key) DO NOTHING
+     RETURNING id`,
+    [
+      input.userId,
+      input.lane,
+      input.strategy,
+      input.kind,
+      input.variantKey,
+      input.hypothesis ?? "",
+      input.params ? JSON.stringify(input.params) : null,
+      input.costModel ?? "lane-native R (costs not yet unified)",
+      input.gitSha ?? BUILD_COMMIT,
+      input.sampleTarget ?? null,
+      input.stopRule ?? ""
+    ]
+  );
+  return rows.length > 0;
+}
+async function countTrials(userId) {
+  try {
+    await ensureExperimentTables();
+    const { rows } = await pool.query(
+      `SELECT count(*)::int AS n FROM brain_experiment_trials WHERE user_id=$1`,
+      [userId]
+    );
+    return Number(rows[0]?.n ?? 0);
+  } catch {
+    return 0;
+  }
+}
+async function listCohorts(userId) {
+  const { rows } = await pool.query(
+    `SELECT * FROM brain_forward_cohorts WHERE user_id=$1 ORDER BY frozen_at ASC`,
+    [userId]
+  );
+  return rows.map(cohortFromRow);
+}
+function latestCohorts(cohorts) {
+  const by = /* @__PURE__ */ new Map();
+  for (const c of cohorts) by.set(`${c.lane}|${c.strategy}`, c);
+  return by;
+}
+async function syncExperiments(userId, lanes) {
+  if (!experimentRegistryOn()) return null;
+  try {
+    await ensureExperimentTables();
+    for (const { lane, mastery } of lanes) {
+      for (const m of mastery) {
+        await registerTrial({
+          userId,
+          lane,
+          strategy: m.strategy,
+          kind: "strategy_screen",
+          variantKey: BUILD_COMMIT,
+          hypothesis: `screen bar: ${MASTERY_BAR.trades}+ trades, +${MASTERY_BAR.avgR}R avg, ${Math.round(MASTERY_BAR.winRate * 100)}%+ wins, no losing week in last 4, DD \u2264${MASTERY_BAR.maxDrawdownPct}%, ${MASTERY_BAR.spanDays}d span, ${MASTERY_BAR.activeDays}+ active days`,
+          params: { bar: MASTERY_BAR },
+          sampleTarget: FORWARD_RULE.targetN,
+          stopRule: `forward verdict at ${FORWARD_RULE.targetN} post-freeze closes, no early stops`
+        });
+      }
+    }
+    const trialCount = await countTrials(userId);
+    let cohorts = await listCohorts(userId);
+    let latest = latestCohorts(cohorts);
+    for (const { lane, mastery } of lanes) {
+      for (const m of mastery) {
+        if (m.stage !== "mastered") continue;
+        const cur = latest.get(`${lane}|${m.strategy}`);
+        if (cur && cur.status !== "failed") continue;
+        const rule = {
+          targetN: FORWARD_RULE.targetN,
+          minAvgR: FORWARD_RULE.minAvgR,
+          minWinRate: FORWARD_RULE.minWinRate,
+          minSpanDays: FORWARD_RULE.minSpanDays,
+          minActiveDays: FORWARD_RULE.minActiveDays,
+          zCrit: Math.round(deflatedZcrit(trialCount) * 1e3) / 1e3
+        };
+        const screen = {
+          trades: m.trades,
+          avgR: m.avgR,
+          winRate: m.winRate,
+          maxDrawdownPct: m.maxDrawdownPct,
+          losingWeeks: m.losingWeeks,
+          activeDays: m.activeDays,
+          firstClosedAtMs: m.firstClosedAtMs,
+          lastClosedAtMs: m.lastClosedAtMs
+        };
+        const { rows: inserted } = await pool.query(
+          `INSERT INTO brain_forward_cohorts
+             (user_id, lane, strategy, screen, rule, trials_at_freeze)
+           VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6)
+           ON CONFLICT (user_id, lane, strategy) WHERE status='collecting' DO NOTHING
+           RETURNING *`,
+          [userId, lane, m.strategy, JSON.stringify(screen), JSON.stringify(rule), trialCount]
+        );
+        if (inserted[0]) {
+          const c = cohortFromRow(inserted[0]);
+          cohorts = [...cohorts, c];
+          latest.set(`${lane}|${m.strategy}`, c);
+        }
+      }
+    }
+    const rowsByKey = /* @__PURE__ */ new Map();
+    for (const { lane, rows } of lanes) {
+      for (const r of rows) {
+        const key = `${lane}|${r.strategy}`;
+        (rowsByKey.get(key) ?? rowsByKey.set(key, []).get(key)).push(r);
+      }
+    }
+    for (const c of cohorts) {
+      if (c.status !== "collecting") continue;
+      const stats = forwardStats(
+        rowsByKey.get(`${c.lane}|${c.strategy}`) ?? [],
+        new Date(c.frozenAt).getTime()
+      );
+      const { verdict, reasons } = forwardVerdict(stats, c.rule);
+      c.stats = stats;
+      c.reasons = reasons;
+      if (verdict !== "collecting") {
+        c.status = verdict;
+        c.decidedAt = (/* @__PURE__ */ new Date()).toISOString();
+        await pool.query(
+          `UPDATE brain_forward_cohorts
+              SET status=$2, decided_at=now(), verdict_reasons=$3::jsonb, forward_stats=$4::jsonb
+            WHERE id=$1 AND status='collecting'`,
+          [c.id, verdict, JSON.stringify(reasons), JSON.stringify(stats)]
+        );
+        await pool.query(
+          `UPDATE brain_experiment_trials
+              SET status=$4, decided_at=now(), decision=$5, result=$6::jsonb
+            WHERE user_id=$1 AND lane=$2 AND strategy=$3 AND kind='strategy_screen'
+              AND decided_at IS NULL`,
+          [userId, c.lane, c.strategy, verdict, reasons.join(" \xB7 "), JSON.stringify(stats)]
+        );
+      } else {
+        await pool.query(
+          `UPDATE brain_forward_cohorts SET forward_stats=$2::jsonb, verdict_reasons=$3::jsonb WHERE id=$1`,
+          [c.id, JSON.stringify(stats), JSON.stringify(reasons)]
+        );
+      }
+    }
+    latest = latestCohorts(cohorts);
+    const proofs = /* @__PURE__ */ new Map();
+    for (const { lane, mastery } of lanes) {
+      for (const m of mastery) {
+        const c = latest.get(`${lane}|${m.strategy}`) ?? null;
+        proofs.set(`${lane}|${m.strategy}`, {
+          label: proofLabel({ mastered: m.stage === "mastered", cohortStatus: c?.status ?? null }),
+          trialsLogged: trialCount,
+          forward: c ? {
+            status: c.status,
+            frozenAt: c.frozenAt,
+            n: c.stats?.n ?? 0,
+            targetN: c.rule.targetN,
+            avgR: c.stats?.avgR ?? null,
+            winRate: c.stats?.winRate ?? null,
+            tStat: c.stats?.tStat ?? null,
+            zCrit: c.rule.zCrit,
+            trialsAtFreeze: c.trialsAtFreeze,
+            reasons: c.reasons
+          } : null
+        });
+      }
+    }
+    return { trialCount, proofs, cohorts };
+  } catch (e) {
+    console.error("[experiment-registry] sync failed (non-fatal):", e?.message ?? e);
+    return null;
+  }
+}
+async function forwardProofFor(userId, lane, strategy) {
+  if (!experimentRegistryOn()) return null;
+  try {
+    const { rows } = await laneTradeRows(lane, userId);
+    const by = /* @__PURE__ */ new Map();
+    for (const r of rows) (by.get(r.strategy) ?? by.set(r.strategy, []).get(r.strategy)).push(r);
+    const mastery = Array.from(by.entries()).map(([s, rs]) => computeMastery(s, rs, Date.now(), lane));
+    const synced = await syncExperiments(userId, [{ lane, mastery, rows }]);
+    const proof = synced?.proofs.get(`${lane}|${strategy}`);
+    if (!proof) {
+      return { proven: false, label: "no forward cohort yet \u2014 screen pass freezes one, then forward closes decide" };
+    }
+    return {
+      proven: proof.label === "proven (forward)",
+      label: proof.forward ? `${proof.label}: ${proof.forward.n}/${proof.forward.targetN} forward closes since freeze` + (proof.forward.reasons.length ? ` (${proof.forward.reasons.join(" \xB7 ")})` : "") : proof.label
+    };
+  } catch (e) {
+    console.error("[experiment-registry] proof read failed:", e?.message ?? e);
+    return { proven: false, label: "forward proof could not be read \u2014 promotion stays locked until it answers" };
+  }
+}
+async function getExperimentReport(userId) {
+  const base = {
+    on: experimentRegistryOn(),
+    generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    trialCount: 0,
+    trialFloorNote: TRIAL_FLOOR_NOTE,
+    forwardRule: FORWARD_RULE,
+    cohorts: [],
+    recentTrials: []
+  };
+  if (!base.on) return base;
+  try {
+    await ensureExperimentTables();
+    base.trialCount = await countTrials(userId);
+    base.cohorts = await listCohorts(userId);
+    const { rows } = await pool.query(
+      `SELECT lane, strategy, kind, variant_key, hypothesis, cost_model, git_sha,
+              sample_target, stop_rule, status, registered_at, decided_at, decision
+         FROM brain_experiment_trials WHERE user_id=$1
+        ORDER BY registered_at DESC LIMIT 50`,
+      [userId]
+    );
+    base.recentTrials = rows.map((r) => ({
+      lane: r.lane,
+      strategy: r.strategy,
+      kind: r.kind,
+      variantKey: r.variant_key,
+      hypothesis: r.hypothesis,
+      costModel: r.cost_model,
+      gitSha: r.git_sha,
+      sampleTarget: r.sample_target,
+      stopRule: r.stop_rule,
+      status: r.status,
+      registeredAt: new Date(r.registered_at).toISOString(),
+      decidedAt: r.decided_at ? new Date(r.decided_at).toISOString() : null,
+      decision: r.decision
+    }));
+  } catch (e) {
+    console.error("[experiment-registry] report failed (non-fatal):", e?.message ?? e);
+  }
+  return base;
+}
+var experimentRegistryOn, FORWARD_RULE, TRIAL_FLOOR_NOTE, _ensured5, cohortFromRow;
+var init_experiment_registry = __esm({
+  "server/services/experiment-registry.ts"() {
+    "use strict";
+    init_db();
+    init_build_info();
+    init_brain_self_teaching();
+    experimentRegistryOn = () => process.env.EXPERIMENT_REGISTRY !== "off";
+    FORWARD_RULE = {
+      targetN: 50,
+      minAvgR: 0.2,
+      minWinRate: 0.4,
+      minSpanDays: 7,
+      minActiveDays: 5,
+      alpha: 0.05
+    };
+    TRIAL_FLOOR_NOTE = "trials logged since the registry started \u2014 a floor, not the full history (older variants were never counted)";
+    _ensured5 = null;
+    cohortFromRow = (r) => ({
+      id: Number(r.id),
+      lane: String(r.lane),
+      strategy: String(r.strategy),
+      frozenAt: new Date(r.frozen_at).toISOString(),
+      status: String(r.status),
+      trialsAtFreeze: Number(r.trials_at_freeze),
+      rule: r.rule,
+      screen: r.screen ?? {},
+      stats: r.forward_stats ?? null,
+      reasons: Array.isArray(r.verdict_reasons) ? r.verdict_reasons : [],
+      decidedAt: r.decided_at ? new Date(r.decided_at).toISOString() : null
+    });
+  }
+});
+
+// server/services/hy41-shadow.ts
+var hy41_shadow_exports = {};
+__export(hy41_shadow_exports, {
+  HY41_CONFIRM_INFLATION_PP: () => HY41_CONFIRM_INFLATION_PP,
+  HY41_JSON_FLOOR_PCT: () => HY41_JSON_FLOOR_PCT,
+  HY41_MIN_PAIRED: () => HY41_MIN_PAIRED,
+  HY41_MODEL: () => HY41_MODEL,
+  HY41_P95_BUDGET_MS: () => HY41_P95_BUDGET_MS,
+  HY41_PRICING: () => HY41_PRICING,
+  HY41_STRATEGY: () => HY41_STRATEGY,
+  HY41_SURFACES: () => HY41_SURFACES,
+  HY41_VERDICT_SCHEMA: () => HY41_VERDICT_SCHEMA,
+  callHy41: () => callHy41,
+  costCents: () => costCents,
+  ensureHy41Tables: () => ensureHy41Tables,
+  getHy41Shadow: () => getHy41Shadow,
+  hy41DailyCapCents: () => hy41DailyCapCents,
+  hy41Drift: () => hy41Drift,
+  hy41Health: () => hy41Health,
+  hy41PassVerdict: () => hy41PassVerdict,
+  hy41ShadowOn: () => hy41ShadowOn,
+  hy41SpentTodayCents: () => hy41SpentTodayCents,
+  inventedLevels: () => inventedLevels,
+  isDecisive: () => isDecisive,
+  parseHy41Verdict: () => parseHy41Verdict,
+  percentile: () => percentile,
+  promptHash: () => promptHash,
+  replayHy41: () => replayHy41,
+  replayPrompt: () => replayPrompt,
+  savingsPct: () => savingsPct,
+  shadowHy41Verdict: () => shadowHy41Verdict
+});
+import { createHash as createHash2 } from "crypto";
+function costCents(model, inTok, outTok) {
+  const p = HY41_PRICING[model];
+  return (inTok * p.input + outTok * p.output) / 1e6 * 100;
+}
+function savingsPct(tier) {
+  const hy = costCents(tier, 3e3, 500);
+  const mini = costCents("mini", 3e3, 500);
+  return Math.round((1 - hy / mini) * 1e3) / 10;
+}
+function parseHy41Verdict(content) {
+  let raw;
+  try {
+    const m = String(content || "").match(/\{[\s\S]*\}/);
+    raw = JSON.parse(m ? m[0] : content);
+  } catch {
+    return { verdict: null, jsonValid: false, schemaValid: false, errors: ["unparseable_json"] };
+  }
+  const errors = [];
+  if (typeof raw?.confirmed !== "boolean") errors.push("confirmed_not_boolean");
+  if (!["BUY", "SELL", "NEUTRAL"].includes(raw?.direction)) errors.push("direction_enum");
+  const conf = Number(raw?.confidence);
+  if (!Number.isFinite(conf) || conf < 0 || conf > 100) errors.push("confidence_range");
+  if (!(raw?.smcVerdict === null || raw?.smcVerdict === void 0 || ["CONFIRM", "REQUIRE_BETTER_PRICE", "PASS"].includes(raw.smcVerdict))) errors.push("smc_enum");
+  for (const k of ["adjustedEntry", "adjustedStopLoss", "adjustedTakeProfit"]) {
+    if (raw?.[k] != null && !Number.isFinite(Number(raw[k]))) errors.push(`${k}_not_number`);
+  }
+  if (typeof raw?.reasoning !== "string" || !raw.reasoning.trim()) errors.push("reasoning_missing");
+  if (errors.length) return { verdict: null, jsonValid: true, schemaValid: false, errors };
+  const lvl = (v) => v == null ? null : Number(v);
+  return {
+    jsonValid: true,
+    schemaValid: true,
+    errors: [],
+    verdict: {
+      confirmed: raw.confirmed,
+      direction: raw.direction,
+      confidence: conf,
+      smcVerdict: raw.smcVerdict ?? null,
+      reasoning: String(raw.reasoning).slice(0, 600),
+      adjustedEntry: lvl(raw.adjustedEntry),
+      adjustedStopLoss: lvl(raw.adjustedStopLoss),
+      adjustedTakeProfit: lvl(raw.adjustedTakeProfit)
+    }
+  };
+}
+function inventedLevels(v, plan) {
+  if (!plan?.entry || !plan?.stopLoss) return null;
+  const risk = Math.abs(plan.entry - plan.stopLoss);
+  if (!(risk > 0)) return null;
+  const far = (x, ref) => x != null && ref != null && Math.abs(x - ref) > 3 * risk;
+  if (far(v.adjustedEntry, plan.entry) || far(v.adjustedStopLoss, plan.stopLoss) || far(v.adjustedTakeProfit, plan.takeProfit)) return true;
+  const buy = v.direction === "BUY";
+  if (v.adjustedStopLoss != null && plan.entry != null && (buy ? v.adjustedStopLoss >= plan.entry : v.adjustedStopLoss <= plan.entry)) return true;
+  if (v.adjustedTakeProfit != null && plan.entry != null && (buy ? v.adjustedTakeProfit <= plan.entry : v.adjustedTakeProfit >= plan.entry)) return true;
+  return false;
+}
+function isDecisive(v) {
+  return v.smcVerdict === "CONFIRM" || v.smcVerdict === "PASS" || v.confirmed || v.confidence >= 55;
+}
+function percentile(xs, p) {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.floor(p / 100 * s.length))];
+}
+function hy41PassVerdict(s, floor = HY41_MIN_PAIRED) {
+  if (s.decisive < floor) return `Unproven: ${s.decisive}/${floor} paired decisive verdicts \u2014 no switch talk yet, shadow keeps collecting.`;
+  const fails = [];
+  if ((s.jsonValidPct ?? 0) < HY41_JSON_FLOOR_PCT) fails.push(`JSON-valid ${s.jsonValidPct}% < ${HY41_JSON_FLOOR_PCT}%`);
+  if ((s.p95Ms ?? Infinity) > HY41_P95_BUDGET_MS) fails.push(`p95 ${s.p95Ms}ms over stale-guard budget`);
+  if ((s.confirmInflationPp ?? 0) > HY41_CONFIRM_INFLATION_PP) fails.push(`confirm inflation +${s.confirmInflationPp}pp \u2014 looser than baseline, fail even if cheap`);
+  if (s.invented > 0) fails.push(`${s.invented} invented-level verdicts`);
+  return fails.length ? `FAIL pass bar: ${fails.join("; ")}. Stays shadow.` : `Passes shadow bar on ${s.decisive} decisive pairs \u2014 next is canary failover/non-rescue only, owner tap before any rescue/live surface.`;
+}
+function ensureHy41Tables() {
+  if (!_ensured6) {
+    _ensured6 = pool.query(`CREATE TABLE IF NOT EXISTS hy41_shadow_verdicts (
+      id serial PRIMARY KEY, user_id int, mode text NOT NULL, surface text NOT NULL,
+      lane text, symbol text, direction text, session text,
+      prompt_hash text NOT NULL, prompt_source text,
+      baseline_model text, baseline_confirmed boolean, baseline_confidence double precision,
+      baseline_smc text, outcome text, outcome_pips double precision,
+      hy_confirmed boolean, hy_confidence double precision, hy_smc text,
+      hy_direction text, json_valid boolean, schema_valid boolean,
+      invented_levels boolean, decisive boolean, agree boolean,
+      latency_ms int, in_tokens int, out_tokens int, cost_cents double precision,
+      reasoning_arm text, provider_returned text, error text,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      UNIQUE (mode, surface, prompt_hash))`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS hy41_shadow_at ON hy41_shadow_verdicts (created_at DESC)`)).then(() => void 0).catch((e) => {
+      _ensured6 = null;
+      throw e;
+    });
+  }
+  return _ensured6;
+}
+async function hy41SpentTodayCents() {
+  try {
+    await ensureHy41Tables();
+    const { rows } = await pool.query(
+      `SELECT coalesce(sum(cost_cents),0) AS c FROM hy41_shadow_verdicts
+        WHERE created_at >= date_trunc('day', now() AT TIME ZONE 'UTC')`
+    );
+    return Number(rows[0]?.c || 0);
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+}
+async function callHy41(prompt, opts) {
+  const t0 = Date.now();
+  const fail = (error) => ({
+    parse: { verdict: null, jsonValid: false, schemaValid: false, errors: [error] },
+    latencyMs: Date.now() - t0,
+    inTokens: 0,
+    outTokens: 0,
+    costCents: 0,
+    providerReturned: null,
+    schemaMode: "none",
+    error
+  });
+  const key = process.env.OPENROUTER_API_KEY;
+  if (!key) return fail("no_openrouter_key");
+  const arm = opts?.reasoningArm ?? "off";
+  const body = (schemaMode) => ({
+    model: HY41_MODEL,
+    messages: [
+      { role: "system", content: prompt.system },
+      { role: "user", content: prompt.user }
+    ],
+    temperature: 0,
+    max_tokens: 700,
+    reasoning: arm === "off" ? { enabled: false } : { effort: "low" },
+    ...schemaMode === "json_schema" ? { response_format: { type: "json_schema", json_schema: { name: "hy41_verdict", strict: true, schema: HY41_VERDICT_SCHEMA } } } : { response_format: { type: "json_object" } },
+    ...process.env.HY41_PROVIDER_ORDER ? { provider: { order: process.env.HY41_PROVIDER_ORDER.split(",").map((s) => s.trim()).filter(Boolean) } } : {}
+  });
+  const post2 = async (schemaMode) => fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body(schemaMode)),
+    signal: AbortSignal.timeout(opts?.timeoutMs ?? 3e4)
+  });
+  try {
+    let schemaMode = "json_schema";
+    let res2 = await post2(schemaMode);
+    if (!res2.ok && res2.status >= 400 && res2.status < 500) {
+      const txt = await res2.text().catch(() => "");
+      if (/response_format|json_schema|schema|reasoning/i.test(txt)) {
+        schemaMode = "json_object_fallback";
+        res2 = await post2("json_object");
+      } else return fail(`openrouter_${res2.status}`);
+    }
+    if (!res2.ok) return fail(`openrouter_${res2.status}`);
+    const j = await res2.json();
+    const content = j?.choices?.[0]?.message?.content || "";
+    const inTok = Number(j?.usage?.prompt_tokens || 0);
+    const outTok = Number(j?.usage?.completion_tokens || 0);
+    return {
+      parse: parseHy41Verdict(content),
+      latencyMs: Date.now() - t0,
+      inTokens: inTok,
+      outTokens: outTok,
+      costCents: Math.round(costCents("hyPromo", inTok, outTok) * 1e4) / 1e4,
+      providerReturned: j?.provider ?? null,
+      schemaMode,
+      error: null
+    };
+  } catch (e) {
+    return fail(`call_failed:${String(e?.message || e).slice(0, 80)}`);
+  }
+}
+async function shadowHy41Verdict(input) {
+  try {
+    if (!hy41ShadowOn()) return "off";
+    await ensureHy41Tables();
+    const hash = promptHash(input.prompt.system, input.prompt.user);
+    const { rows: dup } = await pool.query(
+      `SELECT id FROM hy41_shadow_verdicts WHERE mode=$1 AND surface=$2 AND prompt_hash=$3`,
+      [input.mode, input.surface, hash]
+    );
+    if (dup.length) return "deduped";
+    const cap = hy41DailyCapCents();
+    const spent = await hy41SpentTodayCents();
+    if (spent + costCents("hyPromo", 6e3, 700) > cap) return "cap_hit";
+    const r = await callHy41(input.prompt, { reasoningArm: input.reasoningArm });
+    const v = r.parse.verdict;
+    const inv = v ? inventedLevels(v, input.plan) : null;
+    const decisive = v ? isDecisive(v) : false;
+    const agree = v && input.baselineConfirmed != null ? v.confirmed === input.baselineConfirmed : null;
+    await pool.query(
+      `INSERT INTO hy41_shadow_verdicts
+         (user_id, mode, surface, lane, symbol, direction, session, prompt_hash,
+          prompt_source, baseline_model, baseline_confirmed, baseline_confidence,
+          baseline_smc, outcome, outcome_pips, hy_confirmed, hy_confidence, hy_smc,
+          hy_direction, json_valid, schema_valid, invented_levels, decisive, agree,
+          latency_ms, in_tokens, out_tokens, cost_cents, reasoning_arm,
+          provider_returned, error)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,
+               $20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31)
+       ON CONFLICT (mode, surface, prompt_hash) DO NOTHING`,
+      [
+        input.userId ?? null,
+        input.mode,
+        input.surface,
+        input.lane ?? null,
+        input.symbol ?? null,
+        input.direction ?? null,
+        input.session ?? null,
+        hash,
+        input.promptSource,
+        input.baselineModel ?? null,
+        input.baselineConfirmed ?? null,
+        input.baselineConfidence ?? null,
+        input.baselineSmc ?? null,
+        input.outcome ?? null,
+        input.outcomePips ?? null,
+        v?.confirmed ?? null,
+        v?.confidence ?? null,
+        v?.smcVerdict ?? null,
+        v?.direction ?? null,
+        r.parse.jsonValid,
+        r.parse.schemaValid,
+        inv,
+        decisive,
+        agree,
+        r.latencyMs,
+        r.inTokens,
+        r.outTokens,
+        r.costCents,
+        input.reasoningArm ?? "off",
+        r.providerReturned,
+        r.error ?? (r.parse.errors.length ? r.parse.errors.join(",") : null)
+      ]
+    );
+    return r.error ? `error:${r.error}` : "recorded";
+  } catch {
+    return "error:shadow_failed";
+  }
+}
+function replayPrompt(row) {
+  return {
+    system: "You are an elite trading analyst giving a second opinion on a proposed trade. Return JSON only matching the schema: confirmed, direction, confidence 0-100, smcVerdict, reasoning.",
+    user: [
+      `SYMBOL: ${row.symbol} TIMEFRAME: ${row.timeframe ?? "unknown"} SESSION: ${row.session ?? "unknown"}`,
+      `PROPOSED DIRECTION: ${row.direction} with ${row.proposed_confidence ?? "unknown"}% proposed confidence`,
+      `Confluence grade ${row.confluence_grade ?? "unknown"} score ${row.confluence_score ?? "unknown"}`,
+      `ADX ${row.adx_value ?? "unknown"} RSI ${row.rsi_value ?? "unknown"} MACD ${row.macd_direction ?? "unknown"}`,
+      `HTF aligned: ${row.htf_aligned ?? "unknown"} ICT macro valid: ${row.ict_macro_valid ?? "unknown"} News conflict: ${row.news_conflict ?? "unknown"}`,
+      "Assess structure, momentum, trend, session and news. CONFIRM only if evidence supports the direction; PASS smcVerdict if against structure."
+    ].join("\n")
+  };
+}
+async function replayHy41(userId, limit = 25) {
+  const out = { attempted: 0, recorded: 0, deduped: 0, capHit: false };
+  if (!hy41ShadowOn()) return out;
+  let rows = [];
+  try {
+    const q = await pool.query(
+      `SELECT * FROM ai_confirmation_outcomes
+        WHERE user_id=$1 AND ai_decision IN ('CONFIRMED','REJECTED','AI_OVERRIDE','ADJUSTED')
+        ORDER BY confirmed_at DESC LIMIT $2`,
+      [userId, Math.max(1, Math.min(100, limit))]
+    );
+    rows = q.rows;
+  } catch {
+    return out;
+  }
+  for (const row of rows) {
+    out.attempted++;
+    const status = await shadowHy41Verdict({
+      userId,
+      mode: "replay",
+      surface: "fx_vision_confirmation",
+      lane: "fx",
+      symbol: row.symbol,
+      direction: row.direction,
+      session: row.session,
+      prompt: replayPrompt(row),
+      promptSource: "reconstructed_context",
+      baselineModel: row.model_used ?? "unknown",
+      baselineConfirmed: row.ai_decision !== "REJECTED",
+      baselineConfidence: row.ai_confidence != null ? Number(row.ai_confidence) : null,
+      baselineSmc: row.smc_verdict ?? null,
+      outcome: row.trade_outcome ?? null,
+      outcomePips: row.actual_pips != null ? Number(row.actual_pips) : null
+    });
+    if (status === "recorded") out.recorded++;
+    else if (status === "deduped") out.deduped++;
+    else if (status === "cap_hit") {
+      out.capHit = true;
+      break;
+    }
+  }
+  return out;
+}
+function hy41Drift(surface, recent, prior) {
+  const sum = (g) => ({
+    jsonValidPct: g.length ? Math.round(g.filter((r) => r.json_valid && r.schema_valid).length / g.length * 1e3) / 10 : null,
+    confirmPct: g.length ? Math.round(g.filter((r) => r.hy_confirmed === true).length / g.length * 1e3) / 10 : null,
+    p95Ms: percentile(g.map((r) => Number(r.latency_ms)).filter(Number.isFinite), 95),
+    costPerCallCents: g.length ? Math.round(g.reduce((a, r) => a + Number(r.cost_cents || 0), 0) / g.length * 1e4) / 1e4 : null
+  });
+  const R = sum(recent), P = sum(prior);
+  const alerts = [];
+  if (recent.length < 20 || prior.length < 20) {
+    return { surface, recentN: recent.length, priorN: prior.length, alerts, status: "insufficient", recent: R, prior: P };
+  }
+  if (R.jsonValidPct != null && P.jsonValidPct != null && P.jsonValidPct - R.jsonValidPct >= 2)
+    alerts.push(`JSON-valid dropped ${P.jsonValidPct}% \u2192 ${R.jsonValidPct}%`);
+  if (R.confirmPct != null && P.confirmPct != null && R.confirmPct - P.confirmPct >= HY41_CONFIRM_INFLATION_PP)
+    alerts.push(`confirm rate loosening ${P.confirmPct}% \u2192 ${R.confirmPct}%`);
+  if (R.p95Ms != null && P.p95Ms != null && R.p95Ms > P.p95Ms * 1.5 && R.p95Ms > 5e3)
+    alerts.push(`p95 latency creep ${P.p95Ms}ms \u2192 ${R.p95Ms}ms`);
+  if (R.costPerCallCents != null && P.costPerCallCents != null && P.costPerCallCents > 0 && R.costPerCallCents > P.costPerCallCents * 1.5)
+    alerts.push(`cost/call rising ${P.costPerCallCents}\xA2 \u2192 ${R.costPerCallCents}\xA2 (promo end or provider reroute?)`);
+  const prov = (g) => Array.from(new Set(g.map((r) => r.provider_returned).filter(Boolean))).sort().join(",");
+  if (prov(recent) && prov(prior) && prov(recent) !== prov(prior))
+    alerts.push(`provider changed ${prov(prior)} \u2192 ${prov(recent)}`);
+  return { surface, recentN: recent.length, priorN: prior.length, alerts, status: alerts.length ? "drift" : "stable", recent: R, prior: P };
+}
+async function getHy41Shadow(userId, days = 90) {
+  const d = Math.max(1, Math.min(180, days));
+  const base = {
+    enabled: hy41ShadowOn(),
+    windowDays: d,
+    model: HY41_MODEL,
+    capCentsPerDay: hy41DailyCapCents(),
+    spentTodayCents: 0,
+    pricing: HY41_PRICING,
+    savingsPromoPct: savingsPct("hyPromo"),
+    savingsListPct: savingsPct("hyList"),
+    floors: { pairedDecisive: HY41_MIN_PAIRED, jsonValidPct: HY41_JSON_FLOOR_PCT, p95Ms: HY41_P95_BUDGET_MS },
+    surfaces: HY41_SURFACES,
+    bySurface: [],
+    drift: [],
+    verdict: "No paired shadow verdicts yet \u2014 honest zero, nothing claimed.",
+    note: "Hy4.1 flash shadow only: offline replay (reconstructed prompts, labeled) + capped parallel shadow on already-bought candidates, schema-locked, temp 0, reasoning off; never gates/rescues/switches any surface; HY41_SHADOW=off kills, HY41_SHADOW_CAP_CENTS sets daily cap"
+  };
+  if (!base.enabled) return base;
+  try {
+    base.spentTodayCents = Math.round(await hy41SpentTodayCents() * 100) / 100;
+    const { rows } = await pool.query(
+      `SELECT surface, mode, baseline_confirmed, hy_confirmed, json_valid,
+              schema_valid, invented_levels, decisive, agree, latency_ms, cost_cents, provider_returned, created_at
+         FROM hy41_shadow_verdicts
+        WHERE (user_id=$1 OR user_id IS NULL)
+          AND created_at > now() - ($2 || ' days')::interval`,
+      [userId, String(d)]
+    );
+    const groups = /* @__PURE__ */ new Map();
+    for (const r of rows) {
+      const k = `${r.surface}|${r.mode}`;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(r);
+    }
+    for (const [k, g] of Array.from(groups.entries())) {
+      const [surface, mode] = k.split("|");
+      const pairedRows = g.filter((r) => r.baseline_confirmed != null && r.hy_confirmed != null);
+      const pct = (xs, f) => xs.length ? Math.round(xs.filter(f).length / xs.length * 1e3) / 10 : null;
+      const stats = {
+        paired: pairedRows.length,
+        decisive: g.filter((r) => r.decisive).length,
+        jsonValidPct: pct(g, (r) => r.json_valid && r.schema_valid),
+        agreementPct: pct(pairedRows.filter((r) => r.agree != null), (r) => r.agree === true),
+        hyConfirmPct: pct(pairedRows, (r) => r.hy_confirmed === true),
+        baseConfirmPct: pct(pairedRows, (r) => r.baseline_confirmed === true),
+        confirmInflationPp: null,
+        invented: g.filter((r) => r.invented_levels === true).length,
+        p50Ms: percentile(g.map((r) => Number(r.latency_ms)).filter(Number.isFinite), 50),
+        p95Ms: percentile(g.map((r) => Number(r.latency_ms)).filter(Number.isFinite), 95),
+        costCentsTotal: Math.round(g.reduce((s, r) => s + Number(r.cost_cents || 0), 0) * 100) / 100
+      };
+      stats.confirmInflationPp = stats.hyConfirmPct != null && stats.baseConfirmPct != null ? Math.round((stats.hyConfirmPct - stats.baseConfirmPct) * 10) / 10 : null;
+      const floor = HY41_SURFACES.find((s) => s.surface === surface)?.sampleFloor ?? HY41_MIN_PAIRED;
+      base.bySurface.push({ surface, mode, ...stats, verdict: hy41PassVerdict(stats, floor) });
+    }
+    const nowMs = Date.now();
+    const bySurf = /* @__PURE__ */ new Map();
+    for (const r of rows) {
+      if (!bySurf.has(r.surface)) bySurf.set(r.surface, []);
+      bySurf.get(r.surface).push(r);
+    }
+    for (const [surface, g] of Array.from(bySurf.entries())) {
+      const age = (r) => (nowMs - new Date(r.created_at).getTime()) / 864e5;
+      base.drift.push(hy41Drift(
+        surface,
+        g.filter((r) => age(r) <= 7),
+        g.filter((r) => age(r) > 7 && age(r) <= 30)
+      ));
+    }
+    const driftAlerts = base.drift.flatMap((x) => x.alerts.map((a) => `${x.surface}: ${a}`));
+    if (base.bySurface.length) {
+      const fx = base.bySurface.filter((s) => s.surface === "fx_vision_confirmation");
+      const dec = fx.reduce((s, x) => s + x.decisive, 0);
+      base.verdict = (driftAlerts.length ? `DRIFT ALERT \u2014 ${driftAlerts.join("; ")}. ` : "") + `FX vision paired decisive ${dec}/${HY41_MIN_PAIRED} across replay+parallel; spent today ${base.spentTodayCents}\xA2 of ${base.capCentsPerDay}\xA2 cap. Promo savings ${base.savingsPromoPct}% vs mini (list ${base.savingsListPct}%) \u2014 price only, quality unproven until floors hit. No surface switched.`;
+    }
+  } catch {
+  }
+  for (const s of HY41_SURFACES) {
+    try {
+      await registerTrial({
+        userId,
+        lane: s.lane,
+        strategy: HY41_STRATEGY,
+        kind: "hy41_shadow",
+        variantKey: `hy41:${s.surface}`,
+        hypothesis: `${s.surface}: Hy4.1 flash matches ${s.baseline} quality (${s.qualityMetrics.join(", ")}) at ~${savingsPct("hyPromo")}% lower call cost, without confirm inflation or invented levels`,
+        sampleTarget: s.sampleFloor,
+        stopRule: "shadow only; no gate/live/user-facing switch without paired floor + pass bar + owner tap",
+        params: { surface: s.surface, risk: s.risk, capCentsPerDay: hy41DailyCapCents() }
+      });
+    } catch {
+    }
+  }
+  return base;
+}
+function hy41Health() {
+  return {
+    enabled: hy41ShadowOn(),
+    model: HY41_MODEL,
+    strategy: HY41_STRATEGY,
+    capCentsPerDay: hy41DailyCapCents(),
+    floors: { pairedDecisive: HY41_MIN_PAIRED, jsonValidPct: HY41_JSON_FLOOR_PCT, p95Ms: HY41_P95_BUDGET_MS },
+    surfaces: HY41_SURFACES.map((s) => s.surface),
+    wiredSurfaces: HY41_SURFACES.filter((s) => s.wired).map((s) => s.surface),
+    note: "Hy4.1 flash shadow test: offline replay + capped parallel shadow, schema-locked, never gates/live; HY41_SHADOW=off kills"
+  };
+}
+var hy41ShadowOn, HY41_MODEL, HY41_STRATEGY, HY41_MIN_PAIRED, HY41_JSON_FLOOR_PCT, HY41_P95_BUDGET_MS, HY41_CONFIRM_INFLATION_PP, hy41DailyCapCents, HY41_PRICING, HY41_SURFACES, HY41_VERDICT_SCHEMA, _ensured6, promptHash;
+var init_hy41_shadow = __esm({
+  "server/services/hy41-shadow.ts"() {
+    "use strict";
+    init_db();
+    init_experiment_registry();
+    hy41ShadowOn = () => process.env.HY41_SHADOW !== "off";
+    HY41_MODEL = "tencent/hy4.1-flash";
+    HY41_STRATEGY = "hy41_flash_shadow";
+    HY41_MIN_PAIRED = 200;
+    HY41_JSON_FLOOR_PCT = 99;
+    HY41_P95_BUDGET_MS = 15e3;
+    HY41_CONFIRM_INFLATION_PP = 5;
+    hy41DailyCapCents = () => {
+      const n = Number(process.env.HY41_SHADOW_CAP_CENTS);
+      return Number.isFinite(n) && n >= 0 ? n : 25;
+    };
+    HY41_PRICING = {
+      hyPromo: { input: 0.035, output: 0.1405 },
+      hyList: { input: 0.07, output: 0.281 },
+      mini: { input: 0.15, output: 0.6 }
+    };
+    HY41_SURFACES = [
+      { surface: "fx_vision_confirmation", lane: "fx", risk: "live_gate", baseline: "openai/gpt-4o-mini (OpenRouter) + cheap first pass", qualityMetrics: ["json_valid", "verdict_agreement", "confirm_inflation", "invented_levels", "p95_latency", "outcome_r"], sampleFloor: HY41_MIN_PAIRED, switchBar: "pass bar + canary non-rescue + owner tap before rescue \u226588 path", wired: true },
+      { surface: "breakout_vision_fallback", lane: "fx", risk: "live_gate", baseline: "same vision path", qualityMetrics: ["json_valid", "verdict_agreement", "confirm_inflation"], sampleFloor: HY41_MIN_PAIRED, switchBar: "rides fx_vision verdict; separate cohort stamp", wired: false },
+      { surface: "kalshi_perp_ai_judge", lane: "kalshi_perp", risk: "shadow_judge", baseline: "gpt-4o-mini judge", qualityMetrics: ["json_valid", "grade_agreement", "outcome_r"], sampleFloor: HY41_MIN_PAIRED, switchBar: "judge-only swap after paired sample + owner tap; never gates", wired: false },
+      { surface: "crypto_ai_confirmation", lane: "crypto", risk: "live_gate", baseline: "universal client default", qualityMetrics: ["json_valid", "verdict_agreement", "confirm_inflation", "p95_latency"], sampleFloor: HY41_MIN_PAIRED, switchBar: "pass bar + owner tap; auto switches stay off regardless", wired: false },
+      { surface: "chart_analysis", lane: "app", risk: "user_facing", baseline: "gpt-4o / vision models", qualityMetrics: ["json_valid", "level_accuracy_vs_chart", "human_quality_read", "latency"], sampleFloor: 100, switchBar: "human quality read on paired charts + owner tap; image input must prove out", wired: false },
+      { surface: "content_generation", lane: "app", risk: "content", baseline: "persona/ambassador/blog generators", qualityMetrics: ["format_valid", "length_in_range", "invented_stats", "voice_human_read"], sampleFloor: 100, switchBar: "zero invented stats + voice read + owner tap; domain/CTA rules unchanged", wired: false },
+      { surface: "abba_chat_strategy", lane: "app", risk: "user_facing", baseline: "ABBA model routing", qualityMetrics: ["json_valid", "instruction_following", "human_quality_read"], sampleFloor: 100, switchBar: "human read + owner tap", wired: false },
+      { surface: "watch_plans", lane: "fx", risk: "shadow_judge", baseline: "gpt-4o-mini", qualityMetrics: ["json_valid", "plan_agreement", "outcome_r"], sampleFloor: HY41_MIN_PAIRED, switchBar: "paired sample + owner tap; plans stay advisory", wired: false },
+      { surface: "lead_hunter_persona", lane: "app", risk: "content", baseline: "lead-hunter/persona engine", qualityMetrics: ["format_valid", "invented_stats", "voice_human_read"], sampleFloor: 100, switchBar: "zero invented stats + owner tap; outreach rules unchanged", wired: false }
+    ];
+    HY41_VERDICT_SCHEMA = {
+      type: "object",
+      additionalProperties: false,
+      required: ["confirmed", "direction", "confidence", "smcVerdict", "reasoning"],
+      properties: {
+        confirmed: { type: "boolean" },
+        direction: { type: "string", enum: ["BUY", "SELL", "NEUTRAL"] },
+        confidence: { type: "number", minimum: 0, maximum: 100 },
+        smcVerdict: { type: ["string", "null"], enum: ["CONFIRM", "REQUIRE_BETTER_PRICE", "PASS", null] },
+        adjustedEntry: { type: ["number", "null"] },
+        adjustedStopLoss: { type: ["number", "null"] },
+        adjustedTakeProfit: { type: ["number", "null"] },
+        reasoning: { type: "string", maxLength: 600 }
+      }
+    };
+    _ensured6 = null;
+    promptHash = (system, user) => createHash2("sha256").update(`${system}
+${user}`).digest("hex").slice(0, 32);
+  }
+});
+
 // server/services/ai-budget-guard.ts
 var ai_budget_guard_exports = {};
 __export(ai_budget_guard_exports, {
@@ -17838,7 +20198,7 @@ var init_twelve_data = __esm({
 });
 
 // server/market-data/service.ts
-import { createHash as createHash2 } from "crypto";
+import { createHash as createHash3 } from "crypto";
 var MarketDataService, marketDataService;
 var init_service = __esm({
   "server/market-data/service.ts"() {
@@ -17870,7 +20230,7 @@ var init_service = __esm({
       }
       generateHash(bars) {
         const data = bars.map((b) => `${b.timestamp}:${b.close}`).join("|");
-        return createHash2("md5").update(data).digest("hex");
+        return createHash3("md5").update(data).digest("hex");
       }
       async fetchMarketData(request) {
         if (request.assetType === "index") {
@@ -20972,8 +23332,8 @@ __export(crypto_shadow_exports, {
   trendOf: () => trendOf
 });
 function ensureCryptoShadowTables() {
-  if (!_ensured3) {
-    _ensured3 = pool.query(`CREATE TABLE IF NOT EXISTS crypto_shadow_trades (
+  if (!_ensured7) {
+    _ensured7 = pool.query(`CREATE TABLE IF NOT EXISTS crypto_shadow_trades (
       id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL, symbol text NOT NULL, underlying text NOT NULL,
       chain text, token_address text, pool_address text, direction text NOT NULL,
       entry_price double precision NOT NULL, stop_loss double precision NOT NULL, take_profit double precision NOT NULL,
@@ -20997,11 +23357,11 @@ function ensureCryptoShadowTables() {
         ADD COLUMN IF NOT EXISTS judge_failure text`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context
         ADD COLUMN IF NOT EXISTS sentiment_fear_greed int, ADD COLUMN IF NOT EXISTS sentiment_crash_flag boolean,
         ADD COLUMN IF NOT EXISTS sentiment_btc_24h double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_favor boolean`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_judge boolean`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_plan boolean`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS brain_outcome_recorded boolean NOT NULL DEFAULT false`)).then(() => void 0).catch((e) => {
-      _ensured3 = null;
+      _ensured7 = null;
       throw e;
     });
   }
-  return _ensured3;
+  return _ensured7;
 }
 function ema(vals, n) {
   if (vals.length < n) return null;
@@ -21057,7 +23417,7 @@ function aggregate(rows) {
       (g.get(k) ?? g.set(k, []).get(k)).push(v);
     }
   }
-  const minN = num4("CRYPTO_SHADOW_STATS_MIN_N", 15), fav = num4("CRYPTO_SHADOW_FAVOR_MEDIAN_PCT", 0.5), avd = num4("CRYPTO_SHADOW_AVOID_MEDIAN_PCT", 1);
+  const minN = num6("CRYPTO_SHADOW_STATS_MIN_N", 15), fav = num6("CRYPTO_SHADOW_FAVOR_MEDIAN_PCT", 0.5), avd = num6("CRYPTO_SHADOW_AVOID_MEDIAN_PCT", 1);
   return Array.from(g.entries()).map(([k, v]) => {
     const [strategy, dim, bucket] = k.split("|");
     const s = v.slice().sort((a, b) => a - b);
@@ -21501,10 +23861,10 @@ async function gradeCryptoShadowCloses(userId) {
   return graded;
 }
 async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, deps) {
-  if (!shadowAllEnabled()) return { opened: 0, closed: 0, costFloorSkips: 0, capBlocked: false, capOpen: 0, capLimit: MAX_OPEN() };
+  if (!shadowAllEnabled()) return { opened: 0, closed: 0, costFloorSkips: 0, capBlocked: false, capOpen: 0, capLimit: MAX_OPEN2() };
   await ensureCryptoShadowTables();
   const closed = await resolveCryptoShadowTrades(userId).catch(() => 0);
-  if (Date.now() - (_lastRun.get(userId) || 0) < EVERY_MS()) return { opened: 0, closed, costFloorSkips: 0, capBlocked: false, capOpen: 0, capLimit: MAX_OPEN() };
+  if (Date.now() - (_lastRun.get(userId) || 0) < EVERY_MS2()) return { opened: 0, closed, costFloorSkips: 0, capBlocked: false, capOpen: 0, capLimit: MAX_OPEN2() };
   _lastRun.set(userId, Date.now());
   const { isTokenizedAsset: isTokenizedAsset2, underlyingOf: underlyingOf2, paperMaxHoursFor: paperMaxHoursFor2 } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
   const { estimateCryptoRoundTripBps: estimateCryptoRoundTripBps2 } = await Promise.resolve().then(() => (init_paper_costs(), paper_costs_exports));
@@ -21517,7 +23877,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
   const btc = deps.universe("CBBTC") ? await deps.h1("CBBTC").catch(() => null) : null;
   const btcChange = btc ? pctChange(oldestFirst(btc.bars), 24) : null;
   const sStamp = sentimentStampOf(await getSentimentBrief().catch(() => null));
-  const lo = num4("CRYPTO_PAPER_SL_MIN", 1.5), hi = num4("CRYPTO_PAPER_SL_MAX", 12), atrMult = num4("CRYPTO_SL_ATR_MULT", 1.5), rr = num4("CRYPTO_MIN_RR", 2);
+  const lo = num6("CRYPTO_PAPER_SL_MIN", 1.5), hi = num6("CRYPTO_PAPER_SL_MAX", 12), atrMult = num6("CRYPTO_SL_ATR_MULT", 1.5), rr = num6("CRYPTO_MIN_RR", 2);
   let opened = 0;
   let costFloorSkips = 0;
   let capBlocked = false;
@@ -21540,7 +23900,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
   const planCycle = newCryptoPlanCycle();
   const planStrategyKeys = /* @__PURE__ */ new Set([...Object.keys(deps.runners), "composite_autonomous"]);
   for (const symbol of symbols) {
-    if (open.length >= MAX_OPEN()) {
+    if (open.length >= MAX_OPEN2()) {
       capBlocked = true;
       break;
     }
@@ -21570,7 +23930,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
     const ch1 = pctChange(bars, 1), ch24 = pctChange(bars, 24);
     const vol24 = bars.slice(-24).reduce((a, b) => a + (b.v || 0) * (b.c || 0), 0);
     for (const sig2 of signals) {
-      if (open.length >= MAX_OPEN()) {
+      if (open.length >= MAX_OPEN2()) {
         capBlocked = true;
         break;
       }
@@ -21821,9 +24181,9 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
       opened++;
     }
   }
-  return { opened, closed, costFloorSkips, capBlocked, capOpen: open.length, capLimit: MAX_OPEN() };
+  return { opened, closed, costFloorSkips, capBlocked, capOpen: open.length, capLimit: MAX_OPEN2() };
 }
-var num4, shadowAllEnabled, MAX_OPEN, MAX_PER_STRAT, COOLDOWN_MS, EVERY_MS, NOTIONAL, _ensured3, _statsCache, cryptoShadowAiJudgeOn, JUDGE_TIMEOUT_MS, NO_VERDICT, _judgeStatsCache, _pct, _r, _usd, toPlanSummary, _lastRun;
+var num6, shadowAllEnabled, MAX_OPEN2, MAX_PER_STRAT, COOLDOWN_MS, EVERY_MS2, NOTIONAL, _ensured7, _statsCache, cryptoShadowAiJudgeOn, JUDGE_TIMEOUT_MS, NO_VERDICT, _judgeStatsCache, _pct, _r, _usd, toPlanSummary, _lastRun;
 var init_crypto_shadow = __esm({
   "server/services/crypto-shadow.ts"() {
     "use strict";
@@ -21836,20 +24196,20 @@ var init_crypto_shadow = __esm({
     init_win_side_brain();
     init_win_side_lanes();
     init_defi_entry_truth();
-    num4 = (n, d) => {
+    num6 = (n, d) => {
       const v = Number(process.env[n]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     shadowAllEnabled = () => process.env.CRYPTO_SHADOW_ALL !== "off";
-    MAX_OPEN = () => Math.floor(num4("CRYPTO_SHADOW_MAX_OPEN", 30));
-    MAX_PER_STRAT = () => Math.floor(num4("CRYPTO_SHADOW_MAX_PER_STRATEGY", 3));
-    COOLDOWN_MS = () => num4("CRYPTO_SHADOW_COOLDOWN_MIN", 60) * 6e4;
-    EVERY_MS = () => num4("CRYPTO_SHADOW_EVERY_MIN", 10) * 6e4;
-    NOTIONAL = () => num4("CRYPTO_SHADOW_NOTIONAL_USD", 20);
-    _ensured3 = null;
+    MAX_OPEN2 = () => Math.floor(num6("CRYPTO_SHADOW_MAX_OPEN", 30));
+    MAX_PER_STRAT = () => Math.floor(num6("CRYPTO_SHADOW_MAX_PER_STRATEGY", 3));
+    COOLDOWN_MS = () => num6("CRYPTO_SHADOW_COOLDOWN_MIN", 60) * 6e4;
+    EVERY_MS2 = () => num6("CRYPTO_SHADOW_EVERY_MIN", 10) * 6e4;
+    NOTIONAL = () => num6("CRYPTO_SHADOW_NOTIONAL_USD", 20);
+    _ensured7 = null;
     _statsCache = /* @__PURE__ */ new Map();
     cryptoShadowAiJudgeOn = () => process.env.CRYPTO_SHADOW_AI_JUDGE !== "off";
-    JUDGE_TIMEOUT_MS = () => num4("CRYPTO_SHADOW_AI_JUDGE_TIMEOUT_MS", 3e4);
+    JUDGE_TIMEOUT_MS = () => num6("CRYPTO_SHADOW_AI_JUDGE_TIMEOUT_MS", 3e4);
     NO_VERDICT = (failure) => ({ verdict: "no_verdict", aiDirection: null, confidence: null, reason: null, failure });
     _judgeStatsCache = /* @__PURE__ */ new Map();
     _pct = (x) => `${x >= 0 ? "+" : ""}${x.toFixed(2)}%`;
@@ -21866,8 +24226,8 @@ __export(ensure_kalshi_perp_shadow_tables_exports, {
   ensureKalshiPerpShadowTables: () => ensureKalshiPerpShadowTables
 });
 function ensureKalshiPerpShadowTables() {
-  if (!_ensured4) {
-    _ensured4 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_shadow_trades (
+  if (!_ensured8) {
+    _ensured8 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_shadow_trades (
       id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL, ticker text NOT NULL, underlying text NOT NULL,
       direction text NOT NULL,
       entry_price double precision NOT NULL, entry_bid double precision, entry_ask double precision,
@@ -21886,18 +24246,18 @@ function ensureKalshiPerpShadowTables() {
       earnings_within_48h boolean, corporate_action_pending boolean, live_gate_blocked boolean,
       leverage_estimate double precision, tags text[], advice_at_entry text,
       closed_at timestamptz, exit_reason text, hold_minutes double precision, net_pct double precision, funding_paid_usd double precision)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_poc double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_vah double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_val double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_position text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_verdict text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_confidence double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_model text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_failure text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_metered boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_model text NOT NULL DEFAULT 'legacy'`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_estimate_usd double precision NOT NULL DEFAULT 0`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS stats_invalid_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_virtual_equity_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_mode text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS variant_id text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_favor boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_judge boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_plan boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS gross_r_multiple double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS exit_model text NOT NULL DEFAULT 'legacy'`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_banked_at timestamptz`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_bank_price double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_bank_frac double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_bank_gross_pct double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS legacy_same_exit_r double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS legacy_same_exit_pct double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_v2 text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_score_v2 double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_version text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_v2_legs jsonb`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS htf_state text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS exit_arm text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS entry_lane text`)).then(() => void 0).catch((e) => {
-      _ensured4 = null;
+      _ensured8 = null;
       throw e;
     });
   }
-  return _ensured4;
+  return _ensured8;
 }
-var _ensured4;
+var _ensured8;
 var init_ensure_kalshi_perp_shadow_tables = __esm({
   "server/services/ensure-kalshi-perp-shadow-tables.ts"() {
     "use strict";
     init_db();
-    _ensured4 = null;
+    _ensured8 = null;
   }
 });
 
@@ -21907,8 +24267,8 @@ __export(ensure_kalshi_weather_shadow_tables_exports, {
   ensureKalshiWeatherShadowTables: () => ensureKalshiWeatherShadowTables
 });
 function ensureKalshiWeatherShadowTables() {
-  if (!_ensured5) {
-    _ensured5 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_weather_shadow_trades (
+  if (!_ensured9) {
+    _ensured9 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_weather_shadow_trades (
       id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL DEFAULT 'weather_ensemble',
       city_code text NOT NULL, city_name text NOT NULL, series_ticker text NOT NULL,
       event_ticker text NOT NULL, ticker text NOT NULL, subtitle text,
@@ -21931,18 +24291,18 @@ function ensureKalshiWeatherShadowTables() {
       model_prob_pct double precision, market_ask_cents int, edge_cents double precision,
       spread_cents int, hour_utc int,
       closed_at timestamptz, exit_reason text, hold_minutes double precision, net_pct double precision)`)).then(() => void 0).catch((e) => {
-      _ensured5 = null;
+      _ensured9 = null;
       throw e;
     });
   }
-  return _ensured5;
+  return _ensured9;
 }
-var _ensured5;
+var _ensured9;
 var init_ensure_kalshi_weather_shadow_tables = __esm({
   "server/services/ensure-kalshi-weather-shadow-tables.ts"() {
     "use strict";
     init_db();
-    _ensured5 = null;
+    _ensured9 = null;
   }
 });
 
@@ -21952,8 +24312,8 @@ __export(ensure_kalshi_sports_shadow_tables_exports, {
   ensureKalshiSportsShadowTables: () => ensureKalshiSportsShadowTables
 });
 function ensureKalshiSportsShadowTables() {
-  if (!_ensured6) {
-    _ensured6 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_sports_shadow_trades (
+  if (!_ensured10) {
+    _ensured10 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_sports_shadow_trades (
       id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL DEFAULT 'sports_odds_benchmark',
       league text NOT NULL, series_ticker text NOT NULL,
       event_ticker text NOT NULL, ticker text NOT NULL, team text NOT NULL, opponent text,
@@ -21985,18 +24345,18 @@ function ensureKalshiSportsShadowTables() {
       opened int NOT NULL DEFAULT 0, resolved int NOT NULL DEFAULT 0,
       reasons jsonb NOT NULL DEFAULT '[]', league_diag jsonb NOT NULL DEFAULT '{}',
       created_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_sports_shadow_cycles_user_time ON kalshi_sports_shadow_cycles (user_id, created_at DESC)`)).then(() => void 0).catch((e) => {
-      _ensured6 = null;
+      _ensured10 = null;
       throw e;
     });
   }
-  return _ensured6;
+  return _ensured10;
 }
-var _ensured6;
+var _ensured10;
 var init_ensure_kalshi_sports_shadow_tables = __esm({
   "server/services/ensure-kalshi-sports-shadow-tables.ts"() {
     "use strict";
     init_db();
-    _ensured6 = null;
+    _ensured10 = null;
   }
 });
 
@@ -22006,8 +24366,8 @@ __export(ensure_kalshi_late_favorite_shadow_tables_exports, {
   ensureKalshiLateFavoriteShadowTables: () => ensureKalshiLateFavoriteShadowTables
 });
 function ensureKalshiLateFavoriteShadowTables() {
-  if (!_ensured7) {
-    _ensured7 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_late_favorite_shadow_trades (
+  if (!_ensured11) {
+    _ensured11 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_late_favorite_shadow_trades (
       id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL DEFAULT 'late_window_favorite',
       category text NOT NULL, subject text NOT NULL, opponent text,
       league text, city_code text, city_name text,
@@ -22036,18 +24396,18 @@ function ensureKalshiLateFavoriteShadowTables() {
       maker_entry_cents int, maker_return_pct double precision,
       max_favorable_pct double precision, max_adverse_pct double precision,
       closed_at timestamptz, exit_reason text, hold_minutes double precision, net_pct double precision)`)).then(() => void 0).catch((e) => {
-      _ensured7 = null;
+      _ensured11 = null;
       throw e;
     });
   }
-  return _ensured7;
+  return _ensured11;
 }
-var _ensured7;
+var _ensured11;
 var init_ensure_kalshi_late_favorite_shadow_tables = __esm({
   "server/services/ensure-kalshi-late-favorite-shadow-tables.ts"() {
     "use strict";
     init_db();
-    _ensured7 = null;
+    _ensured11 = null;
   }
 });
 
@@ -22212,8 +24572,8 @@ function walletVerdict(s) {
   return { verdict: "proving", line: `Proving \u2014 ${s.trades}/${FOLLOWER_LIVE_BAR.trades} mirrors toward the bar, ${Math.round(wr * 100)}% wins, avg ${s.avgNetPct >= 0 ? "+" : ""}${s.avgNetPct.toFixed(1)}% net.` };
 }
 function ensureSolFollowerTables() {
-  if (!_ensured8) {
-    _ensured8 = (async () => {
+  if (!_ensured12) {
+    _ensured12 = (async () => {
       await pool.query(`CREATE TABLE IF NOT EXISTS sol_follower_wallets (
         id serial PRIMARY KEY, user_id int NOT NULL, wallet text NOT NULL, label text,
         last_signature text, last_polled_at timestamptz,
@@ -22237,11 +24597,11 @@ function ensureSolFollowerTables() {
         entry_lag_sec double precision, action text NOT NULL, detail text,
         UNIQUE (user_id, signature, mint, side))`);
     })().catch((e) => {
-      _ensured8 = null;
+      _ensured12 = null;
       throw e;
     });
   }
-  return _ensured8;
+  return _ensured12;
 }
 async function listFollowedWallets(userId) {
   await ensureSolFollowerTables();
@@ -22581,8 +24941,8 @@ function startSolFollowerShadow() {
     console.log("[sol-follower] SOL_FOLLOWER_SHADOW=off \u2014 lane disabled");
     return;
   }
-  if (_started) return;
-  _started = true;
+  if (_started2) return;
+  _started2 = true;
   console.log(`[sol-follower] shadow lane started (poll ${Math.round(FOLLOWER_POLL_MS / 1e3)}s, size ${FOLLOWER_SIZE_SOL} SOL, max event age ${FOLLOWER_MAX_EVENT_AGE_SEC}s)`);
   setTimeout(() => {
     void followerTick();
@@ -22644,7 +25004,7 @@ async function getSolFollowerReport(userId) {
     recentClosed: recent
   };
 }
-var _envInt, _envNum, solFollowerShadowOn, FOLLOWER_POLL_MS, FOLLOWER_MAX_EVENT_AGE_SEC, FOLLOWER_SIZE_SOL, FOLLOWER_MAX_OPEN, FOLLOWER_MAX_PER_WALLET, FOLLOWER_TP_PCT, FOLLOWER_SL_PCT, FOLLOWER_MAX_HOLD_MIN, PUMP_FUN_PROGRAM_ID, WSOL_MINT, B58_ALPHABET, B58_MAP, keyStr, FOLLOWER_LIVE_BAR, _ensured8, _solUsdCache, _backoff, _started, _tickRunning;
+var _envInt, _envNum, solFollowerShadowOn, FOLLOWER_POLL_MS, FOLLOWER_MAX_EVENT_AGE_SEC, FOLLOWER_SIZE_SOL, FOLLOWER_MAX_OPEN, FOLLOWER_MAX_PER_WALLET, FOLLOWER_TP_PCT, FOLLOWER_SL_PCT, FOLLOWER_MAX_HOLD_MIN, PUMP_FUN_PROGRAM_ID, WSOL_MINT, B58_ALPHABET, B58_MAP, keyStr, FOLLOWER_LIVE_BAR, _ensured12, _solUsdCache, _backoff, _started2, _tickRunning;
 var init_sol_follower = __esm({
   "server/services/sol-follower.ts"() {
     "use strict";
@@ -22675,10 +25035,10 @@ var init_sol_follower = __esm({
     B58_MAP = new Map(Array.from(B58_ALPHABET).map((c, i) => [c, i]));
     keyStr = (k) => typeof k === "string" ? k : k?.pubkey ?? "";
     FOLLOWER_LIVE_BAR = { trades: 50, winRate: 0.4 };
-    _ensured8 = null;
+    _ensured12 = null;
     _solUsdCache = null;
     _backoff = /* @__PURE__ */ new Map();
-    _started = false;
+    _started2 = false;
     _tickRunning = false;
   }
 });
@@ -23065,1421 +25425,6 @@ var init_wizard_spec_strategies = __esm({
   }
 });
 
-// server/services/polymarket.ts
-function classifyPolymarketDirection(question) {
-  const q = question.toLowerCase();
-  if (q.includes("below") || q.includes("under $") || q.includes("crash") || q.includes("drop to") || q.includes("drop below") || q.includes("drops to") || q.includes("drops below") || q.includes("fall below") || q.includes("fall to") || q.includes("falls below") || q.includes("falls to") || q.includes("lose") || q.includes("dip to") || q.includes("dip below") || q.includes("dips to") || q.includes("dips below") || q.includes("decline to") || q.includes("declines to") || q.includes("sink to") || q.includes("sinks below") || q.includes("down to $") || q.includes("less than") && (q.includes("btc") || q.includes("bitcoin"))) return "bearish";
-  if (q.includes("above") || q.includes("exceed") || q.includes("over $") || q.includes("reach $") || q.includes("hit $") || q.includes("cross $") || q.includes("surpass") || q.includes("higher than") || q.includes("rise to") || q.includes("rises to") || q.includes("climb to") || q.includes("at least") && (q.includes("btc") || q.includes("bitcoin"))) return "bullish";
-  return "neutral";
-}
-function computePolymarketBullishScore(markets) {
-  const eligible = markets.filter((m) => m.direction !== "neutral");
-  const scored = eligible.filter((m) => m.yesProbability > 2 && m.yesProbability < 98);
-  const excludedExtreme = eligible.length - scored.length;
-  if (!scored.length) return { score: 50, scoredCount: 0, excludedExtreme };
-  const vols = scored.map((m) => Math.max(0, m.volume)).sort((a, b) => a - b);
-  const mid = Math.floor(vols.length / 2);
-  const median2 = vols.length % 2 ? vols[mid] : (vols[mid - 1] + vols[mid]) / 2;
-  const cap = Math.max(1e3, median2 * 2);
-  let totalWeight = 0;
-  let weightedBull = 0;
-  for (const m of scored) {
-    const w = Math.min(Math.max(0, m.volume), cap);
-    const bull = m.direction === "bullish" ? m.yesProbability : 100 - m.yesProbability;
-    weightedBull += bull * w;
-    totalWeight += w;
-  }
-  const score = totalWeight > 0 ? Math.round(weightedBull / totalWeight) : 50;
-  return { score, scoredCount: scored.length, excludedExtreme };
-}
-function computeSentimentLabel(score) {
-  if (score >= 70) return "Very Bullish";
-  if (score >= 55) return "Bullish";
-  if (score >= 45) return "Neutral";
-  if (score >= 30) return "Bearish";
-  return "Very Bearish";
-}
-function computeConfidenceAdjustment(score, dir) {
-  if (!dir) return 0;
-  const raw = Math.round((score - 50) / 50 * 8);
-  return dir === "BUY" ? raw : -raw;
-}
-function buildReason(score, label, adj, dir) {
-  if (!dir) return `Polymarket BTC: ${label} (${score}% bullish)`;
-  const alignText = adj > 0 ? `aligns with ${dir}` : adj < 0 ? `conflicts with ${dir}` : "neutral vs";
-  const adjText = adj !== 0 ? ` \u2192 ${adj > 0 ? "+" : ""}${adj}%` : " \u2192 no adjustment";
-  return `\u{1F4CA} Polymarket BTC: ${label} (${score}%) ${alignText}${adjText}`;
-}
-async function fetchCLOBPrices(tokenIds) {
-  const map = /* @__PURE__ */ new Map();
-  if (!tokenIds.length) return map;
-  try {
-    for (let i = 0; i < tokenIds.length; i += 20) {
-      const ids = tokenIds.slice(i, i + 20).join(",");
-      const res2 = await fetch(`${CLOB_BASE}/prices?token_ids=${ids}`, {
-        headers: { "Accept": "application/json", "User-Agent": "VEDD-Trading-AI/1.0" },
-        signal: AbortSignal.timeout(6e3)
-      });
-      if (!res2.ok) continue;
-      const data = await res2.json();
-      if (Array.isArray(data)) {
-        for (const item of data) {
-          if (item?.token_id && item?.price != null) {
-            map.set(item.token_id, parseFloat(item.price));
-          }
-        }
-      }
-    }
-  } catch {
-  }
-  return map;
-}
-function buildGammaBtcMarketsUrl(nowMs, limit = 100) {
-  const min = new Date(nowMs + 2 * 36e5).toISOString();
-  const max = new Date(nowMs + 30 * 24 * 36e5).toISOString();
-  const params = new URLSearchParams({
-    tag_id: "235",
-    active: "true",
-    closed: "false",
-    limit: String(Math.max(1, Math.min(100, Math.floor(limit) || 100))),
-    order: "volume_num",
-    ascending: "false",
-    end_date_min: min,
-    end_date_max: max
-  });
-  return `${GAMMA_BASE}/markets?${params.toString()}`;
-}
-async function fetchBTCMarketsFromGamma(limit = 100) {
-  const now = Date.now();
-  const res2 = await fetch(buildGammaBtcMarketsUrl(now, limit), {
-    headers: { "Accept": "application/json", "User-Agent": "VEDD-Trading-AI/1.0" },
-    signal: AbortSignal.timeout(1e4)
-  });
-  if (!res2.ok) throw new Error(`Polymarket Gamma API ${res2.status}`);
-  const raw = await res2.json();
-  if (!Array.isArray(raw)) throw new Error("Unexpected Gamma response");
-  const markets = [];
-  let directionalCount = 0;
-  for (const item of raw) {
-    const direction = classifyDirection(item.question || "");
-    if (direction === "neutral") continue;
-    directionalCount++;
-    const outcomes = (() => {
-      try {
-        return Array.isArray(item.outcomes) ? item.outcomes : JSON.parse(item.outcomes || '["Yes","No"]');
-      } catch {
-        return ["Yes", "No"];
-      }
-    })();
-    const prices = (() => {
-      try {
-        const p = Array.isArray(item.outcomePrices) ? item.outcomePrices : JSON.parse(item.outcomePrices || "[0.5,0.5]");
-        return p.map((x) => parseFloat(String(x)));
-      } catch {
-        return [0.5, 0.5];
-      }
-    })();
-    const clobTokenIds = (() => {
-      try {
-        return Array.isArray(item.clobTokenIds) ? item.clobTokenIds : JSON.parse(item.clobTokenIds || "[]");
-      } catch {
-        return [];
-      }
-    })();
-    const endDate = item.endDate || item.endDateIso || null;
-    const msUntilEnd = endDate ? new Date(endDate).getTime() - now : null;
-    const volume = parseFloat(item.volumeNum ?? item.volume ?? "0") || 0;
-    const yesProb = Math.round((prices[0] ?? 0.5) * 100);
-    markets.push({
-      id: item.id || item.conditionId || "",
-      question: item.question || "Unknown market",
-      yesProbability: yesProb,
-      noProbability: 100 - yesProb,
-      volume,
-      endDate,
-      closed: item.closed ?? false,
-      direction,
-      outcomes,
-      yesTokenId: clobTokenIds[0] || void 0,
-      noTokenId: clobTokenIds[1] || void 0,
-      msUntilEnd
-    });
-  }
-  const BLOCK_PHRASES = [
-    "gta",
-    "grand theft",
-    "before 20",
-    "by 202",
-    "end of 202",
-    "never",
-    "all time high",
-    "all-time high",
-    "ath",
-    "halving",
-    "etf",
-    "election",
-    "president",
-    "trump",
-    "biden",
-    "$1 million",
-    "$1m",
-    "1,000,000",
-    "500,000",
-    "$500k"
-  ];
-  function isBlockedMarket(question) {
-    const q = question.toLowerCase();
-    return BLOCK_PHRASES.some((p) => q.includes(p));
-  }
-  const minMs = 2 * 36e5;
-  const maxMs = 30 * 24 * 60 * 60 * 1e3;
-  const pool2 = markets.filter((m) => m.volume > 500).filter((m) => !isBlockedMarket(m.question)).filter((m) => m.msUntilEnd != null && m.msUntilEnd >= minMs && m.msUntilEnd <= maxMs).sort((a, b) => b.volume - a.volume).slice(0, POLYMARKET_POOL_SIZE);
-  const { scoredCount } = computePolymarketBullishScore(pool2);
-  const rejectReason = raw.length === 0 ? "no_raw_markets" : directionalCount === 0 ? "no_directional_markets" : pool2.length === 0 ? "pool_empty_after_filters" : scoredCount === 0 ? "all_markets_extreme_yes" : null;
-  return {
-    markets: pool2,
-    diagnostics: {
-      rawCount: raw.length,
-      directionalCount,
-      poolCount: pool2.length,
-      scoredCount,
-      rejectReason,
-      fetchedAt: new Date(now).toISOString()
-    }
-  };
-}
-async function fetchLiveBTCMarkets() {
-  const { markets, diagnostics } = await fetchBTCMarketsFromGamma(100);
-  const tokenIds = markets.map((m) => m.yesTokenId).filter(Boolean);
-  const clobPrices = await fetchCLOBPrices(tokenIds);
-  let livePricesApplied = false;
-  const enriched = markets.map((m) => {
-    if (m.yesTokenId && clobPrices.has(m.yesTokenId)) {
-      const livePrice = clobPrices.get(m.yesTokenId);
-      livePricesApplied = true;
-      return {
-        ...m,
-        yesProbability: Math.round(livePrice * 100),
-        noProbability: Math.round((1 - livePrice) * 100),
-        livePrice: true
-      };
-    }
-    return m;
-  });
-  return { markets: enriched, livePrices: livePricesApplied, diagnostics };
-}
-function buildSentiment(markets, livePrices, fromCache, signalDirection, cacheAge, diagnostics) {
-  const { score: overallBullishScore, scoredCount } = computePolymarketBullishScore(markets);
-  const diag = diagnostics ? {
-    ...diagnostics,
-    scoredCount,
-    rejectReason: diagnostics.poolCount === 0 ? diagnostics.rejectReason : scoredCount === 0 ? "all_markets_extreme_yes" : null
-  } : void 0;
-  const sentimentLabel = computeSentimentLabel(overallBullishScore);
-  const adj = computeConfidenceAdjustment(overallBullishScore, signalDirection);
-  const reason = buildReason(overallBullishScore, sentimentLabel, adj, signalDirection);
-  return {
-    overallBullishScore,
-    sentimentLabel,
-    markets,
-    confidenceAdjustment: adj,
-    reason,
-    fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
-    fromCache,
-    livePrices,
-    cacheExpiresIn: fromCache && cacheAge != null ? Math.max(0, Math.round((CACHE_TTL_MS2 - cacheAge) / 1e3)) : void 0,
-    diagnostics: diag
-  };
-}
-async function getPolymarketBTCSentiment(signalDirection, forceRefresh = false) {
-  const now = Date.now();
-  const age = now - cacheTimestamp;
-  if (!forceRefresh && cachedSentiment && age < CACHE_TTL_MS2) {
-    return {
-      ...buildSentiment(cachedSentiment.markets, cachedSentiment.livePrices ?? false, true, signalDirection, age, cachedSentiment.diagnostics)
-    };
-  }
-  try {
-    const { markets, livePrices, diagnostics } = await fetchLiveBTCMarkets();
-    const result = buildSentiment(markets, livePrices, false, signalDirection, void 0, diagnostics);
-    cachedSentiment = result;
-    cacheTimestamp = now;
-    return result;
-  } catch (err) {
-    if (cachedSentiment) {
-      return { ...cachedSentiment, fromCache: true, confidenceAdjustment: 0, reason: "Polymarket: using stale cache (fetch failed)" };
-    }
-    throw err;
-  }
-}
-var GAMMA_BASE, CLOB_BASE, CACHE_TTL_MS2, LIVE_CACHE_TTL_MS, cachedSentiment, cacheTimestamp, classifyDirection, POLYMARKET_POOL_SIZE;
-var init_polymarket = __esm({
-  "server/services/polymarket.ts"() {
-    "use strict";
-    GAMMA_BASE = "https://gamma-api.polymarket.com";
-    CLOB_BASE = "https://clob.polymarket.com";
-    CACHE_TTL_MS2 = 30 * 1e3;
-    LIVE_CACHE_TTL_MS = 10 * 1e3;
-    cachedSentiment = null;
-    cacheTimestamp = 0;
-    classifyDirection = classifyPolymarketDirection;
-    POLYMARKET_POOL_SIZE = 25;
-  }
-});
-
-// server/services/brain-self-teaching.ts
-function exploreHash(key) {
-  let h = 2166136261;
-  for (let i = 0; i < key.length; i++) {
-    h ^= key.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
-  }
-  return h;
-}
-function exploreSelected(input) {
-  if (!brainExploreOn()) return false;
-  const hour = new Date(input.nowMs ?? Date.now()).toISOString().slice(0, 13);
-  const key = `${input.userId}|${input.lane}|${input.strategy}|${input.ticker}|${input.direction}|${hour}`;
-  return exploreHash(key) % Math.max(2, input.oneIn ?? exploreOneIn()) === 0;
-}
-function decayedVerdict(verdict, lastConfirmMs, nowMs, decayDays = lessonDecayDays()) {
-  if (verdict === "learning" || !brainLessonDecayOn()) return verdict;
-  if (lastConfirmMs == null || !Number.isFinite(lastConfirmMs)) return "learning";
-  return nowMs - lastConfirmMs > decayDays * 864e5 ? "learning" : verdict;
-}
-function dedupeMasteryRows(rows) {
-  const seen = /* @__PURE__ */ new Set();
-  const out = [];
-  for (const row of [...rows].sort((a, b) => (a.closedAtMs ?? 0) - (b.closedAtMs ?? 0))) {
-    if (row.dedupeKey) {
-      if (seen.has(row.dedupeKey)) continue;
-      seen.add(row.dedupeKey);
-    }
-    out.push(row);
-  }
-  return out;
-}
-function computeGameProgress(input) {
-  const { trades, avgR, winRate, losingWeeks, maxDrawdownPct } = input;
-  const mastered = input.stage === "mastered";
-  const parts = {
-    trades: clamp01(trades / MASTERY_BAR.trades),
-    // -1R avg = 0, +0.2R bar = full; no record = 0.
-    avgR: avgR == null ? 0 : clamp01((avgR + 1) / (MASTERY_BAR.avgR + 1)),
-    winRate: winRate == null ? 0 : clamp01(winRate / MASTERY_BAR.winRate),
-    weeks: trades === 0 ? 0 : clamp01(1 - losingWeeks / 4),
-    drawdown: maxDrawdownPct == null ? 0 : maxDrawdownPct <= MASTERY_BAR.maxDrawdownPct ? 1 : clamp01(1 - (maxDrawdownPct - MASTERY_BAR.maxDrawdownPct) / 20)
-  };
-  const raw = 30 * parts.trades + 30 * parts.avgR + 20 * parts.winRate + 10 * parts.weeks + 10 * parts.drawdown;
-  const livePct = mastered ? 100 : Math.min(99, Math.round(raw));
-  const spanDays = input.firstClosedAtMs != null && input.lastClosedAtMs != null ? (input.lastClosedAtMs - input.firstClosedAtMs) / 864e5 : 0;
-  const recordComplete = trades >= MASTERY_BAR.trades && spanDays >= 28;
-  const listingReady = mastered && recordComplete;
-  const sellPct = input.listed ? 100 : Math.round(livePct / 100 * 60 + (recordComplete ? 20 : 0) + (listingReady ? 20 : 0));
-  const tradesPerDay = trades >= 10 && spanDays >= 3 ? Math.round(trades / spanDays * 100) / 100 : null;
-  const tradeGap = Math.max(0, MASTERY_BAR.trades - trades);
-  const qualityGap = avgR == null || avgR < MASTERY_BAR.avgR || (winRate == null || winRate < MASTERY_BAR.winRate) || maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct;
-  let etaDays = null;
-  let etaLabel;
-  if (input.live) {
-    etaDays = 0;
-    etaLabel = "live \u2014 kill switch on this card";
-  } else if (mastered) {
-    etaDays = 0;
-    etaLabel = "ready now \u2014 waiting on your tap";
-  } else if (tradesPerDay == null) {
-    etaLabel = "not enough data yet \u2014 need 10+ closes over 3+ days to call a pace";
-  } else {
-    etaDays = Math.ceil(Math.max(
-      tradeGap / tradesPerDay,
-      losingWeeks * 7
-      // a losing week needs its week to roll off the 4
-    ));
-    etaLabel = `~${etaDays} day${etaDays === 1 ? "" : "s"} at the current pace (${tradesPerDay} closes/day) \u2014 estimate, not a promise` + (qualityGap ? "; the numbers still have to flip, pace alone don't clear the bar" : "");
-  }
-  const needed = [];
-  if (input.live) {
-    needed.push("live \u2014 kill switch on this card");
-  } else if (!mastered) {
-    if (tradeGap > 0) needed.push(`${tradeGap} more trade${tradeGap === 1 ? "" : "s"}`);
-    if (avgR == null || avgR < MASTERY_BAR.avgR)
-      needed.push(`avg R needs +${(MASTERY_BAR.avgR - (avgR ?? 0)).toFixed(2)} to hit the bar`);
-    if (winRate == null || winRate < MASTERY_BAR.winRate)
-      needed.push(`win rate needs ${Math.ceil((MASTERY_BAR.winRate - (winRate ?? 0)) * 100)} more points (40% bar)`);
-    if (losingWeeks === 1) needed.push("one clean week to roll the losing one off");
-    else if (losingWeeks > 1) needed.push(`${losingWeeks} clean weeks to roll the losing ones off`);
-    if (maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct)
-      needed.push(`drawdown gotta cool under 10% (sitting at ${maxDrawdownPct}%)`);
-    if (input.activeDays != null && input.activeDays < MASTERY_BAR.activeDays && trades >= MASTERY_BAR.trades)
-      needed.push(`record needs ${MASTERY_BAR.activeDays - input.activeDays} more active day${MASTERY_BAR.activeDays - input.activeDays === 1 ? "" : "s"} (5-day floor, sitting at ${input.activeDays})`);
-  } else {
-    if (input.lane === "kalshi_perp") needed.push("margin check on Kalshi");
-    if (input.lane === "polymarket") needed.push("Polymarket wallet/key connected + venue picked");
-    if (input.lane === "fx") needed.push("MT5 connected + fresh balance (15-min window)");
-    if (input.lane === "sol") needed.push("Sol Live Trade on + wallet connected in engine settings");
-    needed.push("your live tap \u2014 nothing flips without it");
-  }
-  const sellNeeded = [];
-  if (input.listed) {
-    sellNeeded.push("listed in Marketplace \u2014 unlist from this card");
-    return {
-      stage: "listed",
-      livePct: input.live ? 100 : livePct,
-      sellPct,
-      recordComplete,
-      listingReady,
-      tradesPerDay,
-      etaDays: 0,
-      etaLabel: "listed in Marketplace",
-      needed,
-      sellNeeded
-    };
-  }
-  if (!mastered) sellNeeded.push("master the bar first");
-  if (!recordComplete)
-    sellNeeded.push(trades < MASTERY_BAR.trades ? `full record: ${MASTERY_BAR.trades - trades} more trades across a 4-week window` : `full record: ${Math.ceil(28 - spanDays)} more day${Math.ceil(28 - spanDays) === 1 ? "" : "s"} of history (4-week window)`);
-  if (listingReady) sellNeeded.push("your listing tap \u2014 snapshot + price ready to freeze");
-  else if (mastered) sellNeeded.push("listing unlocks when the record is complete");
-  return {
-    stage: input.listed ? "listed" : input.live ? "live" : input.stage,
-    livePct,
-    sellPct,
-    recordComplete,
-    listingReady,
-    tradesPerDay,
-    etaDays,
-    etaLabel,
-    needed,
-    sellNeeded
-  };
-}
-function computeMastery(strategy, rows, nowMs = Date.now(), lane) {
-  const clean2 = dedupeMasteryRows(rows).filter((x) => x.r != null && Number.isFinite(Number(x.r))).map((x) => ({ r: winsorizeR(Number(x.r)), at: x.closedAtMs ?? 0 })).sort((a, b) => a.at - b.at);
-  const trades = clean2.length;
-  const avgR = trades ? clean2.reduce((a, x) => a + x.r, 0) / trades : null;
-  const winRate = trades ? clean2.filter((x) => x.r > 0).length / trades : null;
-  let cum = 0, peak = 0, maxDdR = 0;
-  for (const x of clean2) {
-    cum += x.r;
-    peak = Math.max(peak, cum);
-    maxDdR = Math.max(maxDdR, peak - cum);
-  }
-  const maxDrawdownPct = trades ? Math.round(maxDdR * 10) / 10 : null;
-  const weekMs = 7 * 864e5;
-  let losingWeeks = 0;
-  for (let w = 0; w < 4; w++) {
-    const inWeek = clean2.filter((x) => x.at > nowMs - (w + 1) * weekMs && x.at <= nowMs - w * weekMs);
-    if (inWeek.length && inWeek.reduce((a, x) => a + x.r, 0) < 0) losingWeeks++;
-  }
-  const gaps = [];
-  if (trades < MASTERY_BAR.trades) gaps.push(`needs ${MASTERY_BAR.trades - trades} more trades`);
-  if (avgR == null || avgR < MASTERY_BAR.avgR) gaps.push(`avg R ${avgR == null ? "\u2014" : avgR.toFixed(2)} vs +${MASTERY_BAR.avgR} bar`);
-  if (winRate == null || winRate < MASTERY_BAR.winRate) gaps.push(`win rate ${winRate == null ? "\u2014" : Math.round(winRate * 100) + "%"} vs 40% bar`);
-  if (losingWeeks > 0) gaps.push(`${losingWeeks} losing week${losingWeeks > 1 ? "s" : ""} in last 4`);
-  if (maxDrawdownPct != null && maxDrawdownPct > MASTERY_BAR.maxDrawdownPct) gaps.push(`drawdown ${maxDrawdownPct}% over 10% bar`);
-  const spanStamps = clean2.map((x) => x.at).filter((t) => t > 0);
-  const spanDays = spanStamps.length > 1 ? (Math.max(...spanStamps) - Math.min(...spanStamps)) / 864e5 : 0;
-  if (trades >= MASTERY_BAR.trades && spanDays < MASTERY_BAR.spanDays)
-    gaps.push(`record is only ${spanDays < 1 ? Math.max(1, Math.round(spanDays * 24)) + "h" : spanDays.toFixed(1) + "d"} old \u2014 mastery needs a 7-day record span, not one session's move`);
-  const activeDays = new Set(clean2.filter((x) => x.at > 0).map((x) => new Date(x.at).toISOString().slice(0, 10))).size;
-  if (trades >= MASTERY_BAR.trades && activeDays < MASTERY_BAR.activeDays)
-    gaps.push(`record covers only ${activeDays} active day${activeDays === 1 ? "" : "s"} \u2014 mastery needs ${MASTERY_BAR.activeDays}+ active days, not one trend counted over and over`);
-  const mastered = gaps.length === 0;
-  const proving = !mastered && trades >= 25 && (avgR ?? -Infinity) >= 0 && (winRate ?? 0) >= 0.3;
-  const stage = mastered ? "mastered" : proving ? "proving" : "learning";
-  const stamps = clean2.map((x) => x.at).filter((t) => t > 0);
-  const firstClosedAtMs = stamps.length ? Math.min(...stamps) : null;
-  const lastClosedAtMs = stamps.length ? Math.max(...stamps) : null;
-  return {
-    strategy,
-    trades,
-    avgR,
-    winRate,
-    losingWeeks,
-    maxDrawdownPct,
-    activeDays,
-    stage,
-    gaps,
-    firstClosedAtMs,
-    lastClosedAtMs,
-    game: computeGameProgress({
-      lane,
-      stage,
-      trades,
-      avgR,
-      winRate,
-      losingWeeks,
-      maxDrawdownPct,
-      firstClosedAtMs,
-      lastClosedAtMs,
-      nowMs,
-      activeDays
-    })
-  };
-}
-async function laneTradeRows(lane, userId) {
-  const q = async (sql5) => {
-    try {
-      return (await pool.query(sql5, [userId])).rows;
-    } catch {
-      return [];
-    }
-  };
-  const ms = (v) => v ? new Date(v).getTime() : null;
-  const map = (rows) => rows.map((r) => ({ strategy: String(r.strategy || "unknown"), r: Number(r.r), closedAtMs: ms(r.closed_at) }));
-  if (lane === "kalshi_perp") {
-    const rows = await q(`SELECT strategy, r_multiple AS r, closed_at FROM kalshi_perp_shadow_trades
-      WHERE user_id=$1 AND status='closed' AND exclude_from_stats IS NOT TRUE AND r_multiple IS NOT NULL LIMIT 5000`);
-    const last4 = await q(`SELECT max(opened_at) AS last_open FROM kalshi_perp_shadow_trades WHERE user_id=$1`);
-    return {
-      rows: map(rows),
-      sources: [{ label: "kalshi_perp_shadow_trades", rows: rows.length, note: "perp shadow book" }],
-      lastOpenMs: ms(last4[0]?.last_open),
-      wired: true,
-      sourceNote: "Perp shadow book."
-    };
-  }
-  if (lane === "sol") {
-    const rows = await q(`SELECT strategy_id AS strategy, net_pct / sl_pct AS r, closed_at FROM sol_shadow_context
-      WHERE user_id=$1 AND closed_at IS NOT NULL AND net_pct IS NOT NULL AND sl_pct > 0 LIMIT 5000`);
-    const last4 = await q(`SELECT max(opened_at) AS last_open FROM sol_shadow_context WHERE user_id=$1`);
-    return {
-      rows: map(rows),
-      sources: [{ label: "sol_shadow_context", rows: rows.length, note: "Sol shadow closes" }],
-      lastOpenMs: ms(last4[0]?.last_open),
-      wired: true,
-      sourceNote: "Sol shadow book."
-    };
-  }
-  if (lane === "crypto") {
-    const paper2 = await q(`SELECT coalesce(strategy,'crypto_paper') AS strategy, r_multiple AS r, closed_at FROM crypto_paper_trades
-      WHERE user_id=$1 AND status='closed' AND r_multiple IS NOT NULL LIMIT 5000`);
-    const shadow2 = await q(`SELECT strategy, r_multiple AS r, closed_at FROM crypto_shadow_trades
-      WHERE user_id=$1 AND status='closed' AND r_multiple IS NOT NULL LIMIT 5000`);
-    const outcomes2 = await q(`SELECT coalesce(strategy,'crypto_brain') AS strategy, return_pct / 10 AS r, closed_at FROM crypto_brain_outcomes
-      WHERE user_id=$1 AND return_pct IS NOT NULL AND coalesce(source,'') <> 'paper' LIMIT 5000`);
-    const last4 = await q(`SELECT greatest(
-      coalesce((SELECT max(opened_at) FROM crypto_paper_trades WHERE user_id=$1), '-infinity'::timestamptz),
-      coalesce((SELECT max(opened_at) FROM crypto_shadow_trades WHERE user_id=$1), '-infinity'::timestamptz)) AS last_open`);
-    const rows = [...map(paper2), ...map(shadow2), ...map(outcomes2)];
-    return {
-      rows,
-      lastOpenMs: last4[0]?.last_open && new Date(last4[0].last_open).getTime() > 0 ? ms(last4[0].last_open) : null,
-      wired: true,
-      sourceNote: "Crypto paper + shadow + brain outcomes (paper-sourced outcomes excluded, no double count).",
-      sources: [
-        { label: "crypto_paper_trades", rows: paper2.length, note: "paper book closes" },
-        { label: "crypto_shadow_trades", rows: shadow2.length, note: "shadow book closes" },
-        { label: "crypto_brain_outcomes", rows: outcomes2.length, note: "non-paper outcomes, R in 10%-stop units" }
-      ]
-    };
-  }
-  if (lane === "polymarket") {
-    try {
-      const { ensurePolymarketBrainTables: ensurePolymarketBrainTables2 } = await Promise.resolve().then(() => (init_polymarket_brain(), polymarket_brain_exports));
-      await ensurePolymarketBrainTables2();
-    } catch {
-    }
-    const rows = await q(`SELECT strategy, r_multiple AS r, closed_at FROM polymarket_brain_outcomes
-      WHERE user_id=$1 AND r_multiple IS NOT NULL LIMIT 5000`);
-    const blocks = await q(`SELECT count(*)::int AS n, max(created_at) AS last_at FROM polymarket_brain_blocks WHERE user_id=$1`);
-    const last4 = await q(`SELECT max(coalesce(opened_at, closed_at)) AS last_open FROM polymarket_brain_outcomes WHERE user_id=$1`);
-    try {
-      const { ensurePolymarketShadowTables: ensurePolymarketShadowTables2 } = await Promise.resolve().then(() => (init_polymarket_shadow(), polymarket_shadow_exports));
-      await ensurePolymarketShadowTables2();
-    } catch {
-    }
-    const shadow2 = await q(`SELECT count(*) FILTER (WHERE status='open')::int AS open_n,
-        count(*) FILTER (WHERE status='closed')::int AS closed_n, max(opened_at) AS last_open
-        FROM polymarket_shadow_trades WHERE user_id=$1`);
-    const shadowOpen = Number(shadow2[0]?.open_n ?? 0);
-    const shadowClosed = Number(shadow2[0]?.closed_n ?? 0);
-    const wired = rows.length > 0 || Number(blocks[0]?.n ?? 0) > 0 || shadowOpen > 0 || shadowClosed > 0;
-    const lastOpenMs = Math.max(ms(last4[0]?.last_open) ?? 0, ms(shadow2[0]?.last_open) ?? 0) || null;
-    return {
-      rows: map(rows),
-      lastOpenMs: lastOpenMs ?? ms(blocks[0]?.last_at),
-      wired,
-      sourceNote: wired ? "Polymarket paper/shadow outcomes + brain blocks + shadow lane book." : "Not wired yet \u2014 tables ensured, no paper/shadow outcomes or blocks recorded. The boot-started shadow lane fills this on its own cycle.",
-      sources: [
-        { label: "polymarket_brain_outcomes", rows: rows.length, note: "paper/shadow closes (shadow closes deduped by shadow_trade_id, counted once)" },
-        { label: "polymarket_shadow_trades", rows: shadowClosed, note: `${shadowOpen} open shadow position(s); closes counted via brain outcomes above, not twice` },
-        { label: "polymarket_brain_blocks", rows: Number(blocks[0]?.n ?? 0), note: "brain gate blocks/warns/explores" }
-      ]
-    };
-  }
-  const decision = await q(`SELECT 'fx_' || lane AS strategy, r_multiple AS r, resolved_at AS closed_at, symbol, direction, created_at FROM fx_decision_shadow
-    WHERE user_id=$1 AND picked AND NOT acted AND coalesce(mode,'') <> 'prop_confirm' AND outcome IN ('tp','sl','timeout') AND r_multiple IS NOT NULL LIMIT 5000`);
-  const shadow = await q(`SELECT coalesce(source,'fx_shadow') AS strategy, r_multiple AS r, resolved_at AS closed_at, symbol, direction, created_at FROM brain_shadow_trades
-    WHERE user_id=$1 AND status IN ('win','loss') AND r_multiple IS NOT NULL LIMIT 5000`);
-  const outcomes = await q(`SELECT 'fx_live_outcomes' AS strategy, realised_rr AS r, closed_at FROM fx_brain_outcomes
-    WHERE user_id=$1 AND realised_rr IS NOT NULL LIMIT 5000`);
-  const paper = await q(`SELECT coalesce(source,'fx_paper') AS strategy,
-      CASE WHEN stop_loss IS NOT NULL AND entry_price > 0 AND abs(entry_price - stop_loss) > 0 AND pnl IS NOT NULL AND lot_size > 0
-        THEN pnl / (lot_size * (CASE WHEN pair ILIKE 'XAU%' THEN 100 ELSE 100000 END) * abs(entry_price - stop_loss)) END AS r, closed_at
-    FROM fx_paper_trades WHERE user_id=$1 AND status='closed' LIMIT 5000`);
-  const paperClean = paper.filter((r) => r.r != null && Number.isFinite(Number(r.r)));
-  const last3 = await q(`SELECT greatest(
-    coalesce((SELECT max(created_at) FROM fx_decision_shadow WHERE user_id=$1), '-infinity'::timestamptz),
-    coalesce((SELECT max(created_at) FROM brain_shadow_trades WHERE user_id=$1), '-infinity'::timestamptz),
-    coalesce((SELECT max(opened_at) FROM fx_paper_trades WHERE user_id=$1), '-infinity'::timestamptz)) AS last_open`);
-  const dedupeMap = (rows) => rows.map((r) => ({
-    strategy: String(r.strategy || "unknown"),
-    r: Number(r.r),
-    closedAtMs: ms(r.closed_at),
-    dedupeKey: r.symbol && r.direction ? `${String(r.symbol).toUpperCase()}|${String(r.direction).toLowerCase()}|${new Date(r.created_at ?? r.closed_at).toISOString().slice(0, 10)}` : null
-  }));
-  return {
-    rows: [...dedupeMap(decision), ...dedupeMap(shadow), ...map(outcomes), ...map(paperClean)],
-    lastOpenMs: last3[0]?.last_open && new Date(last3[0].last_open).getTime() > 0 ? ms(last3[0].last_open) : null,
-    wired: true,
-    sourceNote: "FX decision shadow (unacted picks, prop_confirm excluded \u2014 counted once in brain shadow) + brain shadow + live outcomes + paper \u2014 labeled, no double count.",
-    sources: [
-      { label: "fx_decision_shadow", rows: decision.length, note: "resolved unacted picks" },
-      { label: "brain_shadow_trades", rows: shadow.length, note: "blocked-entry shadows" },
-      { label: "fx_brain_outcomes", rows: outcomes.length, note: "live closes with realised R" },
-      { label: "fx_paper_trades", rows: paperClean.length, note: "paper closes, R from stop distance" }
-    ]
-  };
-}
-async function laneMastery(lane, userId) {
-  const { rows } = await laneTradeRows(lane, userId);
-  const by = /* @__PURE__ */ new Map();
-  for (const r of rows) (by.get(r.strategy) ?? by.set(r.strategy, []).get(r.strategy)).push(r);
-  return Array.from(by.entries()).map(([strategy, rs]) => computeMastery(strategy, rs, Date.now(), lane)).sort((a, b) => b.game.livePct - a.game.livePct || b.trades - a.trades);
-}
-var num5, brainExploreOn, brainLessonDecayOn, exploreDailyCap, exploreOneIn, lessonDecayDays, MASTERY_BAR, winsorizeR, clamp01, BRAIN_LANES;
-var init_brain_self_teaching = __esm({
-  "server/services/brain-self-teaching.ts"() {
-    "use strict";
-    init_db();
-    num5 = (key, dflt, lo, hi) => {
-      const v = Number(process.env[key]);
-      return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : dflt;
-    };
-    brainExploreOn = () => process.env.BRAIN_EXPLORE !== "off";
-    brainLessonDecayOn = () => process.env.BRAIN_LESSON_DECAY !== "off";
-    exploreDailyCap = () => Math.floor(num5("BRAIN_EXPLORE_DAILY_CAP", 3, 0, 50));
-    exploreOneIn = () => Math.floor(num5("BRAIN_EXPLORE_ONE_IN", 10, 2, 100));
-    lessonDecayDays = () => num5("BRAIN_LESSON_DECAY_DAYS", 21, 1, 365);
-    MASTERY_BAR = { trades: 50, avgR: 0.2, winRate: 0.4, maxDrawdownPct: 10, activeDays: 5, spanDays: 7 };
-    winsorizeR = (r) => Math.max(-2, Math.min(5, r));
-    clamp01 = (v) => Math.max(0, Math.min(1, v));
-    BRAIN_LANES = ["kalshi_perp", "sol", "crypto", "fx", "polymarket"];
-  }
-});
-
-// server/services/polymarket-brain.ts
-var polymarket_brain_exports = {};
-__export(polymarket_brain_exports, {
-  POLYMARKET_STRATEGY: () => POLYMARKET_STRATEGY,
-  POLY_GENERIC_DIMS: () => POLY_GENERIC_DIMS,
-  aggregatePolymarketStats: () => aggregatePolymarketStats,
-  checkPolymarketEntry: () => checkPolymarketEntry,
-  ensurePolymarketBrainTables: () => ensurePolymarketBrainTables,
-  evaluatePolymarketGate: () => evaluatePolymarketGate,
-  polyStarvationRelax: () => polyStarvationRelax,
-  polymarketBrainOn: () => polymarketBrainOn,
-  polymarketBuckets: () => polymarketBuckets,
-  polymarketDims: () => polymarketDims,
-  polymarketLiveAllowed: () => polymarketLiveAllowed,
-  recordPolymarketOutcome: () => recordPolymarketOutcome
-});
-function polymarketDims(input) {
-  const prob = input.entryProb;
-  const probBand = prob < 35 ? "prob<35" : prob < 50 ? "prob35-50" : prob < 65 ? "prob50-65" : "prob65+";
-  const sc = Math.max(input.score, 100 - input.score);
-  const scoreBand = sc < 70 ? "score<70" : sc < 80 ? "score70-80" : "score80+";
-  const et = new Date(new Date(input.nowMs ?? Date.now()).toLocaleString("en-US", { timeZone: "America/New_York" })).getHours();
-  const hourEt = et < 8 ? "00-08ET" : et < 12 ? "08-12ET" : et < 16 ? "12-16ET" : "16-24ET";
-  return { side: input.side.toLowerCase(), prob_band: probBand, score_band: scoreBand, hourEt };
-}
-function aggregatePolymarketStats(rows, nowMs = Date.now()) {
-  const map = /* @__PURE__ */ new Map();
-  for (const r of rows) {
-    for (const [dim, value] of Object.entries(r.dims || {})) {
-      const k = `${dim}|${value}`;
-      const b = map.get(k) ?? map.set(k, { dim, value, nets: [], lastConfirm: null }).get(k);
-      b.nets.push(r.netPct);
-    }
-  }
-  return Array.from(map.values()).map((b) => {
-    const med = median(b.nets);
-    let verdict = b.nets.length >= 15 && med < -1 ? "avoid" : b.nets.length >= 15 && med > 0.5 ? "favor" : "learning";
-    if (verdict !== "learning") {
-      const confirming = rows.filter((r) => r.dims?.[b.dim] === b.value && (verdict === "avoid" ? r.netPct < 0 : r.netPct > 0));
-      b.lastConfirm = confirming.length ? Math.max(...confirming.map((r) => r.closedAtMs)) : null;
-      verdict = decayedVerdict(verdict, b.lastConfirm, nowMs);
-    }
-    return { dim: b.dim, value: b.value, n: b.nets.length, medianNetPct: Math.round(med * 100) / 100, verdict };
-  });
-}
-function evaluatePolymarketGate(dims, buckets) {
-  const reasons = [];
-  let blocked = false;
-  let warned = false;
-  for (const b of buckets) {
-    if (b.verdict !== "avoid" || dims[b.dim] !== b.value) continue;
-    if (POLY_GENERIC_DIMS.has(b.dim)) {
-      warned = true;
-      reasons.push(`warn ${b.dim}=${b.value} (n=${b.n}, median ${b.medianNetPct}%)`);
-    } else {
-      blocked = true;
-      reasons.push(`avoid ${b.dim}=${b.value} (n=${b.n}, median ${b.medianNetPct}%)`);
-    }
-  }
-  return { blocked, warned, reasons };
-}
-function polyStarvationRelax(lastOpenMs, nowMs) {
-  return lastOpenMs == null || nowMs - lastOpenMs > 48 * 36e5 ? 10 : 0;
-}
-function ensurePolymarketBrainTables() {
-  if (!_ensured9) {
-    _ensured9 = pool.query(`
-      CREATE TABLE IF NOT EXISTS polymarket_brain_outcomes (
-        id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL,
-        market_ref text, side text, dims jsonb, net_pct double precision,
-        r_multiple double precision, paper boolean NOT NULL DEFAULT true,
-        opened_at timestamptz, closed_at timestamptz NOT NULL DEFAULT now());
-      CREATE TABLE IF NOT EXISTS polymarket_brain_blocks (
-        id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL,
-        market_ref text, reason text NOT NULL, detail text,
-        created_at timestamptz NOT NULL DEFAULT now());
-      CREATE INDEX IF NOT EXISTS polymarket_brain_outcomes_user_idx ON polymarket_brain_outcomes(user_id, closed_at);
-      CREATE INDEX IF NOT EXISTS polymarket_brain_blocks_user_idx ON polymarket_brain_blocks(user_id, created_at);
-    `).then(() => pool.query(`
-      -- Shadow lane dedupe (Dec 19): one brain outcome per shadow close,
-      -- DB-enforced. Paper/live outcome rows keep shadow_trade_id NULL
-      -- (partial index, so NULLs never collide).
-      ALTER TABLE polymarket_brain_outcomes ADD COLUMN IF NOT EXISTS shadow_trade_id int;
-      CREATE UNIQUE INDEX IF NOT EXISTS polymarket_brain_outcomes_shadow_uniq
-        ON polymarket_brain_outcomes (shadow_trade_id) WHERE shadow_trade_id IS NOT NULL;
-    `)).then(() => void 0).catch((e) => {
-      _ensured9 = null;
-      throw e;
-    });
-  }
-  return _ensured9;
-}
-async function logBlock(userId, strategy, marketRef, reason, detail) {
-  try {
-    await ensurePolymarketBrainTables();
-    await pool.query(
-      `INSERT INTO polymarket_brain_blocks (user_id,strategy,market_ref,reason,detail) VALUES ($1,$2,$3,$4,$5)`,
-      [userId, strategy, marketRef, reason, detail.slice(0, 500)]
-    );
-  } catch {
-  }
-}
-async function polymarketBuckets(userId) {
-  try {
-    await ensurePolymarketBrainTables();
-    const { rows } = await pool.query(
-      `SELECT dims, net_pct, closed_at FROM polymarket_brain_outcomes
-        WHERE user_id=$1 AND net_pct IS NOT NULL AND closed_at >= now() - interval '60 days' LIMIT 5000`,
-      [userId]
-    );
-    return aggregatePolymarketStats(rows.map((r) => ({
-      dims: r.dims || {},
-      netPct: Number(r.net_pct),
-      closedAtMs: new Date(r.closed_at).getTime()
-    })));
-  } catch {
-    return [];
-  }
-}
-async function exploresTodayPoly(userId) {
-  try {
-    await ensurePolymarketBrainTables();
-    const { rows } = await pool.query(
-      `SELECT count(*)::int n FROM polymarket_brain_blocks WHERE user_id=$1 AND reason='brain_explore'
-        AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`,
-      [userId]
-    );
-    return Number(rows[0]?.n ?? 0);
-  } catch {
-    return exploreDailyCap();
-  }
-}
-async function checkPolymarketEntry(input) {
-  const dims = polymarketDims(input);
-  if (!polymarketBrainOn()) return { blocked: false, warned: false, explore: false, reasons: [] };
-  const gate = evaluatePolymarketGate(dims, await polymarketBuckets(input.userId));
-  let explore = false;
-  if (gate.blocked && input.paper && exploreSelected({ userId: input.userId, lane: "polymarket", strategy: input.strategy, ticker: input.marketRef, direction: input.side }) && await exploresTodayPoly(input.userId) < exploreDailyCap()) {
-    explore = true;
-  }
-  const blocked = gate.blocked && !explore;
-  if (blocked) void logBlock(input.userId, input.strategy, input.marketRef, "brain_avoid", gate.reasons.join("; "));
-  else if (explore) void logBlock(input.userId, input.strategy, input.marketRef, "brain_explore", gate.reasons.join("; "));
-  else if (gate.warned) void logBlock(input.userId, input.strategy, input.marketRef, "brain_warn", gate.reasons.join("; "));
-  const conf = confluenceScore({ viaPlan: null, htfAligned: input.score >= 70 || input.score <= 30, direction: input.side, fundingRate: null });
-  stampWinMind({
-    lane: "polymarket",
-    userId: input.userId,
-    tradeRef: blocked ? `blocked:${input.marketRef}:${Date.now()}` : `${input.marketRef}:${Date.now()}`,
-    strategy: input.strategy,
-    family: "other",
-    confluence: conf.score,
-    confluenceLegs: conf.legs,
-    expectancyBucket: `${dims.score_band}|${dims.prob_band}`
-  });
-  return { blocked, warned: gate.warned, explore, reasons: gate.reasons };
-}
-function recordPolymarketOutcome(input) {
-  if (!polymarketBrainOn() || !(input.stake > 0)) return;
-  const dims = polymarketDims(input);
-  const r = input.realizedPnl / input.stake;
-  ensurePolymarketBrainTables().then(() => pool.query(
-    `INSERT INTO polymarket_brain_outcomes (user_id,strategy,market_ref,side,dims,net_pct,r_multiple,paper,opened_at)
-       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9) RETURNING id`,
-    [
-      input.userId,
-      input.strategy,
-      input.marketRef,
-      input.side,
-      JSON.stringify(dims),
-      r * 100,
-      r,
-      input.paper,
-      input.openedAt ?? null
-    ]
-  )).then((res2) => {
-    const id = res2?.rows?.[0]?.id;
-    if (id != null) {
-      const conf = confluenceScore({ viaPlan: null, htfAligned: input.score >= 70 || input.score <= 30, direction: input.side, fundingRate: null });
-      stampWinMind({
-        lane: "polymarket",
-        userId: input.userId,
-        tradeRef: `polyoutcome:${id}`,
-        strategy: input.strategy,
-        family: "other",
-        confluence: conf.score,
-        confluenceLegs: conf.legs,
-        expectancyBucket: `${dims.score_band}|${dims.prob_band}`
-      });
-    }
-  }).catch(() => {
-  });
-}
-async function polymarketLiveAllowed(userId, strategy) {
-  try {
-    const { rows } = await pool.query(
-      `SELECT live_enabled FROM brain_strategy_stage_flags WHERE user_id=$1 AND lane='polymarket' AND strategy=$2`,
-      [userId, strategy]
-    );
-    return rows[0]?.live_enabled === true;
-  } catch {
-    return false;
-  }
-}
-var polymarketBrainOn, POLYMARKET_STRATEGY, POLY_GENERIC_DIMS, median, _ensured9;
-var init_polymarket_brain = __esm({
-  "server/services/polymarket-brain.ts"() {
-    "use strict";
-    init_db();
-    init_brain_self_teaching();
-    init_win_mind();
-    polymarketBrainOn = () => process.env.POLYMARKET_BRAIN !== "off";
-    POLYMARKET_STRATEGY = "polymarket_sentiment";
-    POLY_GENERIC_DIMS = /* @__PURE__ */ new Set(["side", "prob_band"]);
-    median = (xs) => {
-      const s = [...xs].sort((a, b) => a - b);
-      return s.length ? s[Math.floor(s.length / 2)] : 0;
-    };
-    _ensured9 = null;
-  }
-});
-
-// server/services/polymarket-loops.ts
-function polymarketLoopsEnabled() {
-  return process.env.POLYMARKET_LOOPS === "on";
-}
-function polymarketLoopsState() {
-  const enabled = polymarketLoopsEnabled();
-  const label = enabled ? "Polymarket loops ON (POLYMARKET_LOOPS=on) \u2014 shadow + US + autonomous loops run under their own gates; live/auto switches untouched." : "Polymarket loops STOPPED \u2014 held Dec 24, 2026 at Chris's call. Shadow + US + autonomous loops do not run; tables/data kept. (Re-enable: POLYMARKET_LOOPS=on.)";
-  return {
-    enabled,
-    stopped: !enabled,
-    loops: POLYMARKET_LOOP_NAMES,
-    reEnable: "POLYMARKET_LOOPS=on",
-    label
-  };
-}
-var POLYMARKET_LOOP_NAMES;
-var init_polymarket_loops = __esm({
-  "server/services/polymarket-loops.ts"() {
-    "use strict";
-    POLYMARKET_LOOP_NAMES = [
-      "polymarket-shadow",
-      "polymarket-us",
-      "polymarket-autonomous"
-    ];
-  }
-});
-
-// server/services/polymarket-shadow.ts
-var polymarket_shadow_exports = {};
-__export(polymarket_shadow_exports, {
-  POLYMARKET_SHADOW_STALE_AFTER_MIN: () => POLYMARKET_SHADOW_STALE_AFTER_MIN,
-  POLYMARKET_SHADOW_STRATEGY: () => POLYMARKET_SHADOW_STRATEGY,
-  ensurePolymarketShadowTables: () => ensurePolymarketShadowTables,
-  getPolymarketShadowLastCycle: () => getPolymarketShadowLastCycle,
-  getPolymarketShadowStatus: () => getPolymarketShadowStatus,
-  parseGammaMarketState: () => parseGammaMarketState,
-  polymarketShadowEnabled: () => polymarketShadowEnabled,
-  runPolymarketShadowCycle: () => runPolymarketShadowCycle,
-  selectShadowCandidate: () => selectShadowCandidate,
-  shadowDiagnosticsStale: () => shadowDiagnosticsStale,
-  shadowExitVerdict: () => shadowExitVerdict,
-  shadowReturnPct: () => shadowReturnPct,
-  shadowTpSl: () => shadowTpSl,
-  startPolymarketShadow: () => startPolymarketShadow
-});
-function shadowTpSl(entryProb, tpPoints = TP_POINTS(), slPoints = SL_POINTS()) {
-  return {
-    tpProb: Math.min(97, entryProb + tpPoints),
-    slProb: Math.max(3, entryProb - slPoints)
-  };
-}
-function shadowReturnPct(entryProb, exitProb) {
-  if (!(entryProb > 0)) return 0;
-  return (exitProb - entryProb) / entryProb * 100;
-}
-function selectShadowCandidate(args) {
-  const bar = (args.minScore ?? MIN_SCORE()) - (args.relax ?? 0);
-  const isBullish = args.score >= bar;
-  const isBearish = 100 - args.score >= bar;
-  if (!isBullish && !isBearish) {
-    return { candidate: null, reason: `Sentiment neutral \u2014 score ${args.score}% (need \u2265${bar}% bullish or \u2264${100 - bar}% bearish)` };
-  }
-  const side = isBullish ? "BUY" : "SELL";
-  const wantDirection = side === "BUY" ? "bullish" : "bearish";
-  const candidates = args.markets.filter((m) => {
-    if (m.closed || m.direction !== wantDirection) return false;
-    if (args.openKeys.has(`${m.id}|YES|${POLYMARKET_SHADOW_STRATEGY}`)) return false;
-    if (m.endDate && new Date(m.endDate).getTime() - args.nowMs < 2 * 36e5) return false;
-    return m.yesProbability > 5 && m.yesProbability < 95;
-  }).sort((a, b) => b.volume - a.volume);
-  if (!candidates.length) {
-    return { candidate: null, reason: `No suitable open ${side} market available on Polymarket` };
-  }
-  const market = candidates[0];
-  return {
-    candidate: { market, side, outcome: "YES", entryProb: market.yesProbability },
-    reason: `${side} YES on "${market.question.slice(0, 60)}" at ${market.yesProbability}% (score ${args.score}%)`
-  };
-}
-function shadowExitVerdict(args) {
-  const { row, currentProb, marketClosed, nowMs } = args;
-  if (marketClosed && currentProb != null && Number.isFinite(currentProb)) {
-    const snapped = currentProb >= 99 ? 100 : currentProb <= 1 ? 0 : currentProb;
-    return { exit: true, reason: "resolution", exitProb: snapped };
-  }
-  if (currentProb != null && Number.isFinite(currentProb)) {
-    if (currentProb >= row.tp_prob) return { exit: true, reason: "take_profit", exitProb: currentProb };
-    if (currentProb <= row.sl_prob) return { exit: true, reason: "stop_loss", exitProb: currentProb };
-  }
-  const holdMs = nowMs - new Date(row.opened_at).getTime();
-  if (holdMs >= (args.maxHoldHours ?? MAX_HOLD_HOURS()) * 36e5) {
-    if (currentProb != null && Number.isFinite(currentProb)) {
-      return { exit: true, reason: "time_limit", exitProb: currentProb };
-    }
-    if (row.end_date && nowMs - new Date(row.end_date).getTime() > 24 * 36e5) {
-      return { exit: true, reason: "expired_unresolved", exitProb: null, excludeFromStats: true };
-    }
-    return { exit: false };
-  }
-  if (currentProb == null && row.end_date && nowMs - new Date(row.end_date).getTime() > 24 * 36e5) {
-    return { exit: true, reason: "expired_unresolved", exitProb: null, excludeFromStats: true };
-  }
-  return { exit: false };
-}
-function ensurePolymarketShadowTables() {
-  if (!_ensured10) {
-    _ensured10 = (async () => {
-      await ensurePolymarketBrainTables();
-      await pool.query(`CREATE TABLE IF NOT EXISTS polymarket_shadow_trades (
-        id serial PRIMARY KEY, user_id int NOT NULL,
-        strategy text NOT NULL DEFAULT '${POLYMARKET_SHADOW_STRATEGY}',
-        market_id text NOT NULL, market_question text,
-        outcome text NOT NULL DEFAULT 'YES', side text NOT NULL,
-        entry_prob double precision NOT NULL,
-        tp_prob double precision NOT NULL, sl_prob double precision NOT NULL,
-        stake_usd double precision NOT NULL DEFAULT 10,
-        score int, sentiment_label text, volume double precision,
-        end_date timestamptz, token_id text,
-        cost_model text NOT NULL DEFAULT 'gamma_mid_no_spread',
-        status text NOT NULL DEFAULT 'open',
-        exit_prob double precision, exit_reason text,
-        return_pct double precision, r_multiple double precision,
-        realized_pnl_usd double precision,
-        exclude_from_stats boolean NOT NULL DEFAULT false,
-        last_prob double precision, last_checked_at timestamptz,
-        opened_at timestamptz NOT NULL DEFAULT now(), closed_at timestamptz)`);
-      await pool.query(`CREATE INDEX IF NOT EXISTS polymarket_shadow_trades_user_status
-        ON polymarket_shadow_trades (user_id, status)`);
-      await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS polymarket_shadow_trades_open_uniq
-        ON polymarket_shadow_trades (user_id, market_id, outcome, strategy) WHERE status='open'`);
-      await pool.query(`CREATE TABLE IF NOT EXISTS polymarket_shadow_cycles (
-        id serial PRIMARY KEY, user_id int NOT NULL,
-        raw_count int, directional_count int, pool_count int, scored_count int,
-        score int, action text, reason text, reject_reason text,
-        created_at timestamptz NOT NULL DEFAULT now())`);
-      await pool.query(`CREATE INDEX IF NOT EXISTS polymarket_shadow_cycles_user_at
-        ON polymarket_shadow_cycles (user_id, created_at DESC)`);
-    })().then(() => void 0).catch((e) => {
-      _ensured10 = null;
-      throw e;
-    });
-  }
-  return _ensured10;
-}
-function parseGammaMarketState(item) {
-  const prices = (() => {
-    try {
-      const p = Array.isArray(item?.outcomePrices) ? item.outcomePrices : JSON.parse(item?.outcomePrices || "[]");
-      return p.map((x) => parseFloat(String(x)));
-    } catch {
-      return [];
-    }
-  })();
-  const yes = prices[0];
-  return {
-    yesProb: Number.isFinite(yes) ? Math.round(yes * 1e3) / 10 : null,
-    closed: item?.closed === true,
-    endDate: item?.endDate || item?.endDateIso || null
-  };
-}
-async function fetchGammaMarketState(marketId) {
-  try {
-    const res2 = await fetch(`${GAMMA_BASE2}/markets/${encodeURIComponent(marketId)}`, {
-      headers: { "Accept": "application/json", "User-Agent": "VEDD-Trading-AI/1.0" },
-      signal: AbortSignal.timeout(8e3)
-    });
-    if (!res2.ok) return null;
-    return parseGammaMarketState(await res2.json());
-  } catch {
-    return null;
-  }
-}
-async function closeShadowTrade(row, verdict) {
-  const exitProb = verdict.exitProb;
-  const returnPct = exitProb == null ? null : shadowReturnPct(Number(row.entry_prob), exitProb);
-  const rMultiple = returnPct == null ? null : returnPct / 100;
-  const pnl = returnPct == null ? null : Number(row.stake_usd) * returnPct / 100;
-  const { rows: claimed } = await pool.query(
-    `UPDATE polymarket_shadow_trades
-        SET status='closed', exit_prob=$2, exit_reason=$3, return_pct=$4,
-            r_multiple=$5, realized_pnl_usd=$6, exclude_from_stats=$7,
-            last_prob=COALESCE($2, last_prob), last_checked_at=now(), closed_at=now()
-      WHERE id=$1 AND status='open' RETURNING id`,
-    [row.id, exitProb, verdict.reason, returnPct, rMultiple, pnl, verdict.excludeFromStats === true]
-  );
-  if (!claimed.length) return false;
-  if (returnPct != null && rMultiple != null) {
-    const dims2 = polymarketDims({
-      side: row.side,
-      entryProb: Number(row.entry_prob),
-      score: row.score ?? 50,
-      nowMs: new Date(row.opened_at).getTime()
-    });
-    await pool.query(
-      `INSERT INTO polymarket_brain_outcomes
-         (user_id,strategy,market_ref,side,dims,net_pct,r_multiple,paper,opened_at,shadow_trade_id)
-       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,true,$8,$9)
-       ON CONFLICT (shadow_trade_id) WHERE shadow_trade_id IS NOT NULL DO NOTHING`,
-      [
-        row.user_id,
-        row.strategy,
-        row.market_id,
-        row.side,
-        JSON.stringify(dims2),
-        returnPct,
-        rMultiple,
-        row.opened_at,
-        row.id
-      ]
-    ).catch(() => {
-    });
-  }
-  const conf = confluenceScore({
-    viaPlan: null,
-    htfAligned: (row.score ?? 50) >= 70 || (row.score ?? 50) <= 30,
-    direction: row.side,
-    fundingRate: null
-  });
-  const dims = polymarketDims({
-    side: row.side,
-    entryProb: Number(row.entry_prob),
-    score: row.score ?? 50,
-    nowMs: new Date(row.opened_at).getTime()
-  });
-  stampWinMind({
-    lane: "polymarket",
-    userId: row.user_id,
-    tradeRef: `polyshadow:${row.id}`,
-    strategy: row.strategy,
-    family: "other",
-    confluence: conf.score,
-    confluenceLegs: conf.legs,
-    expectancyBucket: `${dims.score_band}|${dims.prob_band}`
-  });
-  return true;
-}
-function shadowDiagnosticsStale(atIso, nowMs) {
-  if (!atIso) return true;
-  const t = new Date(atIso).getTime();
-  return !Number.isFinite(t) || nowMs - t > POLYMARKET_SHADOW_STALE_AFTER_MIN * 6e4;
-}
-async function persistShadowCycle(userId, d) {
-  await pool.query(
-    `INSERT INTO polymarket_shadow_cycles
-       (user_id, raw_count, directional_count, pool_count, scored_count, score, action, reason, reject_reason)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-    [
-      userId,
-      d.rawCount,
-      d.directionalCount,
-      d.poolCount,
-      d.scoredCount,
-      d.score,
-      d.action,
-      d.reason?.slice(0, 500) ?? null,
-      d.rejectReason
-    ]
-  ).catch(() => {
-  });
-  await pool.query(
-    `DELETE FROM polymarket_shadow_cycles WHERE user_id=$1 AND created_at < now() - interval '30 days'`,
-    [userId]
-  ).catch(() => {
-  });
-}
-async function runPolymarketShadowCycle(userId) {
-  const nowMs = Date.now();
-  let score = null;
-  let fetchDiag = null;
-  let rejectReason = null;
-  const actions = [];
-  await ensurePolymarketShadowTables();
-  const { rows: openRows } = await pool.query(
-    `SELECT id,user_id,strategy,market_id,market_question,outcome,side,entry_prob,
-            tp_prob,sl_prob,stake_usd,score,end_date,opened_at
-       FROM polymarket_shadow_trades WHERE user_id=$1 AND status='open' ORDER BY opened_at`,
-    [userId]
-  );
-  for (const raw of openRows) {
-    const row = {
-      ...raw,
-      entry_prob: Number(raw.entry_prob),
-      tp_prob: Number(raw.tp_prob),
-      sl_prob: Number(raw.sl_prob),
-      stake_usd: Number(raw.stake_usd),
-      opened_at: new Date(raw.opened_at).toISOString(),
-      end_date: raw.end_date ? new Date(raw.end_date).toISOString() : null
-    };
-    const state = await fetchGammaMarketState(row.market_id);
-    const verdict = shadowExitVerdict({
-      row,
-      currentProb: state?.yesProb ?? null,
-      marketClosed: state?.closed === true,
-      nowMs
-    });
-    if (verdict.exit && verdict.reason) {
-      const closed = await closeShadowTrade(row, {
-        reason: verdict.reason,
-        exitProb: verdict.exitProb ?? null,
-        excludeFromStats: verdict.excludeFromStats
-      }).catch(() => false);
-      if (closed) actions.push(`closed #${row.id} ${verdict.reason}${verdict.exitProb != null ? ` @${verdict.exitProb}%` : ""}`);
-    } else if (state?.yesProb != null) {
-      await pool.query(
-        `UPDATE polymarket_shadow_trades SET last_prob=$2, last_checked_at=now() WHERE id=$1 AND status='open'`,
-        [row.id, state.yesProb]
-      ).catch(() => {
-      });
-    }
-  }
-  const { rows: stillOpen } = await pool.query(
-    `SELECT market_id,outcome,strategy FROM polymarket_shadow_trades WHERE user_id=$1 AND status='open'`,
-    [userId]
-  );
-  let reason = "";
-  if (stillOpen.length >= MAX_OPEN2()) {
-    reason = `Max open shadow positions (${MAX_OPEN2()}) reached`;
-    rejectReason = "max_open";
-  } else {
-    let sentiment;
-    try {
-      sentiment = await getPolymarketBTCSentiment();
-    } catch (e) {
-      reason = `Sentiment fetch failed: ${e?.message ?? e}`;
-      rejectReason = "fetch_error";
-      _lastCycle = {
-        at: new Date(nowMs).toISOString(),
-        score: null,
-        action: actions.length ? actions.join("; ") : "no trade",
-        reason: actions.length ? actions.join("; ") : reason,
-        rejectReason,
-        rawCount: null,
-        directionalCount: null,
-        poolCount: null,
-        scoredCount: null
-      };
-      await persistShadowCycle(userId, _lastCycle);
-      return _lastCycle;
-    }
-    score = sentiment.overallBullishScore;
-    fetchDiag = sentiment.diagnostics ?? null;
-    rejectReason = fetchDiag?.rejectReason ?? null;
-    const { rows: lastOpen } = await pool.query(
-      `SELECT max(opened_at) AS last_open FROM polymarket_shadow_trades WHERE user_id=$1`,
-      [userId]
-    );
-    const relax = polyStarvationRelax(
-      lastOpen[0]?.last_open ? new Date(lastOpen[0].last_open).getTime() : null,
-      nowMs
-    );
-    const openKeys = new Set(stillOpen.map((r) => `${r.market_id}|${r.outcome}|${r.strategy}`));
-    const pick = selectShadowCandidate({
-      markets: sentiment.markets,
-      score,
-      openKeys,
-      nowMs,
-      relax
-    });
-    reason = pick.reason;
-    if (!pick.candidate && !rejectReason) {
-      rejectReason = /neutral/i.test(pick.reason) ? "score_below_bar" : "no_suitable_market";
-    }
-    if (pick.candidate) {
-      const c = pick.candidate;
-      const gate = await checkPolymarketEntry({
-        userId,
-        strategy: POLYMARKET_SHADOW_STRATEGY,
-        marketRef: c.market.id,
-        side: c.side,
-        entryProb: c.entryProb,
-        score,
-        paper: true
-      });
-      if (gate.blocked) {
-        reason = `Brain avoid: ${gate.reasons.join("; ")}`;
-        rejectReason = "brain_avoid";
-      } else {
-        const { tpProb, slProb } = shadowTpSl(c.entryProb);
-        const { rows: inserted } = await pool.query(
-          `INSERT INTO polymarket_shadow_trades
-             (user_id,strategy,market_id,market_question,outcome,side,entry_prob,
-              tp_prob,sl_prob,stake_usd,score,sentiment_label,volume,end_date,token_id,last_prob,last_checked_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$7,now())
-           ON CONFLICT (user_id, market_id, outcome, strategy) WHERE status='open' DO NOTHING
-           RETURNING id`,
-          [
-            userId,
-            POLYMARKET_SHADOW_STRATEGY,
-            c.market.id,
-            c.market.question,
-            c.outcome,
-            c.side,
-            c.entryProb,
-            tpProb,
-            slProb,
-            STAKE_USD(),
-            score,
-            sentiment.sentimentLabel,
-            c.market.volume,
-            c.market.endDate,
-            c.market.yesTokenId ?? null
-          ]
-        );
-        if (inserted.length) {
-          const id = Number(inserted[0].id);
-          const dims = polymarketDims({ side: c.side, entryProb: c.entryProb, score, nowMs });
-          const conf = confluenceScore({
-            viaPlan: null,
-            htfAligned: score >= 70 || score <= 30,
-            direction: c.side,
-            fundingRate: null
-          });
-          stampWinMind({
-            lane: "polymarket",
-            userId,
-            tradeRef: `polyshadow:${id}`,
-            strategy: POLYMARKET_SHADOW_STRATEGY,
-            family: "other",
-            confluence: conf.score,
-            confluenceLegs: conf.legs,
-            expectancyBucket: `${dims.score_band}|${dims.prob_band}`
-          });
-          actions.push(`opened #${id} ${reason} TP ${tpProb}% SL ${slProb}%${gate.explore ? " (brain explore)" : ""}`);
-          reason = actions[actions.length - 1];
-        } else {
-          reason = `Already open on market ${c.market.id} \u2014 one-open dedupe held`;
-          rejectReason = "already_open";
-        }
-      }
-    }
-  }
-  const opened = actions.some((a) => a.startsWith("opened"));
-  _lastCycle = {
-    at: new Date(nowMs).toISOString(),
-    score,
-    action: actions.length ? actions.join("; ") : "no trade",
-    reason: actions.length ? actions.join("; ") : reason,
-    rejectReason: opened ? null : rejectReason,
-    rawCount: fetchDiag?.rawCount ?? null,
-    directionalCount: fetchDiag?.directionalCount ?? null,
-    poolCount: fetchDiag?.poolCount ?? null,
-    scoredCount: fetchDiag?.scoredCount ?? null
-  };
-  await persistShadowCycle(userId, _lastCycle);
-  return _lastCycle;
-}
-async function getPolymarketShadowStatus(userId) {
-  const loops = polymarketLoopsState();
-  const base = {
-    enabled: polymarketShadowEnabled(),
-    strategy: POLYMARKET_SHADOW_STRATEGY,
-    loops,
-    stopped: loops.stopped,
-    killSwitch: "POLYMARKET_LOOPS=on (re-enable); POLYMARKET_SHADOW_LANE=off",
-    lastCycle: _lastCycle,
-    note: loops.stopped ? loops.label + " Shadow book below is the kept record \u2014 no new cycles run while stopped." : "Shadow lane: virtual YES positions on BTC sentiment extremes, TP/SL/time/resolution exits, Gamma mid prices (no spread/slippage modeled). No orders, no live switch."
-  };
-  try {
-    await ensurePolymarketShadowTables();
-    const [open, agg2, recent, latestCycle] = await Promise.all([
-      pool.query(`SELECT id,market_id,market_question,outcome,side,entry_prob,tp_prob,sl_prob,
-                    stake_usd,score,last_prob,end_date,opened_at
-                    FROM polymarket_shadow_trades WHERE user_id=$1 AND status='open'
-                   ORDER BY opened_at DESC LIMIT 20`, [userId]),
-      pool.query(`SELECT count(*) FILTER (WHERE status='open')::int AS open_n,
-                    count(*) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE AND r_multiple IS NOT NULL)::int AS closed_n,
-                    count(*) FILTER (WHERE status='closed' AND r_multiple > 0)::int AS wins,
-                    avg(r_multiple) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE) AS avg_r,
-                    sum(r_multiple) FILTER (WHERE status='closed' AND exclude_from_stats IS NOT TRUE) AS total_r,
-                    max(closed_at) AS last_closed_at, max(opened_at) AS last_opened_at
-                    FROM polymarket_shadow_trades WHERE user_id=$1`, [userId]),
-      pool.query(`SELECT id,market_id,market_question,side,entry_prob,exit_prob,exit_reason,
-                    return_pct,r_multiple,opened_at,closed_at
-                    FROM polymarket_shadow_trades WHERE user_id=$1 AND status='closed'
-                   ORDER BY closed_at DESC LIMIT 20`, [userId]),
-      pool.query(`SELECT raw_count,directional_count,pool_count,scored_count,score,action,reason,reject_reason,created_at
-                    FROM polymarket_shadow_cycles WHERE user_id=$1
-                   ORDER BY created_at DESC LIMIT 1`, [userId]).catch(() => ({ rows: [] }))
-    ]);
-    const a = agg2.rows[0] ?? {};
-    const closedN = Number(a.closed_n ?? 0);
-    const lc = latestCycle.rows[0] ?? null;
-    const diagnostics = lc ? {
-      at: new Date(lc.created_at).toISOString(),
-      score: lc.score == null ? null : Number(lc.score),
-      action: lc.action ?? "no trade",
-      reason: lc.reason ?? "",
-      rejectReason: lc.reject_reason ?? null,
-      rawCount: lc.raw_count == null ? null : Number(lc.raw_count),
-      directionalCount: lc.directional_count == null ? null : Number(lc.directional_count),
-      poolCount: lc.pool_count == null ? null : Number(lc.pool_count),
-      scoredCount: lc.scored_count == null ? null : Number(lc.scored_count),
-      stale: shadowDiagnosticsStale(new Date(lc.created_at).toISOString(), Date.now()),
-      staleAfterMinutes: POLYMARKET_SHADOW_STALE_AFTER_MIN
-    } : _lastCycle ? {
-      ..._lastCycle,
-      stale: shadowDiagnosticsStale(_lastCycle.at, Date.now()),
-      staleAfterMinutes: POLYMARKET_SHADOW_STALE_AFTER_MIN
-    } : null;
-    return {
-      ...base,
-      diagnostics,
-      diagnosticsStale: diagnostics ? diagnostics.stale : true,
-      wired: Number(a.open_n ?? 0) > 0 || closedN > 0 || _lastCycle != null,
-      totals: {
-        open: Number(a.open_n ?? 0),
-        closed: closedN,
-        wins: Number(a.wins ?? 0),
-        winRate: closedN ? Number(a.wins ?? 0) / closedN : null,
-        avgR: a.avg_r == null ? null : Number(a.avg_r),
-        totalR: a.total_r == null ? null : Number(a.total_r),
-        lastOpenedAt: a.last_opened_at ?? null,
-        lastClosedAt: a.last_closed_at ?? null
-      },
-      openPositions: open.rows,
-      recentCloses: recent.rows
-    };
-  } catch (e) {
-    return { ...base, wired: false, error: e?.message ?? String(e), totals: null, openPositions: [], recentCloses: [] };
-  }
-}
-async function resolveOwnerUserId() {
-  if (_ownerId) return _ownerId;
-  const env = Number(process.env.POLYMARKET_SHADOW_USER_ID);
-  if (Number.isFinite(env) && env > 0) {
-    _ownerId = env;
-    return _ownerId;
-  }
-  try {
-    const { rows } = await pool.query(`SELECT id FROM users WHERE is_admin = true ORDER BY id LIMIT 1`);
-    _ownerId = rows[0]?.id ?? 1;
-  } catch {
-    _ownerId = 1;
-  }
-  return _ownerId;
-}
-function startPolymarketShadow() {
-  if (_started2) return;
-  _started2 = true;
-  if (!polymarketShadowEnabled()) {
-    console.log(`[polymarket-shadow] not started \u2014 ${polymarketLoopsState().label}`);
-    return;
-  }
-  const tick = async () => {
-    try {
-      const uid = await resolveOwnerUserId();
-      if (uid) await runPolymarketShadowCycle(uid);
-      loopTick("polymarket-shadow");
-    } catch (e) {
-      console.error("[polymarket-shadow] tick failed (non-fatal):", e?.message ?? e);
-    }
-  };
-  setTimeout(tick, 3 * 6e4).unref?.();
-  setInterval(tick, EVERY_MS2()).unref?.();
-  console.log("[polymarket-shadow] started \u2014 SHADOW lane on public Gamma/CLOB data (no credentials, no orders, ENABLE_POLYMARKET untouched).");
-}
-var POLYMARKET_SHADOW_STRATEGY, polymarketShadowEnabled, num6, MIN_SCORE, MAX_OPEN2, STAKE_USD, TP_POINTS, SL_POINTS, MAX_HOLD_HOURS, EVERY_MS2, GAMMA_BASE2, _ensured10, _lastCycle, getPolymarketShadowLastCycle, POLYMARKET_SHADOW_STALE_AFTER_MIN, _ownerId, _started2;
-var init_polymarket_shadow = __esm({
-  "server/services/polymarket-shadow.ts"() {
-    "use strict";
-    init_db();
-    init_crash_heartbeat();
-    init_polymarket();
-    init_polymarket_brain();
-    init_win_mind();
-    init_polymarket_loops();
-    POLYMARKET_SHADOW_STRATEGY = POLYMARKET_STRATEGY;
-    polymarketShadowEnabled = () => polymarketLoopsEnabled() && process.env.POLYMARKET_SHADOW_LANE !== "off";
-    num6 = (n, d) => {
-      const v = Number(process.env[n]);
-      return Number.isFinite(v) && v > 0 ? v : d;
-    };
-    MIN_SCORE = () => Math.min(95, Math.max(55, num6("POLYMARKET_SHADOW_MIN_SCORE", 70)));
-    MAX_OPEN2 = () => Math.floor(num6("POLYMARKET_SHADOW_MAX_OPEN", 3));
-    STAKE_USD = () => num6("POLYMARKET_SHADOW_STAKE_USD", 10);
-    TP_POINTS = () => num6("POLYMARKET_SHADOW_TP_POINTS", 15);
-    SL_POINTS = () => num6("POLYMARKET_SHADOW_SL_POINTS", 12);
-    MAX_HOLD_HOURS = () => num6("POLYMARKET_SHADOW_MAX_HOLD_HOURS", 48);
-    EVERY_MS2 = () => num6("POLYMARKET_SHADOW_EVERY_MIN", 5) * 6e4;
-    GAMMA_BASE2 = "https://gamma-api.polymarket.com";
-    _ensured10 = null;
-    _lastCycle = null;
-    getPolymarketShadowLastCycle = () => _lastCycle;
-    POLYMARKET_SHADOW_STALE_AFTER_MIN = 15;
-    _ownerId = null;
-    _started2 = false;
-  }
-});
-
 // server/services/shadow-ledger.ts
 var shadow_ledger_exports = {};
 __export(shadow_ledger_exports, {
@@ -24487,8 +25432,8 @@ __export(shadow_ledger_exports, {
   shadowLedgerSummary: () => shadowLedgerSummary
 });
 function ensureShadowLedger() {
-  if (!_ensured11) {
-    _ensured11 = (async () => {
+  if (!_ensured13) {
+    _ensured13 = (async () => {
       try {
         const { ensurePaperTable: ensurePaperTable2 } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
         await ensurePaperTable2();
@@ -24541,11 +25486,11 @@ function ensureShadowLedger() {
       }
       await pool.query(VIEW_SQL);
     })().catch((e) => {
-      _ensured11 = null;
+      _ensured13 = null;
       throw e;
     });
   }
-  return _ensured11;
+  return _ensured13;
 }
 async function shadowLedgerSummary(userId, days = 30) {
   await ensureShadowLedger();
@@ -24564,7 +25509,7 @@ async function shadowLedgerSummary(userId, days = 30) {
   ]);
   return { days, bySource, bySession, byDirection, best: slices.slice(0, 10), worst: slices.slice(-10).reverse(), h4Alignment: alignment };
 }
-var SESSION_SQL, VIEW_SQL, _ensured11;
+var SESSION_SQL, VIEW_SQL, _ensured13;
 var init_shadow_ledger = __esm({
   "server/services/shadow-ledger.ts"() {
     "use strict";
@@ -24773,7 +25718,7 @@ CREATE OR REPLACE VIEW shadow_ledger AS
     FROM polymarket_shadow_trades p
    WHERE p.status = 'closed' AND p.return_pct IS NOT NULL AND p.exclude_from_stats IS NOT TRUE
 `;
-    _ensured11 = null;
+    _ensured13 = null;
   }
 });
 
@@ -24793,8 +25738,8 @@ __export(shadow_lesson_gate_exports, {
   studioShadowLessonsOn: () => studioShadowLessonsOn
 });
 function ensureShadowLessonBlocksTable() {
-  if (!_ensured12) {
-    _ensured12 = pool.query(`CREATE TABLE IF NOT EXISTS shadow_lesson_blocks (
+  if (!_ensured14) {
+    _ensured14 = pool.query(`CREATE TABLE IF NOT EXISTS shadow_lesson_blocks (
       id serial PRIMARY KEY,
       lane text NOT NULL,
       user_id int NOT NULL,
@@ -24806,11 +25751,11 @@ function ensureShadowLessonBlocksTable() {
       median_pct double precision,
       reason text NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS shadow_lesson_blocks_lane_user_at ON shadow_lesson_blocks (lane, user_id, created_at DESC)`)).then(() => void 0).catch((e) => {
-      _ensured12 = null;
+      _ensured14 = null;
       throw e;
     });
   }
-  return _ensured12;
+  return _ensured14;
 }
 async function logShadowLessonBlock(b) {
   try {
@@ -24925,7 +25870,7 @@ async function getSolFollowerLessonVerdict(userId, force = false) {
   _followerCache.set(userId, { at: Date.now(), verdict });
   return verdict;
 }
-var solShadowLessonsOn, cryptoShadowLessonsOn, studioShadowLessonsOn, fxModelsLessonGateOn, _ensured12, _solCache, _followerCache;
+var solShadowLessonsOn, cryptoShadowLessonsOn, studioShadowLessonsOn, fxModelsLessonGateOn, _ensured14, _solCache, _followerCache;
 var init_shadow_lesson_gate = __esm({
   "server/services/shadow-lesson-gate.ts"() {
     "use strict";
@@ -24934,7 +25879,7 @@ var init_shadow_lesson_gate = __esm({
     cryptoShadowLessonsOn = () => process.env.CRYPTO_SHADOW_LESSONS !== "off";
     studioShadowLessonsOn = () => process.env.STUDIO_SHADOW_LESSONS !== "off";
     fxModelsLessonGateOn = () => process.env.FX_MODELS_LESSON_GATE !== "off";
-    _ensured12 = null;
+    _ensured14 = null;
     _solCache = /* @__PURE__ */ new Map();
     _followerCache = /* @__PURE__ */ new Map();
   }
@@ -30432,8 +31377,8 @@ __export(sol_shadow_stats_exports, {
   sessionOf: () => sessionOf
 });
 function ensureSolShadowContextTable() {
-  if (!_ensured13) {
-    _ensured13 = pool.query(`CREATE TABLE IF NOT EXISTS sol_shadow_context (
+  if (!_ensured15) {
+    _ensured15 = pool.query(`CREATE TABLE IF NOT EXISTS sol_shadow_context (
       id serial PRIMARY KEY, user_id int NOT NULL, position_id text NOT NULL UNIQUE,
       strategy_id text NOT NULL, symbol text NOT NULL, mint text, dex text,
       liquidity_usd double precision, price_change_1h double precision, price_change_24h double precision,
@@ -30465,11 +31410,11 @@ function ensureSolShadowContextTable() {
           ADD COLUMN IF NOT EXISTS be_arm_test_armed boolean,
           ADD COLUMN IF NOT EXISTS be_arm_test_would_exit boolean,
           ADD COLUMN IF NOT EXISTS be_arm_test_exit_gain_pct double precision`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS sol_shadow_context_user_closed ON sol_shadow_context (user_id, closed_at)`)).then(() => void 0).catch((e) => {
-      _ensured13 = null;
+      _ensured15 = null;
       throw e;
     });
   }
-  return _ensured13;
+  return _ensured15;
 }
 function ensureSolTrailGuardColumns() {
   if (!_trailColsEnsured) {
@@ -30684,7 +31629,7 @@ async function getSolShadowStatsText(userId, max = 12) {
     return "";
   }
 }
-var num7, MIN_N, FAVOR_PCT, AVOID_PCT, _ensured13, _trailColsEnsured, _cache5;
+var num7, MIN_N, FAVOR_PCT, AVOID_PCT, _ensured15, _trailColsEnsured, _cache5;
 var init_sol_shadow_stats = __esm({
   "server/services/sol-shadow-stats.ts"() {
     "use strict";
@@ -30697,7 +31642,7 @@ var init_sol_shadow_stats = __esm({
     MIN_N = () => num7("SOL_SHADOW_STATS_MIN_N", 15);
     FAVOR_PCT = () => num7("SOL_SHADOW_FAVOR_MEDIAN_PCT", 1);
     AVOID_PCT = () => num7("SOL_SHADOW_AVOID_MEDIAN_PCT", 2);
-    _ensured13 = null;
+    _ensured15 = null;
     _trailColsEnsured = null;
     _cache5 = /* @__PURE__ */ new Map();
   }
@@ -30720,7 +31665,7 @@ function isFakeWinSignature(holdingMinutes, returnPct) {
   return holdingMinutes != null && holdingMinutes <= QUARANTINE_MAX_HOLD_MIN && returnPct != null && Math.abs(returnPct) >= QUARANTINE_MIN_ABS_RETURN_PCT;
 }
 async function ensureTable3() {
-  if (_ensured14) return;
+  if (_ensured16) return;
   try {
     await pool.query(`
       CREATE TABLE IF NOT EXISTS "sol_brain_outcomes" (
@@ -30742,7 +31687,7 @@ async function ensureTable3() {
       );
       CREATE INDEX IF NOT EXISTS "idx_sol_brain_outcomes_user_symbol" ON "sol_brain_outcomes" ("user_id", "symbol");
     `);
-    _ensured14 = true;
+    _ensured16 = true;
   } catch (err) {
     console.error("[sol-brain] ensureTable failed (non-fatal):", err?.message ?? err);
   }
@@ -30975,7 +31920,7 @@ async function recordSolBrainOutcome(o) {
     console.error("[sol-brain] recordSolBrainOutcome failed (non-fatal):", err?.message ?? err);
   }
 }
-var MIN_TRADES4, REFRESH_TTL_MS2, BAD_PRICE_ERA_END, QUARANTINE_MAX_HOLD_MIN, QUARANTINE_MIN_ABS_RETURN_PCT, BAD_PRICE_SYMBOLS, _ensured14, _cache6, _deadBackfillAt;
+var MIN_TRADES4, REFRESH_TTL_MS2, BAD_PRICE_ERA_END, QUARANTINE_MAX_HOLD_MIN, QUARANTINE_MIN_ABS_RETURN_PCT, BAD_PRICE_SYMBOLS, _ensured16, _cache6, _deadBackfillAt;
 var init_sol_brain = __esm({
   "server/services/sol-brain.ts"() {
     "use strict";
@@ -30986,7 +31931,7 @@ var init_sol_brain = __esm({
     QUARANTINE_MAX_HOLD_MIN = 1;
     QUARANTINE_MIN_ABS_RETURN_PCT = 40;
     BAD_PRICE_SYMBOLS = ["RAY", "mSOL"];
-    _ensured14 = false;
+    _ensured16 = false;
     _cache6 = /* @__PURE__ */ new Map();
     _deadBackfillAt = /* @__PURE__ */ new Map();
   }
@@ -33389,8 +34334,8 @@ var init_brain_marketplace = __esm({
 
 // server/services/ensure-kalshi-perp-live-tables.ts
 function ensureKalshiPerpLiveTables() {
-  if (!_ensured15) {
-    _ensured15 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_live_trades (
+  if (!_ensured17) {
+    _ensured17 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_live_trades (
       id serial PRIMARY KEY, user_id int NOT NULL,
       shadow_trade_id int NOT NULL UNIQUE,
       strategy text NOT NULL, ticker text NOT NULL, underlying text NOT NULL,
@@ -33415,18 +34360,18 @@ function ensureKalshiPerpLiveTables() {
       fill_count double precision, remaining_count double precision, avg_fill_price double precision,
       error text, reconcile_attempts int NOT NULL DEFAULT 0,
       created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_perp_live_orders_trade ON kalshi_perp_live_orders (live_trade_id)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS fees_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS cost_model text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => void 0).catch((e) => {
-      _ensured15 = null;
+      _ensured17 = null;
       throw e;
     });
   }
-  return _ensured15;
+  return _ensured17;
 }
-var _ensured15;
+var _ensured17;
 var init_ensure_kalshi_perp_live_tables = __esm({
   "server/services/ensure-kalshi-perp-live-tables.ts"() {
     "use strict";
     init_db();
-    _ensured15 = null;
+    _ensured17 = null;
   }
 });
 
@@ -35633,439 +36578,6 @@ var init_shadow_live_toggles = __esm({
   }
 });
 
-// server/build-info.ts
-var BUILD_COMMIT;
-var init_build_info = __esm({
-  "server/build-info.ts"() {
-    "use strict";
-    BUILD_COMMIT = "bbe7080e-dirty";
-  }
-});
-
-// server/services/experiment-registry.ts
-var experiment_registry_exports = {};
-__export(experiment_registry_exports, {
-  FORWARD_RULE: () => FORWARD_RULE,
-  TRIAL_FLOOR_NOTE: () => TRIAL_FLOOR_NOTE,
-  countTrials: () => countTrials,
-  deflatedZcrit: () => deflatedZcrit,
-  ensureExperimentTables: () => ensureExperimentTables,
-  experimentRegistryOn: () => experimentRegistryOn,
-  forwardProofFor: () => forwardProofFor,
-  forwardStats: () => forwardStats,
-  forwardVerdict: () => forwardVerdict,
-  getExperimentReport: () => getExperimentReport,
-  laneHeartbeat: () => laneHeartbeat,
-  normalQuantile: () => normalQuantile,
-  proofLabel: () => proofLabel,
-  registerTrial: () => registerTrial,
-  syncExperiments: () => syncExperiments
-});
-function normalQuantile(p) {
-  if (p <= 0) return -Infinity;
-  if (p >= 1) return Infinity;
-  const a = [
-    -39.69683028665376,
-    220.9460984245205,
-    -275.9285984469534,
-    138.357751867269,
-    -30.66479806614716,
-    2.506628277459239
-  ];
-  const b = [
-    -54.47609879822406,
-    161.5858368580409,
-    -155.6989798598866,
-    66.80131188771972,
-    -13.28068155288572
-  ];
-  const c = [
-    -0.007784894002430293,
-    -0.3223964580411365,
-    -2.400758277161838,
-    -2.549732539343734,
-    4.374664141464968,
-    2.938163982698783
-  ];
-  const d = [
-    0.007784695709041462,
-    0.3224671290700398,
-    2.445134137142996,
-    3.754408661907416
-  ];
-  const pLow = 0.02425;
-  if (p < pLow) {
-    const q2 = Math.sqrt(-2 * Math.log(p));
-    return (((((c[0] * q2 + c[1]) * q2 + c[2]) * q2 + c[3]) * q2 + c[4]) * q2 + c[5]) / ((((d[0] * q2 + d[1]) * q2 + d[2]) * q2 + d[3]) * q2 + 1);
-  }
-  if (p <= 1 - pLow) {
-    const q2 = p - 0.5;
-    const r = q2 * q2;
-    return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q2 / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
-  }
-  const q = Math.sqrt(-2 * Math.log(1 - p));
-  return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
-}
-function deflatedZcrit(trialsSearched, alpha = FORWARD_RULE.alpha) {
-  const n = Math.max(1, Math.floor(trialsSearched) || 1);
-  return normalQuantile(1 - alpha / n);
-}
-function forwardStats(rows, frozenAtMs) {
-  const clean2 = dedupeMasteryRows(rows).filter((x) => x.r != null && Number.isFinite(Number(x.r)) && x.closedAtMs != null && x.closedAtMs > frozenAtMs).map((x) => ({ r: winsorizeR(Number(x.r)), at: x.closedAtMs })).sort((a, b) => a.at - b.at);
-  const n = clean2.length;
-  if (!n) return { n: 0, avgR: null, winRate: null, activeDays: 0, spanDays: 0, tStat: null };
-  const avgR = clean2.reduce((a, x) => a + x.r, 0) / n;
-  const winRate = clean2.filter((x) => x.r > 0).length / n;
-  const activeDays = new Set(clean2.map((x) => new Date(x.at).toISOString().slice(0, 10))).size;
-  const spanDays = n > 1 ? (clean2[n - 1].at - clean2[0].at) / 864e5 : 0;
-  let tStat = null;
-  if (n >= 2) {
-    const variance = clean2.reduce((a, x) => a + (x.r - avgR) ** 2, 0) / (n - 1);
-    const se = Math.sqrt(variance / n);
-    tStat = se > 0 ? avgR / se : avgR > 0 ? Infinity : avgR < 0 ? -Infinity : 0;
-  }
-  return { n, avgR, winRate, activeDays, spanDays, tStat };
-}
-function forwardVerdict(stats, rule) {
-  if (stats.n < rule.targetN) {
-    return { verdict: "collecting", reasons: [`${stats.n}/${rule.targetN} forward closes`] };
-  }
-  const reasons = [];
-  if (stats.avgR == null || stats.avgR < rule.minAvgR)
-    reasons.push(`forward avgR ${stats.avgR == null ? "\u2014" : stats.avgR.toFixed(2)} vs +${rule.minAvgR} floor`);
-  if (stats.winRate == null || stats.winRate < rule.minWinRate)
-    reasons.push(`forward win rate ${stats.winRate == null ? "\u2014" : Math.round(stats.winRate * 100) + "%"} vs ${Math.round(rule.minWinRate * 100)}% floor`);
-  if (stats.spanDays < rule.minSpanDays)
-    reasons.push(`forward span ${stats.spanDays.toFixed(1)}d vs ${rule.minSpanDays}d floor`);
-  if (stats.activeDays < rule.minActiveDays)
-    reasons.push(`forward active days ${stats.activeDays} vs ${rule.minActiveDays} floor`);
-  if (stats.tStat == null || stats.tStat < rule.zCrit)
-    reasons.push(`significance t=${stats.tStat == null ? "\u2014" : stats.tStat.toFixed(2)} vs deflated bar ${rule.zCrit.toFixed(2)} (trial-count adjusted)`);
-  return reasons.length ? { verdict: "failed", reasons } : { verdict: "proven", reasons: [`forward ${stats.n} closes, avgR +${(stats.avgR ?? 0).toFixed(2)}, t=${(stats.tStat ?? 0).toFixed(2)} clears deflated bar ${rule.zCrit.toFixed(2)}`] };
-}
-function proofLabel(input) {
-  if (input.cohortStatus === "proven") return "proven (forward)";
-  if (input.cohortStatus === "failed" && !input.mastered) return "forward failed \u2014 re-screen to retry";
-  if (input.mastered) return "screen pass \u2014 forward collecting";
-  if (input.cohortStatus === "failed") return "forward failed \u2014 re-screen to retry";
-  return "screening";
-}
-function laneHeartbeat(input) {
-  const ageH = input.lastOpenMs == null ? null : (input.nowMs - input.lastOpenMs) / 36e5;
-  const alarm = input.wired && input.grades24h === 0 && (ageH == null || ageH > 72);
-  return {
-    lane: input.lane,
-    alarm,
-    detail: !input.wired ? "not wired yet \u2014 no rows expected" : alarm ? `\u26A0\uFE0F rows not moving: 0 grades in 24h, last open ${ageH == null ? "never" : `${Math.round(ageH)}h ago`} \u2014 lane may be silently dead` : `rows moving (${input.grades24h} grades/24h${ageH == null ? "" : `, last open ${ageH < 1 ? "<1h" : `${Math.round(ageH)}h`} ago`})`
-  };
-}
-function ensureExperimentTables() {
-  if (!_ensured16) {
-    _ensured16 = (async () => {
-      await pool.query(`CREATE TABLE IF NOT EXISTS brain_experiment_trials (
-        id serial PRIMARY KEY, user_id int NOT NULL, lane text NOT NULL,
-        strategy text NOT NULL, kind text NOT NULL, variant_key text NOT NULL,
-        hypothesis text NOT NULL DEFAULT '', params jsonb,
-        cost_model text NOT NULL DEFAULT 'lane-native R (costs not yet unified)',
-        git_sha text, sample_target int, stop_rule text NOT NULL DEFAULT '',
-        status text NOT NULL DEFAULT 'registered',
-        registered_at timestamptz NOT NULL DEFAULT now(),
-        decided_at timestamptz, decision text, result jsonb,
-        UNIQUE (user_id, lane, strategy, kind, variant_key))`);
-      await pool.query(`CREATE TABLE IF NOT EXISTS brain_forward_cohorts (
-        id serial PRIMARY KEY, user_id int NOT NULL, lane text NOT NULL,
-        strategy text NOT NULL, trial_id int,
-        frozen_at timestamptz NOT NULL DEFAULT now(),
-        screen jsonb NOT NULL, rule jsonb NOT NULL,
-        trials_at_freeze int NOT NULL,
-        status text NOT NULL DEFAULT 'collecting',
-        decided_at timestamptz, verdict_reasons jsonb, forward_stats jsonb)`);
-      await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS brain_forward_cohorts_one_collecting
-        ON brain_forward_cohorts (user_id, lane, strategy) WHERE status='collecting'`);
-      await pool.query(`CREATE INDEX IF NOT EXISTS brain_experiment_trials_user
-        ON brain_experiment_trials (user_id, lane, strategy)`);
-    })().catch((e) => {
-      _ensured16 = null;
-      throw e;
-    });
-  }
-  return _ensured16;
-}
-async function registerTrial(input) {
-  if (!experimentRegistryOn()) return false;
-  await ensureExperimentTables();
-  const { rows } = await pool.query(
-    `INSERT INTO brain_experiment_trials
-       (user_id, lane, strategy, kind, variant_key, hypothesis, params,
-        cost_model, git_sha, sample_target, stop_rule)
-     VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11)
-     ON CONFLICT (user_id, lane, strategy, kind, variant_key) DO NOTHING
-     RETURNING id`,
-    [
-      input.userId,
-      input.lane,
-      input.strategy,
-      input.kind,
-      input.variantKey,
-      input.hypothesis ?? "",
-      input.params ? JSON.stringify(input.params) : null,
-      input.costModel ?? "lane-native R (costs not yet unified)",
-      input.gitSha ?? BUILD_COMMIT,
-      input.sampleTarget ?? null,
-      input.stopRule ?? ""
-    ]
-  );
-  return rows.length > 0;
-}
-async function countTrials(userId) {
-  try {
-    await ensureExperimentTables();
-    const { rows } = await pool.query(
-      `SELECT count(*)::int AS n FROM brain_experiment_trials WHERE user_id=$1`,
-      [userId]
-    );
-    return Number(rows[0]?.n ?? 0);
-  } catch {
-    return 0;
-  }
-}
-async function listCohorts(userId) {
-  const { rows } = await pool.query(
-    `SELECT * FROM brain_forward_cohorts WHERE user_id=$1 ORDER BY frozen_at ASC`,
-    [userId]
-  );
-  return rows.map(cohortFromRow);
-}
-function latestCohorts(cohorts) {
-  const by = /* @__PURE__ */ new Map();
-  for (const c of cohorts) by.set(`${c.lane}|${c.strategy}`, c);
-  return by;
-}
-async function syncExperiments(userId, lanes) {
-  if (!experimentRegistryOn()) return null;
-  try {
-    await ensureExperimentTables();
-    for (const { lane, mastery } of lanes) {
-      for (const m of mastery) {
-        await registerTrial({
-          userId,
-          lane,
-          strategy: m.strategy,
-          kind: "strategy_screen",
-          variantKey: BUILD_COMMIT,
-          hypothesis: `screen bar: ${MASTERY_BAR.trades}+ trades, +${MASTERY_BAR.avgR}R avg, ${Math.round(MASTERY_BAR.winRate * 100)}%+ wins, no losing week in last 4, DD \u2264${MASTERY_BAR.maxDrawdownPct}%, ${MASTERY_BAR.spanDays}d span, ${MASTERY_BAR.activeDays}+ active days`,
-          params: { bar: MASTERY_BAR },
-          sampleTarget: FORWARD_RULE.targetN,
-          stopRule: `forward verdict at ${FORWARD_RULE.targetN} post-freeze closes, no early stops`
-        });
-      }
-    }
-    const trialCount = await countTrials(userId);
-    let cohorts = await listCohorts(userId);
-    let latest = latestCohorts(cohorts);
-    for (const { lane, mastery } of lanes) {
-      for (const m of mastery) {
-        if (m.stage !== "mastered") continue;
-        const cur = latest.get(`${lane}|${m.strategy}`);
-        if (cur && cur.status !== "failed") continue;
-        const rule = {
-          targetN: FORWARD_RULE.targetN,
-          minAvgR: FORWARD_RULE.minAvgR,
-          minWinRate: FORWARD_RULE.minWinRate,
-          minSpanDays: FORWARD_RULE.minSpanDays,
-          minActiveDays: FORWARD_RULE.minActiveDays,
-          zCrit: Math.round(deflatedZcrit(trialCount) * 1e3) / 1e3
-        };
-        const screen = {
-          trades: m.trades,
-          avgR: m.avgR,
-          winRate: m.winRate,
-          maxDrawdownPct: m.maxDrawdownPct,
-          losingWeeks: m.losingWeeks,
-          activeDays: m.activeDays,
-          firstClosedAtMs: m.firstClosedAtMs,
-          lastClosedAtMs: m.lastClosedAtMs
-        };
-        const { rows: inserted } = await pool.query(
-          `INSERT INTO brain_forward_cohorts
-             (user_id, lane, strategy, screen, rule, trials_at_freeze)
-           VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6)
-           ON CONFLICT (user_id, lane, strategy) WHERE status='collecting' DO NOTHING
-           RETURNING *`,
-          [userId, lane, m.strategy, JSON.stringify(screen), JSON.stringify(rule), trialCount]
-        );
-        if (inserted[0]) {
-          const c = cohortFromRow(inserted[0]);
-          cohorts = [...cohorts, c];
-          latest.set(`${lane}|${m.strategy}`, c);
-        }
-      }
-    }
-    const rowsByKey = /* @__PURE__ */ new Map();
-    for (const { lane, rows } of lanes) {
-      for (const r of rows) {
-        const key = `${lane}|${r.strategy}`;
-        (rowsByKey.get(key) ?? rowsByKey.set(key, []).get(key)).push(r);
-      }
-    }
-    for (const c of cohorts) {
-      if (c.status !== "collecting") continue;
-      const stats = forwardStats(
-        rowsByKey.get(`${c.lane}|${c.strategy}`) ?? [],
-        new Date(c.frozenAt).getTime()
-      );
-      const { verdict, reasons } = forwardVerdict(stats, c.rule);
-      c.stats = stats;
-      c.reasons = reasons;
-      if (verdict !== "collecting") {
-        c.status = verdict;
-        c.decidedAt = (/* @__PURE__ */ new Date()).toISOString();
-        await pool.query(
-          `UPDATE brain_forward_cohorts
-              SET status=$2, decided_at=now(), verdict_reasons=$3::jsonb, forward_stats=$4::jsonb
-            WHERE id=$1 AND status='collecting'`,
-          [c.id, verdict, JSON.stringify(reasons), JSON.stringify(stats)]
-        );
-        await pool.query(
-          `UPDATE brain_experiment_trials
-              SET status=$4, decided_at=now(), decision=$5, result=$6::jsonb
-            WHERE user_id=$1 AND lane=$2 AND strategy=$3 AND kind='strategy_screen'
-              AND decided_at IS NULL`,
-          [userId, c.lane, c.strategy, verdict, reasons.join(" \xB7 "), JSON.stringify(stats)]
-        );
-      } else {
-        await pool.query(
-          `UPDATE brain_forward_cohorts SET forward_stats=$2::jsonb, verdict_reasons=$3::jsonb WHERE id=$1`,
-          [c.id, JSON.stringify(stats), JSON.stringify(reasons)]
-        );
-      }
-    }
-    latest = latestCohorts(cohorts);
-    const proofs = /* @__PURE__ */ new Map();
-    for (const { lane, mastery } of lanes) {
-      for (const m of mastery) {
-        const c = latest.get(`${lane}|${m.strategy}`) ?? null;
-        proofs.set(`${lane}|${m.strategy}`, {
-          label: proofLabel({ mastered: m.stage === "mastered", cohortStatus: c?.status ?? null }),
-          trialsLogged: trialCount,
-          forward: c ? {
-            status: c.status,
-            frozenAt: c.frozenAt,
-            n: c.stats?.n ?? 0,
-            targetN: c.rule.targetN,
-            avgR: c.stats?.avgR ?? null,
-            winRate: c.stats?.winRate ?? null,
-            tStat: c.stats?.tStat ?? null,
-            zCrit: c.rule.zCrit,
-            trialsAtFreeze: c.trialsAtFreeze,
-            reasons: c.reasons
-          } : null
-        });
-      }
-    }
-    return { trialCount, proofs, cohorts };
-  } catch (e) {
-    console.error("[experiment-registry] sync failed (non-fatal):", e?.message ?? e);
-    return null;
-  }
-}
-async function forwardProofFor(userId, lane, strategy) {
-  if (!experimentRegistryOn()) return null;
-  try {
-    const { rows } = await laneTradeRows(lane, userId);
-    const by = /* @__PURE__ */ new Map();
-    for (const r of rows) (by.get(r.strategy) ?? by.set(r.strategy, []).get(r.strategy)).push(r);
-    const mastery = Array.from(by.entries()).map(([s, rs]) => computeMastery(s, rs, Date.now(), lane));
-    const synced = await syncExperiments(userId, [{ lane, mastery, rows }]);
-    const proof = synced?.proofs.get(`${lane}|${strategy}`);
-    if (!proof) {
-      return { proven: false, label: "no forward cohort yet \u2014 screen pass freezes one, then forward closes decide" };
-    }
-    return {
-      proven: proof.label === "proven (forward)",
-      label: proof.forward ? `${proof.label}: ${proof.forward.n}/${proof.forward.targetN} forward closes since freeze` + (proof.forward.reasons.length ? ` (${proof.forward.reasons.join(" \xB7 ")})` : "") : proof.label
-    };
-  } catch (e) {
-    console.error("[experiment-registry] proof read failed:", e?.message ?? e);
-    return { proven: false, label: "forward proof could not be read \u2014 promotion stays locked until it answers" };
-  }
-}
-async function getExperimentReport(userId) {
-  const base = {
-    on: experimentRegistryOn(),
-    generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
-    trialCount: 0,
-    trialFloorNote: TRIAL_FLOOR_NOTE,
-    forwardRule: FORWARD_RULE,
-    cohorts: [],
-    recentTrials: []
-  };
-  if (!base.on) return base;
-  try {
-    await ensureExperimentTables();
-    base.trialCount = await countTrials(userId);
-    base.cohorts = await listCohorts(userId);
-    const { rows } = await pool.query(
-      `SELECT lane, strategy, kind, variant_key, hypothesis, cost_model, git_sha,
-              sample_target, stop_rule, status, registered_at, decided_at, decision
-         FROM brain_experiment_trials WHERE user_id=$1
-        ORDER BY registered_at DESC LIMIT 50`,
-      [userId]
-    );
-    base.recentTrials = rows.map((r) => ({
-      lane: r.lane,
-      strategy: r.strategy,
-      kind: r.kind,
-      variantKey: r.variant_key,
-      hypothesis: r.hypothesis,
-      costModel: r.cost_model,
-      gitSha: r.git_sha,
-      sampleTarget: r.sample_target,
-      stopRule: r.stop_rule,
-      status: r.status,
-      registeredAt: new Date(r.registered_at).toISOString(),
-      decidedAt: r.decided_at ? new Date(r.decided_at).toISOString() : null,
-      decision: r.decision
-    }));
-  } catch (e) {
-    console.error("[experiment-registry] report failed (non-fatal):", e?.message ?? e);
-  }
-  return base;
-}
-var experimentRegistryOn, FORWARD_RULE, TRIAL_FLOOR_NOTE, _ensured16, cohortFromRow;
-var init_experiment_registry = __esm({
-  "server/services/experiment-registry.ts"() {
-    "use strict";
-    init_db();
-    init_build_info();
-    init_brain_self_teaching();
-    experimentRegistryOn = () => process.env.EXPERIMENT_REGISTRY !== "off";
-    FORWARD_RULE = {
-      targetN: 50,
-      minAvgR: 0.2,
-      minWinRate: 0.4,
-      minSpanDays: 7,
-      minActiveDays: 5,
-      alpha: 0.05
-    };
-    TRIAL_FLOOR_NOTE = "trials logged since the registry started \u2014 a floor, not the full history (older variants were never counted)";
-    _ensured16 = null;
-    cohortFromRow = (r) => ({
-      id: Number(r.id),
-      lane: String(r.lane),
-      strategy: String(r.strategy),
-      frozenAt: new Date(r.frozen_at).toISOString(),
-      status: String(r.status),
-      trialsAtFreeze: Number(r.trials_at_freeze),
-      rule: r.rule,
-      screen: r.screen ?? {},
-      stats: r.forward_stats ?? null,
-      reasons: Array.isArray(r.verdict_reasons) ? r.verdict_reasons : [],
-      decidedAt: r.decided_at ? new Date(r.decided_at).toISOString() : null
-    });
-  }
-});
-
 // server/services/brain-stage34.ts
 var brain_stage34_exports = {};
 __export(brain_stage34_exports, {
@@ -36161,8 +36673,8 @@ function listingGate(input) {
   return { ok: true, status: 200, gaps: [], checklist: [] };
 }
 function ensureStage34Tables() {
-  if (!_ensured17) {
-    _ensured17 = (async () => {
+  if (!_ensured18) {
+    _ensured18 = (async () => {
       await pool.query(`CREATE TABLE IF NOT EXISTS brain_strategy_stage_flags (
         user_id int NOT NULL, lane text NOT NULL, strategy text NOT NULL,
         live_enabled boolean NOT NULL DEFAULT false, live_since timestamptz,
@@ -36176,11 +36688,11 @@ function ensureStage34Tables() {
       await pool.query(`CREATE INDEX IF NOT EXISTS brain_stage_audit_user
         ON brain_stage_audit (user_id, lane, strategy, created_at)`);
     })().catch((e) => {
-      _ensured17 = null;
+      _ensured18 = null;
       throw e;
     });
   }
-  return _ensured17;
+  return _ensured18;
 }
 async function listStageFlags(userId) {
   try {
@@ -36571,7 +37083,7 @@ async function unlistStrategy(input) {
   await auditStage({ userId, lane, strategy, action: "unlist", ok: true, detail: { listingId: flag.listingId } });
   return { ok: true, status: 200, flag: cleared };
 }
-var brainLiveSwitchOn, isBrainLane, STRATEGY_MASTERY_KIND, LISTING_DISCLAIMER, _ensured17, flagFromRow, SOL_GATE_NOTE, FX_GATE_NOTE, CRYPTO_AUTO_OFF_BLOCKER, isStrategyMasterySnapshot, LANE_LABEL;
+var brainLiveSwitchOn, isBrainLane, STRATEGY_MASTERY_KIND, LISTING_DISCLAIMER, _ensured18, flagFromRow, SOL_GATE_NOTE, FX_GATE_NOTE, CRYPTO_AUTO_OFF_BLOCKER, isStrategyMasterySnapshot, LANE_LABEL;
 var init_brain_stage34 = __esm({
   "server/services/brain-stage34.ts"() {
     "use strict";
@@ -36582,7 +37094,7 @@ var init_brain_stage34 = __esm({
     isBrainLane = (v) => typeof v === "string" && BRAIN_LANES.includes(v);
     STRATEGY_MASTERY_KIND = "strategy_mastery";
     LISTING_DISCLAIMER = "Past shadow performance does not guarantee future results. This is a frozen record of practice (shadow) trades, not a promise of profit. Trading involves risk of loss \u2014 only risk what you can afford to lose.";
-    _ensured17 = null;
+    _ensured18 = null;
     flagFromRow = (r) => ({
       lane: String(r.lane),
       strategy: String(r.strategy),
@@ -50083,6 +50595,26 @@ async function getAiVisionConfirmation(candleData, indicators, proposedSignal, p
     const trailRec = validTrailValues.includes(result.trailRecommendation) ? result.trailRecommendation : void 0;
     const _visionConf = coerceConfidenceDetailed(result.confidence);
     noteConfidenceSample(_visionConf.value);
+    void Promise.resolve().then(() => (init_hy41_shadow(), hy41_shadow_exports)).then(({ shadowHy41Verdict: shadowHy41Verdict2 }) => shadowHy41Verdict2({
+      userId: userId ?? null,
+      mode: "parallel",
+      surface: "fx_vision_confirmation",
+      lane: "fx",
+      symbol,
+      direction: proposedSignal,
+      prompt,
+      promptSource: "live_prompt",
+      baselineModel: answeringModel,
+      baselineConfirmed: !!result.confirmed,
+      baselineConfidence: _visionConf.value,
+      baselineSmc: ["CONFIRM", "REQUIRE_BETTER_PRICE", "PASS"].includes(result.smcVerdict) ? result.smcVerdict : null,
+      plan: {
+        entry: typeof tradePlan?.entry === "number" ? tradePlan.entry : null,
+        stopLoss: typeof tradePlan?.stopLoss === "number" ? tradePlan.stopLoss : null,
+        takeProfit: typeof tradePlan?.takeProfit === "number" ? tradePlan.takeProfit : null
+      }
+    })).catch(() => {
+    });
     return {
       confirmed: !!result.confirmed,
       aiDirection: result.direction || "NEUTRAL",
