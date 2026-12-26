@@ -8,8 +8,9 @@
 // for exactly the request whose URL matches a blog article.
 
 import { storage } from '../storage';
+import { PUBLIC_SITE_URL } from '../site-url';
 
-const BASE_URL = 'https://veddbuild.com';
+const BASE_URL = PUBLIC_SITE_URL;
 
 function escapeHtml(str: string): string {
   return str

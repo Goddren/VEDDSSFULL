@@ -88057,6 +88057,16 @@ var init_image_processor = __esm({
   }
 });
 
+// server/site-url.ts
+var PUBLIC_SITE_URL, PUBLIC_SITE_HOST;
+var init_site_url = __esm({
+  "server/site-url.ts"() {
+    "use strict";
+    PUBLIC_SITE_URL = (process.env.PUBLIC_SITE_URL || "https://veddbuild.xyz").replace(/\/$/, "");
+    PUBLIC_SITE_HOST = PUBLIC_SITE_URL.replace(/^https?:\/\//, "");
+  }
+});
+
 // server/services/vedd-token-service.ts
 var vedd_token_service_exports = {};
 __export(vedd_token_service_exports, {
@@ -93465,7 +93475,8 @@ var init_persona_content_engine = __esm({
   "server/services/persona-content-engine.ts"() {
     "use strict";
     init_db();
-    REFERRAL_LINK = "https://veddbuild.com/auth?ref=DONCHISMKOS@GMAIL.COM511";
+    init_site_url();
+    REFERRAL_LINK = `${PUBLIC_SITE_URL}/auth?ref=DONCHISMKOS@GMAIL.COM511`;
     REPORT_EMAIL2 = "donchismkos@gmail.com";
     ARC_STAGES = [
       "Reintroduce Don",
@@ -93493,7 +93504,7 @@ var init_persona_content_engine = __esm({
       "in today's fast-paced world"
     ];
     BRAND_DNA = `You are writing in the first-person voice of Don Chism, Founder and CEO of VEDD
-(AI, financial education, and innovation company at veddbuild.com).
+(AI, financial education, and innovation company at ${PUBLIC_SITE_HOST}).
 
 Who Don is: a builder, visionary, entrepreneur, and teacher \u2014 never a flashy salesperson or guru.
 His story is about building freedom. He built VEDD because people deserve greater access to
@@ -102193,7 +102204,7 @@ async function generateCertificateImage(data) {
   ctx.fillStyle = "#ffffff30";
   ctx.font = "11px Arial";
   ctx.fillText("This certificate is blockchain-verified and tied to a VEDD TOKEN NFT", width / 2, 720);
-  ctx.fillText("Verify at: veddbuild.com/verify/" + data.certificateNumber, width / 2, 745);
+  ctx.fillText(`Verify at: ${PUBLIC_SITE_HOST}/verify/` + data.certificateNumber, width / 2, 745);
   ctx.fillStyle = "#ffd70030";
   ctx.font = "bold 120px Arial";
   ctx.save();
@@ -102209,7 +102220,7 @@ function generateNFTMetadata(data, imageUrl) {
     symbol: "VEDD-AMB",
     description: `Official VEDD AI Ambassador Certification awarded to ${data.holderName} for completing the Ambassador Training Program. This NFT certifies the holder as a verified VEDD AI Ambassador with full platform knowledge and content creation capabilities. "Vous Etes Des Dieux" - You Are Gods.`,
     image: imageUrl,
-    external_url: `https://veddbuild.com/verify/${data.certificateNumber}`,
+    external_url: `${PUBLIC_SITE_URL}/verify/${data.certificateNumber}`,
     attributes: [
       { trait_type: "Certificate Type", value: "Ambassador" },
       { trait_type: "Holder Name", value: data.holderName },
@@ -102252,6 +102263,7 @@ function getTierFromScore(score) {
 var init_certificate_service = __esm({
   "server/certificate-service.ts"() {
     "use strict";
+    init_site_url();
   }
 });
 
@@ -107038,12 +107050,13 @@ async function generateBlogOgImage(title, category) {
   ctx.fillStyle = "rgba(255,255,255,0.4)";
   ctx.font = "20px Arial";
   ctx.textAlign = "right";
-  ctx.fillText("veddbuild.com/blog", width - 72, height - 72);
+  ctx.fillText(`${PUBLIC_SITE_HOST}/blog`, width - 72, height - 72);
   return canvas.toBuffer("image/png");
 }
 var init_blog_og_image = __esm({
   "server/services/blog-og-image.ts"() {
     "use strict";
+    init_site_url();
   }
 });
 
@@ -109961,7 +109974,7 @@ function defaultScored(l) {
     ...l,
     intent_score: 5,
     account_quality: 5,
-    contact_opportunity: JSON.stringify({ pain_point: "Not yet AI-analyzed", vedd_feature: "VEDDBuild Platform", vedd_url: "https://veddbuild.com", opener: "", talking_points: [] }),
+    contact_opportunity: JSON.stringify({ pain_point: "Not yet AI-analyzed", vedd_feature: "VEDDBuild Platform", vedd_url: `${PUBLIC_SITE_URL}`, opener: "", talking_points: [] }),
     suggested_reply: "",
     auto_engaged: false,
     engagement_type: ""
@@ -109978,7 +109991,7 @@ async function scoreLeads(rawLeads) {
   const remainder = rawLeads.slice(AI_SCORE_LIMIT);
   for (const lead of batch) {
     try {
-      const prompt = `You are an ambassador coach for VEDDBuild (veddbuild.com) \u2014 an AI trading platform with these features:
+      const prompt = `You are an ambassador coach for VEDDBuild (${PUBLIC_SITE_HOST}) \u2014 an AI trading platform with these features:
 - AI Chart Analysis (/analysis): reads charts, gives buy/sell signals
 - SS AI Engine (/weekly-strategy): auto-executes trades while you sleep, MT5 integration
 - Weekly Strategy Plan (/weekly-strategy): AI-generated weekly trading plan by pair
@@ -109999,7 +110012,7 @@ Return ONLY valid JSON (no markdown, no explanation):
   "intent_score": <1-10: 10=actively asking for tool/solution, 7-9=frustrated with current tools, 4-6=general trading discussion, 1-3=generic interest>,
   "pain_point": "<one sentence: what specific problem or frustration is this person expressing? \u2014 internal reference only, never mentioned to the lead directly>",
   "vedd_feature": "<name of the ONE VEDDBuild feature that would eventually fit their situation \u2014 internal reference for a LATER conversation, not this message>",
-  "vedd_url": "<full URL to that feature, e.g. https://veddbuild.com/analysis>",
+  "vedd_url": "<full URL to that feature, e.g. ${PUBLIC_SITE_URL}/analysis>",
   "talking_points": ["<point 1 for a future conversation, if they engage>", "<point 2>", "<point 3>"],
   "compliment_hook": "<the ONE specific, genuine thing in their post worth complimenting or being curious about \u2014 a sharp call they made, a specific number/result, their trading style, a clever line, something a real person would actually notice. Must be concrete and tied to THIS post, never generic ('nice post!', 'great insight!').>",
   "opener": "<the actual first message to send. It is ONLY the compliment/curiosity moment from compliment_hook, phrased like a real trader talking to another trader \u2014 plus, if it fits naturally, ONE genuine follow-up question that invites them to keep talking. NO mention of VEDD, no pitch, no link, no 'check this out,' no 'DM me.' This message should read exactly the same whether VEDD existed or not \u2014 it has to stand on its own as something a real person would say. ${lead.platform === "X/Twitter" ? "Under 250 chars." : "1-3 sentences."}>",
@@ -110015,7 +110028,7 @@ Return ONLY valid JSON (no markdown, no explanation):
       const brief = {
         pain_point: parsed.pain_point || "",
         vedd_feature: parsed.vedd_feature || "VEDDBuild Platform",
-        vedd_url: parsed.vedd_url || "https://veddbuild.com",
+        vedd_url: parsed.vedd_url || PUBLIC_SITE_URL,
         opener: parsed.opener || "",
         talking_points: Array.isArray(parsed.talking_points) ? parsed.talking_points : []
       };
@@ -110093,7 +110106,7 @@ async function sendDigest(scored, platformBreakdown, dedupStats, errors) {
       </div>
       <p style="margin:0 0 10px;font-size:12px;color:#9ca3af;font-style:italic;">"${(l.post_content || "").substring(0, 140)}\u2026"</p>
       ${brief.pain_point ? `<p style="margin:0 0 8px;font-size:12px;"><span style="color:#F0D269;font-weight:700;">Pain: </span><span style="color:#d1d5db;">${brief.pain_point}</span></p>` : ""}
-      ${brief.vedd_feature ? `<p style="margin:0 0 8px;font-size:12px;"><span style="color:#F0D269;font-weight:700;">Send to: </span><a href="${brief.vedd_url || "https://veddbuild.com"}" style="color:#60a5fa;">${brief.vedd_feature}</a></p>` : ""}
+      ${brief.vedd_feature ? `<p style="margin:0 0 8px;font-size:12px;"><span style="color:#F0D269;font-weight:700;">Send to: </span><a href="${brief.vedd_url || PUBLIC_SITE_URL}" style="color:#60a5fa;">${brief.vedd_feature}</a></p>` : ""}
       ${brief.opener ? `<div style="background:#0f1a2e;border-left:3px solid #F0D269;padding:8px 12px;border-radius:0 6px 6px 0;margin-bottom:8px;"><p style="margin:0 0 4px;font-size:10px;color:#F0D269;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;">Opener</p><p style="margin:0;font-size:12px;color:#e5e7eb;">${brief.opener}</p></div>` : ""}
       ${points ? `<ul style="margin:0 0 8px;padding-left:16px;font-size:12px;">${points}</ul>` : ""}
       ${l.suggested_reply ? `<div style="background:#0f2010;border-left:3px solid #16a34a;padding:8px 12px;border-radius:0 6px 6px 0;"><p style="margin:0 0 4px;font-size:10px;color:#6ee7b7;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;">Full Outreach Message</p><p style="margin:0;font-size:12px;color:#e5e7eb;">${l.suggested_reply}</p></div>` : ""}
@@ -110139,7 +110152,7 @@ async function sendDigest(scored, platformBreakdown, dedupStats, errors) {
   ${errors.length > 0 ? `<div style="background:#1a0a0a;border:1px solid #7f1d1d;border-radius:8px;padding:12px;margin-bottom:24px;font-size:12px;color:#fca5a5;">${errors.join("<br/>")}</div>` : ""}
 
   <hr style="border:none;border-top:1px solid #1a1f2e;margin:24px 0;"/>
-  <p style="color:#4b5563;font-size:12px;margin:0;">VEDD Lead Hunter \xB7 veddbuild.com \xB7 View all leads at <a href="https://veddbuild.com/lead-hunter" style="color:#F0D269;">veddbuild.com/lead-hunter</a></p>
+  <p style="color:#4b5563;font-size:12px;margin:0;">VEDD Lead Hunter \xB7 ${PUBLIC_SITE_HOST} \xB7 View all leads at <a href="${PUBLIC_SITE_URL}/lead-hunter" style="color:#F0D269;">${PUBLIC_SITE_HOST}/lead-hunter</a></p>
 </div>`;
   try {
     await sgMail2.send({
@@ -110346,17 +110359,29 @@ function startLeadHunterScheduler() {
   };
   scheduleNext2();
 }
-var DIGEST_TO, DIGEST_CC, FROM2, TWITTER_USER_ID, SKIP_USERNAMES, AI_SCORE_LIMIT;
+var DIGEST_TO, DIGEST_CC, FROM2, TWITTER_USER_ID, SKIP_USERNAMES, VEDD_FEATURES, AI_SCORE_LIMIT;
 var init_lead_hunter = __esm({
   "server/services/lead-hunter.ts"() {
     "use strict";
     init_db();
     init_schema();
+    init_site_url();
     DIGEST_TO = "donchismkos@gmail.com";
     DIGEST_CC = "chris@madetomaximize.com";
     FROM2 = "VEDD Lead Hunter <noreply@veddbuild.com>";
     TWITTER_USER_ID = "1479666669366788098";
     SKIP_USERNAMES = /* @__PURE__ */ new Set(["donchism44", "christopherchism", "donchismkos"]);
+    VEDD_FEATURES = [
+      { id: "chart_analysis", name: "AI Chart Analysis", url: `${PUBLIC_SITE_URL}/analysis`, triggers: ["chart", "analysis", "signal", "entry", "exit", "when to buy", "when to sell", "reading charts", "technical"] },
+      { id: "ss_engine", name: "SS AI Engine (Auto-Trading)", url: `${PUBLIC_SITE_URL}/weekly-strategy`, triggers: ["automated", "autopilot", "bot", "EA", "algorithm", "auto", "passive", "while I sleep", "hands-free", "too busy"] },
+      { id: "weekly_strategy", name: "Weekly AI Strategy Plan", url: `${PUBLIC_SITE_URL}/weekly-strategy`, triggers: ["strategy", "plan", "weekly", "what pairs", "which pairs", "confused", "don't know what to trade"] },
+      { id: "copy_trading", name: "Copy Trading", url: `${PUBLIC_SITE_URL}/copy-trading`, triggers: ["copy", "follow", "mirror", "beginner", "learning", "new to trading", "just started"] },
+      { id: "sol_scanner", name: "SOL Scanner", url: `${PUBLIC_SITE_URL}/solana-scanner`, triggers: ["solana", "sol", "crypto", "token", "memecoin", "defi", "blockchain"] },
+      { id: "orb_breakout", name: "ORB Breakout System", url: `${PUBLIC_SITE_URL}/orb-breakout`, triggers: ["breakout", "range", "opening range", "morning", "session", "momentum"] },
+      { id: "prop_firm", name: "Prop Firm Challenge Mode", url: `${PUBLIC_SITE_URL}/prop-firm-challenge`, triggers: ["prop firm", "FTMO", "funded", "challenge", "drawdown", "prop"] },
+      { id: "growth_plan", name: "Account Growth Plan", url: `${PUBLIC_SITE_URL}/account-growth-plan`, triggers: ["grow", "compound", "small account", "double", "percentage", "consistent"] },
+      { id: "platform", name: "VEDDBuild Platform", url: `${PUBLIC_SITE_URL}`, triggers: ["platform", "tool", "software", "app", "recommend", "suggestion", "looking for"] }
+    ];
     AI_SCORE_LIMIT = 120;
   }
 });
@@ -110552,7 +110577,7 @@ async function callAI2(systemPrompt, userPrompt) {
   return "";
 }
 async function generateBatch1(theme, redditContext, dayOfWeek) {
-  const sys = `You are VEDD's daily growth ambassador. VEDD (veddbuild.com) is an AI-powered trading analysis platform. Your job is to generate high-converting social media content that drives traders to sign up.
+  const sys = `You are VEDD's daily growth ambassador. VEDD (${PUBLIC_SITE_HOST}) is an AI-powered trading analysis platform. Your job is to generate high-converting social media content that drives traders to sign up.
 Always include the referral link: ${REFERRAL_LINK2}
 Theme today: ${theme.name} \u2014 ${theme.angle}`;
   const raw = await callAI2(sys, `Generate today's Batch 1 content as valid JSON:
@@ -110562,10 +110587,10 @@ Return this exact JSON structure (no markdown, raw JSON only):
 {
   "tweet1": "engaging tweet under 270 chars with referral link",
   "tweet2": "different angle tweet under 270 chars with referral link",
-  "tweet3": "data/stat tweet under 270 chars with referral link",
+  "tweet3": "data/stat tweet under 270 chars with referral link \u2014 use ONLY a real number given in this prompt; if none was given, write a no-number discipline tweet. Never invent percentages, user counts, or success claims",
   "hookA": "curiosity hook variation A (1 punchy line)",
   "hookB": "pain-point hook variation B (1 punchy line)",
-  "hookC": "social proof hook variation C (1 punchy line)",
+  "hookC": "social proof hook variation C (1 punchy line) \u2014 never invent user counts, percentages, or success claims; real number from this prompt or no number",
   "ctaA": "CTA for hook A",
   "ctaB": "CTA for hook B",
   "ctaC": "CTA for hook C",
@@ -110603,7 +110628,7 @@ CTA: Start free at ${REFERRAL_LINK2}`,
   }
 }
 async function generateBatch2(theme, redditContext) {
-  const sys = `You are VEDD's LinkedIn & Instagram content strategist. VEDD (veddbuild.com) is an AI-powered trading platform. Generate professional, high-engagement content.
+  const sys = `You are VEDD's LinkedIn & Instagram content strategist. VEDD (${PUBLIC_SITE_HOST}) is an AI-powered trading platform. Generate professional, high-engagement content.
 Always include the referral link: ${REFERRAL_LINK2}
 Theme: ${theme.name} \u2014 ${theme.angle}`;
   const raw = await callAI2(sys, `Generate Batch 2 content as valid JSON (no markdown):
@@ -110692,7 +110717,7 @@ async function generateWeeklyBriefing(redditContext, weeklyPairs) {
     return { narrativeText: "No weekly pairs selected across active accounts yet \u2014 check back once weekly plans are generated.", pairs: [] };
   }
   const pairsList = weeklyPairs.map((p2) => `${p2.symbol} (${p2.direction}, featured ${p2.mentionCount}x this week)`).join(", ");
-  const sys = `You are VEDD's market analyst, writing for traders using VEDD AI Trading Vault (veddbuild.com). Be specific and grounded \u2014 no generic hype.`;
+  const sys = `You are VEDD's market analyst, writing for traders using VEDD AI Trading Vault (${PUBLIC_SITE_HOST}). Be specific and grounded \u2014 no generic hype.`;
   const raw = await callAI2(sys, `This week's most-featured trading pairs across VEDD users: ${pairsList}
 Community + news context: ${redditContext}
 
@@ -110810,7 +110835,7 @@ async function computeWeeklyResultsStats() {
 async function generateExtraPosts(theme, redditContext, results, devotional) {
   const resultsLine = results.totalTrades > 0 ? `This week across VEDD: ${results.totalTrades} closed trades, ${results.winRate}% win rate, ${results.totalPips >= 0 ? "+" : ""}${results.totalPips.toFixed(0)} pips${results.topSymbol ? `, ${results.topSymbol} led the board` : ""}.` : "No closed trades recorded yet this week \u2014 be honest, don't fabricate a number.";
   const devotionalLine = devotional ? `Today's devotional theme: "${devotional.theme}". Affirmation: "${devotional.affirmation}". Trading tie-in: ${devotional.tradingTieIn || "discipline and patience compound over time"}.` : "No devotional available today.";
-  const sys = `You are VEDD's content strategist writing three distinct short-form posts for veddbuild.com. Always include the referral link: ${REFERRAL_LINK2}. Theme: ${theme.name} \u2014 ${theme.angle}. Never invent statistics \u2014 use only the real numbers given.`;
+  const sys = `You are VEDD's content strategist writing three distinct short-form posts for ${PUBLIC_SITE_HOST}. Always include the referral link: ${REFERRAL_LINK2}. Theme: ${theme.name} \u2014 ${theme.angle}. Never invent statistics \u2014 use only the real numbers given.`;
   const raw = await callAI2(sys, `Context:
 ${redditContext}
 
@@ -111451,7 +111476,8 @@ var init_ambassador_prime = __esm({
     init_schema();
     init_ambassador_market_briefing();
     init_image_generation();
-    REFERRAL_LINK2 = "https://veddbuild.com/auth?ref=DONCHISMKOS@GMAIL.COM511";
+    init_site_url();
+    REFERRAL_LINK2 = `${PUBLIC_SITE_URL}/auth?ref=DONCHISMKOS@GMAIL.COM511`;
     REPORT_EMAIL3 = "donchismkos@gmail.com";
     LINKEDIN_AUTHOR_URN = "urn:li:person:tmH3fnyYMl";
     WEEKLY_THEMES = {
@@ -117061,6 +117087,7 @@ import { v4 as uuidv42 } from "uuid";
 
 // server/email.ts
 init_messaging();
+init_site_url();
 import sgMail from "@sendgrid/mail";
 var FROM = "VEDD Trading AI <noreply@veddbuild.com>";
 var initialized = false;
@@ -117122,24 +117149,24 @@ async function sendWelcomeEmail(to, name) {
     subject: "Welcome to VEDD \u2014 Your AI Trading Journey Starts Now",
     html: `
       <div style="${baseStyle}">
-        <img src="https://veddbuild.com/assets/IMG_3645-7VdkjQiC.png" alt="VEDD" style="height:48px;margin-bottom:24px;" />
+        <img src="${PUBLIC_SITE_URL}/assets/IMG_3645-7VdkjQiC.png" alt="VEDD" style="height:48px;margin-bottom:24px;" />
         <h1 style="color:#fff;font-size:24px;font-weight:900;margin:0 0 8px;">Welcome, ${displayName}! \u{1F389}</h1>
         <p style="color:#9ca3af;font-size:15px;line-height:1.6;margin:0 0 24px;">
           Your VEDD account is live. You now have access to AI-powered chart analysis,
           multi-timeframe strategies, the Abba AI Strategist, and more.
         </p>
-        <a href="https://veddbuild.com/dashboard" style="display:inline-block;background:linear-gradient(135deg,#dc2626,#ef4444);color:#fff;font-weight:700;font-size:15px;padding:14px 28px;border-radius:12px;text-decoration:none;margin-bottom:32px;">
+        <a href="${PUBLIC_SITE_URL}/dashboard" style="display:inline-block;background:linear-gradient(135deg,#dc2626,#ef4444);color:#fff;font-weight:700;font-size:15px;padding:14px 28px;border-radius:12px;text-decoration:none;margin-bottom:32px;">
           Go to Dashboard \u2192
         </a>
         <p style="color:#6b7280;font-size:13px;margin:0;">
           Three things to do first:<br/>
-          1. Add your AI API keys (<a href="https://veddbuild.com/ai-api-keys" style="color:#ef4444;">AI API Keys</a>)<br/>
+          1. Add your AI API keys (<a href="${PUBLIC_SITE_URL}/ai-api-keys" style="color:#ef4444;">AI API Keys</a>)<br/>
           2. Upload your first chart for analysis<br/>
-          3. Check your weekly plan on the <a href="https://veddbuild.com/weekly-strategy" style="color:#ef4444;">SS Engine</a>
+          3. Check your weekly plan on the <a href="${PUBLIC_SITE_URL}/weekly-strategy" style="color:#ef4444;">SS Engine</a>
         </p>
         <hr style="border:none;border-top:1px solid #1a1f2e;margin:32px 0;" />
         <p style="color:#4b5563;font-size:12px;margin:0;">
-          VEDD Trading AI \xB7 veddbuild.com<br/>
+          VEDD Trading AI \xB7 ${PUBLIC_SITE_HOST}<br/>
           You're receiving this because you created a VEDD account.
         </p>
       </div>
@@ -117154,22 +117181,22 @@ async function sendSubscriptionConfirmation(to, name, planName) {
     subject: `You're on the ${planName} plan \u2014 VEDD`,
     html: `
       <div style="${baseStyle}">
-        <img src="https://veddbuild.com/assets/IMG_3645-7VdkjQiC.png" alt="VEDD" style="height:48px;margin-bottom:24px;" />
+        <img src="${PUBLIC_SITE_URL}/assets/IMG_3645-7VdkjQiC.png" alt="VEDD" style="height:48px;margin-bottom:24px;" />
         <h1 style="color:#fff;font-size:24px;font-weight:900;margin:0 0 8px;">Subscription confirmed \u2713</h1>
         <p style="color:#9ca3af;font-size:15px;line-height:1.6;margin:0 0 8px;">
           Hi ${displayName}, your <strong style="color:#fff;">${planName}</strong> plan is now active.
           All features for your plan are unlocked.
         </p>
-        <a href="https://veddbuild.com/dashboard" style="display:inline-block;background:linear-gradient(135deg,#dc2626,#ef4444);color:#fff;font-weight:700;font-size:15px;padding:14px 28px;border-radius:12px;text-decoration:none;margin:24px 0 32px;">
+        <a href="${PUBLIC_SITE_URL}/dashboard" style="display:inline-block;background:linear-gradient(135deg,#dc2626,#ef4444);color:#fff;font-weight:700;font-size:15px;padding:14px 28px;border-radius:12px;text-decoration:none;margin:24px 0 32px;">
           Start Trading \u2192
         </a>
         <p style="color:#6b7280;font-size:13px;margin:0;">
           Manage or cancel your subscription anytime at
-          <a href="https://veddbuild.com/subscription" style="color:#ef4444;">veddbuild.com/subscription</a>.
+          <a href="${PUBLIC_SITE_URL}/subscription" style="color:#ef4444;">${PUBLIC_SITE_HOST}/subscription</a>.
         </p>
         <hr style="border:none;border-top:1px solid #1a1f2e;margin:32px 0;" />
         <p style="color:#4b5563;font-size:12px;margin:0;">
-          VEDD Trading AI \xB7 veddbuild.com
+          VEDD Trading AI \xB7 ${PUBLIC_SITE_HOST}
         </p>
       </div>
     `
@@ -117182,7 +117209,7 @@ async function sendPasswordResetEmail(to, resetLink) {
     subject: "Reset your VEDD password",
     html: `
       <div style="${baseStyle}">
-        <img src="https://veddbuild.com/assets/IMG_3645-7VdkjQiC.png" alt="VEDD" style="height:48px;margin-bottom:24px;" />
+        <img src="${PUBLIC_SITE_URL}/assets/IMG_3645-7VdkjQiC.png" alt="VEDD" style="height:48px;margin-bottom:24px;" />
         <h1 style="color:#fff;font-size:24px;font-weight:900;margin:0 0 8px;">Password reset</h1>
         <p style="color:#9ca3af;font-size:15px;line-height:1.6;margin:0 0 24px;">
           We received a request to reset your VEDD password.
@@ -117199,7 +117226,7 @@ async function sendPasswordResetEmail(to, resetLink) {
         </p>
         <hr style="border:none;border-top:1px solid #1a1f2e;margin:32px 0;" />
         <p style="color:#4b5563;font-size:12px;margin:0;">
-          VEDD Trading AI \xB7 veddbuild.com
+          VEDD Trading AI \xB7 ${PUBLIC_SITE_HOST}
         </p>
       </div>
     `
@@ -154687,7 +154714,8 @@ import { nanoid } from "nanoid";
 
 // server/services/blog-seo.ts
 init_storage();
-var BASE_URL2 = "https://veddbuild.com";
+init_site_url();
+var BASE_URL2 = PUBLIC_SITE_URL;
 function escapeHtml(str2) {
   return str2.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }

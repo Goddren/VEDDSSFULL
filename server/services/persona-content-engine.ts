@@ -8,8 +8,9 @@
  */
 import { pool } from '../db';
 import { OpenAI } from 'openai';
+import { PUBLIC_SITE_URL, PUBLIC_SITE_HOST } from '../site-url';
 
-const REFERRAL_LINK = 'https://veddbuild.com/auth?ref=DONCHISMKOS@GMAIL.COM511';
+const REFERRAL_LINK = `${PUBLIC_SITE_URL}/auth?ref=DONCHISMKOS@GMAIL.COM511`;
 const REPORT_EMAIL = 'donchismkos@gmail.com';
 
 const ARC_STAGES: string[] = [
@@ -32,7 +33,7 @@ const BANNED_PHRASES = [
 ];
 
 const BRAND_DNA = `You are writing in the first-person voice of Don Chism, Founder and CEO of VEDD
-(AI, financial education, and innovation company at veddbuild.com).
+(AI, financial education, and innovation company at ${PUBLIC_SITE_HOST}).
 
 Who Don is: a builder, visionary, entrepreneur, and teacher — never a flashy salesperson or guru.
 His story is about building freedom. He built VEDD because people deserve greater access to
