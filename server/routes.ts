@@ -22395,7 +22395,10 @@ Respond with ONLY valid JSON:
   // template presets or condition-builder rules. Backtests here are
   // DETERMINISTIC replays (strategy-backtest.ts) — same spec + same bars
   // always give the same result, unlike the legacy engine backtest below.
-  const wizardTfMap: Record<string, string> = { M1: '1min', M5: '5min', M15: '15min', M30: '30min', H1: '1h', H4: '4h', D1: '1day' };
+  // Wizard M15 → provider '15m' (BACKTEST_TIMEFRAME in yahoo-backtest.ts).
+  // The old Twelve-style map ('15min'…) matched no provider timeframe, so
+  // M1–M30/D1 backtests silently replayed hourly bars mislabelled as the
+  // chosen timeframe.
 
   app.post("/api/strategy-wizard/spec-backtest", async (req: Request, res: Response) => {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
@@ -22413,19 +22416,37 @@ Respond with ONLY valid JSON:
 
       let bars: Array<{ timestamp: number; open: number; high: number; low: number; close: number; volume: number }> = [];
       let provider = 'none';
+      const { BACKTEST_TIMEFRAME, fetchYahooBacktestBars } = await import('./market-data/yahoo-backtest');
+      const backtestTimeframe = BACKTEST_TIMEFRAME[spec.timeframe] || '1h';
       try {
         const { marketDataService } = await import('./market-data/service');
         const clean = spec.symbol.replace(/[^A-Za-z]/g, '').toUpperCase();
         const assetType = /^(BTC|ETH|SOL|XRP|LTC|DOGE)/.test(clean) ? 'crypto' : 'forex';
         const result = await marketDataService.fetchMarketData({
           symbol: spec.symbol,
-          timeframe: (wizardTfMap[spec.timeframe] || '1h') as any,
+          timeframe: backtestTimeframe as any,
           assetType: assetType as any,
           limit,
         });
         bars = result.bars as any;
         provider = result.provider;
-      } catch { /* fall through to the MT5 candle cache */ }
+      } catch { /* fall through to the Yahoo backtest fallback */ }
+      if (bars.length < 50) {
+        // Yahoo fallback (backtest-only module, no freshness gate — a
+        // historical replay on Friday's candles is correct on a weekend).
+        // Twelve Data's paid period ended 2026-12-23, which left this
+        // route with 0 bars and an empty Results step. Provider is
+        // labelled 'yahoo' in the result so the source stays honest.
+        const yahooBars = await fetchYahooBacktestBars({
+          symbol: spec.symbol,
+          timeframe: backtestTimeframe,
+          limit,
+        }).catch(() => []);
+        if (yahooBars.length > bars.length) {
+          bars = yahooBars as any;
+          provider = 'yahoo';
+        }
+      }
       if (bars.length < 50) {
         const mt5Cache = (global as any).mt5ChartDataCache || {};
         const cached = mt5Cache[`mt5_chart_${userId}_${spec.symbol}_${spec.timeframe}`];
@@ -22439,7 +22460,7 @@ Respond with ONLY valid JSON:
         }
       }
       if (bars.length < 50) {
-        return res.status(400).json({ error: `Not enough historical data for ${spec.symbol} ${spec.timeframe} (got ${bars.length} bars, need 50+). Add a market data API key or connect MT5 so candles are available.` });
+        return res.status(400).json({ error: `Not enough historical data for ${spec.symbol} ${spec.timeframe} (got ${bars.length} bars, need 50+). Twelve Data, the Yahoo fallback, and the MT5 candle cache all came up short — try another symbol or timeframe, or connect MT5 so candles are available.` });
       }
 
       const { runBacktest } = await import('./services/strategy-backtest');

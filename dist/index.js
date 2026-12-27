@@ -14030,9 +14030,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "e3bfeddb-dirty";
-    BUILD_BRANCH = "feat/abba-strategy-builder-hub";
-    BUILT_AT = "2026-12-27T22:18:22.982Z";
+    BUILD_COMMIT = "508bee85-dirty";
+    BUILD_BRANCH = "fix/backtest-yahoo-fallback";
+    BUILT_AT = "2026-12-27T23:00:17.770Z";
   }
 });
 
@@ -100573,6 +100573,119 @@ var init_all_time_performance = __esm({
   }
 });
 
+// server/market-data/yahoo-backtest.ts
+var yahoo_backtest_exports = {};
+__export(yahoo_backtest_exports, {
+  BACKTEST_TIMEFRAME: () => BACKTEST_TIMEFRAME,
+  fetchYahooBacktestBars: () => fetchYahooBacktestBars,
+  parseYahooBacktestBars: () => parseYahooBacktestBars,
+  yahooBacktestIntervalRange: () => yahooBacktestIntervalRange,
+  yahooBacktestSymbol: () => yahooBacktestSymbol
+});
+function yahooBacktestSymbol(symbol) {
+  const clean2 = String(symbol || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  if (!clean2) return null;
+  const index = yahooIndexSymbol(clean2);
+  if (index) return index;
+  if (clean2 === "XAUUSD" || clean2 === "GOLD") return "GC=F";
+  if (clean2 === "XAGUSD" || clean2 === "SILVER") return "SI=F";
+  for (const base of CRYPTO_BASES) {
+    if (clean2 === `${base}USD` || clean2 === `${base}USDT`) return `${base}-USD`;
+  }
+  if (/^[A-Z]{6}$/.test(clean2)) return `${clean2}=X`;
+  return null;
+}
+function yahooBacktestIntervalRange(timeframe) {
+  switch (timeframe) {
+    case "1m":
+      return { interval: "1m", range: "7d" };
+    case "5m":
+      return { interval: "5m", range: "60d" };
+    case "15m":
+      return { interval: "15m", range: "60d" };
+    case "30m":
+      return { interval: "30m", range: "60d" };
+    case "1h":
+      return { interval: "60m", range: "730d" };
+    case "4h":
+      return { interval: "60m", range: "730d" };
+    case "1w":
+      return { interval: "1wk", range: "10y" };
+    default:
+      return { interval: "1d", range: "10y" };
+  }
+}
+function parseYahooBacktestBars(payload2, timeframe, limit) {
+  const res2 = payload2?.chart?.result?.[0];
+  const q = res2?.indicators?.quote?.[0];
+  if (!Array.isArray(res2?.timestamp) || !q) return [];
+  const byTs = /* @__PURE__ */ new Map();
+  res2.timestamp.forEach((t, i) => {
+    const open2 = q.open?.[i], high = q.high?.[i], low = q.low?.[i], close = q.close?.[i];
+    if (![t, open2, high, low, close].every((x) => Number.isFinite(x))) return;
+    const timestamp2 = t * 1e3;
+    byTs.set(timestamp2, {
+      timestamp: timestamp2,
+      open: open2,
+      high,
+      low,
+      close,
+      volume: Number.isFinite(q.volume?.[i]) ? q.volume[i] : 0
+    });
+  });
+  let bars = Array.from(byTs.values()).sort((a, b) => a.timestamp - b.timestamp);
+  if (timeframe === "4h") {
+    const buckets = /* @__PURE__ */ new Map();
+    for (const b of bars) {
+      const k2 = Math.floor(b.timestamp / 144e5) * 144e5;
+      const x = buckets.get(k2);
+      if (!x) buckets.set(k2, { ...b, timestamp: k2 });
+      else {
+        x.high = Math.max(x.high, b.high);
+        x.low = Math.min(x.low, b.low);
+        x.close = b.close;
+        x.volume += b.volume;
+      }
+    }
+    bars = Array.from(buckets.values()).sort((a, b) => a.timestamp - b.timestamp);
+  }
+  const lim = limit && limit > 0 ? limit : bars.length;
+  return bars.slice(-lim);
+}
+async function fetchYahooBacktestBars(req) {
+  const yahooSymbol = yahooBacktestSymbol(req.symbol);
+  if (!yahooSymbol) return [];
+  const { interval, range } = yahooBacktestIntervalRange(req.timeframe);
+  const url2 = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?interval=${interval}&range=${range}`;
+  try {
+    const r = await fetch(url2, {
+      headers: { "User-Agent": "Mozilla/5.0" },
+      signal: AbortSignal.timeout(15e3)
+    });
+    if (!r.ok) return [];
+    return parseYahooBacktestBars(await r.json(), req.timeframe, req.limit);
+  } catch {
+    return [];
+  }
+}
+var BACKTEST_TIMEFRAME, CRYPTO_BASES;
+var init_yahoo_backtest = __esm({
+  "server/market-data/yahoo-backtest.ts"() {
+    "use strict";
+    init_yahoo_index();
+    BACKTEST_TIMEFRAME = {
+      M1: "1m",
+      M5: "5m",
+      M15: "15m",
+      M30: "30m",
+      H1: "1h",
+      H4: "4h",
+      D1: "1d"
+    };
+    CRYPTO_BASES = ["BTC", "ETH", "SOL", "XRP", "LTC", "DOGE", "ADA", "DOT", "AVAX", "MATIC"];
+  }
+});
+
 // server/services/studio-copilot.ts
 var studio_copilot_exports = {};
 __export(studio_copilot_exports, {
@@ -142512,7 +142625,6 @@ Respond with ONLY valid JSON:
     }
   });
   const { startLiveEngine: startLiveEngine2, stopLiveEngine: stopLiveEngine2, emergencyStopEngine: emergencyStopEngine2, getLiveEngineState: getLiveEngineState2, serializeEngineState: serializeEngineState2, getLiveEngineActivity: getLiveEngineActivity2, updateLiveEngineConfig: updateLiveEngineConfig2, getPendingMT5Signals: getPendingMT5Signals2, confirmMT5Signal: confirmMT5Signal2, getAllMT5Signals: getAllMT5Signals2, recordTradeResult: recordTradeResult2, registerMT5Account: registerMT5Account2, heartbeatMT5Account: heartbeatMT5Account2, getMT5Accounts: getMT5Accounts2, setMT5AccountReceiveSignals: setMT5AccountReceiveSignals2 } = await Promise.resolve().then(() => (init_live_trading_engine(), live_trading_engine_exports));
-  const wizardTfMap = { M1: "1min", M5: "5min", M15: "15min", M30: "30min", H1: "1h", H4: "4h", D1: "1day" };
   app2.post("/api/strategy-wizard/spec-backtest", async (req, res2) => {
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     const userId = req.user.id;
@@ -142528,19 +142640,32 @@ Respond with ONLY valid JSON:
       const limit = Math.min(Math.max(Number(req.body?.limit ?? 1e3), 100), 5e3);
       let bars = [];
       let provider = "none";
+      const { BACKTEST_TIMEFRAME: BACKTEST_TIMEFRAME2, fetchYahooBacktestBars: fetchYahooBacktestBars2 } = await Promise.resolve().then(() => (init_yahoo_backtest(), yahoo_backtest_exports));
+      const backtestTimeframe = BACKTEST_TIMEFRAME2[spec.timeframe] || "1h";
       try {
         const { marketDataService: marketDataService2 } = await Promise.resolve().then(() => (init_service(), service_exports));
         const clean2 = spec.symbol.replace(/[^A-Za-z]/g, "").toUpperCase();
         const assetType = /^(BTC|ETH|SOL|XRP|LTC|DOGE)/.test(clean2) ? "crypto" : "forex";
         const result2 = await marketDataService2.fetchMarketData({
           symbol: spec.symbol,
-          timeframe: wizardTfMap[spec.timeframe] || "1h",
+          timeframe: backtestTimeframe,
           assetType,
           limit
         });
         bars = result2.bars;
         provider = result2.provider;
       } catch {
+      }
+      if (bars.length < 50) {
+        const yahooBars2 = await fetchYahooBacktestBars2({
+          symbol: spec.symbol,
+          timeframe: backtestTimeframe,
+          limit
+        }).catch(() => []);
+        if (yahooBars2.length > bars.length) {
+          bars = yahooBars2;
+          provider = "yahoo";
+        }
       }
       if (bars.length < 50) {
         const mt5Cache = global.mt5ChartDataCache || {};
@@ -142558,7 +142683,7 @@ Respond with ONLY valid JSON:
         }
       }
       if (bars.length < 50) {
-        return res2.status(400).json({ error: `Not enough historical data for ${spec.symbol} ${spec.timeframe} (got ${bars.length} bars, need 50+). Add a market data API key or connect MT5 so candles are available.` });
+        return res2.status(400).json({ error: `Not enough historical data for ${spec.symbol} ${spec.timeframe} (got ${bars.length} bars, need 50+). Twelve Data, the Yahoo fallback, and the MT5 candle cache all came up short \u2014 try another symbol or timeframe, or connect MT5 so candles are available.` });
       }
       const { runBacktest: runBacktest2 } = await Promise.resolve().then(() => (init_strategy_backtest(), strategy_backtest_exports));
       const result = runBacktest2(spec, bars, {
