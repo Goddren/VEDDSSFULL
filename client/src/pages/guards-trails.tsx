@@ -15,6 +15,7 @@ import {
   GoldAplusPanel,
   LondonMacroPanel,
   VolumeProfilePanel,
+  LvnGammaFlowPanel,
   VwapBandPanel,
   SmcConfluencePanel,
   Hy41ShadowPanel,
@@ -58,6 +59,7 @@ export default function GuardsTrailsPage() {
       <GoldAplusPanel />
       <LondonMacroPanel />
       <VolumeProfilePanel />
+      <LvnGammaFlowPanel />
       <VwapBandPanel />
       <SmcConfluencePanel />
       <Hy41ShadowPanel />

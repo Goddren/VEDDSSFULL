@@ -1507,6 +1507,12 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
           return smcConfluenceHealth();
         } catch { return null; }
       })(),
+      lvnGammaFlow: await (async () => {
+        try {
+          const { lvnGammaFlowHealth } = await import('./services/lvn-gamma-flow');
+          return lvnGammaFlowHealth();
+        } catch { return null; }
+      })(),
       hy41Shadow: await (async () => {
         try {
           const { hy41Health } = await import('./services/hy41-shadow');
@@ -25188,6 +25194,11 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         // Dec 25 SMC confluence shadow pack, gaps only (read-only; SMC_CONFLUENCE=off).
         const { getSmcConfluence } = await import('./services/smc-confluence');
         return res.json({ smcConfluence: await getSmcConfluence((req.user as User).id, Number(req.query.days) || 90) });
+      }
+      if (String(req.query.view || '') === 'lvn-gamma-flow') {
+        // Dec 27 LVN/gamma/CVD-flow + TPO stacked-zone shadow pack (read-only; LVN_GAMMA_FLOW=off).
+        const { getLvnGammaFlow } = await import('./services/lvn-gamma-flow');
+        return res.json({ lvnGammaFlow: await getLvnGammaFlow((req.user as User).id, Number(req.query.days) || 90) });
       }
       if (String(req.query.view || '') === 'hy41-shadow') {
         // Dec 25 Hy4.1 flash shadow test pack (read-only; HY41_SHADOW=off).

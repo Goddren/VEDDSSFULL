@@ -1630,6 +1630,62 @@ export function VolumeProfilePanel({ className = "" }: { className?: string }) {
   );
 }
 
+// LVN/gamma/CVD-flow + TPO stacked-zone shadow pack (Dec 27, @flowread0 +
+// @cabatrades): same LVN entry, opposite outcome — absorption + gamma decide.
+type LgfCellT = { key: string; n: number; winRate: number | null; avgR: number | null; meetsFloor: boolean };
+type LgfPayloadT = { lvnGammaFlow: {
+  enabled: boolean; windowDays: number; verdict: string; gammaNote: string;
+  counts: { kalshiPerp: number; crypto: number; fx: number; sol: number; fxCandidates: number; nodeKnown: number; gammaKnown: number; cvdKnown: number; tpoKnown: number; stackedKnown: number };
+  nodeType: LgfCellT[]; gamma: LgfCellT[]; cvd: LgfCellT[]; cohort: LgfCellT[];
+  interaction: LgfCellT[]; tpo: LgfCellT[]; stacked: LgfCellT[]; returnZone: LgfCellT[];
+  baseline: LgfCellT[];
+} };
+export function LvnGammaFlowPanel({ className = "" }: { className?: string }) {
+  const { data } = useQuery<LgfPayloadT>({
+    queryKey: ["/api/engine/guard-events?view=lvn-gamma-flow&days=90"],
+    refetchInterval: 300000,
+  });
+  if (!data?.lvnGammaFlow) return null;
+  const v = data.lvnGammaFlow;
+  const fmtR = (n: number | null) => (n == null ? "—" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}R`);
+  const line = (cells: LgfCellT[], empty: string) => cells.length
+    ? cells.slice(0, 8).map((c) => `${c.key} n=${c.n}${c.meetsFloor ? "" : " (thin)"} avg ${fmtR(c.avgR)}`).join(" · ")
+    : empty;
+  return (
+    <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="lvn-gamma-flow-panel">
+      <PanelHeader
+        icon={<Activity className="w-4 h-4" />}
+        tint="bg-fuchsia-500/15 text-fuchsia-300"
+        title="LVN + Gamma + Flow / TPO Stack — hold vs break-through shadow proof"
+        subtitle="HVN = agreement, everybody traded there. LVN = almost nobody traded — price rejects fast or breaks straight to the next HVN. Sellers hammer it, CVD makes a new low, price holds = absorbed, bounce. No absorption = through. Check node, gamma, absorption, next HVN before you click. Read-only — nothing here moves a gate."
+        explainer={<InfoExplainer title="LVN/gamma/flow + TPO shadow pack" accent="border-l-fuchsia-300/60">
+          <p>Gamma decides the push: positive gamma dealers buy dips and sell rips, so levels hold; negative gamma dealers sell drops and buy rallies, so levels break. Real talk: there is no dealer-gamma feed in FX, Kalshi perps, crypto or Sol yet, so gamma reads unknown — never made up from price. A proxy, if one is ever wired, gets labeled proxy.</p>
+          <p>Three profiles, same session: volume = where, delta = who was aggressive, TPO = how long price stayed. Single prints mean price blew through fast; heavy volume with little time means size pushed through. Delta outlier + LVN + single prints stacked at one price on the prior session = one zone — wait for price to return, watch the push get absorbed in the wick.</p>
+          <p>Profile bins, gamma, CVD extremes and time-at-price were never stored on closes, so these cohorts read unknown until candidate stamps land — unknown is a gap to stamp, not a setup. Cohorts need 50 closes per lane before any claim.</p>
+        </InfoExplainer>}
+      />
+      {!v.enabled ? (
+        <div className="text-[10px] text-gray-500">LVN/Gamma/Flow pack is switched off (LVN_GAMMA_FLOW=off).</div>
+      ) : (
+        <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
+          <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> Kalshi {v.counts.kalshiPerp} · crypto {v.counts.crypto} · FX {v.counts.fx} (proxy-volume, {v.counts.fxCandidates} candidates) · Sol {v.counts.sol} · node known {v.counts.nodeKnown} · gamma known {v.counts.gammaKnown} · CVD known {v.counts.cvdKnown} · TPO known {v.counts.tpoKnown} · stacked known {v.counts.stackedKnown}</div>
+          <div className="text-amber-200">{v.verdict}</div>
+          <div><span className="text-gray-500">Gamma:</span> {v.gammaNote}</div>
+          <div><span className="text-gray-500">Node type + session (30 floor):</span> {line(v.nodeType, "unknown — profile bins not stamped yet")}</div>
+          <div><span className="text-gray-500">Gamma regime:</span> {line(v.gamma, "unknown — no dealer-gamma feed in any lane")}</div>
+          <div><span className="text-gray-500">CVD extreme vs price:</span> {line(v.cvd, "unknown — CVD extremes not stamped yet")}</div>
+          <div><span className="text-gray-500">LVN hold vs break-through (50/lane):</span> {line(v.cohort, "unknown — no node/flow stamps yet")}</div>
+          <div><span className="text-gray-500">Gamma x node x flow:</span> {line(v.interaction, "unknown — gamma unknown until a dealer feed lands")}</div>
+          <div><span className="text-gray-500">TPO time + volume/time:</span> {line(v.tpo, "unknown — time-at-price not stamped yet")}</div>
+          <div><span className="text-gray-500">Stacked zone (50/lane):</span> {line(v.stacked, "unknown — no stacked-zone stamps yet")}</div>
+          <div><span className="text-gray-500">Return to zone + wick (50/lane):</span> {line(v.returnZone, "unknown — no return/wick stamps yet")}</div>
+          <div><span className="text-gray-500">VP/order-flow baselines:</span> {line(v.baseline, "no baseline closes yet")}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // VWAP band exhaustion shadow pack (Dec 25, after #267): fade the 3SD wick to POC.
 type VwapCellT = { key: string; n: number; winRate: number | null; avgR: number | null; meetsFloor: boolean };
 type VwapPayloadT = { vwapBand: {
