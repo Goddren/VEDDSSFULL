@@ -14030,9 +14030,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "035d4c8f-dirty";
-    BUILD_BRANCH = "feat/initiative-claude-street-school";
-    BUILT_AT = "2026-12-27T05:10:39.627Z";
+    BUILD_COMMIT = "e3bfeddb-dirty";
+    BUILD_BRANCH = "feat/abba-strategy-builder-hub";
+    BUILT_AT = "2026-12-27T22:18:22.982Z";
   }
 });
 
@@ -100578,8 +100578,11 @@ var studio_copilot_exports = {};
 __export(studio_copilot_exports, {
   COPILOT_ACTIONS_BRIEF: () => COPILOT_ACTIONS_BRIEF,
   COPILOT_ACTION_KINDS: () => COPILOT_ACTION_KINDS,
+  LOGIC_PACKS: () => LOGIC_PACKS,
   applyCopilotAction: () => applyCopilotAction,
+  diagnoseBacktest: () => diagnoseBacktest,
   reviewStrategyDraft: () => reviewStrategyDraft,
+  sanitizeBacktestInput: () => sanitizeBacktestInput,
   sanitizeCopilotAction: () => sanitizeCopilotAction,
   sanitizeCopilotSuggestions: () => sanitizeCopilotSuggestions,
   studioCopilotEnabled: () => studioCopilotEnabled
@@ -100599,6 +100602,76 @@ function uniqueIndicatorId(spec, kind) {
 function withIndicator(spec, kind, extra) {
   const defaults = INDICATOR_CATALOG.find((c) => c.kind === kind)?.defaults ?? {};
   return { id: uniqueIndicatorId(spec, kind), kind, ...defaults, ...extra };
+}
+function ensureIndicator(s, kind, extra) {
+  const existing = s.indicators.find((i) => i.kind === kind);
+  if (existing) return existing.id;
+  if (s.indicators.length >= 10) return null;
+  const ind = withIndicator(s, kind, extra);
+  s.indicators = [...s.indicators, ind];
+  return ind.id;
+}
+function appendGate(s, long, short) {
+  for (const [group, cond] of [[s.entryLong, long], [s.entryShort, short]]) {
+    if (group.logic !== "AND" || group.conditions.length === 0 || group.conditions.length >= 6) return false;
+    const dup = group.conditions.some((c) => c.compare?.kind === "indicator" && c.compare.indicatorId === cond.compare.indicatorId && c.compare.field === cond.compare.field && c.operator === cond.operator);
+    if (dup) return false;
+  }
+  s.entryLong = { ...s.entryLong, conditions: [...s.entryLong.conditions, long] };
+  s.entryShort = { ...s.entryShort, conditions: [...s.entryShort.conditions, short] };
+  return true;
+}
+function applyLogicPack(s, pack) {
+  switch (pack) {
+    case "volume_profile_poc": {
+      const vp = ensureIndicator(s, "VOLUME_PROFILE", { lookbackBars: 100, valueAreaPct: 70 });
+      return !!vp && appendGate(s, gateCond(vp, "poc", "above"), gateCond(vp, "poc", "below"));
+    }
+    case "delta_absorption": {
+      const vp = ensureIndicator(s, "VOLUME_PROFILE", { lookbackBars: 100, valueAreaPct: 70 });
+      const vw = ensureIndicator(s, "VWAP");
+      if (!vp || !vw) return false;
+      if (!appendGate(s, gateCond(vp, "poc", "above"), gateCond(vp, "poc", "below"))) return false;
+      appendGate(s, gateCond(vw, "value", "above"), gateCond(vw, "value", "below"));
+      return true;
+    }
+    case "vwap_band": {
+      const vw = ensureIndicator(s, "VWAP");
+      if (!vw) return false;
+      if (!s.sessionFilter) s.sessionFilter = { startHourUtc: 7, endHourUtc: 21, daysUtc: [1, 2, 3, 4, 5] };
+      return appendGate(s, gateCond(vw, "value", "above"), gateCond(vw, "value", "below"));
+    }
+    case "smc_sequence": {
+      const sw = ensureIndicator(s, "SWINGS", { pivotLeft: 3, pivotRight: 3 });
+      const fvg = ensureIndicator(s, "FVG", { lookbackBars: 100 });
+      const ob = ensureIndicator(s, "ORDER_BLOCK", { lookbackBars: 100, pivotLeft: 5 });
+      if (!sw || !fvg || !ob) return false;
+      return appendGate(s, gateCond(fvg, "bull_low", "above"), gateCond(fvg, "bear_high", "below"));
+    }
+    case "amd": {
+      const orb2 = ensureIndicator(s, "ORB", { sessionStartHourUtc: 8, sessionStartMinuteUtc: 0, rangeMinutes: 60 });
+      const sw = ensureIndicator(s, "SWINGS", { pivotLeft: 3, pivotRight: 3 });
+      if (!orb2 || !sw) return false;
+      if (!s.sessionFilter) s.sessionFilter = { startHourUtc: 8, endHourUtc: 17, daysUtc: [1, 2, 3, 4, 5] };
+      return appendGate(s, gateCond(orb2, "or_high", "above"), gateCond(orb2, "or_low", "below"));
+    }
+    case "london_macro": {
+      const orb2 = ensureIndicator(s, "ORB", { sessionStartHourUtc: 0, sessionStartMinuteUtc: 0, rangeMinutes: 480 });
+      if (!orb2) return false;
+      if (!s.sessionFilter) s.sessionFilter = { startHourUtc: 7, endHourUtc: 16, daysUtc: [1, 2, 3, 4, 5] };
+      return appendGate(s, gateCond(orb2, "or_high", "above"), gateCond(orb2, "or_low", "below"));
+    }
+    case "gold_aplus": {
+      const ema7 = ensureIndicator(s, "EMA", { period: 50 });
+      const fvg = ensureIndicator(s, "FVG", { lookbackBars: 100 });
+      const ob = ensureIndicator(s, "ORDER_BLOCK", { lookbackBars: 100, pivotLeft: 5 });
+      const sw = ensureIndicator(s, "SWINGS", { pivotLeft: 3, pivotRight: 3 });
+      if (!ema7 || !fvg || !ob || !sw) return false;
+      return appendGate(s, gateCond(ema7, "value", "above"), gateCond(ema7, "value", "below"));
+    }
+    default:
+      return false;
+  }
 }
 function applyCopilotAction(spec, action) {
   const s = JSON.parse(JSON.stringify(spec));
@@ -100665,6 +100738,8 @@ function applyCopilotAction(spec, action) {
       if (s.risk.maxTradesPerDay === action.count) return null;
       s.risk = { ...s.risk, maxTradesPerDay: action.count };
       return s;
+    case "add_logic_pack":
+      return applyLogicPack(s, action.pack) ? s : null;
     default:
       return null;
   }
@@ -100700,6 +100775,8 @@ function sanitizeCopilotAction(raw) {
       const n = inRange(raw.count, 1, 100);
       return n == null ? null : { kind: "set_max_trades_per_day", count: Math.round(n) };
     }
+    case "add_logic_pack":
+      return LOGIC_PACKS.includes(raw.pack) ? { kind: "add_logic_pack", pack: raw.pack } : null;
     default:
       return null;
   }
@@ -100723,7 +100800,151 @@ function sanitizeCopilotSuggestions(raw, spec) {
   }
   return out;
 }
-async function reviewStrategyDraft(ai, spec, findings) {
+function sanitizeBacktestInput(raw) {
+  if (!raw || typeof raw !== "object" || !Array.isArray(raw.trades)) return null;
+  const trades = [];
+  for (const t of raw.trades.slice(0, 200)) {
+    if (!t || t.side !== "long" && t.side !== "short") continue;
+    if (!EXIT_REASONS.includes(t.exitReason)) continue;
+    const entryTime = Number(t.entryTime), pips = Number(t.pips), pnl = Number(t.pnl);
+    if (![entryTime, pips, pnl].every(Number.isFinite)) continue;
+    trades.push({
+      side: t.side,
+      entryTime,
+      pips,
+      pnl,
+      exitReason: t.exitReason,
+      exitTime: Number.isFinite(Number(t.exitTime)) ? Number(t.exitTime) : void 0,
+      entryIndex: Number.isFinite(Number(t.entryIndex)) ? Number(t.entryIndex) : void 0,
+      exitIndex: Number.isFinite(Number(t.exitIndex)) ? Number(t.exitIndex) : void 0
+    });
+  }
+  const stats = {};
+  if (raw.stats && typeof raw.stats === "object") {
+    for (const k2 of [
+      "totalTrades",
+      "wins",
+      "losses",
+      "winRate",
+      "netPnl",
+      "netPips",
+      "profitFactor",
+      "maxDrawdownPct",
+      "avgWin",
+      "avgLoss",
+      "barsUsed"
+    ]) {
+      const n = Number(raw.stats[k2]);
+      stats[k2] = raw.stats[k2] == null || !Number.isFinite(n) ? null : n;
+    }
+  }
+  return { stats, trades };
+}
+function diagnoseBacktest(spec, bt) {
+  const trades = bt.trades;
+  const n = trades.length;
+  const wins = trades.filter((t) => t.pnl > 0);
+  const losses = trades.filter((t) => t.pnl <= 0);
+  const netPips = trades.reduce((s, t) => s + t.pips, 0);
+  const avgWinPips = wins.length ? wins.reduce((s, t) => s + t.pips, 0) / wins.length : 0;
+  const avgLossPips = losses.length ? Math.abs(losses.reduce((s, t) => s + t.pips, 0) / losses.length) : 0;
+  const cohorts = [];
+  const add = (label, ts) => {
+    if (ts.length) cohorts.push(cohortOf(label, ts));
+  };
+  add("Longs", trades.filter((t) => t.side === "long"));
+  add("Shorts", trades.filter((t) => t.side === "short"));
+  for (const s of ["Asia (00\u201307 UTC)", "London (07\u201313 UTC)", "New York (13\u201321 UTC)", "Overnight (21\u201324 UTC)"]) {
+    add(s, trades.filter((t) => sessionOf3(t.entryTime) === s));
+  }
+  for (const r of EXIT_REASONS) add(`Exit: ${r.replace("_", " ")}`, trades.filter((t) => t.exitReason === r));
+  const hold = (t) => t.entryIndex != null && t.exitIndex != null ? t.exitIndex - t.entryIndex : null;
+  add("Held \u22642 bars", trades.filter((t) => {
+    const h = hold(t);
+    return h != null && h <= 2;
+  }));
+  add("Held >10 bars", trades.filter((t) => {
+    const h = hold(t);
+    return h != null && h > 10;
+  }));
+  const sampleNote = n === 0 ? "No trades fired \u2014 the rules never triggered on these bars. Loosen one condition or widen the window before judging anything." : n < 30 ? `Only ${n} trades \u2014 too small to trust a tweak. Treat every hint below as a question for a bigger sample, not a verdict.` : n < 50 ? `${n} trades \u2014 readable, not proven. The proof bar is 50 closes, then 50 fresh forward closes.` : `${n} trades \u2014 past the 50-close screen sample. Still backtest, not forward proof.`;
+  const worst = cohorts.filter((c) => c.n >= 5).sort((a, b) => a.netPips - b.netPips)[0];
+  const headline = n === 0 ? "Backtest fired zero trades." : `Net ${netPips >= 0 ? "+" : ""}${netPips.toFixed(1)} pips over ${n} trades (${wins.length}W/${losses.length}L, avg win +${avgWinPips.toFixed(1)} vs avg loss \u2212${avgLossPips.toFixed(1)} pips).` + (worst && worst.netPips < 0 ? ` Biggest leak: ${worst.label} \u2014 ${worst.n} trades, ${worst.winRate}% wins, ${worst.netPips.toFixed(1)} pips.` : " No cohort of 5+ trades is net negative.");
+  const rawHints = [];
+  const slExits = trades.filter((t) => t.exitReason === "stop_loss");
+  const tpExits = trades.filter((t) => t.exitReason === "take_profit");
+  const has2 = (k2) => spec.indicators.some((i) => i.kind === k2);
+  if (n >= 10 && losses.length && slExits.length / losses.length >= 0.6) {
+    rawHints.push({
+      text: `${slExits.length} of ${losses.length} losses died at the stop \u2014 entries are getting run over or the stop sits inside normal noise. Try an ATR-sized stop (breathes with volatility), re-run, and compare the same cohort.`,
+      action: { kind: "set_stop_loss_atr", mult: 1.5 }
+    });
+  }
+  if (n >= 10 && avgLossPips > 0 && avgWinPips > 0 && avgLossPips >= avgWinPips * 1.5) {
+    const sl = spec.risk.stopLossPips;
+    rawHints.push({
+      text: `Average loss (\u2212${avgLossPips.toFixed(1)} pips) is ${(avgLossPips / avgWinPips).toFixed(1)}\xD7 the average win (+${avgWinPips.toFixed(1)}). At this win rate the math cannot pay \u2014 widen the target toward 2\xD7 the stop or bank breakeven earlier, one change at a time.`,
+      action: sl ? { kind: "set_take_profit_pips", pips: Math.round(sl * 2) } : { kind: "set_breakeven", triggerPips: 25 }
+    });
+  }
+  for (const side of ["long", "short"]) {
+    const c = cohortOf(side, trades.filter((t) => t.side === side));
+    if (c.n >= 10 && c.netPips < 0 && c.winRate < 35) {
+      rawHints.push({
+        text: `${side === "long" ? "Longs" : "Shorts"} are the leak: ${c.n} trades, ${c.winRate}% wins, ${c.netPips.toFixed(1)} pips. That side is fighting the bigger move \u2014 a higher-timeframe trend gate is the first test.`,
+        action: spec.trendFilter ? { kind: "add_logic_pack", pack: "volume_profile_poc" } : { kind: "add_trend_filter" }
+      });
+      break;
+    }
+  }
+  const grossLossPips = Math.abs(losses.reduce((s, t) => s + Math.min(t.pips, 0), 0));
+  const worstSession = cohorts.filter((c) => /UTC\)$/.test(c.label) && c.n >= 10 && c.netPips < 0).sort((a, b) => a.netPips - b.netPips)[0];
+  if (worstSession && grossLossPips > 0 && Math.abs(worstSession.netPips) >= grossLossPips * 0.5 && !spec.sessionFilter) {
+    rawHints.push({
+      text: `${worstSession.label} entries lost ${worstSession.netPips.toFixed(1)} pips over ${worstSession.n} trades \u2014 over half the damage in one session. Restrict entries to the liquid window and re-run.`,
+      action: { kind: "add_session_filter" }
+    });
+  }
+  if (n >= 10 && tpExits.length === 0 && wins.length > 0) {
+    rawHints.push({
+      text: `No trade ever reached take-profit (${wins.length} wins all exited another way) \u2014 the target may sit beyond what this market gives. A breakeven lock protects the wins that do run.`,
+      action: { kind: "set_breakeven", triggerPips: 25 }
+    });
+  }
+  const dd = bt.stats.maxDrawdownPct;
+  if (dd != null && dd >= 15 && (spec.risk.maxTradesPerDay == null || spec.risk.maxTradesPerDay > 2)) {
+    rawHints.push({
+      text: `Max drawdown hit ${dd.toFixed(1)}% \u2014 the strategy can bleed in clusters. Cap it at 2 trades a day while you test, so one bad session cannot stack losses.`,
+      action: { kind: "set_max_trades_per_day", count: 2 }
+    });
+  }
+  if (!has2("VOLUME_PROFILE")) {
+    rawHints.push({
+      text: "No volume-profile logic in this draft: entries fire with no read on where volume actually traded (POC/value area). Add the POC side gate and re-run \u2014 FX volume is tick-volume, a proxy, so judge it by the cohort change, not the label.",
+      action: { kind: "add_logic_pack", pack: "volume_profile_poc" }
+    });
+  } else if (!has2("VWAP")) {
+    rawHints.push({
+      text: "Volume profile is in, VWAP is not: no read on who controls today. Add the VWAP control-side gate (delta-absorption proxy with the POC) and compare.",
+      action: { kind: "add_logic_pack", pack: "delta_absorption" }
+    });
+  }
+  if (!has2("FVG") && !has2("ORDER_BLOCK")) {
+    rawHints.push({
+      text: "No SMC sequence blocks (swing / FVG / order block): entries have no sweep\u2192structure\u2192retest context. Add the SMC pack, then sequence the blocks in the builder.",
+      action: { kind: "add_logic_pack", pack: "smc_sequence" }
+    });
+  }
+  if (/XAU|GOLD/i.test(spec.symbol) && !has2("FVG")) {
+    rawHints.push({
+      text: "Gold draft without the A+ sequence blocks. Add the gold A+ proxy pack (EMA bias + FVG/OB/swing) \u2014 the full 10-item scorer stays in the engine, this is the backtestable starting gate.",
+      action: { kind: "add_logic_pack", pack: "gold_aplus" }
+    });
+  }
+  const hints = sanitizeCopilotSuggestions(rawHints, spec);
+  return { headline, sampleNote, cohorts, hints };
+}
+async function reviewStrategyDraft(ai, spec, findings, backtest) {
   const summary = describeStrategySpec(spec);
   const lines = [
     `Strategy: ${summary.name} \u2014 ${summary.market}`,
@@ -100734,6 +100955,15 @@ async function reviewStrategyDraft(ai, spec, findings) {
     ...summary.filters.map((l) => `Filter: ${l}`)
   ];
   const eduNotes = spec.indicators.map((i) => INDICATOR_CATALOG.find((c) => c.kind === i.kind)?.education).filter(Boolean).map((e) => `${e.plainName}: known weakness \u2014 ${e.whyItFails}`).join("\n");
+  const diagnosis = backtest ? diagnoseBacktest(spec, backtest) : null;
+  const btLines = diagnosis ? `
+
+BACKTEST LOSS DIAGNOSIS (deterministic, exact):
+${diagnosis.headline}
+${diagnosis.sampleNote}
+` + diagnosis.cohorts.map((c) => `${c.label}: n=${c.n}, wins ${c.winRate}%, net ${c.netPips} pips, avg ${c.avgPips} pips`).join("\n") + `
+Deterministic hints already shown to the trader (do not repeat them; add what they miss):
+` + (diagnosis.hints.map((h) => `- ${h.text}`).join("\n") || "(none)") : "";
   const r = await ai.client.chat.completions.create({
     model: ai.model,
     temperature: 0.2,
@@ -100750,7 +100980,7 @@ ${COPILOT_ACTIONS_BRIEF}`
 ${lines.join("\n")}
 
 DETERMINISTIC HEALTH FINDINGS:
-${findings.length ? findings.join("\n") : "(none)"}
+${findings.length ? findings.join("\n") : "(none)"}${btLines}
 
 WHAT EACH BLOCK IS KNOWN TO DO WRONG:
 ${eduNotes || "(no indicators)"}`
@@ -100759,19 +100989,28 @@ ${eduNotes || "(no indicators)"}`
   });
   const raw = String(r.choices[0]?.message?.content || "");
   const m = raw.match(/\{[\s\S]*\}/);
-  if (!m) return [];
+  if (!m) return { suggestions: [], diagnosis };
   try {
-    return sanitizeCopilotSuggestions(JSON.parse(m[0]), spec);
+    return { suggestions: sanitizeCopilotSuggestions(JSON.parse(m[0]), spec), diagnosis };
   } catch {
-    return [];
+    return { suggestions: [], diagnosis };
   }
 }
-var COPILOT_ACTION_KINDS, TF_ORDER, inRange, COPILOT_ACTIONS_BRIEF;
+var LOGIC_PACKS, COPILOT_ACTION_KINDS, TF_ORDER, gateCond, inRange, COPILOT_ACTIONS_BRIEF, EXIT_REASONS, cohortOf, sessionOf3;
 var init_studio_copilot = __esm({
   "server/services/studio-copilot.ts"() {
     "use strict";
     init_strategy_spec();
     init_abba_strategy_create();
+    LOGIC_PACKS = [
+      "volume_profile_poc",
+      "delta_absorption",
+      "vwap_band",
+      "smc_sequence",
+      "amd",
+      "london_macro",
+      "gold_aplus"
+    ];
     COPILOT_ACTION_KINDS = [
       "set_stop_loss_pips",
       "set_take_profit_pips",
@@ -100780,9 +101019,16 @@ var init_studio_copilot = __esm({
       "add_session_filter",
       "add_trend_filter",
       "set_breakeven",
-      "set_max_trades_per_day"
+      "set_max_trades_per_day",
+      "add_logic_pack"
     ];
     TF_ORDER = ["M1", "M5", "M15", "M30", "H1", "H4", "D1"];
+    gateCond = (indicatorId, field, operator) => ({
+      indicatorId: "price",
+      field: "price",
+      operator,
+      compare: { kind: "indicator", indicatorId, field }
+    });
     inRange = (x, min, max) => typeof x === "number" && Number.isFinite(x) && x >= min && x <= max ? x : null;
     COPILOT_ACTIONS_BRIEF = `You may attach AT MOST ONE action per suggestion, and only from this list (anything else is discarded):
 - {"kind":"set_stop_loss_pips","pips":<1-2000>} \u2014 set the stop loss in pips.
@@ -100793,7 +101039,25 @@ var init_studio_copilot = __esm({
 - {"kind":"add_trend_filter"} \u2014 add a higher-timeframe gate: price must be above the EMA on the next timeframe up for longs, below for shorts.
 - {"kind":"set_breakeven","triggerPips":<1-2000>} \u2014 move the stop to entry after this many pips of profit.
 - {"kind":"set_max_trades_per_day","count":<1-100>} \u2014 cap daily trades.
-Attach an action ONLY when your suggestion is exactly that edit. Otherwise give the advice as text with no action.`;
+- {"kind":"add_logic_pack","pack":"<volume_profile_poc|delta_absorption|vwap_band|smc_sequence|amd|london_macro|gold_aplus>"} \u2014 add a Dec 25\u201326 FX-engine logic pack as a gate: volume_profile_poc (price on the right side of the POC), delta_absorption (POC + VWAP side; footprint proxy, FX volume is tick-volume), vwap_band (VWAP control side + session), smc_sequence (swing/FVG/order-block blocks + imbalance gate), amd (accumulation range break; manipulation leg is a proxy), london_macro (Asia range side + London window; sweep state is a proxy), gold_aplus (EMA bias gate + FVG/OB/swing blocks; checklist proxy, gold only).
+Attach an action ONLY when your suggestion is exactly that edit. Otherwise give the advice as text with no action. When backtest cohorts are provided, ground every suggestion in the exact cohort numbers, name the main loss driver first, and prefer ONE tweak at a time so the re-run proves what changed.`;
+    EXIT_REASONS = ["take_profit", "stop_loss", "exit_signal", "end"];
+    cohortOf = (label, ts) => {
+      const wins = ts.filter((t) => t.pnl > 0).length;
+      const netPips = ts.reduce((s, t) => s + t.pips, 0);
+      return {
+        label,
+        n: ts.length,
+        wins,
+        winRate: ts.length ? Math.round(wins / ts.length * 1e3) / 10 : 0,
+        netPips: Math.round(netPips * 10) / 10,
+        avgPips: ts.length ? Math.round(netPips / ts.length * 10) / 10 : 0
+      };
+    };
+    sessionOf3 = (entryTime) => {
+      const h = new Date(entryTime).getUTCHours();
+      return h < 7 ? "Asia (00\u201307 UTC)" : h < 13 ? "London (07\u201313 UTC)" : h < 21 ? "New York (13\u201321 UTC)" : "Overnight (21\u201324 UTC)";
+    };
   }
 });
 
@@ -141275,13 +141539,13 @@ Format each recommendation as a clear, concise action item.`;
         }
         return Object.entries(m).map(([k2, v2]) => ({ key: k2, ...v2, pnl: Math.round(v2.pnl * 100) / 100 }));
       };
-      const sessionOf3 = (t) => {
+      const sessionOf4 = (t) => {
         const h = new Date(t.closedAt).getUTCHours();
         return h < 7 ? "Asian" : h < 13 ? "London" : h < 20 ? "New York" : "Late NY";
       };
       const byPair = groupPnl((t) => (t.symbol || "").toUpperCase()).sort((a, b) => a.pnl - b.pnl);
       const bySource = groupPnl((t) => unified ? t.bucket === "tradelocker" ? "TradeLocker" : "MT5" : t.source === "tradelocker" ? "TradeLocker" : "MT5").sort((a, b) => a.pnl - b.pnl);
-      const bySession = groupPnl(sessionOf3).sort((a, b) => a.pnl - b.pnl);
+      const bySession = groupPnl(sessionOf4).sort((a, b) => a.pnl - b.pnl);
       const biggestLoss = losses.slice().sort((a, b) => (a.profitLoss || 0) - (b.profitLoss || 0))[0];
       const reasons = [];
       reasons.push(`${today.length} trades closed today \u2014 ${wins.length}W / ${losses.length}L (${winRate2}% win rate), net ${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}.`);
@@ -142339,7 +142603,7 @@ Respond with ONLY valid JSON:
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
     const userId = req.user.id;
     try {
-      const { studioCopilotEnabled: studioCopilotEnabled2, reviewStrategyDraft: reviewStrategyDraft2 } = await Promise.resolve().then(() => (init_studio_copilot(), studio_copilot_exports));
+      const { studioCopilotEnabled: studioCopilotEnabled2, reviewStrategyDraft: reviewStrategyDraft2, sanitizeBacktestInput: sanitizeBacktestInput2, diagnoseBacktest: diagnoseBacktest2 } = await Promise.resolve().then(() => (init_studio_copilot(), studio_copilot_exports));
       if (!studioCopilotEnabled2()) return res2.status(404).json({ error: "The Studio co-pilot is off right now. The builder still works as before." });
       const { validateStrategySpec: validateStrategySpec2 } = await Promise.resolve().then(() => (init_strategy_spec(), strategy_spec_exports));
       const v2 = validateStrategySpec2(req.body?.spec);
@@ -142348,16 +142612,22 @@ Respond with ONLY valid JSON:
         return res2.status(400).json({ error: "This draft has no mechanical rules for ABBA to review yet \u2014 add an entry rule first." });
       }
       const findings = Array.isArray(req.body?.findings) ? req.body.findings.map((f) => String(f ?? "").slice(0, 400)).filter(Boolean).slice(0, 12) : [];
+      const backtest = sanitizeBacktestInput2(req.body?.backtest);
+      const diagnosis = backtest ? diagnoseBacktest2(v2.spec, backtest) : null;
       const { shouldDeferLowPriorityAi: shouldDeferLowPriorityAi2, aiBudgetDeferReason: aiBudgetDeferReason2 } = await Promise.resolve().then(() => (init_ai_budget_guard(), ai_budget_guard_exports));
       if (shouldDeferLowPriorityAi2()) {
+        if (diagnosis) return res2.json({ suggestions: [], diagnosis, aiNote: `ABBA's AI layer is resting while the budget recovers (${aiBudgetDeferReason2()}) \u2014 the exact backtest diagnosis below still applies.` });
         return res2.status(503).json({ error: `ABBA is resting while the AI budget recovers (${aiBudgetDeferReason2()}). The health findings above still apply \u2014 try the Ask again shortly.` });
       }
       const { getUniversalAIClientForUser: getUniversalAIClientForUser2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
       const client3 = await getUniversalAIClientForUser2(userId).catch(() => null);
-      if (!client3) return res2.status(400).json({ error: "No AI key configured. Add one in AI API Keys to enable the co-pilot." });
+      if (!client3) {
+        if (diagnosis) return res2.json({ suggestions: [], diagnosis, aiNote: "No AI key configured \u2014 showing the exact backtest diagnosis. Add a key in AI API Keys for ABBA's AI layer on top." });
+        return res2.status(400).json({ error: "No AI key configured. Add one in AI API Keys to enable the co-pilot." });
+      }
       const ai = { client: client3, model: client3.defaultModel || "gpt-4o" };
-      const suggestions = await reviewStrategyDraft2(ai, v2.spec, findings);
-      return res2.json({ suggestions });
+      const review = await reviewStrategyDraft2(ai, v2.spec, findings, backtest);
+      return res2.json({ suggestions: review.suggestions, diagnosis: review.diagnosis });
     } catch (err) {
       console.error("[studio-copilot] review failed:", err);
       return res2.status(500).json({ error: err?.message || "Co-pilot review failed" });

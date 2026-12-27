@@ -22499,7 +22499,7 @@ Respond with ONLY valid JSON:
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Authentication required" });
     const userId = (req.user as User).id;
     try {
-      const { studioCopilotEnabled, reviewStrategyDraft } = await import('./services/studio-copilot');
+      const { studioCopilotEnabled, reviewStrategyDraft, sanitizeBacktestInput, diagnoseBacktest } = await import('./services/studio-copilot');
       if (!studioCopilotEnabled()) return res.status(404).json({ error: 'The Studio co-pilot is off right now. The builder still works as before.' });
       const { validateStrategySpec } = await import('./services/strategy-spec');
       const v = validateStrategySpec(req.body?.spec);
@@ -22510,16 +22510,25 @@ Respond with ONLY valid JSON:
       const findings = Array.isArray(req.body?.findings)
         ? req.body.findings.map((f: any) => String(f ?? '').slice(0, 400)).filter(Boolean).slice(0, 12)
         : [];
+      // Real backtest trades (when the Studio just ran one): read
+      // deterministically first — exact loss cohorts + hints land even
+      // when the AI layer is resting or no key is configured.
+      const backtest = sanitizeBacktestInput(req.body?.backtest);
+      const diagnosis = backtest ? diagnoseBacktest(v.spec, backtest) : null;
       const { shouldDeferLowPriorityAi, aiBudgetDeferReason } = await import('./services/ai-budget-guard');
       if (shouldDeferLowPriorityAi()) {
+        if (diagnosis) return res.json({ suggestions: [], diagnosis, aiNote: `ABBA's AI layer is resting while the budget recovers (${aiBudgetDeferReason()}) — the exact backtest diagnosis below still applies.` });
         return res.status(503).json({ error: `ABBA is resting while the AI budget recovers (${aiBudgetDeferReason()}). The health findings above still apply — try the Ask again shortly.` });
       }
       const { getUniversalAIClientForUser } = await import('./openai');
       const client: any = await getUniversalAIClientForUser(userId).catch(() => null);
-      if (!client) return res.status(400).json({ error: 'No AI key configured. Add one in AI API Keys to enable the co-pilot.' });
+      if (!client) {
+        if (diagnosis) return res.json({ suggestions: [], diagnosis, aiNote: 'No AI key configured — showing the exact backtest diagnosis. Add a key in AI API Keys for ABBA\'s AI layer on top.' });
+        return res.status(400).json({ error: 'No AI key configured. Add one in AI API Keys to enable the co-pilot.' });
+      }
       const ai = { client, model: (client as any).defaultModel || 'gpt-4o' };
-      const suggestions = await reviewStrategyDraft(ai, v.spec, findings);
-      return res.json({ suggestions });
+      const review = await reviewStrategyDraft(ai, v.spec, findings, backtest);
+      return res.json({ suggestions: review.suggestions, diagnosis: review.diagnosis });
     } catch (err: any) {
       console.error('[studio-copilot] review failed:', err);
       return res.status(500).json({ error: err?.message || 'Co-pilot review failed' });
