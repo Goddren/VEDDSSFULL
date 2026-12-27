@@ -14030,9 +14030,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "5048120b-dirty";
-    BUILD_BRANCH = "feat/delta-profile-node-shadow";
-    BUILT_AT = "2026-12-27T02:10:36.270Z";
+    BUILD_COMMIT = "035d4c8f-dirty";
+    BUILD_BRANCH = "feat/initiative-claude-street-school";
+    BUILT_AT = "2026-12-27T05:10:39.627Z";
   }
 });
 
@@ -23156,7 +23156,7 @@ function coerceEpochSeconds(tRaw) {
 }
 function normalizeCandle(raw) {
   if (!raw || typeof raw !== "object") return raw;
-  const o = pick(raw, O), h = pick(raw, H), l = pick(raw, L), c = pick(raw, C);
+  const o = pick(raw, O), h = pick(raw, H), l = pick(raw, L2), c = pick(raw, C);
   if (o === void 0 && h === void 0 && l === void 0 && c === void 0) return raw;
   const out = { ...raw };
   if (o !== void 0) out.o = o;
@@ -23182,13 +23182,13 @@ function countReadableCloses(candles) {
   if (!Array.isArray(candles)) return 0;
   return candles.filter((b) => typeof b?.c === "number" && isFinite(b.c) && b.c > 0).length;
 }
-var O, H, L, C, V;
+var O, H, L2, C, V;
 var init_candleNormalize = __esm({
   "server/utils/candleNormalize.ts"() {
     "use strict";
     O = ["o", "open", "Open", "O"];
     H = ["h", "high", "High", "H"];
-    L = ["l", "low", "Low", "L"];
+    L2 = ["l", "low", "Low", "L"];
     C = ["c", "close", "Close", "C"];
     V = ["v", "volume", "Volume", "tick_volume", "tickVolume", "V"];
   }
@@ -74222,9 +74222,9 @@ function buildSignals(id, b, params) {
       const n = p(params, "lookback-period", 20), vt = p(params, "volume-threshold", 150);
       const t = params?.["breakout-type"] || "both";
       for (let i = n; i < b.length; i++) {
-        const H2 = hi(b, i - n, i - 1), L3 = lo(b, i - n, i - 1);
+        const H2 = hi(b, i - n, i - 1), L4 = lo(b, i - n, i - 1);
         if (t !== "bearish" && c[i] > H2 && volOk(i, vt)) sig2[i] = "BUY";
-        else if (t !== "bullish" && c[i] < L3 && volOk(i, vt)) sig2[i] = "SELL";
+        else if (t !== "bullish" && c[i] < L4 && volOk(i, vt)) sig2[i] = "SELL";
       }
       break;
     }
@@ -74246,8 +74246,8 @@ function buildSignals(id, b, params) {
       const ob = p(params, "overbought", 80), os5 = p(params, "oversold", 20);
       const k2 = b.map((_, i) => {
         if (i < n - 1) return NaN;
-        const H2 = hi(b, i - n + 1, i), L3 = lo(b, i - n + 1, i);
-        return H2 === L3 ? 50 : (c[i] - L3) / (H2 - L3) * 100;
+        const H2 = hi(b, i - n + 1, i), L4 = lo(b, i - n + 1, i);
+        return H2 === L4 ? 50 : (c[i] - L4) / (H2 - L4) * 100;
       });
       const d = sma2(k2.map((x) => Number.isFinite(x) ? x : 50), p(params, "d-period", 3));
       for (let i = n + 3; i < b.length; i++) {
@@ -74272,10 +74272,10 @@ function buildSignals(id, b, params) {
     case "channel-trading": {
       const n = p(params, "lookback-periods", 50), edge = p(params, "entry-position", 20) / 100;
       for (let i = n; i < b.length; i++) {
-        const H2 = hi(b, i - n, i - 1), L3 = lo(b, i - n, i - 1);
-        const w = H2 - L3;
+        const H2 = hi(b, i - n, i - 1), L4 = lo(b, i - n, i - 1);
+        const w = H2 - L4;
         if (w <= 0) continue;
-        const pos = (c[i] - L3) / w;
+        const pos = (c[i] - L4) / w;
         if (pos <= edge && pos >= 0 && c[i] > b[i].o) sig2[i] = "BUY";
         else if (pos >= 1 - edge && pos <= 1 && c[i] < b[i].o) sig2[i] = "SELL";
       }
@@ -74289,8 +74289,8 @@ function buildSignals(id, b, params) {
           for (let k2 = i - n; k2 < i; k2++) if (Math.abs(b[k2].l - x) / x <= tol || Math.abs(b[k2].h - x) / x <= tol) t++;
           return t;
         };
-        const L3 = lo(b, i - 10, i - 1), H2 = hi(b, i - 10, i - 1);
-        if (Math.abs(b[i].l - L3) / L3 <= tol && c[i] > b[i].o && level(L3) >= touches) sig2[i] = "BUY";
+        const L4 = lo(b, i - 10, i - 1), H2 = hi(b, i - 10, i - 1);
+        if (Math.abs(b[i].l - L4) / L4 <= tol && c[i] > b[i].o && level(L4) >= touches) sig2[i] = "BUY";
         else if (Math.abs(b[i].h - H2) / H2 <= tol && c[i] < b[i].o && level(H2) >= touches) sig2[i] = "SELL";
       }
       break;
@@ -74298,16 +74298,16 @@ function buildSignals(id, b, params) {
     case "head-and-shoulders": {
       const sym2 = p(params, "symmetry-tolerance", 15) / 100;
       pivotScan(b, 3, (i, P) => {
-        const H2 = P.filter((x) => x.hi).slice(-3), L3 = P.filter((x) => !x.hi).slice(-3);
+        const H2 = P.filter((x) => x.hi).slice(-3), L4 = P.filter((x) => !x.hi).slice(-3);
         if (H2.length === 3 && H2[1].p > H2[0].p && H2[1].p > H2[2].p) {
-          const neck = Math.min(...L3.filter((x) => x.i > H2[0].i && x.i < H2[2].i).map((x) => x.p));
+          const neck = Math.min(...L4.filter((x) => x.i > H2[0].i && x.i < H2[2].i).map((x) => x.p));
           const height = H2[1].p - Math.max(H2[0].p, H2[2].p);
           if (Number.isFinite(neck) && height > 0 && Math.abs(H2[0].p - H2[2].p) <= (H2[1].p - neck) * sym2 && i - H2[2].i < 30 && c[i] < neck && c[i - 1] >= neck) sig2[i] = "SELL";
         }
-        if (L3.length === 3 && L3[1].p < L3[0].p && L3[1].p < L3[2].p) {
-          const neck = Math.max(...H2.filter((x) => x.i > L3[0].i && x.i < L3[2].i).map((x) => x.p));
-          const height = Math.min(L3[0].p, L3[2].p) - L3[1].p;
-          if (Number.isFinite(neck) && height > 0 && Math.abs(L3[0].p - L3[2].p) <= (neck - L3[1].p) * sym2 && i - L3[2].i < 30 && c[i] > neck && c[i - 1] <= neck) sig2[i] = "BUY";
+        if (L4.length === 3 && L4[1].p < L4[0].p && L4[1].p < L4[2].p) {
+          const neck = Math.max(...H2.filter((x) => x.i > L4[0].i && x.i < L4[2].i).map((x) => x.p));
+          const height = Math.min(L4[0].p, L4[2].p) - L4[1].p;
+          if (Number.isFinite(neck) && height > 0 && Math.abs(L4[0].p - L4[2].p) <= (neck - L4[1].p) * sym2 && i - L4[2].i < 30 && c[i] > neck && c[i - 1] <= neck) sig2[i] = "BUY";
         }
       });
       break;
@@ -74318,10 +74318,10 @@ function buildSignals(id, b, params) {
       const pole = Math.max(p(params, "pole-height", 5), 1) * 0.6;
       for (let i = m + 12; i < b.length; i++) {
         const s = i - m, move = c[s - 1] - c[s - 11];
-        const H2 = hi(b, s, i - 1), L3 = lo(b, s, i - 1);
-        if (!(a[s] > 0) || Math.abs(move) < pole * a[s] || H2 - L3 > Math.abs(move) * 0.6) continue;
+        const H2 = hi(b, s, i - 1), L4 = lo(b, s, i - 1);
+        if (!(a[s] > 0) || Math.abs(move) < pole * a[s] || H2 - L4 > Math.abs(move) * 0.6) continue;
         if (move > 0 && c[i] > H2) sig2[i] = "BUY";
-        else if (move < 0 && c[i] < L3) sig2[i] = "SELL";
+        else if (move < 0 && c[i] < L4) sig2[i] = "SELL";
       }
       break;
     }
@@ -74376,10 +74376,10 @@ function buildSignals(id, b, params) {
     case "wedge-patterns": {
       const t = params?.["wedge-type"] || "both";
       pivotScan(b, 3, (i, P) => {
-        const H2 = P.filter((x) => x.hi).slice(-3), L3 = P.filter((x) => !x.hi).slice(-3);
-        if (H2.length < 3 || L3.length < 3 || i - Math.max(H2[2].i, L3[2].i) > 20) return;
-        const sH = (H2[2].p - H2[0].p) / (H2[2].i - H2[0].i), sL = (L3[2].p - L3[0].p) / (L3[2].i - L3[0].i);
-        const upper = H2[2].p + sH * (i - H2[2].i), lower = L3[2].p + sL * (i - L3[2].i);
+        const H2 = P.filter((x) => x.hi).slice(-3), L4 = P.filter((x) => !x.hi).slice(-3);
+        if (H2.length < 3 || L4.length < 3 || i - Math.max(H2[2].i, L4[2].i) > 20) return;
+        const sH = (H2[2].p - H2[0].p) / (H2[2].i - H2[0].i), sL = (L4[2].p - L4[0].p) / (L4[2].i - L4[0].i);
+        const upper = H2[2].p + sH * (i - H2[2].i), lower = L4[2].p + sL * (i - L4[2].i);
         const upperPrev = upper - sH, lowerPrev = lower - sL;
         if (t !== "falling" && sH > 0 && sL > 0 && sL > sH && c[i] < lower && c[i - 1] >= lowerPrev) sig2[i] = "SELL";
         else if (t !== "rising" && sH < 0 && sL < 0 && sH < sL && c[i] > upper && c[i - 1] <= upperPrev) sig2[i] = "BUY";
@@ -100855,27 +100855,27 @@ function rhsExpr(c, shift) {
   return valueExpr(c.compare.indicatorId, c.compare.field, shift);
 }
 function conditionExprAt(c, s) {
-  const L3 = (sh) => valueExpr(c.indicatorId, c.field, sh);
+  const L4 = (sh) => valueExpr(c.indicatorId, c.field, sh);
   const R = (sh) => rhsExpr(c, sh);
   const gap = c.minGapPips ? ` + ${c.minGapPips} * PipSize()` : "";
   const gapNeg = c.minGapPips ? ` - ${c.minGapPips} * PipSize()` : "";
   switch (c.operator) {
     case "above":
-      return `(${L3(s)} > ${R(s)}${gap})`;
+      return `(${L4(s)} > ${R(s)}${gap})`;
     case "below":
-      return `(${L3(s)} < ${R(s)}${gapNeg})`;
+      return `(${L4(s)} < ${R(s)}${gapNeg})`;
     case "crosses_above":
-      return `(${L3(s + 1)} <= ${R(s + 1)} && ${L3(s)} > ${R(s)}${gap})`;
+      return `(${L4(s + 1)} <= ${R(s + 1)} && ${L4(s)} > ${R(s)}${gap})`;
     case "crosses_below":
-      return `(${L3(s + 1)} >= ${R(s + 1)} && ${L3(s)} < ${R(s)}${gapNeg})`;
+      return `(${L4(s + 1)} >= ${R(s + 1)} && ${L4(s)} < ${R(s)}${gapNeg})`;
     case "rising":
-      return `(${L3(s)} > ${L3(s + 1)})`;
+      return `(${L4(s)} > ${L4(s + 1)})`;
     case "falling":
-      return `(${L3(s)} < ${L3(s + 1)})`;
+      return `(${L4(s)} < ${L4(s + 1)})`;
     case "turns_up":
-      return `(${L3(s + 1)} <= ${L3(s + 2)} && ${L3(s)} > ${L3(s + 1)})`;
+      return `(${L4(s + 1)} <= ${L4(s + 2)} && ${L4(s)} > ${L4(s + 1)})`;
     case "turns_down":
-      return `(${L3(s + 1)} >= ${L3(s + 2)} && ${L3(s)} < ${L3(s + 1)})`;
+      return `(${L4(s + 1)} >= ${L4(s + 2)} && ${L4(s)} < ${L4(s + 1)})`;
   }
 }
 function conditionExpr(c) {
@@ -116071,6 +116071,389 @@ var COURSE14_NARRATION = {
   5: "Stewardship of AI Credits. Credits Are Payroll for Your New Hire. Lesson 1 said AI is a new hire. Well, every hire costs money \u2014 and AI gets paid in credits, a little meter running on every draft, every check, every answer. Owners who never look at the meter get one of two surprises: a bill they did not expect, or the tool going quiet right when they need it most.\n\nStewardship is simple: you decide what the hire may spend, when it may spend it, and what still gets done when the money for today is gone. The AI does not run your shop. You run the bag.. Rule 1 \u2014 Cap the Day. Set a hard daily cap: the most AI credits can cost you in one day, no exceptions. In VEDD's own engine that cap is $3.50 a day \u2014 not because more would break the bank, but because a cap forces every job to earn its spend.\n\nHear this right: the cap is a SPEND limit, never a work lock. When the cap is hit, the business does not stop \u2014 it degrades (Rule 3). A cap with no degrade plan is just a wall. A cap with a plan is stewardship.. Rule 2 \u2014 Reserve for the Money Hours. Real incident from VEDD, December 2026: the AI pool was one shared bag. Overnight helper jobs \u2014 watch plans, judges, background checks \u2014 spent the whole thing before the London market session even opened. The money hours arrived and the bag was empty. The trades that mattered got rules-only answers while low-value jobs had eaten first.\n\nThe fix is session reserves. VEDD now splits the $3.50: $2.00 reserved for London, $1.50 reserved for New York. Nothing else can touch those reserves; background work spends only what a finished session releases. London cannot borrow New York's money either.\n\nYour shop has a London and a New York too \u2014 maybe the morning rush and the evening orders, maybe quote hours and follow-up hours. Name them. Reserve for them first. Everything else eats leftovers.. Rule 3 \u2014 Degrade to Rules, Honestly. When credits run dry, good systems do not fake it and do not freeze. They degrade: templates, checklists, and plain rules carry the work, and the output is labeled for what it is. In VEDD, a dry pool means deterministic rules-only decisions with honest labeling \u2014 never a pretend AI answer.\n\nWrite your degrade list now, while you are calm: which replies go out from saved templates, which checks become a human checklist, which jobs honestly wait until tomorrow. The worst day to design the fallback is the day you need it.. Rule 4 \u2014 Grade Cost Per Outcome, With a Watchdog. Total spend tells you almost nothing. Cost per outcome tells you everything: credits spent this week divided by outcomes that mattered \u2014 replies sent, quotes out the door, hours handed back to you. If that number climbs, the hire is busy, not productive.\n\nAnd somebody has to watch the bag BEFORE the money hours, not after. VEDD runs a pool watchdog: it projects the balance at London open, names which lane is draining it, and tightens the low-value lanes automatically. Your version can be a Friday five-minute check: balance, cost per outcome, one tweak. Steward the bag weekly and it never surprises you daily.. Key takeaways.. AI credits are payroll \u2014 cap the day hard; the cap limits spend, never the work. Reserve for your money hours first ($2.00 London + $1.50 New York in VEDD); background jobs eat leftovers only. When credits run dry, degrade to rules/templates and label it honestly \u2014 never fake an AI answer. Grade cost per outcome weekly, with a watchdog check before the money hours"
 };
 
+// shared/claude-street-school.ts
+var L = (id, title, minutes, street, pass, incident, example, reason, q, options, correct, why) => ({ id, title, minutes, street, pass, incident, example, reason, check: { q, options, correct, why } });
+var STREET_COURSES = [
+  {
+    id: "claude-101",
+    title: "Claude 101 \u2014 Street School",
+    tagline: "Orientation + 9 lessons + course quiz. Learn Claude like a real tool, not a toy.",
+    officialUrl: "https://academy.claude.com/courses/claude-101",
+    lessons: [
+      L(
+        "orientation",
+        "Orientation: how this course runs",
+        5,
+        "Real talk: this course is free, self-paced, and built for regular people \u2014 no coding. You go lesson by lesson, try the moves yourself, then take a short quiz for the badge. A free Claude account gets you started; some features depend on your plan.",
+        ["Free + self-paced, badge at the end", "Go in order \u2014 each lesson stacks", "Try every move, do not just watch"],
+        "Scenario: somebody skips to the quiz cold and guesses.",
+        "Example: 20 minutes a day beats one rushed sitting.",
+        "Reason: skills stick when your hands do the work.",
+        "What do you need to start Claude 101?",
+        ["A paid plan and coding skills", "A free Claude account", "A computer science degree"],
+        1,
+        "Free account starts it; plan only changes some features."
+      ),
+      L(
+        "what-is-claude",
+        "Lesson 1: What is Claude?",
+        11,
+        "Claude is an AI assistant made by Anthropic. Think of a sharp teammate who read a library: it writes, explains, codes, and thinks through problems with you. It is not a search engine and it can be wrong \u2014 you stay the boss and check the work.",
+        ["Claude = Anthropic AI assistant/teammate", "Strong at writing, analysis, code", "Can be confidently wrong \u2014 verify"],
+        "Scenario: Claude invents a fake statistic that sounds perfect.",
+        "Example: ask for a draft, then check every number yourself.",
+        "Reason: speed without checking is how bad info ships.",
+        "Claude is best described as\u2026",
+        ["A search engine that is always right", "An AI teammate whose work you verify", "A replacement for your judgment"],
+        1,
+        "Teammate, not oracle. You verify."
+      ),
+      L(
+        "first-conversation",
+        "Lesson 2: Start your first conversation",
+        9,
+        "Do not type one weak line and judge the answer. Set the goal, share what Claude needs to know, get a draft, then refine it. Talk like you are briefing a smart new hire: what, who it is for, how long, what good looks like.",
+        ["Goal + context + format in the first ask", "Refine the draft, do not restart", "Verify the result before you use it"],
+        'Scenario: "write a post" gets generic filler nobody reads.',
+        'Example: "Write a 100-word post for new traders about risk, street tone, end with a question."',
+        "Reason: clear brief in, useful draft out.",
+        "Best first message?",
+        ['"help"', "Goal, audience, length, and what good looks like", "One keyword"],
+        1,
+        "Brief it like a new hire."
+      ),
+      L(
+        "connect-apps",
+        "Lesson 3: Connect Claude to your apps",
+        10,
+        "Connectors let Claude reach your real tools \u2014 files, calendar, docs \u2014 so it works with your actual stuff instead of guessing. Only connect what you trust, check what access you are giving, and remember your plan/org settings control what is available.",
+        ["Connectors = Claude reaching your apps/data", "Check permissions before you connect", "Availability depends on plan + org settings"],
+        "Scenario: connecting everything blindly exposes private files.",
+        "Example: connect your docs so Claude summarizes the real file.",
+        "Reason: real data beats made-up context, with guardrails.",
+        "Before connecting an app you should\u2026",
+        ["Connect everything at once", "Check what access you are granting", "Share your password in chat"],
+        1,
+        "Permissions first, always."
+      ),
+      L(
+        "artifacts",
+        "Lesson 4: Create artifacts with Claude",
+        9,
+        "Artifacts are the things Claude builds for you in their own window \u2014 docs, decks, designs, little apps. Instead of copying text around, you get a real deliverable you can edit, download, and share. Ask for the thing, then steer it until it is right.",
+        ["Artifact = built deliverable (doc/deck/design/app)", "Edit + iterate in place", "Download/share the finished piece"],
+        "Scenario: pasting a whole deck plan into chat loses the format.",
+        'Example: "Build a one-page flyer for Saturday workshop."',
+        "Reason: deliverables you can use beat walls of text.",
+        "An artifact is\u2026",
+        ["A chat message", "A built deliverable you can edit/share", "A plugin you buy"],
+        1,
+        "Docs, decks, designs, apps \u2014 built for you."
+      ),
+      L(
+        "projects",
+        "Lesson 5: Reach your goals with projects",
+        10,
+        "A project is a home base for one goal: your files, instructions, and chats all in one place, so Claude remembers the mission every time. Big goal, many sessions? Project. One quick question? Regular chat is fine.",
+        ["Project = files + instructions + chats for one goal", "Context carries across sessions", "Use for bigger, longer goals"],
+        "Scenario: re-explaining your business every single chat.",
+        "Example: one project for your workshop with flyer, script, budget files.",
+        "Reason: saved context means no starting from zero.",
+        "Use a project when\u2026",
+        ["One quick question", "A bigger goal across many sessions", "Never"],
+        1,
+        "Projects carry the mission."
+      ),
+      L(
+        "skills",
+        "Lesson 6: Do tasks your way with skills",
+        9,
+        "Skills teach Claude your way of working \u2014 your format, your steps, your rules \u2014 so repeat tasks come out right every time without re-explaining. If you do it weekly the same way, that is a skill waiting to be made.",
+        ["Skill = your repeatable way of working, saved", "Same task, same quality, every time", "Best for weekly repeat work"],
+        "Scenario: rewriting the same instructions every Monday.",
+        "Example: a skill that formats your weekly recap your way.",
+        "Reason: teach once, benefit every run.",
+        "A skill is for\u2026",
+        ["One-time questions", "Repeat tasks done your way", "Replacing all judgment"],
+        1,
+        "Your method, saved and reused."
+      ),
+      L(
+        "better-results",
+        "Lesson 7: Getting better results",
+        9,
+        "Weak answer? Do not quit \u2014 steer. Say what missed, give an example of good, ask for options, break big asks into steps. Claude gets better when you react like an editor, not a customer waiting at a counter.",
+        ["Steer: name what missed, show good", "Ask for options, pick, refine", "Break big tasks into steps"],
+        "Scenario: accepting the first draft even when it is off.",
+        'Example: "Shorter, street tone, give me 3 hooks."',
+        "Reason: iteration is where quality lives.",
+        "Answer misses. Best move?",
+        ["Give up on AI", "Steer with specifics and examples", "Repeat the same prompt louder"],
+        1,
+        "Editor energy wins."
+      ),
+      L(
+        "wherever",
+        "Lesson 8: Use Claude wherever you work",
+        9,
+        "Claude is not just a website. It lives where you already work \u2014 desktop, mobile, your documents and tools \u2014 so help is one tap away instead of a whole separate trip. Match the surface to the job: quick ask on the phone, deep work at the desk.",
+        ["Claude works across web/desktop/mobile/tools", "Match surface to the job", "Help where the work already is"],
+        "Scenario: waiting until you are home to ask a simple thing.",
+        "Example: draft on mobile, polish on desktop.",
+        "Reason: friction kills good habits.",
+        "Best surface for deep project work?",
+        ["Desktop/project space", "A sticky note", "Nowhere"],
+        0,
+        "Deep work needs the full workspace."
+      ),
+      L(
+        "whats-next",
+        "Lesson 9: What is next + course quiz",
+        4,
+        "Finish line: take the course quiz, earn the badge, then keep building \u2014 AI Fluency next if you have not, then deeper paths for your lane. The badge proves you showed up; using it daily is what pays.",
+        ["Quiz \u2192 completion badge", "Next: AI Fluency + your lane path", "Daily use is the real payoff"],
+        "Scenario: badge earned, tool never opened again.",
+        "Example: one real task a day for two weeks.",
+        "Reason: reps turn knowledge into skill.",
+        "After the badge, the move is\u2026",
+        ["Stop using Claude", "Daily real tasks + next course", "Frame it and quit"],
+        1,
+        "Use it or lose it."
+      )
+    ],
+    quiz: [
+      { q: "Claude is made by\u2026", options: ["Anthropic", "A search engine company", "Nobody knows"], correct: 0, why: "Anthropic builds Claude." },
+      { q: "First message should carry\u2026", options: ["One word", "Goal, context, format", "Your password"], correct: 1, why: "Brief like a new hire." },
+      { q: "Connectors do what?", options: ["Reach your apps/data", "Make Claude always right", "Cost extra per word"], correct: 0, why: "Real tools, real data \u2014 check permissions." },
+      { q: "An artifact is\u2026", options: ["A built deliverable", "A chat typo", "A paid plugin"], correct: 0, why: "Doc, deck, design, app." },
+      { q: "Projects are for\u2026", options: ["Quick one-offs", "Bigger goals with saved context", "Deleting chats"], correct: 1, why: "Files + instructions + chats." },
+      { q: "Skills save\u2026", options: ["Your repeatable way of working", "Your passwords", "Nothing"], correct: 0, why: "Teach once, reuse." },
+      { q: "Weak answer? You\u2026", options: ["Quit", "Steer like an editor", "Accept it anyway"], correct: 1, why: "Iteration is quality." },
+      { q: "Claude can be\u2026", options: ["Never wrong", "Confidently wrong \u2014 verify", "A judge"], correct: 1, why: "You stay the boss." }
+    ]
+  },
+  {
+    id: "ai-fluency",
+    title: "AI Fluency: Framework & Foundations \u2014 Street School",
+    tagline: "14 lessons + final assessment. The 4Ds: Delegation, Description, Discernment, Diligence.",
+    officialUrl: "https://academy.claude.com/courses/ai-fluency-framework-foundations",
+    lessons: [
+      L(
+        "intro",
+        "Lesson 1: Introduction to AI Fluency",
+        10,
+        "AI fluency means working with AI in ways that are effective, efficient, ethical, and safe. Not tricks \u2014 judgment. This course gives you a framework that still works when the tools change next month.",
+        ["Fluency = effective, efficient, ethical, safe", "Judgment over prompt tricks", "Framework outlives any one tool"],
+        "Scenario: chasing every new prompt hack on social media.",
+        "Example: same 4Ds work in Claude, ChatGPT, any AI.",
+        "Reason: tools change, judgment compounds.",
+        "AI fluency is\u2026",
+        ["Memorizing hacks", "Effective, efficient, ethical, safe AI work", "Typing faster"],
+        1,
+        "Four words, that is the definition."
+      ),
+      L(
+        "framework",
+        "Lesson 2: The AI Fluency Framework",
+        12,
+        "The whole game is four skills \u2014 the 4Ds. Delegation: who does what. Description: explain it clear. Discernment: judge what came back. Diligence: stand behind it. Plus three modes: Automation, Augmentation, Agency.",
+        ["4Ds: Delegation, Description, Discernment, Diligence", "Modes: Automation, Augmentation, Agency", "Every AI task runs through the 4Ds"],
+        "Scenario: using AI with no system, results all over.",
+        "Example: delegate drafting, you keep final call.",
+        "Reason: a framework turns luck into repeatable wins.",
+        "The 4Ds are\u2026",
+        ["Data, Design, Deploy, Delete", "Delegation, Description, Discernment, Diligence", "Draft, Draw, Dance, Drive"],
+        1,
+        "Say them until they are automatic."
+      ),
+      L(
+        "genai-1",
+        "Lesson 3: Deep Dive \u2014 What is Generative AI? (Part 1)",
+        12,
+        "Generative AI predicts what comes next \u2014 words, images, code \u2014 based on patterns from huge training data. It does not look things up like a database and it does not understand like a person. Knowing that explains both the magic and the mistakes.",
+        ["GenAI predicts patterns, not facts lookup", "Trained on massive data", "No human understanding inside"],
+        "Scenario: trusting a made-up citation because it looked real.",
+        "Example: fluent paragraph, wrong date \u2014 classic.",
+        "Reason: prediction explains hallucination.",
+        "GenAI mainly\u2026",
+        ["Looks up facts", "Predicts likely next content", "Understands like you"],
+        1,
+        "Pattern prediction, every time."
+      ),
+      L(
+        "genai-2",
+        "Lesson 4: Deep Dive \u2014 Capabilities & Limitations",
+        12,
+        "Strengths: drafting, summarizing, brainstorming, pattern-spotting, first versions fast. Limits: hallucinations, stale knowledge, weak math/logic sometimes, no real-world accountability. Play to strengths, guard the limits.",
+        ["Strong: drafts, summaries, ideas, speed", "Weak: facts, dates, accountability", "Guard limits with verification"],
+        "Scenario: AI math error ships in a budget.",
+        "Example: draft with AI, verify numbers in a calculator.",
+        "Reason: right tool, right job, right check.",
+        "Biggest limit to guard?",
+        ["It writes too fast", "Hallucinated facts", "It is polite"],
+        1,
+        "Confident + wrong is the trap."
+      ),
+      L(
+        "delegation-look",
+        "Lesson 5: Delegation \u2014 a closer look",
+        12,
+        "Delegation asks: who should do what? Three parts \u2014 Problem Awareness (know your goal), Platform Awareness (know what the AI can/can't do), Task Delegation (split the work smart). Only hand over what you can check.",
+        ["Delegation = who does what", "Problem + Platform Awareness, Task Delegation", "Only delegate what you can check"],
+        "Scenario: handing AI a task you cannot judge at all.",
+        "Example: AI drafts, you decide \u2014 that split works.",
+        "Reason: unchecked delegation is gambling.",
+        "Delegation part one is\u2026",
+        ["Problem Awareness", "Prompt length", "Luck"],
+        0,
+        "Know the goal first."
+      ),
+      L(
+        "delegation-plan",
+        "Lesson 6: Project planning & delegation",
+        12,
+        "Real projects: break the goal into pieces, mark each piece \u2014 me, AI, or us together \u2014 then sequence it. Automation (AI runs it), Augmentation (we build together), Agency (AI acts with your guardrails).",
+        ["Break goal into pieces, assign each", "Automation / Augmentation / Agency modes", "Sequence before you start"],
+        "Scenario: one giant vague ask, messy giant answer.",
+        "Example: outline together, AI drafts sections, you edit.",
+        "Reason: pieces you can check beat one big blob.",
+        "Augmentation means\u2026",
+        ["AI alone", "You + AI building together", "No AI"],
+        1,
+        "Together is augmentation."
+      ),
+      L(
+        "description-look",
+        "Lesson 7: Description \u2014 a closer look",
+        12,
+        "Description is explaining so AI can actually deliver. Three parts \u2014 Product (what you want: context, audience, format), Process (how: steps, sources), Performance (how to act: tone, pushback, detail level). Vague in, vague out.",
+        ["Product, Process, Performance description", "Context + audience + format", "Vague in, vague out"],
+        'Scenario: "make it better" with zero detail.',
+        'Example: "200 words, street tone, for beginners, 3 steps."',
+        "Reason: clarity is the cheapest quality boost.",
+        "Description parts?",
+        ["Product, Process, Performance", "Price, Place, Promo", "Fast, Faster, Fastest"],
+        0,
+        "The three Ps of description."
+      ),
+      L(
+        "prompting",
+        "Lesson 8: Deep Dive \u2014 Effective prompting techniques",
+        12,
+        "Prompt like a pro: give context, show an example of good, set the format, ask for steps, let it think before answering. One technique at a time, test what works for your task, keep what wins.",
+        ["Context + example + format", "Ask for steps/reasoning", "Test techniques, keep winners"],
+        "Scenario: copying random prompt templates blindly.",
+        'Example: paste a great past post: "match this style."',
+        "Reason: examples teach faster than adjectives.",
+        "Fastest quality boost?",
+        ["Longer prompt", "Example of good output", "ALL CAPS"],
+        1,
+        "Show, do not just tell."
+      ),
+      L(
+        "discernment",
+        "Lesson 9: Discernment \u2014 a closer look",
+        12,
+        "Discernment is judging what came back: Product (accurate, fitting, coherent?), Process (logic errors, skipped steps?), Performance (is it working with you well?). Read like an editor, not a fan.",
+        ["Judge Product, Process, Performance", "Check accuracy + logic + fit", "Editor mindset, not fan mindset"],
+        "Scenario: smooth writing hides a broken argument.",
+        "Example: fact-check claims, test the logic chain.",
+        "Reason: fluency is not truth.",
+        "Discernment checks\u2026",
+        ["Only spelling", "Accuracy, logic, fit", "Word count"],
+        1,
+        "All three, every time."
+      ),
+      L(
+        "loop",
+        "Lesson 10: The Description\u2013Discernment loop",
+        10,
+        "Description and Discernment run as a loop: describe, judge, re-describe sharper, judge again. Each round gets closer. Quitting after round one is leaving quality on the table.",
+        ["Describe \u2192 judge \u2192 re-describe \u2192 judge", "Each loop sharpens output", "Round one is rarely the best"],
+        "Scenario: first draft accepted, mediocre shipped.",
+        "Example: three quick rounds beat one long complaint.",
+        "Reason: iteration compounds.",
+        "The loop is\u2026",
+        ["Describe/judge repeated", "One prompt forever", "Delete and pray"],
+        0,
+        "Loop until it is right."
+      ),
+      L(
+        "diligence-look",
+        "Lesson 11: Diligence \u2014 a closer look",
+        12,
+        "Diligence is responsibility: Creation (right tool, right data, privacy), Transparency (who needs to know AI helped), Deployment (verify before release \u2014 your name is on it). AI made it, you own it.",
+        ["Creation, Transparency, Deployment", "Privacy + rights on inputs", "Your name = your responsibility"],
+        "Scenario: posting AI claims you never checked.",
+        "Example: disclose AI help where honesty matters.",
+        "Reason: accountability cannot be delegated.",
+        "Diligence parts?",
+        ["Creation, Transparency, Deployment", "Copy, Paste, Post", "Speed, Scale, Sell"],
+        0,
+        "Own the whole chain."
+      ),
+      L(
+        "modes",
+        "Lesson 12: The 4Ds across Automation, Augmentation, Agency",
+        10,
+        "Same 4Ds, three modes. Automation: AI runs a set task \u2014 diligence is guardrails. Augmentation: you build together \u2014 loop is king. Agency: AI acts for you \u2014 delegation and oversight decide if it is safe.",
+        ["4Ds apply in all three modes", "Agency needs strongest oversight", "Match mode to risk"],
+        "Scenario: full agency on high-stakes money moves.",
+        "Example: automate summaries, augment strategy, guard agency.",
+        "Reason: more autonomy = more oversight needed.",
+        "Agency mode needs\u2026",
+        ["No oversight", "Strongest guardrails", "Luck"],
+        1,
+        "Autonomy without oversight is risk."
+      ),
+      L(
+        "practice",
+        "Lesson 13: Put it to use \u2014 practice workflow",
+        12,
+        "Run one real task through all 4Ds start to finish: delegate the split, describe it clear, discern the output, diligence before it ships. That full rep is the course in miniature \u2014 do it weekly.",
+        ["One real task, all 4Ds", "Full rep beats theory", "Weekly reps build fluency"],
+        "Scenario: course done, framework never used.",
+        "Example: this week\u2019s flyer through the 4Ds.",
+        "Reason: reps make it reflex.",
+        "Best practice is\u2026",
+        ["Rewatch videos", "One real task through 4Ds", "Highlight notes"],
+        1,
+        "Do the rep."
+      ),
+      L(
+        "final",
+        "Lesson 14: Wrap-up + final assessment",
+        10,
+        "Final assessment time. Know cold: fluency definition, the 4Ds + their three parts each, three modes, the loop, diligence ownership. Then earn the badge on Claude Academy and use the framework daily.",
+        ["Definition + 4Ds + parts + modes cold", "Loop + ownership = exam favorites", "Badge on official Claude Academy"],
+        "Scenario: cramming definitions you never practiced.",
+        "Example: teach the 4Ds to somebody \u2014 best test.",
+        "Reason: teaching proves knowing.",
+        "Exam favorite?",
+        ["Tool prices", "4Ds, modes, loop, ownership", "Keyboard shortcuts"],
+        1,
+        "Framework is the test."
+      )
+    ],
+    quiz: [
+      { q: "AI fluency = working with AI\u2026", options: ["Fast only", "Effective, efficient, ethical, safe", "In secret"], correct: 1, why: "The four-word definition." },
+      { q: "Delegation asks\u2026", options: ["Who does what?", "How fast?", "Which font?"], correct: 0, why: "Split the work smart." },
+      { q: "Description parts?", options: ["Product, Process, Performance", "Price, Place, Promo", "Past, Present, Future"], correct: 0, why: "Three Ps." },
+      { q: "Discernment is\u2026", options: ["Accepting output", "Judging accuracy/logic/fit", "Deleting drafts"], correct: 1, why: "Editor mindset." },
+      { q: "Diligence means\u2026", options: ["AI owns it", "You own what ships", "Nobody owns it"], correct: 1, why: "Your name, your responsibility." },
+      { q: "Three modes?", options: ["Automation, Augmentation, Agency", "Auto, Manual, Off", "Chat, Call, Text"], correct: 0, why: "Know the modes." },
+      { q: "The loop pairs\u2026", options: ["Delegation+Diligence only", "Description+Discernment", "Nothing"], correct: 1, why: "Describe, judge, repeat." },
+      { q: "GenAI mainly\u2026", options: ["Looks up facts", "Predicts patterns", "Understands you"], correct: 1, why: "Prediction explains errors." }
+    ]
+  }
+];
+function streetNarration(courseId, lessonId) {
+  const course = STREET_COURSES.find((c) => c.id === courseId);
+  const lesson = course?.lessons.find((l) => l.id === lessonId);
+  if (!course || !lesson) return void 0;
+  return `${course.title}. ${lesson.title}. ${lesson.street} Mainly needed to know to pass: ${lesson.pass.join(". ")}. ${lesson.incident} ${lesson.example} ${lesson.reason}`;
+}
+
 // shared/journey-narration.ts
 function journeyNarrationSegments(lesson) {
   return [
@@ -120801,16 +121184,16 @@ function decideAutoSend(input) {
   }
   return { allowed: true, mode: "auto_queue", reason: "Warm trigger + approved script + under cap \u2014 cleared for comment-to-DM automation." };
 }
-var L2 = "https://veddbuild.xyz";
+var L3 = "https://veddbuild.xyz";
 var INTEREST_SECTIONS = [
   {
     id: "ai-trading",
     label: "AI Trading Engines",
     discovery: "You trading already, or you want the AI watching charts so you don't have to stare all day?",
-    dmScript: `Appreciate you tapping in. Real talk: VEDD's AI reads charts and the engine watches FX, Kalshi, crypto and Sol around the clock \u2014 with hard risk controls, because trading can lose money and controls beat promises. Start free, paper-watch it first, no card: ${L2} \u2014 want the 2-minute walkthrough?`,
+    dmScript: `Appreciate you tapping in. Real talk: VEDD's AI reads charts and the engine watches FX, Kalshi, crypto and Sol around the clock \u2014 with hard risk controls, because trading can lose money and controls beat promises. Start free, paper-watch it first, no card: ${L3} \u2014 want the 2-minute walkthrough?`,
     voiceScript: "Quick question before anything: are you trading already, or starting from zero? Either way, the move is the same \u2014 start free, watch the AI read a chart in plain words, paper first. No card, no pressure. The controls are the point: hard stops, size limits, a brain that grades itself.",
     followUps: [
-      { day: 1, text: `One thing to watch on the free side: open a chart read and see how the AI explains entry, stop and size in plain words. That's the whole game \u2014 ${L2}` },
+      { day: 1, text: `One thing to watch on the free side: open a chart read and see how the AI explains entry, stop and size in plain words. That's the whole game \u2014 ${L3}` },
       { day: 3, text: "Lesson 2 \u2014 Wisdom: the risk rule. A line you set while calm, for the moment you won't be. Proverbs 4:7 backs it. It's free in the VEDD Initiative whenever you're ready." },
       { day: 7, text: "Door stays open. When you want the engine watching while you live your life, start free and paper-watch first. No rush, no guilt." }
     ],
@@ -120821,7 +121204,7 @@ var INTEREST_SECTIONS = [
     id: "brain",
     label: "The Brain (self-teaching AI)",
     discovery: "What matters more to you \u2014 a tool that trades, or a brain that keeps getting smarter from every trade?",
-    dmScript: `You picked the heart of it. The VEDD brain grades every setup, learns what wins, and shows you its road to real profits \u2014 percent to live, timeframe, last things needed. Nothing goes live until it masters on paper and YOU tap. See it free: ${L2}`,
+    dmScript: `You picked the heart of it. The VEDD brain grades every setup, learns what wins, and shows you its road to real profits \u2014 percent to live, timeframe, last things needed. Nothing goes live until it masters on paper and YOU tap. See it free: ${L3}`,
     voiceScript: "Here's what makes VEDD different: the brain practices on paper, grades itself honestly, and only earns the right to trade real money after it proves it. You watch the scoreboard \u2014 how close, how long, what's left. Your tap is the only switch.",
     followUps: [
       { day: 1, text: "Check the Brain Monitor on Vault Home \u2014 every engine shows percent-to-live and its timeframe. That honesty is the product." },
@@ -120835,7 +121218,7 @@ var INTEREST_SECTIONS = [
     id: "chart-analysis",
     label: "Chart Analysis AI",
     discovery: "When you look at a chart, what trips you up \u2014 where to get in, where you're wrong, or how much to risk?",
-    dmScript: `That's exactly what Chart AI is for: drop a chart, get entry, stop and size explained in street-plain words \u2014 support, resistance, the risk line. Free to try, and the VEDD Initiative teaches you to read it yourself too: ${L2}`,
+    dmScript: `That's exactly what Chart AI is for: drop a chart, get entry, stop and size explained in street-plain words \u2014 support, resistance, the risk line. Free to try, and the VEDD Initiative teaches you to read it yourself too: ${L3}`,
     voiceScript: "Send the chart, get the read: where buyers defended, where sellers defended, where your line sits if you're wrong. Plain words, no guru talk. And every read teaches you one thing, so you get sharper while the AI works.",
     followUps: [
       { day: 1, text: "Try one chart read free today \u2014 look for the three dials: entry, stop, size. If you can name all three, you have a trade. If not, you have a hope." },
@@ -120849,7 +121232,7 @@ var INTEREST_SECTIONS = [
     id: "academy",
     label: "VEDD Initiative + Certification",
     discovery: "You trying to learn a skill you can get paid for, or level up the trading side first?",
-    dmScript: `Respect \u2014 that's the builder lane. The VEDD Initiative is free: 14 courses, 100 lessons with visuals, G-voice audio, practice and test-outs, all the way to certification-ready skills \u2014 including Course 14, AI for Business Owners. Learn first, earn while you learn: ${L2}`,
+    dmScript: `Respect \u2014 that's the builder lane. The VEDD Initiative is free: 14 courses, 100 lessons with visuals, G-voice audio, practice and test-outs, all the way to certification-ready skills \u2014 including Course 14, AI for Business Owners. Learn first, earn while you learn: ${L3}`,
     voiceScript: "The VEDD Initiative is free and it's built like a real school: lessons with pictures that teach the exact subject, listen in my voice, do the work, test out. Finish courses, build the record, get certification-ready \u2014 that paper opens doors.",
     followUps: [
       { day: 1, text: "Start with Course 1, lesson 1 \u2014 ten minutes. Every lesson pays VEDD tokens when you complete it, too." },
@@ -120863,7 +121246,7 @@ var INTEREST_SECTIONS = [
     id: "vault-tokens",
     label: "Vault Home + Token Earning",
     discovery: "You like earning while you learn \u2014 tokens for lessons, posts and showing up daily?",
-    dmScript: `Then Vault Home is your spot: earn VEDD tokens for lessons, the daily carousel, training and showing up \u2014 rank up Young Gun to OG, and 2,000 tokens covers a free Premium month. Earned only, never bought. Start free: ${L2}`,
+    dmScript: `Then Vault Home is your spot: earn VEDD tokens for lessons, the daily carousel, training and showing up \u2014 rank up Young Gun to OG, and 2,000 tokens covers a free Premium month. Earned only, never bought. Start free: ${L3}`,
     voiceScript: "Every day you show up, you stack: lesson done, carousel done, training done \u2014 tokens land in your wallet and your rank climbs. Two thousand covers a free month of Premium. It rewards the habit that makes traders.",
     followUps: [
       { day: 1, text: "Do today's carousel in the app \u2014 that's +20 tokens and one real lesson. Small stacks, daily." },
@@ -120877,7 +121260,7 @@ var INTEREST_SECTIONS = [
     id: "ambassador",
     label: "Ambassador Income",
     discovery: "You already know people who trade or want a side income \u2014 you want to get paid for plugging them in?",
-    dmScript: `That's the ambassador lane: 30% profit split on people you bring in, your own link, scripts and coaching so you're never guessing what to say. Sign up free, start with your circle: ${L2} \u2014 want the playbook walkthrough?`,
+    dmScript: `That's the ambassador lane: 30% profit split on people you bring in, your own link, scripts and coaching so you're never guessing what to say. Sign up free, start with your circle: ${L3} \u2014 want the playbook walkthrough?`,
     voiceScript: "You bring the people, VEDD brings the product, the scripts and the training. Thirty percent profit split, tiers as you grow, and a sales brain that learns which words actually convert \u2014 so you get better every week.",
     followUps: [
       { day: 1, text: "Your first move as ambassador: post the Comment-VEDD carousel, let the keyword bring warm leads to you. No cold DMing, ever." },
@@ -120891,7 +121274,7 @@ var INTEREST_SECTIONS = [
     id: "strategy-builder",
     label: "Strategy Builder + Backtest",
     discovery: "You got your own strategy idea you want to test before real money touches it?",
-    dmScript: `Build it in the Strategy Studio, backtest it on real history, then let the brain paper-trade it and grade it. If it masters, your tap takes it live \u2014 and it can be listed in the Marketplace. Start free: ${L2}`,
+    dmScript: `Build it in the Strategy Studio, backtest it on real history, then let the brain paper-trade it and grade it. If it masters, your tap takes it live \u2014 and it can be listed in the Marketplace. Start free: ${L3}`,
     voiceScript: "Your idea, tested honestly: build the rules, run the backtest, watch it paper-trade with grades. No hype \u2014 the record says if it's ready. That's how a strategy earns real money.",
     followUps: [
       { day: 1, text: "Build one simple strategy today and hit Run Backtest \u2014 entry, stop, size. Ten minutes to your first honest record." },
@@ -121045,13 +121428,13 @@ No card. Paper first. Controls, not guarantees.
 
 "Wisdom is the principal thing; therefore get wisdom." \u2014 Proverbs 4:7
 
-${L2}
+${L3}
 
 #VEDD #TradingEducation #LearnToTrade #PaperTrading #FaithAndFinance #SupremeMathematics
 
 Education only, not financial advice. Trading involves risk.`,
-  commentReply: `Got you \u2014 check your DMs \u{1F4E9} Start free, paper first: ${L2}`,
-  dmScript: `Appreciate you commenting ${LEAD_KEYWORD}. Quick question so I send the right thing: you here for the AI trading, the brain, chart reads, the free VEDD Initiative/certification, earning tokens, or ambassador income? Start free either way, no card: ${L2}`
+  commentReply: `Got you \u2014 check your DMs \u{1F4E9} Start free, paper first: ${L3}`,
+  dmScript: `Appreciate you commenting ${LEAD_KEYWORD}. Quick question so I send the right thing: you here for the AI trading, the brain, chart reads, the free VEDD Initiative/certification, earning tokens, or ambassador income? Start free either way, no card: ${L3}`
 };
 
 // server/routes/sales-brain.ts
@@ -151727,6 +152110,20 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       createReadStream(file).pipe(res2);
     } catch (err) {
       console.warn("[course14-narration] failed:", err?.message);
+      res2.status(503).json({ error: "G's voice is warming up \u2014 try Listen again in a minute." });
+    }
+  });
+  app2.get("/api/academy/street-school/:course/:lesson/narration", async (req, res2) => {
+    try {
+      const text3 = streetNarration(req.params.course, req.params.lesson);
+      if (!text3) return res2.status(404).json({ error: "No such lesson" });
+      const { ensureGVoiceNarration: ensureGVoiceNarration2 } = await Promise.resolve().then(() => (init_devotional_narration(), devotional_narration_exports));
+      const file = await ensureGVoiceNarration2(`street-school-${req.params.course}-${req.params.lesson}`, text3);
+      res2.set({ "Content-Type": "audio/mpeg", "Cache-Control": "public, max-age=86400" });
+      const { createReadStream } = await import("fs");
+      createReadStream(file).pipe(res2);
+    } catch (err) {
+      console.warn("[street-school-narration] failed:", err?.message);
       res2.status(503).json({ error: "G's voice is warming up \u2014 try Listen again in a minute." });
     }
   });

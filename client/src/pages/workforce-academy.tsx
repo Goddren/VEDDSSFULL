@@ -37,6 +37,7 @@ import { UniversityCrest } from "@/components/university-crest";
 import { KnowledgeWorthCard, LessonWorthStrip } from "@/components/knowledge-worth-card";
 import VeddLogo from "@/components/ui/vedd-logo";
 import { ACADEMY_COURSES, ACADEMY_LESSONS, COURSE14, COURSE14_PROOF_LINE, INITIATIVE_HONEST_LINE, ORG_NAME, PORTFOLIO_HOST, TESTIMONIAL_EMPTY_STATE } from "@shared/academy-proof";
+import { ClaudeStreetSchool } from "@/components/claude-street-school";
 
 // ─── Real Lesson Content ─────────────────────────────────────────────────────
 
@@ -2304,6 +2305,7 @@ export default function WorkforceAcademyPage() {
         <Tabs defaultValue="catalog">
           <TabsList className="bg-black/40 border border-amber-400/25 mb-6 flex-wrap h-auto gap-1 p-1.5 rounded-2xl sticky top-2 z-20 backdrop-blur">
             <TabsTrigger value="catalog" className="text-xs data-[state=active]:bg-amber-400 data-[state=active]:text-black font-bold rounded-xl px-3 py-2">Course Catalog</TabsTrigger>
+            <TabsTrigger value="street-school" className="text-xs data-[state=active]:bg-amber-400 data-[state=active]:text-black font-bold rounded-xl px-3 py-2">Claude Street School</TabsTrigger>
             <TabsTrigger value="progress" className="text-xs data-[state=active]:bg-amber-400 data-[state=active]:text-black font-bold rounded-xl px-3 py-2">My Progress {enrollments.length > 0 && `(${enrollments.length})`}</TabsTrigger>
             <TabsTrigger value="certificates" className="text-xs data-[state=active]:bg-amber-400 data-[state=active]:text-black font-bold rounded-xl px-3 py-2">Certificates {certificates.length > 0 && `(${certificates.length})`}</TabsTrigger>
             {isAdmin && <TabsTrigger value="ai-gen" className="text-xs data-[state=active]:bg-amber-400 data-[state=active]:text-black font-bold rounded-xl px-3 py-2">AI Generator</TabsTrigger>}
@@ -2353,6 +2355,11 @@ export default function WorkforceAcademyPage() {
                 <button onClick={() => { setQuery(""); setCatFilter("all"); setDiffFilter("all"); }} className="mt-4 rounded-xl bg-amber-400 text-black font-black text-sm px-4 py-2.5">Show all courses</button>
               </div>
             )}
+          </TabsContent>
+
+          {/* ── Claude Academy Street School ─────────────────────────────── */}
+          <TabsContent value="street-school">
+            <ClaudeStreetSchool />
           </TabsContent>
 
           {/* ── Progress ─────────────────────────────────────────────────────── */}
