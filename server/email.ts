@@ -1,5 +1,6 @@
 import sgMail from '@sendgrid/mail';
 import { sendGmail } from './messaging';
+import { PUBLIC_SITE_URL, PUBLIC_SITE_HOST } from './site-url';
 
 const FROM = 'VEDD Trading AI <noreply@veddbuild.com>';
 let initialized = false;
@@ -79,24 +80,24 @@ export async function sendWelcomeEmail(to: string, name: string) {
     subject: 'Welcome to VEDD — Your AI Trading Journey Starts Now',
     html: `
       <div style="${baseStyle}">
-        <img src="https://veddbuild.com/assets/IMG_3645-7VdkjQiC.png" alt="VEDD" style="height:48px;margin-bottom:24px;" />
+        <img src="${PUBLIC_SITE_URL}/assets/IMG_3645-7VdkjQiC.png" alt="VEDD" style="height:48px;margin-bottom:24px;" />
         <h1 style="color:#fff;font-size:24px;font-weight:900;margin:0 0 8px;">Welcome, ${displayName}! 🎉</h1>
         <p style="color:#9ca3af;font-size:15px;line-height:1.6;margin:0 0 24px;">
           Your VEDD account is live. You now have access to AI-powered chart analysis,
           multi-timeframe strategies, the Abba AI Strategist, and more.
         </p>
-        <a href="https://veddbuild.com/dashboard" style="display:inline-block;background:linear-gradient(135deg,#dc2626,#ef4444);color:#fff;font-weight:700;font-size:15px;padding:14px 28px;border-radius:12px;text-decoration:none;margin-bottom:32px;">
+        <a href="${PUBLIC_SITE_URL}/dashboard" style="display:inline-block;background:linear-gradient(135deg,#dc2626,#ef4444);color:#fff;font-weight:700;font-size:15px;padding:14px 28px;border-radius:12px;text-decoration:none;margin-bottom:32px;">
           Go to Dashboard →
         </a>
         <p style="color:#6b7280;font-size:13px;margin:0;">
           Three things to do first:<br/>
-          1. Add your AI API keys (<a href="https://veddbuild.com/ai-api-keys" style="color:#ef4444;">AI API Keys</a>)<br/>
+          1. Add your AI API keys (<a href="${PUBLIC_SITE_URL}/ai-api-keys" style="color:#ef4444;">AI API Keys</a>)<br/>
           2. Upload your first chart for analysis<br/>
-          3. Check your weekly plan on the <a href="https://veddbuild.com/weekly-strategy" style="color:#ef4444;">SS Engine</a>
+          3. Check your weekly plan on the <a href="${PUBLIC_SITE_URL}/weekly-strategy" style="color:#ef4444;">SS Engine</a>
         </p>
         <hr style="border:none;border-top:1px solid #1a1f2e;margin:32px 0;" />
         <p style="color:#4b5563;font-size:12px;margin:0;">
-          VEDD Trading AI · veddbuild.com<br/>
+          VEDD Trading AI · ${PUBLIC_SITE_HOST}<br/>
           You're receiving this because you created a VEDD account.
         </p>
       </div>
@@ -112,22 +113,22 @@ export async function sendSubscriptionConfirmation(to: string, name: string, pla
     subject: `You're on the ${planName} plan — VEDD`,
     html: `
       <div style="${baseStyle}">
-        <img src="https://veddbuild.com/assets/IMG_3645-7VdkjQiC.png" alt="VEDD" style="height:48px;margin-bottom:24px;" />
+        <img src="${PUBLIC_SITE_URL}/assets/IMG_3645-7VdkjQiC.png" alt="VEDD" style="height:48px;margin-bottom:24px;" />
         <h1 style="color:#fff;font-size:24px;font-weight:900;margin:0 0 8px;">Subscription confirmed ✓</h1>
         <p style="color:#9ca3af;font-size:15px;line-height:1.6;margin:0 0 8px;">
           Hi ${displayName}, your <strong style="color:#fff;">${planName}</strong> plan is now active.
           All features for your plan are unlocked.
         </p>
-        <a href="https://veddbuild.com/dashboard" style="display:inline-block;background:linear-gradient(135deg,#dc2626,#ef4444);color:#fff;font-weight:700;font-size:15px;padding:14px 28px;border-radius:12px;text-decoration:none;margin:24px 0 32px;">
+        <a href="${PUBLIC_SITE_URL}/dashboard" style="display:inline-block;background:linear-gradient(135deg,#dc2626,#ef4444);color:#fff;font-weight:700;font-size:15px;padding:14px 28px;border-radius:12px;text-decoration:none;margin:24px 0 32px;">
           Start Trading →
         </a>
         <p style="color:#6b7280;font-size:13px;margin:0;">
           Manage or cancel your subscription anytime at
-          <a href="https://veddbuild.com/subscription" style="color:#ef4444;">veddbuild.com/subscription</a>.
+          <a href="${PUBLIC_SITE_URL}/subscription" style="color:#ef4444;">${PUBLIC_SITE_HOST}/subscription</a>.
         </p>
         <hr style="border:none;border-top:1px solid #1a1f2e;margin:32px 0;" />
         <p style="color:#4b5563;font-size:12px;margin:0;">
-          VEDD Trading AI · veddbuild.com
+          VEDD Trading AI · ${PUBLIC_SITE_HOST}
         </p>
       </div>
     `,
@@ -141,7 +142,7 @@ export async function sendPasswordResetEmail(to: string, resetLink: string) {
     subject: 'Reset your VEDD password',
     html: `
       <div style="${baseStyle}">
-        <img src="https://veddbuild.com/assets/IMG_3645-7VdkjQiC.png" alt="VEDD" style="height:48px;margin-bottom:24px;" />
+        <img src="${PUBLIC_SITE_URL}/assets/IMG_3645-7VdkjQiC.png" alt="VEDD" style="height:48px;margin-bottom:24px;" />
         <h1 style="color:#fff;font-size:24px;font-weight:900;margin:0 0 8px;">Password reset</h1>
         <p style="color:#9ca3af;font-size:15px;line-height:1.6;margin:0 0 24px;">
           We received a request to reset your VEDD password.
@@ -158,7 +159,7 @@ export async function sendPasswordResetEmail(to: string, resetLink: string) {
         </p>
         <hr style="border:none;border-top:1px solid #1a1f2e;margin:32px 0;" />
         <p style="color:#4b5563;font-size:12px;margin:0;">
-          VEDD Trading AI · veddbuild.com
+          VEDD Trading AI · ${PUBLIC_SITE_HOST}
         </p>
       </div>
     `,

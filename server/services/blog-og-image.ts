@@ -5,6 +5,8 @@
 // in this codebase (certificate-service.ts, image-processor.ts) with the
 // same lazy-import-and-degrade-gracefully pattern reused here.
 
+import { PUBLIC_SITE_HOST } from '../site-url';
+
 function wrapText(ctx: any, text: string, maxWidth: number, maxLines: number): string[] {
   const words = text.split(' ');
   const lines: string[] = [];
@@ -95,7 +97,7 @@ export async function generateBlogOgImage(title: string, category: string): Prom
   ctx.fillStyle = 'rgba(255,255,255,0.4)';
   ctx.font = '20px Arial';
   ctx.textAlign = 'right';
-  ctx.fillText('veddbuild.com/blog', width - 72, height - 72);
+  ctx.fillText(`${PUBLIC_SITE_HOST}/blog`, width - 72, height - 72);
 
   return canvas.toBuffer('image/png');
 }

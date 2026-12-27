@@ -1,6 +1,6 @@
 /**
  * VEDD Ambassador Prime — Daily Growth Engine v4
- * Fault-tolerant daily content marketing automation for veddbuild.com
+ * Fault-tolerant daily content marketing automation for veddbuild.xyz
  * Runs at 09:00 UTC daily via setTimeout scheduler
  */
 import crypto from 'crypto';
@@ -22,12 +22,13 @@ import { eq, desc, sql as drizzleSql } from 'drizzle-orm';
 import { OpenAI } from 'openai';
 import { saveMarketBriefing, currentWeekStartDate, clampConfidenceBoost, type BriefingPair } from './ambassador-market-briefing';
 import { generateContentImage } from './image-generation';
+import { PUBLIC_SITE_URL, PUBLIC_SITE_HOST } from '../site-url';
 
 // ── Constants ────────────────────────────────────────────────────────────────
-const REFERRAL_LINK = 'https://veddbuild.com/auth?ref=DONCHISMKOS@GMAIL.COM511';
+const REFERRAL_LINK = `${PUBLIC_SITE_URL}/auth?ref=DONCHISMKOS@GMAIL.COM511`;
 const REPORT_EMAIL = 'donchismkos@gmail.com';
 const LINKEDIN_AUTHOR_URN = 'urn:li:person:tmH3fnyYMl';
-const VEDDBUILD_URL = 'https://veddbuild.com';
+const VEDDBUILD_URL = PUBLIC_SITE_URL;
 
 // Weekly themes (Mon=0 … Sun=6)
 const WEEKLY_THEMES: Record<number, { name: string; angle: string; modules: string[] }> = {
@@ -300,7 +301,7 @@ async function generateBatch1(theme: typeof WEEKLY_THEMES[0], redditContext: str
   communityPrompt: string;
   imagePrompt: string;
 }> {
-  const sys = `You are VEDD's daily growth ambassador. VEDD (veddbuild.com) is an AI-powered trading analysis platform. Your job is to generate high-converting social media content that drives traders to sign up.
+  const sys = `You are VEDD's daily growth ambassador. VEDD (${PUBLIC_SITE_HOST}) is an AI-powered trading analysis platform. Your job is to generate high-converting social media content that drives traders to sign up.
 Always include the referral link: ${REFERRAL_LINK}
 Theme today: ${theme.name} — ${theme.angle}`;
 
@@ -311,10 +312,10 @@ Return this exact JSON structure (no markdown, raw JSON only):
 {
   "tweet1": "engaging tweet under 270 chars with referral link",
   "tweet2": "different angle tweet under 270 chars with referral link",
-  "tweet3": "data/stat tweet under 270 chars with referral link",
+  "tweet3": "data/stat tweet under 270 chars with referral link — use ONLY a real number given in this prompt; if none was given, write a no-number discipline tweet. Never invent percentages, user counts, or success claims",
   "hookA": "curiosity hook variation A (1 punchy line)",
   "hookB": "pain-point hook variation B (1 punchy line)",
-  "hookC": "social proof hook variation C (1 punchy line)",
+  "hookC": "social proof hook variation C (1 punchy line) — never invent user counts, percentages, or success claims; real number from this prompt or no number",
   "ctaA": "CTA for hook A",
   "ctaB": "CTA for hook B",
   "ctaC": "CTA for hook C",
@@ -358,7 +359,7 @@ async function generateBatch2(theme: typeof WEEKLY_THEMES[0], redditContext: str
   igCaption3: string;
   bonusContent: string;
 }> {
-  const sys = `You are VEDD's LinkedIn & Instagram content strategist. VEDD (veddbuild.com) is an AI-powered trading platform. Generate professional, high-engagement content.
+  const sys = `You are VEDD's LinkedIn & Instagram content strategist. VEDD (${PUBLIC_SITE_HOST}) is an AI-powered trading platform. Generate professional, high-engagement content.
 Always include the referral link: ${REFERRAL_LINK}
 Theme: ${theme.name} — ${theme.angle}`;
 
@@ -476,7 +477,7 @@ async function generateWeeklyBriefing(redditContext: string, weeklyPairs: Weekly
   }
 
   const pairsList = weeklyPairs.map(p => `${p.symbol} (${p.direction}, featured ${p.mentionCount}x this week)`).join(', ');
-  const sys = `You are VEDD's market analyst, writing for traders using VEDD AI Trading Vault (veddbuild.com). Be specific and grounded — no generic hype.`;
+  const sys = `You are VEDD's market analyst, writing for traders using VEDD AI Trading Vault (${PUBLIC_SITE_HOST}). Be specific and grounded — no generic hype.`;
   const raw = await callAI(sys, `This week's most-featured trading pairs across VEDD users: ${pairsList}
 Community + news context: ${redditContext}
 
@@ -631,7 +632,7 @@ async function generateExtraPosts(
     ? `Today's devotional theme: "${devotional.theme}". Affirmation: "${devotional.affirmation}". Trading tie-in: ${devotional.tradingTieIn || 'discipline and patience compound over time'}.`
     : 'No devotional available today.';
 
-  const sys = `You are VEDD's content strategist writing three distinct short-form posts for veddbuild.com. Always include the referral link: ${REFERRAL_LINK}. Theme: ${theme.name} — ${theme.angle}. Never invent statistics — use only the real numbers given.`;
+  const sys = `You are VEDD's content strategist writing three distinct short-form posts for ${PUBLIC_SITE_HOST}. Always include the referral link: ${REFERRAL_LINK}. Theme: ${theme.name} — ${theme.angle}. Never invent statistics — use only the real numbers given.`;
   const raw = await callAI(sys, `Context:
 ${redditContext}
 

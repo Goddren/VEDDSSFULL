@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
+import { PUBLIC_SITE_URL, PUBLIC_SITE_HOST } from './site-url';
 
 interface CertificateData {
   holderName: string;
@@ -152,7 +153,7 @@ export async function generateCertificateImage(data: CertificateData): Promise<B
   ctx.fillStyle = '#ffffff30';
   ctx.font = '11px Arial';
   ctx.fillText('This certificate is blockchain-verified and tied to a VEDD TOKEN NFT', width / 2, 720);
-  ctx.fillText('Verify at: veddbuild.com/verify/' + data.certificateNumber, width / 2, 745);
+  ctx.fillText(`Verify at: ${PUBLIC_SITE_HOST}/verify/` + data.certificateNumber, width / 2, 745);
 
   ctx.fillStyle = '#ffd70030';
   ctx.font = 'bold 120px Arial';
@@ -171,7 +172,7 @@ export function generateNFTMetadata(data: CertificateData, imageUrl: string): NF
     symbol: 'VEDD-AMB',
     description: `Official VEDD AI Ambassador Certification awarded to ${data.holderName} for completing the Ambassador Training Program. This NFT certifies the holder as a verified VEDD AI Ambassador with full platform knowledge and content creation capabilities. "Vous Etes Des Dieux" - You Are Gods.`,
     image: imageUrl,
-    external_url: `https://veddbuild.com/verify/${data.certificateNumber}`,
+    external_url: `${PUBLIC_SITE_URL}/verify/${data.certificateNumber}`,
     attributes: [
       { trait_type: 'Certificate Type', value: 'Ambassador' },
       { trait_type: 'Holder Name', value: data.holderName },
