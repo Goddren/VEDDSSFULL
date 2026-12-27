@@ -14030,9 +14030,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "23160e75-dirty";
-    BUILD_BRANCH = "feat/hy41-shadow-test";
-    BUILT_AT = "2026-12-26T03:47:29.667Z";
+    BUILD_COMMIT = "5048120b-dirty";
+    BUILD_BRANCH = "feat/delta-profile-node-shadow";
+    BUILT_AT = "2026-12-27T02:10:36.270Z";
   }
 });
 
@@ -91845,11 +91845,14 @@ var init_london_macro = __esm({
 // server/services/volume-profile-exhaustion.ts
 var volume_profile_exhaustion_exports = {};
 __export(volume_profile_exhaustion_exports, {
+  DELTA_DEEP_IMBALANCE: () => DELTA_DEEP_IMBALANCE,
+  DELTA_STRATEGY: () => DELTA_STRATEGY,
   VP_LANE_QUALITY: () => VP_LANE_QUALITY,
   VP_MIN_ARM: () => VP_MIN_ARM,
   VP_MIN_CELL: () => VP_MIN_CELL,
   VP_STRATEGY: () => VP_STRATEGY,
   absorptionStamp: () => absorptionStamp,
+  deltaProfileStamp: () => deltaProfileStamp,
   ensureVolumeProfileTables: () => ensureVolumeProfileTables,
   exhaustionStamp: () => exhaustionStamp,
   getVolumeProfile: () => getVolumeProfile,
@@ -91916,6 +91919,81 @@ function pocHoldCohort(exhaustion, absorption) {
   if (exhaustion === "unknown" || absorption === "unknown") return "unknown";
   return "no_setup";
 }
+function deltaProfileStamp(input) {
+  const bins = (input.bins || []).filter((b) => num20(b.price) != null && num20(b.volume) != null).map((b) => ({
+    price: Number(b.price),
+    volume: Number(b.volume),
+    buy: b.buyVolume != null && Number.isFinite(Number(b.buyVolume)) ? Number(b.buyVolume) : null,
+    sell: b.sellVolume != null && Number.isFinite(Number(b.sellVolume)) ? Number(b.sellVolume) : null,
+    delta: b.delta != null && Number.isFinite(Number(b.delta)) ? Number(b.delta) : null
+  }));
+  const unknown = {
+    nodePrice: null,
+    nodeShare: null,
+    nodeIsPoc: null,
+    hvnCount: 0,
+    imbalance: null,
+    aggression: "unknown",
+    deltaQuality: "delta_unknown",
+    divergence: "unknown",
+    cohort: "unknown",
+    confirmation: "unknown"
+  };
+  if (bins.length < 3) return unknown;
+  const total = bins.reduce((a, b) => a + b.volume, 0);
+  if (total <= 0) return unknown;
+  const vols = [...bins.map((b) => b.volume)].sort((a, b) => a - b);
+  const median2 = vols[Math.floor(vols.length / 2)] || 0;
+  const hvns = bins.filter((b) => b.volume / total >= 0.1 && b.volume >= 1.5 * median2);
+  const poolBins = hvns.length ? hvns : [bins.reduce((a, b) => b.volume > a.volume ? b : a)];
+  const price = num20(input.price);
+  const node = price != null ? poolBins.reduce((a, b) => Math.abs(b.price - price) < Math.abs(a.price - price) ? b : a) : poolBins.reduce((a, b) => b.volume > a.volume ? b : a);
+  let imbalance = null, deltaQuality = "delta_unknown";
+  if (node.buy != null && node.sell != null && node.buy + node.sell > 0) {
+    imbalance = r32((node.buy - node.sell) / (node.buy + node.sell));
+    deltaQuality = "footprint";
+  } else if (node.delta != null && node.volume > 0) {
+    imbalance = r32(Math.max(-1, Math.min(1, node.delta / node.volume)));
+    deltaQuality = "delta_proxy";
+  }
+  const aggression = imbalance == null ? "unknown" : imbalance <= -DELTA_DEEP_IMBALANCE ? "deep_red" : imbalance >= DELTA_DEEP_IMBALANCE ? "deep_green" : "balanced";
+  let divergence2 = "unknown", cohort = "unknown", confirmation = "unknown";
+  if (aggression === "deep_red") {
+    if (input.madeLowerLow === false) {
+      divergence2 = "sellers_absorbed_no_lower_low";
+      confirmation = input.pushedUpFromNode === true ? "confirmed_push_up" : input.pushedUpFromNode === false ? "unconfirmed" : "unknown";
+      cohort = confirmation === "confirmed_push_up" ? "delta_node_absorption_long_confirmed" : "delta_node_absorption_long";
+    } else if (input.madeLowerLow === true) {
+      divergence2 = "aggression_accepted_down";
+      cohort = "aggression_accepted_down_stay_out";
+    }
+  } else if (aggression === "deep_green") {
+    if (input.madeHigherHigh === false) {
+      divergence2 = "buyers_absorbed_no_higher_high";
+      confirmation = input.pushedDownFromNode === true ? "confirmed_push_down" : input.pushedDownFromNode === false ? "unconfirmed" : "unknown";
+      cohort = confirmation === "confirmed_push_down" ? "delta_node_absorption_short_confirmed" : "delta_node_absorption_short";
+    } else if (input.madeHigherHigh === true) {
+      divergence2 = "aggression_accepted_up";
+      cohort = "aggression_accepted_up_stay_out";
+    }
+  } else if (aggression === "balanced") {
+    divergence2 = "no_deep_aggression";
+    cohort = "no_delta_setup";
+  }
+  const poc = num20(input.poc);
+  return {
+    nodePrice: node.price,
+    nodeShare: r32(node.volume / total),
+    nodeIsPoc: poc != null ? node.price === poc : null,
+    hvnCount: hvns.length,
+    imbalance,
+    aggression,
+    deltaQuality,
+    divergence: divergence2,
+    cohort,
+    confirmation
+  };
+}
 function pocHoldPlan(input) {
   const poc = num20(input.poc), atr3 = num20(input.atr);
   const side = String(input.side || "").toLowerCase();
@@ -91936,7 +92014,15 @@ function ensureVolumeProfileTables() {
       val double precision, atr double precision, volume_ratio double precision,
       delta_proxy double precision, position text, rubber_band text,
       exhaustion text, absorption text, cohort text, volume_quality text,
-      stamped_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS volume_profile_stamps_at ON volume_profile_stamps (stamped_at DESC)`)).then(() => void 0).catch((e) => {
+      stamped_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`ALTER TABLE volume_profile_stamps
+        ADD COLUMN IF NOT EXISTS delta_node_price double precision,
+        ADD COLUMN IF NOT EXISTS delta_node_share double precision,
+        ADD COLUMN IF NOT EXISTS delta_imbalance double precision,
+        ADD COLUMN IF NOT EXISTS delta_aggression text,
+        ADD COLUMN IF NOT EXISTS delta_quality text,
+        ADD COLUMN IF NOT EXISTS delta_divergence text,
+        ADD COLUMN IF NOT EXISTS delta_cohort text,
+        ADD COLUMN IF NOT EXISTS delta_confirmation text`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS volume_profile_stamps_at ON volume_profile_stamps (stamped_at DESC)`)).then(() => void 0).catch((e) => {
       _ensured24 = null;
       throw e;
     });
@@ -91952,12 +92038,14 @@ function stampVolumeProfile(input) {
     madeNewExtreme: input.madeNewExtreme
   });
   const { absorption } = absorptionStamp(input);
+  const delta = deltaProfileStamp({ price: input.price, poc: input.poc, bins: input.deltaBins, madeLowerLow: input.madeLowerLow, madeHigherHigh: input.madeHigherHigh, pushedUpFromNode: input.pushedUpFromNode, pushedDownFromNode: input.pushedDownFromNode });
   return ensureVolumeProfileTables().then(() => pool.query(
     `INSERT INTO volume_profile_stamps
          (lane, symbol, direction, price, poc, vah, val, atr, volume_ratio,
           delta_proxy, position, rubber_band, exhaustion, absorption, cohort,
-          volume_quality)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+          volume_quality, delta_node_price, delta_node_share, delta_imbalance,
+          delta_aggression, delta_quality, delta_divergence, delta_cohort, delta_confirmation)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
     [
       input.lane,
       input.symbol ?? null,
@@ -91974,7 +92062,15 @@ function stampVolumeProfile(input) {
       exhaustion,
       absorption,
       pocHoldCohort(exhaustion, absorption),
-      vpLaneQuality(input.lane)
+      vpLaneQuality(input.lane),
+      delta.nodePrice,
+      delta.nodeShare,
+      delta.imbalance,
+      delta.aggression,
+      delta.deltaQuality,
+      delta.divergence,
+      delta.cohort,
+      delta.confirmation
     ]
   )).then(() => void 0).catch(() => {
   });
@@ -92004,7 +92100,8 @@ async function getVolumeProfile(userId, days = 90) {
       exhaustion,
       absorption,
       cohort: pocHoldCohort(exhaustion, absorption),
-      deltaLabel: p2.deltaLabel ?? "delta_unknown"
+      deltaLabel: p2.deltaLabel ?? "delta_unknown",
+      delta: deltaProfileStamp({ price: p2.price, poc: p2.poc })
     };
   };
   try {
@@ -92130,12 +92227,15 @@ async function getVolumeProfile(userId, days = 90) {
   out.counts.pocKnown = deduped.filter((r) => r.poc.position !== "unknown").length;
   out.counts.exhaustionKnown = deduped.filter((r) => r.exhaustion !== "unknown").length;
   out.counts.absorptionKnown = deduped.filter((r) => r.absorption !== "unknown").length;
+  out.counts.deltaKnown = deduped.filter((r) => r.delta.aggression !== "unknown").length;
   const asRows = deduped;
   out.position = aggregateCells(asRows, (r) => `${r.lane}:${r.poc.position}`, VP_MIN_CELL);
   out.rubberBand = aggregateCells(asRows, (r) => `${r.lane}:${r.poc.rubberBand}`, VP_MIN_CELL);
   out.exhaustion = aggregateCells(asRows, (r) => `${r.lane}:${r.exhaustion}`, VP_MIN_CELL);
   out.absorption = aggregateCells(asRows, (r) => `${r.lane}:${r.absorption}`, VP_MIN_CELL);
   out.pocHold = aggregateCells(asRows, (r) => `${r.lane}:${r.cohort}`, VP_MIN_ARM);
+  out.deltaNode = aggregateCells(asRows, (r) => `${r.lane}:${r.delta.aggression}:${r.delta.deltaQuality}`, VP_MIN_CELL);
+  out.deltaCohort = aggregateCells(asRows, (r) => `${r.lane}:${r.delta.cohort}`, VP_MIN_ARM);
   out.baseline = aggregateCells(
     deduped.filter((r) => BASELINE_STRATEGIES.has(r.strategy)),
     (r) => `${r.lane}:${r.strategy}`,
@@ -92156,22 +92256,37 @@ async function getVolumeProfile(userId, days = 90) {
       });
     } catch {
     }
+    try {
+      await registerTrial({
+        userId,
+        lane,
+        strategy: DELTA_STRATEGY,
+        kind: "delta_profile_node",
+        variantKey: `volume_profile:${lane}:delta_node`,
+        hypothesis: `${lane} (${vpLaneQuality(lane)}): deep delta aggression into a high-volume node with no price progress (deep red, no lower low / deep green, no higher high) = absorption divergence; push-away confirms; deep aggression WITH progress = accepted, stay out. Volume gave the level, delta gave the side`,
+        sampleTarget: VP_MIN_ARM,
+        stopRule: "forward shadow only; no gate/sizing/live/auto use without 50 fresh closes + owner tap",
+        params: { lane, volumeQuality: vpLaneQuality(lane), deepImbalance: DELTA_DEEP_IMBALANCE, cellFloor: VP_MIN_CELL }
+      });
+    } catch {
+    }
   }
   const hold = out.pocHold.filter((c) => c.key.includes("poc_hold_") && c.key.endsWith("_setup"));
   const holdN = hold.reduce((s, c) => s + c.n, 0);
-  out.verdict = !deduped.length ? "No closes in window \u2014 honest zero, nothing claimed." : out.counts.exhaustionKnown === 0 && out.counts.absorptionKnown === 0 ? `Deduped closes Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / FX ${out.counts.fx} (proxy-volume) / Sol ${out.counts.sol}; POC position known on ${out.counts.pocKnown}. Exhaustion/absorption known on 0 \u2014 push volumes and heavy-at-POC were never stored, so POC-hold reads unknown until candidate stamps land. Nothing proven either way.` : hold.some((c) => c.meetsFloor) ? `POC-hold setup floored in a lane (n=${holdN} total) \u2014 shadow evidence only, forward cohort + owner tap before any live talk.` : `POC-hold setup n=${holdN} below ${VP_MIN_ARM} floor per lane \u2014 no claim yet. Slice-through stays its own stay-out cohort.`;
+  out.verdict = !deduped.length ? "No closes in window \u2014 honest zero, nothing claimed." : out.counts.exhaustionKnown === 0 && out.counts.absorptionKnown === 0 ? `Deduped closes Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / FX ${out.counts.fx} (proxy-volume) / Sol ${out.counts.sol}; POC position known on ${out.counts.pocKnown}. Exhaustion/absorption known on 0 \u2014 push volumes and heavy-at-POC were never stored, delta-profile known on ${out.counts.deltaKnown} (per-bin delta never stored) \u2014 POC-hold/delta-node read unknown until candidate stamps land. Nothing proven either way.` : hold.some((c) => c.meetsFloor) ? `POC-hold setup floored in a lane (n=${holdN} total) \u2014 shadow evidence only, forward cohort + owner tap before any live talk.` : `POC-hold setup n=${holdN} below ${VP_MIN_ARM} floor per lane \u2014 no claim yet. Slice-through stays its own stay-out cohort.`;
   return out;
 }
 function volumeProfileHealth() {
   return {
     enabled: volumeProfileOn(),
     strategy: VP_STRATEGY,
+    deltaStrategy: DELTA_STRATEGY,
     floors: { cell: VP_MIN_CELL, arm: VP_MIN_ARM },
     laneQuality: VP_LANE_QUALITY,
-    note: "Volume profile exhaustion/absorption shadow: POC/VAH/VAL + rubber-band, 3-push declining-volume exhaustion, heavy-at-POC absorption vs slice-through, POC-hold cohort \u2014 Kalshi real volume first, FX proxy-volume, Sol DEX caution, read-only, VOLUME_PROFILE=off kills"
+    note: "Volume + delta profile shadow: POC/VAH/VAL, exhaustion, absorption, POC-hold + delta-node absorption (HVN, deep red/green no-progress divergence, push-away confirmation, footprint vs proxy) \u2014 Kalshi real volume first, FX proxy-volume, Sol DEX caution, read-only, VOLUME_PROFILE=off kills"
   };
 }
-var volumeProfileOn, VP_MIN_CELL, VP_MIN_ARM, VP_STRATEGY, VP_LANE_QUALITY, vpLaneQuality, num20, r32, _ensured24, emptyReport4, BASELINE_STRATEGIES, ctxNum2;
+var volumeProfileOn, VP_MIN_CELL, VP_MIN_ARM, VP_STRATEGY, DELTA_STRATEGY, DELTA_DEEP_IMBALANCE, VP_LANE_QUALITY, vpLaneQuality, num20, r32, _ensured24, emptyReport4, BASELINE_STRATEGIES, ctxNum2;
 var init_volume_profile_exhaustion = __esm({
   "server/services/volume-profile-exhaustion.ts"() {
     "use strict";
@@ -92182,6 +92297,8 @@ var init_volume_profile_exhaustion = __esm({
     VP_MIN_CELL = 30;
     VP_MIN_ARM = 50;
     VP_STRATEGY = "poc_hold_absorption";
+    DELTA_STRATEGY = "delta_node_absorption";
+    DELTA_DEEP_IMBALANCE = 0.6;
     VP_LANE_QUALITY = {
       kalshi_perp: "real_exchange_volume",
       crypto: "real_traded_volume_delta_proxy",
@@ -92210,7 +92327,8 @@ var init_volume_profile_exhaustion = __esm({
         fxCandidates: 0,
         pocKnown: 0,
         exhaustionKnown: 0,
-        absorptionKnown: 0
+        absorptionKnown: 0,
+        deltaKnown: 0
       },
       position: [],
       rubberBand: [],
@@ -92218,8 +92336,11 @@ var init_volume_profile_exhaustion = __esm({
       absorption: [],
       pocHold: [],
       baseline: [],
+      deltaNode: [],
+      deltaCohort: [],
+      deltaStrategy: DELTA_STRATEGY,
       verdict: "No closes in window \u2014 honest zero, nothing claimed.",
-      note: "shadow only: POC/VAH/VAL + rubber-band, exhaustion (3 declining pushes), absorption (heavy at POC, holds vs slice-through), POC-hold cohort; Kalshi real volume first, FX proxy-volume, Sol DEX caution; unknown stays unknown; VOLUME_PROFILE=off kills"
+      note: "shadow only: POC/VAH/VAL + rubber-band, exhaustion, absorption, POC-hold + delta-profile node absorption (per-bin delta beside volume, HVN, deep red/green no-progress divergence, push-away confirmation, footprint vs proxy labeled); Kalshi real volume first, FX proxy-volume, Sol DEX caution; unknown stays unknown; VOLUME_PROFILE=off kills"
     });
     BASELINE_STRATEGIES = /* @__PURE__ */ new Set([
       "volume_profile",
