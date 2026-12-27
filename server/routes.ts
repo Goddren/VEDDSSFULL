@@ -21,6 +21,7 @@ import { storage } from "./storage";
 import { User, userApiKeys, users, subscriptionPlans, optionsEngineTrades } from "@shared/schema";
 import { safeDisplayName } from "@shared/display-name";
 import { COURSE14_NARRATION } from "@shared/course14-narration";
+import { streetNarration } from "@shared/claude-street-school";
 import { journeyNarrationText } from "@shared/journey-narration";
 import { TOKEN_REWARDS, REFERRAL_SUBSCRIPTION_BASE_CREDITS, tierCommissionCredits, resolveAmbassadorTier } from "@shared/token-rewards";
 import { ACADEMY_COURSES, ACADEMY_LESSONS, ACADEMY_PROOF_LINE, COURSE14_PROOF_LINE, ORG_NAME, OUTCOMES_EMPTY_STATE, TESTIMONIAL_EMPTY_STATE } from "@shared/academy-proof";
@@ -34172,6 +34173,23 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
       createReadStream(file).pipe(res);
     } catch (err: any) {
       console.warn('[course14-narration] failed:', err?.message);
+      res.status(503).json({ error: "G's voice is warming up — try Listen again in a minute." });
+    }
+  });
+
+  // GET Street School G-voice narration (Dec 26, 2026): canonical shared
+  // street text, generated+cached mp3, never robotic fallback.
+  app.get("/api/academy/street-school/:course/:lesson/narration", async (req, res) => {
+    try {
+      const text = streetNarration(req.params.course, req.params.lesson);
+      if (!text) return res.status(404).json({ error: 'No such lesson' });
+      const { ensureGVoiceNarration } = await import('./services/devotional-narration');
+      const file = await ensureGVoiceNarration(`street-school-${req.params.course}-${req.params.lesson}`, text);
+      res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=86400' });
+      const { createReadStream } = await import('fs');
+      createReadStream(file).pipe(res);
+    } catch (err: any) {
+      console.warn('[street-school-narration] failed:', err?.message);
       res.status(503).json({ error: "G's voice is warming up — try Listen again in a minute." });
     }
   });
