@@ -6,7 +6,7 @@
 import { readFileSync } from 'fs';
 import {
   VP_MIN_ARM, VP_MIN_CELL, VP_STRATEGY, volumeProfileOn, vpLaneQuality,
-  pocStamp, exhaustionStamp, absorptionStamp, pocHoldCohort, pocHoldPlan,
+  pocStamp, exhaustionStamp, absorptionStamp, pocHoldCohort, pocHoldPlan, deltaProfileStamp, DELTA_STRATEGY,
 } from '../server/services/volume-profile-exhaustion';
 
 let pass = 0, fail = 0;
@@ -90,7 +90,23 @@ ok('kalshi first in svc', svc.indexOf('kalshi_perp_shadow_trades') < svc.indexOf
 ok('stamp writer not wired honest', svc.includes('NOT wired into any entry'));
 ok('trials per lane', svc.includes("['kalshi_perp', 'crypto', 'fx', 'sol']"));
 const sw = readFileSync('client/public/sw.js', 'utf8');
-ok('sw v440', sw.includes('vedd-v440'));
+ok('sw v445', sw.includes('vedd-v445'));
+ok('panel delta lines', panel.includes('Delta at node') && panel.includes('deltaCohort'));
+ok('delta trial strategy', DELTA_STRATEGY === 'delta_node_absorption' && svc.includes('delta_node_absorption'));
+// Delta profile: deep red at HVN, no lower low = absorbed long; push up confirms
+const bins=[{price:98,volume:100,buyVolume:50,sellVolume:50},{price:99,volume:100,buyVolume:50,sellVolume:50},{price:100,volume:600,buyVolume:60,sellVolume:540},{price:101,volume:100,buyVolume:50,sellVolume:50},{price:102,volume:100,buyVolume:50,sellVolume:50}];
+const dLong=deltaProfileStamp({price:100,poc:100,bins,madeLowerLow:false,pushedUpFromNode:true});
+ok('delta node HVN poc', dLong.nodePrice===100 && dLong.nodeIsPoc===true && dLong.hvnCount>=1);
+ok('deep red footprint', dLong.aggression==='deep_red' && dLong.deltaQuality==='footprint' && (dLong.imbalance??0)<=-0.6);
+ok('sellers absorbed confirmed long', dLong.cohort==='delta_node_absorption_long_confirmed' && dLong.confirmation==='confirmed_push_up');
+ok('deep red lower low stay out', deltaProfileStamp({price:100,bins,madeLowerLow:true}).cohort==='aggression_accepted_down_stay_out');
+const binsG=bins.map(b=>({...b,buyVolume:b.sellVolume,sellVolume:b.buyVolume}));
+ok('deep green no higher high short', deltaProfileStamp({price:100,bins:binsG,madeHigherHigh:false}).cohort==='delta_node_absorption_short');
+ok('deep green higher high stay out', deltaProfileStamp({price:100,bins:binsG,madeHigherHigh:true}).cohort==='aggression_accepted_up_stay_out');
+ok('delta missing progress unknown cohort', deltaProfileStamp({price:100,bins}).cohort==='unknown');
+ok('no bins delta unknown', deltaProfileStamp({price:100}).aggression==='unknown');
+const proxyBins=bins.map(b=>({price:b.price,volume:b.volume,delta:(b.buyVolume-b.sellVolume)}));
+ok('signed delta labeled proxy', deltaProfileStamp({price:100,bins:proxyBins,madeLowerLow:false}).deltaQuality==='delta_proxy');
 
 console.log(`check-volume-profile: ${pass} pass, ${fail} fail`);
 if (fail) process.exit(1);
