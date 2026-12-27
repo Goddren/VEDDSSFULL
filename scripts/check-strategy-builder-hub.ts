@@ -30,11 +30,12 @@ import {
 import {
   studioCopilotEnabled, sanitizeCopilotAction, sanitizeCopilotSuggestions,
   applyCopilotAction as applyServer, COPILOT_ACTION_KINDS, COPILOT_ACTIONS_BRIEF,
+  LOGIC_PACKS, sanitizeBacktestInput, diagnoseBacktest,
 } from '../server/services/studio-copilot';
 import { ABBA_STRATEGY_SPEC_FORMAT } from '../server/services/abba-strategy-create';
 import { BLOCK_EDUCATION, CANDLE_EDUCATION, PATTERN_EDUCATION, LIBRARY_CATEGORIES } from '../client/src/lib/block-education';
 import { analyzeStrategyHealth } from '../client/src/lib/strategy-health';
-import { applyCopilotAction as applyClient } from '../client/src/lib/studio-copilot';
+import { applyCopilotAction as applyClient, proofMonitor } from '../client/src/lib/studio-copilot';
 import { defaultBuilderSpec } from '../client/src/lib/strategy-spec';
 
 let pass = 0, fail = 0;
@@ -223,6 +224,79 @@ const ids = (spec: StrategySpec) => analyzeStrategyHealth(spec).map((f) => f.id)
     studio.includes('StrategyHealthPanel') && studio.includes('AbbaCopilotPanel') && studio.includes('Strategy Builder Hub'));
   const builder = src('client/src/components/trading/strategy-builder.tsx');
   check('E18 builder picker is the library now', builder.includes('BlockLibrary') && builder.includes('BlockEduDetails'));
+
+  // ── F. Dec 25–26 logic packs + backtest loss diagnosis ──────────
+  check('F1 sanitizer keeps known packs, drops unknown',
+    eq(sanitizeCopilotAction({ kind: 'add_logic_pack', pack: 'amd' }), { kind: 'add_logic_pack', pack: 'amd' })
+    && sanitizeCopilotAction({ kind: 'add_logic_pack', pack: 'moon' }) === null);
+  check('F2 brief names every logic pack', LOGIC_PACKS.every((pk) => COPILOT_ACTIONS_BRIEF.includes(pk)));
+  for (const pack of LOGIC_PACKS) {
+    const a = { kind: 'add_logic_pack', pack } as const;
+    const s1 = applyServer(spec, a as any);
+    const s2 = applyClient(spec, a as any);
+    check(`F3 pack ${pack}: server/client parity + Studio-valid + gate added`,
+      !!s1 && eq(s1, s2) && validateStrategySpec(s1!).ok === true
+      && s1!.entryLong.conditions.length > spec.entryLong.conditions.length
+      && s1!.entryShort.conditions.length > spec.entryShort.conditions.length,
+      s1 ? (validateStrategySpec(s1!).ok ? '' : 'invalid result') : 'server returned null');
+    check(`F4 pack ${pack}: second apply is a no-op refuse`,
+      !!s1 && applyServer(s1!, a as any) === null);
+  }
+  const orSpec = baseSpec();
+  orSpec.entryLong = { logic: 'OR', conditions: orSpec.entryLong.conditions };
+  check('F5 pack refuses OR-group entry (never rewrites logic)',
+    applyServer(orSpec, { kind: 'add_logic_pack', pack: 'volume_profile_poc' }) === null);
+  const emptySide = baseSpec();
+  emptySide.entryShort = { logic: 'AND', conditions: [] };
+  check('F6 pack refuses empty entry side (never creates an entry)',
+    applyServer(emptySide, { kind: 'add_logic_pack', pack: 'vwap_band' }) === null);
+
+  // Diagnosis fixture: 40 trades, shorts + London bleeding, stops dominant.
+  const mkTrade = (side: 'long' | 'short', hourUtc: number, pips: number, exitReason: string, i: number) => ({
+    side, entryTime: Date.UTC(2026, 11, 1 + (i % 20), hourUtc), exitTime: Date.UTC(2026, 11, 1 + (i % 20), hourUtc + 1),
+    entryIndex: i * 10, exitIndex: i * 10 + 3, entryPrice: 1.1, exitPrice: 1.1,
+    pips, pnl: pips * 1, exitReason,
+  });
+  const fixtureTrades = [
+    ...Array.from({ length: 10 }, (_, i) => mkTrade('long', 14, 30, 'take_profit', i)),
+    ...Array.from({ length: 10 }, (_, i) => mkTrade('long', 14, -20, 'stop_loss', 10 + i)),
+    ...Array.from({ length: 15 }, (_, i) => mkTrade('short', 9, -25, 'stop_loss', 20 + i)),
+    ...Array.from({ length: 5 }, (_, i) => mkTrade('short', 9, 20, 'take_profit', 35 + i)),
+  ];
+  const bt = sanitizeBacktestInput({ stats: { totalTrades: 40, maxDrawdownPct: 18 }, trades: fixtureTrades });
+  check('F7 backtest input sanitizes, junk trades dropped',
+    !!bt && bt.trades.length === 40
+    && sanitizeBacktestInput({ trades: [{ side: 'up', exitReason: 'moon', entryTime: 'x', pips: 1, pnl: 1 }] })!.trades.length === 0
+    && sanitizeBacktestInput(null) === null);
+  const diag = diagnoseBacktest(spec, bt!);
+  const shortCohort = diag.cohorts.find((c) => c.label === 'Shorts');
+  check('F8 diagnosis cohorts exact (shorts 20, 25% wins, -275 pips)',
+    !!shortCohort && shortCohort.n === 20 && shortCohort.winRate === 25 && shortCohort.netPips === -275,
+    JSON.stringify(shortCohort));
+  check('F9 headline names the biggest leak + sample note honest',
+    diag.headline.includes('Biggest leak') && diag.sampleNote.includes('50'));
+  check('F10 hints are vetted actions only, loss-driven first',
+    diag.hints.length >= 2 && diag.hints.length <= 4
+    && diag.hints.every((h) => !h.action || !!applyServer(spec, h.action as any)));
+  const small = diagnoseBacktest(spec, sanitizeBacktestInput({ stats: {}, trades: fixtureTrades.slice(0, 5) })!);
+  check('F11 small sample says too small to trust', small.sampleNote.includes('too small'));
+  const panel2 = src('client/src/components/trading/abba-copilot-panel.tsx');
+  check('F12 panel sends backtest, renders diagnosis + packs + save/rerun',
+    panel2.includes('backtest: backtest') && panel2.includes('ABBA backtest diagnosis')
+    && panel2.includes('LOGIC_PACKS') && panel2.includes('onSave') && panel2.includes('onRerun'));
+  check('F13 Studio renders ABBA on Results with staleness guard',
+    studio.includes('backtestStale') && studio.includes('btSpecKey'));
+  const mon = proofMonitor(spec as any, { stats: { totalTrades: 40, winRate: 45, netPips: 120, profitFactor: 1.3, maxDrawdownPct: 9 }, trades: fixtureTrades });
+  check('F14 proof monitor: guards/stamps/grade/trades-until-live/ETA',
+    mon.guards.length === 6 && mon.stamps.length === 6
+    && mon.screenRemaining === 10 && mon.forwardRemaining === 50
+    && mon.totalTradesUntilLive === 60 && mon.grade !== '—'
+    && mon.etaDays != null && mon.etaDays > 0 && mon.nextBar.includes('50'),
+    JSON.stringify(mon));
+  const mon0 = proofMonitor(spec as any, null);
+  check('F15 proof monitor without backtest is honest (no grade, full bar)',
+    mon0.grade === '—' && mon0.totalTradesUntilLive === 100 && mon0.etaDays === null);
+  check('F16 panel renders proof monitor', panel2.includes('Proof monitor') && panel2.includes('trades until live bar'));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

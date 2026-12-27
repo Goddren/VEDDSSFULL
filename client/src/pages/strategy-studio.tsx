@@ -836,6 +836,9 @@ export default function StrategyStudio() {
   const [spec, setSpec] = useState<StrategySpec | null>(null);
   const [savedId, setSavedId] = useState<number | null>(null);
   const [realResults, setRealResults] = useState<any | null>(null);
+  // Which exact draft the last backtest ran — ABBA only grades trades
+  // that belong to the current draft, never stale ones.
+  const [btSpecKey, setBtSpecKey] = useState<string | null>(null);
   const [btError, setBtError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isGeneratingEa, setIsGeneratingEa] = useState<boolean>(false);
@@ -1043,6 +1046,7 @@ export default function StrategyStudio() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.error || 'Backtest failed');
       setRealResults(data);
+      setBtSpecKey(JSON.stringify(spec));
       setCurrentStep('results');
       toast({
         title: 'Backtest complete',
@@ -1612,6 +1616,10 @@ export default function StrategyStudio() {
                   <AbbaCopilotPanel
                     spec={spec}
                     onApplySpec={(s) => { setSpec(s); setSymbol(s.symbol); setTimeframe(s.timeframe); }}
+                    backtest={realResults}
+                    backtestStale={!!realResults && btSpecKey !== JSON.stringify(spec)}
+                    onSave={handleSaveStrategy}
+                    onRerun={() => setCurrentStep('backtest')}
                   />
                 </div>
               </div>
@@ -1965,6 +1973,17 @@ export default function StrategyStudio() {
                     </div>
                   </CardFooter>
                 </Card>
+
+                {spec && (
+                  <AbbaCopilotPanel
+                    spec={spec}
+                    onApplySpec={(s) => { setSpec(s); setSymbol(s.symbol); setTimeframe(s.timeframe); }}
+                    backtest={realResults}
+                    backtestStale={btSpecKey !== JSON.stringify(spec)}
+                    onSave={handleSaveStrategy}
+                    onRerun={handleRunBacktest}
+                  />
+                )}
 
                 {/* ── Deploy + Strategy Brain (Stage 5) ── */}
                 <Card>
