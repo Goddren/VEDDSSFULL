@@ -14030,9 +14030,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "6827d638-dirty";
-    BUILD_BRANCH = "feat/direction-entry-timeframe-shadow";
-    BUILT_AT = "2026-12-28T02:22:33.194Z";
+    BUILD_COMMIT = "a602d500-dirty";
+    BUILD_BRANCH = "feat/guards-visual-setup";
+    BUILT_AT = "2026-12-28T19:41:33.932Z";
   }
 });
 

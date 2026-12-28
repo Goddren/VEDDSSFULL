@@ -6,6 +6,7 @@ import { InfoExplainer } from "@/components/info-explainer";
 import { ShadowLiveToggleRow, type ShadowBarItem } from "@/components/shadow-live-toggle";
 import { countGuardActions, countAiFailures, countStoodDown, isAiHealthKind } from "@/lib/guard-kinds";
 import { stripProcTags } from "@/lib/crypto-display";
+import { VisualSummary, ProgressBar, KnownBar, WouldBeBar, FireBar, GradeSepMeter, SeeDetails, CellBars, statusFromEvidence } from "@/components/guards-visual";
 
 // Aggregate CONSECUTIVE identical log entries (same kind + symbol + detail)
 // into one row with a ×N count. The guard log used to repeat the identical
@@ -132,9 +133,16 @@ export function SkippedTradesPanel({ className = "" }: { className?: string }) {
           <p>Skips are the system working as designed, not missed chances by default. If one guard seems to skip everything, check its would-be results in Guard fire rates — blocked trades are scored later against real prices.</p>
         </InfoExplainer>}
       />
+      <VisualSummary
+        status={events.length ? "protecting" : "unknown"}
+        headline={events.length ? `Bouncer turned away ${events.reduce((s, e) => s + e.aggCount, 0)} trade${events.reduce((s, e) => s + e.aggCount, 0) === 1 ? "" : "s"} lately` : "No trades turned away lately"}
+        mean="These are trades the engine wanted, but a guard said hold on — chasing a moved price, fighting the bigger trend, a range day. A skip is the system working, not a missed bag by default."
+        next="Check Guard fire rates below — blocked trades get scored later, so u can see if each bouncer is protecting u or choking winners."
+      />
       {!events.length ? (
         <p className="text-[11px] text-gray-500 py-2">No skipped trades recently.</p>
       ) : (
+        <SeeDetails>
         <div className="space-y-1.5 max-h-64 overflow-y-auto overflow-x-hidden pr-1">
           {events.map((e) => (
             <div key={e.id} className="text-[10px] rounded-lg bg-black/20 px-2 py-1.5 break-words">
@@ -147,6 +155,7 @@ export function SkippedTradesPanel({ className = "" }: { className?: string }) {
             </div>
           ))}
         </div>
+        </SeeDetails>
       )}
     </div>
   );
@@ -206,6 +215,20 @@ export function GuardFireRatesPanel({ className = "" }: { className?: string }) 
           <p>• Blocked trades losing on average → the guard is <b>earning its keep</b>.<br/>• Blocked trades winning on average → that guard may be <b>too tight</b> and worth loosening.<br/>• Near zero → mixed; leave it alone.</p>
         </InfoExplainer>}
       />
+      <VisualSummary
+        status={statusFromEvidence({ failing: aiFails > 0 && aiFails >= Math.max(guardActions, 1), resolved: (cf?.guards || []).reduce((s, g) => s + g.resolved, 0), avgR: (() => { const gs = (cf?.guards || []).filter((g) => g.avg_r != null && g.resolved >= 10); return gs.length ? Math.max(...gs.map((g) => g.avg_r as number)) : null; })() })}
+        headline={`Guards stepped in ${guardActions.toLocaleString()} times last 7 days`}
+        mean={`Thin-data stood down ${stoodDown.toLocaleString()} checks — brain saying "not enough info, I ain't guessing." ${aiFails > 0 ? `${aiFails.toLocaleString()} AI calls failed — that's AI health, not a guard.` : "No AI-call failures in this count."} Bars below: how often each bouncer fired, and what the trades they blocked would have done.`}
+        next="Green would-be bar = guard protecting u. Blocked trades winning (+0.10R or more) = guard may be choking money — proof first, then loosen. Near zero = leave it."
+      />
+      <div className="space-y-2 mb-2">
+        {[...rates].sort((a, b) => b.fires - a.fires).slice(0, 5).map((r) => (
+          <FireBar key={`fire:${r.engine}:${r.kind}`} label={`${LABEL[r.kind] || r.kind} · ${r.engine}`} fires={r.fires} max={Math.max(...rates.map((x) => x.fires), 1)} delta={r.fires - r.prev_fires} />
+        ))}
+        {(cf?.guards || []).filter((g) => g.resolved > 0).sort((a, b) => b.resolved - a.resolved).slice(0, 5).map((g) => (
+          <WouldBeBar key={`wb:${g.kind}`} label={LABEL[g.kind] || g.kind} won={g.would_win} lost={g.would_lose} expired={g.expired} avgR={g.avg_r} />
+        ))}
+      </div>
       {(guardActions > 0 || aiFails > 0 || stoodDown > 0) && (
         <p className="text-[10px] text-gray-400 mb-2 tabular-nums">
           Last 7 days: <span className="text-gray-200 font-semibold">{guardActions} guard actions</span>
@@ -216,6 +239,7 @@ export function GuardFireRatesPanel({ className = "" }: { className?: string }) 
       {!rates.length ? (
         <p className="text-[11px] text-gray-500 py-2">No guard actions in the last two weeks.{aiFails > 0 ? " AI-call failures are counted separately in the line above." : ""}</p>
       ) : (
+        <SeeDetails>
         <div className="space-y-1 max-h-64 overflow-y-auto overflow-x-hidden pr-1">
           {rates.map((r) => {
             const delta = r.fires - r.prev_fires;
@@ -246,6 +270,7 @@ export function GuardFireRatesPanel({ className = "" }: { className?: string }) 
             </div>
           ))}
         </div>
+        </SeeDetails>
       )}
     </div>
   );
@@ -1115,9 +1140,16 @@ export function EngineSafeguardsPanel({ className = "" }: { className?: string }
           <p>Per-kind counts live in <b>Guard fire rates</b> — this panel is the event feed itself. Runs of identical events are folded into one row with a ×N count.</p>
         </InfoExplainer>}
       />
+      <VisualSummary
+        status={events.length ? "protecting" : "unknown"}
+        headline={events.length ? `Protections acted ${events.reduce((s, e) => s + e.aggCount, 0).toLocaleString()} times in this feed` : "No protection had to act yet"}
+        mean="Receipts, not errors: stops kept tight, sizes kept inside ur caps, risky closes refused. Busy feed on a wild day = guards working while market moved."
+        next="Counts per guard live in Guard fire rates. Tap See details for the newest receipts."
+      />
       {!events.length ? (
         <p className="text-[11px] text-gray-500 py-2">No safeguard has had to act yet.</p>
       ) : (
+        <SeeDetails>
         <div className="space-y-1 max-h-56 overflow-y-auto overflow-x-hidden pr-1">
           {events.map((e) => (
             <div key={e.id} className="text-[10px] rounded-lg bg-black/20 px-2 py-1.5 break-words">
@@ -1129,6 +1161,7 @@ export function EngineSafeguardsPanel({ className = "" }: { className?: string }
             </div>
           ))}
         </div>
+        </SeeDetails>
       )}
     </div>
   );
@@ -1370,6 +1403,18 @@ export function WatchdogSplitPanel({ className = "" }: { className?: string }) {
         <div className="text-[10px] text-gray-500">Watchdog split is switched off (WATCHDOG_SPLIT=off) — health is back to the legacy combined guard count.</div>
       ) : (
         <div className="space-y-2">
+          <VisualSummary
+            status={split.verdicts.cleanConfirms === 0 && split.verdicts.total > 0 ? "choking" : "unknown"}
+            headline={`${split.entryBlocks.toLocaleString()} real blocks vs ${split.warnInfo.toLocaleString()} warnings last 24h`}
+            mean={`Only blocks turned a trade away — warnings never stopped anything. Verdicts: ${split.verdicts.cleanConfirms} clean confirms, ${split.verdicts.cleanRejects} clean rejects out of ${split.verdicts.total}. Clean confirm = AI actually read the chart and said yes with no veto.`}
+            next={split.verdicts.cleanConfirms === 0 ? "Zero clean confirms is the watch item — door is rescue 88+ only until AI verdicts land clean." : "Watch clean confirms hold and would-be bars below — blocked winners mean a gate may be too tight."}
+          />
+          <KnownBar label="Entry blocks (rose share of all guard events)" known={split.entryBlocks} total={Math.max(split.guardEventsTotal, 1)} />
+          <div className="space-y-2">
+            {cal.gates.filter((g) => g.blockedResolved > 0).slice(0, 5).map((g) => (
+              <WouldBeBar key={`ws-wb:${g.gate}`} label={LABEL[g.gate] || g.gate} won={g.blockedWins} lost={Math.max(0, g.blockedResolved - g.blockedWins)} expired={0} avgR={g.blockedAvgR} />
+            ))}
+          </div>
           <div className="text-[11px] text-gray-300 tabular-nums break-words">
             <span className="text-rose-300 font-bold">{split.entryBlocks} entry blocks</span>
             {" vs "}<span className="text-gray-100 font-semibold">{split.warnInfo} warn/info</span>
@@ -1466,6 +1511,19 @@ export function RulerAuditPanel({ className = "" }: { className?: string }) {
       {!r.enabled ? (
         <div className="text-[10px] text-gray-500">Ruler audit is switched off (RULER_AUDIT=off).</div>
       ) : (
+        <>
+        <VisualSummary
+          status={r.gradeSeparation.working ? "protecting" : "unknown"}
+          headline={r.gradeSeparation.working ? "Grades are separating winners from losers" : "Grade is a label right now, not a filter"}
+          mean={`Shadow only — measuring, blocking nothing. ${r.counts.fx} FX + ${r.counts.kalshiPerp} Kalshi deduped closes graded by regime (market mood) and session. Cells need 30 closes, entry arms 50, before any claim.`}
+          next="Stamp wiring fills the unknown cells. Until A clearly beats C by 0.20R, nobody trades off the grade."
+        />
+        <GradeSepMeter gapR={(() => { const m = r.gradeSeparation.verdict.match(/([+-]?\d+\.\d+)\s*R/); return m ? parseFloat(m[1]) : null; })()} working={r.gradeSeparation.working} />
+        <div className="grid gap-2 mt-2">
+          <CellBars title="Regime × session" cells={r.regimeSessionMatrix} floor={30} empty="No closes yet — honest zero." />
+          <CellBars title="Entry arms" cells={r.entryArms} floor={50} empty="No arm data yet — unknown until stamps land." />
+        </div>
+        <SeeDetails>
         <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
           <div><span className="text-gray-200 font-semibold">{r.windowDays}d deduped:</span> FX {r.counts.fx} · Kalshi perp {r.counts.kalshiPerp} · blocked counterfactuals {r.counts.blockedCounterfactuals}</div>
           <div><span className="text-gray-500">Regime × session:</span> {line(r.regimeSessionMatrix, "no closes yet — honest zero")}</div>
@@ -1476,6 +1534,8 @@ export function RulerAuditPanel({ className = "" }: { className?: string }) {
           <div><span className="text-gray-500">Asian/overnight:</span> {line(r.asianOvernight, "no Asian/overnight closes yet")}</div>
           <div><span className="text-gray-500">Hypotheses:</span> {r.hypotheses.candidates.length} floored candidate(s), {r.hypotheses.registered} newly registered, {r.hypotheses.trialsSearched} trials searched, deflated z-bar {r.hypotheses.deflatedZcrit ?? "—"}</div>
         </div>
+        </SeeDetails>
+        </>
       )}
     </div>
   );
@@ -1515,6 +1575,19 @@ export function GoldAplusPanel({ className = "" }: { className?: string }) {
       {!g.enabled ? (
         <div className="text-[10px] text-gray-500">Gold A+ pack is switched off (GOLD_APLUS=off).</div>
       ) : (
+        <>
+        <VisualSummary
+          status="unknown"
+          headline={`${g.counts.goldCloses} gold closes scored, A+ proof not there yet`}
+          mean={`Shadow checklist — 10 items in order, blocking nothing. Telegram: ${g.counts.telegramSignals} signals, ${g.counts.telegramGraded} graded. Items never stored read unknown — that's a stamp gap, not a setup.`}
+          next="Score bands need 30, sequence 50. First graded Telegram signal is proof that lane woke up."
+        />
+        <div className="grid gap-2">
+          <ProgressBar label="Telegram signals graded" value={g.counts.telegramGraded} floor={Math.max(g.counts.telegramSignals, 1)} />
+          <CellBars title="Score bands" cells={g.bands} floor={30} empty="No gold closes yet — honest zero." />
+          <CellBars title="Sweep → shift → hunt → IFVG sequence" cells={g.sequence} floor={50} empty="No sequence data yet — unknown until stamps land." />
+        </div>
+        <SeeDetails>
         <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
           <div><span className="text-gray-200 font-semibold">{g.windowDays}d gold:</span> {g.counts.goldCloses} deduped closes · {g.counts.goldCandidates} candidates · Telegram {g.counts.telegramSignals} signals / {g.counts.telegramGraded} graded</div>
           <div className="text-amber-200">{g.verdict}</div>
@@ -1524,6 +1597,8 @@ export function GoldAplusPanel({ className = "" }: { className?: string }) {
           <div><span className="text-gray-500">Entry arms (50/arm):</span> {line(g.entryArms, "no arm data yet")}</div>
           <div><span className="text-gray-500">Telegram bands:</span> {Object.entries(g.telegram.bands).map(([k, v]) => `${k} ${v}`).join(" · ") || "none yet — login + first graded signal is proof"}</div>
         </div>
+        </SeeDetails>
+        </>
       )}
     </div>
   );
@@ -1563,6 +1638,19 @@ export function LondonMacroPanel({ className = "" }: { className?: string }) {
       {!m.enabled ? (
         <div className="text-[10px] text-gray-500">London Macro pack is switched off (LONDON_MACRO=off).</div>
       ) : (
+        <>
+        <VisualSummary
+          status={statusFromEvidence({ known: m.counts.levelsKnown })}
+          headline={m.counts.levelsKnown > 0 ? `Asia levels known on ${m.counts.levelsKnown} closes` : "Asia levels unknown — stamp gap, not a no-sweep claim"}
+          mean="Shadow timing ruler: Asia high/low + midnight open, sweep side sets NY bias, no sweep = no trade. Blocking nothing. Unknown means levels were never stored."
+          next="Bias cohorts need 50 closes. Stamp wiring is what turns unknown into graded proof."
+        />
+        <div className="grid gap-2">
+          <KnownBar label="Asia/midnight levels" known={m.counts.levelsKnown} total={Math.max(m.counts.fxCloses, m.counts.levelsKnown)} />
+          <CellBars title="Sweep → NY bias" cells={m.sweepBias} floor={50} empty="Unknown — no Asia/midnight stamps yet." />
+          <CellBars title="Macro windows" cells={m.windows} floor={30} empty="No FX closes yet — honest zero." />
+        </div>
+        <SeeDetails>
         <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
           <div><span className="text-gray-200 font-semibold">{m.windowDays}d macro:</span> FX {m.counts.fxCloses} deduped closes · {m.counts.fxCandidates} candidates · levels known {m.counts.levelsKnown} · Kalshi stamp-only {m.counts.kalshiStampOnly}</div>
           <div className="text-amber-200">{m.verdict}</div>
@@ -1573,6 +1661,8 @@ export function LondonMacroPanel({ className = "" }: { className?: string }) {
           <div><span className="text-gray-500">NY follow-through (50 floor):</span> {line(m.nyFollowThrough, "no NY-session closes with bias yet")}</div>
           <div><span className="text-gray-500">Kalshi windows (stamp-only):</span> {line(m.kalshiWindows, "no Kalshi closes yet")}</div>
         </div>
+        </SeeDetails>
+        </>
       )}
     </div>
   );
@@ -1613,6 +1703,20 @@ export function VolumeProfilePanel({ className = "" }: { className?: string }) {
       {!v.enabled ? (
         <div className="text-[10px] text-gray-500">Volume Profile pack is switched off (VOLUME_PROFILE=off).</div>
       ) : (
+        <>
+        <VisualSummary
+          status={statusFromEvidence({ known: v.counts.pocKnown + v.counts.absorptionKnown + (v.counts.deltaKnown ?? 0) })}
+          headline="Volume = where, delta = who — absorption still mostly unknown"
+          mean={`Shadow floor/ceiling ruler, blocking nothing. POC (price where most traded) known ${v.counts.pocKnown}, absorption known ${v.counts.absorptionKnown}, delta known ${v.counts.deltaKnown ?? 0}. FX volume is proxy-volume, labeled — not real exchange volume.`}
+          next="POC-hold cohorts need 50 closes per lane. Stamp wiring fills exhaustion/absorption unknowns."
+        />
+        <div className="grid gap-2">
+          <KnownBar label="POC known" known={v.counts.pocKnown} total={Math.max(v.counts.kalshiPerp + v.counts.crypto + v.counts.fx + v.counts.sol, v.counts.pocKnown)} />
+          <KnownBar label="Absorption known" known={v.counts.absorptionKnown} total={Math.max(v.counts.kalshiPerp + v.counts.crypto + v.counts.fx + v.counts.sol, v.counts.absorptionKnown)} />
+          <CellBars title="POC-hold cohort" cells={v.pocHold} floor={50} empty="Unknown — no sequence stamps yet." />
+          <CellBars title="Value position" cells={v.position} floor={30} empty="No closes yet — honest zero." />
+        </div>
+        <SeeDetails>
         <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
           <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> Kalshi {v.counts.kalshiPerp} · crypto {v.counts.crypto} · FX {v.counts.fx} (proxy-volume, {v.counts.fxCandidates} candidates) · Sol {v.counts.sol} · POC known {v.counts.pocKnown} · exhaustion known {v.counts.exhaustionKnown} · absorption known {v.counts.absorptionKnown} · delta known {v.counts.deltaKnown ?? 0}</div>
           <div className="text-amber-200">{v.verdict}</div>
@@ -1625,6 +1729,8 @@ export function VolumeProfilePanel({ className = "" }: { className?: string }) {
           <div><span className="text-gray-500">Delta-node cohort (50/lane):</span> {line(v.deltaCohort ?? [], "unknown — no delta stamps yet")}</div>
           <div><span className="text-gray-500">VP/order-flow baselines:</span> {line(v.baseline, "no baseline closes yet")}</div>
         </div>
+        </SeeDetails>
+        </>
       )}
     </div>
   );
@@ -1667,6 +1773,20 @@ export function LvnGammaFlowPanel({ className = "" }: { className?: string }) {
       {!v.enabled ? (
         <div className="text-[10px] text-gray-500">LVN/Gamma/Flow pack is switched off (LVN_GAMMA_FLOW=off).</div>
       ) : (
+        <>
+        <VisualSummary
+          status={statusFromEvidence({ known: v.counts.nodeKnown + v.counts.cvdKnown + v.counts.tpoKnown })}
+          headline="Thin spots reject fast or break through — gamma unknown, no feed"
+          mean={`Shadow only, blocking nothing. Node known ${v.counts.nodeKnown}, CVD known ${v.counts.cvdKnown}, TPO known ${v.counts.tpoKnown}, stacked known ${v.counts.stackedKnown}. Gamma known ${v.counts.gammaKnown} — no dealer-gamma feed in any lane, never invented.`}
+          next="Hold vs break-through cohorts need 50 closes per lane. Stamp wiring fills node/CVD/TPO unknowns."
+        />
+        <div className="grid gap-2">
+          <KnownBar label="Node known" known={v.counts.nodeKnown} total={Math.max(v.counts.kalshiPerp + v.counts.crypto + v.counts.fx + v.counts.sol, v.counts.nodeKnown)} />
+          <KnownBar label="Gamma known (no feed = unknown)" known={v.counts.gammaKnown} total={Math.max(v.counts.kalshiPerp + v.counts.crypto + v.counts.fx + v.counts.sol, v.counts.gammaKnown)} />
+          <CellBars title="LVN hold vs break-through" cells={v.cohort} floor={50} empty="Unknown — no node/flow stamps yet." />
+          <CellBars title="Stacked zone" cells={v.stacked} floor={50} empty="Unknown — no stacked-zone stamps yet." />
+        </div>
+        <SeeDetails>
         <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
           <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> Kalshi {v.counts.kalshiPerp} · crypto {v.counts.crypto} · FX {v.counts.fx} (proxy-volume, {v.counts.fxCandidates} candidates) · Sol {v.counts.sol} · node known {v.counts.nodeKnown} · gamma known {v.counts.gammaKnown} · CVD known {v.counts.cvdKnown} · TPO known {v.counts.tpoKnown} · stacked known {v.counts.stackedKnown}</div>
           <div className="text-amber-200">{v.verdict}</div>
@@ -1681,6 +1801,8 @@ export function LvnGammaFlowPanel({ className = "" }: { className?: string }) {
           <div><span className="text-gray-500">Return to zone + wick (50/lane):</span> {line(v.returnZone, "unknown — no return/wick stamps yet")}</div>
           <div><span className="text-gray-500">VP/order-flow baselines:</span> {line(v.baseline, "no baseline closes yet")}</div>
         </div>
+        </SeeDetails>
+        </>
       )}
     </div>
   );
@@ -1721,6 +1843,19 @@ export function VwapBandPanel({ className = "" }: { className?: string }) {
       {!v.enabled ? (
         <div className="text-[10px] text-gray-500">VWAP Band pack is switched off (VWAP_BAND=off).</div>
       ) : (
+        <>
+        <VisualSummary
+          status={statusFromEvidence({ known: v.counts.vwapKnown + v.counts.bandKnown })}
+          headline="Outer-band fade is shadow — band stamps still landing"
+          mean={`VWAP = session average price weighted by volume; bands show stretched. Known: VWAP ${v.counts.vwapKnown}, band ${v.counts.bandKnown}, exhaustion ${v.counts.exhaustionKnown}. Blocking nothing, FX proxy-volume labeled.`}
+          next="Fade cohorts need 50 closes per lane. Trend days ride the band — stay out rule stays shadow until proven."
+        />
+        <div className="grid gap-2">
+          <KnownBar label="VWAP known" known={v.counts.vwapKnown} total={Math.max(v.counts.kalshiPerp + v.counts.crypto + v.counts.fx + v.counts.sol, v.counts.vwapKnown)} />
+          <CellBars title="Fade cohort" cells={v.fade} floor={50} empty="Unknown — no trigger stamps yet." />
+          <CellBars title="SD band" cells={v.band} floor={30} empty="Unknown — no session VWAP/SD stamps yet." />
+        </div>
+        <SeeDetails>
         <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
           <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> Kalshi {v.counts.kalshiPerp} · crypto {v.counts.crypto} · FX {v.counts.fx} (proxy-volume, {v.counts.fxCandidates} candidates) · Sol {v.counts.sol} · VWAP known {v.counts.vwapKnown} · band known {v.counts.bandKnown} · POC known {v.counts.pocKnown} · exhaustion known {v.counts.exhaustionKnown} · trend-day known {v.counts.trendKnown}</div>
           <div className="text-amber-200">{v.verdict}</div>
@@ -1732,6 +1867,8 @@ export function VwapBandPanel({ className = "" }: { className?: string }) {
           <div><span className="text-gray-500">Fade cohort (50/lane floor):</span> {line(v.fade, "unknown — no trigger stamps yet")}</div>
           <div><span className="text-gray-500">VWAP/VP baselines:</span> {line(v.baseline, "no baseline closes yet")}</div>
         </div>
+        </SeeDetails>
+        </>
       )}
     </div>
   );
@@ -1772,6 +1909,19 @@ export function SmcConfluencePanel({ className = "" }: { className?: string }) {
       {!v.enabled ? (
         <div className="text-[10px] text-gray-500">SMC Confluence pack is switched off (SMC_CONFLUENCE=off).</div>
       ) : (
+        <>
+        <VisualSummary
+          status={statusFromEvidence({ known: v.counts.sequenceKnown })}
+          headline="Smart-money sequence scored 0–4 — legs still mostly unknown"
+          mean={`FVG, sweep, BOS/CHoCH, order blocks already run in every lane. This grades the order they fired in. Sequence known ${v.counts.sequenceKnown}, label known ${v.counts.labelKnown}, gaps measured ${v.counts.fillMeasured} (${v.counts.fillFully} fully filled). Blocking nothing.`}
+          next="Sequence cohorts need 50 closes per lane. The 90%-fill claim gets measured, not repeated."
+        />
+        <div className="grid gap-2">
+          <KnownBar label="Sequence known" known={v.counts.sequenceKnown} total={Math.max(v.counts.kalshiPerp + v.counts.crypto + v.counts.fx + v.counts.sol, v.counts.sequenceKnown)} />
+          <CellBars title="Sequence score 0–4" cells={v.sequence} floor={50} empty="Unknown — legs not stamped together yet." />
+          <CellBars title="CHoCH vs BOS label" cells={v.structureLabel} floor={30} empty="Unknown — prior trend not stamped yet." />
+        </div>
+        <SeeDetails>
         <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
           <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> Kalshi {v.counts.kalshiPerp} · crypto {v.counts.crypto} · FX {v.counts.fx} ({v.counts.fxCandidates} candidates) · Sol {v.counts.sol} · label known {v.counts.labelKnown} · sweep known {v.counts.sweepKnown} · sequence known {v.counts.sequenceKnown}</div>
           <div className="text-amber-200">{v.verdict}</div>
@@ -1782,6 +1932,8 @@ export function SmcConfluencePanel({ className = "" }: { className?: string }) {
           <div><span className="text-gray-500">FVG fill:</span> {line(v.fvgFill, "unknown — no measured gaps yet")}</div>
           <div><span className="text-gray-500">SMC baselines (already in brain):</span> {line(v.baseline, "no baseline closes yet")}</div>
         </div>
+        </SeeDetails>
+        </>
       )}
     </div>
   );
@@ -1824,6 +1976,19 @@ export function DirectionEntryPanel({ className = "" }: { className?: string }) 
       {!v.enabled ? (
         <div className="text-[10px] text-gray-500">Direction/Entry pack is switched off (DIRECTION_ENTRY=off).</div>
       ) : (
+        <>
+        <VisualSummary
+          status={statusFromEvidence({ known: v.counts.sequenceKnown })}
+          headline="Big chart boss, small chart trigger — sequence still proving"
+          mean={`D1→H1, H4→M15, H1→M5, M15→M1 graded separate. Pair known ${v.counts.pairKnown}, sequence known ${v.counts.sequenceKnown}, full sequence ${v.counts.fullSequence}, stamps ${v.counts.stamps}. Countertrend bounce = pullback timing, not reversal. Blocking nothing.`}
+          next="Full-sequence cohorts need 50 closes per lane. Stamp wiring tags every candidate pair/step/MTF."
+        />
+        <div className="grid gap-2">
+          <ProgressBar label="Full sequence closes" value={v.counts.fullSequence} floor={50} />
+          <CellBars title="Pair ladder" cells={v.byPair} floor={50} empty="Unknown — pair not stamped yet." />
+          <CellBars title="Sequence step reached" cells={v.byStep} floor={50} empty="Unknown — trigger legs not stamped together yet." />
+        </div>
+        <SeeDetails>
         <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
           <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> FX {v.counts.fx} ({v.counts.fxCandidates} candidates) · Kalshi {v.counts.kalshiPerp} · crypto {v.counts.crypto} · Sol {v.counts.sol} · pair known {v.counts.pairKnown} · role known {v.counts.roleKnown} · sequence known {v.counts.sequenceKnown} · full sequence {v.counts.fullSequence} · stamps {v.counts.stamps}</div>
           <div className="text-amber-200">{v.verdict}</div>
@@ -1835,6 +2000,8 @@ export function DirectionEntryPanel({ className = "" }: { className?: string }) 
           <div><span className="text-gray-500">Session:</span> {line(v.bySession, "unknown — session not stamped yet")}</div>
           <div><span className="text-gray-500">SMC baselines (already in brain):</span> {line(v.baseline, "no baseline closes yet")}</div>
         </div>
+        </SeeDetails>
+        </>
       )}
     </div>
   );
@@ -1872,6 +2039,20 @@ export function Hy41ShadowPanel({ className = "" }: { className?: string }) {
       {!v.enabled ? (
         <div className="text-[10px] text-gray-500">Hy4.1 shadow pack is switched off (HY41_SHADOW=off).</div>
       ) : (
+        <>
+        <VisualSummary
+          status="unknown"
+          headline={`Cheap model test: ${v.bySurface.reduce((s, x) => s + x.paired, 0)} paired verdicts, spent ${v.spentTodayCents}¢ today`}
+          mean={`Shadow only — Hy4.1 answers beside the live model, gates nothing, switches nothing. Cap ${v.capCentsPerDay}¢/day, promo savings ${v.savingsPromoPct}% vs mini. A looser-confirming model changes fills, not just cost, so it proves first.`}
+          next="Pass bar per surface: 200 paired decisive, JSON-valid 99%+, no confirm inflation, no invented levels. Ur tap before any switch."
+        />
+        <div className="grid gap-2">
+          {v.bySurface.length ? v.bySurface.slice(0, 4).map((s) => (
+            <ProgressBar key={`hy:${s.surface}:${s.mode}`} label={`${s.surface}/${s.mode} decisive · agree ${s.agreementPct ?? "—"}% · json ${s.jsonValidPct ?? "—"}% · invented ${s.invented}`} value={s.decisive} floor={200} />
+          )) : <ProgressBar label="Paired decisive verdicts" value={0} floor={200} />}
+          <ProgressBar label="Spent today vs daily cap" value={Math.round(v.spentTodayCents)} floor={v.capCentsPerDay} suffix="¢" />
+        </div>
+        <SeeDetails>
         <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
           <div><span className="text-gray-200 font-semibold">{v.model}</span> · cap {v.capCentsPerDay}¢/day · spent today {v.spentTodayCents}¢ · promo savings {v.savingsPromoPct}% vs mini (list {v.savingsListPct}%)</div>
           <div className="text-amber-200">{v.verdict}</div>
@@ -1879,6 +2060,8 @@ export function Hy41ShadowPanel({ className = "" }: { className?: string }) {
           <div><span className="text-gray-500">Cost/quality drift watch (7d vs prior):</span> {v.drift?.length ? v.drift.map((x) => `${x.surface}: ${x.status}${x.alerts.length ? " — " + x.alerts.join("; ") : ""}`).join(" · ") : "insufficient paired rows yet"}</div>
           <div><span className="text-gray-500">Surfaces registered:</span> {v.surfaces.map((s) => `${s.surface} (${s.risk}${s.wired ? ", wired" : ""}, floor ${s.sampleFloor})`).join(" · ")}</div>
         </div>
+        </SeeDetails>
+        </>
       )}
     </div>
   );

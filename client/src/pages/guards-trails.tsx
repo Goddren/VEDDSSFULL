@@ -55,6 +55,14 @@ export default function GuardsTrailsPage() {
         </InfoExplainer>
       </div>
 
+      <div className="rounded-2xl px-3 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-gray-300" style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="guards-legend">
+        <span className="font-bold text-gray-100">How to read this page:</span>
+        <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-400" aria-hidden="true" /> Protecting</span>
+        <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-amber-400" aria-hidden="true" /> Unknown yet — shadow measuring, no claim</span>
+        <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-rose-400" aria-hidden="true" /> Choking or failing</span>
+        <span className="text-gray-500">Bars show progress to the proof floor. Raw rows sit behind See details.</span>
+      </div>
+
       <WatchdogSplitPanel />
       <RulerAuditPanel />
       <GoldAplusPanel />
