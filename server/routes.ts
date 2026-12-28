@@ -1519,6 +1519,12 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
           return directionEntryHealth();
         } catch { return null; }
       })(),
+      candidateStamps: await (async () => {
+        try {
+          const { candidateStampsHealth } = await import('./services/candidate-stamps');
+          return candidateStampsHealth();
+        } catch { return null; }
+      })(),
       hy41Shadow: await (async () => {
         try {
           const { hy41Health } = await import('./services/hy41-shadow');
@@ -25205,6 +25211,11 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         // Dec 27 LVN/gamma/CVD-flow + TPO stacked-zone shadow pack (read-only; LVN_GAMMA_FLOW=off).
         const { getLvnGammaFlow } = await import('./services/lvn-gamma-flow');
         return res.json({ lvnGammaFlow: await getLvnGammaFlow((req.user as User).id, Number(req.query.days) || 90) });
+      }
+      if (String(req.query.view || '') === 'candidate-stamps') {
+        // Dec 28 pre-gate candidate stamp wiring (read-only; CANDIDATE_STAMPS=off).
+        const { getCandidateStamps } = await import('./services/candidate-stamps');
+        return res.json({ candidateStamps: await getCandidateStamps((req.user as User).id, Number(req.query.days) || 90) });
       }
       if (String(req.query.view || '') === 'direction-entry') {
         // Dec 27 Direction/Entry timeframe shadow pack (read-only; DIRECTION_ENTRY=off).

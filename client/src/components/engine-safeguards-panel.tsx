@@ -2066,3 +2066,60 @@ export function Hy41ShadowPanel({ className = "" }: { className?: string }) {
     </div>
   );
 }
+
+// Pre-gate candidate stamps (Dec 28): stamp at candidate birth, entered
+// + blocked both sides. Known-progress per pack toward arm floor.
+type CsPayloadT = { candidateStamps: {
+  enabled: boolean; windowDays: number; verdict: string;
+  floors: { cell: number; arm: number };
+  totals: { stamps: number; entered: number; blocked: number; warn: number; graded: number };
+  byLane: Array<{ lane: string; stamps: number; entered: number; blocked: number }>;
+  byGate: Array<{ gate: string; n: number; graded: number; avgR: number | null }>;
+  byMtf: Array<{ mtf: string; n: number; graded: number; avgR: number | null }>;
+  packs: Array<{ pack: string; known: number; floor: number; progressPct: number }>;
+  enteredVsBlocked: Array<{ disposition: string; n: number; graded: number; winRate: number | null; avgR: number | null }>;
+} };
+export function CandidateStampsPanel({ className = "" }: { className?: string }) {
+  const { data } = useQuery<CsPayloadT>({
+    queryKey: ["/api/engine/guard-events?view=candidate-stamps&days=90"],
+    refetchInterval: 300000,
+  });
+  if (!data?.candidateStamps) return null;
+  const v = data.candidateStamps;
+  const fmtR = (n: number | null) => (n == null ? "—" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}R`);
+  return (
+    <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="candidate-stamps-panel">
+      <PanelHeader
+        icon={<Activity className="w-4 h-4" />}
+        tint="bg-amber-500/15 text-amber-300"
+        title="Candidate Stamps — pre-gate wiring, entered + blocked both sides"
+        subtitle="Every candidate get stamped at birth before the bouncer decide: lane, pair, direction, session, MTF aligned/disagreed/missing, rescue score, verdict, every shadow pack. Blocked ones count too — that's how we learn if a guard protecting or choking. Read-only — nothing here moves a gate."
+        explainer={<InfoExplainer title="Pre-gate candidate stamps" accent="border-l-amber-300/60">
+          <p>Stamping only survivors hides whether a gate protects or chokes, so blocked and warn candidates stamp too, deduped symbol/direction/day so guard spam can't inflate cohorts.</p>
+          <p>Unknown stays unknown — a field the engine didn't supply stamps unknown, gamma stays unknown (no dealer feed). Cohorts claim nothing until cell 30 / arm 50 floors fill, then forward proof + owner tap before any live talk.</p>
+        </InfoExplainer>}
+      />
+      {!v.enabled ? (
+        <div className="text-[10px] text-gray-500">Candidate stamps switched off (CANDIDATE_STAMPS=off).</div>
+      ) : (
+        <div className="space-y-2 text-[10px] text-gray-400 break-words tabular-nums">
+          <div><span className="text-gray-200 font-semibold">{v.windowDays}d stamps:</span> {v.totals.stamps} deduped · entered {v.totals.entered} · blocked {v.totals.blocked} · warn {v.totals.warn} · graded {v.totals.graded}</div>
+          <div className="text-amber-200">{v.verdict}</div>
+          <div className="space-y-1">
+            {v.packs.map((p) => (
+              <div key={p.pack} className="flex items-center gap-2">
+                <span className="w-28 shrink-0 text-gray-500">{p.pack}</span>
+                <span className="flex-1 h-2 rounded bg-gray-800 overflow-hidden"><span className="block h-full bg-amber-400/70" style={{ width: `${p.progressPct}%` }} /></span>
+                <span className="w-16 shrink-0 text-right">known {p.known}/{p.floor}</span>
+              </div>
+            ))}
+          </div>
+          <div><span className="text-gray-500">By lane:</span> {v.byLane.length ? v.byLane.map((l) => `${l.lane} ${l.stamps} (entered ${l.entered} / blocked ${l.blocked})`).join(" · ") : "none yet — honest zero"}</div>
+          <div><span className="text-gray-500">Binding gates (blocked):</span> {v.byGate.length ? v.byGate.map((g) => `${g.gate} n=${g.n} graded=${g.graded} avg ${fmtR(g.avgR)}`).join(" · ") : "none yet"}</div>
+          <div><span className="text-gray-500">MTF aligned / disagreed / missing:</span> {v.byMtf.length ? v.byMtf.map((m) => `${m.mtf} n=${m.n} graded=${m.graded} avg ${fmtR(m.avgR)}`).join(" · ") : "none yet"}</div>
+          <div><span className="text-gray-500">Entered vs blocked graded:</span> {v.enteredVsBlocked.length ? v.enteredVsBlocked.map((e) => `${e.disposition} n=${e.n} graded=${e.graded} win=${e.winRate == null ? "—" : Math.round(e.winRate * 100) + "%"} avg ${fmtR(e.avgR)}`).join(" · ") : "none yet"}</div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,409 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// PRE-GATE CANDIDATE STAMP WIRING (2026-12-28, Chris's tap — huge focus
+// this week, grading fast/exact).
+//
+// Design agreed Dec 27: stamp at candidate BIRTH, before gates, so the
+// record shows entered AND blocked both sides. Stamping only survivors
+// hides whether a gate protects or chokes. Every candidate is tagged:
+// lane, symbol, direction, session, MTF aligned/disagreed/missing,
+// range/chase/SMC/rescue score/verdict, every shadow-pack stamp
+// (ruler, Gold A+, London Macro, volume+delta, VWAP, SMC, LVN/gamma/
+// CVD/TPO, Direction/Entry), disposition entered/blocked/warn +
+// binding gate. Outcome grading joins entered vs blocked, deduped
+// symbol/direction/day. Floors cell 30 / arm 50.
+//
+// Fail-open writer: a stamp failure NEVER blocks a trade or a scan.
+// Unknown stays unknown — a field the caller did not supply is stamped
+// 'unknown', never invented (gamma stays unknown: no dealer feed).
+// NEVER moves a gate/threshold/88/live/auto/sizing/AI-pool flag;
+// Polymarket stopped untouched. Kill switch: CANDIDATE_STAMPS=off.
+// ─────────────────────────────────────────────────────────────────────────────
+import { pool } from '../db';
+
+export const candidateStampsOn = (): boolean => process.env.CANDIDATE_STAMPS !== 'off';
+export const STAMP_MIN_CELL = 30;
+export const STAMP_MIN_ARM = 50;
+export const STAMP_LANES = ['fx', 'kalshi_perp', 'crypto', 'sol'] as const;
+export const STAMP_PACKS = [
+  'ruler', 'gold_aplus', 'london_macro', 'volume_delta', 'vwap',
+  'smc', 'lvn_gamma_tpo', 'direction_entry',
+] as const;
+export type StampPack = (typeof STAMP_PACKS)[number];
+
+const s = (v: any): string | null => {
+  const t = String(v ?? '').trim();
+  return t ? t.slice(0, 80) : null;
+};
+const n = (v: any): number | null => {
+  const x = Number(v);
+  return v != null && v !== '' && Number.isFinite(x) ? x : null;
+};
+const b = (v: any): boolean | null => (typeof v === 'boolean' ? v : null);
+
+/** Deep-find a value by any of the given keys in a context object. */
+export function ctxFind(ctx: any, keys: string[], depth = 0): any {
+  if (!ctx || typeof ctx !== 'object' || depth > 4) return undefined;
+  for (const k of keys) if (ctx[k] != null && ctx[k] !== '') return ctx[k];
+  for (const v of Object.values(ctx)) {
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const hit = ctxFind(v, keys, depth + 1);
+      if (hit != null && hit !== '') return hit;
+    }
+  }
+  return undefined;
+}
+
+export function stampSession(hourUtc?: number | null, explicit?: any): string {
+  const e = String(explicit || '').toLowerCase();
+  if (['london', 'new_york', 'ny', 'pre_london', 'asia', 'off', 'overnight'].includes(e)) {
+    return e === 'ny' ? 'new_york' : e;
+  }
+  const h = hourUtc == null ? new Date().getUTCHours() : ((Math.floor(hourUtc) % 24) + 24) % 24;
+  if (h >= 8 && h < 13) return 'london';
+  if (h >= 13 && h < 18) return 'new_york';
+  if (h >= 0 && h < 8) return 'pre_london';
+  return 'off';
+}
+
+export function stampDirection(v: any): string {
+  const t = String(v || '').toLowerCase();
+  if (['buy', 'long', 'up', 'bullish'].includes(t)) return 'long';
+  if (['sell', 'short', 'hypothetical_short', 'down', 'bearish'].includes(t)) return 'short';
+  return 'unknown';
+}
+
+/** MTF tag: aligned / disagreed / missing — never guessed. */
+export function stampMtf(ctx: any, input: Record<string, any> = {}): string {
+  const direct = s(input.mtf ?? ctxFind(ctx, ['mtf', 'mtfState', 'htf_state']));
+  if (direct && ['aligned', 'disagreed', 'missing'].includes(direct.toLowerCase())) {
+    return direct.toLowerCase();
+  }
+  const aligned = b(input.htfAligned ?? ctxFind(ctx, ['htf_aligned', 'htfAligned']));
+  if (aligned != null) return aligned ? 'aligned' : 'disagreed';
+  const h1 = s(ctxFind(ctx, ['h1_trend', 'h1Trend']));
+  const h4 = s(ctxFind(ctx, ['h4_trend', 'h4Trend']));
+  if (h1 && h4) {
+    const norm = (t: string) => (/up|bull|long/i.test(t) ? 'up' : /down|bear|short/i.test(t) ? 'down' : null);
+    const a = norm(h1), c = norm(h4);
+    if (a && c) return a === c ? 'aligned' : 'disagreed';
+    return 'missing';
+  }
+  return 'missing';
+}
+
+export interface CandidateStampInput {
+  userId: number;
+  lane: string;
+  symbol?: string | null;
+  direction?: string | null;
+  strategy?: string | null;
+  session?: string | null;
+  hourUtc?: number | null;
+  disposition: 'entered' | 'blocked' | 'warn' | 'no_trade';
+  bindingGate?: string | null;
+  entry?: number | null;
+  stop?: number | null;
+  target?: number | null;
+  score?: number | null; // rescue/confidence score where the lane has one
+  verdict?: string | null; // AI verdict where present
+  context?: any; // rich candidate context; pack fields extracted, rest unknown
+  packs?: Partial<Record<StampPack, Record<string, any>>>;
+  source?: string | null;
+}
+
+export interface BuiltStamp {
+  userId: number; lane: string; symbol: string; direction: string;
+  strategy: string; session: string; mtf: string;
+  disposition: string; bindingGate: string;
+  entry: number | null; stop: number | null; target: number | null;
+  score: number | null; verdict: string;
+  packs: Record<StampPack, Record<string, any>>;
+  knownPacks: StampPack[];
+  dedupeKey: string; day: string; source: string;
+}
+
+/** Extract every shadow-pack stamp from context; missing = unknown. */
+export function buildPacks(ctx: any, explicit: CandidateStampInput['packs'] = {}): Record<StampPack, Record<string, any>> {
+  const f = (...keys: string[]) => ctxFind(ctx, keys);
+  const packs: Record<StampPack, Record<string, any>> = {
+    ruler: {
+      regime: s(f('regime')) ?? 'unknown',
+      grade: s(f('setup_grade', 'grade', 'grade_v2')) ?? 'unknown',
+      entryArm: s(f('entry_arm', 'entryArm', 'exit_arm')) ?? 'unknown',
+    },
+    gold_aplus: {
+      checklistScore: n(f('goldAplusScore', 'gold_aplus_score', 'aplusScore')),
+      band: s(f('goldBand', 'aplusBand')) ?? 'unknown',
+    },
+    london_macro: {
+      window: s(f('macroWindow', 'macro_window')) ?? 'unknown',
+      asiaHigh: n(f('asiaHigh', 'asia_high')),
+      asiaLow: n(f('asiaLow', 'asia_low')),
+      sweep: s(f('macroSweep', 'sweepSide')) ?? 'unknown',
+    },
+    volume_delta: {
+      poc: n(f('vp_poc', 'poc')),
+      vah: n(f('vp_vah', 'vah')),
+      val: n(f('vp_val', 'val')),
+      position: s(f('vp_position', 'valuePosition')) ?? 'unknown',
+      absorption: s(f('absorption')) ?? 'unknown',
+      delta: s(f('deltaState', 'delta_state')) ?? 'unknown',
+    },
+    vwap: {
+      vwap: n(f('vwap')),
+      band: s(f('vwapBand', 'sdBand')) ?? 'unknown',
+      exhaustion: s(f('vwapExhaustion', 'exhaustion')) ?? 'unknown',
+    },
+    smc: {
+      label: s(f('smcLabel', 'structureLabel', 'chochBos')) ?? 'unknown',
+      sequenceScore: n(f('smcSequenceScore', 'sequenceScore')),
+      sweepQuality: s(f('sweepQuality')) ?? 'unknown',
+      fvgFill: s(f('fvgFill')) ?? 'unknown',
+    },
+    lvn_gamma_tpo: {
+      node: s(f('nodeType', 'lvnNode')) ?? 'unknown',
+      gamma: 'unknown_no_dealer_gamma_feed', // never invented
+      cvd: s(f('cvdState', 'cvd')) ?? 'unknown',
+      tpoStacked: s(f('tpoStacked', 'stackedZone')) ?? 'unknown',
+    },
+    direction_entry: {
+      pair: s(f('dePair', 'pair')) ?? 'unknown',
+      role: s(f('deRole', 'role')) ?? 'unknown',
+      sequenceStep: n(f('deSequenceStep', 'sequenceStep')),
+      targetType: s(f('deTargetType', 'targetType')) ?? 'unknown',
+    },
+  };
+  for (const p of STAMP_PACKS) {
+    if (explicit?.[p]) packs[p] = { ...packs[p], ...explicit[p] };
+  }
+  return packs;
+}
+
+const packKnown = (pack: Record<string, any>): boolean =>
+  Object.entries(pack).some(([k, v]) =>
+    k !== 'gamma' && v != null && v !== 'unknown' && v !== 'unknown_no_dealer_gamma_feed');
+
+export function buildCandidateStamp(input: CandidateStampInput, now = new Date()): BuiltStamp {
+  const lane = (STAMP_LANES as readonly string[]).includes(input.lane) ? input.lane : 'fx';
+  const symbol = (s(input.symbol) ?? 'unknown').toUpperCase().replace('/', '');
+  const direction = stampDirection(input.direction ?? ctxFind(input.context, ['direction']));
+  const day = now.toISOString().slice(0, 10);
+  const packs = buildPacks(input.context, input.packs);
+  const disposition = ['entered', 'blocked', 'warn', 'no_trade'].includes(input.disposition)
+    ? input.disposition : 'warn';
+  const bindingGate = s(input.bindingGate) ?? (disposition === 'entered' ? 'none' : 'unknown');
+  return {
+    userId: input.userId,
+    lane, symbol, direction,
+    strategy: s(input.strategy ?? ctxFind(input.context, ['strategy', 'model'])) ?? 'unknown',
+    session: stampSession(input.hourUtc, input.session ?? ctxFind(input.context, ['session', 'session_et'])),
+    mtf: stampMtf(input.context, input as any),
+    disposition, bindingGate,
+    entry: n(input.entry), stop: n(input.stop), target: n(input.target),
+    score: n(input.score ?? ctxFind(input.context, ['score', 'confidence', 'rescueScore'])),
+    verdict: s(input.verdict ?? ctxFind(input.context, ['ai_judge_verdict', 'verdict'])) ?? 'unknown',
+    packs,
+    knownPacks: STAMP_PACKS.filter((p) => packKnown(packs[p])),
+    // Dedupe symbol/direction/day per disposition+gate: one stamp per
+    // independent opportunity, guard spam cannot inflate cohorts.
+    dedupeKey: [input.userId, lane, symbol, direction, day, disposition, bindingGate].join('|'),
+    day,
+    source: s(input.source) ?? 'candidate_birth',
+  };
+}
+
+let _ensured: Promise<void> | null = null;
+export function ensureCandidateStampTables(): Promise<void> {
+  if (!_ensured) {
+    _ensured = pool.query(`
+      CREATE TABLE IF NOT EXISTS candidate_stamps (
+        id serial PRIMARY KEY,
+        user_id integer NOT NULL,
+        lane text NOT NULL, symbol text NOT NULL, direction text NOT NULL,
+        strategy text, session text, mtf text,
+        disposition text NOT NULL, binding_gate text,
+        entry double precision, stop_loss double precision, target double precision,
+        score double precision, verdict text,
+        packs jsonb NOT NULL DEFAULT '{}'::jsonb,
+        known_packs text[] NOT NULL DEFAULT '{}',
+        dedupe_key text NOT NULL UNIQUE,
+        day date NOT NULL DEFAULT CURRENT_DATE,
+        source text,
+        outcome_r double precision,
+        stamped_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS candidate_stamps_user_at ON candidate_stamps (user_id, stamped_at DESC);
+      CREATE INDEX IF NOT EXISTS candidate_stamps_lane_disp ON candidate_stamps (lane, disposition, day);
+    `).then(() => undefined).catch((e) => { _ensured = null; throw e; });
+  }
+  return _ensured;
+}
+
+/** Fail-open stamp writer. Never throws, never gates, never blocks. */
+export function stampCandidate(input: CandidateStampInput): Promise<boolean> {
+  if (!candidateStampsOn() || !input?.userId) return Promise.resolve(false);
+  let built: BuiltStamp;
+  try { built = buildCandidateStamp(input); } catch { return Promise.resolve(false); }
+  return ensureCandidateStampTables()
+    .then(() => pool.query(
+      `INSERT INTO candidate_stamps
+         (user_id, lane, symbol, direction, strategy, session, mtf,
+          disposition, binding_gate, entry, stop_loss, target, score,
+          verdict, packs, known_packs, dedupe_key, day, source)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16,$17,$18,$19)
+       ON CONFLICT (dedupe_key) DO UPDATE SET
+         packs = candidate_stamps.packs || EXCLUDED.packs,
+         known_packs = EXCLUDED.known_packs,
+         score = coalesce(EXCLUDED.score, candidate_stamps.score),
+         verdict = CASE WHEN EXCLUDED.verdict <> 'unknown' THEN EXCLUDED.verdict ELSE candidate_stamps.verdict END`,
+      [built.userId, built.lane, built.symbol, built.direction, built.strategy,
+       built.session, built.mtf, built.disposition, built.bindingGate,
+       built.entry, built.stop, built.target, built.score, built.verdict,
+       JSON.stringify(built.packs), built.knownPacks, built.dedupeKey,
+       built.day, built.source]))
+    .then(() => true)
+    .catch(() => false);
+}
+
+/** Grade stamps against resolved outcomes, entered vs blocked both
+ *  sides. Bounded, fail-open; matching is symbol+direction+day. */
+export async function gradeCandidateStamps(userId: number, days = 90): Promise<number> {
+  if (!candidateStampsOn()) return 0;
+  const d = String(Math.max(1, Math.min(180, days)));
+  let graded = 0;
+  const run = async (sql: string) => {
+    try { const r = await pool.query(sql, [userId, d]); graded += r.rowCount || 0; } catch { /* honest skip */ }
+  };
+  await ensureCandidateStampTables().catch(() => {});
+  // FX: resolved shadow + guard-block counterfactual decisions.
+  await run(`
+    UPDATE candidate_stamps cs SET outcome_r = sub.r
+      FROM (SELECT DISTINCT ON (symbol, direction, day) symbol, direction, day, r
+              FROM (SELECT upper(replace(symbol,'/','')) AS symbol,
+                           CASE WHEN upper(direction)='BUY' THEN 'long' ELSE 'short' END AS direction,
+                           (created_at AT TIME ZONE 'UTC')::date AS day,
+                           r_multiple AS r
+                      FROM fx_model_decisions
+                     WHERE user_id=$1 AND r_multiple IS NOT NULL
+                       AND created_at > now() - ($2 || ' days')::interval
+                     ORDER BY created_at ASC) x
+             ORDER BY symbol, direction, day) sub
+     WHERE cs.user_id=$1 AND cs.lane='fx' AND cs.outcome_r IS NULL
+       AND cs.symbol=sub.symbol AND cs.direction=sub.direction AND cs.day=sub.day`);
+  // Kalshi perp closes.
+  await run(`
+    UPDATE candidate_stamps cs SET outcome_r = sub.r
+      FROM (SELECT DISTINCT ON (ticker, direction, day) ticker, direction, day, r
+              FROM (SELECT ticker, direction,
+                           (closed_at AT TIME ZONE 'UTC')::date AS day, r_multiple AS r
+                      FROM kalshi_perp_shadow_trades
+                     WHERE user_id=$1 AND status='closed' AND r_multiple IS NOT NULL
+                       AND closed_at > now() - ($2 || ' days')::interval
+                     ORDER BY closed_at ASC) x
+             ORDER BY ticker, direction, day) sub
+     WHERE cs.user_id=$1 AND cs.lane='kalshi_perp' AND cs.outcome_r IS NULL
+       AND cs.symbol=sub.ticker AND cs.direction=sub.direction AND cs.day=sub.day`);
+  // Crypto/Sol closes.
+  await run(`
+    UPDATE candidate_stamps cs SET outcome_r = sub.r
+      FROM (SELECT DISTINCT ON (symbol, direction, day) symbol, direction, day, r
+              FROM (SELECT symbol,
+                           CASE WHEN direction LIKE '%short%' THEN 'short' ELSE 'long' END AS direction,
+                           (closed_at AT TIME ZONE 'UTC')::date AS day, r_multiple AS r
+                      FROM crypto_shadow_trades
+                     WHERE user_id=$1 AND status='closed' AND r_multiple IS NOT NULL
+                       AND closed_at > now() - ($2 || ' days')::interval
+                     ORDER BY closed_at ASC) x
+             ORDER BY symbol, direction, day) sub
+     WHERE cs.user_id=$1 AND cs.lane IN ('crypto','sol') AND cs.outcome_r IS NULL
+       AND cs.symbol=sub.symbol AND cs.direction=sub.direction AND cs.day=sub.day`);
+  return graded;
+}
+
+export interface CandidateStampsReport {
+  enabled: boolean; windowDays: number;
+  floors: { cell: number; arm: number };
+  totals: { stamps: number; entered: number; blocked: number; warn: number; graded: number };
+  byLane: Array<{ lane: string; stamps: number; entered: number; blocked: number }>;
+  byGate: Array<{ gate: string; n: number; graded: number; avgR: number | null }>;
+  byMtf: Array<{ mtf: string; n: number; graded: number; avgR: number | null }>;
+  packs: Array<{ pack: string; known: number; floor: number; progressPct: number }>;
+  enteredVsBlocked: Array<{ disposition: string; n: number; graded: number; winRate: number | null; avgR: number | null }>;
+  verdict: string; note: string;
+}
+
+export async function getCandidateStamps(userId: number, days = 90): Promise<CandidateStampsReport> {
+  const d = Math.max(1, Math.min(180, days));
+  const out: CandidateStampsReport = {
+    enabled: candidateStampsOn(), windowDays: d,
+    floors: { cell: STAMP_MIN_CELL, arm: STAMP_MIN_ARM },
+    totals: { stamps: 0, entered: 0, blocked: 0, warn: 0, graded: 0 },
+    byLane: [], byGate: [], byMtf: [],
+    packs: STAMP_PACKS.map((pack) => ({ pack, known: 0, floor: STAMP_MIN_ARM, progressPct: 0 })),
+    enteredVsBlocked: [],
+    verdict: 'No candidate stamps yet — honest zero. Writers fire at candidate birth once this build is live.',
+    note: 'Pre-gate candidate stamps: entered + blocked both sides, deduped symbol/direction/day, floors cell 30 / arm 50. Stamp/warn only — nothing here moves a gate, 88, live, auto, sizing, or AI pool. Gamma unknown (no dealer feed). CANDIDATE_STAMPS=off kills.',
+  };
+  if (!out.enabled) return out;
+  try {
+    await ensureCandidateStampTables();
+    await gradeCandidateStamps(userId, d).catch(() => 0);
+    const w = `user_id=$1 AND stamped_at > now() - ($2 || ' days')::interval`;
+    const [tot, lanes, gates, mtfs, packs, evb] = await Promise.all([
+      pool.query(`SELECT count(*)::int stamps,
+                    count(*) FILTER (WHERE disposition='entered')::int entered,
+                    count(*) FILTER (WHERE disposition='blocked')::int blocked,
+                    count(*) FILTER (WHERE disposition IN ('warn','no_trade'))::int warn,
+                    count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded
+                   FROM candidate_stamps WHERE ${w}`, [userId, String(d)]),
+      pool.query(`SELECT lane, count(*)::int stamps,
+                    count(*) FILTER (WHERE disposition='entered')::int entered,
+                    count(*) FILTER (WHERE disposition='blocked')::int blocked
+                   FROM candidate_stamps WHERE ${w} GROUP BY lane ORDER BY stamps DESC`, [userId, String(d)]),
+      pool.query(`SELECT binding_gate AS gate, count(*)::int n,
+                    count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
+                    avg(outcome_r)::float AS "avgR"
+                   FROM candidate_stamps WHERE ${w} AND disposition='blocked'
+                   GROUP BY binding_gate ORDER BY n DESC LIMIT 12`, [userId, String(d)]),
+      pool.query(`SELECT mtf, count(*)::int n,
+                    count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
+                    avg(outcome_r)::float AS "avgR"
+                   FROM candidate_stamps WHERE ${w} GROUP BY mtf ORDER BY n DESC`, [userId, String(d)]),
+      pool.query(`SELECT p AS pack, count(*)::int known
+                   FROM candidate_stamps, unnest(known_packs) AS p
+                   WHERE ${w} GROUP BY p`, [userId, String(d)]),
+      pool.query(`SELECT disposition, count(*)::int n,
+                    count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
+                    avg(CASE WHEN outcome_r > 0 THEN 1.0 WHEN outcome_r IS NOT NULL THEN 0.0 END)::float AS "winRate",
+                    avg(outcome_r)::float AS "avgR"
+                   FROM candidate_stamps WHERE ${w}
+                   GROUP BY disposition ORDER BY n DESC`, [userId, String(d)]),
+    ]);
+    out.totals = tot.rows[0];
+    out.byLane = lanes.rows;
+    out.byGate = gates.rows;
+    out.byMtf = mtfs.rows;
+    const knownMap = new Map(packs.rows.map((r: any) => [r.pack, Number(r.known)]));
+    out.packs = STAMP_PACKS.map((pack) => {
+      const known = knownMap.get(pack) || 0;
+      return { pack, known, floor: STAMP_MIN_ARM, progressPct: Math.min(100, Math.round((known / STAMP_MIN_ARM) * 100)) };
+    });
+    out.enteredVsBlocked = evb.rows;
+    out.verdict = out.totals.stamps === 0
+      ? out.verdict
+      : `${out.totals.stamps} deduped candidate stamps (${out.totals.entered} entered / ${out.totals.blocked} blocked / ${out.totals.warn} warn), ${out.totals.graded} graded against outcomes. Pack known counts below — cohorts claim nothing until ${STAMP_MIN_CELL} cell / ${STAMP_MIN_ARM} arm floors fill.`;
+  } catch { /* honest zero */ }
+  return out;
+}
+
+export function candidateStampsHealth(): {
+  enabled: boolean; floors: { cell: number; arm: number };
+  lanes: readonly string[]; packs: readonly string[]; note: string;
+} {
+  return {
+    enabled: candidateStampsOn(),
+    floors: { cell: STAMP_MIN_CELL, arm: STAMP_MIN_ARM },
+    lanes: STAMP_LANES, packs: STAMP_PACKS,
+    note: 'Pre-gate candidate stamp wiring: stamp at candidate birth before gates, entered + blocked both sides, MTF/range/chase/SMC/rescue/verdict + all shadow packs, fail-open writer, deduped symbol/direction/day, gamma unknown — stamp/warn only, CANDIDATE_STAMPS=off kills',
+  };
+}

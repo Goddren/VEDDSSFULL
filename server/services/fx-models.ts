@@ -1469,6 +1469,16 @@ async function shadowDecide(userId: number, session: string, pairs: Array<{ symb
   // a stats error must never stop the shadow lane from recording).
   const dead = fxModelsLessonGateOn() ? await getDeadSlices(userId, engine).catch(() => null) : null;
   for (const o of res.outcomes) {
+    // Pre-gate candidate stamp (Dec 28): entered/blocked/no-trade both
+    // sides, fail-open, deduped symbol/direction/day.
+    void import('./candidate-stamps').then(({ stampCandidate }) => stampCandidate({
+      userId, lane: engine === 'crypto' ? 'crypto' : 'fx', symbol: o.symbol,
+      direction: o.tradeDirection, strategy: o.model, session,
+      disposition: o.isTrade ? 'entered' : 'no_trade',
+      bindingGate: o.isTrade ? 'none' : 'no_trade_verdict',
+      entry: o.entry, stop: o.stopLoss, target: o.takeProfit,
+      score: o.confidence, context: o.storedCtx, source: 'fx_shadow_decide',
+    })).catch(() => {});
     const deadStat = o.isTrade && dead ? dead.get(`${o.model}|${o.dayType}|${o.symbol}|${session}`) : undefined;
     if (deadStat) {
       const winRate = deadStat.trades ? deadStat.wins / deadStat.trades : 0;

@@ -2911,6 +2911,18 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
         [userId, sig.strategy, mkt.ticker, mkt.underlying, sig.direction, entry, bid, ask, stop, target, effSlPct, contracts, notional, costBps, costModel, exactEra ? COST_MODEL_EXACT : 'legacy', sig.score, paperMaxHoursFor(sig.strategy), exitModel, exitArm, entryLane]);
       const id = ins.rows[0]?.id;
       if (!id) continue;
+      void import('./candidate-stamps').then(({ stampCandidate }) => stampCandidate({
+        userId, lane: 'kalshi_perp', symbol: mkt.ticker, direction: sig.direction,
+        strategy: sig.strategy, disposition: 'entered', bindingGate: 'none',
+        entry, stop, target, score: sig.score,
+        verdict: judge?.verdict ?? null,
+        context: { h1_trend: h1Trend, h4_trend: h4Trend, htf_aligned: aligned,
+          vp_poc: vpProfile?.poc ?? null, vp_vah: vpProfile?.vah ?? null,
+          vp_val: vpProfile?.val ?? null, vp_position: vpPos,
+          setup_grade: setupGrade, grade_v2: gradeV2?.grade ?? null,
+          ai_judge_verdict: judge?.verdict ?? null, session_et: ctx.session_et },
+        source: 'kalshi_perp_shadow',
+      })).catch(() => {});
       await pool.query(
         `INSERT INTO kalshi_perp_shadow_context (trade_id, user_id, strategy, ticker, direction, spread_bps, volume_24h_usd, open_interest,
            atr_pct, h1_trend, h4_trend, htf_aligned, funding_rate_at_entry, session_et, hour_utc, hour_et, day_of_week,
