@@ -28,11 +28,12 @@ export type LogicPack =
   | 'smc_sequence'            // #269 sweep→BOS/CHoCH→FVG/OB blocks + imbalance gate
   | 'amd'                     // accumulation range → distribution break (proxy)
   | 'london_macro'            // #266 Asia range + London window (proxy)
-  | 'gold_aplus';             // #265 gold A+ blocks (XAUUSD checklist proxy)
+  | 'gold_aplus'
+  | 'direction_entry';             // Dec 27 HTF direction / LTF entry roles (proxy)             // #265 gold A+ blocks (XAUUSD checklist proxy)
 
 export const LOGIC_PACKS: LogicPack[] = [
   'volume_profile_poc', 'delta_absorption', 'vwap_band', 'smc_sequence',
-  'amd', 'london_macro', 'gold_aplus',
+  'amd', 'london_macro', 'gold_aplus', 'direction_entry',
 ];
 
 export type CopilotAction =
@@ -165,6 +166,18 @@ function applyLogicPack(s: StrategySpec, pack: LogicPack): boolean {
       if (!ema || !fvg || !ob || !sw) return false;
       return appendGate(s, gateCond(ema, 'value', 'above'), gateCond(ema, 'value', 'below'));
     }
+    case 'direction_entry': {
+      // Direction/Entry roles proxy: EMA-50 bias gate = big-timeframe
+      // direction boss; FVG/order-block/swing blocks = small-timeframe
+      // trigger tools (CHoCH -> OB retest sequenced in the builder).
+      // Pair ladder + ordered sequence stamp stay engine-side.
+      const ema = ensureIndicator(s, 'EMA', { period: 50 });
+      const fvg = ensureIndicator(s, 'FVG', { lookbackBars: 100 });
+      const ob = ensureIndicator(s, 'ORDER_BLOCK', { lookbackBars: 100, pivotLeft: 5 });
+      const sw = ensureIndicator(s, 'SWINGS', { pivotLeft: 3, pivotRight: 3 });
+      if (!ema || !fvg || !ob || !sw) return false;
+      return appendGate(s, gateCond(ema, 'value', 'above'), gateCond(ema, 'value', 'below'));
+    }
     default:
       return false;
   }
@@ -266,6 +279,7 @@ export const LOGIC_PACK_LABELS: Record<LogicPack, string> = {
   amd: 'Add AMD pack (accumulation range break, proxy)',
   london_macro: 'Add London Macro pack (Asia range + London window, proxy)',
   gold_aplus: 'Add Gold A+ pack (bias + FVG/OB/swing, proxy)',
+  direction_entry: 'Add Direction/Entry pack (HTF bias + LTF trigger blocks, proxy)',
 };
 
 export const LOGIC_PACK_BLURBS: Record<LogicPack, string> = {
@@ -276,6 +290,7 @@ export const LOGIC_PACK_BLURBS: Record<LogicPack, string> = {
   amd: 'Accumulation = first London hour range, distribution = range break. Manipulation leg is a proxy, not sequenced.',
   london_macro: 'Asia range side + London window. Sweep→NY-bias state stays engine-side; this is the mechanical proxy.',
   gold_aplus: 'EMA bias gate + FVG/order-block/swing blocks for the A+ sequence. Full 10-item scorer stays engine-side.',
+  direction_entry: 'Big timeframe picks direction (EMA bias gate), small timeframe picks entry (FVG/order-block/swing trigger blocks). Pair ladder D1->H1/H4->M15/H1->M5/M15->M1 and ordered sequence stamp stay engine-side; countertrend bounce is pullback timing, not a reversal.',
 };
 
 /** Proof monitor — guards, stamp packs, backtest grade, and the exact
