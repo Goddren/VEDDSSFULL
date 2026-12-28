@@ -27,6 +27,18 @@ function ensure(): Promise<void> {
 }
 
 export function logGuard(userId: number, kind: string, symbol: string | null, detail: string, data?: unknown, engine = 'fx'): void {
+  // Pre-gate candidate stamp (Dec 28): every guard firing is a blocked/
+  // warn candidate with the binding gate named. Fail-open, deduped.
+  void import('./candidate-stamps').then(({ stampCandidate }) => stampCandidate({
+    userId, lane: engine, symbol,
+    direction: (data as any)?.direction ?? null,
+    strategy: (data as any)?.strategy ?? (data as any)?.model ?? null,
+    disposition: /warn|thin|missing|explore|truncated/i.test(kind) ? 'warn' : 'blocked',
+    bindingGate: kind, context: data, source: 'guard_event',
+    entry: (data as any)?.entryPrice ?? (data as any)?.entry ?? null,
+    stop: (data as any)?.stopLoss ?? null, target: (data as any)?.takeProfit ?? null,
+    score: (data as any)?.confidence ?? (data as any)?.score ?? null,
+  })).catch(() => {});
   void (async () => {
     try {
       await ensure();
@@ -85,6 +97,14 @@ export function recordBlockedTrade(userId: number, kind: string, symbol: string 
   confidence?: unknown; model?: unknown; setup?: unknown; session?: unknown;
 }, detail?: string): void {
   if (process.env.GUARD_COUNTERFACTUALS === 'off') return;
+  void import('./candidate-stamps').then(({ stampCandidate }) => stampCandidate({
+    userId, lane: 'fx', symbol, direction: String(plan.direction ?? ''),
+    strategy: String(plan.model ?? 'engine'), session: plan.session as any,
+    disposition: 'blocked', bindingGate: kind, context: plan,
+    entry: Number(plan.entryPrice) || null, stop: Number(plan.stopLoss) || null,
+    target: Number(plan.takeProfit) || null,
+    score: Number(plan.confidence) || null, source: 'guard_block',
+  })).catch(() => {});
   void (async () => {
     try {
       const dir = String(plan.direction ?? '').toUpperCase();

@@ -881,6 +881,13 @@ export async function runCryptoShadowAll(userId: number, cfg: any, symbols: stri
         [userId, strat, symbol, und, chain, uni.address ?? null, uni.poolAddress, direction, price, stop, target, slPct, NOTIONAL(), costBps, sig.score ?? null, paperMaxHoursFor(strat)]);
       const id = ins.rows[0]?.id;
       if (!id) continue;
+      void import('./candidate-stamps').then(({ stampCandidate }) => stampCandidate({
+        userId, lane: /sol/i.test(String(chain || '')) ? 'sol' : 'crypto',
+        symbol, direction, strategy: strat, disposition: 'entered',
+        bindingGate: 'none', entry: price, stop, target, score: sig.score ?? null,
+        context: { h1_trend: h1Trend, h4_trend: h4Trend, htf_aligned: aligned },
+        source: 'crypto_shadow',
+      })).catch(() => {});
       // Win-Mind stamp (Dec 14): crypto shadow grades flow.
       try {
         const { stampWinMind, strategyFamily, spreadFlag, classifyRegime, regimeWouldBlock, confluenceScore } = await import('./win-mind');

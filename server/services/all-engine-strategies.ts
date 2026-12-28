@@ -236,6 +236,12 @@ function ensurePredictionGrades(): Promise<void> {
 
 async function insertShadowRow(input: AllEngineHookInput, s: AesSignal): Promise<string | number | null> {
   const { engine, userId, symbol } = input;
+  void import('./candidate-stamps').then(({ stampCandidate }) => stampCandidate({
+    userId, lane: engine, symbol, direction: s.direction, strategy: s.strategy,
+    disposition: 'entered', bindingGate: 'none',
+    entry: s.entry, score: s.score, context: input.extra ?? null,
+    source: 'all_engine_shadow',
+  })).catch(() => {});
   const lv = shadowLevels(engine, s.direction, s.entry, s.atr);
   const reason = `[all-engine shadow · ${input.seriesKind}] ${s.reason}`.slice(0, 300);
   const tags = ['all_engine_strategies', 'shadow_first', input.seriesKind];

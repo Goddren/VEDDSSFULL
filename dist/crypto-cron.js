@@ -3,7 +3,7 @@ var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
-  get: (a, b) => (typeof require !== "undefined" ? require : a)[b]
+  get: (a, b2) => (typeof require !== "undefined" ? require : a)[b2]
 }) : x)(function(x) {
   if (typeof require !== "undefined") return require.apply(this, arguments);
   throw Error('Dynamic require of "' + x + '" is not supported');
@@ -5485,7 +5485,7 @@ var init_storage = __esm({
         const totalClosed = rows.length;
         const wins = rows.filter((r) => (r.realizedPnl || 0) > 0).length;
         const winRate = totalClosed > 0 ? Math.round(wins / totalClosed * 100) : 0;
-        const chrono = [...rows].sort((a, b) => new Date(b.closedAt ?? b.createdAt).getTime() - new Date(a.closedAt ?? a.createdAt).getTime());
+        const chrono = [...rows].sort((a, b2) => new Date(b2.closedAt ?? b2.createdAt).getTime() - new Date(a.closedAt ?? a.createdAt).getTime());
         let lossStreak = 0;
         for (const r of chrono) {
           if ((r.realizedPnl ?? 0) <= 0) lossStreak++;
@@ -6027,7 +6027,7 @@ var init_storage = __esm({
             ...g,
             winRate: g.tradeCount > 0 ? Math.round(g.wins / g.tradeCount * 100) : 0,
             avgPips: g.pipsCount > 0 ? Math.round(g.totalPips / g.pipsCount) : 0
-          })).sort((a, b) => b.winRate - a.winRate);
+          })).sort((a, b2) => b2.winRate - a.winRate);
         } catch (err) {
           console.error("[BrainSummary]", err);
           return [];
@@ -6618,7 +6618,7 @@ var init_storage = __esm({
       // snapshot; a different pair scope is a distinct, coexisting listing.
       async getUserActiveBrainListingBySymbols(sellerId, sourceCategory, symbols) {
         const listings = await db.select().from(brainDataListings).where(and(eq(brainDataListings.sellerId, sellerId), eq(brainDataListings.isActive, true), eq(brainDataListings.sourceCategory, sourceCategory)));
-        const norm4 = (s) => Array.isArray(s) && s.length ? [...s].map((x) => x.toUpperCase()).sort().join(",") : "";
+        const norm4 = (s2) => Array.isArray(s2) && s2.length ? [...s2].map((x) => x.toUpperCase()).sort().join(",") : "";
         const target = norm4(symbols);
         return listings.find((l) => norm4(l.symbolFilter) === target);
       }
@@ -7390,7 +7390,7 @@ function computeConsistency(days, today, opts) {
   let maxDayPnl = 0;
   let maxDayDate = null;
   let positiveDays = 0;
-  for (const [date2, pnl] of Array.from(byDate.entries()).sort((a, b) => a[0].localeCompare(b[0]))) {
+  for (const [date2, pnl] of Array.from(byDate.entries()).sort((a, b2) => a[0].localeCompare(b2[0]))) {
     netTotalPnl = round2(netTotalPnl + pnl);
     if (pnl > 0) {
       totalPositivePnl = round2(totalPositivePnl + pnl);
@@ -7448,7 +7448,7 @@ var round2;
 var init_consistency_math = __esm({
   "server/services/consistency-math.ts"() {
     "use strict";
-    round2 = (n) => Math.round(n * 100) / 100;
+    round2 = (n2) => Math.round(n2 * 100) / 100;
   }
 });
 
@@ -7634,9 +7634,9 @@ function calculateADX(candles, period = 14) {
     minusDMList.push(minusDM);
   }
   if (trList.length < period) return void 0;
-  let atr = trList.slice(0, period).reduce((a, b) => a + b, 0) / period;
-  let smoothPlusDM = plusDMList.slice(0, period).reduce((a, b) => a + b, 0) / period;
-  let smoothMinusDM = minusDMList.slice(0, period).reduce((a, b) => a + b, 0) / period;
+  let atr = trList.slice(0, period).reduce((a, b2) => a + b2, 0) / period;
+  let smoothPlusDM = plusDMList.slice(0, period).reduce((a, b2) => a + b2, 0) / period;
+  let smoothMinusDM = minusDMList.slice(0, period).reduce((a, b2) => a + b2, 0) / period;
   for (let i = period; i < trList.length; i++) {
     atr = (atr * (period - 1) + trList[i]) / period;
     smoothPlusDM = (smoothPlusDM * (period - 1) + plusDMList[i]) / period;
@@ -7647,9 +7647,9 @@ function calculateADX(candles, period = 14) {
   const minusDI = atr > 0 ? smoothMinusDM / atr * 100 : 0;
   const dx = plusDI + minusDI > 0 ? Math.abs(plusDI - minusDI) / (plusDI + minusDI) * 100 : 0;
   const dxList = [];
-  let tempATR = trList.slice(0, period).reduce((a, b) => a + b, 0) / period;
-  let tempPlusDM = plusDMList.slice(0, period).reduce((a, b) => a + b, 0) / period;
-  let tempMinusDM = minusDMList.slice(0, period).reduce((a, b) => a + b, 0) / period;
+  let tempATR = trList.slice(0, period).reduce((a, b2) => a + b2, 0) / period;
+  let tempPlusDM = plusDMList.slice(0, period).reduce((a, b2) => a + b2, 0) / period;
+  let tempMinusDM = minusDMList.slice(0, period).reduce((a, b2) => a + b2, 0) / period;
   for (let i = period; i < trList.length; i++) {
     tempATR = (tempATR * (period - 1) + trList[i]) / period;
     tempPlusDM = (tempPlusDM * (period - 1) + plusDMList[i]) / period;
@@ -7660,7 +7660,7 @@ function calculateADX(candles, period = 14) {
   }
   let adxValue = dx;
   if (dxList.length >= period) {
-    adxValue = dxList.slice(0, period).reduce((a, b) => a + b, 0) / period;
+    adxValue = dxList.slice(0, period).reduce((a, b2) => a + b2, 0) / period;
     for (let i = period; i < dxList.length; i++) {
       adxValue = (adxValue * (period - 1) + dxList[i]) / period;
     }
@@ -7687,7 +7687,7 @@ function calculateStochastic(candles, kPeriod = 14, dPeriod = 3) {
     kValues.push(highest !== lowest ? (close - lowest) / (highest - lowest) * 100 : 50);
   }
   const k = kValues[kValues.length - 1];
-  const d = kValues.length >= dPeriod ? kValues.slice(-dPeriod).reduce((a, b) => a + b, 0) / dPeriod : k;
+  const d = kValues.length >= dPeriod ? kValues.slice(-dPeriod).reduce((a, b2) => a + b2, 0) / dPeriod : k;
   const status = k > 80 ? "OVERBOUGHT" : k < 20 ? "OVERSOLD" : "NEUTRAL";
   let signal = "NEUTRAL";
   if (k < 20 && k > d) signal = "BUY";
@@ -7730,7 +7730,7 @@ function calculateOBV(candles) {
     obvValues.push(obv);
   }
   const recent = obvValues.slice(-5);
-  const avgRecent = recent.reduce((a, b) => a + b, 0) / recent.length;
+  const avgRecent = recent.reduce((a, b2) => a + b2, 0) / recent.length;
   const trend = obv > avgRecent * 1.05 ? "RISING" : obv < avgRecent * 0.95 ? "FALLING" : "FLAT";
   const priceRising = candles[0].c > candles[Math.min(4, candles.length - 1)].c;
   const obvRising = trend === "RISING";
@@ -7749,7 +7749,7 @@ function calculatePivotPoints(candles) {
   const s2 = pp - (prevCandle.h - prevCandle.l);
   const r3 = prevCandle.h + 2 * (pp - prevCandle.l);
   const s3 = prevCandle.l - 2 * (prevCandle.h - pp);
-  const round = (n) => Math.round(n * 1e5) / 1e5;
+  const round = (n2) => Math.round(n2 * 1e5) / 1e5;
   return { pp: round(pp), r1: round(r1), r2: round(r2), r3: round(r3), s1: round(s1), s2: round(s2), s3: round(s3) };
 }
 function calculateFibonacci(candles, lookback = 50) {
@@ -7798,7 +7798,7 @@ function findSupportResistance(candles, lookback = 50) {
   }
   const clustered = [];
   const tolerance = currentPrice * 1e-3;
-  for (const level of levels.sort((a, b) => a - b)) {
+  for (const level of levels.sort((a, b2) => a - b2)) {
     if (clustered.length === 0 || Math.abs(level - clustered[clustered.length - 1]) > tolerance) {
       clustered.push(Math.round(level * 1e5) / 1e5);
     }
@@ -7858,7 +7858,7 @@ function detectCandlePatterns(candles) {
     patterns.push("Spinning Top");
   }
   if (body0 > 0) {
-    const avgBody = candles.slice(0, 10).reduce((s, c) => s + bodySize(c), 0) / Math.min(10, candles.length);
+    const avgBody = candles.slice(0, 10).reduce((s2, c) => s2 + bodySize(c), 0) / Math.min(10, candles.length);
     if (body0 > avgBody * 2 && isBullish(c0)) patterns.push("Strong Bullish Candle");
     if (body0 > avgBody * 2 && isBearish(c0)) patterns.push("Strong Bearish Candle");
   }
@@ -7941,7 +7941,7 @@ function calculateVolatilityContext(candles, currentATR) {
     }
     atrValues.push(sum / 14);
   }
-  const atr30Avg = atrValues.slice(0, 30).reduce((a, b) => a + b, 0) / Math.min(30, atrValues.length);
+  const atr30Avg = atrValues.slice(0, 30).reduce((a, b2) => a + b2, 0) / Math.min(30, atrValues.length);
   const ratio = atr30Avg > 0 ? currentATR / atr30Avg : 1;
   const volatilityPercentile = ratio > 1.5 ? "VERY HIGH" : ratio > 1.2 ? "HIGH" : ratio > 0.8 ? "NORMAL" : "LOW";
   const isExpanding = atrValues.length >= 3 && atrValues[0] > atrValues[1] && atrValues[1] > atrValues[2];
@@ -7954,12 +7954,12 @@ function calculateVolatilityContext(candles, currentATR) {
 }
 function calculateVolumeProfile(candles) {
   if (candles.length < 5) return void 0;
-  const totalVol = candles.reduce((s, c) => s + (c.v || 0), 0);
+  const totalVol = candles.reduce((s2, c) => s2 + (c.v || 0), 0);
   const avgVolume = totalVol / candles.length;
   const currentVolume = candles[0].v || 0;
   const volumeRatio = avgVolume > 0 ? currentVolume / avgVolume : 1;
-  const recentAvg = candles.slice(0, 5).reduce((s, c) => s + (c.v || 0), 0) / 5;
-  const olderAvg = candles.slice(5, 15).reduce((s, c) => s + (c.v || 0), 0) / Math.min(10, Math.max(1, candles.length - 5));
+  const recentAvg = candles.slice(0, 5).reduce((s2, c) => s2 + (c.v || 0), 0) / 5;
+  const olderAvg = candles.slice(5, 15).reduce((s2, c) => s2 + (c.v || 0), 0) / Math.min(10, Math.max(1, candles.length - 5));
   const volumeTrend = recentAvg > olderAvg * 1.2 ? "INCREASING" : recentAvg < olderAvg * 0.8 ? "DECREASING" : "STABLE";
   const vp = computeTrueVolumeProfile(candles);
   return {
@@ -7981,7 +7981,7 @@ function computeTrueVolumeProfile(candles) {
   const priceHigh = Math.max(...usable.map((c) => c.h));
   const priceLow = Math.min(...usable.map((c) => c.l));
   const priceRange = priceHigh - priceLow;
-  const totalVol = usable.reduce((s, c) => s + (c.v || 0), 0);
+  const totalVol = usable.reduce((s2, c) => s2 + (c.v || 0), 0);
   if (!Number.isFinite(priceRange) || !Number.isFinite(totalVol) || priceRange <= 0 || totalVol === 0) return void 0;
   const bucketSize = priceRange / NUM_BUCKETS;
   const buckets = new Array(NUM_BUCKETS).fill(0);
@@ -8025,7 +8025,7 @@ function computeTrueVolumeProfile(candles) {
   }
   const vah = priceLow + (hiIdx + 1) * bucketSize;
   const val = priceLow + loIdx * bucketSize;
-  const r = (n) => Math.round(n * 1e5) / 1e5;
+  const r = (n2) => Math.round(n2 * 1e5) / 1e5;
   return { poc: r(poc), vah: r(vah), val: r(val), pocStrength };
 }
 function calculateRSI(candles, period = 14) {
@@ -8190,11 +8190,11 @@ function detectMarketOpenBreakout(candles, symbol, timeframe) {
   if (breakoutDetected && candles.length >= 10) {
     const hasVolume = candles.slice(0, 11).some((c) => c.v && c.v > 0);
     if (hasVolume) {
-      const avgVol2 = candles.slice(1, 11).reduce((s, c) => s + (c.v || 0), 0) / 10;
+      const avgVol2 = candles.slice(1, 11).reduce((s2, c) => s2 + (c.v || 0), 0) / 10;
       volumeConfirmed = avgVol2 > 0 && (candles[0].v || 0) > avgVol2 * 1.2;
     } else {
       const recentCandles = candles.slice(0, 5);
-      const avgBodySize = recentCandles.reduce((s, c) => s + Math.abs(c.c - c.o), 0) / recentCandles.length;
+      const avgBodySize = recentCandles.reduce((s2, c) => s2 + Math.abs(c.c - c.o), 0) / recentCandles.length;
       const currentBodySize = Math.abs(candles[0].c - candles[0].o);
       volumeConfirmed = currentBodySize > avgBodySize * 1.3;
     }
@@ -8247,7 +8247,7 @@ function computeKeltnerChannels(candles, emaPeriod = 20, atrPeriod = 10, multipl
   if (candles.length < emaPeriod + 2) return void 0;
   const chronological = [...candles].reverse();
   const k = 2 / (emaPeriod + 1);
-  let ema2 = chronological.slice(0, emaPeriod).reduce((s, c) => s + c.c, 0) / emaPeriod;
+  let ema2 = chronological.slice(0, emaPeriod).reduce((s2, c) => s2 + c.c, 0) / emaPeriod;
   for (let i = emaPeriod; i < chronological.length; i++) {
     ema2 = chronological[i].c * k + ema2 * (1 - k);
   }
@@ -8257,27 +8257,27 @@ function computeKeltnerChannels(candles, emaPeriod = 20, atrPeriod = 10, multipl
     trValues.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
   }
   const atrSlice = trValues.slice(-atrPeriod);
-  const atr = atrSlice.length > 0 ? atrSlice.reduce((s, v) => s + v, 0) / atrSlice.length : 0;
+  const atr = atrSlice.length > 0 ? atrSlice.reduce((s2, v) => s2 + v, 0) / atrSlice.length : 0;
   if (atr === 0) return void 0;
   const upper = ema2 + multiplier * atr;
   const lower = ema2 - multiplier * atr;
   const currentPrice = chronological[chronological.length - 1].c;
   const bandwidth = (upper - lower) / ema2 * 100;
   const prevBandwidths = [];
-  let prevEma = chronological.slice(0, emaPeriod).reduce((s, c) => s + c.c, 0) / emaPeriod;
+  let prevEma = chronological.slice(0, emaPeriod).reduce((s2, c) => s2 + c.c, 0) / emaPeriod;
   for (let i = emaPeriod; i < chronological.length - 5; i++) {
     prevEma = chronological[i].c * k + prevEma * (1 - k);
     const tr = trValues[i - 1] ?? atr;
     const bw = (prevEma + multiplier * tr - (prevEma - multiplier * tr)) / prevEma * 100;
     prevBandwidths.push(bw);
   }
-  const avgPrevBW = prevBandwidths.length > 0 ? prevBandwidths.slice(-10).reduce((s, v) => s + v, 0) / Math.min(10, prevBandwidths.length) : bandwidth;
+  const avgPrevBW = prevBandwidths.length > 0 ? prevBandwidths.slice(-10).reduce((s2, v) => s2 + v, 0) / Math.min(10, prevBandwidths.length) : bandwidth;
   let squeeze = false;
   if (candles.length >= 20) {
     const bbPeriod = 20;
     const recentCloses = chronological.slice(-bbPeriod).map((c) => c.c);
-    const bbMid = recentCloses.reduce((s, v) => s + v, 0) / bbPeriod;
-    const std = Math.sqrt(recentCloses.reduce((s, v) => s + (v - bbMid) ** 2, 0) / bbPeriod);
+    const bbMid = recentCloses.reduce((s2, v) => s2 + v, 0) / bbPeriod;
+    const std = Math.sqrt(recentCloses.reduce((s2, v) => s2 + (v - bbMid) ** 2, 0) / bbPeriod);
     const bbUpper = bbMid + 2 * std;
     const bbLower = bbMid - 2 * std;
     squeeze = bbUpper < upper && bbLower > lower;
@@ -8344,17 +8344,17 @@ function computeCVD(candles) {
     const sellVol = vol * (c.h - c.c) / range;
     deltas.push(buyVol - sellVol);
   }
-  const cumulativeDelta = deltas.reduce((s, d) => s + d, 0);
+  const cumulativeDelta = deltas.reduce((s2, d) => s2 + d, 0);
   const deltaPerBar = deltas[deltas.length - 1] ?? 0;
   const last5 = deltas.slice(-5);
-  const cvd5 = last5.reduce((s, d) => s + d, 0);
-  const cvd5Start = deltas.slice(-10, -5).reduce((s, d) => s + d, 0);
+  const cvd5 = last5.reduce((s2, d) => s2 + d, 0);
+  const cvd5Start = deltas.slice(-10, -5).reduce((s2, d) => s2 + d, 0);
   const cvdTrend = cvd5 > cvd5Start * 1.1 ? "RISING" : cvd5 < cvd5Start * 0.9 ? "FALLING" : "FLAT";
   const priceChange = chronological[chronological.length - 1].c - chronological[Math.max(0, chronological.length - 6)].c;
   let cvdDivergence = "NONE";
   if (priceChange > 0 && cvdTrend === "FALLING") cvdDivergence = "BEARISH";
   if (priceChange < 0 && cvdTrend === "RISING") cvdDivergence = "BULLISH";
-  const totalVol = chronological.reduce((s, c) => s + (c.v || 0), 0);
+  const totalVol = chronological.reduce((s2, c) => s2 + (c.v || 0), 0);
   const deltaRatio = totalVol > 0 ? cumulativeDelta / totalVol : 0;
   const aggressionSide = deltaRatio > 0.1 ? "BUYERS" : deltaRatio < -0.1 ? "SELLERS" : "NEUTRAL";
   const aggressionStrength = Math.abs(deltaRatio) > 0.35 ? "STRONG" : Math.abs(deltaRatio) > 0.15 ? "MODERATE" : "WEAK";
@@ -8481,10 +8481,10 @@ function cryptoBrainReady(userId) {
   return _cache2.has(userId);
 }
 function bump(map, key, win) {
-  const s = map[key] ??= { trades: 0, wins: 0, winRate: 0 };
-  s.trades++;
-  if (win) s.wins++;
-  s.winRate = Math.round(s.wins / s.trades * 100);
+  const s2 = map[key] ??= { trades: 0, wins: 0, winRate: 0 };
+  s2.trades++;
+  if (win) s2.wins++;
+  s2.winRate = Math.round(s2.wins / s2.trades * 100);
 }
 function sizeMult(winRate, rr, trades) {
   if (trades < MIN_TRADES) return 1;
@@ -8559,9 +8559,9 @@ async function learnFromCryptoTrades(userId) {
     k.riskReward = k.avgLoss > 0 ? k.avgWin / k.avgLoss : k.avgWin > 0 ? 2 : 1;
     k.recommendedSizeMultiplier = sizeMult(k.winRate, k.riskReward, decided);
     let best = null, bestWr = -1;
-    for (const [s, b] of Object.entries(k.byStrategy)) if (b.trades >= 3 && b.winRate > bestWr) {
-      best = s;
-      bestWr = b.winRate;
+    for (const [s2, b2] of Object.entries(k.byStrategy)) if (b2.trades >= 3 && b2.winRate > bestWr) {
+      best = s2;
+      bestWr = b2.winRate;
     }
     k.bestStrategy = best;
   }
@@ -8638,8 +8638,8 @@ var init_crypto_brain = __esm({
 function propDayBoundaryEtOn() {
   return process.env.PROP_DAY_BOUNDARY_ET !== "off";
 }
-function pad2(n) {
-  return String(n).padStart(2, "0");
+function pad2(n2) {
+  return String(n2).padStart(2, "0");
 }
 function propTradingDayKey(input = /* @__PURE__ */ new Date()) {
   const d = input instanceof Date ? input : new Date(input);
@@ -8699,7 +8699,7 @@ function dowOf(tradeDate) {
   return Number.isNaN(d.getTime()) ? 0 : d.getUTCDay();
 }
 function gradePropDays(days, guard, todayUtc = todayPropTradingDayKey()) {
-  const sorted = [...days].filter((d) => Number.isFinite(d.realizedPnl) && /^\d{4}-\d{2}-\d{2}$/.test(d.tradeDate)).sort((a, b) => a.tradeDate.localeCompare(b.tradeDate));
+  const sorted = [...days].filter((d) => Number.isFinite(d.realizedPnl) && /^\d{4}-\d{2}-\d{2}$/.test(d.tradeDate)).sort((a, b2) => a.tradeDate.localeCompare(b2.tradeDate));
   const threshold = guard?.consistencyThresholdPct && guard.consistencyThresholdPct > 0 ? guard.consistencyThresholdPct : DEFAULT_CONSISTENCY_THRESHOLD_PCT;
   const consistencyOn = guard ? guard.consistencyEnabled : true;
   const minGreenDaysForRule = Math.ceil(100 / threshold);
@@ -8757,14 +8757,14 @@ function gradePropDays(days, guard, todayUtc = todayPropTradingDayKey()) {
   });
 }
 function summarizePropDays(grades) {
-  const sorted = [...grades].sort((a, b) => a.tradeDate.localeCompare(b.tradeDate) || a.connectionId - b.connectionId);
+  const sorted = [...grades].sort((a, b2) => a.tradeDate.localeCompare(b2.tradeDate) || a.connectionId - b2.connectionId);
   const wins = sorted.filter((g) => g.result === "WIN");
   const losses = sorted.filter((g) => g.result === "LOSS");
   const flats = sorted.filter((g) => g.result === "FLAT");
-  const totalPnl = round22(sorted.reduce((s, g) => s + g.realizedPnl, 0));
-  const totalPositive = wins.reduce((s, g) => s + g.realizedPnl, 0);
-  const best = wins.length ? wins.reduce((a, b) => b.realizedPnl > a.realizedPnl ? b : a) : null;
-  const worst = losses.length ? losses.reduce((a, b) => b.realizedPnl < a.realizedPnl ? b : a) : null;
+  const totalPnl = round22(sorted.reduce((s2, g) => s2 + g.realizedPnl, 0));
+  const totalPositive = wins.reduce((s2, g) => s2 + g.realizedPnl, 0);
+  const best = wins.length ? wins.reduce((a, b2) => b2.realizedPnl > a.realizedPnl ? b2 : a) : null;
+  const worst = losses.length ? losses.reduce((a, b2) => b2.realizedPnl < a.realizedPnl ? b2 : a) : null;
   let streak = null;
   for (let i = sorted.length - 1; i >= 0; i--) {
     if (!streak) streak = { result: sorted[i].result, days: 1 };
@@ -8779,7 +8779,7 @@ function summarizePropDays(grades) {
     dayWinRatePct: wins.length + losses.length ? round22(wins.length / (wins.length + losses.length) * 100) : null,
     totalPnl,
     avgWinDay: wins.length ? round22(totalPositive / wins.length) : null,
-    avgLossDay: losses.length ? round22(losses.reduce((s, g) => s + g.realizedPnl, 0) / losses.length) : null,
+    avgLossDay: losses.length ? round22(losses.reduce((s2, g) => s2 + g.realizedPnl, 0) / losses.length) : null,
     expectancyPerDay: sorted.length ? round22(totalPnl / sorted.length) : null,
     bestDay: best ? { tradeDate: best.tradeDate, pnl: best.realizedPnl } : null,
     worstDay: worst ? { tradeDate: worst.tradeDate, pnl: worst.realizedPnl } : null,
@@ -8819,7 +8819,7 @@ function summarizePropDays(grades) {
   }
   const byDow = /* @__PURE__ */ new Map();
   for (const g of sorted) (byDow.get(g.dayOfWeek) ?? byDow.set(g.dayOfWeek, []).get(g.dayOfWeek)).push(g);
-  const dowStats = Array.from(byDow.entries()).filter(([, gs]) => gs.length >= 3).map(([dow, gs]) => ({ dow, days: gs.length, net: round22(gs.reduce((s, g) => s + g.realizedPnl, 0)) })).sort((a, b) => a.net - b.net);
+  const dowStats = Array.from(byDow.entries()).filter(([, gs]) => gs.length >= 3).map(([dow, gs]) => ({ dow, days: gs.length, net: round22(gs.reduce((s2, g) => s2 + g.realizedPnl, 0)) })).sort((a, b2) => a.net - b2.net);
   if (dowStats.length >= 2 && dowStats[0].net < 0 && dowStats[dowStats.length - 1].net > 0) {
     const worstDow = dowStats[0];
     const bestDow = dowStats[dowStats.length - 1];
@@ -8893,14 +8893,14 @@ async function syncPropDailyBrain(opts) {
     params
   ).catch(() => ({ rows: [] }));
   const guardByKey = /* @__PURE__ */ new Map();
-  for (const s of states) {
-    const funded = String(s.phase) === "funded";
-    guardByKey.set(`${s.user_id}|${s.connection_id}|${s.connection_type}`, {
+  for (const s2 of states) {
+    const funded = String(s2.phase) === "funded";
+    guardByKey.set(`${s2.user_id}|${s2.connection_id}|${s2.connection_type}`, {
       phase: funded ? "funded" : "challenge",
-      phaseStartBalance: s.phase_start_balance == null ? null : Number(s.phase_start_balance),
-      dailyDrawdownLimitPct: Number(funded ? s.funded_daily_drawdown_pct : s.challenge_daily_drawdown_pct) || null,
-      consistencyEnabled: (funded ? s.funded_consistency_enabled : s.challenge_consistency_enabled) !== false,
-      consistencyThresholdPct: Number(funded ? s.funded_consistency_threshold_pct : s.challenge_consistency_threshold_pct) || null
+      phaseStartBalance: s2.phase_start_balance == null ? null : Number(s2.phase_start_balance),
+      dailyDrawdownLimitPct: Number(funded ? s2.funded_daily_drawdown_pct : s2.challenge_daily_drawdown_pct) || null,
+      consistencyEnabled: (funded ? s2.funded_consistency_enabled : s2.challenge_consistency_enabled) !== false,
+      consistencyThresholdPct: Number(funded ? s2.funded_consistency_threshold_pct : s2.challenge_consistency_threshold_pct) || null
     });
   }
   const groups = /* @__PURE__ */ new Map();
@@ -9107,9 +9107,9 @@ var init_prop_pnl_brain = __esm({
     PROP_DAILY_SOURCE = "prop_daily";
     FX_CONNECTION_TYPES = ["tradelocker", "dxtrade", "mt5"];
     DEFAULT_CONSISTENCY_THRESHOLD_PCT = 20;
-    round22 = (n) => Math.round(n * 100) / 100;
+    round22 = (n2) => Math.round(n2 * 100) / 100;
     DOW_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-    money = (n) => `${n < 0 ? "-" : ""}$${Math.abs(round22(n)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    money = (n2) => `${n2 < 0 ? "-" : ""}$${Math.abs(round22(n2)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     _tableReady = false;
     _lastReadSyncAt = /* @__PURE__ */ new Map();
     _loopStarted = false;
@@ -9202,8 +9202,8 @@ async function getConsistencyPlan(connectionId, connectionType, thresholdPct) {
     summary
   };
 }
-function round23(n) {
-  return Math.round(n * 100) / 100;
+function round23(n2) {
+  return Math.round(n2 * 100) / 100;
 }
 async function rebuildDailyLedgerFromClosedTrades(userId, connectionId, connectionType, closedTrades, opts) {
   const byDay = /* @__PURE__ */ new Map();
@@ -9522,10 +9522,10 @@ function clampTrailBrainParams(engine, p) {
   const c = trailBrainClamps(engine);
   const d = defaultTrailBrainParams(engine);
   const gap = engine === "sol" || engine === "kalshi" ? 1 : 0.1;
-  const lockSteps = (Array.isArray(p.lockSteps) ? p.lockSteps : []).filter((s) => s && Number.isFinite(s.atPeak) && Number.isFinite(s.lock)).map((s) => {
-    const atPeak = clampNum(s.atPeak, c.lockAtPeak, d.lockSteps[0].atPeak);
-    return { atPeak, lock: Math.max(0, Math.min(s.lock, atPeak - gap)) };
-  }).sort((a, b) => a.atPeak - b.atPeak).slice(0, 4);
+  const lockSteps = (Array.isArray(p.lockSteps) ? p.lockSteps : []).filter((s2) => s2 && Number.isFinite(s2.atPeak) && Number.isFinite(s2.lock)).map((s2) => {
+    const atPeak = clampNum(s2.atPeak, c.lockAtPeak, d.lockSteps[0].atPeak);
+    return { atPeak, lock: Math.max(0, Math.min(s2.lock, atPeak - gap)) };
+  }).sort((a, b2) => a.atPeak - b2.atPeak).slice(0, 4);
   return {
     activation: clampNum(p.activation, c.activation, d.activation),
     trailDist: clampNum(p.trailDist, c.trailDist, d.trailDist),
@@ -9540,8 +9540,8 @@ function trailBrainDecide(params, input) {
   }
   const effDist = Math.min(params.trailDist, params.giveBackCap);
   let floor = peak - effDist;
-  for (const s of params.lockSteps) {
-    if (peak >= s.atPeak) floor = Math.max(floor, s.lock);
+  for (const s2 of params.lockSteps) {
+    if (peak >= s2.atPeak) floor = Math.max(floor, s2.lock);
   }
   if (input.floorCap != null && Number.isFinite(input.floorCap)) floor = Math.min(floor, input.floorCap);
   floor = Math.max(floor, stopFloor);
@@ -9587,7 +9587,7 @@ function trailBrainEffectiveParams(params, override) {
   const target = override.target != null && Number.isFinite(override.target) && override.target > 0 ? override.target : null;
   let activation = override.activationR * oneR;
   if (target != null) activation = Math.min(activation, 0.75 * target);
-  const lockSteps = (Array.isArray(override.lockStepsR) ? override.lockStepsR : []).filter((s) => s && Number.isFinite(s.atPeak) && Number.isFinite(s.lock)).map((s) => ({ atPeak: s.atPeak * oneR, lock: s.lock * oneR })).filter((s) => (target == null || s.atPeak < target) && s.lock > 0).map((s) => ({ atPeak: s.atPeak, lock: Math.min(s.lock, s.atPeak - oneR * 0.05) })).sort((a, b) => a.atPeak - b.atPeak).slice(0, 4);
+  const lockSteps = (Array.isArray(override.lockStepsR) ? override.lockStepsR : []).filter((s2) => s2 && Number.isFinite(s2.atPeak) && Number.isFinite(s2.lock)).map((s2) => ({ atPeak: s2.atPeak * oneR, lock: s2.lock * oneR })).filter((s2) => (target == null || s2.atPeak < target) && s2.lock > 0).map((s2) => ({ atPeak: s2.atPeak, lock: Math.min(s2.lock, s2.atPeak - oneR * 0.05) })).sort((a, b2) => a.atPeak - b2.atPeak).slice(0, 4);
   return {
     activation,
     trailDist: override.trailDistR * oneR,
@@ -9668,12 +9668,12 @@ async function getTrailBrainSettings(userId) {
   }
   return { engines: {} };
 }
-async function saveTrailBrainSettings(userId, s) {
-  saveRuntimeState(SETTINGS_SCOPE, String(userId), s);
+async function saveTrailBrainSettings(userId, s2) {
+  saveRuntimeState(SETTINGS_SCOPE, String(userId), s2);
 }
 async function userEngineOn(userId, engine) {
-  const s = await getTrailBrainSettings(userId);
-  return s.engines[engine] !== false;
+  const s2 = await getTrailBrainSettings(userId);
+  return s2.engines[engine] !== false;
 }
 async function trailBrainConsult(userId, engine, strategy, condition) {
   if (!trailBrainOn(engine)) return null;
@@ -9752,16 +9752,16 @@ async function stampTrailBrainTrade(table, id, consult) {
 }
 function logTrailBrainDecision(userId, entry) {
   try {
-    let b = _logBuffer.get(userId);
-    if (!b) {
-      b = { entries: [], lastFlush: Date.now() };
-      _logBuffer.set(userId, b);
+    let b2 = _logBuffer.get(userId);
+    if (!b2) {
+      b2 = { entries: [], lastFlush: Date.now() };
+      _logBuffer.set(userId, b2);
     }
-    b.entries.push({ ...entry, at: (/* @__PURE__ */ new Date()).toISOString() });
-    if (b.entries.length > 50) b.entries = b.entries.slice(-50);
-    if (b.entries.length >= 5 || Date.now() - b.lastFlush > 6e4) {
-      const flush = b.entries.splice(0, b.entries.length);
-      b.lastFlush = Date.now();
+    b2.entries.push({ ...entry, at: (/* @__PURE__ */ new Date()).toISOString() });
+    if (b2.entries.length > 50) b2.entries = b2.entries.slice(-50);
+    if (b2.entries.length >= 5 || Date.now() - b2.lastFlush > 6e4) {
+      const flush = b2.entries.splice(0, b2.entries.length);
+      b2.lastFlush = Date.now();
       void (async () => {
         try {
           const prev = await getRuntimeStateStrict(LOG_SCOPE, String(userId)).catch(() => null);
@@ -9804,7 +9804,7 @@ function takeTrailBrainFxAttribution(userId, symbol, direction) {
 function trailBrainParamsSummary(engine, p) {
   const u = trailBrainUnit(engine) === "R" ? "R" : "%";
   const f = (v) => `${v}${u}`;
-  const locks = p.lockSteps.map((s) => `locks ${f(s.lock)} at ${f(s.atPeak)}`).join(", ");
+  const locks = p.lockSteps.map((s2) => `locks ${f(s2.lock)} at ${f(s2.atPeak)}`).join(", ");
   return `arms at ${f(p.activation)}, trails ${f(p.trailDist)} behind the peak, gives back at most ${f(p.giveBackCap)}${locks ? `, ${locks}` : ""}`;
 }
 async function getTrailBrainReport(userId) {
@@ -9819,7 +9819,7 @@ async function getTrailBrainReport(userId) {
     userOn: settings.engines[engine] !== false,
     on: trailBrainOn(engine) && settings.engines[engine] !== false
   }));
-  const groups = Object.values(store2.groups).sort((a, b) => a.engine.localeCompare(b.engine) || a.key.localeCompare(b.key)).map((g) => ({
+  const groups = Object.values(store2.groups).sort((a, b2) => a.engine.localeCompare(b2.engine) || a.key.localeCompare(b2.key)).map((g) => ({
     ...g,
     // Kalshi perp groups govern through per-trade R geometry while
     // KALSHI_PERP_TRAIL_R is on — say so, rather than quoting the
@@ -9845,8 +9845,8 @@ var init_trail_brain = __esm({
     };
     clampNum = (v, [lo, hi], fallback) => Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
     rEnv = (v, dflt, lo, hi) => {
-      const n = Number(v);
-      return Number.isFinite(n) && v != null && v !== "" ? Math.min(hi, Math.max(lo, n)) : dflt;
+      const n2 = Number(v);
+      return Number.isFinite(n2) && v != null && v !== "" ? Math.min(hi, Math.max(lo, n2)) : dflt;
     };
     TRAIL_BRAIN_MIN_EVIDENCE = () => Math.max(3, Math.floor(Number(process.env.TRAIL_BRAIN_MIN_TRADES ?? 10) || 10));
     MIN_BASELINE = 5;
@@ -9867,8 +9867,8 @@ __export(crypto_market_data_exports, {
   getAggregatedQuotes: () => getAggregatedQuotes
 });
 function krakenPair(sym) {
-  const s = sym.toUpperCase();
-  return (s === "BTC" ? "XBT" : s) + "USD";
+  const s2 = sym.toUpperCase();
+  return (s2 === "BTC" ? "XBT" : s2) + "USD";
 }
 async function coinbaseSpot(sym) {
   try {
@@ -9929,8 +9929,8 @@ async function getAggregatedQuote(symbol) {
   let best = null;
   let spreadPct = null;
   if (priced.length) {
-    const lo = priced.reduce((a, b) => b.price < a.price ? b : a);
-    const hi = priced.reduce((a, b) => b.price > a.price ? b : a);
+    const lo = priced.reduce((a, b2) => b2.price < a.price ? b2 : a);
+    const hi = priced.reduce((a, b2) => b2.price > a.price ? b2 : a);
     best = { venue: lo.venue, price: lo.price };
     spreadPct = lo.price > 0 ? Math.round((hi.price - lo.price) / lo.price * 1e4) / 100 : null;
   }
@@ -9939,7 +9939,7 @@ async function getAggregatedQuote(symbol) {
   return q;
 }
 async function getAggregatedQuotes(symbols) {
-  const uniq = Array.from(new Set(symbols.map((s) => s.toUpperCase().replace(/[^A-Z0-9]/g, "")))).slice(0, 25);
+  const uniq = Array.from(new Set(symbols.map((s2) => s2.toUpperCase().replace(/[^A-Z0-9]/g, "")))).slice(0, 25);
   return Promise.all(uniq.map(getAggregatedQuote));
 }
 var TTL_MS, _cache4;
@@ -10056,20 +10056,20 @@ var init_coinbase = __esm({
         let totalUsd = 0;
         try {
           const { getAggregatedQuote: getAggregatedQuote2 } = await Promise.resolve().then(() => (init_crypto_market_data(), crypto_market_data_exports));
-          for (const b of balances) {
-            if (b.currency === "USD" || b.currency === "USDC") {
-              b.usdValue = b.total;
-              totalUsd += b.total;
+          for (const b2 of balances) {
+            if (b2.currency === "USD" || b2.currency === "USDC") {
+              b2.usdValue = b2.total;
+              totalUsd += b2.total;
               continue;
             }
-            const q = await getAggregatedQuote2(b.currency).catch(() => null);
+            const q = await getAggregatedQuote2(b2.currency).catch(() => null);
             const px = q?.best?.price ?? null;
-            b.usdValue = px != null ? Math.round(b.total * px * 100) / 100 : null;
-            if (b.usdValue) totalUsd += b.usdValue;
+            b2.usdValue = px != null ? Math.round(b2.total * px * 100) / 100 : null;
+            if (b2.usdValue) totalUsd += b2.usdValue;
           }
         } catch {
         }
-        balances.sort((a, b) => (b.usdValue ?? 0) - (a.usdValue ?? 0));
+        balances.sort((a, b2) => (b2.usdValue ?? 0) - (a.usdValue ?? 0));
         return { balances, totalUsd: Math.round(totalUsd * 100) / 100, accountCount: accounts.length };
       }
       /** Lightweight auth check for the "Test connection" button. */
@@ -10149,20 +10149,20 @@ var init_kraken = __esm({
         let totalUsd = 0;
         try {
           const { getAggregatedQuote: getAggregatedQuote2 } = await Promise.resolve().then(() => (init_crypto_market_data(), crypto_market_data_exports));
-          for (const b of balances) {
-            if (b.currency === "USD" || b.currency === "USDC" || b.currency === "USDT") {
-              b.usdValue = b.total;
-              totalUsd += b.total;
+          for (const b2 of balances) {
+            if (b2.currency === "USD" || b2.currency === "USDC" || b2.currency === "USDT") {
+              b2.usdValue = b2.total;
+              totalUsd += b2.total;
               continue;
             }
-            const q = await getAggregatedQuote2(b.currency).catch(() => null);
+            const q = await getAggregatedQuote2(b2.currency).catch(() => null);
             const px = q?.best?.price ?? null;
-            b.usdValue = px != null ? Math.round(b.total * px * 100) / 100 : null;
-            if (b.usdValue) totalUsd += b.usdValue;
+            b2.usdValue = px != null ? Math.round(b2.total * px * 100) / 100 : null;
+            if (b2.usdValue) totalUsd += b2.usdValue;
           }
         } catch {
         }
-        balances.sort((a, b) => (b.usdValue ?? 0) - (a.usdValue ?? 0));
+        balances.sort((a, b2) => (b2.usdValue ?? 0) - (a.usdValue ?? 0));
         return { balances, totalUsd: Math.round(totalUsd * 100) / 100 };
       }
       /**
@@ -10239,28 +10239,28 @@ var init_gemini = __esm({
       async getBalances() {
         const raw = await this.privatePost("/v1/balances");
         const balances = [];
-        for (const b of Array.isArray(raw) ? raw : []) {
-          const amt = parseFloat(b?.amount ?? "0");
+        for (const b2 of Array.isArray(raw) ? raw : []) {
+          const amt = parseFloat(b2?.amount ?? "0");
           if (!isFinite(amt) || amt <= 0) continue;
-          balances.push({ currency: String(b?.currency ?? "?").toUpperCase(), total: amt });
+          balances.push({ currency: String(b2?.currency ?? "?").toUpperCase(), total: amt });
         }
         let totalUsd = 0;
         try {
           const { getAggregatedQuote: getAggregatedQuote2 } = await Promise.resolve().then(() => (init_crypto_market_data(), crypto_market_data_exports));
-          for (const b of balances) {
-            if (b.currency === "USD" || b.currency === "USDC" || b.currency === "GUSD" || b.currency === "USDT") {
-              b.usdValue = b.total;
-              totalUsd += b.total;
+          for (const b2 of balances) {
+            if (b2.currency === "USD" || b2.currency === "USDC" || b2.currency === "GUSD" || b2.currency === "USDT") {
+              b2.usdValue = b2.total;
+              totalUsd += b2.total;
               continue;
             }
-            const q = await getAggregatedQuote2(b.currency).catch(() => null);
+            const q = await getAggregatedQuote2(b2.currency).catch(() => null);
             const px = q?.best?.price ?? null;
-            b.usdValue = px != null ? Math.round(b.total * px * 100) / 100 : null;
-            if (b.usdValue) totalUsd += b.usdValue;
+            b2.usdValue = px != null ? Math.round(b2.total * px * 100) / 100 : null;
+            if (b2.usdValue) totalUsd += b2.usdValue;
           }
         } catch {
         }
-        balances.sort((a, b) => (b.usdValue ?? 0) - (a.usdValue ?? 0));
+        balances.sort((a, b2) => (b2.usdValue ?? 0) - (a.usdValue ?? 0));
         return { balances, totalUsd: Math.round(totalUsd * 100) / 100 };
       }
       /**
@@ -10396,8 +10396,8 @@ function realizedPnlAfterGas(grossPnl, entryGasUsd, exitGasUsd, enabled) {
 }
 function partialCloseSplit(quantity, soldQty) {
   const q = Number(quantity) || 0;
-  const s = soldQty == null ? q : Number(soldQty);
-  if (q > 0 && s > 0 && s < q) return { isPartial: true, bookedQty: s, remainderQty: q - s };
+  const s2 = soldQty == null ? q : Number(soldQty);
+  if (q > 0 && s2 > 0 && s2 < q) return { isPartial: true, bookedQty: s2, remainderQty: q - s2 };
   return { isPartial: false, bookedQty: q, remainderQty: 0 };
 }
 function quoteBandLimitPct(slippageBps) {
@@ -10540,13 +10540,13 @@ var num, posIntOrNull;
 var init_defi_entry_truth = __esm({
   "server/services/defi-entry-truth.ts"() {
     "use strict";
-    num = (n, d) => {
-      const v = Number(process.env[n]);
+    num = (n2, d) => {
+      const v = Number(process.env[n2]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     posIntOrNull = (v) => {
-      const n = Math.floor(Number(v));
-      return Number.isFinite(n) && n > 0 ? n : null;
+      const n2 = Math.floor(Number(v));
+      return Number.isFinite(n2) && n2 > 0 ? n2 : null;
     };
   }
 });
@@ -10603,7 +10603,7 @@ function underlyingOfPerpTicker(ticker) {
   return m ? m[1] : null;
 }
 function indexExcludeSet() {
-  const env = (process.env.KALSHI_STOCK_PERP_EXCLUDE || "").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
+  const env = (process.env.KALSHI_STOCK_PERP_EXCLUDE || "").split(",").map((s2) => s2.trim().toUpperCase()).filter(Boolean);
   return env.length ? new Set(env) : DEFAULT_INDEX_EXCLUDE;
 }
 async function getPerpMarkets() {
@@ -10641,8 +10641,8 @@ async function getPerpMarkets() {
   return out;
 }
 function maxStockPerpTickers() {
-  const n = Number(process.env.KALSHI_STOCK_SHADOW_MAX_TICKERS ?? 40);
-  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 40;
+  const n2 = Number(process.env.KALSHI_STOCK_SHADOW_MAX_TICKERS ?? 40);
+  return Number.isFinite(n2) && n2 >= 1 ? Math.floor(n2) : 40;
 }
 async function getLiquidStockPerps() {
   const minVol = Number(process.env.KALSHI_STOCK_SHADOW_MIN_VOL24_USD ?? 25e3);
@@ -10650,7 +10650,7 @@ async function getLiquidStockPerps() {
   const maxTickers = maxStockPerpTickers();
   const exclude = indexExcludeSet();
   const all = await getPerpMarkets();
-  return all.filter((m) => m.status === "active" && m.underlying && !exclude.has(m.underlying)).filter((m) => m.price > 0 && m.bid > 0 && m.ask > m.bid).filter((m) => m.volume24hNotionalUsd >= minVol && m.openInterestNotionalUsd >= minOi).sort((a, b) => b.volume24hNotionalUsd - a.volume24hNotionalUsd).slice(0, maxTickers);
+  return all.filter((m) => m.status === "active" && m.underlying && !exclude.has(m.underlying)).filter((m) => m.price > 0 && m.bid > 0 && m.ask > m.bid).filter((m) => m.volume24hNotionalUsd >= minVol && m.openInterestNotionalUsd >= minOi).sort((a, b2) => b2.volume24hNotionalUsd - a.volume24hNotionalUsd).slice(0, maxTickers);
 }
 async function getPerpRiskParams() {
   if (_riskCache && Date.now() - _riskCache.at < 10 * 6e4) return _riskCache.map;
@@ -10702,7 +10702,7 @@ async function getPerpCandles(ticker, intervalMin, minutesBack) {
   const end = Math.floor(Date.now() / 1e3);
   const start = end - capped * 60;
   const data = await getJson(`/margin/markets/${encodeURIComponent(ticker)}/candlesticks?start_ts=${start}&end_ts=${end}&period_interval=${intervalMin}`);
-  const bars = (data?.candlesticks ?? []).map((r) => toBar(r, intervalMin)).filter((b) => !!b).sort((a, b) => a.t - b.t);
+  const bars = (data?.candlesticks ?? []).map((r) => toBar(r, intervalMin)).filter((b2) => !!b2).sort((a, b2) => a.t - b2.t);
   _candleCache.set(key, { at: Date.now(), bars });
   return bars;
 }
@@ -10712,24 +10712,24 @@ function aggregateBars(bars, factor, barMinutes = 1) {
   const out = [];
   let cur = null;
   let bucket = -1;
-  for (const b of bars) {
-    const bk = Math.floor(b.t / span);
+  for (const b2 of bars) {
+    const bk = Math.floor(b2.t / span);
     if (!cur || bk !== bucket) {
       if (cur) out.push(cur);
       bucket = bk;
-      cur = { ...b, bid: { ...b.bid }, ask: { ...b.ask } };
+      cur = { ...b2, bid: { ...b2.bid }, ask: { ...b2.ask } };
     } else {
-      cur.h = Math.max(cur.h, b.h);
-      cur.l = Math.min(cur.l, b.l);
-      cur.c = b.c;
-      cur.v += b.v;
-      cur.bid.h = Math.max(cur.bid.h, b.bid.h);
-      cur.bid.l = Math.min(cur.bid.l, b.bid.l);
-      cur.bid.c = b.bid.c;
-      cur.ask.h = Math.max(cur.ask.h, b.ask.h);
-      cur.ask.l = Math.min(cur.ask.l, b.ask.l);
-      cur.ask.c = b.ask.c;
-      cur.openInterest = b.openInterest;
+      cur.h = Math.max(cur.h, b2.h);
+      cur.l = Math.min(cur.l, b2.l);
+      cur.c = b2.c;
+      cur.v += b2.v;
+      cur.bid.h = Math.max(cur.bid.h, b2.bid.h);
+      cur.bid.l = Math.min(cur.bid.l, b2.bid.l);
+      cur.bid.c = b2.bid.c;
+      cur.ask.h = Math.max(cur.ask.h, b2.ask.h);
+      cur.ask.l = Math.min(cur.ask.l, b2.ask.l);
+      cur.ask.c = b2.ask.c;
+      cur.openInterest = b2.openInterest;
     }
   }
   if (cur) out.push(cur);
@@ -10737,7 +10737,7 @@ function aggregateBars(bars, factor, barMinutes = 1) {
 }
 async function getPerpBars(ticker, timeframe, count) {
   const tf = TF_MINUTES[timeframe] ?? 15;
-  const strip = (bars2) => bars2.slice(-count).map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
+  const strip = (bars2) => bars2.slice(-count).map((b2) => ({ t: b2.t, o: b2.o, h: b2.h, l: b2.l, c: b2.c, v: b2.v }));
   if (tf === 60 || tf === 1440) {
     const bars2 = await getPerpCandles(ticker, tf === 60 ? 60 : 1440, (count + 6) * tf);
     return strip(bars2);
@@ -10771,7 +10771,7 @@ async function getPerpTouch(ticker) {
 }
 async function getPerpFundingHistory(ticker) {
   const data = await getJson(`/margin/funding_rates/historical?ticker=${encodeURIComponent(ticker)}`);
-  return (data?.funding_rates ?? []).map((r) => ({ fundingTimeMs: new Date(r.funding_time).getTime(), rate: num2(r.funding_rate), markPrice: num2(r.mark_price) })).filter((r) => Number.isFinite(r.fundingTimeMs) && r.fundingTimeMs > 0).sort((a, b) => a.fundingTimeMs - b.fundingTimeMs);
+  return (data?.funding_rates ?? []).map((r) => ({ fundingTimeMs: new Date(r.funding_time).getTime(), rate: num2(r.funding_rate), markPrice: num2(r.mark_price) })).filter((r) => Number.isFinite(r.fundingTimeMs) && r.fundingTimeMs > 0).sort((a, b2) => a.fundingTimeMs - b2.fundingTimeMs);
 }
 async function getPerpFundingEstimate(ticker) {
   try {
@@ -10807,8 +10807,8 @@ var init_kalshi_perps = __esm({
     PROD_HOST = "https://external-api.kalshi.com/trade-api/v2";
     DEMO_HOST = "https://external-api.demo.kalshi.co/trade-api/v2";
     num2 = (v) => {
-      const n = typeof v === "string" ? parseFloat(v) : Number(v);
-      return Number.isFinite(n) ? n : 0;
+      const n2 = typeof v === "string" ? parseFloat(v) : Number(v);
+      return Number.isFinite(n2) ? n2 : 0;
     };
     sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     DEFAULT_INDEX_EXCLUDE = /* @__PURE__ */ new Set(["SPY", "QQQ", "DIA", "IWM", "US500", "USTECH100", "SPX", "NDX", "VIX"]);
@@ -10902,7 +10902,7 @@ async function getCandles(coin, timeframe, count, testnet = false) {
   const asset = (await getMeta(testnet)).get(coin.toUpperCase());
   const j = await info(testnet, { type: "candleSnapshot", req: { coin: asset?.name ?? coin, interval, startTime, endTime } });
   if (!Array.isArray(j)) return [];
-  return j.slice(-count).map((b) => ({ t: Number(b.t), o: Number(b.o), h: Number(b.h), l: Number(b.l), c: Number(b.c), v: Number(b.v) }));
+  return j.slice(-count).map((b2) => ({ t: Number(b2.t), o: Number(b2.o), h: Number(b2.h), l: Number(b2.l), c: Number(b2.c), v: Number(b2.v) }));
 }
 async function getAccount(testnet, user) {
   const j = await info(testnet, { type: "clearinghouseState", user });
@@ -10938,13 +10938,13 @@ function agentAddress(agentKey) {
   return new Wallet(agentKey.trim()).address;
 }
 function floatToWire(x) {
-  let s = x.toFixed(8);
-  if (Math.abs(Number(s) - x) >= 1e-12) {
+  let s2 = x.toFixed(8);
+  if (Math.abs(Number(s2) - x) >= 1e-12) {
     throw new Error(`floatToWire would round ${x}`);
   }
-  if (s.includes(".")) s = s.replace(/0+$/, "").replace(/\.$/, "");
-  if (s === "-0" || s === "") s = "0";
-  return s;
+  if (s2.includes(".")) s2 = s2.replace(/0+$/, "").replace(/\.$/, "");
+  if (s2 === "-0" || s2 === "") s2 = "0";
+  return s2;
 }
 function roundPrice(px, szDecimals) {
   if (Number.isInteger(px)) return px;
@@ -10976,18 +10976,18 @@ function packInto(out, v) {
     else if (v < 65536) out.push(205, v >> 8, v & 255);
     else if (v < 4294967296) out.push(206, v >>> 24 & 255, v >>> 16 & 255, v >>> 8 & 255, v & 255);
     else {
-      const b = BigInt(v);
+      const b2 = BigInt(v);
       out.push(207);
-      for (let i = 7; i >= 0; i--) out.push(Number(b >> BigInt(i * 8) & BigInt(255)));
+      for (let i = 7; i >= 0; i--) out.push(Number(b2 >> BigInt(i * 8) & BigInt(255)));
     }
     return;
   }
   if (typeof v === "string") {
     const bytes = Array.from(new TextEncoder().encode(v));
-    const n = bytes.length;
-    if (n < 32) out.push(160 | n);
-    else if (n < 256) out.push(217, n);
-    else out.push(218, n >> 8, n & 255);
+    const n2 = bytes.length;
+    if (n2 < 32) out.push(160 | n2);
+    else if (n2 < 256) out.push(217, n2);
+    else out.push(218, n2 >> 8, n2 & 255);
     out.push(...bytes);
     return;
   }
@@ -11017,8 +11017,8 @@ function msgpack(v) {
 function actionHash(action, vaultAddress, nonce) {
   const body = msgpack(action);
   const tail = [];
-  const n = BigInt(nonce);
-  for (let i = 7; i >= 0; i--) tail.push(Number(n >> BigInt(i * 8) & BigInt(255)));
+  const n2 = BigInt(nonce);
+  for (let i = 7; i >= 0; i--) tail.push(Number(n2 >> BigInt(i * 8) & BigInt(255)));
   if (!vaultAddress) tail.push(0);
   else {
     tail.push(1);
@@ -11030,9 +11030,9 @@ function actionHash(action, vaultAddress, nonce) {
   return keccak256(data);
 }
 function nextNonce() {
-  const n = Math.max(Date.now(), lastNonce + 1);
-  lastNonce = n;
-  return n;
+  const n2 = Math.max(Date.now(), lastNonce + 1);
+  lastNonce = n2;
+  return n2;
 }
 async function signL1(c, action, nonce) {
   const vault = c.vaultAddress || null;
@@ -11043,8 +11043,8 @@ async function signL1(c, action, nonce) {
     { Agent: [{ name: "source", type: "string" }, { name: "connectionId", type: "bytes32" }] },
     { source: c.testnet ? "b" : "a", connectionId }
   );
-  const s = Signature.from(sig2);
-  return { r: s.r, s: s.s, v: s.v };
+  const s2 = Signature.from(sig2);
+  return { r: s2.r, s: s2.s, v: s2.v };
 }
 async function exchange(c, action) {
   const nonce = nextNonce();
@@ -11129,19 +11129,19 @@ function callBudget() {
   };
 }
 function parsePoolFlow(a) {
-  const n = (x) => {
+  const n2 = (x) => {
     const v = Number(x);
     return Number.isFinite(v) ? v : null;
   };
-  const tx = (w) => ({ buys: Number(w?.buys) || 0, sells: Number(w?.sells) || 0, buyers: n(w?.buyers), sellers: n(w?.sellers) });
+  const tx = (w) => ({ buys: Number(w?.buys) || 0, sells: Number(w?.sells) || 0, buyers: n2(w?.buyers), sellers: n2(w?.sellers) });
   return {
     h1: tx(a?.transactions?.h1),
     h24: tx(a?.transactions?.h24),
-    volume1hUsd: n(a?.volume_usd?.h1),
-    change1hPct: n(a?.price_change_percentage?.h1),
-    change24hPct: n(a?.price_change_percentage?.h24),
-    fdvUsd: n(a?.fdv_usd),
-    marketCapUsd: n(a?.market_cap_usd),
+    volume1hUsd: n2(a?.volume_usd?.h1),
+    change1hPct: n2(a?.price_change_percentage?.h1),
+    change24hPct: n2(a?.price_change_percentage?.h24),
+    fdvUsd: n2(a?.fdv_usd),
+    marketCapUsd: n2(a?.market_cap_usd),
     poolCreatedAt: a?.pool_created_at ?? null,
     at: Date.now()
   };
@@ -11260,7 +11260,7 @@ async function getDefiCandles(chainKey, poolAddress, timeframe, count) {
     pending = (async () => {
       const d = await gt(`/networks/${net}/pools/${poolAddress}/ohlcv/${endpoint}?aggregate=${aggregate3}&limit=${FETCH_DEPTH}`);
       const list = d?.data?.attributes?.ohlcv_list ?? [];
-      const bars2 = list.map((r) => ({ t: Number(r[0]) * 1e3, o: Number(r[1]), h: Number(r[2]), l: Number(r[3]), c: Number(r[4]), v: Number(r[5]) })).filter((b) => Number.isFinite(b.c) && b.c > 0).reverse();
+      const bars2 = list.map((r) => ({ t: Number(r[0]) * 1e3, o: Number(r[1]), h: Number(r[2]), l: Number(r[3]), c: Number(r[4]), v: Number(r[5]) })).filter((b2) => Number.isFinite(b2.c) && b2.c > 0).reverse();
       candleCache.set(key, { at: Date.now(), bars: bars2 });
       return bars2;
     })().finally(() => candleInFlight.delete(key));
@@ -11393,18 +11393,18 @@ __export(win_mind_exports, {
   winMindVerdict: () => winMindVerdict
 });
 function strategyFamily(strategy) {
-  const s = String(strategy || "").toLowerCase();
-  if (/(fade|reversion|mean|range|structure|volume_profile|vp)/.test(s)) return "fade";
-  if (/(momentum|breakout|orb|trend|order_flow|composite|aggressive|scalping)/.test(s)) return "momentum";
+  const s2 = String(strategy || "").toLowerCase();
+  if (/(fade|reversion|mean|range|structure|volume_profile|vp)/.test(s2)) return "fade";
+  if (/(momentum|breakout|orb|trend|order_flow|composite|aggressive|scalping)/.test(s2)) return "momentum";
   return "other";
 }
 function classifyRegime(input) {
   const atr = Number(input.atrPct);
   if (Number.isFinite(atr) && atr > 0 && atr < 0.08) return "dead";
   const dir = (t) => {
-    const s = String(t || "").toLowerCase();
-    if (/(up|bull|long|rising)/.test(s)) return 1;
-    if (/(down|bear|short|falling)/.test(s)) return -1;
+    const s2 = String(t || "").toLowerCase();
+    if (/(up|bull|long|rising)/.test(s2)) return 1;
+    if (/(down|bear|short|falling)/.test(s2)) return -1;
     return 0;
   };
   const h1 = dir(input.h1Trend), h4 = dir(input.h4Trend);
@@ -11452,19 +11452,19 @@ function expectancyBuckets(rows) {
     map.get(key).rs.push(Number(row.r));
   }
   return Array.from(map.values()).map(({ strategy, bucket, rs }) => {
-    const n = rs.length;
+    const n2 = rs.length;
     const wins = rs.filter((r) => r > 0).length;
-    const avgR = n ? rs.reduce((a, b) => a + b, 0) / n : null;
+    const avgR = n2 ? rs.reduce((a, b2) => a + b2, 0) / n2 : null;
     return {
       strategy,
       bucket,
-      n,
-      winRate: n ? wins / n : null,
+      n: n2,
+      winRate: n2 ? wins / n2 : null,
       avgR,
       expectancyR: avgR,
-      flagged: n >= 30 && avgR != null && avgR < 0
+      flagged: n2 >= 30 && avgR != null && avgR < 0
     };
-  }).sort((a, b) => b.n - a.n);
+  }).sort((a, b2) => b2.n - a.n);
 }
 function sizeByEdgeMultiplier(bucket) {
   if (!bucket || bucket.n < 20 || bucket.winRate == null || bucket.avgR == null) return 1;
@@ -11476,9 +11476,9 @@ function spreadCapBlocks(input) {
 }
 function confluenceSizeMultiplier(score) {
   if (!winMindActiveOn()) return 1;
-  const n = Number(score);
-  if (!Number.isFinite(n)) return 1;
-  return n >= 4 ? 1.25 : n === 3 ? 1 : n === 2 ? 0.75 : 0.5;
+  const n2 = Number(score);
+  if (!Number.isFinite(n2)) return 1;
+  return n2 >= 4 ? 1.25 : n2 === 3 ? 1 : n2 === 2 ? 0.75 : 0.5;
 }
 function regimeShadowBlocks(family, regime) {
   return winMindActiveOn() && regimeWouldBlock(family, regime);
@@ -11552,7 +11552,7 @@ function ensureWinMindTable() {
   }
   return _ensured;
 }
-function stampWinMind(s) {
+function stampWinMind(s2) {
   if (!winMindOn()) return Promise.resolve();
   return ensureWinMindTable().then(() => pool.query(
     `INSERT INTO win_mind_grades (lane, user_id, trade_ref, strategy, regime, family,
@@ -11560,19 +11560,19 @@ function stampWinMind(s) {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13)
        ON CONFLICT (lane, trade_ref) DO NOTHING`,
     [
-      s.lane,
-      s.userId,
-      String(s.tradeRef),
-      s.strategy,
-      s.regime ?? null,
-      s.family ?? null,
-      s.regimeWouldBlock ?? null,
-      s.confluence ?? null,
-      s.confluenceLegs ? JSON.stringify(s.confluenceLegs) : null,
-      s.spreadFlag ?? null,
-      s.expectancyBucket ?? null,
-      s.sizeMultiplier ?? null,
-      s.spreadBps != null && Number.isFinite(Number(s.spreadBps)) ? Number(s.spreadBps) : null
+      s2.lane,
+      s2.userId,
+      String(s2.tradeRef),
+      s2.strategy,
+      s2.regime ?? null,
+      s2.family ?? null,
+      s2.regimeWouldBlock ?? null,
+      s2.confluence ?? null,
+      s2.confluenceLegs ? JSON.stringify(s2.confluenceLegs) : null,
+      s2.spreadFlag ?? null,
+      s2.expectancyBucket ?? null,
+      s2.sizeMultiplier ?? null,
+      s2.spreadBps != null && Number.isFinite(Number(s2.spreadBps)) ? Number(s2.spreadBps) : null
     ]
   )).then(() => void 0).catch(() => {
   });
@@ -11651,7 +11651,7 @@ async function getWinMindPanelReport(userId) {
       solExpectancy,
       solSizeVariant: {
         n: mults.length,
-        avgMultiplier: mults.length ? mults.reduce((a, b) => a + b, 0) / mults.length : null
+        avgMultiplier: mults.length ? mults.reduce((a, b2) => a + b2, 0) / mults.length : null
       }
     };
   } catch {
@@ -11734,7 +11734,7 @@ async function getWinMindMonitorReport(userId) {
         }),
         at: new Date(g.created_at).toISOString()
       }));
-      const best = [...rep.confluence].filter((t) => t.avgR != null).sort((a, b) => (b.avgR ?? -9) - (a.avgR ?? -9))[0];
+      const best = [...rep.confluence].filter((t) => t.avgR != null).sort((a, b2) => (b2.avgR ?? -9) - (a.avgR ?? -9))[0];
       rep.summaryLine = `Win-Mind ${rep.active ? "active in shadow" : "grading"}: ${rep.gradesToday} grades today, ${rep.gradesTotal} total` + (best ? ` \u2014 best tier ${best.tier}/4 confluence at ${best.avgR >= 0 ? "+" : ""}${best.avgR.toFixed(2)}R avg` : " \u2014 outcomes still cooking") + (rep.blockedGrades ? `, ${rep.blockedGrades} blocked setups graded for proof` : "") + ".";
     }
   } catch {
@@ -11756,7 +11756,7 @@ var init_win_mind = __esm({
       return {
         n: rs.length,
         winRate: rs.length ? rs.filter((r) => r > 0).length / rs.length : null,
-        avgR: rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : null
+        avgR: rs.length ? rs.reduce((a, b2) => a + b2, 0) / rs.length : null
       };
     };
     WINMIND_LANES = ["kalshi_perp", "sol", "crypto", "fx", "polymarket"];
@@ -11823,20 +11823,20 @@ __export(crypto_paper_exports, {
 });
 function paperMaxHoursFor(strategy) {
   const cap = PAPER_MAX_HOURS();
-  const s = (strategy || "").toLowerCase();
+  const s2 = (strategy || "").toLowerCase();
   const slow = ["trend_following", "structure", "composite_autonomous", "composite"];
-  const h = slow.includes(s) ? Number(process.env.CRYPTO_PAPER_SLOW_HOURS ?? 72) : Number(process.env.CRYPTO_PAPER_FAST_HOURS ?? 24);
+  const h = slow.includes(s2) ? Number(process.env.CRYPTO_PAPER_SLOW_HOURS ?? 72) : Number(process.env.CRYPTO_PAPER_FAST_HOURS ?? 24);
   return Math.max(1, Math.min(cap, h > 0 ? h : cap));
 }
 function isTokenizedAsset(symbol) {
   if (process.env.CRYPTO_EXCLUDE_RWA === "off") return false;
-  const s = (symbol || "").toUpperCase();
+  const s2 = (symbol || "").toUpperCase();
   const extra = (process.env.CRYPTO_RWA_EXTRA || "").split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
-  return RWA_RE.test(s) || RWA_NAMED.has(s) || extra.includes(s);
+  return RWA_RE.test(s2) || RWA_NAMED.has(s2) || extra.includes(s2);
 }
 function underlyingOf(symbol) {
-  const s = (symbol || "").toUpperCase();
-  return UNDERLYING[s] ?? s;
+  const s2 = (symbol || "").toUpperCase();
+  return UNDERLYING[s2] ?? s2;
 }
 function ensurePaperTable() {
   if (!_ensured2) {
@@ -12157,18 +12157,18 @@ async function runCryptoOrbShadow(userId, candidates, chain, notionalUsd, slippa
       );
       if (done.rows.length) continue;
       const bars = await getDefiCandles2(chain, c.poolAddress, "5m", 100);
-      const range = bars.filter((b) => b.t >= rStart && b.t < rEnd);
+      const range = bars.filter((b2) => b2.t >= rStart && b2.t < rEnd);
       if (range.length < 2) continue;
-      const hi = Math.max(...range.map((b) => b.h)), lo = Math.min(...range.map((b) => b.l)), size = hi - lo;
+      const hi = Math.max(...range.map((b2) => b2.h)), lo = Math.min(...range.map((b2) => b2.l)), size = hi - lo;
       if (!(size > 0)) continue;
-      const after = bars.filter((b) => b.t >= rEnd).slice(0, -1);
+      const after = bars.filter((b2) => b2.t >= rEnd).slice(0, -1);
       let dir = null;
-      for (const b of after) {
-        if (Math.min(b.o, b.c) > hi) {
+      for (const b2 of after) {
+        if (Math.min(b2.o, b2.c) > hi) {
           dir = "long";
           break;
         }
-        if (Math.max(b.o, b.c) < lo) {
+        if (Math.max(b2.o, b2.c) < lo) {
           dir = "short";
           break;
         }
@@ -12598,18 +12598,18 @@ function classifyLiquidityTargets(candles, signal, bosCHOCH) {
   let internalTarget = { level: null, type: "NONE", description: "No internal liquidity target" };
   let externalTarget = { level: null, type: "NONE", description: "No external liquidity target" };
   if (signal === "BUY") {
-    const extCandidates = boundary ? swingHighs.filter((s) => s.level > boundary) : swingHighs;
+    const extCandidates = boundary ? swingHighs.filter((s2) => s2.level > boundary) : swingHighs;
     if (extCandidates.length > 0) {
-      const ext = extCandidates.reduce((a, b) => a.level > b.level ? a : b);
+      const ext = extCandidates.reduce((a, b2) => a.level > b2.level ? a : b2);
       externalTarget = {
         level: ext.level,
         type: "SWING_HIGH (BSL)",
         description: `External BSL (buy-side liquidity) at ${ext.level.toFixed(5)} \u2014 major swing high ${ext.index} candles ago, institutional draw on liquidity above`
       };
     }
-    const intCandidates = boundary ? swingHighs.filter((s) => s.level < boundary && s.level > currentPrice) : swingHighs.filter((s) => s.level > currentPrice);
+    const intCandidates = boundary ? swingHighs.filter((s2) => s2.level < boundary && s2.level > currentPrice) : swingHighs.filter((s2) => s2.level > currentPrice);
     if (intCandidates.length > 0) {
-      const intT = intCandidates.reduce((a, b) => Math.abs(a.level - currentPrice) < Math.abs(b.level - currentPrice) ? a : b);
+      const intT = intCandidates.reduce((a, b2) => Math.abs(a.level - currentPrice) < Math.abs(b2.level - currentPrice) ? a : b2);
       internalTarget = {
         level: intT.level,
         type: "INTERNAL_BSL",
@@ -12617,18 +12617,18 @@ function classifyLiquidityTargets(candles, signal, bosCHOCH) {
       };
     }
   } else {
-    const extCandidates = boundary ? swingLows.filter((s) => s.level < boundary) : swingLows;
+    const extCandidates = boundary ? swingLows.filter((s2) => s2.level < boundary) : swingLows;
     if (extCandidates.length > 0) {
-      const ext = extCandidates.reduce((a, b) => a.level < b.level ? a : b);
+      const ext = extCandidates.reduce((a, b2) => a.level < b2.level ? a : b2);
       externalTarget = {
         level: ext.level,
         type: "SWING_LOW (SSL)",
         description: `External SSL (sell-side liquidity) at ${ext.level.toFixed(5)} \u2014 major swing low ${ext.index} candles ago, institutional draw on liquidity below`
       };
     }
-    const intCandidates = boundary ? swingLows.filter((s) => s.level > boundary && s.level < currentPrice) : swingLows.filter((s) => s.level < currentPrice);
+    const intCandidates = boundary ? swingLows.filter((s2) => s2.level > boundary && s2.level < currentPrice) : swingLows.filter((s2) => s2.level < currentPrice);
     if (intCandidates.length > 0) {
-      const intT = intCandidates.reduce((a, b) => Math.abs(a.level - currentPrice) < Math.abs(b.level - currentPrice) ? a : b);
+      const intT = intCandidates.reduce((a, b2) => Math.abs(a.level - currentPrice) < Math.abs(b2.level - currentPrice) ? a : b2);
       internalTarget = {
         level: intT.level,
         type: "INTERNAL_SSL",
@@ -12681,8 +12681,8 @@ function assessPriceAnomaly(bars, opts = {}) {
   const movePct = (ratio - 1) * 100;
   if (Math.abs(movePct) < moveThreshold) return none;
   const hist = bars.slice(Math.max(0, bars.length - 1 - lookback), bars.length - 1);
-  const vols = hist.map((b) => b.v ?? 0).filter((v) => v > 0);
-  const avgVol2 = vols.length ? vols.reduce((a, b) => a + b, 0) / vols.length : 0;
+  const vols = hist.map((b2) => b2.v ?? 0).filter((v) => v > 0);
+  const avgVol2 = vols.length ? vols.reduce((a, b2) => a + b2, 0) / vols.length : 0;
   const lastVol = last3.v ?? 0;
   const volumeRatio = avgVol2 > 0 ? lastVol / avgVol2 : 0;
   const splitLike = nearestSplit(ratio);
@@ -13245,7 +13245,7 @@ function rowToConn(r) {
     leverage: Number(r.leverage) || 1,
     stopLossPct: Number(r.stop_loss_pct) || 1.5,
     takeProfitPct: Number(r.take_profit_pct) || 3,
-    symbols: String(r.symbols || "").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean)
+    symbols: String(r.symbols || "").split(",").map((s2) => s2.trim().toUpperCase()).filter(Boolean)
   };
 }
 async function getHyperliquidConnection(userId) {
@@ -13259,11 +13259,11 @@ async function loadCreds(userId) {
   return { conn, creds: { agentKey: decryptApiSecret(rows[0].encrypted_agent_key), accountAddress: conn.accountAddress, vaultAddress: conn.vaultAddress, testnet: conn.isTestnet } };
 }
 function hlCoin(symbol) {
-  let s = String(symbol || "").toUpperCase();
-  if (s.startsWith(HL_PREFIX)) return s.slice(HL_PREFIX.length);
-  s = s.replace(/-PERP$/, "").replace(/[-_/]?(USDT|USDC|USD)$/, "");
+  let s2 = String(symbol || "").toUpperCase();
+  if (s2.startsWith(HL_PREFIX)) return s2.slice(HL_PREFIX.length);
+  s2 = s2.replace(/-PERP$/, "").replace(/[-_/]?(USDT|USDC|USD)$/, "");
   const alias = { WETH: "ETH", WBTC: "BTC", CBBTC: "BTC" };
-  return alias[s] ?? s;
+  return alias[s2] ?? s2;
 }
 async function readAccount(userId, testnet, user, maxAgeMs = 15e3) {
   const hit = acctCache.get(userId);
@@ -13381,9 +13381,9 @@ async function hyperliquidExit(userId, trade) {
     const since = trade.createdAt ? new Date(trade.createdAt).getTime() : Date.now() - 7 * 864e5;
     const fills = await getFillsSince(conn.isTestnet, user, since).catch(() => null);
     const closes2 = (fills ?? []).filter((f) => String(f.coin).toUpperCase() === coin && String(f.dir || "").startsWith("Close") && String(f.dir).includes(isLong ? "Long" : "Short"));
-    const sz = closes2.reduce((s, f) => s + Number(f.sz || 0), 0);
+    const sz = closes2.reduce((s2, f) => s2 + Number(f.sz || 0), 0);
     if (sz > 0) {
-      const px = closes2.reduce((s, f) => s + Number(f.px) * Number(f.sz), 0) / sz;
+      const px = closes2.reduce((s2, f) => s2 + Number(f.px) * Number(f.sz), 0) / sz;
       await cancelCoinStops(creds, asset);
       return { ok: true, exitPrice: px, closedOnExchange: true };
     }
@@ -13613,11 +13613,11 @@ var down, up, CANDLESTICK_PATTERNS, CHART_PATTERNS, seq, INDICATOR_IMAGES, LINES
 var init_subject_images = __esm({
   "shared/subject-images.ts"() {
     "use strict";
-    down = (n, from, step) => Array.from({ length: n }, (_, i) => {
+    down = (n2, from, step) => Array.from({ length: n2 }, (_, i) => {
       const o = from - i * step;
       return [o, o + 2, o - step - 2, o - step];
     });
-    up = (n, from, step) => Array.from({ length: n }, (_, i) => {
+    up = (n2, from, step) => Array.from({ length: n2 }, (_, i) => {
       const o = from + i * step;
       return [o, o + step + 2, o - 2, o + step];
     });
@@ -14068,7 +14068,7 @@ var init_subject_images = __esm({
         ]
       }
     ];
-    seq = (n, f) => Array.from({ length: n }, (_, i) => Math.round(f(i) * 10) / 10);
+    seq = (n2, f) => Array.from({ length: n2 }, (_, i) => Math.round(f(i) * 10) / 10);
     INDICATOR_IMAGES = [
       {
         kind: "indicator",
@@ -14381,9 +14381,9 @@ function shapeItems(type, items, topic, heading, body) {
   }
   if (type === "split") {
     const nums = items.map((it) => Number(String(it.value ?? "").replace(/[^0-9.]/g, "")));
-    const valid = nums.every((n) => Number.isFinite(n) && n > 0);
+    const valid = nums.every((n2) => Number.isFinite(n2) && n2 > 0);
     const values = valid ? nums : items.length === 2 ? [70, 30] : [50, 30, 20].slice(0, items.length);
-    const total = values.reduce((a, b) => a + b, 0) || 100;
+    const total = values.reduce((a, b2) => a + b2, 0) || 100;
     return items.map((it, i) => ({ ...it, value: String(Math.max(1, Math.round(values[i] / total * 100))) }));
   }
   if (type === "guardrail" && items.length >= 3) {
@@ -14466,7 +14466,7 @@ var init_carousel_slide_visual = __esm({
       "layers",
       "network"
     ];
-    clean = (s, max) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+    clean = (s2, max) => String(s2 ?? "").replace(/\s+/g, " ").trim().slice(0, max);
     RULES = [
       { type: "chart", count: 4, re: /\b(candlestick|candle|chart|support|resistance|breakout|trendline|price action|levels?)\b/i },
       { type: "gauge", count: 3, re: /\b(sentiment|fear|greed|credit score|score|gauge|mood)\b/i },
@@ -14507,10 +14507,10 @@ function setCached(key, data) {
   cache.set(key, { data, ts: Date.now() });
 }
 function classifySymbol(symbol) {
-  const s = symbol.toUpperCase();
-  if (s.includes("XAU") || s.includes("GOLD")) return "GOLD";
-  if (s.includes("BTC") || s.includes("ETH") || s.includes("SOL") || s.includes("BNB") || s.includes("ADA") || s.includes("USDT")) return "CRYPTO";
-  if (s.includes("NAS") || s.includes("SPX") || s.includes("US30") || s.includes("SPY") || s.includes("GER") || s.includes("UK100") || s.includes("NKY") || s.includes("DAX") || s.includes("FTSE")) return "INDICES";
+  const s2 = symbol.toUpperCase();
+  if (s2.includes("XAU") || s2.includes("GOLD")) return "GOLD";
+  if (s2.includes("BTC") || s2.includes("ETH") || s2.includes("SOL") || s2.includes("BNB") || s2.includes("ADA") || s2.includes("USDT")) return "CRYPTO";
+  if (s2.includes("NAS") || s2.includes("SPX") || s2.includes("US30") || s2.includes("SPY") || s2.includes("GER") || s2.includes("UK100") || s2.includes("NKY") || s2.includes("DAX") || s2.includes("FTSE")) return "INDICES";
   return "FOREX";
 }
 function fetchGitHubRaw(url) {
@@ -14730,7 +14730,7 @@ async function getWinningStrategyPatterns(userId) {
       if (row.tradeOutcome === "WIN") groups[key].wins++;
       if (row.actualPips) groups[key].pips += row.actualPips;
     }
-    const patterns = Object.values(groups).filter((g) => g.total >= 3 && g.wins / g.total >= 0.6).sort((a, b) => b.wins / b.total - a.wins / a.total).slice(0, 5);
+    const patterns = Object.values(groups).filter((g) => g.total >= 3 && g.wins / g.total >= 0.6).sort((a, b2) => b2.wins / b2.total - a.wins / a.total).slice(0, 5);
     if (patterns.length === 0) return "No significant winning patterns identified yet (need 3+ trades per pattern).";
     return patterns.map((p) => {
       const wr = Math.round(p.wins / p.total * 100);
@@ -14854,8 +14854,8 @@ async function listProfitSplitEnrollments() {
   );
   const out = [];
   for (const r of enr.rows) {
-    const s = await getProfitSplitStatus(r.user_id);
-    out.push({ ...s, userId: r.user_id, username: r.username ?? null });
+    const s2 = await getProfitSplitStatus(r.user_id);
+    out.push({ ...s2, userId: r.user_id, username: r.username ?? null });
   }
   return out;
 }
@@ -15094,20 +15094,20 @@ function engineAiBudgetCents() {
   const fallback = sessionOn ? reserveSum : 200;
   const raw = process.env.AI_ENGINE_DAILY_BUDGET_CENTS;
   if (raw === void 0) return fallback;
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n < 0) return fallback;
-  if (sessionOn && n > 0 && n < reserveSum) {
+  const n2 = Number(raw);
+  if (!Number.isFinite(n2) || n2 < 0) return fallback;
+  if (sessionOn && n2 > 0 && n2 < reserveSum) {
     if (!staleCapWarned) {
       staleCapWarned = true;
-      console.warn(`[AI Budget] AI_ENGINE_DAILY_BUDGET_CENTS (${n}) is below the London+New York session reserves (${reserveSum}) \u2014 flooring the pool cap at ${reserveSum}\xA2 so both sessions stay funded. Unset it, raise it, or set AI_POOL_SESSION_RESERVES=off for the prior $2 pool.`);
+      console.warn(`[AI Budget] AI_ENGINE_DAILY_BUDGET_CENTS (${n2}) is below the London+New York session reserves (${reserveSum}) \u2014 flooring the pool cap at ${reserveSum}\xA2 so both sessions stay funded. Unset it, raise it, or set AI_POOL_SESSION_RESERVES=off for the prior $2 pool.`);
     }
     return reserveSum;
   }
-  return n;
+  return n2;
 }
 function engineAiEstCentsPerCall() {
-  const n = Number(process.env.AI_ENGINE_CONFIRM_EST_CENTS ?? 0.15);
-  return Number.isFinite(n) && n > 0 ? n : 0.15;
+  const n2 = Number(process.env.AI_ENGINE_CONFIRM_EST_CENTS ?? 0.15);
+  return Number.isFinite(n2) && n2 > 0 ? n2 : 0.15;
 }
 function fxScanAiLane(fallback = "protected") {
   return process.env.FX_SCAN_SESSION_LANE === "off" ? fallback : "fx";
@@ -15117,8 +15117,8 @@ function fxModelsAiLane(engine = "fx") {
 }
 function fxModelsCapCents(raw, fallback) {
   if (raw === void 0) return fallback;
-  const n = Number(raw);
-  return Number.isFinite(n) && n >= 0 ? n : fallback;
+  const n2 = Number(raw);
+  return Number.isFinite(n2) && n2 >= 0 ? n2 : fallback;
 }
 function fxModelsSessionCapCents() {
   return fxModelsCapCents(process.env.FX_MODELS_SESSION_CAP_CENTS, 5);
@@ -15135,8 +15135,8 @@ function aiBudgetReserveEnabled() {
 function engineAiBudgetReserveCents() {
   const raw = process.env.AI_BUDGET_RESERVE_CENTS;
   if (raw === void 0) return 100;
-  const n = Number(raw);
-  return Number.isFinite(n) && n >= 0 ? n : 100;
+  const n2 = Number(raw);
+  return Number.isFinite(n2) && n2 >= 0 ? n2 : 100;
 }
 function noteReserveConfig(reserve, cap) {
   if (reserveConfigWarned || reserve < cap) return;
@@ -15149,16 +15149,16 @@ function aiBudgetFxReserveEnabled() {
 function engineAiBudgetFxReserveCents() {
   const raw = process.env.AI_BUDGET_FX_RESERVE_CENTS;
   if (raw === void 0) return 50;
-  const n = Number(raw);
-  return Number.isFinite(n) && n >= 0 ? n : 50;
+  const n2 = Number(raw);
+  return Number.isFinite(n2) && n2 >= 0 ? n2 : 50;
 }
 function aiPoolSessionReservesEnabled() {
   return aiBudgetFxReserveEnabled() && process.env.AI_POOL_SESSION_RESERVES !== "off";
 }
 function sessionReserveCents(raw, fallback) {
   if (raw === void 0) return fallback;
-  const n = Number(raw);
-  return Number.isFinite(n) && n >= 0 ? n : fallback;
+  const n2 = Number(raw);
+  return Number.isFinite(n2) && n2 >= 0 ? n2 : fallback;
 }
 function engineAiBudgetLondonReserveCents() {
   return sessionReserveCents(process.env.AI_POOL_LONDON_RESERVE_CENTS, 200);
@@ -15189,8 +15189,8 @@ function aiPoolWatchdogEnabled() {
   return aiBudgetFxReserveEnabled() && process.env.AI_POOL_WATCHDOG !== "off";
 }
 function aiPoolLondonUtcHour() {
-  const n = Number(process.env.AI_POOL_LONDON_UTC_HOUR ?? 8);
-  return Number.isFinite(n) && n >= 0 && n <= 23 ? Math.floor(n) : 8;
+  const n2 = Number(process.env.AI_POOL_LONDON_UTC_HOUR ?? 8);
+  return Number.isFinite(n2) && n2 >= 0 && n2 <= 23 ? Math.floor(n2) : 8;
 }
 function freshSpend(day) {
   return {
@@ -15226,41 +15226,41 @@ function utcDay() {
 }
 function currentSpend(userId) {
   const day = utcDay();
-  let s = spendByUser.get(userId);
-  if (!s || s.day !== day) {
-    s = freshSpend(day);
-    spendByUser.set(userId, s);
+  let s2 = spendByUser.get(userId);
+  if (!s2 || s2.day !== day) {
+    s2 = freshSpend(day);
+    spendByUser.set(userId, s2);
   }
-  return s;
+  return s2;
 }
-function applySavedEngineAiSpend(s, saved) {
-  if (!saved || saved.day !== s.day) return;
-  s.cents = Math.max(s.cents, Number(saved.cents) || 0);
-  s.calls = Math.max(s.calls, Number(saved.calls) || 0);
-  s.blocked = Math.max(s.blocked, Number(saved.blocked) || 0);
-  s.reserveBlocked = Math.max(s.reserveBlocked, Number(saved.reserveBlocked) || 0);
-  s.fxReserveBlocked = Math.max(s.fxReserveBlocked || 0, Number(saved.fxReserveBlocked) || 0);
-  s.fxCents = Math.max(s.fxCents || 0, Number(saved.fxCents) || 0);
-  s.protectedCents = Math.max(s.protectedCents, Number(saved.protectedCents) || 0);
-  s.generalCents = Math.max(s.generalCents, Number(saved.generalCents) || 0);
-  s.londonFxCents = Math.max(s.londonFxCents || 0, Number(saved.londonFxCents) || 0);
-  s.nyFxCents = Math.max(s.nyFxCents || 0, Number(saved.nyFxCents) || 0);
-  s.sessionBlocked = Math.max(s.sessionBlocked || 0, Number(saved.sessionBlocked) || 0);
-  s.fxModelsCents = Math.max(s.fxModelsCents || 0, Number(saved.fxModelsCents) || 0);
-  s.londonFxModelsCents = Math.max(s.londonFxModelsCents || 0, Number(saved.londonFxModelsCents) || 0);
-  s.nyFxModelsCents = Math.max(s.nyFxModelsCents || 0, Number(saved.nyFxModelsCents) || 0);
-  if (Array.isArray(saved.samples) && saved.samples.length > (s.samples?.length || 0)) {
-    s.samples = saved.samples.filter((x) => x && Number.isFinite(Number(x.t))).slice(-240);
+function applySavedEngineAiSpend(s2, saved) {
+  if (!saved || saved.day !== s2.day) return;
+  s2.cents = Math.max(s2.cents, Number(saved.cents) || 0);
+  s2.calls = Math.max(s2.calls, Number(saved.calls) || 0);
+  s2.blocked = Math.max(s2.blocked, Number(saved.blocked) || 0);
+  s2.reserveBlocked = Math.max(s2.reserveBlocked, Number(saved.reserveBlocked) || 0);
+  s2.fxReserveBlocked = Math.max(s2.fxReserveBlocked || 0, Number(saved.fxReserveBlocked) || 0);
+  s2.fxCents = Math.max(s2.fxCents || 0, Number(saved.fxCents) || 0);
+  s2.protectedCents = Math.max(s2.protectedCents, Number(saved.protectedCents) || 0);
+  s2.generalCents = Math.max(s2.generalCents, Number(saved.generalCents) || 0);
+  s2.londonFxCents = Math.max(s2.londonFxCents || 0, Number(saved.londonFxCents) || 0);
+  s2.nyFxCents = Math.max(s2.nyFxCents || 0, Number(saved.nyFxCents) || 0);
+  s2.sessionBlocked = Math.max(s2.sessionBlocked || 0, Number(saved.sessionBlocked) || 0);
+  s2.fxModelsCents = Math.max(s2.fxModelsCents || 0, Number(saved.fxModelsCents) || 0);
+  s2.londonFxModelsCents = Math.max(s2.londonFxModelsCents || 0, Number(saved.londonFxModelsCents) || 0);
+  s2.nyFxModelsCents = Math.max(s2.nyFxModelsCents || 0, Number(saved.nyFxModelsCents) || 0);
+  if (Array.isArray(saved.samples) && saved.samples.length > (s2.samples?.length || 0)) {
+    s2.samples = saved.samples.filter((x) => x && Number.isFinite(Number(x.t))).slice(-240);
   }
-  if (Number(saved.watchdogUntil) > Date.now() && Number(saved.watchdogLevel) > (s.watchdogLevel || 0)) {
-    s.watchdogLevel = Number(saved.watchdogLevel) || 0;
-    s.watchdogGeneralCapCents = saved.watchdogGeneralCapCents ?? null;
-    s.watchdogProtectedCapCents = saved.watchdogProtectedCapCents ?? null;
-    s.watchdogUntil = Number(saved.watchdogUntil) || null;
-    s.watchdogCulpritLane = saved.watchdogCulpritLane ?? null;
+  if (Number(saved.watchdogUntil) > Date.now() && Number(saved.watchdogLevel) > (s2.watchdogLevel || 0)) {
+    s2.watchdogLevel = Number(saved.watchdogLevel) || 0;
+    s2.watchdogGeneralCapCents = saved.watchdogGeneralCapCents ?? null;
+    s2.watchdogProtectedCapCents = saved.watchdogProtectedCapCents ?? null;
+    s2.watchdogUntil = Number(saved.watchdogUntil) || null;
+    s2.watchdogCulpritLane = saved.watchdogCulpritLane ?? null;
   }
-  s.watchdogAlertCount = Math.max(s.watchdogAlertCount || 0, Number(saved.watchdogAlertCount) || 0);
-  if (saved.watchdogLastAlert && !s.watchdogLastAlert) s.watchdogLastAlert = String(saved.watchdogLastAlert);
+  s2.watchdogAlertCount = Math.max(s2.watchdogAlertCount || 0, Number(saved.watchdogAlertCount) || 0);
+  if (saved.watchdogLastAlert && !s2.watchdogLastAlert) s2.watchdogLastAlert = String(saved.watchdogLastAlert);
 }
 async function ensureLoaded(userId) {
   if (loadStarted.has(userId)) return;
@@ -15278,17 +15278,17 @@ function persistSoon(userId) {
   const t = setTimeout(() => {
     persistTimers.delete(userId);
     try {
-      const s = spendByUser.get(userId);
-      if (s) saveRuntimeState("ai_engine_budget", String(userId), { ...s });
+      const s2 = spendByUser.get(userId);
+      if (s2) saveRuntimeState("ai_engine_budget", String(userId), { ...s2 });
     } catch {
     }
   }, 5e3);
   if (typeof t.unref === "function") t.unref();
   persistTimers.set(userId, t);
 }
-function laneThresholds(cap, s, now = /* @__PURE__ */ new Date()) {
-  if (aiPoolSessionReservesEnabled() && s) {
-    const fence = cap - sessionProtectedReserveCents(s, now);
+function laneThresholds(cap, s2, now = /* @__PURE__ */ new Date()) {
+  if (aiPoolSessionReservesEnabled() && s2) {
+    const fence = cap - sessionProtectedReserveCents(s2, now);
     return { fx: cap, protected: fence, general: fence };
   }
   const reserve = aiBudgetReserveEnabled() ? engineAiBudgetReserveCents() : 0;
@@ -15296,11 +15296,11 @@ function laneThresholds(cap, s, now = /* @__PURE__ */ new Date()) {
   noteReserveConfig(reserve, cap);
   return { fx: cap, protected: cap - fxReserve, general: cap - reserve };
 }
-function sessionProtectedReserveCents(s, now = /* @__PURE__ */ new Date()) {
+function sessionProtectedReserveCents(s2, now = /* @__PURE__ */ new Date()) {
   const london = engineAiBudgetLondonReserveCents();
   const ny = engineAiBudgetNyReserveCents();
-  const londonLeft = Math.max(0, london - (s.londonFxCents || 0));
-  const nyLeft = Math.max(0, ny - (s.nyFxCents || 0));
+  const londonLeft = Math.max(0, london - (s2.londonFxCents || 0));
+  const nyLeft = Math.max(0, ny - (s2.nyFxCents || 0));
   switch (aiPoolSessionPhase(now)) {
     case "pre-london":
       return london + ny;
@@ -15314,14 +15314,14 @@ function sessionProtectedReserveCents(s, now = /* @__PURE__ */ new Date()) {
       return 0;
   }
 }
-function sessionSurplusSpendCents(s) {
-  return Math.max(0, (s.cents || 0) - (s.londonFxCents || 0) - (s.nyFxCents || 0));
+function sessionSurplusSpendCents(s2) {
+  return Math.max(0, (s2.cents || 0) - (s2.londonFxCents || 0) - (s2.nyFxCents || 0));
 }
-function sessionReleasedSurplusCents(s, now = /* @__PURE__ */ new Date()) {
+function sessionReleasedSurplusCents(s2, now = /* @__PURE__ */ new Date()) {
   const london = engineAiBudgetLondonReserveCents();
   const ny = engineAiBudgetNyReserveCents();
-  const londonLeft = Math.max(0, london - (s.londonFxCents || 0));
-  const nyLeft = Math.max(0, ny - (s.nyFxCents || 0));
+  const londonLeft = Math.max(0, london - (s2.londonFxCents || 0));
+  const nyLeft = Math.max(0, ny - (s2.nyFxCents || 0));
   const extra = Math.max(0, engineAiBudgetCents() - london - ny);
   switch (aiPoolSessionPhase(now)) {
     case "pre-london":
@@ -15334,7 +15334,7 @@ function sessionReleasedSurplusCents(s, now = /* @__PURE__ */ new Date()) {
       return extra + londonLeft + nyLeft;
   }
 }
-function aiPoolSessionBalances(s, now = /* @__PURE__ */ new Date()) {
+function aiPoolSessionBalances(s2, now = /* @__PURE__ */ new Date()) {
   const londonReserveCents = engineAiBudgetLondonReserveCents();
   const nyReserveCents = engineAiBudgetNyReserveCents();
   return {
@@ -15343,73 +15343,73 @@ function aiPoolSessionBalances(s, now = /* @__PURE__ */ new Date()) {
     windows: aiPoolSessionWindows(),
     londonReserveCents,
     nyReserveCents,
-    londonFxSpendCents: round3(s.londonFxCents || 0),
-    nyFxSpendCents: round3(s.nyFxCents || 0),
-    londonRemainingCents: round3(Math.max(0, londonReserveCents - (s.londonFxCents || 0))),
-    nyRemainingCents: round3(Math.max(0, nyReserveCents - (s.nyFxCents || 0))),
-    protectedReserveCents: round3(sessionProtectedReserveCents(s, now)),
-    surplusSpendCents: round3(sessionSurplusSpendCents(s)),
-    releasedSurplusCents: round3(sessionReleasedSurplusCents(s, now)),
+    londonFxSpendCents: round3(s2.londonFxCents || 0),
+    nyFxSpendCents: round3(s2.nyFxCents || 0),
+    londonRemainingCents: round3(Math.max(0, londonReserveCents - (s2.londonFxCents || 0))),
+    nyRemainingCents: round3(Math.max(0, nyReserveCents - (s2.nyFxCents || 0))),
+    protectedReserveCents: round3(sessionProtectedReserveCents(s2, now)),
+    surplusSpendCents: round3(sessionSurplusSpendCents(s2)),
+    releasedSurplusCents: round3(sessionReleasedSurplusCents(s2, now)),
     surplusRemainingCents: round3(Math.max(
       0,
-      sessionReleasedSurplusCents(s, now) - sessionSurplusSpendCents(s)
+      sessionReleasedSurplusCents(s2, now) - sessionSurplusSpendCents(s2)
     )),
-    sessionBlocked: s.sessionBlocked || 0
+    sessionBlocked: s2.sessionBlocked || 0
   };
 }
-function culpritOf(s) {
-  return s.protectedCents >= s.generalCents ? { lane: "protected", cents: s.protectedCents } : { lane: "general", cents: s.generalCents };
+function culpritOf(s2) {
+  return s2.protectedCents >= s2.generalCents ? { lane: "protected", cents: s2.protectedCents } : { lane: "general", cents: s2.generalCents };
 }
-function nonFxBurnPerHour(s, nowMs) {
-  const nonFx = s.protectedCents + s.generalCents;
-  const samples = (s.samples || []).filter((x) => x.t <= nowMs && nowMs - x.t <= 2 * 36e5);
+function nonFxBurnPerHour(s2, nowMs) {
+  const nonFx = s2.protectedCents + s2.generalCents;
+  const samples = (s2.samples || []).filter((x) => x.t <= nowMs && nowMs - x.t <= 2 * 36e5);
   if (samples.length >= 2) {
     const first = samples[0];
     const spanH = (nowMs - first.t) / 36e5;
     if (spanH >= 1 / 6) return Math.max(0, (nonFx - (first.protected + first.general)) / spanH);
   }
-  const hoursSinceReset = (nowMs - Date.parse(`${s.day}T00:00:00.000Z`)) / 36e5;
+  const hoursSinceReset = (nowMs - Date.parse(`${s2.day}T00:00:00.000Z`)) / 36e5;
   return hoursSinceReset >= 0.5 ? Math.max(0, nonFx / hoursSinceReset) : 0;
 }
-function fxBurnPerHour(s, nowMs) {
-  const samples = (s.samples || []).filter((x) => x.t <= nowMs && nowMs - x.t <= 2 * 36e5);
+function fxBurnPerHour(s2, nowMs) {
+  const samples = (s2.samples || []).filter((x) => x.t <= nowMs && nowMs - x.t <= 2 * 36e5);
   if (samples.length >= 2) {
     const spanH = (nowMs - samples[0].t) / 36e5;
-    if (spanH >= 1 / 6) return Math.max(0, ((s.fxCents || 0) - samples[0].fx) / spanH);
+    if (spanH >= 1 / 6) return Math.max(0, ((s2.fxCents || 0) - samples[0].fx) / spanH);
   }
   return 0;
 }
 function evaluateAiPoolWatchdog(userId, now = /* @__PURE__ */ new Date(), opts) {
-  const s = currentSpend(userId);
+  const s2 = currentSpend(userId);
   const cap = engineAiBudgetCents();
   const fxReserve = engineAiBudgetFxReserveCents();
   const londonHour = aiPoolLondonUtcHour();
   const nowMs = now.getTime();
-  const remaining = Math.max(0, cap - s.cents);
+  const remaining = Math.max(0, cap - s2.cents);
   const sessionOn = aiPoolSessionReservesEnabled();
-  const session2 = aiPoolSessionBalances(s, now);
+  const session2 = aiPoolSessionBalances(s2, now);
   const fxRemaining = sessionOn ? Math.max(0, Math.min(session2.protectedReserveCents, remaining)) : Math.max(0, Math.min(fxReserve, remaining));
-  const culprit = culpritOf(s);
-  const burn = nonFxBurnPerHour(s, nowMs);
-  const londonMs = Date.parse(`${s.day}T${String(londonHour).padStart(2, "0")}:00:00.000Z`);
+  const culprit = culpritOf(s2);
+  const burn = nonFxBurnPerHour(s2, nowMs);
+  const londonMs = Date.parse(`${s2.day}T${String(londonHour).padStart(2, "0")}:00:00.000Z`);
   const preLondon = nowMs < londonMs;
   const hoursToLondon = preLondon ? (londonMs - nowMs) / 36e5 : null;
-  const projectedRemaining = preLondon ? cap - (s.cents + burn * hoursToLondon) : null;
+  const projectedRemaining = preLondon ? cap - (s2.cents + burn * hoursToLondon) : null;
   const w = session2.windows;
-  const nyMs = Date.parse(`${s.day}T${String(w.nyStartUtcHour).padStart(2, "0")}:00:00.000Z`);
+  const nyMs = Date.parse(`${s2.day}T${String(w.nyStartUtcHour).padStart(2, "0")}:00:00.000Z`);
   const hoursToNy = nowMs < nyMs ? (nyMs - nowMs) / 36e5 : null;
-  const projectedAtNy = hoursToNy === null ? null : cap - s.cents - burn * hoursToNy - (session2.phase === "pre-london" || session2.phase === "london" ? session2.londonRemainingCents : 0);
-  const fxBurn = fxBurnPerHour(s, nowMs);
+  const projectedAtNy = hoursToNy === null ? null : cap - s2.cents - burn * hoursToNy - (session2.phase === "pre-london" || session2.phase === "london" ? session2.londonRemainingCents : 0);
+  const fxBurn = fxBurnPerHour(s2, nowMs);
   const hoursLeftIn = (endHour) => Math.max(
     0,
-    (Date.parse(`${s.day}T${String(endHour).padStart(2, "0")}:00:00.000Z`) - nowMs) / 36e5
+    (Date.parse(`${s2.day}T${String(endHour).padStart(2, "0")}:00:00.000Z`) - nowMs) / 36e5
   );
   const projectedLondonFx = session2.phase === "london" ? Math.min(session2.londonReserveCents, session2.londonFxSpendCents + fxBurn * hoursLeftIn(w.londonEndUtcHour)) : null;
   const projectedNyFx = session2.phase === "new-york" ? Math.min(session2.nyReserveCents, session2.nyFxSpendCents + fxBurn * hoursLeftIn(w.nyEndUtcHour)) : null;
   const status = (message) => ({
     enabled: aiPoolWatchdogEnabled(),
-    level: s.watchdogUntil && s.watchdogUntil > nowMs ? s.watchdogLevel || 0 : 0,
-    culpritLane: s.watchdogCulpritLane || culprit.lane,
+    level: s2.watchdogUntil && s2.watchdogUntil > nowMs ? s2.watchdogLevel || 0 : 0,
+    culpritLane: s2.watchdogCulpritLane || culprit.lane,
     culpritCents: round3(culprit.cents),
     burnCentsPerHour: round3(burn),
     hoursToLondon: hoursToLondon === null ? null : round3(hoursToLondon),
@@ -15427,19 +15427,19 @@ function evaluateAiPoolWatchdog(userId, now = /* @__PURE__ */ new Date(), opts) 
     projectedNyFxSpendCents: projectedNyFx === null ? null : round3(projectedNyFx),
     poolRemainingCents: round3(remaining),
     fxReserveRemainingCents: round3(fxRemaining),
-    tightenedUntil: s.watchdogUntil && s.watchdogUntil > nowMs ? new Date(s.watchdogUntil).toISOString() : null,
-    alertCount: s.watchdogAlertCount || 0,
-    lastAlert: s.watchdogLastAlert || null,
+    tightenedUntil: s2.watchdogUntil && s2.watchdogUntil > nowMs ? new Date(s2.watchdogUntil).toISOString() : null,
+    alertCount: s2.watchdogAlertCount || 0,
+    lastAlert: s2.watchdogLastAlert || null,
     message
   });
   if (!aiPoolWatchdogEnabled() || !sessionOn && cap < fxReserve * 2) return status("pool watchdog off \u2014 static FX/protected/general tiers apply");
-  if (opts?.dryRun) return status(sessionOn ? s.watchdogLevel > 0 && s.watchdogUntil && s.watchdogUntil > nowMs ? `watchdog level ${s.watchdogLevel}: non-FX lanes frozen to protect session reserves; culprit lane ${s.watchdogCulpritLane || culprit.lane}; London ${session2.londonRemainingCents}\xA2 / New York ${session2.nyRemainingCents}\xA2 remaining` : `pool healthy: ${round3(remaining)}\xA2 of ${cap}\xA2 left; London reserve ${session2.londonRemainingCents}\xA2 of ${session2.londonReserveCents}\xA2, New York reserve ${session2.nyRemainingCents}\xA2 of ${session2.nyReserveCents}\xA2 (${session2.phase}), non-FX burn ${round3(burn)}\xA2/h` : s.watchdogLevel > 0 ? `watchdog level ${s.watchdogLevel}: general/protected tightened until London; culprit lane ${s.watchdogCulpritLane || culprit.lane}; FX reserve ${round3(fxRemaining)}\xA2 intact` : `pool healthy: ${round3(remaining)}\xA2 left, FX reserve ${round3(fxRemaining)}\xA2 intact, non-FX burn ${round3(burn)}\xA2/h`);
-  s.watchdogLastEvalAt = nowMs;
-  if (s.watchdogUntil && nowMs >= s.watchdogUntil) {
-    s.watchdogLevel = 0;
-    s.watchdogGeneralCapCents = null;
-    s.watchdogProtectedCapCents = null;
-    s.watchdogUntil = null;
+  if (opts?.dryRun) return status(sessionOn ? s2.watchdogLevel > 0 && s2.watchdogUntil && s2.watchdogUntil > nowMs ? `watchdog level ${s2.watchdogLevel}: non-FX lanes frozen to protect session reserves; culprit lane ${s2.watchdogCulpritLane || culprit.lane}; London ${session2.londonRemainingCents}\xA2 / New York ${session2.nyRemainingCents}\xA2 remaining` : `pool healthy: ${round3(remaining)}\xA2 of ${cap}\xA2 left; London reserve ${session2.londonRemainingCents}\xA2 of ${session2.londonReserveCents}\xA2, New York reserve ${session2.nyRemainingCents}\xA2 of ${session2.nyReserveCents}\xA2 (${session2.phase}), non-FX burn ${round3(burn)}\xA2/h` : s2.watchdogLevel > 0 ? `watchdog level ${s2.watchdogLevel}: general/protected tightened until London; culprit lane ${s2.watchdogCulpritLane || culprit.lane}; FX reserve ${round3(fxRemaining)}\xA2 intact` : `pool healthy: ${round3(remaining)}\xA2 left, FX reserve ${round3(fxRemaining)}\xA2 intact, non-FX burn ${round3(burn)}\xA2/h`);
+  s2.watchdogLastEvalAt = nowMs;
+  if (s2.watchdogUntil && nowMs >= s2.watchdogUntil) {
+    s2.watchdogLevel = 0;
+    s2.watchdogGeneralCapCents = null;
+    s2.watchdogProtectedCapCents = null;
+    s2.watchdogUntil = null;
     persistSoon(userId);
   }
   const target = fxReserve * 1.5;
@@ -15448,35 +15448,35 @@ function evaluateAiPoolWatchdog(userId, now = /* @__PURE__ */ new Date(), opts) 
   let wantLevel = 0;
   if (sessionOn) {
     if (sessionThreatened && nextSessionMs !== null) wantLevel = 2;
-  } else if (preLondon && s.cents >= cap * 0.4) {
+  } else if (preLondon && s2.cents >= cap * 0.4) {
     if (projectedRemaining < fxReserve || remaining < target) wantLevel = 2;
     else if (projectedRemaining < target) wantLevel = 1;
   }
-  const escalated = wantLevel > (s.watchdogLevel || 0);
+  const escalated = wantLevel > (s2.watchdogLevel || 0);
   if (escalated) {
-    s.watchdogLevel = wantLevel;
-    s.watchdogUntil = sessionOn && nextSessionMs !== null ? nextSessionMs : londonMs;
-    s.watchdogCulpritLane = culprit.lane;
-    const t = laneThresholds(cap, s, now);
-    const freeze = (current2, ceiling) => Math.min(current2 ?? Number.POSITIVE_INFINITY, ceiling, s.cents);
+    s2.watchdogLevel = wantLevel;
+    s2.watchdogUntil = sessionOn && nextSessionMs !== null ? nextSessionMs : londonMs;
+    s2.watchdogCulpritLane = culprit.lane;
+    const t = laneThresholds(cap, s2, now);
+    const freeze = (current2, ceiling) => Math.min(current2 ?? Number.POSITIVE_INFINITY, ceiling, s2.cents);
     if (wantLevel >= 1) {
-      s.watchdogGeneralCapCents = freeze(s.watchdogGeneralCapCents, t.general);
-      s.watchdogProtectedCapCents = wantLevel >= 2 ? freeze(s.watchdogProtectedCapCents, t.protected) : Math.min(s.watchdogProtectedCapCents ?? Number.POSITIVE_INFINITY, cap - target);
+      s2.watchdogGeneralCapCents = freeze(s2.watchdogGeneralCapCents, t.general);
+      s2.watchdogProtectedCapCents = wantLevel >= 2 ? freeze(s2.watchdogProtectedCapCents, t.protected) : Math.min(s2.watchdogProtectedCapCents ?? Number.POSITIVE_INFINITY, cap - target);
     }
     persistSoon(userId);
   }
   const drained = sessionOn ? remaining < session2.protectedReserveCents / 2 : remaining < fxReserve / 2;
   const lowBeforeLondon = sessionOn ? sessionThreatened : preLondon && remaining < target;
-  if ((escalated || lowBeforeLondon || drained) && nowMs - (s.watchdogLastAlertAt || 0) >= 36e5) {
-    s.watchdogLastAlertAt = nowMs;
-    s.watchdogAlertCount = (s.watchdogAlertCount || 0) + 1;
-    const msg = sessionOn ? `[ai-pool-watchdog] user ${userId}: pool ${round3(s.cents)}\xA2/${cap}\xA2 spent, ${round3(remaining)}\xA2 left; London reserve ${session2.londonRemainingCents}\xA2 of ${session2.londonReserveCents}\xA2, New York reserve ${session2.nyRemainingCents}\xA2 of ${session2.nyReserveCents}\xA2 (${session2.phase}); lane spend fx=${round3(s.fxCents)}\xA2 (London ${session2.londonFxSpendCents}\xA2 / NY ${session2.nyFxSpendCents}\xA2) protected=${round3(s.protectedCents)}\xA2 general=${round3(s.generalCents)}\xA2 \u2014 culprit lane: ${culprit.lane} (${round3(culprit.cents)}\xA2); non-FX burn ${round3(burn)}\xA2/h` + (preLondon ? `, projected ${round3(projectedRemaining)}\xA2 left at London (${String(londonHour).padStart(2, "0")}:00 UTC)` : "") + (projectedAtNy !== null ? `, projected ${round3(projectedAtNy)}\xA2 left at New York (${String(w.nyStartUtcHour).padStart(2, "0")}:00 UTC, London spending its full allowance)` : "") + (s.watchdogLevel > 0 ? `; watchdog level ${s.watchdogLevel} \u2014 non-FX lanes frozen until the next session, FX session allowances untouched, cap unchanged` : "; no tightening yet") : `[ai-pool-watchdog] user ${userId}: pool ${round3(s.cents)}\xA2/${cap}\xA2 spent, ${round3(remaining)}\xA2 left (FX reserve intact: ${round3(fxRemaining)}\xA2 of ${fxReserve}\xA2); lane spend fx=${round3(s.fxCents)}\xA2 protected=${round3(s.protectedCents)}\xA2 general=${round3(s.generalCents)}\xA2 \u2014 culprit lane: ${culprit.lane} (${round3(culprit.cents)}\xA2); non-FX burn ${round3(burn)}\xA2/h` + (preLondon ? `, projected ${round3(projectedRemaining)}\xA2 left at London (${String(londonHour).padStart(2, "0")}:00 UTC, ${round3(hoursToLondon)}h away)` : ", London already open") + (s.watchdogLevel > 0 ? `; watchdog level ${s.watchdogLevel} \u2014 general/protected tightened until London, FX confirmations untouched, cap unchanged` : "; no tightening yet");
-    s.watchdogLastAlert = msg;
+  if ((escalated || lowBeforeLondon || drained) && nowMs - (s2.watchdogLastAlertAt || 0) >= 36e5) {
+    s2.watchdogLastAlertAt = nowMs;
+    s2.watchdogAlertCount = (s2.watchdogAlertCount || 0) + 1;
+    const msg = sessionOn ? `[ai-pool-watchdog] user ${userId}: pool ${round3(s2.cents)}\xA2/${cap}\xA2 spent, ${round3(remaining)}\xA2 left; London reserve ${session2.londonRemainingCents}\xA2 of ${session2.londonReserveCents}\xA2, New York reserve ${session2.nyRemainingCents}\xA2 of ${session2.nyReserveCents}\xA2 (${session2.phase}); lane spend fx=${round3(s2.fxCents)}\xA2 (London ${session2.londonFxSpendCents}\xA2 / NY ${session2.nyFxSpendCents}\xA2) protected=${round3(s2.protectedCents)}\xA2 general=${round3(s2.generalCents)}\xA2 \u2014 culprit lane: ${culprit.lane} (${round3(culprit.cents)}\xA2); non-FX burn ${round3(burn)}\xA2/h` + (preLondon ? `, projected ${round3(projectedRemaining)}\xA2 left at London (${String(londonHour).padStart(2, "0")}:00 UTC)` : "") + (projectedAtNy !== null ? `, projected ${round3(projectedAtNy)}\xA2 left at New York (${String(w.nyStartUtcHour).padStart(2, "0")}:00 UTC, London spending its full allowance)` : "") + (s2.watchdogLevel > 0 ? `; watchdog level ${s2.watchdogLevel} \u2014 non-FX lanes frozen until the next session, FX session allowances untouched, cap unchanged` : "; no tightening yet") : `[ai-pool-watchdog] user ${userId}: pool ${round3(s2.cents)}\xA2/${cap}\xA2 spent, ${round3(remaining)}\xA2 left (FX reserve intact: ${round3(fxRemaining)}\xA2 of ${fxReserve}\xA2); lane spend fx=${round3(s2.fxCents)}\xA2 protected=${round3(s2.protectedCents)}\xA2 general=${round3(s2.generalCents)}\xA2 \u2014 culprit lane: ${culprit.lane} (${round3(culprit.cents)}\xA2); non-FX burn ${round3(burn)}\xA2/h` + (preLondon ? `, projected ${round3(projectedRemaining)}\xA2 left at London (${String(londonHour).padStart(2, "0")}:00 UTC, ${round3(hoursToLondon)}h away)` : ", London already open") + (s2.watchdogLevel > 0 ? `; watchdog level ${s2.watchdogLevel} \u2014 general/protected tightened until London, FX confirmations untouched, cap unchanged` : "; no tightening yet");
+    s2.watchdogLastAlert = msg;
     console.warn(msg);
     persistSoon(userId);
     return status(msg);
   }
-  return status(sessionOn ? s.watchdogLevel > 0 && s.watchdogUntil && s.watchdogUntil > nowMs ? `watchdog level ${s.watchdogLevel}: non-FX lanes frozen to protect session reserves; culprit lane ${s.watchdogCulpritLane || culprit.lane}; London ${session2.londonRemainingCents}\xA2 / New York ${session2.nyRemainingCents}\xA2 remaining` : `pool healthy: ${round3(remaining)}\xA2 of ${cap}\xA2 left; London reserve ${session2.londonRemainingCents}\xA2 of ${session2.londonReserveCents}\xA2, New York reserve ${session2.nyRemainingCents}\xA2 of ${session2.nyReserveCents}\xA2 (${session2.phase}), non-FX burn ${round3(burn)}\xA2/h` : s.watchdogLevel > 0 ? `watchdog level ${s.watchdogLevel}: general/protected tightened until London (${String(londonHour).padStart(2, "0")}:00 UTC); culprit lane ${s.watchdogCulpritLane || culprit.lane}; FX reserve ${round3(fxRemaining)}\xA2 intact` : `pool healthy: ${round3(remaining)}\xA2 left, FX reserve ${round3(fxRemaining)}\xA2 intact, non-FX burn ${round3(burn)}\xA2/h`);
+  return status(sessionOn ? s2.watchdogLevel > 0 && s2.watchdogUntil && s2.watchdogUntil > nowMs ? `watchdog level ${s2.watchdogLevel}: non-FX lanes frozen to protect session reserves; culprit lane ${s2.watchdogCulpritLane || culprit.lane}; London ${session2.londonRemainingCents}\xA2 / New York ${session2.nyRemainingCents}\xA2 remaining` : `pool healthy: ${round3(remaining)}\xA2 of ${cap}\xA2 left; London reserve ${session2.londonRemainingCents}\xA2 of ${session2.londonReserveCents}\xA2, New York reserve ${session2.nyRemainingCents}\xA2 of ${session2.nyReserveCents}\xA2 (${session2.phase}), non-FX burn ${round3(burn)}\xA2/h` : s2.watchdogLevel > 0 ? `watchdog level ${s2.watchdogLevel}: general/protected tightened until London (${String(londonHour).padStart(2, "0")}:00 UTC); culprit lane ${s2.watchdogCulpritLane || culprit.lane}; FX reserve ${round3(fxRemaining)}\xA2 intact` : `pool healthy: ${round3(remaining)}\xA2 left, FX reserve ${round3(fxRemaining)}\xA2 intact, non-FX burn ${round3(burn)}\xA2/h`);
 }
 function runAiPoolWatchdogTick(now = /* @__PURE__ */ new Date()) {
   if (!aiPoolWatchdogEnabled()) return [];
@@ -15509,19 +15509,19 @@ async function engineAiBudgetGate(userId, lane = "general", now = /* @__PURE__ *
     const cap = engineAiBudgetCents();
     if (cap <= 0) return { allowed: false, reserveBlocked: false, sessionBlocked: false, blockedBy: "cap" };
     await ensureLoaded(userId);
-    const s = currentSpend(userId);
-    if (!aiPoolSessionReservesEnabled() && s.cents >= cap) {
+    const s2 = currentSpend(userId);
+    if (!aiPoolSessionReservesEnabled() && s2.cents >= cap) {
       return { allowed: false, reserveBlocked: false, sessionBlocked: false, blockedBy: "cap" };
     }
     if (aiPoolSessionReservesEnabled()) {
-      if (aiPoolWatchdogEnabled() && now.getTime() - (s.watchdogLastEvalAt || 0) >= 5 * 6e4) {
+      if (aiPoolWatchdogEnabled() && now.getTime() - (s2.watchdogLastEvalAt || 0) >= 5 * 6e4) {
         try {
           evaluateAiPoolWatchdog(userId, now);
         } catch {
         }
       }
       const phase2 = aiPoolSessionPhase(now);
-      const session2 = aiPoolSessionBalances(s, now);
+      const session2 = aiPoolSessionBalances(s2, now);
       if (lane === "fx" && phase2 === "london") {
         return session2.londonFxSpendCents >= session2.londonReserveCents ? { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy: "london-session-cap" } : { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
       }
@@ -15529,9 +15529,9 @@ async function engineAiBudgetGate(userId, lane = "general", now = /* @__PURE__ *
         return session2.nyFxSpendCents >= session2.nyReserveCents ? { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy: "ny-session-cap" } : { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
       }
       if (lane === "fx-models" && (phase2 === "london" || phase2 === "new-york")) {
-        const modelSessionSpend = phase2 === "london" ? s.londonFxModelsCents || 0 : s.nyFxModelsCents || 0;
+        const modelSessionSpend = phase2 === "london" ? s2.londonFxModelsCents || 0 : s2.nyFxModelsCents || 0;
         const bucketRemaining = phase2 === "london" ? session2.londonRemainingCents : session2.nyRemainingCents;
-        if (modelSessionSpend >= fxModelsSessionCapCents() || (s.fxModelsCents || 0) >= fxModelsDailyCapCents()) {
+        if (modelSessionSpend >= fxModelsSessionCapCents() || (s2.fxModelsCents || 0) >= fxModelsDailyCapCents()) {
           return { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy: "fx-models-cap" };
         }
         if (bucketRemaining <= fxModelsConfirmHoldCents()) {
@@ -15539,16 +15539,16 @@ async function engineAiBudgetGate(userId, lane = "general", now = /* @__PURE__ *
         }
         return { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
       }
-      if (lane === "fx-models" && (s.fxModelsCents || 0) >= fxModelsDailyCapCents()) {
+      if (lane === "fx-models" && (s2.fxModelsCents || 0) >= fxModelsDailyCapCents()) {
         return { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy: "fx-models-cap" };
       }
-      const released = sessionReleasedSurplusCents(s, now);
-      const surplusSpend = sessionSurplusSpendCents(s);
+      const released = sessionReleasedSurplusCents(s2, now);
+      const surplusSpend = sessionSurplusSpendCents(s2);
       const fxHold = lane === "fx" ? 0 : Math.min(engineAiBudgetFxReserveCents(), released);
       let blockedBy = phase2 === "pre-london" || phase2 === "london" ? "london-reserve" : "ny-reserve";
-      if (lane !== "fx" && aiPoolWatchdogEnabled() && s.watchdogUntil && s.watchdogUntil > now.getTime()) {
-        const tightened = lane === "protected" ? s.watchdogProtectedCapCents : s.watchdogGeneralCapCents;
-        if (tightened !== null && s.cents >= tightened) {
+      if (lane !== "fx" && aiPoolWatchdogEnabled() && s2.watchdogUntil && s2.watchdogUntil > now.getTime()) {
+        const tightened = lane === "protected" ? s2.watchdogProtectedCapCents : s2.watchdogGeneralCapCents;
+        if (tightened !== null && s2.cents >= tightened) {
           return { allowed: false, reserveBlocked: true, sessionBlocked: true, blockedBy: "watchdog" };
         }
       }
@@ -15557,25 +15557,25 @@ async function engineAiBudgetGate(userId, lane = "general", now = /* @__PURE__ *
       }
       return { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
     }
-    if (lane === "fx-models" && (s.fxModelsCents || 0) >= fxModelsDailyCapCents()) {
+    if (lane === "fx-models" && (s2.fxModelsCents || 0) >= fxModelsDailyCapCents()) {
       return { allowed: false, reserveBlocked: true, sessionBlocked: false, blockedBy: "fx-models-cap" };
     }
     if (lane !== "fx" && aiBudgetReserveEnabled()) {
-      if (aiPoolWatchdogEnabled() && now.getTime() - (s.watchdogLastEvalAt || 0) >= 5 * 6e4) {
+      if (aiPoolWatchdogEnabled() && now.getTime() - (s2.watchdogLastEvalAt || 0) >= 5 * 6e4) {
         try {
           evaluateAiPoolWatchdog(userId, now);
         } catch {
         }
       }
-      const t = laneThresholds(cap, s, now);
+      const t = laneThresholds(cap, s2, now);
       let threshold = lane === "protected" || lane === "fx-models" ? t.protected : t.general;
       let blockedBy = lane === "protected" || lane === "fx-models" ? "fx-reserve" : "reserve";
-      const tightened = lane === "protected" || lane === "fx-models" ? s.watchdogProtectedCapCents : s.watchdogGeneralCapCents;
-      if (aiPoolWatchdogEnabled() && tightened !== null && s.watchdogUntil && s.watchdogUntil > now.getTime() && tightened < threshold) {
+      const tightened = lane === "protected" || lane === "fx-models" ? s2.watchdogProtectedCapCents : s2.watchdogGeneralCapCents;
+      if (aiPoolWatchdogEnabled() && tightened !== null && s2.watchdogUntil && s2.watchdogUntil > now.getTime() && tightened < threshold) {
         threshold = tightened;
         blockedBy = "watchdog";
       }
-      if (s.cents >= threshold) return { allowed: false, reserveBlocked: true, sessionBlocked: false, blockedBy };
+      if (s2.cents >= threshold) return { allowed: false, reserveBlocked: true, sessionBlocked: false, blockedBy };
     }
     return { allowed: true, reserveBlocked: false, sessionBlocked: false, blockedBy: null };
   } catch {
@@ -15588,56 +15588,56 @@ async function engineAiBudgetAllows(userId, lane = "general") {
 function meterEngineAiConfirmation(userId, units = 1, lane = "general", now = /* @__PURE__ */ new Date()) {
   if (!aiCostDisciplineEnabled()) return;
   const u = Math.max(1, Math.floor(Number(units) || 1));
-  const s = currentSpend(userId);
+  const s2 = currentSpend(userId);
   const cost = engineAiEstCentsPerCall() * u;
-  s.cents += cost;
-  s.calls += u;
+  s2.cents += cost;
+  s2.calls += u;
   if (lane === "fx" || lane === "fx-models") {
-    s.fxCents += cost;
+    s2.fxCents += cost;
     const phase2 = aiPoolSessionPhase(now);
-    if (phase2 === "london") s.londonFxCents = (s.londonFxCents || 0) + cost;
-    else if (phase2 === "new-york") s.nyFxCents = (s.nyFxCents || 0) + cost;
+    if (phase2 === "london") s2.londonFxCents = (s2.londonFxCents || 0) + cost;
+    else if (phase2 === "new-york") s2.nyFxCents = (s2.nyFxCents || 0) + cost;
     if (lane === "fx-models") {
-      s.fxModelsCents = (s.fxModelsCents || 0) + cost;
-      if (phase2 === "london") s.londonFxModelsCents = (s.londonFxModelsCents || 0) + cost;
-      else if (phase2 === "new-york") s.nyFxModelsCents = (s.nyFxModelsCents || 0) + cost;
+      s2.fxModelsCents = (s2.fxModelsCents || 0) + cost;
+      if (phase2 === "london") s2.londonFxModelsCents = (s2.londonFxModelsCents || 0) + cost;
+      else if (phase2 === "new-york") s2.nyFxModelsCents = (s2.nyFxModelsCents || 0) + cost;
     }
-  } else if (lane === "protected") s.protectedCents += cost;
-  else s.generalCents += cost;
+  } else if (lane === "protected") s2.protectedCents += cost;
+  else s2.generalCents += cost;
   const nowMs = now.getTime();
-  if (!Array.isArray(s.samples)) s.samples = [];
-  const last3 = s.samples[s.samples.length - 1];
+  if (!Array.isArray(s2.samples)) s2.samples = [];
+  const last3 = s2.samples[s2.samples.length - 1];
   if (!last3 || nowMs - last3.t >= 3e4) {
-    s.samples.push({ t: nowMs, fx: s.fxCents, protected: s.protectedCents, general: s.generalCents });
-    while (s.samples.length > 240 || s.samples.length > 0 && nowMs - s.samples[0].t > 3 * 36e5) s.samples.shift();
+    s2.samples.push({ t: nowMs, fx: s2.fxCents, protected: s2.protectedCents, general: s2.generalCents });
+    while (s2.samples.length > 240 || s2.samples.length > 0 && nowMs - s2.samples[0].t > 3 * 36e5) s2.samples.shift();
   }
   persistSoon(userId);
 }
 function engineAiSpendToday(userId, now = /* @__PURE__ */ new Date()) {
-  const s = currentSpend(userId);
+  const s2 = currentSpend(userId);
   const cap = engineAiBudgetCents();
-  const remaining = Math.max(0, cap - s.cents);
+  const remaining = Math.max(0, cap - s2.cents);
   const sessionOn = aiPoolSessionReservesEnabled();
-  const session2 = aiPoolSessionBalances(s, now);
+  const session2 = aiPoolSessionBalances(s2, now);
   const fxReserve = sessionOn ? session2.londonReserveCents + session2.nyReserveCents : engineAiBudgetFxReserveCents();
   return {
-    cents: round3(s.cents),
-    calls: s.calls,
-    blocked: s.blocked,
+    cents: round3(s2.cents),
+    calls: s2.calls,
+    blocked: s2.blocked,
     capCents: cap,
     poolRemainingCents: round3(remaining),
-    reserveBlocked: s.reserveBlocked,
-    fxReserveBlocked: s.fxReserveBlocked || 0,
-    fxCents: round3(s.fxCents || 0),
-    protectedCents: round3(s.protectedCents),
-    generalCents: round3(s.generalCents),
-    fxModelsCents: round3(s.fxModelsCents || 0),
-    londonFxModelsCents: round3(s.londonFxModelsCents || 0),
-    nyFxModelsCents: round3(s.nyFxModelsCents || 0),
+    reserveBlocked: s2.reserveBlocked,
+    fxReserveBlocked: s2.fxReserveBlocked || 0,
+    fxCents: round3(s2.fxCents || 0),
+    protectedCents: round3(s2.protectedCents),
+    generalCents: round3(s2.generalCents),
+    fxModelsCents: round3(s2.fxModelsCents || 0),
+    londonFxModelsCents: round3(s2.londonFxModelsCents || 0),
+    nyFxModelsCents: round3(s2.nyFxModelsCents || 0),
     fxModelsSessionCapCents: fxModelsSessionCapCents(),
     fxModelsDailyCapCents: fxModelsDailyCapCents(),
     fxModelsConfirmHoldCents: fxModelsConfirmHoldCents(),
-    laneSpendCents: { fx: round3(s.fxCents || 0), fxModels: round3(s.fxModelsCents || 0), protected: round3(s.protectedCents), general: round3(s.generalCents) },
+    laneSpendCents: { fx: round3(s2.fxCents || 0), fxModels: round3(s2.fxModelsCents || 0), protected: round3(s2.protectedCents), general: round3(s2.generalCents) },
     reserveCents: engineAiBudgetReserveCents(),
     reserveEnabled: aiBudgetReserveEnabled(),
     fxReserveCents: fxReserve,
@@ -15659,7 +15659,7 @@ function engineAiSpendToday(userId, now = /* @__PURE__ */ new Date()) {
     releasedSurplusCents: session2.releasedSurplusCents,
     surplusRemainingCents: session2.surplusRemainingCents,
     sessionBlocked: session2.sessionBlocked,
-    laneThresholdCents: laneThresholds(cap, s, now),
+    laneThresholdCents: laneThresholds(cap, s2, now),
     watchdog: evaluateAiPoolWatchdog(userId, now, { dryRun: true })
   };
 }
@@ -15684,11 +15684,11 @@ function aiPoolDailyReportLine(userId) {
 }
 function noteEngineAiBudgetBlock(userId, opts) {
   if (!aiCostDisciplineEnabled()) return;
-  const s = currentSpend(userId);
-  s.blocked += 1;
-  if (opts?.reserve) s.reserveBlocked += 1;
-  if (opts?.fxReserve) s.fxReserveBlocked = (s.fxReserveBlocked || 0) + 1;
-  if (opts?.session) s.sessionBlocked = (s.sessionBlocked || 0) + 1;
+  const s2 = currentSpend(userId);
+  s2.blocked += 1;
+  if (opts?.reserve) s2.reserveBlocked += 1;
+  if (opts?.fxReserve) s2.fxReserveBlocked = (s2.fxReserveBlocked || 0) + 1;
+  if (opts?.session) s2.sessionBlocked = (s2.sessionBlocked || 0) + 1;
   persistSoon(userId);
 }
 function poolSplitLabel() {
@@ -15711,27 +15711,27 @@ function engineAiBudgetSummary() {
   let surplusSpend = 0, releasedSurplus = 0;
   let watchdogUsersTightened = 0, watchdogMaxLevel = 0, watchdogAlertsToday = 0;
   let watchdogLastAlert = null;
-  spendByUser.forEach((s) => {
-    if (s.day !== day) return;
+  spendByUser.forEach((s2) => {
+    if (s2.day !== day) return;
     users2++;
-    cents += s.cents;
-    calls += s.calls;
-    blocked += s.blocked;
-    reserveBlocked += s.reserveBlocked;
-    fxReserveBlocked += s.fxReserveBlocked || 0;
-    fxCents += s.fxCents || 0;
-    protectedCents += s.protectedCents;
-    generalCents += s.generalCents;
-    londonFxCents += s.londonFxCents || 0;
-    nyFxCents += s.nyFxCents || 0;
-    sessionBlocked += s.sessionBlocked || 0;
-    sessionReserveRemaining += sessionProtectedReserveCents(s);
-    surplusSpend += sessionSurplusSpendCents(s);
-    releasedSurplus += sessionReleasedSurplusCents(s);
-    if ((s.watchdogLevel || 0) > 0 && s.watchdogUntil && s.watchdogUntil > Date.now()) watchdogUsersTightened++;
-    watchdogMaxLevel = Math.max(watchdogMaxLevel, s.watchdogLevel || 0);
-    watchdogAlertsToday += s.watchdogAlertCount || 0;
-    if (s.watchdogLastAlert) watchdogLastAlert = s.watchdogLastAlert;
+    cents += s2.cents;
+    calls += s2.calls;
+    blocked += s2.blocked;
+    reserveBlocked += s2.reserveBlocked;
+    fxReserveBlocked += s2.fxReserveBlocked || 0;
+    fxCents += s2.fxCents || 0;
+    protectedCents += s2.protectedCents;
+    generalCents += s2.generalCents;
+    londonFxCents += s2.londonFxCents || 0;
+    nyFxCents += s2.nyFxCents || 0;
+    sessionBlocked += s2.sessionBlocked || 0;
+    sessionReserveRemaining += sessionProtectedReserveCents(s2);
+    surplusSpend += sessionSurplusSpendCents(s2);
+    releasedSurplus += sessionReleasedSurplusCents(s2);
+    if ((s2.watchdogLevel || 0) > 0 && s2.watchdogUntil && s2.watchdogUntil > Date.now()) watchdogUsersTightened++;
+    watchdogMaxLevel = Math.max(watchdogMaxLevel, s2.watchdogLevel || 0);
+    watchdogAlertsToday += s2.watchdogAlertCount || 0;
+    if (s2.watchdogLastAlert) watchdogLastAlert = s2.watchdogLastAlert;
   });
   const cap = engineAiBudgetCents();
   const sessionOn = aiPoolSessionReservesEnabled();
@@ -15812,7 +15812,7 @@ var init_ai_engine_budget = __esm({
     loadStarted = /* @__PURE__ */ new Set();
     persistTimers = /* @__PURE__ */ new Map();
     lastBlockLogAt = /* @__PURE__ */ new Map();
-    round3 = (n) => Math.round(n * 1e3) / 1e3;
+    round3 = (n2) => Math.round(n2 * 1e3) / 1e3;
     poolWatchdogStarted = false;
   }
 });
@@ -15823,8 +15823,8 @@ function aiKeyHealthEnabled(env = process.env) {
   return env.AI_KEY_HEALTH !== "off";
 }
 function envMs(env, name, fallback) {
-  const n = Number(env[name]);
-  return Number.isFinite(n) && n > 0 ? n : fallback;
+  const n2 = Number(env[name]);
+  return Number.isFinite(n2) && n2 > 0 ? n2 : fallback;
 }
 function keyHealthCooldownMs(status, env = process.env) {
   if (status === "auth_failed") return envMs(env, "AI_KEY_HEALTH_AUTH_COOLDOWN_MS", 6 * 60 * 6e4);
@@ -15832,8 +15832,8 @@ function keyHealthCooldownMs(status, env = process.env) {
   return envMs(env, "AI_KEY_HEALTH_RATE_COOLDOWN_MS", 15 * 6e4);
 }
 function platformFallbackDailyCap(env = process.env) {
-  const n = Number(env.PLATFORM_FALLBACK_DAILY_CAP);
-  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 50;
+  const n2 = Number(env.PLATFORM_FALLBACK_DAILY_CAP);
+  return Number.isFinite(n2) && n2 >= 0 ? Math.floor(n2) : 50;
 }
 function keyFingerprint(apiKey) {
   return createHash("sha256").update(String(apiKey)).digest("hex").slice(0, 16);
@@ -15891,12 +15891,12 @@ function persistUserHealth(userId) {
   }, 400));
 }
 function blobFor(userId) {
-  let b = healthCache.get(userId);
-  if (!b) {
-    b = { providers: {} };
-    healthCache.set(userId, b);
+  let b2 = healthCache.get(userId);
+  if (!b2) {
+    b2 = { providers: {} };
+    healthCache.set(userId, b2);
   }
-  return b;
+  return b2;
 }
 function effectiveKeyHealth(userId, provider, fingerprint) {
   const rec = healthCache.get(userId)?.providers?.[provider];
@@ -16039,8 +16039,8 @@ var init_ai_key_health = __esm({
 
 // server/utils/pipUtils.ts
 function matchesAny(symbol, patterns) {
-  const s = symbol.toUpperCase();
-  return patterns.some((p) => s.includes(p.toUpperCase()));
+  const s2 = symbol.toUpperCase();
+  return patterns.some((p) => s2.includes(p.toUpperCase()));
 }
 function getPipSize(symbol) {
   if (!symbol) return 1e-4;
@@ -16140,18 +16140,18 @@ function getPipValue(symbol) {
   if (matchesAny(symbol, ["NGAS", "NATGAS"])) return 10;
   if (matchesAny(symbol, ["BTC", "XBT"])) return 1;
   if (matchesAny(symbol, ["ETH", "BNB", "SOL", "ADA", "DOT", "AVAX", "MATIC", "LINK", "UNI"])) return 1;
-  let s = symbol.toUpperCase().split(".")[0].replace(/[^A-Z]/g, "");
-  if (s.length > 6) {
-    for (let i = 0; i + 6 <= s.length; i++) {
-      const cand = s.slice(i, i + 6);
+  let s2 = symbol.toUpperCase().split(".")[0].replace(/[^A-Z]/g, "");
+  if (s2.length > 6) {
+    for (let i = 0; i + 6 <= s2.length; i++) {
+      const cand = s2.slice(i, i + 6);
       if (quoteToUsd(cand.slice(3)) !== null) {
-        s = cand;
+        s2 = cand;
         break;
       }
     }
   }
-  if (/^[A-Z]{6}$/.test(s)) {
-    const quote = s.slice(3);
+  if (/^[A-Z]{6}$/.test(s2)) {
+    const quote = s2.slice(3);
     const perLotQuote = 1e5 * getPipSize(symbol);
     const rate = quoteToUsd(quote);
     if (rate !== null) return perLotQuote * rate;
@@ -16527,13 +16527,13 @@ function detectOTEZone(candles, signal) {
   let swingHigh = null;
   let swingLow = null;
   if (signal === "BUY") {
-    swingLow = Math.min(...swingLows.map((s) => s.level));
-    swingHigh = Math.max(...swingHighs.filter((s) => swingLows.some((l) => l.index > s.index)).map((s) => s.level));
-    if (!swingHigh) swingHigh = Math.max(...swingHighs.map((s) => s.level));
+    swingLow = Math.min(...swingLows.map((s2) => s2.level));
+    swingHigh = Math.max(...swingHighs.filter((s2) => swingLows.some((l) => l.index > s2.index)).map((s2) => s2.level));
+    if (!swingHigh) swingHigh = Math.max(...swingHighs.map((s2) => s2.level));
   } else {
-    swingHigh = Math.max(...swingHighs.map((s) => s.level));
-    swingLow = Math.min(...swingLows.filter((s) => swingHighs.some((h) => h.index > s.index)).map((s) => s.level));
-    if (!swingLow) swingLow = Math.min(...swingLows.map((s) => s.level));
+    swingHigh = Math.max(...swingHighs.map((s2) => s2.level));
+    swingLow = Math.min(...swingLows.filter((s2) => swingHighs.some((h) => h.index > s2.index)).map((s2) => s2.level));
+    if (!swingLow) swingLow = Math.min(...swingLows.map((s2) => s2.level));
   }
   if (!swingHigh || !swingLow || swingHigh <= swingLow) return none;
   const range = swingHigh - swingLow;
@@ -16605,9 +16605,9 @@ function canonSession(value, hourUtc) {
   if (hourUtc == null || !isFinite(Number(hourUtc))) return null;
   return sessionForHour(Number(hourUtc));
 }
-function sameSession(a, b) {
+function sameSession(a, b2) {
   const ca = canonSession(a);
-  const cb = canonSession(b);
+  const cb = canonSession(b2);
   return ca != null && cb != null && ca === cb;
 }
 var init_session = __esm({
@@ -16626,7 +16626,7 @@ function normSymbol(v) {
   return String(v ?? "").split(".")[0].toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 function collapseToSignals(fills) {
-  const sorted = [...fills].sort((a, b) => a.entryMs - b.entryMs);
+  const sorted = [...fills].sort((a, b2) => a.entryMs - b2.entryMs);
   const open = /* @__PURE__ */ new Map();
   const groups = [];
   for (const f of sorted) {
@@ -16643,7 +16643,7 @@ function collapseToSignals(fills) {
   return groups.map((rows) => {
     const wins = rows.filter((r) => r.result === "WIN").length;
     const losses = rows.filter((r) => r.result === "LOSS").length;
-    const sum = rows.reduce((s, r) => s + (Number(r.pnl) || 0), 0);
+    const sum = rows.reduce((s2, r) => s2 + (Number(r.pnl) || 0), 0);
     const result = wins > losses ? "WIN" : losses > wins ? "LOSS" : wins === 0 ? "BREAKEVEN" : sum > 0 ? "WIN" : sum < 0 ? "LOSS" : "BREAKEVEN";
     return { ...rows[0], result, pnl: sum / rows.length, fills: rows.length };
   });
@@ -16686,7 +16686,7 @@ async function compute(userId) {
   }
   const out = /* @__PURE__ */ new Map();
   for (const [sym, list] of Array.from(bySymbol.entries())) {
-    const netPnl = list.reduce((s, r) => s + Number(r.pnl || 0), 0);
+    const netPnl = list.reduce((s2, r) => s2 + Number(r.pnl || 0), 0);
     const signals = [];
     for (const r of list) {
       const ts = new Date(r.closed_at).getTime();
@@ -16695,7 +16695,7 @@ async function compute(userId) {
       if (prev && prev.result === r.result && prev.dir === dir && prev.ts - ts <= GROUP_MS) continue;
       signals.push({ result: r.result, ts, dir });
     }
-    const losing = signals.filter((s) => s.result === "LOSS");
+    const losing = signals.filter((s2) => s2.result === "LOSS");
     const stat = {
       symbol: sym,
       losingSignals: losing.length,
@@ -16727,9 +16727,9 @@ async function pairDailyStopVerdict(userId, symbol) {
       const stats = await compute(userId);
       entry = { at: Date.now(), day: today, stats };
       cache2.set(userId, entry);
-      const stopped = Array.from(stats.values()).filter((s) => s.stopped);
+      const stopped = Array.from(stats.values()).filter((s2) => s2.stopped);
       if (stopped.length) {
-        console.log(`[PairDailyStop] user ${userId}: ${stopped.length} pair(s) stopped for ${today} \u2014 ` + stopped.map((s) => `${s.symbol} (${s.losingSignals}L, ${s.netPnl})`).join(", "));
+        console.log(`[PairDailyStop] user ${userId}: ${stopped.length} pair(s) stopped for ${today} \u2014 ` + stopped.map((s2) => `${s2.symbol} (${s2.losingSignals}L, ${s2.netPnl})`).join(", "));
       }
     }
   } catch (e) {
@@ -16780,7 +16780,7 @@ async function pairDayStopHistory(userId, symbol, lookbackDays = 180) {
       if (prev && prev.result === r.result && prev.dir === dir && Math.abs(ts - prev.ts) <= GROUP_MS) continue;
       signals.push({ result: r.result, ts, dir });
     }
-    const losing = signals.filter((s) => s.result === "LOSS").length;
+    const losing = signals.filter((s2) => s2.result === "LOSS").length;
     const stopped = MAX_LOSING_SIGNALS > 0 && losing >= MAX_LOSING_SIGNALS;
     const dow = (/* @__PURE__ */ new Date(dateStr + "T00:00:00Z")).getUTCDay();
     const cur = perDow.get(dow) || { active: 0, stopped: 0 };
@@ -16788,7 +16788,7 @@ async function pairDayStopHistory(userId, symbol, lookbackDays = 180) {
     if (stopped) cur.stopped += 1;
     perDow.set(dow, cur);
   }
-  return Array.from(perDow.entries()).map(([dayOfWeek, v]) => ({ dayOfWeek, daysActive: v.active, daysStopped: v.stopped })).sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+  return Array.from(perDow.entries()).map(([dayOfWeek, v]) => ({ dayOfWeek, daysActive: v.active, daysStopped: v.stopped })).sort((a, b2) => a.dayOfWeek - b2.dayOfWeek);
 }
 async function pairDailyStopTable(userId) {
   let stats;
@@ -16801,7 +16801,7 @@ async function pairDailyStopTable(userId) {
     day: utcDay3(),
     limit: MAX_LOSING_SIGNALS,
     maxLoss: MAX_DAILY_LOSS,
-    pairs: Array.from(stats.values()).sort((a, b) => a.netPnl - b.netPnl)
+    pairs: Array.from(stats.values()).sort((a, b2) => a.netPnl - b2.netPnl)
   };
 }
 var MAX_LOSING_SIGNALS, MAX_DAILY_LOSS, GROUP_MS, TTL_MS2, cache2, norm, utcDay3;
@@ -16813,7 +16813,7 @@ var init_pair_daily_stop = __esm({
     GROUP_MS = Number(process.env.PAIR_DAILY_GROUP_MS ?? 12e4);
     TTL_MS2 = Number(process.env.PAIR_DAILY_TTL_MS ?? 6e4);
     cache2 = /* @__PURE__ */ new Map();
-    norm = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    norm = (s2) => String(s2 || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     utcDay3 = () => (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   }
 });
@@ -16840,10 +16840,10 @@ function dowLabel(v) {
 }
 function holdRegimeLabel(v) {
   if (!v) return null;
-  const s = String(v).toLowerCase();
-  if (s === "trending") return "Trending hold";
-  if (s === "ranging") return "Ranging hold";
-  if (s === "volatile") return "Volatile/choppy hold";
+  const s2 = String(v).toLowerCase();
+  if (s2 === "trending") return "Trending hold";
+  if (s2 === "ranging") return "Ranging hold";
+  if (s2 === "volatile") return "Volatile/choppy hold";
   return null;
 }
 async function learnFxBrain(userId) {
@@ -16882,8 +16882,8 @@ async function learnFxBrain(userId) {
     const wins = trades.filter((t) => t.result === "WIN");
     const losses = trades.filter((t) => t.result === "LOSS");
     const baseline = wins.length / trades.length * 100;
-    const avgWin = wins.length ? wins.reduce((s, t) => s + Number(t.profit_loss || 0), 0) / wins.length : 0;
-    const avgLoss = losses.length ? losses.reduce((s, t) => s + Number(t.profit_loss || 0), 0) / losses.length : 0;
+    const avgWin = wins.length ? wins.reduce((s2, t) => s2 + Number(t.profit_loss || 0), 0) / wins.length : 0;
+    const avgLoss = losses.length ? losses.reduce((s2, t) => s2 + Number(t.profit_loss || 0), 0) / losses.length : 0;
     const dims = /* @__PURE__ */ new Map();
     const add = (dimension, value, t) => {
       if (!value) return;
@@ -16926,13 +16926,13 @@ async function learnFxBrain(userId) {
       };
       (edge > 0 ? works : fails).push(stat);
     }
-    works.sort((a, b) => b.edgeVsPair - a.edgeVsPair);
-    fails.sort((a, b) => a.edgeVsPair - b.edgeVsPair);
+    works.sort((a, b2) => b2.edgeVsPair - a.edgeVsPair);
+    fails.sort((a, b2) => a.edgeVsPair - b2.edgeVsPair);
     out[symbol] = {
       symbol,
       trades: trades.length,
       winRate: Math.round(baseline * 10) / 10,
-      pnl: Math.round(trades.reduce((s, t) => s + Number(t.profit_loss || 0), 0)),
+      pnl: Math.round(trades.reduce((s2, t) => s2 + Number(t.profit_loss || 0), 0)),
       avgWin: Math.round(avgWin),
       avgLoss: Math.round(avgLoss),
       // Expectancy is the honest verdict on a pair: win% x avgWin - loss% x |avgLoss|.
@@ -16950,7 +16950,7 @@ async function getFxBrain(userId, force = false) {
   cache3.set(userId, { at: Date.now(), brains });
   const pairs = Object.keys(brains);
   if (pairs.length) {
-    const patterns = pairs.reduce((n, p) => n + brains[p].works.length + brains[p].fails.length, 0);
+    const patterns = pairs.reduce((n2, p) => n2 + brains[p].works.length + brains[p].fails.length, 0);
     console.log("[FxBrain] user " + userId + ": learned " + pairs.length + " pair(s), " + patterns + " consistent pattern(s) (min " + MIN_TRADES2 + " trades across " + MIN_DISTINCT_DAYS + "+ days, " + MIN_EDGE_PP + "pp edge)");
   }
   return brains;
@@ -16960,12 +16960,12 @@ async function fxBrainInsights(userId, symbol) {
   const keys = symbol ? [symbol].filter((k) => brains[k]) : Object.keys(brains);
   const lines = [];
   for (const k of keys) {
-    const b = brains[k];
-    lines.push(b.symbol + ": " + b.winRate + "% WR over " + b.trades + " trades, expectancy $" + b.expectancy + "/trade");
-    for (const p of b.works.slice(0, 3)) {
+    const b2 = brains[k];
+    lines.push(b2.symbol + ": " + b2.winRate + "% WR over " + b2.trades + " trades, expectancy $" + b2.expectancy + "/trade");
+    for (const p of b2.works.slice(0, 3)) {
       lines.push("   WORKS - " + p.value + ": " + p.winRate + "% (" + p.wins + "/" + p.trades + " over " + p.distinctDays + " days, +" + p.edgeVsPair + "pp vs this pair)");
     }
-    for (const p of b.fails.slice(0, 3)) {
+    for (const p of b2.fails.slice(0, 3)) {
       lines.push("   FAILS - " + p.value + ": " + p.winRate + "% (" + p.wins + "/" + p.trades + " over " + p.distinctDays + " days, " + p.edgeVsPair + "pp vs this pair)");
     }
     const dayStopLine = await dayStopInsightLine(userId, k);
@@ -16983,7 +16983,7 @@ async function dayStopInsightLine(userId, symbol) {
     const { pairDayStopHistory: pairDayStopHistory2 } = await Promise.resolve().then(() => (init_pair_daily_stop(), pair_daily_stop_exports));
     const history = await pairDayStopHistory2(userId, symbol);
     if (!history.length) return null;
-    const withRatio = history.filter((h) => h.daysActive >= DAY_STOP_MIN_DAYS_ACTIVE).map((h) => ({ ...h, ratio: h.daysStopped / h.daysActive })).filter((h) => h.ratio >= DAY_STOP_MIN_RATIO).sort((a, b) => b.ratio - a.ratio);
+    const withRatio = history.filter((h) => h.daysActive >= DAY_STOP_MIN_DAYS_ACTIVE).map((h) => ({ ...h, ratio: h.daysStopped / h.daysActive })).filter((h) => h.ratio >= DAY_STOP_MIN_RATIO).sort((a, b2) => b2.ratio - a.ratio);
     if (!withRatio.length) return null;
     const top = withRatio[0];
     return `DAY-STOPPED - ${DOW_NAMES2[top.dayOfWeek]}: hit the pair-daily-stop limit on ${top.daysStopped}/${top.daysActive} ${DOW_NAMES2[top.dayOfWeek]}s (${Math.round(top.ratio * 100)}%) \u2014 this pair has a history of losing its daily budget on this weekday`;
@@ -17052,16 +17052,16 @@ async function fxBrainGateVerdict(userId, symbol, direction, hourUtc = (/* @__PU
   if (!GATE_ENABLED()) return null;
   try {
     const brains = await getFxBrain(userId);
-    const b = brains[String(symbol || "").split(".")[0].toUpperCase().replace(/[^A-Z0-9]/g, "")];
-    if (!b || !b.fails.length) return null;
+    const b2 = brains[String(symbol || "").split(".")[0].toUpperCase().replace(/[^A-Z0-9]/g, "")];
+    if (!b2 || !b2.fails.length) return null;
     const dir = String(direction || "").toUpperCase();
     const session2 = sessionForHour(hourUtc);
     const hourLabel = String(hourUtc) + ":00 UTC";
-    for (const p of b.fails) {
+    for (const p of b2.fails) {
       const hits = p.dimension === "session" && canonSession(p.value, hourUtc) === session2 || p.dimension === "hour" && p.value === hourLabel || p.dimension === "direction" && p.value.toUpperCase() === dir && p.trades >= GATE_MIN_DIR_TRADES;
       if (!hits) continue;
-      const reason = `FX brain: ${b.symbol} ${p.value} is ${p.winRate}% WR over ${p.trades} trades across ${p.distinctDays} days (${p.edgeVsPair}pp vs this pair's ${b.winRate}%, net ${p.pnl}) \u2014 a consistently losing condition`;
-      _logGateBlock(userId, b.symbol, dir, p.dimension, p.value, reason, source).catch(() => {
+      const reason = `FX brain: ${b2.symbol} ${p.value} is ${p.winRate}% WR over ${p.trades} trades across ${p.distinctDays} days (${p.edgeVsPair}pp vs this pair's ${b2.winRate}%, net ${p.pnl}) \u2014 a consistently losing condition`;
+      _logGateBlock(userId, b2.symbol, dir, p.dimension, p.value, reason, source).catch(() => {
       });
       return { blocked: true, reason };
     }
@@ -17097,7 +17097,7 @@ var BUILD_COMMIT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "a602d500-dirty";
+    BUILD_COMMIT = "000718bd-dirty";
   }
 });
 
@@ -17131,33 +17131,33 @@ function aggregatePolymarketStats(rows, nowMs = Date.now()) {
   for (const r of rows) {
     for (const [dim, value] of Object.entries(r.dims || {})) {
       const k = `${dim}|${value}`;
-      const b = map.get(k) ?? map.set(k, { dim, value, nets: [], lastConfirm: null }).get(k);
-      b.nets.push(r.netPct);
+      const b2 = map.get(k) ?? map.set(k, { dim, value, nets: [], lastConfirm: null }).get(k);
+      b2.nets.push(r.netPct);
     }
   }
-  return Array.from(map.values()).map((b) => {
-    const med = median(b.nets);
-    let verdict = b.nets.length >= 15 && med < -1 ? "avoid" : b.nets.length >= 15 && med > 0.5 ? "favor" : "learning";
+  return Array.from(map.values()).map((b2) => {
+    const med = median(b2.nets);
+    let verdict = b2.nets.length >= 15 && med < -1 ? "avoid" : b2.nets.length >= 15 && med > 0.5 ? "favor" : "learning";
     if (verdict !== "learning") {
-      const confirming = rows.filter((r) => r.dims?.[b.dim] === b.value && (verdict === "avoid" ? r.netPct < 0 : r.netPct > 0));
-      b.lastConfirm = confirming.length ? Math.max(...confirming.map((r) => r.closedAtMs)) : null;
-      verdict = decayedVerdict(verdict, b.lastConfirm, nowMs);
+      const confirming = rows.filter((r) => r.dims?.[b2.dim] === b2.value && (verdict === "avoid" ? r.netPct < 0 : r.netPct > 0));
+      b2.lastConfirm = confirming.length ? Math.max(...confirming.map((r) => r.closedAtMs)) : null;
+      verdict = decayedVerdict(verdict, b2.lastConfirm, nowMs);
     }
-    return { dim: b.dim, value: b.value, n: b.nets.length, medianNetPct: Math.round(med * 100) / 100, verdict };
+    return { dim: b2.dim, value: b2.value, n: b2.nets.length, medianNetPct: Math.round(med * 100) / 100, verdict };
   });
 }
 function evaluatePolymarketGate(dims, buckets) {
   const reasons = [];
   let blocked = false;
   let warned = false;
-  for (const b of buckets) {
-    if (b.verdict !== "avoid" || dims[b.dim] !== b.value) continue;
-    if (POLY_GENERIC_DIMS.has(b.dim)) {
+  for (const b2 of buckets) {
+    if (b2.verdict !== "avoid" || dims[b2.dim] !== b2.value) continue;
+    if (POLY_GENERIC_DIMS.has(b2.dim)) {
       warned = true;
-      reasons.push(`warn ${b.dim}=${b.value} (n=${b.n}, median ${b.medianNetPct}%)`);
+      reasons.push(`warn ${b2.dim}=${b2.value} (n=${b2.n}, median ${b2.medianNetPct}%)`);
     } else {
       blocked = true;
-      reasons.push(`avoid ${b.dim}=${b.value} (n=${b.n}, median ${b.medianNetPct}%)`);
+      reasons.push(`avoid ${b2.dim}=${b2.value} (n=${b2.n}, median ${b2.medianNetPct}%)`);
     }
   }
   return { blocked, warned, reasons };
@@ -17316,8 +17316,8 @@ var init_polymarket_brain = __esm({
     POLYMARKET_STRATEGY = "polymarket_sentiment";
     POLY_GENERIC_DIMS = /* @__PURE__ */ new Set(["side", "prob_band"]);
     median = (xs) => {
-      const s = [...xs].sort((a, b) => a - b);
-      return s.length ? s[Math.floor(s.length / 2)] : 0;
+      const s2 = [...xs].sort((a, b2) => a - b2);
+      return s2.length ? s2[Math.floor(s2.length / 2)] : 0;
     };
     _ensured3 = null;
   }
@@ -17335,7 +17335,7 @@ function computePolymarketBullishScore(markets) {
   const scored = eligible.filter((m) => m.yesProbability > 2 && m.yesProbability < 98);
   const excludedExtreme = eligible.length - scored.length;
   if (!scored.length) return { score: 50, scoredCount: 0, excludedExtreme };
-  const vols = scored.map((m) => Math.max(0, m.volume)).sort((a, b) => a - b);
+  const vols = scored.map((m) => Math.max(0, m.volume)).sort((a, b2) => a - b2);
   const mid = Math.floor(vols.length / 2);
   const median2 = vols.length % 2 ? vols[mid] : (vols[mid - 1] + vols[mid]) / 2;
   const cap = Math.max(1e3, median2 * 2);
@@ -17491,7 +17491,7 @@ async function fetchBTCMarketsFromGamma(limit = 100) {
   }
   const minMs = 2 * 36e5;
   const maxMs = 30 * 24 * 60 * 60 * 1e3;
-  const pool2 = markets.filter((m) => m.volume > 500).filter((m) => !isBlockedMarket(m.question)).filter((m) => m.msUntilEnd != null && m.msUntilEnd >= minMs && m.msUntilEnd <= maxMs).sort((a, b) => b.volume - a.volume).slice(0, POLYMARKET_POOL_SIZE);
+  const pool2 = markets.filter((m) => m.volume > 500).filter((m) => !isBlockedMarket(m.question)).filter((m) => m.msUntilEnd != null && m.msUntilEnd >= minMs && m.msUntilEnd <= maxMs).sort((a, b2) => b2.volume - a.volume).slice(0, POLYMARKET_POOL_SIZE);
   const { scoredCount } = computePolymarketBullishScore(pool2);
   const rejectReason = raw.length === 0 ? "no_raw_markets" : directionalCount === 0 ? "no_directional_markets" : pool2.length === 0 ? "pool_empty_after_filters" : scoredCount === 0 ? "all_markets_extreme_yes" : null;
   return {
@@ -17654,7 +17654,7 @@ function selectShadowCandidate(args) {
     if (args.openKeys.has(`${m.id}|YES|${POLYMARKET_SHADOW_STRATEGY}`)) return false;
     if (m.endDate && new Date(m.endDate).getTime() - args.nowMs < 2 * 36e5) return false;
     return m.yesProbability > 5 && m.yesProbability < 95;
-  }).sort((a, b) => b.volume - a.volume);
+  }).sort((a, b2) => b2.volume - a.volume);
   if (!candidates.length) {
     return { candidate: null, reason: `No suitable open ${side} market available on Polymarket` };
   }
@@ -18153,8 +18153,8 @@ var init_polymarket_shadow = __esm({
     init_polymarket_loops();
     POLYMARKET_SHADOW_STRATEGY = POLYMARKET_STRATEGY;
     polymarketShadowEnabled = () => polymarketLoopsEnabled() && process.env.POLYMARKET_SHADOW_LANE !== "off";
-    num4 = (n, d) => {
-      const v = Number(process.env[n]);
+    num4 = (n2, d) => {
+      const v = Number(process.env[n2]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     MIN_SCORE = () => Math.min(95, Math.max(55, num4("POLYMARKET_SHADOW_MIN_SCORE", 70)));
@@ -18197,7 +18197,7 @@ function decayedVerdict(verdict, lastConfirmMs, nowMs, decayDays = lessonDecayDa
 function dedupeMasteryRows(rows) {
   const seen = /* @__PURE__ */ new Set();
   const out = [];
-  for (const row of [...rows].sort((a, b) => (a.closedAtMs ?? 0) - (b.closedAtMs ?? 0))) {
+  for (const row of [...rows].sort((a, b2) => (a.closedAtMs ?? 0) - (b2.closedAtMs ?? 0))) {
     if (row.dedupeKey) {
       if (seen.has(row.dedupeKey)) continue;
       seen.add(row.dedupeKey);
@@ -18301,7 +18301,7 @@ function computeGameProgress(input) {
   };
 }
 function computeMastery(strategy, rows, nowMs = Date.now(), lane) {
-  const clean2 = dedupeMasteryRows(rows).filter((x) => x.r != null && Number.isFinite(Number(x.r))).map((x) => ({ r: winsorizeR(Number(x.r)), at: x.closedAtMs ?? 0 })).sort((a, b) => a.at - b.at);
+  const clean2 = dedupeMasteryRows(rows).filter((x) => x.r != null && Number.isFinite(Number(x.r))).map((x) => ({ r: winsorizeR(Number(x.r)), at: x.closedAtMs ?? 0 })).sort((a, b2) => a.at - b2.at);
   const trades = clean2.length;
   const avgR = trades ? clean2.reduce((a, x) => a + x.r, 0) / trades : null;
   const winRate = trades ? clean2.filter((x) => x.r > 0).length / trades : null;
@@ -18493,7 +18493,7 @@ async function laneMastery(lane, userId) {
   const { rows } = await laneTradeRows(lane, userId);
   const by = /* @__PURE__ */ new Map();
   for (const r of rows) (by.get(r.strategy) ?? by.set(r.strategy, []).get(r.strategy)).push(r);
-  return Array.from(by.entries()).map(([strategy, rs]) => computeMastery(strategy, rs, Date.now(), lane)).sort((a, b) => b.game.livePct - a.game.livePct || b.trades - a.trades);
+  return Array.from(by.entries()).map(([strategy, rs]) => computeMastery(strategy, rs, Date.now(), lane)).sort((a, b2) => b2.game.livePct - a.game.livePct || b2.trades - a.trades);
 }
 var num5, brainExploreOn, brainLessonDecayOn, exploreDailyCap, exploreOneIn, lessonDecayDays, MASTERY_BAR, winsorizeR, clamp01, BRAIN_LANES;
 var init_brain_self_teaching = __esm({
@@ -18546,7 +18546,7 @@ function normalQuantile(p) {
     -30.66479806614716,
     2.506628277459239
   ];
-  const b = [
+  const b2 = [
     -54.47609879822406,
     161.5858368580409,
     -155.6989798598866,
@@ -18575,30 +18575,30 @@ function normalQuantile(p) {
   if (p <= 1 - pLow) {
     const q2 = p - 0.5;
     const r = q2 * q2;
-    return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q2 / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+    return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q2 / (((((b2[0] * r + b2[1]) * r + b2[2]) * r + b2[3]) * r + b2[4]) * r + 1);
   }
   const q = Math.sqrt(-2 * Math.log(1 - p));
   return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
 }
 function deflatedZcrit(trialsSearched, alpha = FORWARD_RULE.alpha) {
-  const n = Math.max(1, Math.floor(trialsSearched) || 1);
-  return normalQuantile(1 - alpha / n);
+  const n2 = Math.max(1, Math.floor(trialsSearched) || 1);
+  return normalQuantile(1 - alpha / n2);
 }
 function forwardStats(rows, frozenAtMs) {
-  const clean2 = dedupeMasteryRows(rows).filter((x) => x.r != null && Number.isFinite(Number(x.r)) && x.closedAtMs != null && x.closedAtMs > frozenAtMs).map((x) => ({ r: winsorizeR(Number(x.r)), at: x.closedAtMs })).sort((a, b) => a.at - b.at);
-  const n = clean2.length;
-  if (!n) return { n: 0, avgR: null, winRate: null, activeDays: 0, spanDays: 0, tStat: null };
-  const avgR = clean2.reduce((a, x) => a + x.r, 0) / n;
-  const winRate = clean2.filter((x) => x.r > 0).length / n;
+  const clean2 = dedupeMasteryRows(rows).filter((x) => x.r != null && Number.isFinite(Number(x.r)) && x.closedAtMs != null && x.closedAtMs > frozenAtMs).map((x) => ({ r: winsorizeR(Number(x.r)), at: x.closedAtMs })).sort((a, b2) => a.at - b2.at);
+  const n2 = clean2.length;
+  if (!n2) return { n: 0, avgR: null, winRate: null, activeDays: 0, spanDays: 0, tStat: null };
+  const avgR = clean2.reduce((a, x) => a + x.r, 0) / n2;
+  const winRate = clean2.filter((x) => x.r > 0).length / n2;
   const activeDays = new Set(clean2.map((x) => new Date(x.at).toISOString().slice(0, 10))).size;
-  const spanDays = n > 1 ? (clean2[n - 1].at - clean2[0].at) / 864e5 : 0;
+  const spanDays = n2 > 1 ? (clean2[n2 - 1].at - clean2[0].at) / 864e5 : 0;
   let tStat = null;
-  if (n >= 2) {
-    const variance = clean2.reduce((a, x) => a + (x.r - avgR) ** 2, 0) / (n - 1);
-    const se = Math.sqrt(variance / n);
+  if (n2 >= 2) {
+    const variance = clean2.reduce((a, x) => a + (x.r - avgR) ** 2, 0) / (n2 - 1);
+    const se = Math.sqrt(variance / n2);
     tStat = se > 0 ? avgR / se : avgR > 0 ? Infinity : avgR < 0 ? -Infinity : 0;
   }
-  return { n, avgR, winRate, activeDays, spanDays, tStat };
+  return { n: n2, avgR, winRate, activeDays, spanDays, tStat };
 }
 function forwardVerdict(stats, rule) {
   if (stats.n < rule.targetN) {
@@ -18849,7 +18849,7 @@ async function forwardProofFor(userId, lane, strategy) {
     const { rows } = await laneTradeRows(lane, userId);
     const by = /* @__PURE__ */ new Map();
     for (const r of rows) (by.get(r.strategy) ?? by.set(r.strategy, []).get(r.strategy)).push(r);
-    const mastery = Array.from(by.entries()).map(([s, rs]) => computeMastery(s, rs, Date.now(), lane));
+    const mastery = Array.from(by.entries()).map(([s2, rs]) => computeMastery(s2, rs, Date.now(), lane));
     const synced = await syncExperiments(userId, [{ lane, mastery, rows }]);
     const proof = synced?.proofs.get(`${lane}|${strategy}`);
     if (!proof) {
@@ -19034,17 +19034,17 @@ function isDecisive(v) {
 }
 function percentile(xs, p) {
   if (!xs.length) return null;
-  const s = [...xs].sort((a, b) => a - b);
-  return s[Math.min(s.length - 1, Math.floor(p / 100 * s.length))];
+  const s2 = [...xs].sort((a, b2) => a - b2);
+  return s2[Math.min(s2.length - 1, Math.floor(p / 100 * s2.length))];
 }
-function hy41PassVerdict(s, floor = HY41_MIN_PAIRED) {
-  if (s.decisive < floor) return `Unproven: ${s.decisive}/${floor} paired decisive verdicts \u2014 no switch talk yet, shadow keeps collecting.`;
+function hy41PassVerdict(s2, floor = HY41_MIN_PAIRED) {
+  if (s2.decisive < floor) return `Unproven: ${s2.decisive}/${floor} paired decisive verdicts \u2014 no switch talk yet, shadow keeps collecting.`;
   const fails = [];
-  if ((s.jsonValidPct ?? 0) < HY41_JSON_FLOOR_PCT) fails.push(`JSON-valid ${s.jsonValidPct}% < ${HY41_JSON_FLOOR_PCT}%`);
-  if ((s.p95Ms ?? Infinity) > HY41_P95_BUDGET_MS) fails.push(`p95 ${s.p95Ms}ms over stale-guard budget`);
-  if ((s.confirmInflationPp ?? 0) > HY41_CONFIRM_INFLATION_PP) fails.push(`confirm inflation +${s.confirmInflationPp}pp \u2014 looser than baseline, fail even if cheap`);
-  if (s.invented > 0) fails.push(`${s.invented} invented-level verdicts`);
-  return fails.length ? `FAIL pass bar: ${fails.join("; ")}. Stays shadow.` : `Passes shadow bar on ${s.decisive} decisive pairs \u2014 next is canary failover/non-rescue only, owner tap before any rescue/live surface.`;
+  if ((s2.jsonValidPct ?? 0) < HY41_JSON_FLOOR_PCT) fails.push(`JSON-valid ${s2.jsonValidPct}% < ${HY41_JSON_FLOOR_PCT}%`);
+  if ((s2.p95Ms ?? Infinity) > HY41_P95_BUDGET_MS) fails.push(`p95 ${s2.p95Ms}ms over stale-guard budget`);
+  if ((s2.confirmInflationPp ?? 0) > HY41_CONFIRM_INFLATION_PP) fails.push(`confirm inflation +${s2.confirmInflationPp}pp \u2014 looser than baseline, fail even if cheap`);
+  if (s2.invented > 0) fails.push(`${s2.invented} invented-level verdicts`);
+  return fails.length ? `FAIL pass bar: ${fails.join("; ")}. Stays shadow.` : `Passes shadow bar on ${s2.decisive} decisive pairs \u2014 next is canary failover/non-rescue only, owner tap before any rescue/live surface.`;
 }
 function ensureHy41Tables() {
   if (!_ensured6) {
@@ -19104,7 +19104,7 @@ async function callHy41(prompt, opts) {
     max_tokens: 700,
     reasoning: arm === "off" ? { enabled: false } : { effort: "low" },
     ...schemaMode === "json_schema" ? { response_format: { type: "json_schema", json_schema: { name: "hy41_verdict", strict: true, schema: HY41_VERDICT_SCHEMA } } } : { response_format: { type: "json_object" } },
-    ...process.env.HY41_PROVIDER_ORDER ? { provider: { order: process.env.HY41_PROVIDER_ORDER.split(",").map((s) => s.trim()).filter(Boolean) } } : {}
+    ...process.env.HY41_PROVIDER_ORDER ? { provider: { order: process.env.HY41_PROVIDER_ORDER.split(",").map((s2) => s2.trim()).filter(Boolean) } } : {}
   });
   const post2 = async (schemaMode) => fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
@@ -19340,10 +19340,10 @@ async function getHy41Shadow(userId, days = 90) {
         invented: g.filter((r) => r.invented_levels === true).length,
         p50Ms: percentile(g.map((r) => Number(r.latency_ms)).filter(Number.isFinite), 50),
         p95Ms: percentile(g.map((r) => Number(r.latency_ms)).filter(Number.isFinite), 95),
-        costCentsTotal: Math.round(g.reduce((s, r) => s + Number(r.cost_cents || 0), 0) * 100) / 100
+        costCentsTotal: Math.round(g.reduce((s2, r) => s2 + Number(r.cost_cents || 0), 0) * 100) / 100
       };
       stats.confirmInflationPp = stats.hyConfirmPct != null && stats.baseConfirmPct != null ? Math.round((stats.hyConfirmPct - stats.baseConfirmPct) * 10) / 10 : null;
-      const floor = HY41_SURFACES.find((s) => s.surface === surface)?.sampleFloor ?? HY41_MIN_PAIRED;
+      const floor = HY41_SURFACES.find((s2) => s2.surface === surface)?.sampleFloor ?? HY41_MIN_PAIRED;
       base.bySurface.push({ surface, mode, ...stats, verdict: hy41PassVerdict(stats, floor) });
     }
     const nowMs = Date.now();
@@ -19362,24 +19362,24 @@ async function getHy41Shadow(userId, days = 90) {
     }
     const driftAlerts = base.drift.flatMap((x) => x.alerts.map((a) => `${x.surface}: ${a}`));
     if (base.bySurface.length) {
-      const fx = base.bySurface.filter((s) => s.surface === "fx_vision_confirmation");
-      const dec = fx.reduce((s, x) => s + x.decisive, 0);
+      const fx = base.bySurface.filter((s2) => s2.surface === "fx_vision_confirmation");
+      const dec = fx.reduce((s2, x) => s2 + x.decisive, 0);
       base.verdict = (driftAlerts.length ? `DRIFT ALERT \u2014 ${driftAlerts.join("; ")}. ` : "") + `FX vision paired decisive ${dec}/${HY41_MIN_PAIRED} across replay+parallel; spent today ${base.spentTodayCents}\xA2 of ${base.capCentsPerDay}\xA2 cap. Promo savings ${base.savingsPromoPct}% vs mini (list ${base.savingsListPct}%) \u2014 price only, quality unproven until floors hit. No surface switched.`;
     }
   } catch {
   }
-  for (const s of HY41_SURFACES) {
+  for (const s2 of HY41_SURFACES) {
     try {
       await registerTrial({
         userId,
-        lane: s.lane,
+        lane: s2.lane,
         strategy: HY41_STRATEGY,
         kind: "hy41_shadow",
-        variantKey: `hy41:${s.surface}`,
-        hypothesis: `${s.surface}: Hy4.1 flash matches ${s.baseline} quality (${s.qualityMetrics.join(", ")}) at ~${savingsPct("hyPromo")}% lower call cost, without confirm inflation or invented levels`,
-        sampleTarget: s.sampleFloor,
+        variantKey: `hy41:${s2.surface}`,
+        hypothesis: `${s2.surface}: Hy4.1 flash matches ${s2.baseline} quality (${s2.qualityMetrics.join(", ")}) at ~${savingsPct("hyPromo")}% lower call cost, without confirm inflation or invented levels`,
+        sampleTarget: s2.sampleFloor,
         stopRule: "shadow only; no gate/live/user-facing switch without paired floor + pass bar + owner tap",
-        params: { surface: s.surface, risk: s.risk, capCentsPerDay: hy41DailyCapCents() }
+        params: { surface: s2.surface, risk: s2.risk, capCentsPerDay: hy41DailyCapCents() }
       });
     } catch {
     }
@@ -19393,8 +19393,8 @@ function hy41Health() {
     strategy: HY41_STRATEGY,
     capCentsPerDay: hy41DailyCapCents(),
     floors: { pairedDecisive: HY41_MIN_PAIRED, jsonValidPct: HY41_JSON_FLOOR_PCT, p95Ms: HY41_P95_BUDGET_MS },
-    surfaces: HY41_SURFACES.map((s) => s.surface),
-    wiredSurfaces: HY41_SURFACES.filter((s) => s.wired).map((s) => s.surface),
+    surfaces: HY41_SURFACES.map((s2) => s2.surface),
+    wiredSurfaces: HY41_SURFACES.filter((s2) => s2.wired).map((s2) => s2.surface),
     note: "Hy4.1 flash shadow test: offline replay + capped parallel shadow, schema-locked, never gates/live; HY41_SHADOW=off kills"
   };
 }
@@ -19412,8 +19412,8 @@ var init_hy41_shadow = __esm({
     HY41_P95_BUDGET_MS = 15e3;
     HY41_CONFIRM_INFLATION_PP = 5;
     hy41DailyCapCents = () => {
-      const n = Number(process.env.HY41_SHADOW_CAP_CENTS);
-      return Number.isFinite(n) && n >= 0 ? n : 25;
+      const n2 = Number(process.env.HY41_SHADOW_CAP_CENTS);
+      return Number.isFinite(n2) && n2 >= 0 ? n2 : 25;
     };
     HY41_PRICING = {
       hyPromo: { input: 0.035, output: 0.1405 },
@@ -19514,7 +19514,7 @@ function calcATR(candles, period = 14) {
     const prev = candles[i - 1];
     return Math.max(c.h - c.l, Math.abs(c.h - prev.c), Math.abs(c.l - prev.c));
   });
-  return trs.reduce((a, b) => a + b, 0) / trs.length;
+  return trs.reduce((a, b2) => a + b2, 0) / trs.length;
 }
 function calcVWAP(candles) {
   let cumPV = 0, cumV = 0;
@@ -19529,8 +19529,8 @@ function calcVWAP(candles) {
 function calcBollingerBands(candles, period = 20, mult = 2) {
   if (candles.length < period) return null;
   const closes2 = candles.slice(0, period).map((c) => c.c);
-  const mean = closes2.reduce((a, b) => a + b, 0) / period;
-  const stdDev = Math.sqrt(closes2.map((c) => (c - mean) ** 2).reduce((a, b) => a + b, 0) / period);
+  const mean = closes2.reduce((a, b2) => a + b2, 0) / period;
+  const stdDev = Math.sqrt(closes2.map((c) => (c - mean) ** 2).reduce((a, b2) => a + b2, 0) / period);
   return { upper: mean + mult * stdDev, lower: mean - mult * stdDev, middle: mean, width: 2 * mult * stdDev };
 }
 function candleDateKey(c) {
@@ -19651,7 +19651,7 @@ function bollingerSqueeze(h1Candles) {
     const bb = calcBollingerBands(h1Candles.slice(i), 20, 2);
     if (bb) widths.push(bb.width);
   }
-  const avgWidth = widths.reduce((a, b) => a + b, 0) / (widths.length || 1);
+  const avgWidth = widths.reduce((a, b2) => a + b2, 0) / (widths.length || 1);
   const isSqueeze = currentBB.width < avgWidth * 1.5;
   const current2 = h1Candles[0];
   if (isSqueeze && current2.c > currentBB.upper) {
@@ -19742,7 +19742,7 @@ function vwapVolumeSurge(m5Candles, currentPrice) {
   }
   const vwap = calcVWAP(m5Candles.slice(0, 78));
   const volLookback = m5Candles.slice(1, 11).map((c) => c.v || 0);
-  const avgVol2 = volLookback.reduce((a, b) => a + b, 0) / (volLookback.length || 1);
+  const avgVol2 = volLookback.reduce((a, b2) => a + b2, 0) / (volLookback.length || 1);
   const currentVol = m5Candles[0].v || 0;
   const volSurge = avgVol2 > 0 && currentVol > avgVol2 * 1.5;
   if (!volSurge) {
@@ -19775,11 +19775,11 @@ async function computeBreakoutScore(currentPrice, m1Candles = [], m5Candles = []
     await ictStructuralBreak(h1Candles, m15Candles, currentPrice),
     vwapVolumeSurge(m5Candles, currentPrice)
   ];
-  const fired = strategies.filter((s) => s.fired);
+  const fired = strategies.filter((s2) => s2.fired);
   const score = fired.length;
   const maxScore = 7;
-  const buyVotes = fired.filter((s) => s.direction === "BUY").length;
-  const sellVotes = fired.filter((s) => s.direction === "SELL").length;
+  const buyVotes = fired.filter((s2) => s2.direction === "BUY").length;
+  const sellVotes = fired.filter((s2) => s2.direction === "SELL").length;
   const direction = buyVotes > sellVotes ? "BUY" : sellVotes > buyVotes ? "SELL" : "NEUTRAL";
   const alignedVotes = direction === "BUY" ? buyVotes : direction === "SELL" ? sellVotes : 0;
   const alignedPct = Math.round(alignedVotes / maxScore * 100);
@@ -19798,7 +19798,7 @@ async function computeBreakoutScore(currentPrice, m1Candles = [], m5Candles = []
   const breakoutCandle = [...m15Candles, ...h1Candles][0];
   const slDistance = atr * 1.5;
   const summary = `Breakout Score: ${score}/${maxScore} fired | ${alignedVotes} aligned (${alignedPct}%) \u2014 Grade ${grade} \u2014 ${direction}
-` + strategies.map((s) => `${s.fired ? "\u2705" : "\u274C"} ${s.name}: ${s.reason}`).join("\n");
+` + strategies.map((s2) => `${s2.fired ? "\u2705" : "\u274C"} ${s2.name}: ${s2.reason}`).join("\n");
   return { score, maxScore, percentage, alignedVotes, alignedPct, grade, direction, strategies, atr, tp1, tp2, tp3, slDistance, breakoutCandle, summary };
 }
 var init_breakoutEngine = __esm({
@@ -19850,29 +19850,29 @@ function utcDay4() {
 }
 function current(userId) {
   const day = utcDay4();
-  let s = byUser.get(userId);
-  if (!s || s.day !== day) {
-    s = { day, asked: 0, skippedDecisivePass: 0, skippedDecisiveReject: 0 };
-    byUser.set(userId, s);
+  let s2 = byUser.get(userId);
+  if (!s2 || s2.day !== day) {
+    s2 = { day, asked: 0, skippedDecisivePass: 0, skippedDecisiveReject: 0 };
+    byUser.set(userId, s2);
   }
-  return s;
+  return s2;
 }
 function noteGrayZoneAsked(userId) {
   current(userId).asked += 1;
 }
 function noteGrayZoneSkip(userId, kind) {
-  const s = current(userId);
-  if (kind === "decisive_pass") s.skippedDecisivePass += 1;
-  else s.skippedDecisiveReject += 1;
+  const s2 = current(userId);
+  if (kind === "decisive_pass") s2.skippedDecisivePass += 1;
+  else s2.skippedDecisiveReject += 1;
 }
 function aiGrayZoneSummary() {
   const day = utcDay4();
   let asked = 0, skippedDecisivePass = 0, skippedDecisiveReject = 0;
-  byUser.forEach((s) => {
-    if (s.day !== day) return;
-    asked += s.asked;
-    skippedDecisivePass += s.skippedDecisivePass;
-    skippedDecisiveReject += s.skippedDecisiveReject;
+  byUser.forEach((s2) => {
+    if (s2.day !== day) return;
+    asked += s2.asked;
+    skippedDecisivePass += s2.skippedDecisivePass;
+    skippedDecisiveReject += s2.skippedDecisiveReject;
   });
   return {
     enabled: aiGrayZoneEnabled(),
@@ -19889,6 +19889,390 @@ var init_ai_gray_zone = __esm({
     GRAY_ZONE_EA_GATE = 80;
     GRAY_ZONE_OVERRIDE_GRADES = ["A+", "A", "B"];
     byUser = /* @__PURE__ */ new Map();
+  }
+});
+
+// server/services/candidate-stamps.ts
+var candidate_stamps_exports = {};
+__export(candidate_stamps_exports, {
+  STAMP_LANES: () => STAMP_LANES,
+  STAMP_MIN_ARM: () => STAMP_MIN_ARM,
+  STAMP_MIN_CELL: () => STAMP_MIN_CELL,
+  STAMP_PACKS: () => STAMP_PACKS,
+  buildCandidateStamp: () => buildCandidateStamp,
+  buildPacks: () => buildPacks,
+  candidateStampsHealth: () => candidateStampsHealth,
+  candidateStampsOn: () => candidateStampsOn,
+  ctxFind: () => ctxFind,
+  ensureCandidateStampTables: () => ensureCandidateStampTables,
+  getCandidateStamps: () => getCandidateStamps,
+  gradeCandidateStamps: () => gradeCandidateStamps,
+  stampCandidate: () => stampCandidate,
+  stampDirection: () => stampDirection,
+  stampMtf: () => stampMtf,
+  stampSession: () => stampSession
+});
+function ctxFind(ctx, keys, depth = 0) {
+  if (!ctx || typeof ctx !== "object" || depth > 4) return void 0;
+  for (const k of keys) if (ctx[k] != null && ctx[k] !== "") return ctx[k];
+  for (const v of Object.values(ctx)) {
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const hit = ctxFind(v, keys, depth + 1);
+      if (hit != null && hit !== "") return hit;
+    }
+  }
+  return void 0;
+}
+function stampSession(hourUtc, explicit) {
+  const e = String(explicit || "").toLowerCase();
+  if (["london", "new_york", "ny", "pre_london", "asia", "off", "overnight"].includes(e)) {
+    return e === "ny" ? "new_york" : e;
+  }
+  const h = hourUtc == null ? (/* @__PURE__ */ new Date()).getUTCHours() : (Math.floor(hourUtc) % 24 + 24) % 24;
+  if (h >= 8 && h < 13) return "london";
+  if (h >= 13 && h < 18) return "new_york";
+  if (h >= 0 && h < 8) return "pre_london";
+  return "off";
+}
+function stampDirection(v) {
+  const t = String(v || "").toLowerCase();
+  if (["buy", "long", "up", "bullish"].includes(t)) return "long";
+  if (["sell", "short", "hypothetical_short", "down", "bearish"].includes(t)) return "short";
+  return "unknown";
+}
+function stampMtf(ctx, input = {}) {
+  const direct = s(input.mtf ?? ctxFind(ctx, ["mtf", "mtfState", "htf_state"]));
+  if (direct && ["aligned", "disagreed", "missing"].includes(direct.toLowerCase())) {
+    return direct.toLowerCase();
+  }
+  const aligned = b(input.htfAligned ?? ctxFind(ctx, ["htf_aligned", "htfAligned"]));
+  if (aligned != null) return aligned ? "aligned" : "disagreed";
+  const h1 = s(ctxFind(ctx, ["h1_trend", "h1Trend"]));
+  const h4 = s(ctxFind(ctx, ["h4_trend", "h4Trend"]));
+  if (h1 && h4) {
+    const norm4 = (t) => /up|bull|long/i.test(t) ? "up" : /down|bear|short/i.test(t) ? "down" : null;
+    const a = norm4(h1), c = norm4(h4);
+    if (a && c) return a === c ? "aligned" : "disagreed";
+    return "missing";
+  }
+  return "missing";
+}
+function buildPacks(ctx, explicit = {}) {
+  const f = (...keys) => ctxFind(ctx, keys);
+  const packs = {
+    ruler: {
+      regime: s(f("regime")) ?? "unknown",
+      grade: s(f("setup_grade", "grade", "grade_v2")) ?? "unknown",
+      entryArm: s(f("entry_arm", "entryArm", "exit_arm")) ?? "unknown"
+    },
+    gold_aplus: {
+      checklistScore: n(f("goldAplusScore", "gold_aplus_score", "aplusScore")),
+      band: s(f("goldBand", "aplusBand")) ?? "unknown"
+    },
+    london_macro: {
+      window: s(f("macroWindow", "macro_window")) ?? "unknown",
+      asiaHigh: n(f("asiaHigh", "asia_high")),
+      asiaLow: n(f("asiaLow", "asia_low")),
+      sweep: s(f("macroSweep", "sweepSide")) ?? "unknown"
+    },
+    volume_delta: {
+      poc: n(f("vp_poc", "poc")),
+      vah: n(f("vp_vah", "vah")),
+      val: n(f("vp_val", "val")),
+      position: s(f("vp_position", "valuePosition")) ?? "unknown",
+      absorption: s(f("absorption")) ?? "unknown",
+      delta: s(f("deltaState", "delta_state")) ?? "unknown"
+    },
+    vwap: {
+      vwap: n(f("vwap")),
+      band: s(f("vwapBand", "sdBand")) ?? "unknown",
+      exhaustion: s(f("vwapExhaustion", "exhaustion")) ?? "unknown"
+    },
+    smc: {
+      label: s(f("smcLabel", "structureLabel", "chochBos")) ?? "unknown",
+      sequenceScore: n(f("smcSequenceScore", "sequenceScore")),
+      sweepQuality: s(f("sweepQuality")) ?? "unknown",
+      fvgFill: s(f("fvgFill")) ?? "unknown"
+    },
+    lvn_gamma_tpo: {
+      node: s(f("nodeType", "lvnNode")) ?? "unknown",
+      gamma: "unknown_no_dealer_gamma_feed",
+      // never invented
+      cvd: s(f("cvdState", "cvd")) ?? "unknown",
+      tpoStacked: s(f("tpoStacked", "stackedZone")) ?? "unknown"
+    },
+    direction_entry: {
+      pair: s(f("dePair", "pair")) ?? "unknown",
+      role: s(f("deRole", "role")) ?? "unknown",
+      sequenceStep: n(f("deSequenceStep", "sequenceStep")),
+      targetType: s(f("deTargetType", "targetType")) ?? "unknown"
+    }
+  };
+  for (const p of STAMP_PACKS) {
+    if (explicit?.[p]) packs[p] = { ...packs[p], ...explicit[p] };
+  }
+  return packs;
+}
+function buildCandidateStamp(input, now = /* @__PURE__ */ new Date()) {
+  const lane = STAMP_LANES.includes(input.lane) ? input.lane : "fx";
+  const symbol = (s(input.symbol) ?? "unknown").toUpperCase().replace("/", "");
+  const direction = stampDirection(input.direction ?? ctxFind(input.context, ["direction"]));
+  const day = now.toISOString().slice(0, 10);
+  const packs = buildPacks(input.context, input.packs);
+  const disposition = ["entered", "blocked", "warn", "no_trade"].includes(input.disposition) ? input.disposition : "warn";
+  const bindingGate = s(input.bindingGate) ?? (disposition === "entered" ? "none" : "unknown");
+  return {
+    userId: input.userId,
+    lane,
+    symbol,
+    direction,
+    strategy: s(input.strategy ?? ctxFind(input.context, ["strategy", "model"])) ?? "unknown",
+    session: stampSession(input.hourUtc, input.session ?? ctxFind(input.context, ["session", "session_et"])),
+    mtf: stampMtf(input.context, input),
+    disposition,
+    bindingGate,
+    entry: n(input.entry),
+    stop: n(input.stop),
+    target: n(input.target),
+    score: n(input.score ?? ctxFind(input.context, ["score", "confidence", "rescueScore"])),
+    verdict: s(input.verdict ?? ctxFind(input.context, ["ai_judge_verdict", "verdict"])) ?? "unknown",
+    packs,
+    knownPacks: STAMP_PACKS.filter((p) => packKnown(packs[p])),
+    // Dedupe symbol/direction/day per disposition+gate: one stamp per
+    // independent opportunity, guard spam cannot inflate cohorts.
+    dedupeKey: [input.userId, lane, symbol, direction, day, disposition, bindingGate].join("|"),
+    day,
+    source: s(input.source) ?? "candidate_birth"
+  };
+}
+function ensureCandidateStampTables() {
+  if (!_ensured7) {
+    _ensured7 = pool.query(`
+      CREATE TABLE IF NOT EXISTS candidate_stamps (
+        id serial PRIMARY KEY,
+        user_id integer NOT NULL,
+        lane text NOT NULL, symbol text NOT NULL, direction text NOT NULL,
+        strategy text, session text, mtf text,
+        disposition text NOT NULL, binding_gate text,
+        entry double precision, stop_loss double precision, target double precision,
+        score double precision, verdict text,
+        packs jsonb NOT NULL DEFAULT '{}'::jsonb,
+        known_packs text[] NOT NULL DEFAULT '{}',
+        dedupe_key text NOT NULL UNIQUE,
+        day date NOT NULL DEFAULT CURRENT_DATE,
+        source text,
+        outcome_r double precision,
+        stamped_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS candidate_stamps_user_at ON candidate_stamps (user_id, stamped_at DESC);
+      CREATE INDEX IF NOT EXISTS candidate_stamps_lane_disp ON candidate_stamps (lane, disposition, day);
+    `).then(() => void 0).catch((e) => {
+      _ensured7 = null;
+      throw e;
+    });
+  }
+  return _ensured7;
+}
+function stampCandidate(input) {
+  if (!candidateStampsOn() || !input?.userId) return Promise.resolve(false);
+  let built;
+  try {
+    built = buildCandidateStamp(input);
+  } catch {
+    return Promise.resolve(false);
+  }
+  return ensureCandidateStampTables().then(() => pool.query(
+    `INSERT INTO candidate_stamps
+         (user_id, lane, symbol, direction, strategy, session, mtf,
+          disposition, binding_gate, entry, stop_loss, target, score,
+          verdict, packs, known_packs, dedupe_key, day, source)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16,$17,$18,$19)
+       ON CONFLICT (dedupe_key) DO UPDATE SET
+         packs = candidate_stamps.packs || EXCLUDED.packs,
+         known_packs = EXCLUDED.known_packs,
+         score = coalesce(EXCLUDED.score, candidate_stamps.score),
+         verdict = CASE WHEN EXCLUDED.verdict <> 'unknown' THEN EXCLUDED.verdict ELSE candidate_stamps.verdict END`,
+    [
+      built.userId,
+      built.lane,
+      built.symbol,
+      built.direction,
+      built.strategy,
+      built.session,
+      built.mtf,
+      built.disposition,
+      built.bindingGate,
+      built.entry,
+      built.stop,
+      built.target,
+      built.score,
+      built.verdict,
+      JSON.stringify(built.packs),
+      built.knownPacks,
+      built.dedupeKey,
+      built.day,
+      built.source
+    ]
+  )).then(() => true).catch(() => false);
+}
+async function gradeCandidateStamps(userId, days = 90) {
+  if (!candidateStampsOn()) return 0;
+  const d = String(Math.max(1, Math.min(180, days)));
+  let graded = 0;
+  const run = async (sql5) => {
+    try {
+      const r = await pool.query(sql5, [userId, d]);
+      graded += r.rowCount || 0;
+    } catch {
+    }
+  };
+  await ensureCandidateStampTables().catch(() => {
+  });
+  await run(`
+    UPDATE candidate_stamps cs SET outcome_r = sub.r
+      FROM (SELECT DISTINCT ON (symbol, direction, day) symbol, direction, day, r
+              FROM (SELECT upper(replace(symbol,'/','')) AS symbol,
+                           CASE WHEN upper(direction)='BUY' THEN 'long' ELSE 'short' END AS direction,
+                           (created_at AT TIME ZONE 'UTC')::date AS day,
+                           r_multiple AS r
+                      FROM fx_model_decisions
+                     WHERE user_id=$1 AND r_multiple IS NOT NULL
+                       AND created_at > now() - ($2 || ' days')::interval
+                     ORDER BY created_at ASC) x
+             ORDER BY symbol, direction, day) sub
+     WHERE cs.user_id=$1 AND cs.lane='fx' AND cs.outcome_r IS NULL
+       AND cs.symbol=sub.symbol AND cs.direction=sub.direction AND cs.day=sub.day`);
+  await run(`
+    UPDATE candidate_stamps cs SET outcome_r = sub.r
+      FROM (SELECT DISTINCT ON (ticker, direction, day) ticker, direction, day, r
+              FROM (SELECT ticker, direction,
+                           (closed_at AT TIME ZONE 'UTC')::date AS day, r_multiple AS r
+                      FROM kalshi_perp_shadow_trades
+                     WHERE user_id=$1 AND status='closed' AND r_multiple IS NOT NULL
+                       AND closed_at > now() - ($2 || ' days')::interval
+                     ORDER BY closed_at ASC) x
+             ORDER BY ticker, direction, day) sub
+     WHERE cs.user_id=$1 AND cs.lane='kalshi_perp' AND cs.outcome_r IS NULL
+       AND cs.symbol=sub.ticker AND cs.direction=sub.direction AND cs.day=sub.day`);
+  await run(`
+    UPDATE candidate_stamps cs SET outcome_r = sub.r
+      FROM (SELECT DISTINCT ON (symbol, direction, day) symbol, direction, day, r
+              FROM (SELECT symbol,
+                           CASE WHEN direction LIKE '%short%' THEN 'short' ELSE 'long' END AS direction,
+                           (closed_at AT TIME ZONE 'UTC')::date AS day, r_multiple AS r
+                      FROM crypto_shadow_trades
+                     WHERE user_id=$1 AND status='closed' AND r_multiple IS NOT NULL
+                       AND closed_at > now() - ($2 || ' days')::interval
+                     ORDER BY closed_at ASC) x
+             ORDER BY symbol, direction, day) sub
+     WHERE cs.user_id=$1 AND cs.lane IN ('crypto','sol') AND cs.outcome_r IS NULL
+       AND cs.symbol=sub.symbol AND cs.direction=sub.direction AND cs.day=sub.day`);
+  return graded;
+}
+async function getCandidateStamps(userId, days = 90) {
+  const d = Math.max(1, Math.min(180, days));
+  const out = {
+    enabled: candidateStampsOn(),
+    windowDays: d,
+    floors: { cell: STAMP_MIN_CELL, arm: STAMP_MIN_ARM },
+    totals: { stamps: 0, entered: 0, blocked: 0, warn: 0, graded: 0 },
+    byLane: [],
+    byGate: [],
+    byMtf: [],
+    packs: STAMP_PACKS.map((pack) => ({ pack, known: 0, floor: STAMP_MIN_ARM, progressPct: 0 })),
+    enteredVsBlocked: [],
+    verdict: "No candidate stamps yet \u2014 honest zero. Writers fire at candidate birth once this build is live.",
+    note: "Pre-gate candidate stamps: entered + blocked both sides, deduped symbol/direction/day, floors cell 30 / arm 50. Stamp/warn only \u2014 nothing here moves a gate, 88, live, auto, sizing, or AI pool. Gamma unknown (no dealer feed). CANDIDATE_STAMPS=off kills."
+  };
+  if (!out.enabled) return out;
+  try {
+    await ensureCandidateStampTables();
+    await gradeCandidateStamps(userId, d).catch(() => 0);
+    const w = `user_id=$1 AND stamped_at > now() - ($2 || ' days')::interval`;
+    const [tot, lanes, gates, mtfs, packs, evb] = await Promise.all([
+      pool.query(`SELECT count(*)::int stamps,
+                    count(*) FILTER (WHERE disposition='entered')::int entered,
+                    count(*) FILTER (WHERE disposition='blocked')::int blocked,
+                    count(*) FILTER (WHERE disposition IN ('warn','no_trade'))::int warn,
+                    count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded
+                   FROM candidate_stamps WHERE ${w}`, [userId, String(d)]),
+      pool.query(`SELECT lane, count(*)::int stamps,
+                    count(*) FILTER (WHERE disposition='entered')::int entered,
+                    count(*) FILTER (WHERE disposition='blocked')::int blocked
+                   FROM candidate_stamps WHERE ${w} GROUP BY lane ORDER BY stamps DESC`, [userId, String(d)]),
+      pool.query(`SELECT binding_gate AS gate, count(*)::int n,
+                    count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
+                    avg(outcome_r)::float AS "avgR"
+                   FROM candidate_stamps WHERE ${w} AND disposition='blocked'
+                   GROUP BY binding_gate ORDER BY n DESC LIMIT 12`, [userId, String(d)]),
+      pool.query(`SELECT mtf, count(*)::int n,
+                    count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
+                    avg(outcome_r)::float AS "avgR"
+                   FROM candidate_stamps WHERE ${w} GROUP BY mtf ORDER BY n DESC`, [userId, String(d)]),
+      pool.query(`SELECT p AS pack, count(*)::int known
+                   FROM candidate_stamps, unnest(known_packs) AS p
+                   WHERE ${w} GROUP BY p`, [userId, String(d)]),
+      pool.query(`SELECT disposition, count(*)::int n,
+                    count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
+                    avg(CASE WHEN outcome_r > 0 THEN 1.0 WHEN outcome_r IS NOT NULL THEN 0.0 END)::float AS "winRate",
+                    avg(outcome_r)::float AS "avgR"
+                   FROM candidate_stamps WHERE ${w}
+                   GROUP BY disposition ORDER BY n DESC`, [userId, String(d)])
+    ]);
+    out.totals = tot.rows[0];
+    out.byLane = lanes.rows;
+    out.byGate = gates.rows;
+    out.byMtf = mtfs.rows;
+    const knownMap = new Map(packs.rows.map((r) => [r.pack, Number(r.known)]));
+    out.packs = STAMP_PACKS.map((pack) => {
+      const known = knownMap.get(pack) || 0;
+      return { pack, known, floor: STAMP_MIN_ARM, progressPct: Math.min(100, Math.round(known / STAMP_MIN_ARM * 100)) };
+    });
+    out.enteredVsBlocked = evb.rows;
+    out.verdict = out.totals.stamps === 0 ? out.verdict : `${out.totals.stamps} deduped candidate stamps (${out.totals.entered} entered / ${out.totals.blocked} blocked / ${out.totals.warn} warn), ${out.totals.graded} graded against outcomes. Pack known counts below \u2014 cohorts claim nothing until ${STAMP_MIN_CELL} cell / ${STAMP_MIN_ARM} arm floors fill.`;
+  } catch {
+  }
+  return out;
+}
+function candidateStampsHealth() {
+  return {
+    enabled: candidateStampsOn(),
+    floors: { cell: STAMP_MIN_CELL, arm: STAMP_MIN_ARM },
+    lanes: STAMP_LANES,
+    packs: STAMP_PACKS,
+    note: "Pre-gate candidate stamp wiring: stamp at candidate birth before gates, entered + blocked both sides, MTF/range/chase/SMC/rescue/verdict + all shadow packs, fail-open writer, deduped symbol/direction/day, gamma unknown \u2014 stamp/warn only, CANDIDATE_STAMPS=off kills"
+  };
+}
+var candidateStampsOn, STAMP_MIN_CELL, STAMP_MIN_ARM, STAMP_LANES, STAMP_PACKS, s, n, b, packKnown, _ensured7;
+var init_candidate_stamps = __esm({
+  "server/services/candidate-stamps.ts"() {
+    "use strict";
+    init_db();
+    candidateStampsOn = () => process.env.CANDIDATE_STAMPS !== "off";
+    STAMP_MIN_CELL = 30;
+    STAMP_MIN_ARM = 50;
+    STAMP_LANES = ["fx", "kalshi_perp", "crypto", "sol"];
+    STAMP_PACKS = [
+      "ruler",
+      "gold_aplus",
+      "london_macro",
+      "volume_delta",
+      "vwap",
+      "smc",
+      "lvn_gamma_tpo",
+      "direction_entry"
+    ];
+    s = (v) => {
+      const t = String(v ?? "").trim();
+      return t ? t.slice(0, 80) : null;
+    };
+    n = (v) => {
+      const x = Number(v);
+      return v != null && v !== "" && Number.isFinite(x) ? x : null;
+    };
+    b = (v) => typeof v === "boolean" ? v : null;
+    packKnown = (pack) => Object.entries(pack).some(([k, v]) => k !== "gamma" && v != null && v !== "unknown" && v !== "unknown_no_dealer_gamma_feed");
+    _ensured7 = null;
   }
 });
 
@@ -19966,7 +20350,7 @@ var init_pattern_change_detector = __esm({
           );
           trueRanges.push(tr);
         }
-        return trueRanges.reduce((a, b) => a + b, 0) / trueRanges.length;
+        return trueRanges.reduce((a, b2) => a + b2, 0) / trueRanges.length;
       }
       calculateVolatility(bars) {
         if (bars.length < 2) return 0;
@@ -19975,7 +20359,7 @@ var init_pattern_change_detector = __esm({
           const ret = (bars[i].close - bars[i - 1].close) / bars[i - 1].close;
           returns.push(ret);
         }
-        const mean = returns.reduce((a, b) => a + b, 0) / returns.length;
+        const mean = returns.reduce((a, b2) => a + b2, 0) / returns.length;
         const variance = returns.reduce((sum, r) => sum + Math.pow(r - mean, 2), 0) / returns.length;
         return Math.sqrt(variance) * 100;
       }
@@ -19983,8 +20367,8 @@ var init_pattern_change_detector = __esm({
         if (bars.length < 5) return "sideways";
         const firstHalf = bars.slice(0, Math.floor(bars.length / 2));
         const secondHalf = bars.slice(Math.floor(bars.length / 2));
-        const firstAvg = firstHalf.reduce((sum, b) => sum + b.close, 0) / firstHalf.length;
-        const secondAvg = secondHalf.reduce((sum, b) => sum + b.close, 0) / secondHalf.length;
+        const firstAvg = firstHalf.reduce((sum, b2) => sum + b2.close, 0) / firstHalf.length;
+        const secondAvg = secondHalf.reduce((sum, b2) => sum + b2.close, 0) / secondHalf.length;
         const changePercent = (secondAvg - firstAvg) / firstAvg * 100;
         if (changePercent > 0.5) return "up";
         if (changePercent < -0.5) return "down";
@@ -20119,18 +20503,18 @@ async function fetchIndexFromYahoo(req) {
   });
   if (tf === "4h") {
     const m = /* @__PURE__ */ new Map();
-    for (const b of bars) {
-      const k = Math.floor(b.timestamp / 144e5) * 144e5;
+    for (const b2 of bars) {
+      const k = Math.floor(b2.timestamp / 144e5) * 144e5;
       const x = m.get(k);
-      if (!x) m.set(k, { ...b, timestamp: k });
+      if (!x) m.set(k, { ...b2, timestamp: k });
       else {
-        x.high = Math.max(x.high, b.high);
-        x.low = Math.min(x.low, b.low);
-        x.close = b.close;
-        x.volume += b.volume;
+        x.high = Math.max(x.high, b2.high);
+        x.low = Math.min(x.low, b2.low);
+        x.close = b2.close;
+        x.volume += b2.volume;
       }
     }
-    bars = Array.from(m.values()).sort((a, b) => a.timestamp - b.timestamp);
+    bars = Array.from(m.values()).sort((a, b2) => a.timestamp - b2.timestamp);
   }
   if (!bars.length) return null;
   const ageMs = Date.now() - bars[bars.length - 1].timestamp;
@@ -20229,7 +20613,7 @@ var init_service = __esm({
         return this.primaryProvider;
       }
       generateHash(bars) {
-        const data = bars.map((b) => `${b.timestamp}:${b.close}`).join("|");
+        const data = bars.map((b2) => `${b2.timestamp}:${b2.close}`).join("|");
         return createHash3("md5").update(data).digest("hex");
       }
       async fetchMarketData(request) {
@@ -20456,7 +20840,7 @@ function buildTransitionMatrix(symbol, candles, threshold) {
   }
   const prob = emptyCountMatrix();
   for (const from of MARKOV_STATES) {
-    const rowTotal = Object.values(counts[from]).reduce((s, v) => s + v, 0);
+    const rowTotal = Object.values(counts[from]).reduce((s2, v) => s2 + v, 0);
     const smoothedTotal = rowTotal + MARKOV_STATES.length;
     for (const to of MARKOV_STATES) {
       prob[from][to] = (counts[from][to] + 1) / smoothedTotal;
@@ -20753,7 +21137,7 @@ var init_news_service = __esm({
         const openaiInstance = openaiOverride || this.openai;
         if (openaiInstance) {
           try {
-            const headlines = news.slice(0, 10).map((n) => n.headline).join("\n");
+            const headlines = news.slice(0, 10).map((n2) => n2.headline).join("\n");
             const response = await openaiInstance.chat.completions.create({
               model: openaiInstance.defaultModel || "gpt-4o",
               messages: [
@@ -20790,7 +21174,7 @@ ${headlines}`
               bearishCount: typeof result.bearishCount === "number" ? result.bearishCount : 0,
               neutralCount: typeof result.neutralCount === "number" ? result.neutralCount : news.length,
               totalArticles: news.length,
-              topHeadlines: news.slice(0, 3).map((n) => n.headline),
+              topHeadlines: news.slice(0, 3).map((n2) => n2.headline),
               tradingImplication: result.tradingImplication || "Monitor news for trading opportunities."
             };
           } catch (error) {
@@ -20837,7 +21221,7 @@ ${headlines}`
           bearishCount,
           neutralCount: Math.max(0, normalizedNeutral),
           totalArticles: total,
-          topHeadlines: news.slice(0, 3).map((n) => n.headline),
+          topHeadlines: news.slice(0, 3).map((n2) => n2.headline),
           tradingImplication: implication
         };
       }
@@ -20938,7 +21322,7 @@ ${headlines}`
         const quoteMatched = recentFeed.filter((item) => this.matchesCurrency(item, currencies.quote));
         const baseNews = baseMatched.length > 0 ? baseMatched : fallbackFeed;
         const quoteNews = quoteMatched.length > 0 ? quoteMatched : fallbackFeed;
-        const combined = [...baseNews.slice(0, 10), ...quoteNews.slice(0, 10)].sort((a, b) => b.datetime - a.datetime);
+        const combined = [...baseNews.slice(0, 10), ...quoteNews.slice(0, 10)].sort((a, b2) => b2.datetime - a.datetime);
         return { baseNews, quoteNews, combined };
       }
       async analyzePairSentiment(symbol, daysBack = 7, openaiOverride) {
@@ -20955,8 +21339,8 @@ ${headlines}`
           };
         }
         try {
-          const baseHeadlines = baseNews.slice(0, 5).map((n) => n.headline).join("\n");
-          const quoteHeadlines = quoteNews.slice(0, 5).map((n) => n.headline).join("\n");
+          const baseHeadlines = baseNews.slice(0, 5).map((n2) => n2.headline).join("\n");
+          const quoteHeadlines = quoteNews.slice(0, 5).map((n2) => n2.headline).join("\n");
           const response = await openaiInstance.chat.completions.create({
             model: openaiInstance.defaultModel || "gpt-4o",
             messages: [
@@ -21007,7 +21391,7 @@ Return JSON:
             bearishCount: typeof result.bearishCount === "number" ? result.bearishCount : 0,
             neutralCount: typeof result.neutralCount === "number" ? result.neutralCount : combined.length,
             totalArticles: combined.length,
-            topHeadlines: combined.slice(0, 3).map((n) => n.headline),
+            topHeadlines: combined.slice(0, 3).map((n2) => n2.headline),
             tradingImplication: result.tradingImplication || "Monitor news for trading opportunities.",
             baseImpact: result.baseImpact || "neutral",
             quoteImpact: result.quoteImpact || "neutral",
@@ -21202,7 +21586,7 @@ Return JSON:
           return basicResults;
         }
         try {
-          const headlines = news.slice(0, 15).map((n, i) => `${i + 1}. ${n.headline}`).join("\n");
+          const headlines = news.slice(0, 15).map((n2, i) => `${i + 1}. ${n2.headline}`).join("\n");
           const response = await openaiInstance.chat.completions.create({
             model: openaiInstance.defaultModel || "gpt-4o",
             messages: [
@@ -21230,7 +21614,7 @@ ${headlines}`
           const result = JSON.parse(response.choices[0].message.content || '{"sentiments":[]}');
           const sentiments = Array.isArray(result) ? result : result.sentiments || [];
           const aiResults = news.slice(0, 15).map((item, index) => {
-            const analysis = sentiments.find((s) => s.index === index + 1);
+            const analysis = sentiments.find((s2) => s2.index === index + 1);
             const validLabels = ["bullish", "bearish", "neutral"];
             const label = analysis && validLabels.includes(analysis.sentiment) ? analysis.sentiment : "neutral";
             return {
@@ -21476,7 +21860,7 @@ ${headlines}`
             previous: event.previous,
             potentialImpact: this.getEventPotentialImpact(event.event, currency, relevantCurrencies)
           };
-        }).filter((event) => event.daysUntil >= 0 && event.daysUntil <= daysAhead).sort((a, b) => a.datetime - b.datetime).slice(0, 8);
+        }).filter((event) => event.daysUntil >= 0 && event.daysUntil <= daysAhead).sort((a, b2) => a.datetime - b2.datetime).slice(0, 8);
         return relevantEvents;
       }
       getEventPotentialImpact(eventName, currency, pairCurrencies) {
@@ -21507,11 +21891,11 @@ ${headlines}`
         ]);
         const { combined } = newsResult;
         const analyzedNews = await this.analyzeIndividualArticles(combined, symbol);
-        const recentBullishNews = analyzedNews.filter((n) => n.sentiment.label === "bullish");
-        const recentBearishNews = analyzedNews.filter((n) => n.sentiment.label === "bearish");
-        const recentNeutralNews = analyzedNews.filter((n) => n.sentiment.label === "neutral");
-        const highRelevanceBullish = recentBullishNews.filter((n) => n.tradingRelevance === "high").length;
-        const highRelevanceBearish = recentBearishNews.filter((n) => n.tradingRelevance === "high").length;
+        const recentBullishNews = analyzedNews.filter((n2) => n2.sentiment.label === "bullish");
+        const recentBearishNews = analyzedNews.filter((n2) => n2.sentiment.label === "bearish");
+        const recentNeutralNews = analyzedNews.filter((n2) => n2.sentiment.label === "neutral");
+        const highRelevanceBullish = recentBullishNews.filter((n2) => n2.tradingRelevance === "high").length;
+        const highRelevanceBearish = recentBearishNews.filter((n2) => n2.tradingRelevance === "high").length;
         let newsDirection = "NEUTRAL";
         if (highRelevanceBullish > highRelevanceBearish + 1) {
           newsDirection = "BUY";
@@ -21611,11 +21995,11 @@ function numOrNull(x) {
   return Number.isFinite(v) ? v : null;
 }
 function isTodayUtc(time, nowMs) {
-  const s = String(time ?? "").trim();
-  if (!s) return false;
-  const d = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  const s2 = String(time ?? "").trim();
+  if (!s2) return false;
+  const d = s2.match(/^(\d{4}-\d{2}-\d{2})/);
   if (d) return d[1] === utcDayOf(nowMs);
-  if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(s)) return true;
+  if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(s2)) return true;
   return false;
 }
 function assembleSentimentBrief(parts, nowMs) {
@@ -21673,8 +22057,8 @@ function isSentimentBriefFresh(brief, nowMs) {
   if (!Number.isFinite(computedMs)) return false;
   return nowMs - computedMs < SENTIMENT_BRIEF_REFRESH_MS;
 }
-function fmtPct(n) {
-  return `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
+function fmtPct(n2) {
+  return `${n2 >= 0 ? "+" : ""}${n2.toFixed(1)}%`;
 }
 function timeOnly(time) {
   const m = String(time || "").match(/(\d{1,2}:\d{2})/);
@@ -21758,7 +22142,7 @@ function ensureNewsService() {
 async function fetchHeadlinesReal() {
   if (!ensureNewsService()) return null;
   const items = await newsService.fetchMarketNews("forex");
-  return (items || []).map((n) => String(n?.headline || "")).filter(Boolean);
+  return (items || []).map((n2) => String(n2?.headline || "")).filter(Boolean);
 }
 async function fetchCalendarReal() {
   if (!ensureNewsService()) return null;
@@ -21944,7 +22328,7 @@ var init_ai_watch_plans = __esm({
       "retest_level",
       "inside_bar_break"
     ];
-    isPos = (n) => typeof n === "number" && Number.isFinite(n) && n > 0;
+    isPos = (n2) => typeof n2 === "number" && Number.isFinite(n2) && n2 > 0;
   }
 });
 
@@ -22040,7 +22424,7 @@ function buildCryptoWatchPlanPrompt(input) {
 {"plan": {"direction": "long"|"short", "pattern": string, "entryZoneLow": number, "entryZoneHigh": number, "triggerType": "engulfing"|"pin_bar"|"close_beyond_level"|"retest_level"|"inside_bar_break", "triggerLevel": number, "stopLoss": number, "takeProfit": number, "invalidation": number, "expiryMinutes": number (60 to 2880), "confidence": number (0 to 100), "rationale": "one or two short lines"}}
 {"noPlan": true, "reason": "one short line"}
 Geometry rules (the lane's exits are fixed and your sketch must match them): for long, stopLoss and invalidation are BELOW the entry zone and takeProfit is ABOVE it (mirror for short). The stop distance from the zone midpoint must be between 1.5% and 12% of price, and the target must sit at about 2x the stop distance (2R). triggerLevel is the level the trigger candle must close past or hold. Anchor your stop near the lane stop given below.`;
-  const closes2 = (input.recentCloses || []).filter((n) => Number.isFinite(n)).slice(-12);
+  const closes2 = (input.recentCloses || []).filter((n2) => Number.isFinite(n2)).slice(-12);
   let pattern = null;
   if (closes2.length >= 2) {
     const first = closes2[0], lastC = closes2[closes2.length - 1];
@@ -22053,7 +22437,7 @@ Geometry rules (the lane's exits are fixed and your sketch must match them): for
   const recentLines = (hist?.recent || []).slice(0, 10).map((r) => `${r.strategy} ${r.direction} ${r.netPct >= 0 ? "+" : ""}${r.netPct.toFixed(2)}%${r.rMultiple != null ? ` (${r.rMultiple >= 0 ? "+" : ""}${r.rMultiple.toFixed(1)}R)` : ""}`);
   const rec = input.strategyRecord;
   const formLine = rec && (rec.last14d || rec.prior14d) ? `Strategy recent form: last 14d ${fmtRec(rec.last14d)} vs prior 14d ${fmtRec(rec.prior14d)}` : null;
-  const evidenceLines = (input.bucketEvidence || []).slice(0, 8).map((b) => `${b.dim}=${b.bucket}: ${b.verdict} (n=${b.n}, median net ${b.medianNet >= 0 ? "+" : ""}${b.medianNet.toFixed(2)}%)`);
+  const evidenceLines = (input.bucketEvidence || []).slice(0, 8).map((b2) => `${b2.dim}=${b2.bucket}: ${b2.verdict} (n=${b2.n}, median net ${b2.medianNet >= 0 ? "+" : ""}${b2.medianNet.toFixed(2)}%)`);
   const ctxParts = [];
   if (input.liquidityUsd != null && input.liquidityUsd > 0) ctxParts.push(`pool liquidity $${Math.round(input.liquidityUsd).toLocaleString("en-US")}`);
   if (input.buyShareH1 != null) ctxParts.push(`buy share 1h ${Math.round(input.buyShareH1 * 100)}%`);
@@ -22134,12 +22518,12 @@ function cryptoPlanFromFields(fields, ctx) {
 }
 function currentCounters(userId) {
   const day = utcDay5();
-  let s = countersByUser.get(userId);
-  if (!s || s.day !== day) {
-    s = { day, c: emptyCounters() };
-    countersByUser.set(userId, s);
+  let s2 = countersByUser.get(userId);
+  if (!s2 || s2.day !== day) {
+    s2 = { day, c: emptyCounters() };
+    countersByUser.set(userId, s2);
   }
-  return s.c;
+  return s2.c;
 }
 function noteCryptoPlanEntry(userId) {
   currentCounters(userId).entriesViaPlan += 1;
@@ -22163,8 +22547,8 @@ async function persistCryptoWatchPlanCounters(userId) {
   }
 }
 function cryptoWatchPlanCountersToday(userId) {
-  const s = countersByUser.get(userId);
-  return s && s.day === utcDay5() ? { ...s.c } : emptyCounters();
+  const s2 = countersByUser.get(userId);
+  return s2 && s2.day === utcDay5() ? { ...s2.c } : emptyCounters();
 }
 async function getBlob(userId) {
   const hit = cache4.get(userId);
@@ -22183,9 +22567,9 @@ async function persist(userId, blob) {
   await persistCryptoWatchPlanCounters(userId);
 }
 function countActiveInBlob(blob, now) {
-  let n = 0;
-  for (const p of Object.values(blob.plans)) if (p && p.expiresAt > now) n += 1;
-  return n;
+  let n2 = 0;
+  for (const p of Object.values(blob.plans)) if (p && p.expiresAt > now) n2 += 1;
+  return n2;
 }
 function countActiveCryptoPlans(userId, now = Date.now()) {
   const blob = cache4.get(userId);
@@ -22375,17 +22759,17 @@ var init_crypto_watch_plans = __esm({
     init_ai_watch_plans();
     cryptoWatchPlansEnabled = () => process.env.CRYPTO_WATCH_PLANS !== "off";
     cryptoWatchPlanCooldownMs = () => {
-      const n = Number(process.env.CRYPTO_WATCH_PLAN_COOLDOWN_MIN ?? 30);
-      return (Number.isFinite(n) && n >= 30 ? n : 30) * 6e4;
+      const n2 = Number(process.env.CRYPTO_WATCH_PLAN_COOLDOWN_MIN ?? 30);
+      return (Number.isFinite(n2) && n2 >= 30 ? n2 : 30) * 6e4;
     };
     CRYPTO_PLAN_MAX_DEEP_PER_CYCLE = 3;
     cryptoPlanMaxDeepPerCycle = () => {
-      const n = Number(process.env.CRYPTO_WATCH_PLAN_MAX_DEEP_PER_CYCLE ?? CRYPTO_PLAN_MAX_DEEP_PER_CYCLE);
-      return Number.isFinite(n) && n >= 0 ? Math.floor(n) : CRYPTO_PLAN_MAX_DEEP_PER_CYCLE;
+      const n2 = Number(process.env.CRYPTO_WATCH_PLAN_MAX_DEEP_PER_CYCLE ?? CRYPTO_PLAN_MAX_DEEP_PER_CYCLE);
+      return Number.isFinite(n2) && n2 >= 0 ? Math.floor(n2) : CRYPTO_PLAN_MAX_DEEP_PER_CYCLE;
     };
     cryptoWatchPlanTimeoutMs = () => {
-      const n = Number(process.env.CRYPTO_WATCH_PLAN_TIMEOUT_MS ?? 45e3);
-      return Number.isFinite(n) && n >= 5e3 ? n : 45e3;
+      const n2 = Number(process.env.CRYPTO_WATCH_PLAN_TIMEOUT_MS ?? 45e3);
+      return Number.isFinite(n2) && n2 >= 5e3 ? n2 : 45e3;
     };
     CRYPTO_PLAN_MIN_EXPIRY_MS = 1 * 36e5;
     CRYPTO_PLAN_MAX_EXPIRY_MS = 48 * 36e5;
@@ -22394,17 +22778,17 @@ var init_crypto_watch_plans = __esm({
     CRYPTO_PLAN_STOP_MAX_PCT = 12;
     CRYPTO_PLAN_TARGET_R = 2;
     cryptoPlanKey = (symbol, strategy) => `${symbol}|${strategy}`;
-    isPos2 = (n) => typeof n === "number" && Number.isFinite(n) && n > 0;
-    fmt = (n) => {
-      if (!Number.isFinite(n)) return "0";
-      return Math.abs(n) >= 100 ? n.toFixed(2) : Math.abs(n) >= 1 ? n.toFixed(4) : n.toFixed(5);
+    isPos2 = (n2) => typeof n2 === "number" && Number.isFinite(n2) && n2 > 0;
+    fmt = (n2) => {
+      if (!Number.isFinite(n2)) return "0";
+      return Math.abs(n2) >= 100 ? n2.toFixed(2) : Math.abs(n2) >= 1 ? n2.toFixed(4) : n2.toFixed(5);
     };
-    fmtRec = (s) => {
-      if (!s || !s.n) return "no closed trades yet";
-      const wr = s.winRate != null ? `${Math.round(s.winRate * 100)}% WR` : "WR n/a";
-      const avgR = s.avgR != null ? `avg ${s.avgR >= 0 ? "+" : ""}${s.avgR.toFixed(2)}R` : "avg R n/a";
-      const med = s.medianNetPct != null ? `median net ${s.medianNetPct >= 0 ? "+" : ""}${s.medianNetPct.toFixed(2)}%` : "median n/a";
-      return `${s.n} trades, ${wr}, ${avgR}, ${med}`;
+    fmtRec = (s2) => {
+      if (!s2 || !s2.n) return "no closed trades yet";
+      const wr = s2.winRate != null ? `${Math.round(s2.winRate * 100)}% WR` : "WR n/a";
+      const avgR = s2.avgR != null ? `avg ${s2.avgR >= 0 ? "+" : ""}${s2.avgR.toFixed(2)}R` : "avg R n/a";
+      const med = s2.medianNetPct != null ? `median net ${s2.medianNetPct >= 0 ? "+" : ""}${s2.medianNetPct.toFixed(2)}%` : "median n/a";
+      return `${s2.n} trades, ${wr}, ${avgR}, ${med}`;
     };
     emptyCounters = () => ({
       created: 0,
@@ -22485,13 +22869,13 @@ function parsePathR(v) {
   if (typeof o !== "object" || Array.isArray(o)) return null;
   const out = {};
   for (const [k, val] of Object.entries(o)) {
-    const n = Number(val);
-    if (Number.isFinite(n)) out[k] = n;
+    const n2 = Number(val);
+    if (Number.isFinite(n2)) out[k] = n2;
   }
   return Object.keys(out).length ? out : null;
 }
 function favorMatchFor(favorBuckets, strategy, candidate) {
-  return favorBuckets.some((b) => b.favor && b.strategy === strategy && candidate[b.dim] === b.bucket);
+  return favorBuckets.some((b2) => b2.favor && b2.strategy === strategy && candidate[b2.dim] === b2.bucket);
 }
 function gradeSetup(legs, active) {
   const enabled = [legs.favor];
@@ -22525,38 +22909,38 @@ var init_win_side_brain = __esm({
 
 // server/services/win-side-lanes.ts
 function solWinSideBucketsOf(c) {
-  const b = {};
-  if (c.session) b.session = c.session;
+  const b2 = {};
+  if (c.session) b2.session = c.session;
   if (c.hour_utc != null) {
-    const s = Math.floor(c.hour_utc / 4) * 4;
-    b.hourUtc = `${String(s).padStart(2, "0")}-${String(s + 4).padStart(2, "0")}UTC`;
+    const s2 = Math.floor(c.hour_utc / 4) * 4;
+    b2.hourUtc = `${String(s2).padStart(2, "0")}-${String(s2 + 4).padStart(2, "0")}UTC`;
   }
-  if (c.liquidity_usd != null && c.liquidity_usd > 0) b.liquidity = c.liquidity_usd < 25e3 ? "<25k" : c.liquidity_usd < 1e5 ? "25-100k" : c.liquidity_usd < 1e6 ? "100k-1M" : "1M+";
-  if (c.price_change_1h != null) b.momentum1h = c.price_change_1h < -10 ? "down10%+" : c.price_change_1h < 0 ? "down0-10%" : c.price_change_1h < 40 ? "up0-40%" : "up40%+";
-  if (c.buy_ratio_1h != null) b.buyRatio = c.buy_ratio_1h < 0.45 ? "sellers<45%" : c.buy_ratio_1h < 0.55 ? "balanced" : c.buy_ratio_1h < 0.65 ? "buyers55-65%" : "buyers65%+";
-  if (c.token_age_hours != null) b.age = c.token_age_hours < 24 ? "<24h" : c.token_age_hours < 168 ? "1-7d" : "7d+";
-  if (c.dex) b.dex = c.dex;
-  return b;
+  if (c.liquidity_usd != null && c.liquidity_usd > 0) b2.liquidity = c.liquidity_usd < 25e3 ? "<25k" : c.liquidity_usd < 1e5 ? "25-100k" : c.liquidity_usd < 1e6 ? "100k-1M" : "1M+";
+  if (c.price_change_1h != null) b2.momentum1h = c.price_change_1h < -10 ? "down10%+" : c.price_change_1h < 0 ? "down0-10%" : c.price_change_1h < 40 ? "up0-40%" : "up40%+";
+  if (c.buy_ratio_1h != null) b2.buyRatio = c.buy_ratio_1h < 0.45 ? "sellers<45%" : c.buy_ratio_1h < 0.55 ? "balanced" : c.buy_ratio_1h < 0.65 ? "buyers55-65%" : "buyers65%+";
+  if (c.token_age_hours != null) b2.age = c.token_age_hours < 24 ? "<24h" : c.token_age_hours < 168 ? "1-7d" : "7d+";
+  if (c.dex) b2.dex = c.dex;
+  return b2;
 }
 function cryptoWinSideBucketsOf(c) {
-  const b = {};
-  if (c.direction) b.side = c.direction === "long" ? "long" : "short";
-  if (c.atr_pct != null) b.volatility = c.atr_pct < 0.5 ? "atr<0.5%" : c.atr_pct < 1 ? "atr0.5-1%" : c.atr_pct < 2 ? "atr1-2%" : "atr2%+";
-  if (c.htf_aligned != null) b.htf = c.htf_aligned ? "aligned" : "against";
+  const b2 = {};
+  if (c.direction) b2.side = c.direction === "long" ? "long" : "short";
+  if (c.atr_pct != null) b2.volatility = c.atr_pct < 0.5 ? "atr<0.5%" : c.atr_pct < 1 ? "atr0.5-1%" : c.atr_pct < 2 ? "atr1-2%" : "atr2%+";
+  if (c.htf_aligned != null) b2.htf = c.htf_aligned ? "aligned" : "against";
   if (c.hour_utc != null) {
-    const s = Math.floor(c.hour_utc / 4) * 4;
-    b.hourUtc = `${String(s).padStart(2, "0")}-${String(s + 4).padStart(2, "0")}UTC`;
+    const s2 = Math.floor(c.hour_utc / 4) * 4;
+    b2.hourUtc = `${String(s2).padStart(2, "0")}-${String(s2 + 4).padStart(2, "0")}UTC`;
   }
-  if (c.liquidity_usd != null && c.liquidity_usd > 0) b.liquidity = c.liquidity_usd < 1e5 ? "<100k" : c.liquidity_usd < 1e6 ? "100k-1M" : c.liquidity_usd < 1e7 ? "1M-10M" : "10M+";
-  if (c.buy_share_h1 != null) b.buyShare = c.buy_share_h1 < 0.45 ? "sellers<45%" : c.buy_share_h1 < 0.55 ? "balanced" : c.buy_share_h1 < 0.65 ? "buyers55-65%" : "buyers65%+";
-  if (c.token_age_hours != null) b.age = c.token_age_hours < 72 ? "<3d" : c.token_age_hours < 720 ? "3-30d" : "30d+";
-  return b;
+  if (c.liquidity_usd != null && c.liquidity_usd > 0) b2.liquidity = c.liquidity_usd < 1e5 ? "<100k" : c.liquidity_usd < 1e6 ? "100k-1M" : c.liquidity_usd < 1e7 ? "1M-10M" : "10M+";
+  if (c.buy_share_h1 != null) b2.buyShare = c.buy_share_h1 < 0.45 ? "sellers<45%" : c.buy_share_h1 < 0.55 ? "balanced" : c.buy_share_h1 < 0.65 ? "buyers55-65%" : "buyers65%+";
+  if (c.token_age_hours != null) b2.age = c.token_age_hours < 72 ? "<3d" : c.token_age_hours < 720 ? "3-30d" : "30d+";
+  return b2;
 }
 function fxWinSideBucketsOf(c) {
-  const b = {};
-  if (c.session) b.session = c.session;
-  if (c.direction) b.side = c.direction === "BUY" ? "long" : "short";
-  return b;
+  const b2 = {};
+  if (c.session) b2.session = c.session;
+  if (c.direction) b2.side = c.direction === "BUY" ? "long" : "short";
+  return b2;
 }
 function aggregateLaneFavorBuckets(rows) {
   const g = /* @__PURE__ */ new Map();
@@ -22569,7 +22953,7 @@ function aggregateLaneFavorBuckets(rows) {
   }
   return Array.from(g.entries()).map(([k, v]) => {
     const [strategy, dim, bucket] = k.split("|");
-    const avgR = v.reduce((a, b) => a + b, 0) / v.length;
+    const avgR = v.reduce((a, b2) => a + b2, 0) / v.length;
     const winRate = v.filter((x) => x > 0).length / v.length;
     return {
       strategy,
@@ -22580,7 +22964,7 @@ function aggregateLaneFavorBuckets(rows) {
       winRate,
       favor: v.length >= FAVOR_MIN_N && avgR >= FAVOR_MIN_AVG_R && winRate >= FAVOR_MIN_WIN_RATE
     };
-  }).sort((a, b) => b.avgR - a.avgR || b.n - a.n);
+  }).sort((a, b2) => b2.avgR - a.avgR || b2.n - a.n);
 }
 async function loadLaneFavorRows(lane, userId, sinceMs, untilMs) {
   const since = sinceMs ? new Date(sinceMs).toISOString() : null;
@@ -22671,60 +23055,60 @@ function buyShare(w) {
 function runnerEnabled(id) {
   return process.env[`CRYPTO_RUNNER_${id.toUpperCase()}`] !== "off";
 }
-function emaSeries(v, n) {
+function emaSeries(v, n2) {
   const out = [];
-  if (v.length < n) return out;
-  const k = 2 / (n + 1);
-  let e = v.slice(0, n).reduce((a, b) => a + b, 0) / n;
-  out[n - 1] = e;
-  for (let i = n; i < v.length; i++) {
+  if (v.length < n2) return out;
+  const k = 2 / (n2 + 1);
+  let e = v.slice(0, n2).reduce((a, b2) => a + b2, 0) / n2;
+  out[n2 - 1] = e;
+  for (let i = n2; i < v.length; i++) {
     e = v[i] * k + e * (1 - k);
     out[i] = e;
   }
   return out;
 }
-function rsi(c, n = 14) {
-  if (c.length <= n) return null;
+function rsi(c, n2 = 14) {
+  if (c.length <= n2) return null;
   let g = 0, l = 0;
-  for (let i = 1; i <= n; i++) {
+  for (let i = 1; i <= n2; i++) {
     const d = c[i] - c[i - 1];
     if (d >= 0) g += d;
     else l -= d;
   }
-  g /= n;
-  l /= n;
-  for (let i = n + 1; i < c.length; i++) {
+  g /= n2;
+  l /= n2;
+  for (let i = n2 + 1; i < c.length; i++) {
     const d = c[i] - c[i - 1];
-    g = (g * (n - 1) + Math.max(0, d)) / n;
-    l = (l * (n - 1) + Math.max(0, -d)) / n;
+    g = (g * (n2 - 1) + Math.max(0, d)) / n2;
+    l = (l * (n2 - 1) + Math.max(0, -d)) / n2;
   }
   return l === 0 ? 100 : 100 - 100 / (1 + g / l);
 }
 function macdHist(c) {
-  const f = emaSeries(c, 12), s = emaSeries(c, 26);
-  if (s.length < c.length || c.length < 35) return null;
-  const macd = c.map((_, i) => (f[i] ?? NaN) - (s[i] ?? NaN)).slice(25);
+  const f = emaSeries(c, 12), s2 = emaSeries(c, 26);
+  if (s2.length < c.length || c.length < 35) return null;
+  const macd = c.map((_, i) => (f[i] ?? NaN) - (s2[i] ?? NaN)).slice(25);
   const sig2 = emaSeries(macd, 9);
   return sig2.length ? last(macd) - last(sig2) : null;
 }
 function to4h(h1) {
   const out = [];
-  for (const b of h1) {
-    const t4 = Math.floor(b.t / 144e5) * 144e5;
+  for (const b2 of h1) {
+    const t4 = Math.floor(b2.t / 144e5) * 144e5;
     const cur = out[out.length - 1];
     if (cur && cur.t === t4) {
-      cur.h = Math.max(cur.h, b.h);
-      cur.l = Math.min(cur.l, b.l);
-      cur.c = b.c;
-      cur.v += b.v;
-    } else out.push({ t: t4, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v });
+      cur.h = Math.max(cur.h, b2.h);
+      cur.l = Math.min(cur.l, b2.l);
+      cur.c = b2.c;
+      cur.v += b2.v;
+    } else out.push({ t: t4, o: b2.o, h: b2.h, l: b2.l, c: b2.c, v: b2.v });
   }
   return out;
 }
-function bias(closes2, f, s) {
-  const a = last(emaSeries(closes2, f)), b = last(emaSeries(closes2, s));
-  if (a == null || b == null) return null;
-  return a > b ? "BUY" : a < b ? "SELL" : null;
+function bias(closes2, f, s2) {
+  const a = last(emaSeries(closes2, f)), b2 = last(emaSeries(closes2, s2));
+  if (a == null || b2 == null) return null;
+  return a > b2 ? "BUY" : a < b2 ? "SELL" : null;
 }
 function makePortRunners(fetchBars2, entryOf = () => void 0) {
   const sniper2 = async (symbol, cfg) => {
@@ -22732,14 +23116,14 @@ function makePortRunners(fetchBars2, entryOf = () => void 0) {
     const m15 = await fetchBars2(symbol, "15m", 120, chainOf(cfg));
     const h1 = await fetchBars2(symbol, "1h", 200, chainOf(cfg));
     if (m15.length < 60 || h1.length < 60) return res(S2, "error", `${symbol}: not enough history for sniper`, null);
-    const c = m15.map((b) => b.c), price = last(c);
+    const c = m15.map((b2) => b2.c), price = last(c);
     const dir = bias(c, 9, 21);
     if (!dir) return res(S2, "watching", `${symbol}: no 15m trend`, price, 30);
     const { detectBOSCHOCH: detectBOSCHOCH2 } = await Promise.resolve().then(() => (init_smcUtils(), smcUtils_exports));
     const nf = m15.slice().reverse();
     const r = rsi(c), mh = macdHist(c);
     const bos = detectBOSCHOCH2(nf, dir);
-    const vRecent = m15.slice(-3).reduce((a, b) => a + b.v, 0) / 3, vBase = m15.slice(-23, -3).reduce((a, b) => a + b.v, 0) / 20;
+    const vRecent = m15.slice(-3).reduce((a, b2) => a + b2.v, 0) / 3, vBase = m15.slice(-23, -3).reduce((a, b2) => a + b2.v, 0) / 20;
     const checks = {
       ema: true,
       rsi: r != null && (dir === "BUY" ? r >= 45 && r <= 68 : r >= 32 && r <= 55),
@@ -22747,11 +23131,11 @@ function makePortRunners(fetchBars2, entryOf = () => void 0) {
       structure: !!bos.detected && bos.direction === (dir === "BUY" ? "BULLISH" : "BEARISH"),
       volume: vBase > 0 && vRecent > vBase * 1.2
     };
-    const n = Object.values(checks).filter(Boolean).length;
-    const h4 = bias(to4h(h1).map((b) => b.c), 5, 10);
-    const why = `${n}/5 (${Object.entries(checks).filter(([, v]) => v).map(([k]) => k).join(", ")}), 4h bias ${h4 ?? "n/a"}`;
-    if (n >= 4 && h4 === dir) return res(S2, "signal", `${symbol}: sniper ${dir} \u2014 ${why}`, price, 60 + n * 7, dir);
-    return res(S2, "watching", `${symbol}: sniper ${dir} \u2014 ${why}`, price, 40 + n * 5);
+    const n2 = Object.values(checks).filter(Boolean).length;
+    const h4 = bias(to4h(h1).map((b2) => b2.c), 5, 10);
+    const why = `${n2}/5 (${Object.entries(checks).filter(([, v]) => v).map(([k]) => k).join(", ")}), 4h bias ${h4 ?? "n/a"}`;
+    if (n2 >= 4 && h4 === dir) return res(S2, "signal", `${symbol}: sniper ${dir} \u2014 ${why}`, price, 60 + n2 * 7, dir);
+    return res(S2, "watching", `${symbol}: sniper ${dir} \u2014 ${why}`, price, 40 + n2 * 5);
   };
   const smcOte = async (symbol, cfg) => {
     const S2 = "smc_ote";
@@ -22766,13 +23150,13 @@ function makePortRunners(fetchBars2, entryOf = () => void 0) {
       if (!bos.detected || bos.direction !== (dir === "BUY" ? "BULLISH" : "BEARISH")) continue;
       const leg = h1.slice(-24);
       let lo = Infinity, hi = -Infinity, loI = 0, hiI = 0;
-      leg.forEach((b, i) => {
-        if (b.l < lo) {
-          lo = b.l;
+      leg.forEach((b2, i) => {
+        if (b2.l < lo) {
+          lo = b2.l;
           loI = i;
         }
-        if (b.h > hi) {
-          hi = b.h;
+        if (b2.h > hi) {
+          hi = b2.h;
           hiI = i;
         }
       });
@@ -22795,22 +23179,22 @@ function makePortRunners(fetchBars2, entryOf = () => void 0) {
     const m15 = await fetchBars2(symbol, "15m", 120, chainOf(cfg));
     if (m15.length < 40) return res(S2, "error", `${symbol}: not enough history for vwap_reversion`, null);
     const day0 = Math.floor(Date.now() / 864e5) * 864e5;
-    let win = m15.filter((b) => b.t >= day0);
+    let win = m15.filter((b2) => b2.t >= day0);
     if (win.length < 8) win = m15.slice(-32);
     let pv = 0, vv = 0;
-    for (const b of win) {
-      const tp = (b.h + b.l + b.c) / 3;
-      pv += tp * b.v;
-      vv += b.v;
+    for (const b2 of win) {
+      const tp = (b2.h + b2.l + b2.c) / 3;
+      pv += tp * b2.v;
+      vv += b2.v;
     }
     if (!(vv > 0)) return res(S2, "watching", `${symbol}: no volume for VWAP`, last(m15).c, 20);
     const vwap = pv / vv;
     let varSum = 0;
-    for (const b of win) {
-      const tp = (b.h + b.l + b.c) / 3;
-      varSum += b.v * (tp - vwap) ** 2;
+    for (const b2 of win) {
+      const tp = (b2.h + b2.l + b2.c) / 3;
+      varSum += b2.v * (tp - vwap) ** 2;
     }
-    const sd = Math.sqrt(varSum / vv), price = last(m15).c, r = rsi(m15.map((b) => b.c));
+    const sd = Math.sqrt(varSum / vv), price = last(m15).c, r = rsi(m15.map((b2) => b2.c));
     const z2 = sd > 0 ? (price - vwap) / sd : 0;
     if (z2 <= -2 && r != null && r <= 35) return res(S2, "signal", `${symbol}: ${z2.toFixed(1)}\u03C3 below VWAP ${vwap.toPrecision(5)}, RSI ${r.toFixed(0)} \u2014 mean-reversion long`, price, 70, "BUY");
     return res(S2, "watching", `${symbol}: ${z2.toFixed(1)}\u03C3 from VWAP, RSI ${r?.toFixed(0) ?? "n/a"}`, price, 35);
@@ -22820,9 +23204,9 @@ function makePortRunners(fetchBars2, entryOf = () => void 0) {
     const m15 = await fetchBars2(symbol, "15m", 60, chainOf(cfg));
     if (m15.length < 35) return res(S2, "error", `${symbol}: not enough history for liquidity_sweep`, null);
     const prior = m15.slice(-33, -3), recent = m15.slice(-3), price = last(m15).c;
-    const swingLo = Math.min(...prior.map((b) => b.l)), swingHi = Math.max(...prior.map((b) => b.h));
-    const bull = recent.some((b) => b.l < swingLo && b.c > swingLo) && price > swingLo;
-    const bear = recent.some((b) => b.h > swingHi && b.c < swingHi) && price < swingHi;
+    const swingLo = Math.min(...prior.map((b2) => b2.l)), swingHi = Math.max(...prior.map((b2) => b2.h));
+    const bull = recent.some((b2) => b2.l < swingLo && b2.c > swingLo) && price > swingLo;
+    const bear = recent.some((b2) => b2.h > swingHi && b2.c < swingHi) && price < swingHi;
     if (bull && !bear) return res(S2, "signal", `${symbol}: swept the 15m swing low ${swingLo.toPrecision(5)} and closed back above`, price, 68, "BUY");
     if (bear && !bull) return res(S2, "signal", `${symbol}: swept the 15m swing high ${swingHi.toPrecision(5)} and closed back below`, price, 68, "SELL");
     return res(S2, "watching", `${symbol}: no sweep`, price, 30);
@@ -22834,11 +23218,11 @@ function makePortRunners(fetchBars2, entryOf = () => void 0) {
     const price = m15.length ? last(m15).c : null;
     if (h < 7 || h >= 12) return res(S2, "watching", `${symbol}: outside the 07\u201312 UTC window`, price, 0);
     const day0 = Math.floor(now.getTime() / 864e5) * 864e5;
-    const range = m15.filter((b) => b.t >= day0 && b.t < day0 + 7 * 36e5);
+    const range = m15.filter((b2) => b2.t >= day0 && b2.t < day0 + 7 * 36e5);
     if (range.length < 20 || price == null) return res(S2, "watching", `${symbol}: no complete 00\u201307 UTC range`, price, 0);
-    const hi = Math.max(...range.map((b) => b.h)), lo = Math.min(...range.map((b) => b.l)), size = hi - lo;
-    const after = m15.filter((b) => b.t >= day0 + 7 * 36e5).slice(0, -1);
-    const brk = after.find((b) => b.c > hi || b.c < lo);
+    const hi = Math.max(...range.map((b2) => b2.h)), lo = Math.min(...range.map((b2) => b2.l)), size = hi - lo;
+    const after = m15.filter((b2) => b2.t >= day0 + 7 * 36e5).slice(0, -1);
+    const brk = after.find((b2) => b2.c > hi || b2.c < lo);
     if (!brk || !(size > 0)) return res(S2, "watching", `${symbol}: 00\u201307 UTC range intact`, price, 30);
     const dir = brk.c > hi ? "BUY" : "SELL";
     const level = dir === "BUY" ? hi : lo;
@@ -22853,11 +23237,11 @@ function makePortRunners(fetchBars2, entryOf = () => void 0) {
     const price = h1.length ? last(h1).c : null;
     if (!(dow === 6 || dow === 0) || price == null) return res(S2, "watching", `${symbol}: weekday`, price, 0);
     const sat0 = Math.floor(now.getTime() / 864e5) * 864e5 - (dow === 0 ? 864e5 : 0);
-    const range = h1.filter((b) => b.t >= sat0 && b.t < sat0 + 12 * 36e5);
+    const range = h1.filter((b2) => b2.t >= sat0 && b2.t < sat0 + 12 * 36e5);
     if (range.length < 10) return res(S2, "watching", `${symbol}: Saturday range not complete`, price, 0);
-    const hi = Math.max(...range.map((b) => b.h)), lo = Math.min(...range.map((b) => b.l));
-    const after = h1.filter((b) => b.t >= sat0 + 12 * 36e5).slice(0, -1);
-    const brk = after.find((b) => b.c > hi || b.c < lo);
+    const hi = Math.max(...range.map((b2) => b2.h)), lo = Math.min(...range.map((b2) => b2.l));
+    const after = h1.filter((b2) => b2.t >= sat0 + 12 * 36e5).slice(0, -1);
+    const brk = after.find((b2) => b2.c > hi || b2.c < lo);
     if (!brk) return res(S2, "watching", `${symbol}: weekend range intact`, price, 30);
     const dir = brk.c > hi ? "BUY" : "SELL";
     return res(S2, "signal", `${symbol}: Saturday 00\u201312 UTC range ${lo.toFixed(0)}\u2013${hi.toFixed(0)} broken ${dir === "BUY" ? "up" : "down"} on a 1h close`, price, 62, dir);
@@ -22873,9 +23257,9 @@ function makePortRunners(fetchBars2, entryOf = () => void 0) {
     const S2 = "dip_sniper";
     const x = flowOf(symbol, S2);
     if (isRes(x)) return x;
-    const ch = x.f.change24hPct, bs = buyShare(x.f.h1), n = x.f.h1.buys + x.f.h1.sells;
-    if (ch != null && ch <= -4 && ch >= -40 && bs != null && bs > 0.62 && n >= minTx())
-      return res(S2, "signal", `${symbol}: ${ch.toFixed(1)}% on 24h but ${(bs * 100).toFixed(0)}% of ${n} trades in the last hour are buys \u2014 accumulation into the dip`, x.e.priceUsd, 66, "BUY");
+    const ch = x.f.change24hPct, bs = buyShare(x.f.h1), n2 = x.f.h1.buys + x.f.h1.sells;
+    if (ch != null && ch <= -4 && ch >= -40 && bs != null && bs > 0.62 && n2 >= minTx())
+      return res(S2, "signal", `${symbol}: ${ch.toFixed(1)}% on 24h but ${(bs * 100).toFixed(0)}% of ${n2} trades in the last hour are buys \u2014 accumulation into the dip`, x.e.priceUsd, 66, "BUY");
     return res(S2, "watching", `${symbol}: 24h ${ch?.toFixed(1) ?? "n/a"}%, 1h buys ${bs != null ? (bs * 100).toFixed(0) : "n/a"}%`, x.e.priceUsd, 30);
   };
   const volumeExplosion = async (symbol) => {
@@ -22904,9 +23288,9 @@ function makePortRunners(fetchBars2, entryOf = () => void 0) {
     const x = flowOf(symbol, S2);
     if (isRes(x)) return x;
     if (!x.e.newToken) return res(S2, "watching", `${symbol}: not a new pool`, x.e.priceUsd, 0);
-    const ch = x.f.change1hPct, bs = buyShare(x.f.h1), n = x.f.h1.buys + x.f.h1.sells;
-    if (ch != null && ch >= Number(process.env.CRYPTO_MEME_MIN_1H_PCT ?? 20) && bs != null && bs > 0.55 && n >= minTx())
-      return res(S2, "signal", `${symbol}: new pool up ${ch.toFixed(0)}% in the last hour, ${(bs * 100).toFixed(0)}% buys over ${n} trades`, x.e.priceUsd, 60, "BUY");
+    const ch = x.f.change1hPct, bs = buyShare(x.f.h1), n2 = x.f.h1.buys + x.f.h1.sells;
+    if (ch != null && ch >= Number(process.env.CRYPTO_MEME_MIN_1H_PCT ?? 20) && bs != null && bs > 0.55 && n2 >= minTx())
+      return res(S2, "signal", `${symbol}: new pool up ${ch.toFixed(0)}% in the last hour, ${(bs * 100).toFixed(0)}% buys over ${n2} trades`, x.e.priceUsd, 60, "BUY");
     return res(S2, "watching", `${symbol}: new pool, 1h ${ch?.toFixed(0) ?? "n/a"}%`, x.e.priceUsd, 25);
   };
   const all = {
@@ -22946,16 +23330,16 @@ function barDurationMs(timeframe) {
   const tf = String(timeframe || "").trim();
   const m = tf.match(/^(\d+)\s*(m|min|mins|h|hr|hrs|d|day|days|w|week|weeks)$/i);
   if (m) {
-    const n = Number(m[1]);
+    const n2 = Number(m[1]);
     const unit = m[2].toLowerCase();
     const mult = unit.startsWith("h") ? 36e5 : unit.startsWith("d") ? 864e5 : unit.startsWith("w") ? 6048e5 : 6e4;
-    return n > 0 ? n * mult : null;
+    return n2 > 0 ? n2 * mult : null;
   }
   const letter = tf.match(/^([MHWD])(\d+)$/i);
   if (letter) {
-    const n = Number(letter[2]);
+    const n2 = Number(letter[2]);
     const mult = letter[1].toUpperCase() === "H" ? 36e5 : letter[1].toUpperCase() === "D" ? 864e5 : letter[1].toUpperCase() === "W" ? 6048e5 : 6e4;
-    return n > 0 ? n * mult : null;
+    return n2 > 0 ? n2 * mult : null;
   }
   return null;
 }
@@ -23079,7 +23463,7 @@ async function computeShadowLessons(userId, days = 30) {
       });
     }
   }
-  out.sort((a, b) => b.trades - a.trades || Math.abs(b.avgR) - Math.abs(a.avgR));
+  out.sort((a, b2) => b2.trades - a.trades || Math.abs(b2.avgR) - Math.abs(a.avgR));
   return out;
 }
 async function getShadowLessons(userId, force = false) {
@@ -23332,8 +23716,8 @@ __export(crypto_shadow_exports, {
   trendOf: () => trendOf
 });
 function ensureCryptoShadowTables() {
-  if (!_ensured7) {
-    _ensured7 = pool.query(`CREATE TABLE IF NOT EXISTS crypto_shadow_trades (
+  if (!_ensured8) {
+    _ensured8 = pool.query(`CREATE TABLE IF NOT EXISTS crypto_shadow_trades (
       id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL, symbol text NOT NULL, underlying text NOT NULL,
       chain text, token_address text, pool_address text, direction text NOT NULL,
       entry_price double precision NOT NULL, stop_loss double precision NOT NULL, take_profit double precision NOT NULL,
@@ -23357,26 +23741,26 @@ function ensureCryptoShadowTables() {
         ADD COLUMN IF NOT EXISTS judge_failure text`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context
         ADD COLUMN IF NOT EXISTS sentiment_fear_greed int, ADD COLUMN IF NOT EXISTS sentiment_crash_flag boolean,
         ADD COLUMN IF NOT EXISTS sentiment_btc_24h double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_favor boolean`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_judge boolean`)).then(() => pool.query(`ALTER TABLE crypto_shadow_context ADD COLUMN IF NOT EXISTS grade_plan boolean`)).then(() => pool.query(`ALTER TABLE crypto_shadow_trades ADD COLUMN IF NOT EXISTS brain_outcome_recorded boolean NOT NULL DEFAULT false`)).then(() => void 0).catch((e) => {
-      _ensured7 = null;
+      _ensured8 = null;
       throw e;
     });
   }
-  return _ensured7;
+  return _ensured8;
 }
-function ema(vals, n) {
-  if (vals.length < n) return null;
-  const k = 2 / (n + 1);
-  let e = vals.slice(0, n).reduce((a, b) => a + b, 0) / n;
-  for (let i = n; i < vals.length; i++) e = vals[i] * k + e * (1 - k);
+function ema(vals, n2) {
+  if (vals.length < n2) return null;
+  const k = 2 / (n2 + 1);
+  let e = vals.slice(0, n2).reduce((a, b2) => a + b2, 0) / n2;
+  for (let i = n2; i < vals.length; i++) e = vals[i] * k + e * (1 - k);
   return e;
 }
 function oldestFirst(bars) {
   return bars.length > 1 && bars[0].t > bars[bars.length - 1].t ? bars.slice().reverse() : bars;
 }
 function trendOf(closes2, fast, slow) {
-  const f = ema(closes2, fast), s = ema(closes2, slow);
-  if (f == null || s == null) return null;
-  return f > s * 1.002 ? "BULLISH" : f < s * 0.998 ? "BEARISH" : "NEUTRAL";
+  const f = ema(closes2, fast), s2 = ema(closes2, slow);
+  if (f == null || s2 == null) return null;
+  return f > s2 * 1.002 ? "BULLISH" : f < s2 * 0.998 ? "BEARISH" : "NEUTRAL";
 }
 function pctChange(bars, hoursBack) {
   if (bars.length <= hoursBack) return null;
@@ -23384,28 +23768,28 @@ function pctChange(bars, hoursBack) {
   return then > 0 ? (now - then) / then * 100 : null;
 }
 function bucketsOf(c) {
-  const b = {};
-  if (c.buy_share_h1 != null) b.buyShare = c.buy_share_h1 < 0.45 ? "sellers<45%" : c.buy_share_h1 < 0.55 ? "balanced" : c.buy_share_h1 < 0.65 ? "buyers55-65%" : "buyers65%+";
-  if (c.txns_h1 != null) b.activity = c.txns_h1 < 20 ? "quiet<20tx/h" : c.txns_h1 < 100 ? "20-100tx/h" : c.txns_h1 < 500 ? "100-500tx/h" : "500+tx/h";
-  if (c.market_cap_usd != null && c.market_cap_usd > 0) b.mcap = c.market_cap_usd < 1e7 ? "<10M" : c.market_cap_usd < 1e8 ? "10-100M" : c.market_cap_usd < 1e9 ? "100M-1B" : "1B+";
-  if (c.token_age_hours != null) b.age = c.token_age_hours < 72 ? "<3d" : c.token_age_hours < 720 ? "3-30d" : "30d+";
-  if (c.direction) b.side = c.direction;
+  const b2 = {};
+  if (c.buy_share_h1 != null) b2.buyShare = c.buy_share_h1 < 0.45 ? "sellers<45%" : c.buy_share_h1 < 0.55 ? "balanced" : c.buy_share_h1 < 0.65 ? "buyers55-65%" : "buyers65%+";
+  if (c.txns_h1 != null) b2.activity = c.txns_h1 < 20 ? "quiet<20tx/h" : c.txns_h1 < 100 ? "20-100tx/h" : c.txns_h1 < 500 ? "100-500tx/h" : "500+tx/h";
+  if (c.market_cap_usd != null && c.market_cap_usd > 0) b2.mcap = c.market_cap_usd < 1e7 ? "<10M" : c.market_cap_usd < 1e8 ? "10-100M" : c.market_cap_usd < 1e9 ? "100M-1B" : "1B+";
+  if (c.token_age_hours != null) b2.age = c.token_age_hours < 72 ? "<3d" : c.token_age_hours < 720 ? "3-30d" : "30d+";
+  if (c.direction) b2.side = c.direction;
   if (c.hour_utc != null) {
-    const s = Math.floor(c.hour_utc / 4) * 4;
-    b.hour = `${String(s).padStart(2, "0")}-${String(s + 4).padStart(2, "0")}UTC`;
+    const s2 = Math.floor(c.hour_utc / 4) * 4;
+    b2.hour = `${String(s2).padStart(2, "0")}-${String(s2 + 4).padStart(2, "0")}UTC`;
   }
   const liq = c.liquidity_usd ?? 0;
-  if (liq > 0) b.liquidity = liq < 25e4 ? "<250k" : liq < 1e6 ? "250k-1M" : liq < 5e6 ? "1-5M" : "5M+";
-  if (c.change_24h != null) b.change24h = c.change_24h < -10 ? "<-10%" : c.change_24h < -2 ? "-10--2%" : c.change_24h < 2 ? "flat" : c.change_24h < 10 ? "2-10%" : "10%+";
-  if (c.atr_pct != null) b.volatility = c.atr_pct < 1 ? "atr<1%" : c.atr_pct < 3 ? "atr1-3%" : "atr3%+";
-  if (c.htf_aligned != null) b.htf = c.htf_aligned ? "aligned" : "against";
-  if (c.btc_change_24h != null) b.btc = c.btc_change_24h < -2 ? "btc_down" : c.btc_change_24h > 2 ? "btc_up" : "btc_flat";
-  return b;
+  if (liq > 0) b2.liquidity = liq < 25e4 ? "<250k" : liq < 1e6 ? "250k-1M" : liq < 5e6 ? "1-5M" : "5M+";
+  if (c.change_24h != null) b2.change24h = c.change_24h < -10 ? "<-10%" : c.change_24h < -2 ? "-10--2%" : c.change_24h < 2 ? "flat" : c.change_24h < 10 ? "2-10%" : "10%+";
+  if (c.atr_pct != null) b2.volatility = c.atr_pct < 1 ? "atr<1%" : c.atr_pct < 3 ? "atr1-3%" : "atr3%+";
+  if (c.htf_aligned != null) b2.htf = c.htf_aligned ? "aligned" : "against";
+  if (c.btc_change_24h != null) b2.btc = c.btc_change_24h < -2 ? "btc_down" : c.btc_change_24h > 2 ? "btc_up" : "btc_flat";
+  return b2;
 }
-function quantile(s, q) {
-  if (!s.length) return 0;
-  const p = (s.length - 1) * q, lo = Math.floor(p), hi = Math.ceil(p);
-  return s[lo] + (s[hi] - s[lo]) * (p - lo);
+function quantile(s2, q) {
+  if (!s2.length) return 0;
+  const p = (s2.length - 1) * q, lo = Math.floor(p), hi = Math.ceil(p);
+  return s2[lo] + (s2[hi] - s2[lo]) * (p - lo);
 }
 function aggregate(rows) {
   const g = /* @__PURE__ */ new Map();
@@ -23420,10 +23804,10 @@ function aggregate(rows) {
   const minN = num6("CRYPTO_SHADOW_STATS_MIN_N", 15), fav = num6("CRYPTO_SHADOW_FAVOR_MEDIAN_PCT", 0.5), avd = num6("CRYPTO_SHADOW_AVOID_MEDIAN_PCT", 1);
   return Array.from(g.entries()).map(([k, v]) => {
     const [strategy, dim, bucket] = k.split("|");
-    const s = v.slice().sort((a, b) => a - b);
-    const med = quantile(s, 0.5);
-    const verdict = s.length >= minN ? med > fav ? "favor" : med < -avd ? "avoid" : "learning" : "learning";
-    return { strategy, dim, bucket, n: s.length, medianNet: med, winRate: s.filter((x) => x > 0).length / s.length, verdict };
+    const s2 = v.slice().sort((a, b2) => a - b2);
+    const med = quantile(s2, 0.5);
+    const verdict = s2.length >= minN ? med > fav ? "favor" : med < -avd ? "avoid" : "learning" : "learning";
+    return { strategy, dim, bucket, n: s2.length, medianNet: med, winRate: s2.filter((x) => x > 0).length / s2.length, verdict };
   });
 }
 async function computeCryptoShadowStats(userId, force = false) {
@@ -23441,20 +23825,20 @@ async function computeCryptoShadowStats(userId, force = false) {
 }
 function adviceFor(stats, strategy, ctx) {
   const bs = bucketsOf(ctx);
-  const hits = stats.filter((s) => s.strategy === strategy && s.verdict !== "learning" && bs[s.dim] === s.bucket);
+  const hits = stats.filter((s2) => s2.strategy === strategy && s2.verdict !== "learning" && bs[s2.dim] === s2.bucket);
   if (!hits.length) return "learning";
-  const avoid = hits.filter((s) => s.verdict === "avoid");
-  const f = (s) => `${s.verdict}: ${s.dim} ${s.bucket} (n=${s.n}, median ${s.medianNet.toFixed(1)}%)`;
-  return `${avoid.length ? "avoid" : "favor"} \u2014 ${[...avoid, ...hits.filter((s) => s.verdict === "favor")].map(f).join("; ")}`.slice(0, 500);
+  const avoid = hits.filter((s2) => s2.verdict === "avoid");
+  const f = (s2) => `${s2.verdict}: ${s2.dim} ${s2.bucket} (n=${s2.n}, median ${s2.medianNet.toFixed(1)}%)`;
+  return `${avoid.length ? "avoid" : "favor"} \u2014 ${[...avoid, ...hits.filter((s2) => s2.verdict === "favor")].map(f).join("; ")}`.slice(0, 500);
 }
 async function getCryptoShadowStatsText(userId, max = 12) {
   try {
     const { SHADOW_ONLY_TESTS: SHADOW_ONLY_TESTS2 } = await Promise.resolve().then(() => (init_crypto_ports(), crypto_ports_exports));
-    const st = (await computeCryptoShadowStats(userId)).filter((s) => s.verdict !== "learning" && s.dim !== "all" && s.dim !== "hour" && !SHADOW_ONLY_TESTS2.has(s.strategy));
+    const st = (await computeCryptoShadowStats(userId)).filter((s2) => s2.verdict !== "learning" && s2.dim !== "all" && s2.dim !== "hour" && !SHADOW_ONLY_TESTS2.has(s2.strategy));
     if (!st.length) return "";
-    const top = st.sort((a, b) => Math.abs(b.medianNet) * Math.sqrt(b.n) - Math.abs(a.medianNet) * Math.sqrt(a.n)).slice(0, max);
+    const top = st.sort((a, b2) => Math.abs(b2.medianNet) * Math.sqrt(b2.n) - Math.abs(a.medianNet) * Math.sqrt(a.n)).slice(0, max);
     return `CRYPTO SHADOW EVIDENCE (virtual trades of every strategy, net of costs, judged by MEDIAN; advice only; 'short' rows are hypothetical \u2014 Base spot can't short):
-` + top.map((s) => `- ${s.strategy} ${s.verdict.toUpperCase()} when ${s.dim}=${s.bucket}: n=${s.n}, median ${s.medianNet >= 0 ? "+" : ""}${s.medianNet.toFixed(2)}%, win ${(s.winRate * 100).toFixed(0)}%`).join("\n");
+` + top.map((s2) => `- ${s2.strategy} ${s2.verdict.toUpperCase()} when ${s2.dim}=${s2.bucket}: n=${s2.n}, median ${s2.medianNet >= 0 ? "+" : ""}${s2.medianNet.toFixed(2)}%, win ${(s2.winRate * 100).toFixed(0)}%`).join("\n");
   } catch {
     return "";
   }
@@ -23526,14 +23910,14 @@ function aggregateAiJudge(rows) {
     for (const verdict of ["confirmed", "not_confirmed", "no_verdict"]) {
       const e = g.get(`${side}|${verdict}`);
       if (!e) continue;
-      const s = e.nets.slice().sort((a, b) => a - b);
+      const s2 = e.nets.slice().sort((a, b2) => a - b2);
       out.push({
         side,
         verdict,
-        n: s.length,
-        winRate: s.filter((x) => x > 0).length / s.length,
-        medianNet: quantile(s, 0.5),
-        avgR: e.rs.length ? e.rs.reduce((a, b) => a + b, 0) / e.rs.length : null
+        n: s2.length,
+        winRate: s2.filter((x) => x > 0).length / s2.length,
+        medianNet: quantile(s2, 0.5),
+        avgR: e.rs.length ? e.rs.reduce((a, b2) => a + b2, 0) / e.rs.length : null
       });
     }
   }
@@ -23564,12 +23948,12 @@ function summarizeJudgeCloses(rows) {
     const rv = r.r_multiple == null ? NaN : Number(r.r_multiple);
     if (Number.isFinite(rv)) rs.push(rv);
   }
-  const s = nets.slice().sort((a, b) => a - b);
+  const s2 = nets.slice().sort((a, b2) => a - b2);
   return {
-    n: s.length,
-    winRate: s.length ? s.filter((x) => x > 0).length / s.length : 0,
-    medianNet: s.length ? quantile(s, 0.5) : 0,
-    avgR: rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : null
+    n: s2.length,
+    winRate: s2.length ? s2.filter((x) => x > 0).length / s2.length : 0,
+    medianNet: s2.length ? quantile(s2, 0.5) : 0,
+    avgR: rs.length ? rs.reduce((a, b2) => a + b2, 0) / rs.length : null
   };
 }
 function strategyForm(rows, now = Date.now()) {
@@ -23594,7 +23978,7 @@ function buildJudgeEvidence(e) {
   if (e.strategy.n > 0) {
     let line = `Strategy ${e.strategy.name} overall in this lane: ${e.strategy.n} closed, ${Math.round(e.strategy.winRate * 100)}% wins, median ${_pct(e.strategy.medianNet)}, avg ${_r(e.strategy.avgR)}.`;
     if (e.strategy.last14 || e.strategy.prior14) {
-      const f = (s) => s ? `${s.n} closed, ${Math.round(s.winRate * 100)}% wins, median ${_pct(s.medianNet)}` : "no closes";
+      const f = (s2) => s2 ? `${s2.n} closed, ${Math.round(s2.winRate * 100)}% wins, median ${_pct(s2.medianNet)}` : "no closes";
       line += ` Recent form \u2014 last 14d: ${f(e.strategy.last14)}; prior 14d: ${f(e.strategy.prior14)}.`;
     }
     lines.push(line);
@@ -23602,7 +23986,7 @@ function buildJudgeEvidence(e) {
     lines.push(`Strategy ${e.strategy.name} overall in this lane: no closed shadow trades yet.`);
   }
   if (e.buckets.length) {
-    lines.push(`Bucket evidence for this setup: ${e.buckets.map((b) => `${b.verdict} \u2014 ${b.dim} ${b.bucket} (n=${b.n}, median ${_pct(b.medianNet)})`).join("; ")}.`);
+    lines.push(`Bucket evidence for this setup: ${e.buckets.map((b2) => `${b2.verdict} \u2014 ${b2.dim} ${b2.bucket} (n=${b2.n}, median ${_pct(b2.medianNet)})`).join("; ")}.`);
   }
   const c = e.context, parts = [];
   if (c.liquidityUsd != null && c.liquidityUsd > 0) parts.push(`liquidity ${_usd(c.liquidityUsd)}`);
@@ -23633,7 +24017,7 @@ async function collectJudgeEvidence(userId, args) {
     )).rows;
     const form = strategyForm(stratRows);
     const bs = bucketsOf(args.ctx);
-    const hits = args.stats.filter((s) => s.strategy === args.strategy && s.verdict !== "learning" && bs[s.dim] === s.bucket).map((s) => ({ verdict: s.verdict, dim: s.dim, bucket: s.bucket, n: s.n, medianNet: s.medianNet }));
+    const hits = args.stats.filter((s2) => s2.strategy === args.strategy && s2.verdict !== "learning" && bs[s2.dim] === s2.bucket).map((s2) => ({ verdict: s2.verdict, dim: s2.dim, bucket: s2.bucket, n: s2.n, medianNet: s2.medianNet }));
     return buildJudgeEvidence({
       pair: {
         underlying: args.underlying,
@@ -23683,7 +24067,7 @@ async function collectCryptoPlanEvidence(userId, args) {
     )).rows;
     const form = strategyForm(stratRows);
     const bs = bucketsOf(args.ctx);
-    const bucketEvidence = args.stats.filter((s) => s.strategy === args.strategy && s.verdict !== "learning" && bs[s.dim] === s.bucket).map((s) => ({ verdict: s.verdict, dim: s.dim, bucket: s.bucket, n: s.n, medianNet: s.medianNet }));
+    const bucketEvidence = args.stats.filter((s2) => s2.strategy === args.strategy && s2.verdict !== "learning" && bs[s2.dim] === s2.bucket).map((s2) => ({ verdict: s2.verdict, dim: s2.dim, bucket: s2.bucket, n: s2.n, medianNet: s2.medianNet }));
     return {
       pairHistory: {
         summary: toPlanSummary(summarizeJudgeCloses(pairRows)),
@@ -23917,18 +24301,18 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
     const side = buys.length > sells.length ? buys : sells.length > buys.length ? sells : [];
     const signals = results.filter((r) => r.decision === "signal" && r.direction && r.price);
     if (side.length >= 2) {
-      const comp = Math.round(side.reduce((s, r) => s + (r.score ?? 0), 0) / side.length);
+      const comp = Math.round(side.reduce((s2, r) => s2 + (r.score ?? 0), 0) / side.length);
       if (comp >= (cfg.compositeMinEdgeScore ?? 72)) signals.push({ ...side[0], decision: "signal", score: comp, strategy: "composite_autonomous", reasoning: `${side.length} runners agree` });
     }
     if (!signals.length) continue;
     const h1 = await deps.h1(symbol).catch(() => null);
     if (!h1 || !(h1.atr > 0)) continue;
-    const bars = oldestFirst(h1.bars), closes2 = bars.map((b) => b.c);
+    const bars = oldestFirst(h1.bars), closes2 = bars.map((b2) => b2.c);
     const h1Trend = trendOf(closes2, 9, 21);
     const h4Closes = closes2.filter((_, i) => (closes2.length - 1 - i) % 4 === 0);
     const h4Trend = trendOf(h4Closes, 5, 10);
     const ch1 = pctChange(bars, 1), ch24 = pctChange(bars, 24);
-    const vol24 = bars.slice(-24).reduce((a, b) => a + (b.v || 0) * (b.c || 0), 0);
+    const vol24 = bars.slice(-24).reduce((a, b2) => a + (b2.v || 0) * (b2.c || 0), 0);
     for (const sig2 of signals) {
       if (open.length >= MAX_OPEN2()) {
         capBlocked = true;
@@ -24030,7 +24414,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
             pairHistory: planEvidence?.pairHistory ?? null,
             strategyRecord: planEvidence?.strategyRecord ?? null,
             bucketEvidence: planEvidence?.bucketEvidence ?? null,
-            candlesNewestFirst: bars.slice().reverse().map((b) => ({ o: b.o, h: b.h, l: b.l, c: b.c })),
+            candlesNewestFirst: bars.slice().reverse().map((b2) => ({ o: b2.o, h: b2.h, l: b2.l, c: b2.c })),
             currentPrice: price
           }, planCycle, { strategyKeys: planStrategyKeys });
         } catch {
@@ -24051,6 +24435,22 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
       );
       const id = ins.rows[0]?.id;
       if (!id) continue;
+      void Promise.resolve().then(() => (init_candidate_stamps(), candidate_stamps_exports)).then(({ stampCandidate: stampCandidate2 }) => stampCandidate2({
+        userId,
+        lane: /sol/i.test(String(chain || "")) ? "sol" : "crypto",
+        symbol,
+        direction,
+        strategy: strat,
+        disposition: "entered",
+        bindingGate: "none",
+        entry: price,
+        stop,
+        target,
+        score: sig2.score ?? null,
+        context: { h1_trend: h1Trend, h4_trend: h4Trend, htf_aligned: aligned },
+        source: "crypto_shadow"
+      })).catch(() => {
+      });
       try {
         const { stampWinMind: stampWinMind2, strategyFamily: strategyFamily2, spreadFlag: spreadFlag2, classifyRegime: classifyRegime2, regimeWouldBlock: regimeWouldBlock2, confluenceScore: confluenceScore2 } = await Promise.resolve().then(() => (init_win_mind(), win_mind_exports));
         const regime = classifyRegime2({ h1Trend, h4Trend, atrPct: ctx.atr_pct });
@@ -24183,7 +24583,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
   }
   return { opened, closed, costFloorSkips, capBlocked, capOpen: open.length, capLimit: MAX_OPEN2() };
 }
-var num6, shadowAllEnabled, MAX_OPEN2, MAX_PER_STRAT, COOLDOWN_MS, EVERY_MS2, NOTIONAL, _ensured7, _statsCache, cryptoShadowAiJudgeOn, JUDGE_TIMEOUT_MS, NO_VERDICT, _judgeStatsCache, _pct, _r, _usd, toPlanSummary, _lastRun;
+var num6, shadowAllEnabled, MAX_OPEN2, MAX_PER_STRAT, COOLDOWN_MS, EVERY_MS2, NOTIONAL, _ensured8, _statsCache, cryptoShadowAiJudgeOn, JUDGE_TIMEOUT_MS, NO_VERDICT, _judgeStatsCache, _pct, _r, _usd, toPlanSummary, _lastRun;
 var init_crypto_shadow = __esm({
   "server/services/crypto-shadow.ts"() {
     "use strict";
@@ -24196,8 +24596,8 @@ var init_crypto_shadow = __esm({
     init_win_side_brain();
     init_win_side_lanes();
     init_defi_entry_truth();
-    num6 = (n, d) => {
-      const v = Number(process.env[n]);
+    num6 = (n2, d) => {
+      const v = Number(process.env[n2]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     shadowAllEnabled = () => process.env.CRYPTO_SHADOW_ALL !== "off";
@@ -24206,7 +24606,7 @@ var init_crypto_shadow = __esm({
     COOLDOWN_MS = () => num6("CRYPTO_SHADOW_COOLDOWN_MIN", 60) * 6e4;
     EVERY_MS2 = () => num6("CRYPTO_SHADOW_EVERY_MIN", 10) * 6e4;
     NOTIONAL = () => num6("CRYPTO_SHADOW_NOTIONAL_USD", 20);
-    _ensured7 = null;
+    _ensured8 = null;
     _statsCache = /* @__PURE__ */ new Map();
     cryptoShadowAiJudgeOn = () => process.env.CRYPTO_SHADOW_AI_JUDGE !== "off";
     JUDGE_TIMEOUT_MS = () => num6("CRYPTO_SHADOW_AI_JUDGE_TIMEOUT_MS", 3e4);
@@ -24215,7 +24615,7 @@ var init_crypto_shadow = __esm({
     _pct = (x) => `${x >= 0 ? "+" : ""}${x.toFixed(2)}%`;
     _r = (x) => x == null ? "n/a" : `${x >= 0 ? "+" : ""}${x.toFixed(2)}R`;
     _usd = (x) => x >= 1e9 ? `$${(x / 1e9).toFixed(1)}B` : x >= 1e6 ? `$${(x / 1e6).toFixed(1)}M` : x >= 1e3 ? `$${Math.round(x / 1e3)}k` : `$${Math.round(x)}`;
-    toPlanSummary = (s) => s.n ? { n: s.n, winRate: s.winRate, avgR: s.avgR, medianNetPct: s.medianNet } : { n: 0, winRate: null, avgR: null, medianNetPct: null };
+    toPlanSummary = (s2) => s2.n ? { n: s2.n, winRate: s2.winRate, avgR: s2.avgR, medianNetPct: s2.medianNet } : { n: 0, winRate: null, avgR: null, medianNetPct: null };
     _lastRun = /* @__PURE__ */ new Map();
   }
 });
@@ -24226,8 +24626,8 @@ __export(ensure_kalshi_perp_shadow_tables_exports, {
   ensureKalshiPerpShadowTables: () => ensureKalshiPerpShadowTables
 });
 function ensureKalshiPerpShadowTables() {
-  if (!_ensured8) {
-    _ensured8 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_shadow_trades (
+  if (!_ensured9) {
+    _ensured9 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_shadow_trades (
       id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL, ticker text NOT NULL, underlying text NOT NULL,
       direction text NOT NULL,
       entry_price double precision NOT NULL, entry_bid double precision, entry_ask double precision,
@@ -24246,18 +24646,18 @@ function ensureKalshiPerpShadowTables() {
       earnings_within_48h boolean, corporate_action_pending boolean, live_gate_blocked boolean,
       leverage_estimate double precision, tags text[], advice_at_entry text,
       closed_at timestamptz, exit_reason text, hold_minutes double precision, net_pct double precision, funding_paid_usd double precision)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_poc double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_vah double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_val double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS vp_position text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_verdict text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_confidence double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_model text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_failure text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS ai_judge_metered boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_model text NOT NULL DEFAULT 'legacy'`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS funding_estimate_usd double precision NOT NULL DEFAULT 0`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS stats_invalid_reason text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_virtual_equity_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS sa_mode text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_pct double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_gain_at_min double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS peak_loss_at_min double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS path_r jsonb`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS variant_id text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_favor boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_judge boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_plan boolean`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS gross_r_multiple double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS exit_model text NOT NULL DEFAULT 'legacy'`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_banked_at timestamptz`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_bank_price double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_bank_frac double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS partial_bank_gross_pct double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS legacy_same_exit_r double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS legacy_same_exit_pct double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_v2 text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_score_v2 double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_version text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS grade_v2_legs jsonb`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_context ADD COLUMN IF NOT EXISTS htf_state text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS exit_arm text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_shadow_trades ADD COLUMN IF NOT EXISTS entry_lane text`)).then(() => void 0).catch((e) => {
-      _ensured8 = null;
+      _ensured9 = null;
       throw e;
     });
   }
-  return _ensured8;
+  return _ensured9;
 }
-var _ensured8;
+var _ensured9;
 var init_ensure_kalshi_perp_shadow_tables = __esm({
   "server/services/ensure-kalshi-perp-shadow-tables.ts"() {
     "use strict";
     init_db();
-    _ensured8 = null;
+    _ensured9 = null;
   }
 });
 
@@ -24267,8 +24667,8 @@ __export(ensure_kalshi_weather_shadow_tables_exports, {
   ensureKalshiWeatherShadowTables: () => ensureKalshiWeatherShadowTables
 });
 function ensureKalshiWeatherShadowTables() {
-  if (!_ensured9) {
-    _ensured9 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_weather_shadow_trades (
+  if (!_ensured10) {
+    _ensured10 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_weather_shadow_trades (
       id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL DEFAULT 'weather_ensemble',
       city_code text NOT NULL, city_name text NOT NULL, series_ticker text NOT NULL,
       event_ticker text NOT NULL, ticker text NOT NULL, subtitle text,
@@ -24291,18 +24691,18 @@ function ensureKalshiWeatherShadowTables() {
       model_prob_pct double precision, market_ask_cents int, edge_cents double precision,
       spread_cents int, hour_utc int,
       closed_at timestamptz, exit_reason text, hold_minutes double precision, net_pct double precision)`)).then(() => void 0).catch((e) => {
-      _ensured9 = null;
+      _ensured10 = null;
       throw e;
     });
   }
-  return _ensured9;
+  return _ensured10;
 }
-var _ensured9;
+var _ensured10;
 var init_ensure_kalshi_weather_shadow_tables = __esm({
   "server/services/ensure-kalshi-weather-shadow-tables.ts"() {
     "use strict";
     init_db();
-    _ensured9 = null;
+    _ensured10 = null;
   }
 });
 
@@ -24312,8 +24712,8 @@ __export(ensure_kalshi_sports_shadow_tables_exports, {
   ensureKalshiSportsShadowTables: () => ensureKalshiSportsShadowTables
 });
 function ensureKalshiSportsShadowTables() {
-  if (!_ensured10) {
-    _ensured10 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_sports_shadow_trades (
+  if (!_ensured11) {
+    _ensured11 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_sports_shadow_trades (
       id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL DEFAULT 'sports_odds_benchmark',
       league text NOT NULL, series_ticker text NOT NULL,
       event_ticker text NOT NULL, ticker text NOT NULL, team text NOT NULL, opponent text,
@@ -24345,18 +24745,18 @@ function ensureKalshiSportsShadowTables() {
       opened int NOT NULL DEFAULT 0, resolved int NOT NULL DEFAULT 0,
       reasons jsonb NOT NULL DEFAULT '[]', league_diag jsonb NOT NULL DEFAULT '{}',
       created_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_sports_shadow_cycles_user_time ON kalshi_sports_shadow_cycles (user_id, created_at DESC)`)).then(() => void 0).catch((e) => {
-      _ensured10 = null;
+      _ensured11 = null;
       throw e;
     });
   }
-  return _ensured10;
+  return _ensured11;
 }
-var _ensured10;
+var _ensured11;
 var init_ensure_kalshi_sports_shadow_tables = __esm({
   "server/services/ensure-kalshi-sports-shadow-tables.ts"() {
     "use strict";
     init_db();
-    _ensured10 = null;
+    _ensured11 = null;
   }
 });
 
@@ -24366,8 +24766,8 @@ __export(ensure_kalshi_late_favorite_shadow_tables_exports, {
   ensureKalshiLateFavoriteShadowTables: () => ensureKalshiLateFavoriteShadowTables
 });
 function ensureKalshiLateFavoriteShadowTables() {
-  if (!_ensured11) {
-    _ensured11 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_late_favorite_shadow_trades (
+  if (!_ensured12) {
+    _ensured12 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_late_favorite_shadow_trades (
       id serial PRIMARY KEY, user_id int NOT NULL, strategy text NOT NULL DEFAULT 'late_window_favorite',
       category text NOT NULL, subject text NOT NULL, opponent text,
       league text, city_code text, city_name text,
@@ -24396,18 +24796,18 @@ function ensureKalshiLateFavoriteShadowTables() {
       maker_entry_cents int, maker_return_pct double precision,
       max_favorable_pct double precision, max_adverse_pct double precision,
       closed_at timestamptz, exit_reason text, hold_minutes double precision, net_pct double precision)`)).then(() => void 0).catch((e) => {
-      _ensured11 = null;
+      _ensured12 = null;
       throw e;
     });
   }
-  return _ensured11;
+  return _ensured12;
 }
-var _ensured11;
+var _ensured12;
 var init_ensure_kalshi_late_favorite_shadow_tables = __esm({
   "server/services/ensure-kalshi-late-favorite-shadow-tables.ts"() {
     "use strict";
     init_db();
-    _ensured11 = null;
+    _ensured12 = null;
   }
 });
 
@@ -24445,10 +24845,10 @@ __export(sol_follower_exports, {
   txInvolvesPumpFun: () => txInvolvesPumpFun,
   walletVerdict: () => walletVerdict
 });
-function decodeBase58(s) {
-  if (!s || typeof s !== "string") return null;
+function decodeBase58(s2) {
+  if (!s2 || typeof s2 !== "string") return null;
   const le = [0];
-  for (const ch of s) {
+  for (const ch of s2) {
     const v = B58_MAP.get(ch);
     if (v === void 0) return null;
     let carry = v;
@@ -24462,17 +24862,17 @@ function decodeBase58(s) {
       carry >>= 8;
     }
   }
-  let n = le.length;
-  while (n > 0 && le[n - 1] === 0) n--;
+  let n2 = le.length;
+  while (n2 > 0 && le[n2 - 1] === 0) n2--;
   let zeros = 0;
-  while (zeros < s.length && s[zeros] === "1") zeros++;
-  const out = new Uint8Array(zeros + n);
-  for (let i = 0; i < n; i++) out[zeros + n - 1 - i] = le[i];
+  while (zeros < s2.length && s2[zeros] === "1") zeros++;
+  const out = new Uint8Array(zeros + n2);
+  for (let i = 0; i < n2; i++) out[zeros + n2 - 1 - i] = le[i];
   return out;
 }
-function isValidSolanaAddress(s) {
-  if (typeof s !== "string") return false;
-  const t = s.trim();
+function isValidSolanaAddress(s2) {
+  if (typeof s2 !== "string") return false;
+  const t = s2.trim();
   if (t.length < 32 || t.length > 44) return false;
   const decoded = decodeBase58(t);
   return !!decoded && decoded.length === 32;
@@ -24505,11 +24905,11 @@ function parseLeaderEvents(tx, wallet) {
   const pumpInvolved = txInvolvesPumpFun(tx);
   const balOf = (list) => {
     const m = /* @__PURE__ */ new Map();
-    for (const b of list ?? []) {
-      const owner = b?.owner ?? (typeof b?.accountIndex === "number" ? keys[b.accountIndex] : void 0);
+    for (const b2 of list ?? []) {
+      const owner = b2?.owner ?? (typeof b2?.accountIndex === "number" ? keys[b2.accountIndex] : void 0);
       if (owner !== wallet) continue;
-      const amt = Number(b?.uiTokenAmount?.uiAmount ?? 0) || 0;
-      m.set(b.mint, amt);
+      const amt = Number(b2?.uiTokenAmount?.uiAmount ?? 0) || 0;
+      m.set(b2.mint, amt);
     }
     return m;
   };
@@ -24559,21 +24959,21 @@ function blendRealizedPct(realizedPct, closeFractionOfOriginal, grossPctAtClose)
 function finalGrossPct(realizedPct, remainingFraction, grossPctAtClose) {
   return realizedPct + remainingFraction * grossPctAtClose;
 }
-function walletVerdict(s) {
-  const wr = s.trades > 0 ? s.wins / s.trades : 0;
-  if (s.trades < 10) return { verdict: "learning", line: `Learning \u2014 only ${s.trades} closed mirror${s.trades === 1 ? "" : "s"} so far; too early to judge this wallet.` };
-  const noLosingWeek = s.weeklyNetPct.length > 0 && s.weeklyNetPct.every((w) => w >= 0);
-  if (s.trades >= FOLLOWER_LIVE_BAR.trades && wr >= FOLLOWER_LIVE_BAR.winRate && s.avgNetPct > 0 && noLosingWeek) {
-    return { verdict: "proven", line: `Proven so far \u2014 clears the go-live bar (${s.trades} mirrors, ${Math.round(wr * 100)}% wins, avg ${s.avgNetPct >= 0 ? "+" : ""}${s.avgNetPct.toFixed(1)}% net).` };
+function walletVerdict(s2) {
+  const wr = s2.trades > 0 ? s2.wins / s2.trades : 0;
+  if (s2.trades < 10) return { verdict: "learning", line: `Learning \u2014 only ${s2.trades} closed mirror${s2.trades === 1 ? "" : "s"} so far; too early to judge this wallet.` };
+  const noLosingWeek = s2.weeklyNetPct.length > 0 && s2.weeklyNetPct.every((w) => w >= 0);
+  if (s2.trades >= FOLLOWER_LIVE_BAR.trades && wr >= FOLLOWER_LIVE_BAR.winRate && s2.avgNetPct > 0 && noLosingWeek) {
+    return { verdict: "proven", line: `Proven so far \u2014 clears the go-live bar (${s2.trades} mirrors, ${Math.round(wr * 100)}% wins, avg ${s2.avgNetPct >= 0 ? "+" : ""}${s2.avgNetPct.toFixed(1)}% net).` };
   }
-  if (s.trades >= FOLLOWER_LIVE_BAR.trades && s.avgNetPct < 0 && wr <= FOLLOWER_LIVE_BAR.winRate) {
-    return { verdict: "losing", line: `Losing \u2014 ${s.trades} mirrors at ${Math.round(wr * 100)}% wins and ${s.avgNetPct.toFixed(1)}% average net. Copying this wallet has cost money on paper.` };
+  if (s2.trades >= FOLLOWER_LIVE_BAR.trades && s2.avgNetPct < 0 && wr <= FOLLOWER_LIVE_BAR.winRate) {
+    return { verdict: "losing", line: `Losing \u2014 ${s2.trades} mirrors at ${Math.round(wr * 100)}% wins and ${s2.avgNetPct.toFixed(1)}% average net. Copying this wallet has cost money on paper.` };
   }
-  return { verdict: "proving", line: `Proving \u2014 ${s.trades}/${FOLLOWER_LIVE_BAR.trades} mirrors toward the bar, ${Math.round(wr * 100)}% wins, avg ${s.avgNetPct >= 0 ? "+" : ""}${s.avgNetPct.toFixed(1)}% net.` };
+  return { verdict: "proving", line: `Proving \u2014 ${s2.trades}/${FOLLOWER_LIVE_BAR.trades} mirrors toward the bar, ${Math.round(wr * 100)}% wins, avg ${s2.avgNetPct >= 0 ? "+" : ""}${s2.avgNetPct.toFixed(1)}% net.` };
 }
 function ensureSolFollowerTables() {
-  if (!_ensured12) {
-    _ensured12 = (async () => {
+  if (!_ensured13) {
+    _ensured13 = (async () => {
       await pool.query(`CREATE TABLE IF NOT EXISTS sol_follower_wallets (
         id serial PRIMARY KEY, user_id int NOT NULL, wallet text NOT NULL, label text,
         last_signature text, last_polled_at timestamptz,
@@ -24597,11 +24997,11 @@ function ensureSolFollowerTables() {
         entry_lag_sec double precision, action text NOT NULL, detail text,
         UNIQUE (user_id, signature, mint, side))`);
     })().catch((e) => {
-      _ensured12 = null;
+      _ensured13 = null;
       throw e;
     });
   }
-  return _ensured12;
+  return _ensured13;
 }
 async function listFollowedWallets(userId) {
   await ensureSolFollowerTables();
@@ -24989,7 +25389,7 @@ async function getSolFollowerReport(userId) {
       wallet: w.wallet,
       label: w.label,
       openCount: open.filter((o) => o.leader_wallet === w.wallet).length,
-      avgEntryLagSec: lags.length ? lags.reduce((a, b) => a + b, 0) / lags.length : null,
+      avgEntryLagSec: lags.length ? lags.reduce((a, b2) => a + b2, 0) / lags.length : null,
       verdict: v.verdict,
       verdictLine: v.line
     };
@@ -24999,12 +25399,12 @@ async function getSolFollowerReport(userId) {
     sizeSol: FOLLOWER_SIZE_SOL,
     maxEventAgeSec: FOLLOWER_MAX_EVENT_AGE_SEC,
     bar: FOLLOWER_LIVE_BAR,
-    wallets: wallets.map((w) => ({ ...w, score: scores.find((s) => s.wallet === w.wallet) })),
+    wallets: wallets.map((w) => ({ ...w, score: scores.find((s2) => s2.wallet === w.wallet) })),
     open,
     recentClosed: recent
   };
 }
-var _envInt, _envNum, solFollowerShadowOn, FOLLOWER_POLL_MS, FOLLOWER_MAX_EVENT_AGE_SEC, FOLLOWER_SIZE_SOL, FOLLOWER_MAX_OPEN, FOLLOWER_MAX_PER_WALLET, FOLLOWER_TP_PCT, FOLLOWER_SL_PCT, FOLLOWER_MAX_HOLD_MIN, PUMP_FUN_PROGRAM_ID, WSOL_MINT, B58_ALPHABET, B58_MAP, keyStr, FOLLOWER_LIVE_BAR, _ensured12, _solUsdCache, _backoff, _started2, _tickRunning;
+var _envInt, _envNum, solFollowerShadowOn, FOLLOWER_POLL_MS, FOLLOWER_MAX_EVENT_AGE_SEC, FOLLOWER_SIZE_SOL, FOLLOWER_MAX_OPEN, FOLLOWER_MAX_PER_WALLET, FOLLOWER_TP_PCT, FOLLOWER_SL_PCT, FOLLOWER_MAX_HOLD_MIN, PUMP_FUN_PROGRAM_ID, WSOL_MINT, B58_ALPHABET, B58_MAP, keyStr, FOLLOWER_LIVE_BAR, _ensured13, _solUsdCache, _backoff, _started2, _tickRunning;
 var init_sol_follower = __esm({
   "server/services/sol-follower.ts"() {
     "use strict";
@@ -25012,12 +25412,12 @@ var init_sol_follower = __esm({
     init_crash_heartbeat();
     init_paper_costs();
     init_trail_brain();
-    _envInt = (n, d) => {
-      const v = Number(process.env[n]);
+    _envInt = (n2, d) => {
+      const v = Number(process.env[n2]);
       return Number.isFinite(v) && v > 0 ? Math.floor(v) : d;
     };
-    _envNum = (n, d) => {
-      const v = Number(process.env[n]);
+    _envNum = (n2, d) => {
+      const v = Number(process.env[n2]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     solFollowerShadowOn = () => process.env.SOL_FOLLOWER_SHADOW !== "off";
@@ -25035,7 +25435,7 @@ var init_sol_follower = __esm({
     B58_MAP = new Map(Array.from(B58_ALPHABET).map((c, i) => [c, i]));
     keyStr = (k) => typeof k === "string" ? k : k?.pubkey ?? "";
     FOLLOWER_LIVE_BAR = { trades: 50, winRate: 0.4 };
-    _ensured12 = null;
+    _ensured13 = null;
     _solUsdCache = null;
     _backoff = /* @__PURE__ */ new Map();
     _started2 = false;
@@ -25432,8 +25832,8 @@ __export(shadow_ledger_exports, {
   shadowLedgerSummary: () => shadowLedgerSummary
 });
 function ensureShadowLedger() {
-  if (!_ensured13) {
-    _ensured13 = (async () => {
+  if (!_ensured14) {
+    _ensured14 = (async () => {
       try {
         const { ensurePaperTable: ensurePaperTable2 } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
         await ensurePaperTable2();
@@ -25486,11 +25886,11 @@ function ensureShadowLedger() {
       }
       await pool.query(VIEW_SQL);
     })().catch((e) => {
-      _ensured13 = null;
+      _ensured14 = null;
       throw e;
     });
   }
-  return _ensured13;
+  return _ensured14;
 }
 async function shadowLedgerSummary(userId, days = 30) {
   await ensureShadowLedger();
@@ -25509,7 +25909,7 @@ async function shadowLedgerSummary(userId, days = 30) {
   ]);
   return { days, bySource, bySession, byDirection, best: slices.slice(0, 10), worst: slices.slice(-10).reverse(), h4Alignment: alignment };
 }
-var SESSION_SQL, VIEW_SQL, _ensured13;
+var SESSION_SQL, VIEW_SQL, _ensured14;
 var init_shadow_ledger = __esm({
   "server/services/shadow-ledger.ts"() {
     "use strict";
@@ -25718,7 +26118,7 @@ CREATE OR REPLACE VIEW shadow_ledger AS
     FROM polymarket_shadow_trades p
    WHERE p.status = 'closed' AND p.return_pct IS NOT NULL AND p.exclude_from_stats IS NOT TRUE
 `;
-    _ensured13 = null;
+    _ensured14 = null;
   }
 });
 
@@ -25738,8 +26138,8 @@ __export(shadow_lesson_gate_exports, {
   studioShadowLessonsOn: () => studioShadowLessonsOn
 });
 function ensureShadowLessonBlocksTable() {
-  if (!_ensured14) {
-    _ensured14 = pool.query(`CREATE TABLE IF NOT EXISTS shadow_lesson_blocks (
+  if (!_ensured15) {
+    _ensured15 = pool.query(`CREATE TABLE IF NOT EXISTS shadow_lesson_blocks (
       id serial PRIMARY KEY,
       lane text NOT NULL,
       user_id int NOT NULL,
@@ -25751,13 +26151,13 @@ function ensureShadowLessonBlocksTable() {
       median_pct double precision,
       reason text NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS shadow_lesson_blocks_lane_user_at ON shadow_lesson_blocks (lane, user_id, created_at DESC)`)).then(() => void 0).catch((e) => {
-      _ensured14 = null;
+      _ensured15 = null;
       throw e;
     });
   }
-  return _ensured14;
+  return _ensured15;
 }
-async function logShadowLessonBlock(b) {
+async function logShadowLessonBlock(b2) {
   try {
     await ensureShadowLessonBlocksTable();
     const throttleMin = Math.max(0, Number(process.env.SHADOW_LESSON_BLOCK_LOG_THROTTLE_MIN ?? 60) || 0);
@@ -25768,31 +26168,31 @@ async function logShadowLessonBlock(b) {
           SELECT 1 FROM shadow_lesson_blocks
            WHERE lane=$1 AND user_id=$2 AND strategy_key=$3 AND bucket=$4
              AND created_at > now() - ($10 || ' minutes')::interval)`,
-      [b.lane, b.userId, b.strategyKey, b.bucket, b.n ?? null, b.winRate ?? null, b.avgR ?? null, b.medianPct ?? null, String(b.reason).slice(0, 500), String(throttleMin)]
+      [b2.lane, b2.userId, b2.strategyKey, b2.bucket, b2.n ?? null, b2.winRate ?? null, b2.avgR ?? null, b2.medianPct ?? null, String(b2.reason).slice(0, 500), String(throttleMin)]
     );
   } catch (e) {
     console.error("[shadow-lesson-gate] block log failed (non-fatal):", e?.message || e);
   }
 }
-function promotionBarLoser(s) {
-  if (!s || !(s.trades >= 50)) return false;
-  if (!(s.avgR <= -0.2)) return false;
-  const wr = s.trades > 0 ? s.wins / s.trades : 0;
+function promotionBarLoser(s2) {
+  if (!s2 || !(s2.trades >= 50)) return false;
+  if (!(s2.avgR <= -0.2)) return false;
+  const wr = s2.trades > 0 ? s2.wins / s2.trades : 0;
   if (!(wr <= 0.4)) return false;
-  if (s.weeklyR && s.weeklyR.length && !s.weeklyR.every((r) => r <= 0)) return false;
+  if (s2.weeklyR && s2.weeklyR.length && !s2.weeklyR.every((r) => r <= 0)) return false;
   return true;
 }
 function matchingAvoidBucket(stats, strategy, buckets, opts = {}) {
   if (opts.includeAll !== false) {
-    const all = stats.find((s) => s.strategy === strategy && s.dim === "all" && s.verdict === "avoid");
+    const all = stats.find((s2) => s2.strategy === strategy && s2.dim === "all" && s2.verdict === "avoid");
     if (all) return all;
   }
-  return stats.find((s) => s.strategy === strategy && s.verdict === "avoid" && buckets[s.dim] === s.bucket) ?? null;
+  return stats.find((s2) => s2.strategy === strategy && s2.verdict === "avoid" && buckets[s2.dim] === s2.bucket) ?? null;
 }
-function studioDeploymentProvenLosing(s) {
-  if (!s || !(s.rTrades >= 30)) return false;
-  if (s.avgR == null || !(s.avgR <= -0.2)) return false;
-  const wr = s.rTrades > 0 ? s.wins / s.rTrades : 0;
+function studioDeploymentProvenLosing(s2) {
+  if (!s2 || !(s2.rTrades >= 30)) return false;
+  if (s2.avgR == null || !(s2.avgR <= -0.2)) return false;
+  const wr = s2.rTrades > 0 ? s2.wins / s2.rTrades : 0;
   return wr <= 0.4;
 }
 async function getSolShadowLessonVerdicts(userId, force = false) {
@@ -25870,7 +26270,7 @@ async function getSolFollowerLessonVerdict(userId, force = false) {
   _followerCache.set(userId, { at: Date.now(), verdict });
   return verdict;
 }
-var solShadowLessonsOn, cryptoShadowLessonsOn, studioShadowLessonsOn, fxModelsLessonGateOn, _ensured14, _solCache, _followerCache;
+var solShadowLessonsOn, cryptoShadowLessonsOn, studioShadowLessonsOn, fxModelsLessonGateOn, _ensured15, _solCache, _followerCache;
 var init_shadow_lesson_gate = __esm({
   "server/services/shadow-lesson-gate.ts"() {
     "use strict";
@@ -25879,7 +26279,7 @@ var init_shadow_lesson_gate = __esm({
     cryptoShadowLessonsOn = () => process.env.CRYPTO_SHADOW_LESSONS !== "off";
     studioShadowLessonsOn = () => process.env.STUDIO_SHADOW_LESSONS !== "off";
     fxModelsLessonGateOn = () => process.env.FX_MODELS_LESSON_GATE !== "off";
-    _ensured14 = null;
+    _ensured15 = null;
     _solCache = /* @__PURE__ */ new Map();
     _followerCache = /* @__PURE__ */ new Map();
   }
@@ -26055,8 +26455,8 @@ var init_fx_guard_explore = __esm({
     init_brain_self_teaching();
     fxGuardExploreOn = () => process.env.FX_GUARD_EXPLORE !== "off";
     fxGuardExploreDailyCap = () => {
-      const n = Number(process.env.FX_GUARD_EXPLORE_DAILY_CAP ?? 3);
-      return Number.isFinite(n) ? Math.max(0, Math.min(20, Math.floor(n))) : 3;
+      const n2 = Number(process.env.FX_GUARD_EXPLORE_DAILY_CAP ?? 3);
+      return Number.isFinite(n2) ? Math.max(0, Math.min(20, Math.floor(n2))) : 3;
     };
     FX_GUARD_STARVED_MS = 48 * 60 * 60 * 1e3;
     H4_BIAS_MAX_AGE_MS = 2 * 60 * 60 * 1e3;
@@ -26249,25 +26649,25 @@ function resolveShadows(userId, symbol, bars) {
         [userId, sym]
       );
       const _now = Date.now();
-      const _last = bars.length ? Math.max(...bars.map((b) => b.timestamp)) : 0;
+      const _last = bars.length ? Math.max(...bars.map((b2) => b2.timestamp)) : 0;
       const _shift = _last > _now + 6e4 ? Math.round((_last - _now) / 36e5) * 36e5 : 0;
-      const _bars = bars.map((b) => ({ ...b, timestamp: b.timestamp - _shift })).filter((b) => b.timestamp + 15 * 6e4 <= _now).sort((a, b) => a.timestamp - b.timestamp);
-      for (const s of r.rows) {
-        const opened = new Date(s.created_at).getTime();
-        const buy = s.direction === "BUY";
+      const _bars = bars.map((b2) => ({ ...b2, timestamp: b2.timestamp - _shift })).filter((b2) => b2.timestamp + 15 * 6e4 <= _now).sort((a, b2) => a.timestamp - b2.timestamp);
+      for (const s2 of r.rows) {
+        const opened = new Date(s2.created_at).getTime();
+        const buy = s2.direction === "BUY";
         let outcome = null;
         const wsOn = winSideBrainOn();
         const exc = newExcursionState();
-        for (const b of _bars) {
-          if (!(b.timestamp >= opened)) continue;
-          if (wsOn && s.entry > 0) {
-            const atMin = (b.timestamp - opened) / 6e4;
-            const gainPct = buy ? (b.high - s.entry) / s.entry * 100 : (s.entry - b.low) / s.entry * 100;
-            const advPct = buy ? (s.entry - b.low) / s.entry * 100 : (b.high - s.entry) / s.entry * 100;
+        for (const b2 of _bars) {
+          if (!(b2.timestamp >= opened)) continue;
+          if (wsOn && s2.entry > 0) {
+            const atMin = (b2.timestamp - opened) / 6e4;
+            const gainPct = buy ? (b2.high - s2.entry) / s2.entry * 100 : (s2.entry - b2.low) / s2.entry * 100;
+            const advPct = buy ? (s2.entry - b2.low) / s2.entry * 100 : (b2.high - s2.entry) / s2.entry * 100;
             observeExcursionCandle(exc, { atMin, gainPct: Math.max(gainPct, 0), adversePct: Math.max(advPct, 0), closeR: null });
           }
-          const hitSL = buy ? b.low <= s.stop_loss : b.high >= s.stop_loss;
-          const hitTP = buy ? b.high >= s.take_profit : b.low <= s.take_profit;
+          const hitSL = buy ? b2.low <= s2.stop_loss : b2.high >= s2.stop_loss;
+          const hitTP = buy ? b2.high >= s2.take_profit : b2.low <= s2.take_profit;
           if (hitSL) {
             outcome = "loss";
             break;
@@ -26280,7 +26680,7 @@ function resolveShadows(userId, symbol, bars) {
         let status = outcome;
         if (!status && Date.now() - opened > EXPIRE_MS) status = "expired";
         if (!status) continue;
-        const rr = Math.abs(s.take_profit - s.entry) / (Math.abs(s.entry - s.stop_loss) || 1);
+        const rr = Math.abs(s2.take_profit - s2.entry) / (Math.abs(s2.entry - s2.stop_loss) || 1);
         const finalR = status === "win" ? rr : status === "loss" ? -1 : 0;
         await pool2.query(
           `UPDATE brain_shadow_trades SET status=$1, r_multiple=$2, resolved_at=now(),
@@ -26289,7 +26689,7 @@ function resolveShadows(userId, symbol, bars) {
           [
             status,
             finalR,
-            s.id,
+            s2.id,
             wsOn ? exc.peakGainPct : null,
             wsOn ? exc.peakLossPct : null,
             wsOn ? exc.peakGainAtMin : null,
@@ -26297,10 +26697,10 @@ function resolveShadows(userId, symbol, bars) {
             wsOn ? JSON.stringify(withCloseCheckpoint(exc.pathR, finalR) ?? {}) : null
           ]
         );
-        if (!r.rows.some((o) => o.direction === s.direction && o.id !== s.id && !o._resolvedNow)) {
-          _openKeys.delete(`${userId}|${sym}|${s.direction}`);
+        if (!r.rows.some((o) => o.direction === s2.direction && o.id !== s2.id && !o._resolvedNow)) {
+          _openKeys.delete(`${userId}|${sym}|${s2.direction}`);
         }
-        s._resolvedNow = true;
+        s2._resolvedNow = true;
         _statsAt = 0;
       }
     } catch (_) {
@@ -26333,8 +26733,8 @@ function getShadowSessionStat(userId, symbol, session2) {
   const sym = norm2(symbol);
   let hit = null;
   _stats.forEach((v, k) => {
-    const [u, s, sess] = k.split("|");
-    if (Number(u) === userId && s === sym && sameSession(sess, session2)) {
+    const [u, s2, sess] = k.split("|");
+    if (Number(u) === userId && s2 === sym && sameSession(sess, session2)) {
       hit = hit ? { wins: hit.wins + v.wins, losses: hit.losses + v.losses } : { ...v };
     }
   });
@@ -26366,7 +26766,7 @@ var init_brain_shadow = __esm({
     STATS_TTL_MS = 10 * 6e4;
     EXPIRE_MS = 24 * 36e5;
     LOOKBACK_DAYS2 = 60;
-    norm2 = (s) => String(s || "").toUpperCase().replace("/", "");
+    norm2 = (s2) => String(s2 || "").toUpperCase().replace("/", "");
     SHADOW_WEIGHT = () => {
       const w = Number(process.env.BRAIN_SHADOW_WEIGHT ?? 0.5);
       return Number.isFinite(w) && w >= 0 ? w : 0.5;
@@ -26584,7 +26984,7 @@ function scoreFxPair(i, w = rulesWeights()) {
   t.brain = i.brainEdge == null ? 0 : Math.max(-w.brainCap, Math.min(w.brainCap, i.brainEdge / 2));
   t.pace = i.pace === "FOCUS" ? w.paceFocus : 0;
   t.model = !i.model || i.model.n < 20 || !(i.model.avgR > 0) ? 0 : String(i.model.direction).toUpperCase() === direction ? w.modelAgree : w.modelOppose;
-  const raw = Object.values(t).reduce((a, b) => a + b, 0);
+  const raw = Object.values(t).reduce((a, b2) => a + b2, 0);
   const score = Math.max(0, Math.min(99, Math.round(raw)));
   let skip = null;
   if (!i.h1 && !i.h4) skip = "no_htf_data";
@@ -26636,8 +27036,8 @@ function mt5RiskPctSizingEnabled(env = process.env) {
   return env.MT5_RISK_PCT_SIZING !== "off";
 }
 function resolveRiskPercentPerTrade(config) {
-  const n = Number(config?.riskPercentPerTrade);
-  return Number.isFinite(n) && n > 0 && n <= 100 ? n : MT5_RISK_PCT_DEFAULT;
+  const n2 = Number(config?.riskPercentPerTrade);
+  return Number.isFinite(n2) && n2 > 0 && n2 <= 100 ? n2 : MT5_RISK_PCT_DEFAULT;
 }
 function computeRiskPctLot(input) {
   const equity = Number(input.equity);
@@ -26682,9 +27082,9 @@ var init_mt5_risk_sizing = __esm({
 
 // server/utils/candleNormalize.ts
 function toEpochSeconds(t) {
-  const n = typeof t === "string" ? Number(t) : t;
-  if (typeof n !== "number" || !Number.isFinite(n) || n <= 0) return 0;
-  return n > 1e11 ? Math.floor(n / 1e3) : Math.floor(n);
+  const n2 = typeof t === "string" ? Number(t) : t;
+  if (typeof n2 !== "number" || !Number.isFinite(n2) || n2 <= 0) return 0;
+  return n2 > 1e11 ? Math.floor(n2 / 1e3) : Math.floor(n2);
 }
 var init_candleNormalize = __esm({
   "server/utils/candleNormalize.ts"() {
@@ -26737,14 +27137,14 @@ function tlCandleVariants(symbol) {
   return out;
 }
 function priceDecimals(symbol) {
-  const s = String(symbol || "").toUpperCase().split(".")[0].replace(/[^A-Z0-9]/g, "");
-  if (/^XAU/.test(s)) return 2;
-  if (/^XAG/.test(s)) return 3;
-  if (/^(US30|DJ30|WS30|US100|NAS100|USTEC|US500|SPX500|GER40|DE40|UK100|JP225|AUS200|HK50|FRA40|EU50)/.test(s)) return 2;
-  if (/^(BTC|ETH|SOL|LTC|XRP)/.test(s)) return 2;
-  if (/^(USOIL|UKOIL|WTI|XTI|BRENT)/.test(s)) return 2;
-  if (/^(NGAS|NATGAS|XNG)/.test(s)) return 3;
-  if (/JPY/.test(s)) return 3;
+  const s2 = String(symbol || "").toUpperCase().split(".")[0].replace(/[^A-Z0-9]/g, "");
+  if (/^XAU/.test(s2)) return 2;
+  if (/^XAG/.test(s2)) return 3;
+  if (/^(US30|DJ30|WS30|US100|NAS100|USTEC|US500|SPX500|GER40|DE40|UK100|JP225|AUS200|HK50|FRA40|EU50)/.test(s2)) return 2;
+  if (/^(BTC|ETH|SOL|LTC|XRP)/.test(s2)) return 2;
+  if (/^(USOIL|UKOIL|WTI|XTI|BRENT)/.test(s2)) return 2;
+  if (/^(NGAS|NATGAS|XNG)/.test(s2)) return 3;
+  if (/JPY/.test(s2)) return 3;
   return 5;
 }
 function roundToTick(symbol, v) {
@@ -27063,7 +27463,7 @@ async function warmTradeLockerConnection(connection) {
 async function tlAccountRiskGuard(service, connection, signal) {
   if (process.env.TL_RISK_GUARD_DISABLED === "true") return {};
   const connKey = String(connection.id ?? connection.accountId);
-  const norm4 = (s) => String(s || "").toUpperCase().split(".")[0].replace(/[^A-Z0-9]/g, "");
+  const norm4 = (s2) => String(s2 || "").toUpperCase().split(".")[0].replace(/[^A-Z0-9]/g, "");
   const want = norm4(signal.symbol);
   let equity;
   try {
@@ -27105,8 +27505,8 @@ async function tlAccountRiskGuard(service, connection, signal) {
   }
   if (!want) return { block: "order has no symbol" };
   const held = positions.find((p) => {
-    const s = norm4(p.symbol);
-    return s === want || s.startsWith(want) || s.length >= 6 && want.startsWith(s);
+    const s2 = norm4(p.symbol);
+    return s2 === want || s2.startsWith(want) || s2.length >= 6 && want.startsWith(s2);
   });
   if (held) return { block: `already holding ${held.symbol} ${String(held.side || "").toUpperCase()} ${held.qty} on this account (one position per pair)` };
   try {
@@ -27127,7 +27527,7 @@ async function tlAccountRiskGuard(service, connection, signal) {
   const scale = equity / 1e5;
   const perOrder = Math.min(Number(process.env.TL_MAX_LOT_PER_ORDER ?? 5) || Infinity, (Number(process.env.TL_MAX_LOT_PER_100K ?? 10) || Infinity) * scale);
   const openCap = Math.min(Number(process.env.TL_MAX_OPEN_LOTS ?? 6) || Infinity, (Number(process.env.TL_MAX_OPEN_LOTS_PER_100K ?? 12) || Infinity) * scale);
-  const openLots = positions.reduce((s, p) => s + (Number(p.qty) || 0), 0);
+  const openLots = positions.reduce((s2, p) => s2 + (Number(p.qty) || 0), 0);
   const room = Math.floor(Math.min(perOrder, openCap - openLots) * 100) / 100;
   if (!(room >= 0.01)) {
     return { block: `open lots ${openLots.toFixed(2)} already at the ${openCap.toFixed(2)}-lot cap for this account size` };
@@ -27384,9 +27784,9 @@ var init_tradelocker = __esm({
     SERVICE_CACHE_TTL = 50 * 60 * 1e3;
     TL_CANDLE_SYMBOL_ALIASES = {
       "XAUUSD": ["GOLD", "XAU/USD"],
-      "NAS100": INDEX_SYMBOL_ALIASES.NAS100.filter((n) => n !== "NAS100"),
-      "US30": INDEX_SYMBOL_ALIASES.US30.filter((n) => n !== "US30"),
-      "US500": INDEX_SYMBOL_ALIASES.US500.filter((n) => n !== "US500")
+      "NAS100": INDEX_SYMBOL_ALIASES.NAS100.filter((n2) => n2 !== "NAS100"),
+      "US30": INDEX_SYMBOL_ALIASES.US30.filter((n2) => n2 !== "US30"),
+      "US500": INDEX_SYMBOL_ALIASES.US500.filter((n2) => n2 !== "US500")
     };
     rejectPauseUntil = /* @__PURE__ */ new Map();
     REJECT_PAUSE_MS = Number(process.env.TL_REJECT_PAUSE_MINUTES ?? 15) * 6e4;
@@ -27662,8 +28062,8 @@ var init_tradelocker = __esm({
         }
       }
       /** Normalize a label for fuzzy matching: lowercase, strip all non-alphanumerics */
-      normLabel(s) {
-        return (s ?? "").toString().toLowerCase().replace(/[^a-z0-9]/g, "");
+      normLabel(s2) {
+        return (s2 ?? "").toString().toLowerCase().replace(/[^a-z0-9]/g, "");
       }
       /** Finds the value in a flat state-data array for a column matching any candidate id/title.
        *  Matching is normalized (case/space/punctuation-insensitive) with exact-first then substring. */
@@ -27674,8 +28074,8 @@ var init_tradelocker = __esm({
             (c) => this.normLabel(c?.id) === cand || this.normLabel(c?.title) === cand
           );
           if (idx >= 0 && data[idx] != null) {
-            const n = parseFloat(data[idx]);
-            if (!isNaN(n)) return n;
+            const n2 = parseFloat(data[idx]);
+            if (!isNaN(n2)) return n2;
           }
         }
         for (const cand of normCands) {
@@ -27684,8 +28084,8 @@ var init_tradelocker = __esm({
             return id && (id === cand || id.includes(cand)) || title && (title === cand || title.includes(cand));
           });
           if (idx >= 0 && data[idx] != null) {
-            const n = parseFloat(data[idx]);
-            if (!isNaN(n)) return n;
+            const n2 = parseFloat(data[idx]);
+            if (!isNaN(n2)) return n2;
           }
         }
         return null;
@@ -27698,8 +28098,8 @@ var init_tradelocker = __esm({
           let k = keys.find((key) => this.normLabel(key) === cand);
           if (!k) k = keys.find((key) => this.normLabel(key).includes(cand));
           if (k && obj[k] != null) {
-            const n = parseFloat(obj[k]);
-            if (!isNaN(n)) return n;
+            const n2 = parseFloat(obj[k]);
+            if (!isNaN(n2)) return n2;
           }
         }
         return null;
@@ -28283,14 +28683,14 @@ var init_tradelocker = __esm({
         }
         const histData = await histResp.json();
         const bars = histData.d?.barDetails || histData.d?.bars || histData.barDetails || histData.bars || [];
-        return bars.map((b) => ({
-          t: toEpochSeconds(b.t ?? b.time ?? b.timestamp ?? 0),
-          o: b.o ?? b.open ?? 0,
-          h: b.h ?? b.high ?? 0,
-          l: b.l ?? b.low ?? 0,
-          c: b.c ?? b.close ?? 0,
-          v: b.v ?? b.volume ?? 0
-        })).sort((a, b) => a.t - b.t);
+        return bars.map((b2) => ({
+          t: toEpochSeconds(b2.t ?? b2.time ?? b2.timestamp ?? 0),
+          o: b2.o ?? b2.open ?? 0,
+          h: b2.h ?? b2.high ?? 0,
+          l: b2.l ?? b2.low ?? 0,
+          c: b2.c ?? b2.close ?? 0,
+          v: b2.v ?? b2.volume ?? 0
+        })).sort((a, b2) => a.t - b2.t);
       }
       async closePosition(positionId) {
         await this.ensureAuthenticated();
@@ -28353,12 +28753,12 @@ var init_tradelocker = __esm({
        * leaving them PENDING forever.
        */
       static contractSize(symbol) {
-        const s = _TradeLockerService.normalizeSymbol(symbol);
-        if (s.startsWith("XAU") || s === "GOLD") return 100;
-        if (s.startsWith("XAG") || s === "SILVER") return 5e3;
-        if (s.startsWith("XPT") || s.startsWith("XPD")) return 100;
-        if (/^(BTC|ETH|LTC|XRP|BCH|ADA|SOL|DOGE|DOT|ETC|LINK)/.test(s)) return 1;
-        if (/^[A-Z]{6}$/.test(s)) return 1e5;
+        const s2 = _TradeLockerService.normalizeSymbol(symbol);
+        if (s2.startsWith("XAU") || s2 === "GOLD") return 100;
+        if (s2.startsWith("XAG") || s2 === "SILVER") return 5e3;
+        if (s2.startsWith("XPT") || s2.startsWith("XPD")) return 100;
+        if (/^(BTC|ETH|LTC|XRP|BCH|ADA|SOL|DOGE|DOT|ETC|LINK)/.test(s2)) return 1;
+        if (/^[A-Z]{6}$/.test(s2)) return 1e5;
         return 1;
       }
       /**
@@ -28478,14 +28878,14 @@ var init_tradelocker = __esm({
         const closed = [];
         for (const [positionId, legs] of Array.from(byPosition)) {
           if (legs.length < 2) continue;
-          legs.sort((a, b) => new Date(a.closeTime).getTime() - new Date(b.closeTime).getTime());
+          legs.sort((a, b2) => new Date(a.closeTime).getTime() - new Date(b2.closeTime).getTime());
           const buys = legs.filter((l) => String(l.side).toLowerCase() === "buy");
           const sells = legs.filter((l) => String(l.side).toLowerCase() === "sell");
           if (buys.length === 0 || sells.length === 0) continue;
-          const sumQty = (arr) => arr.reduce((s, l) => s + (Number(l.qty) || 0), 0);
+          const sumQty = (arr) => arr.reduce((s2, l) => s2 + (Number(l.qty) || 0), 0);
           const wAvg = (arr) => {
             const q = sumQty(arr);
-            return q > 0 ? arr.reduce((s, l) => s + Number(l.avgPrice) * (Number(l.qty) || 0), 0) / q : 0;
+            return q > 0 ? arr.reduce((s2, l) => s2 + Number(l.avgPrice) * (Number(l.qty) || 0), 0) / q : 0;
           };
           const buyQty = sumQty(buys), sellQty = sumQty(sells);
           const closedQty = Math.min(buyQty, sellQty);
@@ -28630,8 +29030,8 @@ var init_tradelocker = __esm({
         const norm4 = (v) => parseFloat(v) || 0;
         const toIsoDate = (v) => {
           if (v == null || v === "") return void 0;
-          const n = typeof v === "number" ? v : /^\d+(\.\d+)?$/.test(String(v).trim()) ? Number(v) : NaN;
-          const ms = Number.isFinite(n) ? n < 1e12 ? n * 1e3 : n : new Date(String(v)).getTime();
+          const n2 = typeof v === "number" ? v : /^\d+(\.\d+)?$/.test(String(v).trim()) ? Number(v) : NaN;
+          const ms = Number.isFinite(n2) ? n2 < 1e12 ? n2 * 1e3 : n2 : new Date(String(v)).getTime();
           return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : void 0;
         };
         const sanePrice = (v, ref) => {
@@ -28885,22 +29285,22 @@ function rescuePendingOrdersForConnection(connectionId) {
 }
 function rescuePendingCountForClaim(userId, direction, dayKey) {
   const ck = _claimKey({ userId, direction, dayKey });
-  let n = 0;
+  let n2 = 0;
   _pendingRescue.forEach((o) => {
-    if (_claimKey(o) === ck) n++;
+    if (_claimKey(o) === ck) n2++;
   });
-  return n;
+  return n2;
 }
 function markRescueBasketFilled(userId, direction, dayKey) {
   const ck = _claimKey({ userId, direction, dayKey });
-  let n = 0;
+  let n2 = 0;
   for (const [k, o] of Array.from(_pendingRescue)) {
     if (_claimKey(o) === ck) {
       _pendingRescue.delete(k);
-      n++;
+      n2++;
     }
   }
-  return n;
+  return n2;
 }
 function releaseRescueBasketForPendingEnd(i) {
   const reason = String(i.reason || "pending_ended_unfilled");
@@ -28959,13 +29359,13 @@ function ensureDecisionShadowTable() {
 function fxShadowLevelsVerdict(direction, entry, sl, tp) {
   const dir = String(direction ?? "").toUpperCase();
   if (dir !== "BUY" && dir !== "SELL") return { valid: false, reason: "bad_direction" };
-  const e = Number(entry), s = Number(sl), t = Number(tp);
-  if (entry == null || sl == null || tp == null || !Number.isFinite(e) || !Number.isFinite(s) || !Number.isFinite(t) || !(e > 0) || !(s > 0) || !(t > 0)) {
+  const e = Number(entry), s2 = Number(sl), t = Number(tp);
+  if (entry == null || sl == null || tp == null || !Number.isFinite(e) || !Number.isFinite(s2) || !Number.isFinite(t) || !(e > 0) || !(s2 > 0) || !(t > 0)) {
     return { valid: false, reason: "missing_levels" };
   }
-  if (dir === "BUY" && !(s < e && e < t)) return { valid: false, reason: "wrong_side" };
-  if (dir === "SELL" && !(t < e && e < s)) return { valid: false, reason: "wrong_side" };
-  if (Math.abs(e - s) > e * FX_SHADOW_MAX_SL_FRACTION) return { valid: false, reason: "sl_too_far" };
+  if (dir === "BUY" && !(s2 < e && e < t)) return { valid: false, reason: "wrong_side" };
+  if (dir === "SELL" && !(t < e && e < s2)) return { valid: false, reason: "wrong_side" };
+  if (Math.abs(e - s2) > e * FX_SHADOW_MAX_SL_FRACTION) return { valid: false, reason: "sl_too_far" };
   if (Math.abs(t - e) > e * FX_SHADOW_MAX_TP_FRACTION) return { valid: false, reason: "tp_too_far" };
   return { valid: true, reason: null };
 }
@@ -29097,11 +29497,11 @@ async function resolveDecisionShadow() {
         }
         const risk = Math.abs(entry - sl);
         if (!(risk > 0)) continue;
-        const _near = bars.filter((b) => {
-          const ts = Number(b.timestamp) < 1e12 ? Number(b.timestamp) * 1e3 : Number(b.timestamp);
+        const _near = bars.filter((b2) => {
+          const ts = Number(b2.timestamp) < 1e12 ? Number(b2.timestamp) * 1e3 : Number(b2.timestamp);
           return ts >= t0 - 36e5 && ts <= t0 + 36e5;
         });
-        if (risk < Math.abs(entry) * 5e-4 || _near.length && !_near.some((b) => entry >= Math.min(b.low, b.high) * 0.98 && entry <= Math.max(b.low, b.high) * 1.02)) {
+        if (risk < Math.abs(entry) * 5e-4 || _near.length && !_near.some((b2) => entry >= Math.min(b2.low, b2.high) * 0.98 && entry <= Math.max(b2.low, b2.high) * 1.02)) {
           await pool.query(`UPDATE fx_decision_shadow SET resolved_at=now(), outcome='unpriced' WHERE id=$1 AND resolved_at IS NULL`, [r.id]).catch(() => {
           });
           continue;
@@ -29109,17 +29509,17 @@ async function resolveDecisionShadow() {
         const buy = String(r.direction).toUpperCase() === "BUY";
         let outcome = null, exit = 0, mfe = 0, mae = 0, lastClose = entry;
         const horizon = t0 + 24 * 36e5;
-        for (const b of bars) {
-          const ts = Number(b.timestamp) < 1e12 ? Number(b.timestamp) * 1e3 : Number(b.timestamp);
+        for (const b2 of bars) {
+          const ts = Number(b2.timestamp) < 1e12 ? Number(b2.timestamp) * 1e3 : Number(b2.timestamp);
           if (ts < t0) continue;
           if (ts > horizon) break;
-          lastClose = Number(b.close) || lastClose;
-          const fav = buy ? b.high - entry : entry - b.low;
-          const adv = buy ? entry - b.low : b.high - entry;
+          lastClose = Number(b2.close) || lastClose;
+          const fav = buy ? b2.high - entry : entry - b2.low;
+          const adv = buy ? entry - b2.low : b2.high - entry;
           mfe = Math.min(10, Math.max(mfe, fav / risk));
           mae = Math.min(10, Math.max(mae, adv / risk));
-          const hitSl = buy ? b.low <= sl : b.high >= sl;
-          const hitTp = buy ? b.high >= tp : b.low <= tp;
+          const hitSl = buy ? b2.low <= sl : b2.high >= sl;
+          const hitTp = buy ? b2.high >= tp : b2.low <= tp;
           if (hitSl) {
             outcome = "sl";
             exit = sl;
@@ -29245,10 +29645,10 @@ CREATE INDEX IF NOT EXISTS fx_decision_shadow_open_idx ON fx_decision_shadow (cr
     _seen = /* @__PURE__ */ new Map();
     NONPICK_DEDUPE_MS = 15 * 6e4;
     fxShadowCostPrice = (sym) => {
-      const s = sym.toUpperCase();
+      const s2 = sym.toUpperCase();
       const env = Number(process.env.FX_SHADOW_COST_PIPS);
-      const pips = Number.isFinite(env) && process.env.FX_SHADOW_COST_PIPS ? env : /^XAU/.test(s) ? 3.5 : 1.5;
-      const pip = /JPY/.test(s) ? 0.01 : /^XAU/.test(s) ? 0.1 : 1e-4;
+      const pips = Number.isFinite(env) && process.env.FX_SHADOW_COST_PIPS ? env : /^XAU/.test(s2) ? 3.5 : 1.5;
+      const pip = /JPY/.test(s2) ? 0.01 : /^XAU/.test(s2) ? 0.1 : 1e-4;
       return pips * pip;
     };
     lastResolveAt = 0;
@@ -29304,7 +29704,7 @@ function gradePropConfirm(i) {
         timestamp: Number(c.t) < 1e12 ? Number(c.t) * 1e3 : Number(c.t),
         high: Number(c.h),
         low: Number(c.l)
-      })).filter((b) => b.timestamp > 0 && b.high > 0 && b.low > 0);
+      })).filter((b2) => b2.timestamp > 0 && b2.high > 0 && b2.low > 0);
       if (bars.length) {
         resolveShadows(i.userId, i.symbol, bars);
         void resolveDecisionShadowWithBars(i.userId, i.symbol, bars).catch(() => {
@@ -29465,9 +29865,9 @@ async function resolveDecisionShadowWithBars(userId, symbol, bars) {
       [userId, symbol]
     );
     const _now = Date.now();
-    const _last = bars.length ? Math.max(...bars.map((b) => b.timestamp)) : 0;
+    const _last = bars.length ? Math.max(...bars.map((b2) => b2.timestamp)) : 0;
     const _shift = _last > _now + 6e4 ? Math.round((_last - _now) / 36e5) * 36e5 : 0;
-    const sorted = bars.map((b) => ({ ...b, timestamp: b.timestamp - _shift })).filter((b) => b.timestamp + 15 * 6e4 <= _now).sort((a, b) => a.timestamp - b.timestamp);
+    const sorted = bars.map((b2) => ({ ...b2, timestamp: b2.timestamp - _shift })).filter((b2) => b2.timestamp + 15 * 6e4 <= _now).sort((a, b2) => a.timestamp - b2.timestamp);
     for (const r of rows) {
       const t0 = new Date(r.created_at).getTime();
       const entry = Number(r.entry), sl = Number(r.sl), tp = Number(r.tp);
@@ -29480,11 +29880,11 @@ async function resolveDecisionShadowWithBars(userId, symbol, bars) {
       if (!(risk > 0)) continue;
       const buy = String(r.direction).toUpperCase() === "BUY";
       let outcome = null, exit = 0, lastClose = entry;
-      for (const b of sorted) {
-        if (b.timestamp < t0) continue;
-        if (Number(b.close) > 0) lastClose = Number(b.close);
-        const hitSl = buy ? b.low <= sl : b.high >= sl;
-        const hitTp = buy ? b.high >= tp : b.low <= tp;
+      for (const b2 of sorted) {
+        if (b2.timestamp < t0) continue;
+        if (Number(b2.close) > 0) lastClose = Number(b2.close);
+        const hitSl = buy ? b2.low <= sl : b2.high >= sl;
+        const hitTp = buy ? b2.high >= tp : b2.low <= tp;
         if (hitSl) {
           outcome = "sl";
           exit = sl;
@@ -29615,7 +30015,7 @@ async function _classifyHoldRegime(conn, symbol, openedAt, closedAt) {
     const bars = await svc.getCandlesticks(symbol, resolutionMinutes, fromTs, toTs);
     if (!bars || bars.length < 20) return null;
     const { calculateADX: calculateADX2 } = await Promise.resolve().then(() => (init_indicators(), indicators_exports));
-    const candles = bars.slice().reverse().map((b) => ({ o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
+    const candles = bars.slice().reverse().map((b2) => ({ o: b2.o, h: b2.h, l: b2.l, c: b2.c, v: b2.v }));
     const adx = calculateADX2(candles, 14);
     if (!adx) return null;
     if (adx.value >= 25) return "trending";
@@ -30312,8 +30712,8 @@ function getTlAccountData(userId) {
   return {
     connected: accounts.some((a) => a.isConnected),
     accounts,
-    totalBalance: accounts.reduce((s, a) => s + (a.balance || 0), 0),
-    totalEquity: accounts.reduce((s, a) => s + (a.equity || 0), 0)
+    totalBalance: accounts.reduce((s2, a) => s2 + (a.balance || 0), 0),
+    totalEquity: accounts.reduce((s2, a) => s2 + (a.equity || 0), 0)
   };
 }
 function refreshTlAfterTrade(userId) {
@@ -30383,8 +30783,8 @@ function loadAll() {
   return {};
 }
 function getTLRisk(connectionId) {
-  const s = loadAll()[String(connectionId)];
-  return s ? { ...DEFAULT, ...s } : { ...DEFAULT };
+  const s2 = loadAll()[String(connectionId)];
+  return s2 ? { ...DEFAULT, ...s2 } : { ...DEFAULT };
 }
 var FILE, DEFAULT;
 var init_tl_risk_settings = __esm({
@@ -30435,17 +30835,17 @@ function canonicalStrategyId(raw) {
   return ALIAS_TO_ID.get(key) ?? null;
 }
 function missingStrategiesFor(engine) {
-  return STRATEGY_REGISTRY.filter((s) => !s.existingIn.includes(engine)).map((s) => s.id);
+  return STRATEGY_REGISTRY.filter((s2) => !s2.existingIn.includes(engine)).map((s2) => s2.id);
 }
 function registryMatrix() {
   const cells = [];
-  for (const s of STRATEGY_REGISTRY) {
+  for (const s2 of STRATEGY_REGISTRY) {
     for (const engine of ENGINE_IDS) {
       cells.push({
         engine,
-        strategy: s.id,
-        status: s.existingIn.includes(engine) ? "existing" : "new_shadow",
-        adaptation: EVENT_ENGINES.has(engine) ? s.eventAdaptation : s.priceAdaptation
+        strategy: s2.id,
+        status: s2.existingIn.includes(engine) ? "existing" : "new_shadow",
+        adaptation: EVENT_ENGINES.has(engine) ? s2.eventAdaptation : s2.priceAdaptation
       });
     }
   }
@@ -30705,17 +31105,17 @@ var init_strategy_registry = __esm({
         ["composite_autonomous", "composite"]
       )
     ];
-    STRATEGY_IDS = STRATEGY_REGISTRY.map((s) => s.id);
-    BY_ID = new Map(STRATEGY_REGISTRY.map((s) => [s.id, s]));
+    STRATEGY_IDS = STRATEGY_REGISTRY.map((s2) => s2.id);
+    BY_ID = new Map(STRATEGY_REGISTRY.map((s2) => [s2.id, s2]));
     ALIAS_TO_ID = /* @__PURE__ */ new Map();
-    for (const s of STRATEGY_REGISTRY) for (const a of s.aliases) ALIAS_TO_ID.set(a, s.id);
+    for (const s2 of STRATEGY_REGISTRY) for (const a of s2.aliases) ALIAS_TO_ID.set(a, s2.id);
   }
 });
 
 // server/services/strategy-signals.ts
-function emaSeries2(vals, n) {
+function emaSeries2(vals, n2) {
   if (!vals.length) return [];
-  const k = 2 / (n + 1);
+  const k = 2 / (n2 + 1);
   const out = [];
   let e = vals[0];
   for (let i = 0; i < vals.length; i++) {
@@ -30724,25 +31124,25 @@ function emaSeries2(vals, n) {
   }
   return out;
 }
-function atrOf(b, n = 14) {
-  if (b.length < 2) return 0;
+function atrOf(b2, n2 = 14) {
+  if (b2.length < 2) return 0;
   const trs = [];
-  for (let i = 1; i < b.length; i++) {
-    trs.push(Math.max(b[i].h - b[i].l, Math.abs(b[i].h - b[i - 1].c), Math.abs(b[i].l - b[i - 1].c)));
+  for (let i = 1; i < b2.length; i++) {
+    trs.push(Math.max(b2[i].h - b2[i].l, Math.abs(b2[i].h - b2[i - 1].c), Math.abs(b2[i].l - b2[i - 1].c)));
   }
-  const tail = trs.slice(-n);
+  const tail = trs.slice(-n2);
   return tail.length ? tail.reduce((a, x) => a + x, 0) / tail.length : 0;
 }
-function rsiOf(vals, n = 14) {
-  if (vals.length < n + 1) return null;
+function rsiOf(vals, n2 = 14) {
+  if (vals.length < n2 + 1) return null;
   let g = 0, l = 0;
-  for (let i = vals.length - n; i < vals.length; i++) {
+  for (let i = vals.length - n2; i < vals.length; i++) {
     const d = vals[i] - vals[i - 1];
     if (d > 0) g += d;
     else l -= d;
   }
   if (l === 0) return 100;
-  const rs = g / n / (l / n);
+  const rs = g / n2 / (l / n2);
   return 100 - 100 / (1 + rs);
 }
 function macdHist2(vals) {
@@ -30752,22 +31152,22 @@ function macdHist2(vals) {
   const sig2 = emaSeries2(macd, 9);
   return last2(macd) - last2(sig2);
 }
-function vwapOf(b) {
+function vwapOf(b2) {
   let pv = 0, vv = 0;
-  for (const x of b) {
+  for (const x of b2) {
     const v = x.v && x.v > 0 ? x.v : 1;
     pv += (x.h + x.l + x.c) / 3 * v;
     vv += v;
   }
   return vv > 0 ? pv / vv : null;
 }
-function volumeProfileOf(b, bins = 24) {
-  if (b.length < 20) return null;
-  const lo = Math.min(...b.map((x) => x.l)), hi = Math.max(...b.map((x) => x.h));
+function volumeProfileOf(b2, bins = 24) {
+  if (b2.length < 20) return null;
+  const lo = Math.min(...b2.map((x) => x.l)), hi = Math.max(...b2.map((x) => x.h));
   if (!(hi > lo)) return null;
   const size = (hi - lo) / bins;
   const vol = new Array(bins).fill(0);
-  for (const x of b) {
+  for (const x of b2) {
     const idx = Math.min(bins - 1, Math.max(0, Math.floor((x.c - lo) / size)));
     vol[idx] += x.v && x.v > 0 ? x.v : 1;
   }
@@ -30788,14 +31188,14 @@ function volumeProfileOf(b, bins = 24) {
   }
   return { poc: lo + (pocIdx + 0.5) * size, vah: lo + (hiIdx + 1) * size, val: lo + loIdx * size };
 }
-function swings(b, kind, wing = 2) {
+function swings(b2, kind, wing = 2) {
   const out = [];
-  for (let i = wing; i < b.length - wing; i++) {
-    const p = kind === "high" ? b[i].h : b[i].l;
+  for (let i = wing; i < b2.length - wing; i++) {
+    const p = kind === "high" ? b2[i].h : b2[i].l;
     let ok = true;
     for (let j = i - wing; j <= i + wing; j++) {
       if (j === i) continue;
-      if (kind === "high" ? b[j].h >= p : b[j].l <= p) {
+      if (kind === "high" ? b2[j].h >= p : b2[j].l <= p) {
         ok = false;
         break;
       }
@@ -30804,16 +31204,16 @@ function swings(b, kind, wing = 2) {
   }
   return out;
 }
-function makeCtx(b, input) {
-  if (b.length < 35) return null;
-  const price = last2(b).c;
-  if (!(price > 0) || b.some((x) => !(x.c > 0) || !(x.h >= x.l))) return null;
-  const atr = atrOf(b);
+function makeCtx(b2, input) {
+  if (b2.length < 35) return null;
+  const price = last2(b2).c;
+  if (!(price > 0) || b2.some((x) => !(x.c > 0) || !(x.h >= x.l))) return null;
+  const atr = atrOf(b2);
   if (!(atr > 0)) return null;
-  const c = closes(b);
-  const nowMs = input.nowMs ?? last2(b).t;
+  const c = closes(b2);
+  const nowMs = input.nowMs ?? last2(b2).t;
   return {
-    b,
+    b: b2,
     c,
     price,
     atr,
@@ -30864,7 +31264,7 @@ function confluenceLegs(x) {
   ];
   const up2 = checks.filter(([, u]) => u).length;
   const down2 = checks.filter(([, , d]) => d).length;
-  const legs = checks.filter(([, u, d]) => up2 >= down2 ? u : d).map(([n]) => n);
+  const legs = checks.filter(([, u, d]) => up2 >= down2 ? u : d).map(([n2]) => n2);
   return { up: up2, down: down2, legs };
 }
 function evaluateStrategies(ids, candles, ctx = {}) {
@@ -30874,28 +31274,28 @@ function evaluateStrategies(ids, candles, ctx = {}) {
   for (const id of ids) {
     const fn = RAW[id];
     if (!fn) continue;
-    const s = fn(x);
-    if (s) out.push(s);
+    const s2 = fn(x);
+    if (s2) out.push(s2);
   }
-  return out.sort((a, b) => b.score - a.score);
+  return out.sort((a, b2) => b2.score - a.score);
 }
 var closes, last2, avgVol, volConfirm, clampScore, sig, momentum, trendFollowing, breakout, orb, sessionBreakout, asiaRangeBreakout, volumeProfile, orderFlow, divergence, structure, ictBos, sniper, propFirmSniper, scalping, aggressive, compound, chartPattern, ictOrderBlocks, ictFvg, ictLiquiditySweep, ictOte, smcDemandSupply, vwapMeanReversion, newsFade, sundayGap, fundingFade, markov, ensemble, STRATEGY_SIGNAL_FNS, RAW;
 var init_strategy_signals = __esm({
   "server/services/strategy-signals.ts"() {
     "use strict";
-    closes = (b) => b.map((x) => x.c);
+    closes = (b2) => b2.map((x) => x.c);
     last2 = (a) => a[a.length - 1];
-    avgVol = (b) => {
-      const vs = b.map((x) => x.v ?? 0).filter((v) => v > 0);
+    avgVol = (b2) => {
+      const vs = b2.map((x) => x.v ?? 0).filter((v) => v > 0);
       return vs.length ? vs.reduce((a, x) => a + x, 0) / vs.length : 0;
     };
-    volConfirm = (b, mult = 1.15) => {
-      const a = avgVol(b.slice(0, -1));
-      const lv = b[b.length - 1].v ?? 0;
+    volConfirm = (b2, mult = 1.15) => {
+      const a = avgVol(b2.slice(0, -1));
+      const lv = b2[b2.length - 1].v ?? 0;
       if (!(a > 0) || !(lv > 0)) return true;
       return lv >= a * mult;
     };
-    clampScore = (n) => Math.max(55, Math.min(95, Math.round(n)));
+    clampScore = (n2) => Math.max(55, Math.min(95, Math.round(n2)));
     sig = (x, strategy, direction, score, reason) => ({ strategy, direction, score: clampScore(score), reason, entry: x.price, atr: x.atr });
     momentum = (x) => {
       const roc = (x.price - x.c[x.c.length - 11]) / x.c[x.c.length - 11] * 100;
@@ -31023,30 +31423,30 @@ var init_strategy_signals = __esm({
     };
     sniper = (x) => {
       const { up: up2, down: down2, legs } = confluenceLegs(x);
-      const n = Math.max(up2, down2);
+      const n2 = Math.max(up2, down2);
       const late = x.input.minutesToClose != null && x.input.minutesToClose <= 20;
-      if (n < 4 && !(late && n >= 3)) return null;
+      if (n2 < 4 && !(late && n2 >= 3)) return null;
       if (up2 === down2) return null;
       return sig(
         x,
         "sniper",
         up2 > down2 ? "BUY" : "SELL",
-        74 + n * 3,
-        `Sniper confluence ${n}/6 (${legs.join("+")})${late ? " + late window" : ""}`
+        74 + n2 * 3,
+        `Sniper confluence ${n2}/6 (${legs.join("+")})${late ? " + late window" : ""}`
       );
     };
     propFirmSniper = (x) => {
       const { up: up2, down: down2, legs } = confluenceLegs(x);
-      const n = Math.max(up2, down2);
-      if (n < 5 || up2 === down2) return null;
+      const n2 = Math.max(up2, down2);
+      if (n2 < 5 || up2 === down2) return null;
       if (x.atrPct < 0.02 || x.atrPct > 3) return null;
       if (Math.abs(x.price - last2(x.ema21)) > x.atr) return null;
       return sig(
         x,
         "prop_firm_sniper",
         up2 > down2 ? "BUY" : "SELL",
-        80 + n * 2,
-        `Prop sniper ${n}/6 (${legs.join("+")}), ATR ${x.atrPct.toFixed(2)}%, not extended`
+        80 + n2 * 2,
+        `Prop sniper ${n2}/6 (${legs.join("+")}), ATR ${x.atrPct.toFixed(2)}%, not extended`
       );
     };
     scalping = (x) => {
@@ -31240,16 +31640,16 @@ var init_strategy_signals = __esm({
         if (states[i + 1] === "U") up2++;
         else if (states[i + 1] === "D") down2++;
       }
-      const n = up2 + down2;
-      if (n < 8) return null;
-      const pUp = up2 / n;
-      if (pUp >= 0.62) return sig(x, "markov", "BUY", 60 + pUp * 25, `Markov P(next up | ${cur}) = ${(pUp * 100).toFixed(0)}% (n=${n})`);
-      if (pUp <= 0.38) return sig(x, "markov", "SELL", 60 + (1 - pUp) * 25, `Markov P(next down | ${cur}) = ${((1 - pUp) * 100).toFixed(0)}% (n=${n})`);
+      const n2 = up2 + down2;
+      if (n2 < 8) return null;
+      const pUp = up2 / n2;
+      if (pUp >= 0.62) return sig(x, "markov", "BUY", 60 + pUp * 25, `Markov P(next up | ${cur}) = ${(pUp * 100).toFixed(0)}% (n=${n2})`);
+      if (pUp <= 0.38) return sig(x, "markov", "SELL", 60 + (1 - pUp) * 25, `Markov P(next down | ${cur}) = ${((1 - pUp) * 100).toFixed(0)}% (n=${n2})`);
       return null;
     };
     ensemble = (x) => {
-      const core = [momentum, breakout, trendFollowing, orderFlow, structure, volumeProfile].map((f) => f(x)).filter((s) => !!s);
-      const buys = core.filter((s) => s.direction === "BUY"), sells = core.filter((s) => s.direction === "SELL");
+      const core = [momentum, breakout, trendFollowing, orderFlow, structure, volumeProfile].map((f) => f(x)).filter((s2) => !!s2);
+      const buys = core.filter((s2) => s2.direction === "BUY"), sells = core.filter((s2) => s2.direction === "SELL");
       const side = buys.length > sells.length ? buys : sells;
       if (side.length < 4) return null;
       return sig(
@@ -31257,7 +31657,7 @@ var init_strategy_signals = __esm({
         "ensemble",
         side[0].direction,
         72 + side.length * 3,
-        `Ensemble ${side.length}/6 core signals agree ${side[0].direction} (${side.map((s) => s.strategy).join("+")})`
+        `Ensemble ${side.length}/6 core signals agree ${side[0].direction} (${side.map((s2) => s2.strategy).join("+")})`
       );
     };
     STRATEGY_SIGNAL_FNS = {};
@@ -31327,8 +31727,8 @@ var init_kalshi_perp_upgrade = __esm({
 
 // server/services/sol-liquidity-watchdog.ts
 function isSolJunkPct(grossPct, netPct) {
-  const g = Number(grossPct), n = Number(netPct);
-  return Number.isFinite(g) && (g > 1e3 || g < -100) || netPct != null && Number.isFinite(n) && (n > 1e3 || n < -101);
+  const g = Number(grossPct), n2 = Number(netPct);
+  return Number.isFinite(g) && (g > 1e3 || g < -100) || netPct != null && Number.isFinite(n2) && (n2 > 1e3 || n2 < -101);
 }
 function solAesQuarantineOn() {
   return process.env.SOL_AES_QUARANTINE !== "off";
@@ -31346,7 +31746,7 @@ function solMechanicsOn() {
 function solEntryPriceFresh(scanPrice, refPrice, secondPrice) {
   if (!(scanPrice > 0) || !(refPrice > 0)) return false;
   const maxDiff = Number(process.env.SOL_ENTRY_FRESH_MAX_DIFF_PCT) > 0 ? Number(process.env.SOL_ENTRY_FRESH_MAX_DIFF_PCT) : 5;
-  const apart = (a, b) => Math.abs(a - b) / Math.min(a, b) * 100;
+  const apart = (a, b2) => Math.abs(a - b2) / Math.min(a, b2) * 100;
   if (!solMechanicsOn()) return apart(scanPrice, refPrice) <= 15;
   if (apart(scanPrice, refPrice) > maxDiff) return false;
   if (secondPrice != null && secondPrice > 0 && apart(refPrice, secondPrice) > maxDiff) return false;
@@ -31377,8 +31777,8 @@ __export(sol_shadow_stats_exports, {
   sessionOf: () => sessionOf
 });
 function ensureSolShadowContextTable() {
-  if (!_ensured15) {
-    _ensured15 = pool.query(`CREATE TABLE IF NOT EXISTS sol_shadow_context (
+  if (!_ensured16) {
+    _ensured16 = pool.query(`CREATE TABLE IF NOT EXISTS sol_shadow_context (
       id serial PRIMARY KEY, user_id int NOT NULL, position_id text NOT NULL UNIQUE,
       strategy_id text NOT NULL, symbol text NOT NULL, mint text, dex text,
       liquidity_usd double precision, price_change_1h double precision, price_change_24h double precision,
@@ -31410,11 +31810,11 @@ function ensureSolShadowContextTable() {
           ADD COLUMN IF NOT EXISTS be_arm_test_armed boolean,
           ADD COLUMN IF NOT EXISTS be_arm_test_would_exit boolean,
           ADD COLUMN IF NOT EXISTS be_arm_test_exit_gain_pct double precision`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS sol_shadow_context_user_closed ON sol_shadow_context (user_id, closed_at)`)).then(() => void 0).catch((e) => {
-      _ensured15 = null;
+      _ensured16 = null;
       throw e;
     });
   }
-  return _ensured15;
+  return _ensured16;
 }
 function ensureSolTrailGuardColumns() {
   if (!_trailColsEnsured) {
@@ -31449,23 +31849,23 @@ function deriveTags(c) {
   return t;
 }
 function bucketsOf2(c) {
-  const b = {};
+  const b2 = {};
   if (c.hour_utc != null) {
-    const s = Math.floor(c.hour_utc / 4) * 4;
-    b.hour = `${String(s).padStart(2, "0")}-${String(s + 4).padStart(2, "0")}UTC`;
+    const s2 = Math.floor(c.hour_utc / 4) * 4;
+    b2.hour = `${String(s2).padStart(2, "0")}-${String(s2 + 4).padStart(2, "0")}UTC`;
   }
   const liq = c.liquidity_usd ?? 0;
-  if (liq > 0) b.liquidity = liq < 25e3 ? "<25k" : liq < 1e5 ? "25-100k" : liq < 5e5 ? "100-500k" : "500k+";
-  if (c.dex) b.dex = c.dex.toLowerCase();
+  if (liq > 0) b2.liquidity = liq < 25e3 ? "<25k" : liq < 1e5 ? "25-100k" : liq < 5e5 ? "100-500k" : "500k+";
+  if (c.dex) b2.dex = c.dex.toLowerCase();
   const m = c.price_change_1h ?? null;
-  if (m != null) b.momentum1h = m < -10 ? "<-10%" : m < 0 ? "-10-0%" : m < 10 ? "0-10%" : m < 40 ? "10-40%" : "40%+";
+  if (m != null) b2.momentum1h = m < -10 ? "<-10%" : m < 0 ? "-10-0%" : m < 10 ? "0-10%" : m < 40 ? "10-40%" : "40%+";
   const d = c.price_change_24h ?? null;
-  if (d != null) b.change24h = d < -10 ? "<-10%" : d < 10 ? "-10-10%" : d < 50 ? "10-50%" : "50%+";
+  if (d != null) b2.change24h = d < -10 ? "<-10%" : d < 10 ? "-10-10%" : d < 50 ? "10-50%" : "50%+";
   const age = c.token_age_hours ?? null;
-  if (age != null) b.age = age < 24 ? "<1d" : age < 168 ? "1-7d" : "7d+";
+  if (age != null) b2.age = age < 24 ? "<1d" : age < 168 ? "1-7d" : "7d+";
   const br = c.buy_ratio_1h ?? c.buy_ratio_24h ?? null;
-  if (br != null) b.buyRatio = br < 0.5 ? "<50%" : br < 0.6 ? "50-60%" : br < 0.7 ? "60-70%" : "70%+";
-  return b;
+  if (br != null) b2.buyRatio = br < 0.5 ? "<50%" : br < 0.6 ? "50-60%" : br < 0.7 ? "60-70%" : "70%+";
+  return b2;
 }
 function quantile2(sorted, q) {
   if (!sorted.length) return 0;
@@ -31485,12 +31885,12 @@ function aggregate2(rows) {
   const out = [];
   for (const [k, v] of Array.from(groups.entries())) {
     const [strategy, dim, bucket] = k.split("|");
-    const s = v.slice().sort((a, b) => a - b);
-    const med = quantile2(s, 0.5);
-    const verdict = s.length >= MIN_N() ? med > FAVOR_PCT() ? "favor" : med < -AVOID_PCT() ? "avoid" : "learning" : "learning";
-    out.push({ strategy, dim, bucket, n: s.length, medianNet: med, p25: quantile2(s, 0.25), p75: quantile2(s, 0.75), winRate: s.filter((x) => x > 0).length / s.length, verdict });
+    const s2 = v.slice().sort((a, b2) => a - b2);
+    const med = quantile2(s2, 0.5);
+    const verdict = s2.length >= MIN_N() ? med > FAVOR_PCT() ? "favor" : med < -AVOID_PCT() ? "avoid" : "learning" : "learning";
+    out.push({ strategy, dim, bucket, n: s2.length, medianNet: med, p25: quantile2(s2, 0.25), p75: quantile2(s2, 0.75), winRate: s2.filter((x) => x > 0).length / s2.length, verdict });
   }
-  return out.sort((a, b) => b.n - a.n);
+  return out.sort((a, b2) => b2.n - a.n);
 }
 async function recordSolShadowEntry(c, adviceAtEntry) {
   try {
@@ -31612,24 +32012,24 @@ async function computeSolShadowStats(userId, force = false) {
 }
 function adviceFor2(stats, strategyId, ctx) {
   const bs = bucketsOf2(ctx);
-  const hits = stats.filter((s) => s.strategy === strategyId && s.verdict !== "learning" && bs[s.dim] === s.bucket);
-  const fmt2 = (s) => `${s.verdict}: ${s.dim} ${s.bucket} (n=${s.n}, median ${s.medianNet >= 0 ? "+" : ""}${s.medianNet.toFixed(1)}%)`;
-  const avoid = hits.filter((s) => s.verdict === "avoid"), favor = hits.filter((s) => s.verdict === "favor");
+  const hits = stats.filter((s2) => s2.strategy === strategyId && s2.verdict !== "learning" && bs[s2.dim] === s2.bucket);
+  const fmt2 = (s2) => `${s2.verdict}: ${s2.dim} ${s2.bucket} (n=${s2.n}, median ${s2.medianNet >= 0 ? "+" : ""}${s2.medianNet.toFixed(1)}%)`;
+  const avoid = hits.filter((s2) => s2.verdict === "avoid"), favor = hits.filter((s2) => s2.verdict === "favor");
   const verdict = avoid.length ? "avoid" : favor.length ? "favor" : "learning";
   return { verdict, reasons: [...avoid, ...favor].map(fmt2) };
 }
 async function getSolShadowStatsText(userId, max = 12) {
   try {
-    const stats = (await computeSolShadowStats(userId)).filter((s) => s.verdict !== "learning" && s.dim !== "all");
+    const stats = (await computeSolShadowStats(userId)).filter((s2) => s2.verdict !== "learning" && s2.dim !== "all");
     if (!stats.length) return "";
-    const top = stats.sort((a, b) => Math.abs(b.medianNet) * Math.sqrt(b.n) - Math.abs(a.medianNet) * Math.sqrt(a.n)).slice(0, max);
+    const top = stats.sort((a, b2) => Math.abs(b2.medianNet) * Math.sqrt(b2.n) - Math.abs(a.medianNet) * Math.sqrt(a.n)).slice(0, max);
     return `SOL SHADOW EVIDENCE (virtual trades of every strategy, net of costs, judged by MEDIAN; advice only):
-` + top.map((s) => `- ${s.strategy} ${s.verdict.toUpperCase()} when ${s.dim}=${s.bucket}: n=${s.n}, median ${s.medianNet >= 0 ? "+" : ""}${s.medianNet.toFixed(1)}%, win ${(s.winRate * 100).toFixed(0)}%`).join("\n");
+` + top.map((s2) => `- ${s2.strategy} ${s2.verdict.toUpperCase()} when ${s2.dim}=${s2.bucket}: n=${s2.n}, median ${s2.medianNet >= 0 ? "+" : ""}${s2.medianNet.toFixed(1)}%, win ${(s2.winRate * 100).toFixed(0)}%`).join("\n");
   } catch {
     return "";
   }
 }
-var num7, MIN_N, FAVOR_PCT, AVOID_PCT, _ensured15, _trailColsEnsured, _cache5;
+var num7, MIN_N, FAVOR_PCT, AVOID_PCT, _ensured16, _trailColsEnsured, _cache5;
 var init_sol_shadow_stats = __esm({
   "server/services/sol-shadow-stats.ts"() {
     "use strict";
@@ -31642,7 +32042,7 @@ var init_sol_shadow_stats = __esm({
     MIN_N = () => num7("SOL_SHADOW_STATS_MIN_N", 15);
     FAVOR_PCT = () => num7("SOL_SHADOW_FAVOR_MEDIAN_PCT", 1);
     AVOID_PCT = () => num7("SOL_SHADOW_AVOID_MEDIAN_PCT", 2);
-    _ensured15 = null;
+    _ensured16 = null;
     _trailColsEnsured = null;
     _cache5 = /* @__PURE__ */ new Map();
   }
@@ -31665,7 +32065,7 @@ function isFakeWinSignature(holdingMinutes, returnPct) {
   return holdingMinutes != null && holdingMinutes <= QUARANTINE_MAX_HOLD_MIN && returnPct != null && Math.abs(returnPct) >= QUARANTINE_MIN_ABS_RETURN_PCT;
 }
 async function ensureTable3() {
-  if (_ensured16) return;
+  if (_ensured17) return;
   try {
     await pool.query(`
       CREATE TABLE IF NOT EXISTS "sol_brain_outcomes" (
@@ -31687,16 +32087,16 @@ async function ensureTable3() {
       );
       CREATE INDEX IF NOT EXISTS "idx_sol_brain_outcomes_user_symbol" ON "sol_brain_outcomes" ("user_id", "symbol");
     `);
-    _ensured16 = true;
+    _ensured17 = true;
   } catch (err) {
     console.error("[sol-brain] ensureTable failed (non-fatal):", err?.message ?? err);
   }
 }
 function bump2(map, key, win) {
-  const s = map[key] ??= { trades: 0, wins: 0, winRate: 0 };
-  s.trades++;
-  if (win) s.wins++;
-  s.winRate = Math.round(s.wins / s.trades * 100);
+  const s2 = map[key] ??= { trades: 0, wins: 0, winRate: 0 };
+  s2.trades++;
+  if (win) s2.wins++;
+  s2.winRate = Math.round(s2.wins / s2.trades * 100);
 }
 function sizeMult2(winRate, rr, trades) {
   if (trades < MIN_TRADES4) return 1;
@@ -31781,9 +32181,9 @@ async function learnFromSolTrades(userId) {
     k.riskReward = k.avgLoss > 0 ? k.avgWin / k.avgLoss : k.avgWin > 0 ? 2 : 1;
     k.recommendedSizeMultiplier = sizeMult2(k.winRate, k.riskReward, decided);
     let best = null, bestWr = -1;
-    for (const [s, b] of Object.entries(k.byStrategy)) if (b.trades >= 3 && b.winRate > bestWr) {
-      best = s;
-      bestWr = b.winRate;
+    for (const [s2, b2] of Object.entries(k.byStrategy)) if (b2.trades >= 3 && b2.winRate > bestWr) {
+      best = s2;
+      bestWr = b2.winRate;
     }
     k.bestStrategy = best;
   }
@@ -31852,7 +32252,7 @@ async function backfillSolDeadBrainOutcomes(userId) {
         ORDER BY p.closed_at DESC LIMIT 50`,
       [userId]
     );
-    let n = 0;
+    let n2 = 0;
     for (const r of rows) {
       const openedMs = r.opened_at ? Date.parse(r.opened_at) : NaN;
       const closedMs = r.closed_at ? Date.parse(r.closed_at) : NaN;
@@ -31873,10 +32273,10 @@ async function backfillSolDeadBrainOutcomes(userId) {
           Number.isFinite(closedMs) ? new Date(closedMs) : /* @__PURE__ */ new Date()
         ]
       );
-      n++;
+      n2++;
       console.log(`[sol-brain] backfilled clamped dead-coin lesson ${r.symbol} ${r.exit_reason} net ${r.close_pnl_pct}% -> -100% LOSS (${r.mode})`);
     }
-    return n;
+    return n2;
   } catch (err) {
     console.error("[sol-brain] dead-coin backfill failed (non-fatal):", err?.message ?? err);
     return 0;
@@ -31920,7 +32320,7 @@ async function recordSolBrainOutcome(o) {
     console.error("[sol-brain] recordSolBrainOutcome failed (non-fatal):", err?.message ?? err);
   }
 }
-var MIN_TRADES4, REFRESH_TTL_MS2, BAD_PRICE_ERA_END, QUARANTINE_MAX_HOLD_MIN, QUARANTINE_MIN_ABS_RETURN_PCT, BAD_PRICE_SYMBOLS, _ensured16, _cache6, _deadBackfillAt;
+var MIN_TRADES4, REFRESH_TTL_MS2, BAD_PRICE_ERA_END, QUARANTINE_MAX_HOLD_MIN, QUARANTINE_MIN_ABS_RETURN_PCT, BAD_PRICE_SYMBOLS, _ensured17, _cache6, _deadBackfillAt;
 var init_sol_brain = __esm({
   "server/services/sol-brain.ts"() {
     "use strict";
@@ -31931,7 +32331,7 @@ var init_sol_brain = __esm({
     QUARANTINE_MAX_HOLD_MIN = 1;
     QUARANTINE_MIN_ABS_RETURN_PCT = 40;
     BAD_PRICE_SYMBOLS = ["RAY", "mSOL"];
-    _ensured16 = false;
+    _ensured17 = false;
     _cache6 = /* @__PURE__ */ new Map();
     _deadBackfillAt = /* @__PURE__ */ new Map();
   }
@@ -32090,10 +32490,24 @@ function ensurePredictionGrades() {
   }
   return _predEnsured;
 }
-async function insertShadowRow(input, s) {
+async function insertShadowRow(input, s2) {
   const { engine, userId, symbol } = input;
-  const lv = shadowLevels(engine, s.direction, s.entry, s.atr);
-  const reason = `[all-engine shadow \xB7 ${input.seriesKind}] ${s.reason}`.slice(0, 300);
+  void Promise.resolve().then(() => (init_candidate_stamps(), candidate_stamps_exports)).then(({ stampCandidate: stampCandidate2 }) => stampCandidate2({
+    userId,
+    lane: engine,
+    symbol,
+    direction: s2.direction,
+    strategy: s2.strategy,
+    disposition: "entered",
+    bindingGate: "none",
+    entry: s2.entry,
+    score: s2.score,
+    context: input.extra ?? null,
+    source: "all_engine_shadow"
+  })).catch(() => {
+  });
+  const lv = shadowLevels(engine, s2.direction, s2.entry, s2.atr);
+  const reason = `[all-engine shadow \xB7 ${input.seriesKind}] ${s2.reason}`.slice(0, 300);
   const tags = ["all_engine_strategies", "shadow_first", input.seriesKind];
   const maxHours = MAX_HOLD_HOURS2();
   switch (engine) {
@@ -32105,9 +32519,9 @@ async function insertShadowRow(input, s) {
       const { rows } = await pool.query(
         `INSERT INTO brain_shadow_trades (user_id, symbol, session, direction, entry, stop_loss, take_profit, source, reason)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-        [userId, sym, sessionForHour2((/* @__PURE__ */ new Date()).getUTCHours()), s.direction, s.entry, lv.sl, lv.tp, s.strategy, reason]
+        [userId, sym, sessionForHour2((/* @__PURE__ */ new Date()).getUTCHours()), s2.direction, s2.entry, lv.sl, lv.tp, s2.strategy, reason]
       );
-      noteShadowOpen2(userId, sym, s.direction);
+      noteShadowOpen2(userId, sym, s2.direction);
       return rows[0]?.id ?? null;
     }
     case "kalshi_perp": {
@@ -32115,7 +32529,7 @@ async function insertShadowRow(input, s) {
       await ensureKalshiPerpShadowTables2();
       if (dedupeStrictEnabled()) {
         const underlying = String(input.extra?.underlying || symbol);
-        const direction = s.direction === "BUY" ? "long" : "short";
+        const direction = s2.direction === "BUY" ? "long" : "short";
         const { rows: openNow } = await pool.query(
           `SELECT ticker, underlying, direction FROM kalshi_perp_shadow_trades
             WHERE user_id=$1 AND status='open' AND (variant_id IS NULL OR variant_id='aes')
@@ -32131,18 +32545,18 @@ async function insertShadowRow(input, s) {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'placeholder',$13,$14,'aes','legacy') RETURNING id // bugscan AES excluded from native mastery stats (variant_id IS NULL filters)`,
         [
           userId,
-          s.strategy,
+          s2.strategy,
           symbol,
           String(input.extra?.underlying || symbol),
-          s.direction === "BUY" ? "long" : "short",
-          s.entry,
+          s2.direction === "BUY" ? "long" : "short",
+          s2.entry,
           lv.sl,
           lv.tp,
           lv.slPct,
-          Math.max(0.01, notional / s.entry),
+          Math.max(0.01, notional / s2.entry),
           notional,
           24,
-          s.score,
+          s2.score,
           maxHours
         ]
       );
@@ -32154,10 +32568,10 @@ async function insertShadowRow(input, s) {
           [
             id,
             userId,
-            s.strategy,
+            s2.strategy,
             symbol,
-            s.direction === "BUY" ? "long" : "short",
-            s.atr / s.entry * 100,
+            s2.direction === "BUY" ? "long" : "short",
+            s2.atr / s2.entry * 100,
             (/* @__PURE__ */ new Date()).getUTCHours(),
             (/* @__PURE__ */ new Date()).getUTCDay(),
             tags,
@@ -32177,18 +32591,18 @@ async function insertShadowRow(input, s) {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,20,100,$13,$14) RETURNING id`,
         [
           userId,
-          s.strategy,
+          s2.strategy,
           symbol,
           String(input.extra?.underlying || symbol),
           input.extra?.chain ?? null,
           input.extra?.tokenAddress ?? null,
           input.extra?.poolAddress ?? null,
-          s.direction === "BUY" ? "long" : "hypothetical_short",
-          s.entry,
+          s2.direction === "BUY" ? "long" : "hypothetical_short",
+          s2.entry,
           lv.sl,
           lv.tp,
           lv.slPct,
-          s.score,
+          s2.score,
           maxHours
         ]
       );
@@ -32200,13 +32614,13 @@ async function insertShadowRow(input, s) {
           [
             id,
             userId,
-            s.strategy,
+            s2.strategy,
             symbol,
-            s.direction === "BUY" ? "long" : "hypothetical_short",
-            s.atr / s.entry * 100,
+            s2.direction === "BUY" ? "long" : "hypothetical_short",
+            s2.atr / s2.entry * 100,
             (/* @__PURE__ */ new Date()).getUTCHours(),
             (/* @__PURE__ */ new Date()).getUTCDay(),
-            s.score,
+            s2.score,
             tags,
             reason
           ]
@@ -32218,11 +32632,11 @@ async function insertShadowRow(input, s) {
     case "sol": {
       const { recordSolShadowEntry: recordSolShadowEntry2, ensureSolShadowContextTable: ensureSolShadowContextTable2 } = await Promise.resolve().then(() => (init_sol_shadow_stats(), sol_shadow_stats_exports));
       await ensureSolShadowContextTable2();
-      const positionId = `aes_${s.strategy}_${Date.now()}_${symbol}`;
+      const positionId = `aes_${s2.strategy}_${Date.now()}_${symbol}`;
       await recordSolShadowEntry2({
         userId,
         positionId,
-        strategyId: s.strategy,
+        strategyId: s2.strategy,
         symbol,
         mint: input.extra?.mint ?? null,
         dex: input.extra?.dex ?? null,
@@ -32231,8 +32645,8 @@ async function insertShadowRow(input, s) {
         priceChange24h: input.extra?.priceChange24h ?? null,
         volume24h: input.extra?.volume24h ?? null,
         signal: "BUY",
-        confidence: s.score,
-        entryPrice: s.entry,
+        confidence: s2.score,
+        entryPrice: s2.entry,
         sizeSol: 0.25,
         costPct: 1.5
       }, reason);
@@ -32250,11 +32664,11 @@ async function insertShadowRow(input, s) {
          VALUES ($1,'all_engine_strategy',$2,$3,$4,$5,$6,$7::jsonb,$8) RETURNING id`,
         [
           userId,
-          s.strategy,
+          s2.strategy,
           `${engine}:${symbol}`,
-          s.direction,
-          s.score,
-          s.entry,
+          s2.direction,
+          s2.score,
+          s2.entry,
           JSON.stringify({
             engine,
             seriesKind: input.seriesKind,
@@ -32434,7 +32848,7 @@ async function runAllEngineShadowHook(input) {
     if (input.candles.length < 35) return none;
     const missing = missingStrategiesFor(input.engine);
     let signals = evaluateStrategies(missing, input.candles, input.context ?? {});
-    if (input.engine === "sol") signals = signals.filter((s) => s.direction === "BUY");
+    if (input.engine === "sol") signals = signals.filter((s2) => s2.direction === "BUY");
     if (!signals.length) return { opened: 0, signals: 0 };
     solMintHint = input.engine === "sol" ? input.extra?.mint ?? null : null;
     const rows = await bookRows(input.engine, input.userId, input.symbol);
@@ -32451,40 +32865,40 @@ async function runAllEngineShadowHook(input) {
     }
     const now = Date.now();
     let opened = 0;
-    for (const s of signals) {
+    for (const s2 of signals) {
       if (opened >= MAX_PER_SYMBOL_CYCLE()) break;
       if (windowCapHit(input.engine, input.userId)) break;
-      const dirLabel = input.engine === "kalshi_perp" || input.engine === "crypto" || input.engine === "sol" ? s.direction === "BUY" ? "long" : input.engine === "crypto" ? "hypothetical_short" : "short" : s.direction;
-      if (aesDedupeVerdict(rows, s.strategy, dirLabel, now, COOLDOWN_MS2())) continue;
-      const id = await insertShadowRow(input, s).catch((e) => {
-        console.error(`[all-engine-strategies] ${input.engine} ${s.strategy} insert failed (non-fatal):`, e?.message ?? e);
+      const dirLabel = input.engine === "kalshi_perp" || input.engine === "crypto" || input.engine === "sol" ? s2.direction === "BUY" ? "long" : input.engine === "crypto" ? "hypothetical_short" : "short" : s2.direction;
+      if (aesDedupeVerdict(rows, s2.strategy, dirLabel, now, COOLDOWN_MS2())) continue;
+      const id = await insertShadowRow(input, s2).catch((e) => {
+        console.error(`[all-engine-strategies] ${input.engine} ${s2.strategy} insert failed (non-fatal):`, e?.message ?? e);
         return null;
       });
       if (id == null) continue;
-      rows.push({ strategy: s.strategy, direction: dirLabel, open: true, closedAtMs: null });
+      rows.push({ strategy: s2.strategy, direction: dirLabel, open: true, closedAtMs: null });
       noteWindowOpen(input.engine, input.userId);
       opened++;
-      const atrPct = s.atr / s.entry * 100;
+      const atrPct = s2.atr / s2.entry * 100;
       const regime = classifyRegime({
-        h1Trend: s.direction === "BUY" ? "BULLISH" : "BEARISH",
+        h1Trend: s2.direction === "BUY" ? "BULLISH" : "BEARISH",
         atrPct
       });
-      const family = strategyFamily(s.strategy);
+      const family = strategyFamily(s2.strategy);
       stampWinMind({
         lane: WIN_MIND_LANE[input.engine],
         userId: input.userId,
         tradeRef: input.engine === "sol" ? String(id) : input.engine === "crypto" ? `cryptoshadow:${id}` : input.engine === "fx" || input.engine === "kalshi_perp" ? id : `aes:${input.engine}:${id}`,
-        strategy: s.strategy,
+        strategy: s2.strategy,
         regime,
         family,
         regimeWouldBlock: regimeWouldBlock(family, regime),
-        confluence: Math.min(4, 1 + signals.filter((o) => o.direction === s.direction).length - 1),
-        confluenceLegs: { signal: true, series: true, agreeing: signals.filter((o) => o.direction === s.direction).length >= 2 },
+        confluence: Math.min(4, 1 + signals.filter((o) => o.direction === s2.direction).length - 1),
+        confluenceLegs: { signal: true, series: true, agreeing: signals.filter((o) => o.direction === s2.direction).length >= 2 },
         expectancyBucket: `${input.engine}|${input.seriesKind}`
       });
     }
     if (opened > 0) {
-      console.log(`[all-engine-strategies] ${input.engine} ${input.symbol}: opened ${opened} shadow (${signals.slice(0, opened).map((s) => s.strategy).join(", ")}) via ${input.seriesKind}`);
+      console.log(`[all-engine-strategies] ${input.engine} ${input.symbol}: opened ${opened} shadow (${signals.slice(0, opened).map((s2) => s2.strategy).join(", ")}) via ${input.seriesKind}`);
     }
     return { opened, signals: signals.length };
   } catch (e) {
@@ -32578,7 +32992,7 @@ async function getStrategyEngineMatrix(userId) {
     on: allEngineStrategiesOn(),
     generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
     engines: ENGINE_IDS.map((id) => ({ id, label: ENGINE_LABELS[id] })),
-    strategies: STRATEGY_REGISTRY.map((s) => ({ id: s.id, label: s.label, family: s.family })),
+    strategies: STRATEGY_REGISTRY.map((s2) => ({ id: s2.id, label: s2.label, family: s2.family })),
     cells,
     note: "E = runner already existed on that engine \xB7 N = new shadow-first runner from the all-engines build. Counts are that engine's shadow book (existing + new rows share the book). Nothing here is live \u2014 promotion still needs mastery + your tap."
   };
@@ -32650,14 +33064,14 @@ function extractBalance(metrics) {
   if (!metrics) return null;
   const nodes = [metrics, metrics.metrics, metrics.balances, metrics.account, ...Array.isArray(metrics?.metrics) ? metrics.metrics : []].filter(Boolean);
   const keys = ["equity", "balance", "availableFunds", "cashBalance", "netLiquidatingValue", "availableBalance"];
-  for (const n of nodes) {
-    if (Array.isArray(n)) {
-      for (const el of n) {
+  for (const n2 of nodes) {
+    if (Array.isArray(n2)) {
+      for (const el of n2) {
         const v2 = pickNum(el, keys);
         if (v2 != null) return v2;
       }
     }
-    const v = pickNum(n, keys);
+    const v = pickNum(n2, keys);
     if (v != null) return v;
   }
   return null;
@@ -32674,14 +33088,14 @@ function extractAccountFunds(metrics) {
   const out = { balance: null, equity: null };
   if (!metrics) return out;
   const nodes = [metrics, metrics.metrics, metrics.balances, metrics.account, ...Array.isArray(metrics?.metrics) ? metrics.metrics : [], ...Array.isArray(metrics?.balances) ? metrics.balances : []].filter(Boolean);
-  const scan = (n) => {
-    if (!n || typeof n !== "object") return;
-    if (out.balance == null) out.balance = pickNum(n, ["balance", "cashBalance", "availableBalance", "availableFunds"]);
-    if (out.equity == null) out.equity = pickNum(n, ["equity", "netLiquidatingValue", "netAssetValue"]);
+  const scan = (n2) => {
+    if (!n2 || typeof n2 !== "object") return;
+    if (out.balance == null) out.balance = pickNum(n2, ["balance", "cashBalance", "availableBalance", "availableFunds"]);
+    if (out.equity == null) out.equity = pickNum(n2, ["equity", "netLiquidatingValue", "netAssetValue"]);
   };
-  for (const n of nodes) {
-    if (Array.isArray(n)) n.forEach(scan);
-    else scan(n);
+  for (const n2 of nodes) {
+    if (Array.isArray(n2)) n2.forEach(scan);
+    else scan(n2);
   }
   return out;
 }
@@ -32723,7 +33137,7 @@ async function executeSignalOnDxtrade(conn, signal) {
     await svc.ensureLoggedIn();
     const acct = conn.account_code || extractAccountCode(await svc.getAccounts());
     if (!acct) return { success: false, error: "could not resolve DXtrade account code" };
-    const norm4 = (s) => String(s ?? "").replace(/\//g, "").toUpperCase();
+    const norm4 = (s2) => String(s2 ?? "").replace(/\//g, "").toUpperCase();
     const symbol = norm4(signal.symbol);
     const positions = await svc.getPositions(acct);
     const code = signal.positionCode || signal.positionId || void 0;
@@ -32923,7 +33337,7 @@ var init_dxtrade = __esm({
         let code = o.positionCode;
         if (!code) {
           try {
-            const norm4 = (s) => s.replace(/\//g, "").toUpperCase();
+            const norm4 = (s2) => s2.replace(/\//g, "").toUpperCase();
             const positions = await this.getPositions(accountCode);
             code = positions.find((p) => p.instrument === norm4(o.instrument) && p.side === o.positionSide)?.positionId;
           } catch {
@@ -32931,7 +33345,7 @@ var init_dxtrade = __esm({
         }
         const priorProtective = [];
         try {
-          const normW = (s) => String(s ?? "").replace(/\//g, "").toUpperCase();
+          const normW = (s2) => String(s2 ?? "").replace(/\//g, "").toUpperCase();
           const target = normW(o.instrument);
           const orders = await this.getWorkingOrders(accountCode);
           for (const wo of orders) {
@@ -33014,19 +33428,19 @@ var init_dxtrade = __esm({
        *  avoid ever cancelling a genuine entry order. Best-effort — never throws. */
       async cancelProtectiveOrders(accountCode, instrument) {
         try {
-          const norm4 = (s) => String(s ?? "").replace(/\//g, "").toUpperCase();
+          const norm4 = (s2) => String(s2 ?? "").replace(/\//g, "").toUpperCase();
           const target = norm4(instrument);
           const orders = await this.getWorkingOrders(accountCode);
-          let n = 0;
+          let n2 = 0;
           for (const o of orders) {
             const sym = norm4(o.instrument ?? o.symbol);
             const effect = String(o.positionEffect ?? o.legs?.[0]?.positionEffect ?? "").toUpperCase();
             if (sym !== target || effect !== "CLOSE") continue;
             const id = o.orderId ?? o.id ?? o.orderCode ?? o.code;
-            if (id != null && await this.cancelOrder(accountCode, id)) n++;
+            if (id != null && await this.cancelOrder(accountCode, id)) n2++;
           }
-          if (n > 0) console.log(`[dxtrade] cancelled ${n} resting protective order(s) for ${instrument} on ${accountCode}`);
-          return n;
+          if (n2 > 0) console.log(`[dxtrade] cancelled ${n2} resting protective order(s) for ${instrument} on ${accountCode}`);
+          return n2;
         } catch {
           return 0;
         }
@@ -33046,7 +33460,7 @@ var init_dxtrade = __esm({
         let code = positionCode;
         if (!code) {
           try {
-            const norm4 = (s) => s.replace(/\//g, "").toUpperCase();
+            const norm4 = (s2) => s2.replace(/\//g, "").toUpperCase();
             const positions = await this.getPositions(accountCode);
             const match = positions.find((p) => p.instrument === norm4(instrument) && p.side === side);
             code = match?.positionId;
@@ -33135,8 +33549,8 @@ var init_dxtrade = __esm({
         if (!Array.isArray(arr)) return [];
         const posNum = (...vals) => {
           for (const v of vals) {
-            const n = Number(v);
-            if (Number.isFinite(n) && n > 0) return n;
+            const n2 = Number(v);
+            if (Number.isFinite(n2) && n2 > 0) return n2;
           }
           return void 0;
         };
@@ -33150,8 +33564,8 @@ var init_dxtrade = __esm({
           tp: posNum(p.takeProfit, p.tp, p.takeProfitPrice, p.limitPrice),
           unrealizedPnl: (() => {
             const v = p.unrealizedPnl ?? p.unrealizedPnL ?? p.profit ?? p.pnl ?? p.floatingPnl;
-            const n = Number(v);
-            return v != null && Number.isFinite(n) ? n : void 0;
+            const n2 = Number(v);
+            return v != null && Number.isFinite(n2) ? n2 : void 0;
           })(),
           openTime: (() => {
             const v = p.openTime ?? p.openDate ?? p.createdAt ?? p.creationTime ?? p.timestamp;
@@ -33261,7 +33675,7 @@ async function btcH1(symbol) {
     const r = await marketDataService.fetchMarketData({ symbol, assetType: marketDataService.detectAssetType(symbol), timeframe: "1h", limit: 60 });
     const bars = (r?.bars || []).slice(0, -1);
     if (bars.length < 20) return null;
-    const trs = bars.slice(1).map((b, i) => Math.max(b.high - b.low, Math.abs(b.high - bars[i].close), Math.abs(b.low - bars[i].close)));
+    const trs = bars.slice(1).map((b2, i) => Math.max(b2.high - b2.low, Math.abs(b2.high - bars[i].close), Math.abs(b2.low - bars[i].close)));
     const atr = trs.slice(-14).reduce((a, c) => a + c, 0) / 14;
     const v = { at: Date.now(), bars, atr };
     h1Cache.set(symbol, v);
@@ -33275,12 +33689,12 @@ async function btcDailyTrend(symbol) {
   if (hit && Date.now() - hit.at < 4 * 36e5) return hit.trend;
   try {
     const r = await marketDataService.fetchMarketData({ symbol, assetType: marketDataService.detectAssetType(symbol), timeframe: "1d", limit: 80 });
-    const closes2 = (r?.bars || []).slice(0, -1).map((b) => Number(b.close));
+    const closes2 = (r?.bars || []).slice(0, -1).map((b2) => Number(b2.close));
     if (closes2.length < 55) return null;
-    const ema2 = (n) => {
-      const k = 2 / (n + 1);
-      let e = closes2.slice(0, n).reduce((a, c) => a + c, 0) / n;
-      for (const c of closes2.slice(n)) e = c * k + e * (1 - k);
+    const ema2 = (n2) => {
+      const k = 2 / (n2 + 1);
+      let e = closes2.slice(0, n2).reduce((a, c) => a + c, 0) / n2;
+      for (const c of closes2.slice(n2)) e = c * k + e * (1 - k);
       return e;
     };
     const e20 = ema2(20), e50 = ema2(50), last3 = closes2[closes2.length - 1];
@@ -33345,7 +33759,7 @@ function btcTrailStop(p) {
   let why = `+${favR.toFixed(1)}R \u2192 lock +1R`;
   const last3 = p.bars.slice(-3);
   if (last3.length === 3) {
-    const swing = buy ? Math.min(...last3.map((b) => b.low)) : Math.max(...last3.map((b) => b.high));
+    const swing = buy ? Math.min(...last3.map((b2) => b2.low)) : Math.max(...last3.map((b2) => b2.high));
     if (buy ? swing > want : swing < want) {
       want = swing;
       why = `+${favR.toFixed(1)}R \u2192 trail behind last 3 H1 ${buy ? "lows" : "highs"}`;
@@ -33432,8 +33846,8 @@ function xauTooYoungToClose(symbol, openedAt) {
   return Date.now() - ms < holdMs;
 }
 function isIndex(symbol) {
-  const s = String(symbol || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-  return /^(US30|DJ30|DJI|WS30|US100|NAS100|USTEC|NDX|US500|SPX500|SPX|GER40|DE40|DAX|UK100|FTSE|JP225|NIK225|AUS200|HK50|FRA40|EU50)/.test(s);
+  const s2 = String(symbol || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return /^(US30|DJ30|DJI|WS30|US100|NAS100|USTEC|NDX|US500|SPX500|SPX|GER40|DE40|DAX|UK100|FTSE|JP225|NIK225|AUS200|HK50|FRA40|EU50)/.test(s2);
 }
 function xauLockStopPts(peakFavPts) {
   if (!XAU_LOCK_ON() || !(peakFavPts >= XAU_LOCK_ACTIVATE_PTS)) return null;
@@ -33501,13 +33915,13 @@ function computeOrderFlow(candles, lookback = 20) {
   const cvd = cvdSeries(recent);
   const currentCVD = cvd[cvd.length - 1];
   const half = Math.floor(recent.length / 2);
-  const cvdEarlyAvg = cvd.slice(0, half).reduce((s, v) => s + v, 0) / half;
-  const cvdLateAvg = cvd.slice(half).reduce((s, v) => s + v, 0) / (cvd.length - half);
+  const cvdEarlyAvg = cvd.slice(0, half).reduce((s2, v) => s2 + v, 0) / half;
+  const cvdLateAvg = cvd.slice(half).reduce((s2, v) => s2 + v, 0) / (cvd.length - half);
   const cvdTrend = cvdLateAvg > cvdEarlyAvg * 1.03 ? "rising" : cvdLateAvg < cvdEarlyAvg * 0.97 ? "falling" : "flat";
   const pricesEarly = recent.slice(0, half).map((c) => c.c);
   const pricesLate = recent.slice(half).map((c) => c.c);
-  const priceEarlyAvg = pricesEarly.reduce((s, v) => s + v, 0) / pricesEarly.length;
-  const priceLateAvg = pricesLate.reduce((s, v) => s + v, 0) / pricesLate.length;
+  const priceEarlyAvg = pricesEarly.reduce((s2, v) => s2 + v, 0) / pricesEarly.length;
+  const priceLateAvg = pricesLate.reduce((s2, v) => s2 + v, 0) / pricesLate.length;
   const priceTrend = priceLateAvg > priceEarlyAvg * 1.0008 ? "rising" : priceLateAvg < priceEarlyAvg * 0.9992 ? "falling" : "flat";
   let divergence2 = false;
   let divergenceType = null;
@@ -33520,14 +33934,14 @@ function computeOrderFlow(candles, lookback = 20) {
     divergenceType = "bearish";
   }
   const last3 = recent.slice(-3);
-  const avgVol2 = recent.reduce((s, c) => s + (c.v || 1), 0) / recent.length;
-  const last3Vol = last3.reduce((s, c) => s + (c.v || 1), 0) / 3;
+  const avgVol2 = recent.reduce((s2, c) => s2 + (c.v || 1), 0) / recent.length;
+  const last3Vol = last3.reduce((s2, c) => s2 + (c.v || 1), 0) / 3;
   const moveRange = Math.abs(last3[2].c - last3[0].o) / Math.max(last3[0].o, 1e-6);
   const isHighVolLowMove = last3Vol > avgVol2 * 1.4 && moveRange < 12e-4;
   let absorption = false;
   let absorptionType = null;
   if (isHighVolLowMove) {
-    const last3Delta = last3.reduce((s, c) => s + estimateDelta(c), 0);
+    const last3Delta = last3.reduce((s2, c) => s2 + estimateDelta(c), 0);
     if (last3Delta > 0) {
       absorption = true;
       absorptionType = "buying";
@@ -33761,8 +34175,8 @@ function buildEnsembleConsensus(allDecisions, minAgreementPercent) {
   const consensusDecisions = [];
   for (const [symbol, votes] of Object.entries(symbolVotes)) {
     const totalModels = votes.totalModels;
-    const topDirection = Object.entries(votes.directions).sort((a, b) => b[1] - a[1])[0];
-    const topAction = Object.entries(votes.actions).sort((a, b) => b[1] - a[1])[0];
+    const topDirection = Object.entries(votes.directions).sort((a, b2) => b2[1] - a[1])[0];
+    const topAction = Object.entries(votes.actions).sort((a, b2) => b2[1] - a[1])[0];
     if (!topDirection || !topAction) continue;
     const agreementPercent = topDirection[1] / totalModels * 100;
     if (agreementPercent < minAgreementPercent) {
@@ -33774,7 +34188,7 @@ function buildEnsembleConsensus(allDecisions, minAgreementPercent) {
     );
     if (agreedDecisions.length === 0) continue;
     const avgConfidence = Math.round(agreedDecisions.reduce((sum, d) => sum + (d.confidence || 0), 0) / agreedDecisions.length);
-    const bestDecision = agreedDecisions.sort((a, b) => (b.confidence || 0) - (a.confidence || 0))[0];
+    const bestDecision = agreedDecisions.sort((a, b2) => (b2.confidence || 0) - (a.confidence || 0))[0];
     consensusDecisions.push({
       ...bestDecision,
       confidence: avgConfidence,
@@ -34175,7 +34589,7 @@ var init_promoted_rules = __esm({
     };
     _cache7 = /* @__PURE__ */ new Map();
     CACHE_MS3 = 3e4;
-    normSym = (s) => s.toUpperCase().replace("/", "");
+    normSym = (s2) => s2.toUpperCase().replace("/", "");
   }
 });
 
@@ -34319,9 +34733,9 @@ var init_composite_signal = __esm({
 });
 
 // server/services/brain-marketplace.ts
-function clampPrice(n) {
-  if (!Number.isFinite(n)) return MIN_PRICE_VEDD;
-  return Math.max(MIN_PRICE_VEDD, Math.min(MAX_PRICE_VEDD, Math.round(n)));
+function clampPrice(n2) {
+  if (!Number.isFinite(n2)) return MIN_PRICE_VEDD;
+  return Math.max(MIN_PRICE_VEDD, Math.min(MAX_PRICE_VEDD, Math.round(n2)));
 }
 var MIN_PRICE_VEDD, MAX_PRICE_VEDD;
 var init_brain_marketplace = __esm({
@@ -34334,8 +34748,8 @@ var init_brain_marketplace = __esm({
 
 // server/services/ensure-kalshi-perp-live-tables.ts
 function ensureKalshiPerpLiveTables() {
-  if (!_ensured17) {
-    _ensured17 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_live_trades (
+  if (!_ensured18) {
+    _ensured18 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_perp_live_trades (
       id serial PRIMARY KEY, user_id int NOT NULL,
       shadow_trade_id int NOT NULL UNIQUE,
       strategy text NOT NULL, ticker text NOT NULL, underlying text NOT NULL,
@@ -34360,18 +34774,18 @@ function ensureKalshiPerpLiveTables() {
       fill_count double precision, remaining_count double precision, avg_fill_price double precision,
       error text, reconcile_attempts int NOT NULL DEFAULT 0,
       created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_perp_live_orders_trade ON kalshi_perp_live_orders (live_trade_id)`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS fees_usd double precision`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS cost_model text`)).then(() => pool.query(`ALTER TABLE kalshi_perp_live_trades ADD COLUMN IF NOT EXISTS setup_grade text`)).then(() => void 0).catch((e) => {
-      _ensured17 = null;
+      _ensured18 = null;
       throw e;
     });
   }
-  return _ensured17;
+  return _ensured18;
 }
-var _ensured17;
+var _ensured18;
 var init_ensure_kalshi_perp_live_tables = __esm({
   "server/services/ensure-kalshi-perp-live-tables.ts"() {
     "use strict";
     init_db();
-    _ensured17 = null;
+    _ensured18 = null;
   }
 });
 
@@ -34388,9 +34802,9 @@ var init_cred_store = __esm({
 
 // server/services/kalshi-perp-costs.ts
 function feeValueToBps(v) {
-  const n = typeof v === "string" ? parseFloat(v) : Number(v);
-  if (!Number.isFinite(n) || n < 0) return null;
-  const bps = n <= 0.1 ? n * 1e4 : n;
+  const n2 = typeof v === "string" ? parseFloat(v) : Number(v);
+  if (!Number.isFinite(n2) || n2 < 0) return null;
+  const bps = n2 <= 0.1 ? n2 * 1e4 : n2;
   return saneBps(bps) ? Math.round(bps * 1e4) / 1e4 : null;
 }
 function pickFee(entry, keys) {
@@ -34465,8 +34879,8 @@ function floorToIncrement(x, increment = SA_MIN_INCREMENT()) {
 function formatPerpCount(count) {
   const c = floorToIncrement(count);
   if (!(c > 0)) return "0";
-  const s = c.toFixed(2);
-  return s.includes(".") ? s.replace(/0+$/, "").replace(/\.$/, "") : s;
+  const s2 = c.toFixed(2);
+  return s2.includes(".") ? s2.replace(/0+$/, "").replace(/\.$/, "") : s2;
 }
 function sizePerpByRisk(input) {
   const { equityUsd, price, slPct, mode } = input;
@@ -34499,20 +34913,20 @@ function sizePerpByRisk(input) {
   return { contracts, notionalUsd: contracts * price, riskUsd, targetUsd: raw * price, cappedBy, reason: null };
 }
 function perpLossStreak(closesNewestFirst) {
-  let n = 0;
+  let n2 = 0;
   for (const c of closesNewestFirst) {
-    if (c.netPnlUsd != null && Number.isFinite(c.netPnlUsd) && c.netPnlUsd < 0) n++;
+    if (c.netPnlUsd != null && Number.isFinite(c.netPnlUsd) && c.netPnlUsd < 0) n2++;
     else break;
   }
-  return n;
+  return n2;
 }
 var num9, smallAccountEnabled, SA_SURVIVAL_MAX_USD, SA_GROWTH_MAX_USD, SA_NOTIONAL_CAP_USD, SA_EQUITY_FLOOR_USD, SA_LOSS_STREAK, SA_MIN_INCREMENT;
 var init_kalshi_perp_small_account = __esm({
   "server/services/kalshi-perp-small-account.ts"() {
     "use strict";
     init_runtime_state();
-    num9 = (n, d) => {
-      const v = Number(process.env[n]);
+    num9 = (n2, d) => {
+      const v = Number(process.env[n2]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     smallAccountEnabled = () => process.env.KALSHI_PERP_SMALL_ACCOUNT !== "off";
@@ -34648,11 +35062,11 @@ function parseKalshiMarginBalanceCurrent(data) {
   let derivedFreeSum = 0;
   const rows = [];
   if (hasSubs) {
-    for (const s of data.subaccount_balances) {
-      if (!s || typeof s !== "object" || Array.isArray(s)) return { balance: nullMarginBalance(), breakdown: null };
+    for (const s2 of data.subaccount_balances) {
+      if (!s2 || typeof s2 !== "object" || Array.isArray(s2)) return { balance: nullMarginBalance(), breakdown: null };
       const vals = {};
       for (const f of MARGIN_SUBACCOUNT_FIELDS) {
-        const v = fpNum(s[f]);
+        const v = fpNum(s2[f]);
         if (v == null) return { balance: nullMarginBalance(), breakdown: null };
         vals[f] = v;
       }
@@ -34664,8 +35078,8 @@ function parseKalshiMarginBalanceCurrent(data) {
       const derivedFree = Math.max(0, vals.account_equity - vals.initial_margin - vals.resting_orders_margin);
       derivedFreeSum += derivedFree;
       rows.push({
-        subaccount: fpNum(s.subaccount),
-        subaccountType: typeof s.subaccount_type === "string" ? s.subaccount_type : null,
+        subaccount: fpNum(s2.subaccount),
+        subaccountType: typeof s2.subaccount_type === "string" ? s2.subaccount_type : null,
         accountEquityUsd: vals.account_equity,
         initialMarginUsd: vals.initial_margin,
         maintenanceMarginUsd: vals.maintenance_margin,
@@ -34714,7 +35128,7 @@ function normalizeMarginBalance(data) {
   if (current2) return current2;
   let src = data?.balance ?? data ?? null;
   if (Array.isArray(data?.subaccounts)) {
-    src = data.subaccounts.find((s) => Number(s?.subaccount ?? 0) === 0) ?? data.subaccounts[0] ?? src;
+    src = data.subaccounts.find((s2) => Number(s2?.subaccount ?? 0) === 0) ?? data.subaccounts[0] ?? src;
   } else if (data && typeof data === "object" && data["0"] && typeof data["0"] === "object") {
     src = data["0"];
   }
@@ -34969,8 +35383,8 @@ var init_kalshi_trading = __esm({
     _sessions = /* @__PURE__ */ new Map();
     fpNum = (v) => {
       if (v == null || v === "") return null;
-      const n = typeof v === "string" ? parseFloat(v) : Number(v);
-      return Number.isFinite(n) ? n : null;
+      const n2 = typeof v === "string" ? parseFloat(v) : Number(v);
+      return Number.isFinite(n2) ? n2 : null;
     };
     MARGIN_SUBACCOUNT_FIELDS = ["account_equity", "available_balance", "position_value", "initial_margin", "maintenance_margin", "resting_orders_margin"];
     MARGIN_DIAG_SNIPPET_MAX = 300;
@@ -35170,11 +35584,11 @@ var init_kalshi_stock_shadow = __esm({
     emaAbove = { indicatorId: "emaFast", field: "value", operator: "above", compare: { kind: "indicator", indicatorId: "emaSlow", field: "value" } };
     emaBelow = { indicatorId: "emaFast", field: "value", operator: "below", compare: { kind: "indicator", indicatorId: "emaSlow", field: "value" } };
     FX_PORTS = [
-      { id: "fx_scalping", tf: "5m", bars: 60, make: (s) => fxSpec("scalping", "Scalping", "M5", emaTrend(5, 13), [crossUp], [crossDown], s) },
-      { id: "fx_momentum", tf: "1h", bars: 120, make: (s) => fxSpec("momentum", "Momentum Surfing", "H1", [...emaTrend(9, 21), { id: "rsi", kind: "RSI", period: 14 }], [crossUp, rsiAbove(50)], [crossDown, rsiBelow(50)], s) },
-      { id: "fx_aggressive", tf: "1h", bars: 120, make: (s) => fxSpec("aggressive", "Aggressive Compound", "H1", [...emaTrend(9, 21), { id: "rsi", kind: "RSI", period: 14 }], [crossUp, rsiAbove(50)], [crossDown, rsiBelow(50)], s) },
-      { id: "fx_sniper", tf: "1h", bars: 120, make: (s) => fxSpec("sniper", "Sniper Mode", "H1", [...emaTrend(9, 21), { id: "rsi", kind: "RSI", period: 14 }], [emaAbove, rsiCrossUp(40)], [emaBelow, rsiCrossDown(60)], s) },
-      { id: "fx_prop_firm_sniper", tf: "1h", bars: 120, make: (s) => fxSpec("prop_firm_sniper", "Prop Firm Sniper", "H1", [...emaTrend(9, 21), { id: "rsi", kind: "RSI", period: 14 }], [emaAbove, rsiCrossUp(35)], [emaBelow, rsiCrossDown(65)], s) }
+      { id: "fx_scalping", tf: "5m", bars: 60, make: (s2) => fxSpec("scalping", "Scalping", "M5", emaTrend(5, 13), [crossUp], [crossDown], s2) },
+      { id: "fx_momentum", tf: "1h", bars: 120, make: (s2) => fxSpec("momentum", "Momentum Surfing", "H1", [...emaTrend(9, 21), { id: "rsi", kind: "RSI", period: 14 }], [crossUp, rsiAbove(50)], [crossDown, rsiBelow(50)], s2) },
+      { id: "fx_aggressive", tf: "1h", bars: 120, make: (s2) => fxSpec("aggressive", "Aggressive Compound", "H1", [...emaTrend(9, 21), { id: "rsi", kind: "RSI", period: 14 }], [crossUp, rsiAbove(50)], [crossDown, rsiBelow(50)], s2) },
+      { id: "fx_sniper", tf: "1h", bars: 120, make: (s2) => fxSpec("sniper", "Sniper Mode", "H1", [...emaTrend(9, 21), { id: "rsi", kind: "RSI", period: 14 }], [emaAbove, rsiCrossUp(40)], [emaBelow, rsiCrossDown(60)], s2) },
+      { id: "fx_prop_firm_sniper", tf: "1h", bars: 120, make: (s2) => fxSpec("prop_firm_sniper", "Prop Firm Sniper", "H1", [...emaTrend(9, 21), { id: "rsi", kind: "RSI", period: 14 }], [emaAbove, rsiCrossUp(35)], [emaBelow, rsiCrossDown(65)], s2) }
     ];
     PERP_STRATEGY_KEYS = /* @__PURE__ */ new Set([
       ...CRYPTO_PORTS,
@@ -35212,7 +35626,7 @@ function isoWeekKey(ms) {
   return monday.toISOString().slice(0, 10);
 }
 function evaluatePerpPromotionBar(closes2, nowMs = Date.now()) {
-  const valid = closes2.filter((c) => Number.isFinite(c.returnPct) && Number.isFinite(c.closedAtMs)).sort((a, b) => a.closedAtMs - b.closedAtMs);
+  const valid = closes2.filter((c) => Number.isFinite(c.returnPct) && Number.isFinite(c.closedAtMs)).sort((a, b2) => a.closedAtMs - b2.closedAtMs);
   const trades = valid.length;
   const rRows = valid.filter((c) => c.rMultiple != null && Number.isFinite(c.rMultiple));
   const avgR = rRows.length ? rRows.reduce((a, c) => a + c.rMultiple, 0) / rRows.length : null;
@@ -35273,8 +35687,8 @@ function sizeLiveEntry(equityUsd, price) {
 function sizeLiveEntrySA(equityUsd, price, slPct, availableMarginUsd) {
   const mode = perpSaMode(equityUsd);
   if (mode === "standard" || equityUsd == null) return sizeLiveEntry(equityUsd, price);
-  const s = sizePerpByRisk({ equityUsd, price, slPct, mode, availableMarginUsd, leverage: ASSUMED_LEVERAGE() });
-  return { contracts: s.contracts, notionalUsd: s.notionalUsd, targetUsd: s.targetUsd, reason: s.reason };
+  const s2 = sizePerpByRisk({ equityUsd, price, slPct, mode, availableMarginUsd, leverage: ASSUMED_LEVERAGE() });
+  return { contracts: s2.contracts, notionalUsd: s2.notionalUsd, targetUsd: s2.targetUsd, reason: s2.reason };
 }
 function marginCoverageBlock(balance, notionalUsd, leverage) {
   if (!balance || !(notionalUsd > 0) || !(leverage > 0)) return null;
@@ -35301,8 +35715,8 @@ function scanExitTrigger(candles, direction, stop, target) {
 }
 function parseArmedStrategies(v) {
   const out = /* @__PURE__ */ new Set();
-  const add = (s) => {
-    if (typeof s === "string" && s.trim()) out.add(s.trim());
+  const add = (s2) => {
+    if (typeof s2 === "string" && s2.trim()) out.add(s2.trim());
   };
   if (Array.isArray(v)) v.forEach(add);
   else if (v && typeof v === "object") {
@@ -35343,8 +35757,8 @@ async function loadPerpLiveState(userId) {
   }
   return defaultState();
 }
-function savePerpLiveState(userId, s) {
-  saveRuntimeState(STATE_SCOPE, String(userId), s);
+function savePerpLiveState(userId, s2) {
+  saveRuntimeState(STATE_SCOPE, String(userId), s2);
 }
 async function adoptFoundOrder(userId, orderRowId, found) {
   const status = found.fillCount > 0 ? "reconciled" : "canceled";
@@ -35553,7 +35967,7 @@ async function reconcileLivePositions(userId, state) {
           const fills = await getKalshiMarginFills(userId, String(t.ticker)).catch(() => []);
           const ordMs = new Date(ord.created_at).getTime();
           const exitSide = t.direction === "short" ? "bid" : "ask";
-          const closeFill = fills.filter((f) => String(f.side ?? "") === exitSide).map((f) => ({ px: Number(f.price ?? f.fill_price ?? NaN), ts: new Date(f.created_time ?? f.ts ?? f.created_at ?? 0).getTime() })).filter((f) => Number.isFinite(f.px) && f.px > 0 && f.ts >= ordMs).sort((a, b) => b.ts - a.ts)[0];
+          const closeFill = fills.filter((f) => String(f.side ?? "") === exitSide).map((f) => ({ px: Number(f.price ?? f.fill_price ?? NaN), ts: new Date(f.created_time ?? f.ts ?? f.created_at ?? 0).getTime() })).filter((f) => Number.isFinite(f.px) && f.px > 0 && f.ts >= ordMs).sort((a, b2) => b2.ts - a.ts)[0];
           await closeLiveTrade(userId, { ...t, contracts: Number(ord.fill_count), entry_price: fillPrice }, closeFill?.px ?? null, "reconciled_closed", null);
         }
         continue;
@@ -35581,7 +35995,7 @@ async function reconcileLivePositions(userId, state) {
       const fills = await getKalshiMarginFills(userId, String(t.ticker)).catch(() => []);
       const openedMs = t.opened_at ? new Date(t.opened_at).getTime() : 0;
       const exitSide = t.direction === "short" ? "bid" : "ask";
-      const closeFill = fills.filter((f) => String(f.side ?? "") === exitSide).map((f) => ({ px: Number(f.price ?? f.fill_price ?? NaN), ts: new Date(f.created_time ?? f.ts ?? f.created_at ?? 0).getTime() })).filter((f) => Number.isFinite(f.px) && f.px > 0 && (openedMs === 0 || f.ts >= openedMs)).sort((a, b) => b.ts - a.ts)[0];
+      const closeFill = fills.filter((f) => String(f.side ?? "") === exitSide).map((f) => ({ px: Number(f.price ?? f.fill_price ?? NaN), ts: new Date(f.created_time ?? f.ts ?? f.created_at ?? 0).getTime() })).filter((f) => Number.isFinite(f.px) && f.px > 0 && (openedMs === 0 || f.ts >= openedMs)).sort((a, b2) => b2.ts - a.ts)[0];
       await closeLiveTrade(userId, t, closeFill?.px ?? null, "reconciled_closed", null);
       continue;
     }
@@ -35855,8 +36269,8 @@ async function processLiveEntries(userId, state, markets, pendingCa) {
   const marketByTicker = new Map(markets.map((m) => [m.ticker, m]));
   let openLive = [...openRows];
   const maxOpenCap = (saMode ? perpSaMaxOpen(saMode) : null) ?? MAX_OPEN3();
-  for (const s of candidates) {
-    const strategy = String(s.strategy);
+  for (const s2 of candidates) {
+    const strategy = String(s2.strategy);
     if (!armed.has(strategy)) continue;
     if (openLive.length >= maxOpenCap) {
       block(`live cap reached (${maxOpenCap} open)`);
@@ -35867,7 +36281,7 @@ async function processLiveEntries(userId, state, markets, pendingCa) {
       break;
     }
     if (openLive.filter((r) => r.strategy === strategy).length >= MAX_PER_STRAT2()) continue;
-    if (openLive.some((r) => r.strategy === strategy && r.underlying === s.underlying)) continue;
+    if (openLive.some((r) => r.strategy === strategy && r.underlying === s2.underlying)) continue;
     let bar = barByStrategy.get(strategy);
     if (!bar) {
       bar = evaluatePerpPromotionBar(closesByStrategy.get(strategy) ?? []);
@@ -35877,26 +36291,26 @@ async function processLiveEntries(userId, state, markets, pendingCa) {
       block(`${strategy} has not cleared the promotion bar (${bar.reasons.join("; ")})`);
       continue;
     }
-    const mkt = marketByTicker.get(String(s.ticker));
+    const mkt = marketByTicker.get(String(s2.ticker));
     if (!mkt || mkt.status !== "active" || !mkt.scheduleOpen) continue;
-    if (pendingCa.has(String(s.ticker))) continue;
-    const touch = await getPerpTouch(String(s.ticker)).catch(() => null);
+    if (pendingCa.has(String(s2.ticker))) continue;
+    const touch = await getPerpTouch(String(s2.ticker)).catch(() => null);
     if (!touch || !(touch.ask > touch.bid) || !(touch.bid > 0)) continue;
-    const short = s.direction === "short";
-    if (short ? touch.ask >= Number(s.stop_loss) : touch.bid <= Number(s.stop_loss)) continue;
+    const short = s2.direction === "short";
+    if (short ? touch.ask >= Number(s2.stop_loss) : touch.bid <= Number(s2.stop_loss)) continue;
     const entryBasis = short ? touch.bid : touch.ask;
-    let sizing = saOn ? sizeLiveEntrySA(equityUsd, entryBasis, Number(s.sl_pct), marginBalance?.availableUsd ?? marginBalance?.equityUsd ?? null) : sizeLiveEntry(equityUsd, entryBasis);
+    let sizing = saOn ? sizeLiveEntrySA(equityUsd, entryBasis, Number(s2.sl_pct), marginBalance?.availableUsd ?? marginBalance?.equityUsd ?? null) : sizeLiveEntry(equityUsd, entryBasis);
     let setupGrade = null;
     if (winSideGradingOn()) {
       const { rows: gRows } = await pool.query(
         `SELECT setup_grade FROM kalshi_perp_shadow_context WHERE trade_id=$1`,
-        [s.id]
+        [s2.id]
       ).catch(() => ({ rows: [] }));
       const g = gRows[0]?.setup_grade;
       setupGrade = g === "A" || g === "B" || g === "C" ? g : null;
       const mult = gradeSizeMultiplier(setupGrade);
       if (mult === 0) {
-        block(`${strategy}/${s.ticker}: win-side grade C \u2014 a shadow-only setup (no FAVOR match, no judge approve, no plan trigger), no live entry`);
+        block(`${strategy}/${s2.ticker}: win-side grade C \u2014 a shadow-only setup (no FAVOR match, no judge approve, no plan trigger), no live entry`);
         continue;
       }
       if (mult < 1 && sizing.contracts > 0) {
@@ -35906,13 +36320,13 @@ async function processLiveEntries(userId, state, markets, pendingCa) {
       }
     }
     if (sizing.contracts < (saOn ? SA_MIN_INCREMENT() : 1)) {
-      block(`${strategy}/${s.ticker}: ${sizing.reason}`);
+      block(`${strategy}/${s2.ticker}: ${sizing.reason}`);
       continue;
     }
     if (saOn) {
       const cov = marginCoverageBlock(marginBalance, sizing.notionalUsd, ASSUMED_LEVERAGE());
       if (cov) {
-        block(`${strategy}/${s.ticker}: ${cov}`);
+        block(`${strategy}/${s2.ticker}: ${cov}`);
         continue;
       }
     }
@@ -35923,16 +36337,16 @@ async function processLiveEntries(userId, state, markets, pendingCa) {
        ON CONFLICT (shadow_trade_id) DO NOTHING RETURNING id`,
       [
         userId,
-        s.id,
+        s2.id,
         strategy,
-        s.ticker,
-        s.underlying,
-        s.direction,
-        s.stop_loss,
-        s.take_profit,
-        s.sl_pct,
-        s.max_hours,
-        `vedd-perp-e${s.id}`,
+        s2.ticker,
+        s2.underlying,
+        s2.direction,
+        s2.stop_loss,
+        s2.take_profit,
+        s2.sl_pct,
+        s2.max_hours,
+        `vedd-perp-e${s2.id}`,
         saOn ? `small-account mode=${saMode} equity=$${equityUsd.toFixed(2)} risk=${state.saRiskPct ?? "legacy"}%/trade; ` : null,
         setupGrade
       ]
@@ -35943,8 +36357,8 @@ async function processLiveEntries(userId, state, markets, pendingCa) {
     const res2 = await sendMarginOrderIntent(userId, {
       liveTradeId: Number(liveId),
       kind: "entry",
-      clientOrderId: `vedd-perp-e${s.id}`,
-      ticker: String(s.ticker),
+      clientOrderId: `vedd-perp-e${s2.id}`,
+      ticker: String(s2.ticker),
       side: short ? "ask" : "bid",
       count: sizing.contracts,
       price: entryBasis,
@@ -35953,14 +36367,14 @@ async function processLiveEntries(userId, state, markets, pendingCa) {
     });
     if (res2.kind === "filled" || res2.kind === "partial") {
       const fillPrice = res2.avgFillPrice ?? entryBasis;
-      const levels = exitLevelsFor(String(s.direction), fillPrice, Number(s.sl_pct));
+      const levels = exitLevelsFor(String(s2.direction), fillPrice, Number(s2.sl_pct));
       await pool.query(
         `UPDATE kalshi_perp_live_trades SET status='open', contracts=$2, entry_price=$3, stop_loss=$4, take_profit=$5,
            notional_usd=$6, entry_order_id=$7, opened_at=now(), last_reconciled_at=now() WHERE id=$1`,
         [liveId, res2.fillCount, fillPrice, levels.stop, levels.target, res2.fillCount * fillPrice, res2.orderId]
       );
-      openLive = [...openLive, { strategy, underlying: String(s.underlying), status: "open" }];
-      console.log(`[kalshi-perp-live] LIVE entry: ${strategy} ${s.direction} ${res2.fillCount} \xD7 ${s.ticker} @ ${fillPrice}`);
+      openLive = [...openLive, { strategy, underlying: String(s2.underlying), status: "open" }];
+      console.log(`[kalshi-perp-live] LIVE entry: ${strategy} ${s2.direction} ${res2.fillCount} \xD7 ${s2.ticker} @ ${fillPrice}`);
     } else if (res2.kind === "unfilled") {
       await pool.query(`UPDATE kalshi_perp_live_trades SET status='unfilled', closed_at=now(), exit_reason='entry order did not fill (IOC)' WHERE id=$1`, [liveId]);
     } else if (res2.kind === "rejected") {
@@ -35968,10 +36382,10 @@ async function processLiveEntries(userId, state, markets, pendingCa) {
         `UPDATE kalshi_perp_live_trades SET status='rejected', closed_at=now(), exit_reason=$2 WHERE id=$1`,
         [liveId, `entry rejected: ${res2.code} ${res2.message}`.slice(0, 300)]
       );
-      block(`${strategy}/${s.ticker} entry rejected by Kalshi: ${res2.code} ${res2.message}`);
+      block(`${strategy}/${s2.ticker} entry rejected by Kalshi: ${res2.code} ${res2.message}`);
     } else if (res2.kind === "blocked") {
-      openLive = [...openLive, { strategy, underlying: String(s.underlying), status: "pending_entry" }];
-      block(`${strategy}/${s.ticker}: ${res2.why}`);
+      openLive = [...openLive, { strategy, underlying: String(s2.underlying), status: "pending_entry" }];
+      block(`${strategy}/${s2.ticker}: ${res2.why}`);
     }
   }
 }
@@ -36034,7 +36448,7 @@ async function getKalshiPerpLiveReport(userId) {
   const armed = await getArmedPerpStrategies(userId).catch(() => /* @__PURE__ */ new Set());
   const closesByStrategy = await loadShadowClosesByStrategy(userId).catch(() => /* @__PURE__ */ new Map());
   const strategyNames = /* @__PURE__ */ new Set();
-  armed.forEach((s) => strategyNames.add(s));
+  armed.forEach((s2) => strategyNames.add(s2));
   closesByStrategy.forEach((_v, k) => strategyNames.add(k));
   const strategies = Array.from(strategyNames).sort().map((strategy) => ({
     strategy,
@@ -36175,8 +36589,8 @@ var init_kalshi_perp_live = __esm({
     init_kalshi_stock_shadow();
     init_kalshi_perp_costs();
     init_kalshi_perp_small_account();
-    num10 = (n, d) => {
-      const v = Number(process.env[n]);
+    num10 = (n2, d) => {
+      const v = Number(process.env[n2]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     perpLiveEnabled = () => process.env.KALSHI_PERP_LIVE !== "off";
@@ -36299,7 +36713,7 @@ function lastTwoWeeks(closes2, pick, now) {
     const wk = weekStartUtc(new Date(t));
     byWeek.set(wk, (byWeek.get(wk) ?? 0) + v);
   }
-  const weeks = Array.from(byWeek.entries()).sort((a, b) => a[0] - b[0]).map(([wk, sum]) => ({ weekStart: new Date(wk).toISOString(), sum }));
+  const weeks = Array.from(byWeek.entries()).sort((a, b2) => a[0] - b2[0]).map(([wk, sum]) => ({ weekStart: new Date(wk).toISOString(), sum }));
   return { losingWeek: weeks.some((w) => w.sum < 0), weeks };
 }
 function maxDrawdownPctFromReturns(pcts) {
@@ -36315,20 +36729,20 @@ function maxDrawdownPctFromReturns(pcts) {
 function summarizeCloses(closes2, now, weekUnit) {
   const pcts = closes2.map((c) => c.returnPct).filter((v) => Number.isFinite(v));
   const trades = pcts.length;
-  const meanNetPct = trades ? pcts.reduce((a, b) => a + b, 0) / trades : null;
+  const meanNetPct = trades ? pcts.reduce((a, b2) => a + b2, 0) / trades : null;
   const winRate = trades ? pcts.filter((v) => v > 0).length / trades : null;
   const rs = closes2.map((c) => c.rMultiple).filter((v) => v != null && Number.isFinite(v));
-  const avgR = rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : null;
+  const avgR = rs.length ? rs.reduce((a, b2) => a + b2, 0) / rs.length : null;
   const { losingWeek, weeks } = lastTwoWeeks(closes2, weekUnit === "r" ? (c) => c.rMultiple ?? null : (c) => c.returnPct, now);
   return { trades, meanNetPct, avgR, winRate, maxDrawdownPct: maxDrawdownPctFromReturns(pcts), losingWeek, weeks };
 }
-function evaluateCryptoBar(s) {
+function evaluateCryptoBar(s2) {
   const missing = [];
-  if (s.trades < CRYPTO_LIVE_BAR.minTrades) missing.push(`${s.trades}/${CRYPTO_LIVE_BAR.minTrades} shadow trades`);
-  if (!(s.meanNetPct != null && s.meanNetPct > 0)) missing.push(`mean net ${s.meanNetPct == null ? "\u2014" : signedPct(s.meanNetPct)} (needs above 0%)`);
-  if (!(s.winRate != null && s.winRate >= CRYPTO_LIVE_BAR.minWinRate)) missing.push(`win rate ${s.winRate == null ? "\u2014" : wrPct(s.winRate)} (needs \u2265 ${wrPct(CRYPTO_LIVE_BAR.minWinRate)})`);
-  if (s.losingWeek) missing.push("a losing week in the last two weeks");
-  if (s.maxDrawdownPct > CRYPTO_LIVE_BAR.maxDrawdownPct) missing.push(`shadow drawdown ${pct1(s.maxDrawdownPct)} (needs \u2264 ${CRYPTO_LIVE_BAR.maxDrawdownPct}%)`);
+  if (s2.trades < CRYPTO_LIVE_BAR.minTrades) missing.push(`${s2.trades}/${CRYPTO_LIVE_BAR.minTrades} shadow trades`);
+  if (!(s2.meanNetPct != null && s2.meanNetPct > 0)) missing.push(`mean net ${s2.meanNetPct == null ? "\u2014" : signedPct(s2.meanNetPct)} (needs above 0%)`);
+  if (!(s2.winRate != null && s2.winRate >= CRYPTO_LIVE_BAR.minWinRate)) missing.push(`win rate ${s2.winRate == null ? "\u2014" : wrPct(s2.winRate)} (needs \u2265 ${wrPct(CRYPTO_LIVE_BAR.minWinRate)})`);
+  if (s2.losingWeek) missing.push("a losing week in the last two weeks");
+  if (s2.maxDrawdownPct > CRYPTO_LIVE_BAR.maxDrawdownPct) missing.push(`shadow drawdown ${pct1(s2.maxDrawdownPct)} (needs \u2264 ${CRYPTO_LIVE_BAR.maxDrawdownPct}%)`);
   return { meetsBar: missing.length === 0, missing };
 }
 async function cryptoStrategyCloses(userId, strategy) {
@@ -36428,13 +36842,13 @@ async function isCryptoStrategyLiveEnabled(userId, strategy) {
     return false;
   }
 }
-function evaluateKalshiBar(s) {
+function evaluateKalshiBar(s2) {
   const missing = [];
-  if (s.trades < KALSHI_PERP_BAR.minTrades) missing.push(`${s.trades}/${KALSHI_PERP_BAR.minTrades} shadow trades`);
-  if (!(s.avgR != null && s.avgR >= KALSHI_PERP_BAR.minAvgR)) missing.push(`avg ${s.avgR == null ? "\u2014" : `${s.avgR >= 0 ? "+" : ""}${s.avgR.toFixed(2)}R`} (needs \u2265 +${KALSHI_PERP_BAR.minAvgR.toFixed(2)}R)`);
-  if (!(s.winRate != null && s.winRate >= KALSHI_PERP_BAR.minWinRate)) missing.push(`win rate ${s.winRate == null ? "\u2014" : wrPct(s.winRate)} (needs \u2265 ${wrPct(KALSHI_PERP_BAR.minWinRate)})`);
-  if (s.losingWeek) missing.push("a losing week in the last two weeks");
-  if (s.maxDrawdownPct > KALSHI_PERP_BAR.maxDrawdownPct) missing.push(`shadow drawdown ${pct1(s.maxDrawdownPct)} (needs \u2264 ${KALSHI_PERP_BAR.maxDrawdownPct}%)`);
+  if (s2.trades < KALSHI_PERP_BAR.minTrades) missing.push(`${s2.trades}/${KALSHI_PERP_BAR.minTrades} shadow trades`);
+  if (!(s2.avgR != null && s2.avgR >= KALSHI_PERP_BAR.minAvgR)) missing.push(`avg ${s2.avgR == null ? "\u2014" : `${s2.avgR >= 0 ? "+" : ""}${s2.avgR.toFixed(2)}R`} (needs \u2265 +${KALSHI_PERP_BAR.minAvgR.toFixed(2)}R)`);
+  if (!(s2.winRate != null && s2.winRate >= KALSHI_PERP_BAR.minWinRate)) missing.push(`win rate ${s2.winRate == null ? "\u2014" : wrPct(s2.winRate)} (needs \u2265 ${wrPct(KALSHI_PERP_BAR.minWinRate)})`);
+  if (s2.losingWeek) missing.push("a losing week in the last two weeks");
+  if (s2.maxDrawdownPct > KALSHI_PERP_BAR.maxDrawdownPct) missing.push(`shadow drawdown ${pct1(s2.maxDrawdownPct)} (needs \u2264 ${KALSHI_PERP_BAR.maxDrawdownPct}%)`);
   return { meetsBar: missing.length === 0, missing };
 }
 async function kalshiStrategyCloses(userId, strategy) {
@@ -36512,7 +36926,7 @@ async function getKalshiPerpArmingPanel(userId) {
     }));
     strategies.push({ strategy, armed: arms[strategy]?.armed === true, updatedAt: arms[strategy]?.updatedAt ?? null, bar });
   }
-  strategies.sort((a, b) => Number(b.armed) - Number(a.armed) || b.bar.trades - a.bar.trades || a.strategy.localeCompare(b.strategy));
+  strategies.sort((a, b2) => Number(b2.armed) - Number(a.armed) || b2.bar.trades - a.bar.trades || a.strategy.localeCompare(b2.strategy));
   const readiness = await getKalshiPerpReadiness(userId);
   return { enabled: kalshiPerpArmOn(), readiness, strategies };
 }
@@ -36673,8 +37087,8 @@ function listingGate(input) {
   return { ok: true, status: 200, gaps: [], checklist: [] };
 }
 function ensureStage34Tables() {
-  if (!_ensured18) {
-    _ensured18 = (async () => {
+  if (!_ensured19) {
+    _ensured19 = (async () => {
       await pool.query(`CREATE TABLE IF NOT EXISTS brain_strategy_stage_flags (
         user_id int NOT NULL, lane text NOT NULL, strategy text NOT NULL,
         live_enabled boolean NOT NULL DEFAULT false, live_since timestamptz,
@@ -36688,11 +37102,11 @@ function ensureStage34Tables() {
       await pool.query(`CREATE INDEX IF NOT EXISTS brain_stage_audit_user
         ON brain_stage_audit (user_id, lane, strategy, created_at)`);
     })().catch((e) => {
-      _ensured18 = null;
+      _ensured19 = null;
       throw e;
     });
   }
-  return _ensured18;
+  return _ensured19;
 }
 async function listStageFlags(userId) {
   try {
@@ -37083,7 +37497,7 @@ async function unlistStrategy(input) {
   await auditStage({ userId, lane, strategy, action: "unlist", ok: true, detail: { listingId: flag.listingId } });
   return { ok: true, status: 200, flag: cleared };
 }
-var brainLiveSwitchOn, isBrainLane, STRATEGY_MASTERY_KIND, LISTING_DISCLAIMER, _ensured18, flagFromRow, SOL_GATE_NOTE, FX_GATE_NOTE, CRYPTO_AUTO_OFF_BLOCKER, isStrategyMasterySnapshot, LANE_LABEL;
+var brainLiveSwitchOn, isBrainLane, STRATEGY_MASTERY_KIND, LISTING_DISCLAIMER, _ensured19, flagFromRow, SOL_GATE_NOTE, FX_GATE_NOTE, CRYPTO_AUTO_OFF_BLOCKER, isStrategyMasterySnapshot, LANE_LABEL;
 var init_brain_stage34 = __esm({
   "server/services/brain-stage34.ts"() {
     "use strict";
@@ -37094,7 +37508,7 @@ var init_brain_stage34 = __esm({
     isBrainLane = (v) => typeof v === "string" && BRAIN_LANES.includes(v);
     STRATEGY_MASTERY_KIND = "strategy_mastery";
     LISTING_DISCLAIMER = "Past shadow performance does not guarantee future results. This is a frozen record of practice (shadow) trades, not a promise of profit. Trading involves risk of loss \u2014 only risk what you can afford to lose.";
-    _ensured18 = null;
+    _ensured19 = null;
     flagFromRow = (r) => ({
       lane: String(r.lane),
       strategy: String(r.strategy),
@@ -37307,7 +37721,7 @@ __export(pair_filter_exports, {
   pairFilterVerdict: () => pairFilterVerdict
 });
 function parseList(v) {
-  return (v ?? "").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
+  return (v ?? "").split(",").map((s2) => s2.trim().toUpperCase()).filter(Boolean);
 }
 function listFromEnv(name, fallback) {
   const raw = process.env[name];
@@ -37320,15 +37734,15 @@ function pairFilterVerdict(symbol, direction) {
   if (process.env.PAIR_FILTER_ENABLED === "false") return null;
   const sym = norm3(symbol);
   const dir = String(direction || "").toUpperCase();
-  for (const b of BLOCKED_PAIRS) {
-    if (norm3(b) === sym) {
+  for (const b2 of BLOCKED_PAIRS) {
+    if (norm3(b2) === sym) {
       const reason = sym === "GBPJPY" ? `Pair filter: ${sym} is on the blocked list (34% WR over 310 trades, avg win $59 vs avg loss $100)` : `Pair filter: ${sym} is on the blocked list`;
       return { blocked: true, reason };
     }
   }
   for (const entry of BLOCKED_DIRECTIONS) {
-    const [s, d] = entry.split(":");
-    if (s && d && norm3(s) === sym && d.toUpperCase() === dir) {
+    const [s2, d] = entry.split(":");
+    if (s2 && d && norm3(s2) === sym && d.toUpperCase() === dir) {
       return { blocked: true, reason: `Pair filter: ${sym} ${dir} is on the blocked list` };
     }
   }
@@ -37341,7 +37755,7 @@ var norm3, BLOCKED_PAIRS, BLOCKED_DIRECTIONS;
 var init_pair_filter = __esm({
   "server/services/pair-filter.ts"() {
     "use strict";
-    norm3 = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    norm3 = (s2) => String(s2 || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     BLOCKED_PAIRS = listFromEnv("BLOCKED_PAIRS", "");
     BLOCKED_DIRECTIONS = listFromEnv("BLOCKED_PAIR_DIRECTIONS", "");
     console.log(`[PairFilter] enabled=${process.env.PAIR_FILTER_ENABLED !== "false"} pairs=[${BLOCKED_PAIRS.join(", ") || "none"}] directions=[${BLOCKED_DIRECTIONS.join(", ") || "none"}]`);
@@ -37381,11 +37795,11 @@ async function compute2(userId) {
     entryMs: new Date(r.created_at).getTime()
   })));
   const byHour = /* @__PURE__ */ new Map();
-  for (const s of signals) {
-    const h = new Date(s.entryMs).getUTCHours();
+  for (const s2 of signals) {
+    const h = new Date(s2.entryMs).getUTCHours();
     const e = byHour.get(h) ?? { n: 0, w: 0 };
     e.n++;
-    if (s.result === "WIN") e.w++;
+    if (s2.result === "WIN") e.w++;
     byHour.set(h, e);
   }
   const stats = Array.from(byHour.entries()).map(([hour, e]) => ({
@@ -37394,7 +37808,7 @@ async function compute2(userId) {
     winRate: Math.round(1e3 * e.w / e.n) / 10
   }));
   const blocked = new Set(
-    stats.filter((s) => s.trades >= MIN_SAMPLE && s.winRate < WR_FLOOR).map((s) => s.hour)
+    stats.filter((s2) => s2.trades >= MIN_SAMPLE && s2.winRate < WR_FLOOR).map((s2) => s2.hour)
   );
   return { stats, blocked };
 }
@@ -37406,12 +37820,12 @@ async function hourFilterVerdict(userId, hourUtc) {
       const fresh = await compute2(userId);
       entry = { at: Date.now(), ...fresh };
       cache7.set(userId, entry);
-      const list = Array.from(fresh.blocked).sort((a, b) => a - b).map((h) => `${h}:00`).join(", ");
+      const list = Array.from(fresh.blocked).sort((a, b2) => a - b2).map((h) => `${h}:00`).join(", ");
       console.log(`[HourFilter] user ${userId}: recomputed over ${LOOKBACK_DAYS3}d \u2014 blocking ${fresh.blocked.size} hour(s)${list ? ": " + list : ""} (floor ${WR_FLOOR}% on ${MIN_SAMPLE}+ trades)`);
     }
     if (!entry.blocked.has(hourUtc)) return null;
-    const s = entry.stats.find((x) => x.hour === hourUtc);
-    return { blocked: true, reason: `Hour filter: ${hourUtc}:00 UTC is ${s?.winRate}% WR over ${s?.trades} trades \u2014 below the ${WR_FLOOR}% floor` };
+    const s2 = entry.stats.find((x) => x.hour === hourUtc);
+    return { blocked: true, reason: `Hour filter: ${hourUtc}:00 UTC is ${s2?.winRate}% WR over ${s2?.trades} trades \u2014 below the ${WR_FLOOR}% floor` };
   } catch (e) {
     console.error(`[HourFilter] could not evaluate (${e?.message}) \u2014 allowing the trade.`);
     return null;
@@ -37419,7 +37833,7 @@ async function hourFilterVerdict(userId, hourUtc) {
 }
 async function hourFilterTable(userId) {
   const { stats, blocked } = await compute2(userId);
-  return { stats: stats.sort((a, b) => a.hour - b.hour), blocked: Array.from(blocked).sort((a, b) => a - b) };
+  return { stats: stats.sort((a, b2) => a.hour - b2.hour), blocked: Array.from(blocked).sort((a, b2) => a - b2) };
 }
 var MIN_SAMPLE, WR_FLOOR, TTL_MS7, LOOKBACK_DAYS3, cache7;
 var init_hour_filter = __esm({
@@ -37500,15 +37914,15 @@ function computeVolumeMetrics(bars) {
   if (!bars || bars.length < 5) {
     return { currentVolume: 0, avgVolume: 0, relativeVolume: 0, volumeTrend: "below_average", volumeSpikes: 0, isHighActivity: false };
   }
-  const volumes = bars.map((b) => b.volume);
+  const volumes = bars.map((b2) => b2.volume);
   const currentVolume = volumes[volumes.length - 1] || 0;
-  const avgVolume = volumes.reduce((a, b) => a + b, 0) / volumes.length;
+  const avgVolume = volumes.reduce((a, b2) => a + b2, 0) / volumes.length;
   const relativeVolume = avgVolume > 0 ? Math.round(currentVolume / avgVolume * 100) / 100 : 1;
   const stdDev = Math.sqrt(volumes.reduce((sum, v) => sum + Math.pow(v - avgVolume, 2), 0) / volumes.length);
   const spikeThreshold = avgVolume + 2 * stdDev;
   const volumeSpikes = volumes.filter((v) => v > spikeThreshold).length;
-  const recentAvg = volumes.slice(-5).reduce((a, b) => a + b, 0) / 5;
-  const olderAvg = volumes.slice(0, -5).reduce((a, b) => a + b, 0) / Math.max(volumes.length - 5, 1);
+  const recentAvg = volumes.slice(-5).reduce((a, b2) => a + b2, 0) / 5;
+  const olderAvg = volumes.slice(0, -5).reduce((a, b2) => a + b2, 0) / Math.max(volumes.length - 5, 1);
   const volumeRatio = olderAvg > 0 ? recentAvg / olderAvg : 1;
   let volumeTrend = "average";
   if (relativeVolume >= 2 || volumeRatio >= 1.8) volumeTrend = "surging";
@@ -37559,9 +37973,9 @@ function newsBlackoutVerdicts(diffMs, eventName, opts) {
   };
 }
 function isOrbOriginDecision(decision) {
-  const s = String(decision?.strategy || "").toLowerCase();
-  if (s === "orb_breakout") return true;
-  return decision?.orbSetup === true && (s === "sniper" || s === "prop_firm_sniper");
+  const s2 = String(decision?.strategy || "").toLowerCase();
+  if (s2 === "orb_breakout") return true;
+  return decision?.orbSetup === true && (s2 === "sniper" || s2 === "prop_firm_sniper");
 }
 function newsGateBlocks(newsCtx, orbOrigin) {
   if (!newsCtx) return false;
@@ -37569,16 +37983,16 @@ function newsGateBlocks(newsCtx, orbOrigin) {
   return newsCtx.highImpactSoon === true;
 }
 function parseNewsEventTime(time, nowMs = Date.now()) {
-  const s = String(time ?? "").trim();
-  if (!s) return null;
-  const hm = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  const s2 = String(time ?? "").trim();
+  if (!s2) return null;
+  const hm = s2.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
   if (hm) {
     const h = Number(hm[1]), m = Number(hm[2]), sec = Number(hm[3] || 0);
     if (h > 23 || m > 59 || sec > 59) return null;
     const d = new Date(nowMs);
     return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, m, sec);
   }
-  const iso = s.includes("T") ? s : s.replace(" ", "T");
+  const iso = s2.includes("T") ? s2 : s2.replace(" ", "T");
   const hasOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso);
   const t = Date.parse(hasOffset ? iso : `${iso}Z`);
   return Number.isFinite(t) ? t : null;
@@ -37602,8 +38016,8 @@ async function fetchNewsContext(pairs) {
       newsService.fetchEconomicCalendar(1).catch(() => [])
     ]);
     if (marketNews && marketNews.length > 0) {
-      context.headlines = marketNews.slice(0, 8).map((n) => n.headline);
-      context.marketSentiment = scoreHeadlineMood(marketNews.map((n) => n.headline || ""));
+      context.headlines = marketNews.slice(0, 8).map((n2) => n2.headline);
+      context.marketSentiment = scoreHeadlineMood(marketNews.map((n2) => n2.headline || ""));
     }
     if (calendar && calendar.length > 0) {
       const now = Date.now();
@@ -37746,7 +38160,7 @@ function applyBrainEnforcement(userId, symbol, proposedDirection, currentATR, ne
   const now = /* @__PURE__ */ new Date();
   const hour = now.getUTCHours();
   const session2 = sessionForHour(hour);
-  const sessionData = k.topSessions?.find((s) => sameSession(s.session, session2));
+  const sessionData = k.topSessions?.find((s2) => sameSession(s2.session, session2));
   const _minN = Number(process.env.BRAIN_BLOCK_MIN_TRADES ?? 8);
   const _sessWR = Number(process.env.BRAIN_BLOCK_SESSION_WR ?? 40);
   if (sessionData && sessionData.total >= 3 && sessionData.total < _minN && sessionData.winRate < _sessWR) {
@@ -37830,11 +38244,11 @@ function applyBrainEnforcement(userId, symbol, proposedDirection, currentATR, ne
   };
 }
 function extractCurrenciesFromSymbol(symbol) {
-  const s = symbol.toUpperCase().replace("/", "");
-  if (s.length >= 6) return [s.slice(0, 3), s.slice(3, 6)];
-  if (s === "XAUUSD") return ["XAU", "USD"];
-  if (s === "XAGUSD") return ["XAG", "USD"];
-  return [s];
+  const s2 = symbol.toUpperCase().replace("/", "");
+  if (s2.length >= 6) return [s2.slice(0, 3), s2.slice(3, 6)];
+  if (s2 === "XAUUSD") return ["XAU", "USD"];
+  if (s2 === "XAGUSD") return ["XAG", "USD"];
+  return [s2];
 }
 function pushEnforcementLog(userId, entry) {
   if (!global.veddAIBrain) global.veddAIBrain = {};
@@ -37989,17 +38403,17 @@ function getConfidenceLotMultiplier(confidence) {
   return { mult: 0.5, label: `D  (${confidence}%  <78%) \u2192 0.5\xD7` };
 }
 function getStrategyLotMultiplier(strategy) {
-  const s = strategy.toLowerCase();
-  if (["prop_firm_sniper", "ict_ote", "ict_order_blocks", "sniper", "smc_demand_supply", "order_flow"].includes(s)) {
-    return { mult: 1.2, label: `sniper-tier (${s}) \u2192 1.2\xD7` };
+  const s2 = strategy.toLowerCase();
+  if (["prop_firm_sniper", "ict_ote", "ict_order_blocks", "sniper", "smc_demand_supply", "order_flow"].includes(s2)) {
+    return { mult: 1.2, label: `sniper-tier (${s2}) \u2192 1.2\xD7` };
   }
-  if (["momentum", "swing", "breakout", "asia_range_breakout", "news_fade", "sunday_gap"].includes(s)) {
-    return { mult: 1, label: `standard-tier (${s}) \u2192 1.0\xD7` };
+  if (["momentum", "swing", "breakout", "asia_range_breakout", "news_fade", "sunday_gap"].includes(s2)) {
+    return { mult: 1, label: `standard-tier (${s2}) \u2192 1.0\xD7` };
   }
-  if (["scalping", "vwap_mean_reversion"].includes(s)) {
-    return { mult: 0.8, label: `scalp-tier (${s}) \u2192 0.8\xD7` };
+  if (["scalping", "vwap_mean_reversion"].includes(s2)) {
+    return { mult: 0.8, label: `scalp-tier (${s2}) \u2192 0.8\xD7` };
   }
-  return { mult: 1, label: `default-tier (${s}) \u2192 1.0\xD7` };
+  return { mult: 1, label: `default-tier (${s2}) \u2192 1.0\xD7` };
 }
 function getExposureLotMultiplier(openPositions) {
   if (openPositions === 0) return { mult: 1, label: `0 open \u2192 1.0\xD7` };
@@ -38272,14 +38686,14 @@ function htfTurnedAgainst(state, symbol, direction) {
   const against = String(direction || "").toUpperCase() === "BUY" ? "BEARISH" : "BULLISH";
   const parts = [];
   let turned = false;
-  for (const [lbl, b] of [["H1", h1], ["H4", h4]]) {
-    if (!b) {
+  for (const [lbl, b2] of [["H1", h1], ["H4", h4]]) {
+    if (!b2) {
       parts.push(`${lbl} n/a`);
       continue;
     }
-    const bosAgainst = b.bosChoch?.detected && b.bosChoch.direction === against;
-    if (b.trend === against || bosAgainst) turned = true;
-    parts.push(`${lbl} ${b.trend}${bosAgainst ? " (BOS/CHOCH against)" : ""}`);
+    const bosAgainst = b2.bosChoch?.detected && b2.bosChoch.direction === against;
+    if (b2.trend === against || bosAgainst) turned = true;
+    parts.push(`${lbl} ${b2.trend}${bosAgainst ? " (BOS/CHOCH against)" : ""}`);
   }
   return { turned, detail: parts.join(", ") };
 }
@@ -38451,8 +38865,8 @@ function recordTradeResult(userId, result) {
   if (brainForUser?.pairKnowledge && result.symbol) {
     const _want = _normSym(result.symbol);
     const _key = Object.keys(brainForUser.pairKnowledge).find((k) => _normSym(k) === _want) ?? Object.keys(brainForUser.pairKnowledge).find((k) => {
-      const n = _normSym(k);
-      return n.length >= 6 && (_want.startsWith(n) || n.startsWith(_want));
+      const n2 = _normSym(k);
+      return n2.length >= 6 && (_want.startsWith(n2) || n2.startsWith(_want));
     });
     if (_key) {
       const pk = brainForUser.pairKnowledge[_key];
@@ -38511,7 +38925,7 @@ function recordTradeResult(userId, result) {
   }
 }
 function convertToCandles(bars) {
-  return bars.map((b) => ({ t: b.timestamp, o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume }));
+  return bars.map((b2) => ({ t: b2.timestamp, o: b2.open, h: b2.high, l: b2.low, c: b2.close, v: b2.volume }));
 }
 async function scanMarkets(userId) {
   const state = engineStates[userId];
@@ -38651,7 +39065,7 @@ async function scanMarkets(userId) {
     }
     if ((state.config.weeklyProfitTarget ?? 0) > 0 && consistencyRiskMultiplier === 1) {
       const _weekCutoff = new Date(Date.now() - 7 * 864e5).toISOString().split("T")[0];
-      const weekProfit = Object.entries(state.challengeDailyPnL).filter(([d]) => d >= _weekCutoff).reduce((s, [, v]) => s + Math.max(0, v ?? 0), 0);
+      const weekProfit = Object.entries(state.challengeDailyPnL).filter(([d]) => d >= _weekCutoff).reduce((s2, [, v]) => s2 + Math.max(0, v ?? 0), 0);
       const pctOfTarget = weekProfit / state.config.weeklyProfitTarget * 100;
       if (pctOfTarget >= 80) {
         consistencyRiskMultiplier = 0.5;
@@ -38716,7 +39130,7 @@ async function scanMarkets(userId) {
     const dayOfWeek = nowUtc2.getUTCDay();
     const hourOfDay = nowUtc2.getUTCHours();
     const isFridayClose = dayOfWeek === 5 && hourOfDay >= 21 && hourOfDay < 22;
-    const pairsToScan = config.pairs.slice(0, 8).filter((s) => isFridayClose || !fxMarketClosedFor(s));
+    const pairsToScan = config.pairs.slice(0, 8).filter((s2) => isFridayClose || !fxMarketClosedFor(s2));
     if (!pairsToScan.length) return;
     const adaptiveMs = getAdaptiveScanInterval(config);
     const prevMs = state._lastAdaptiveMs || config.scanIntervalMs;
@@ -38810,7 +39224,7 @@ async function scanMarkets(userId) {
             userId,
             symbol,
             seriesKind: "ohlcv",
-            candles: confirmedBars.map((b) => ({ t: b.timestamp, o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume }))
+            candles: confirmedBars.map((b2) => ({ t: b2.timestamp, o: b2.open, h: b2.high, l: b2.low, c: b2.close, v: b2.volume }))
           });
         }).catch(() => {
         });
@@ -38836,7 +39250,7 @@ async function scanMarkets(userId) {
           }
         }
         try {
-          buildTransitionMatrix(symbol, confirmedBars.map((b) => ({ open: b.open, close: b.close })));
+          buildTransitionMatrix(symbol, confirmedBars.map((b2) => ({ open: b2.open, close: b2.close })));
         } catch {
         }
         marketAnalysis[symbol] = {
@@ -38958,7 +39372,7 @@ async function scanMarkets(userId) {
         if (result.bars && result.bars.length >= 10) {
           const bars = result.bars;
           const current2 = bars[bars.length - 1].close;
-          const ma10 = bars.slice(-10).reduce((s, b) => s + b.close, 0) / 10;
+          const ma10 = bars.slice(-10).reduce((s2, b2) => s2 + b2.close, 0) / 10;
           crossAssets[crossSym] = { price: current2, trend: current2 > ma10 * 1.001 ? "UP" : current2 < ma10 * 0.999 ? "DOWN" : "FLAT" };
         }
       } catch {
@@ -39171,7 +39585,7 @@ function computeSwingStructureSL(position, marketData) {
   const price = position.currentPrice;
   if (!sr || !price) return position.sl || 0;
   if (position.direction === "BUY") {
-    const supports = (sr.supports || []).filter((s) => s < price);
+    const supports = (sr.supports || []).filter((s2) => s2 < price);
     if (supports.length > 0) {
       const nearestSupport = Math.max(...supports);
       const swingSL = nearestSupport * 0.9998;
@@ -39256,8 +39670,8 @@ function computeSteppedFixedTrailSL(position, fixedPips, stepPips, trailState) {
 }
 function adxOrNull(src) {
   const v = src?.adx?.adx ?? src?.adx?.value ?? (typeof src?.adx === "number" ? src.adx : void 0);
-  const n = Number(v);
-  return isFinite(n) && n > 0 ? n : null;
+  const n2 = Number(v);
+  return isFinite(n2) && n2 > 0 ? n2 : null;
 }
 function getAccountSafetySnapshot(userId, state, only) {
   const _raw = global.mt5AccountData?.[userId];
@@ -39279,7 +39693,7 @@ function getAccountSafetySnapshot(userId, state, only) {
       freeMargin: typeof _mt5.freeMargin === "number" ? _mt5.freeMargin : null,
       marginLevel: typeof _mt5.marginLevel === "number" ? _mt5.marginLevel : null,
       realizedToday: typeof _mt5.dailyPnL === "number" ? _mt5.dailyPnL : 0,
-      floating: positions.reduce((s, p) => s + (p.profit || 0), 0),
+      floating: positions.reduce((s2, p) => s2 + (p.profit || 0), 0),
       source: "mt5"
     };
   }
@@ -40107,7 +40521,7 @@ async function monitorPositions(userId) {
   _monitorBusy[userId] = true;
   try {
     const positions = await getMergedOpenPositions(userId, lastAnalysis);
-    const floating = positions.reduce((s, p) => s + (Number(p.profit) || 0), 0);
+    const floating = positions.reduce((s2, p) => s2 + (Number(p.profit) || 0), 0);
     checkFloatingDrawdown(userId, floating);
     if (!engineStates[userId] || !positionMonitorIntervals[userId]) return;
     if (positions.length) {
@@ -40301,13 +40715,13 @@ async function recentModelIdeas(userId) {
       [userId]
     );
     for (const r of a.rows) fresh.ideas[String(r.symbol).toUpperCase().replace("/", "")] = { direction: r.direction, model: r.model };
-    const b = await pool2.query(
+    const b2 = await pool2.query(
       `SELECT model, avg(r_multiple) avg_r, count(*) n FROM fx_model_decisions
         WHERE user_id = $1 AND engine = 'fx' AND result IN ('WIN','LOSS','EXPIRED') AND created_at > now() - interval '30 days'
         GROUP BY model`,
       [userId]
     );
-    for (const r of b.rows) fresh.stats[r.model] = { avgR: Number(r.avg_r) || 0, n: Number(r.n) || 0 };
+    for (const r of b2.rows) fresh.stats[r.model] = { avgR: Number(r.avg_r) || 0, n: Number(r.n) || 0 };
   } catch {
   }
   _modelIdeaCache.set(userId, fresh);
@@ -40355,23 +40769,23 @@ async function buildRulesPicks(userId, marketAnalysis, htfMarketData, newsContex
       );
       const _orbState = sniperOrbEnabled(state.config) && state.orbDailyFired?.[symbol] !== getNYTime(Date.now()).dateStr ? await getSniperOrbState(userId, symbol) : null;
       const _orbRetest = !!(_orbState && _orbState.phase === "retest");
-      const b = brains[sym.split(".")[0].replace(/[^A-Z0-9]/g, "")];
+      const b2 = brains[sym.split(".")[0].replace(/[^A-Z0-9]/g, "")];
       let brainEdge = null, brainFail = null;
-      if (b) {
+      if (b2) {
         const hourLabel = `${hour}:00 UTC`;
         const hits = (p) => p.dimension === "session" && canonSession2(p.value, hour) === canonSession2(session2, hour) || p.dimension === "hour" && p.value === hourLabel || p.dimension === "direction" && String(p.value).toUpperCase() === direction;
         let edge = 0, any = false;
-        for (const p of [...b.works || [], ...b.fails || []]) {
+        for (const p of [...b2.works || [], ...b2.fails || []]) {
           if (!hits(p) || p.trades < 10) continue;
           edge += Number(p.edgeVsPair) || 0;
           any = true;
         }
-        const failHit = (b.fails || []).find((p) => hits(p) && (p.dimension !== "direction" || p.trades >= Number(process.env.FX_BRAIN_GATE_MIN_DIR_TRADES ?? 20)));
+        const failHit = (b2.fails || []).find((p) => hits(p) && (p.dimension !== "direction" || p.trades >= Number(process.env.FX_BRAIN_GATE_MIN_DIR_TRADES ?? 20)));
         if (failHit && process.env.FX_BRAIN_GATE_ENABLED !== "false") brainFail = `${failHit.dimension}=${failHit.value}`;
         const sh = shadowOn ? getShadowSessionStat(userId, symbol, session2) : null;
         const shN = sh ? sh.wins + sh.losses : 0;
         if (sh && shN >= 5) {
-          edge += SHADOW_WEIGHT() * (sh.wins / shN * 100 - (Number(b.winRate) || 0));
+          edge += SHADOW_WEIGHT() * (sh.wins / shN * 100 - (Number(b2.winRate) || 0));
           any = true;
         }
         brainEdge = any ? edge : null;
@@ -40493,7 +40907,7 @@ function logAiShadow(userId, scanId, mode, status, decisions, gate) {
       logDecisionShadow2({ userId, scanId, lane: "ai", mode, aiStatus: status, session: session2, hourUtc: hour });
       return;
     }
-    const n = (v) => {
+    const n2 = (v) => {
       const x = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(/[^0-9.\-]/g, ""));
       return Number.isFinite(x) ? x : null;
     };
@@ -40510,11 +40924,11 @@ function logAiShadow(userId, scanId, mode, status, decisions, gate) {
         direction: String(d.direction || "").toUpperCase() || null,
         picked: true,
         acted: mode !== "rules",
-        score: n(d.confidence),
+        score: n2(d.confidence),
         terms: { strategy: d.strategy ?? null, reason: String(d.reason || "").slice(0, 300) },
-        entry: n(d.entryPrice),
-        sl: n(d.stopLoss),
-        tp: n(d.takeProfit),
+        entry: n2(d.entryPrice),
+        sl: n2(d.stopLoss),
+        tp: n2(d.takeProfit),
         gateResult: gate?.[i] ?? null
       });
     }
@@ -40596,8 +41010,8 @@ function selectStrategyForPair(symbol, data, htfBias, asiaHigh, asiaLow, utcHour
   const isCrypto = symUpper.includes("BTC") || symUpper.includes("XBT") || symUpper.includes("ETH") || symUpper.includes("LTC") || symUpper.includes("XRP") || symUpper.includes("ADA") || symUpper.includes("SOL") || symUpper.includes("BNB") || symUpper.includes("DOT");
   const utcDay6 = (/* @__PURE__ */ new Date()).getUTCDay();
   const isWeekend = utcDay6 === 0 || utcDay6 === 6;
-  const pricePct = (a, b) => Math.abs(a - b) / Math.max(b, 1e-5) * 100;
-  const hasPattern = (...names) => patterns.some((p) => names.some((n) => p.toLowerCase().includes(n.toLowerCase())));
+  const pricePct = (a, b2) => Math.abs(a - b2) / Math.max(b2, 1e-5) * 100;
+  const hasPattern = (...names) => patterns.some((p) => names.some((n2) => p.toLowerCase().includes(n2.toLowerCase())));
   if (isCrypto && isWeekend) {
     const isVolumeOk = volTrend === "surging" || volTrend === "above_average" || volTrend === "average";
     const dayLabel = utcDay6 === 6 ? "Saturday" : "Sunday";
@@ -40701,11 +41115,11 @@ function selectStrategyForPair(symbol, data, htfBias, asiaHigh, asiaLow, utcHour
   );
   const nearFib = fib && price && (fib["38.2"] && pricePct(price, fib["38.2"]) < 0.12 || fib["61.8"] && pricePct(price, fib["61.8"]) < 0.12);
   const fibLabel = nearFib && fib ? fib["38.2"] && pricePct(price, fib["38.2"]) < 0.12 ? "38.2%" : "61.8%" : null;
-  const nearSRLevel = sr && price && ((sr.supports || []).some((s) => pricePct(price, s) < 0.15) || (sr.resistances || []).some((r) => pricePct(price, r) < 0.15));
+  const nearSRLevel = sr && price && ((sr.supports || []).some((s2) => pricePct(price, s2) < 0.15) || (sr.resistances || []).some((r) => pricePct(price, r) < 0.15));
   if (nearFib && nearSRLevel && hasReversalPattern && adxVal >= 12) {
     return {
       strategy: "sniper",
-      reason: `Price at Fib ${fibLabel} + S/R confluence + ${patterns.find((p) => ["Engulfing", "Hammer", "Star", "Pin"].some((n) => p.includes(n))) || "reversal pattern"}. Precision sniper setup.`,
+      reason: `Price at Fib ${fibLabel} + S/R confluence + ${patterns.find((p) => ["Engulfing", "Hammer", "Star", "Pin"].some((n2) => p.includes(n2))) || "reversal pattern"}. Precision sniper setup.`,
       priority: "high",
       minConfluences: 5
     };
@@ -41057,13 +41471,13 @@ ${tracker.currentPhase === "pushing" ? "- PHASE INSTRUCTIONS: 80%+ done! SHIFT T
 ${tracker.currentPhase === "target_reached" ? "- PHASE INSTRUCTIONS: TARGET HIT! PRESERVATION mode ONLY. Only ultra-high-confidence sniper setups (90%+). Minimum lot sizes. No scalping. Protect the bag." : ""}
 
 STRATEGY PERFORMANCE THIS WEEK:
-${Object.entries(tracker.strategyBreakdown).map(([s, d]) => `- ${s}: ${d.trades} trades, ${d.wins} wins, $${d.pnl} P&L`).join("\n") || "- No trades yet"}
+${Object.entries(tracker.strategyBreakdown).map(([s2, d]) => `- ${s2}: ${d.trades} trades, ${d.wins} wins, $${d.pnl} P&L`).join("\n") || "- No trades yet"}
 
 SESSION PERFORMANCE:
-${Object.entries(tracker.sessionBreakdown).map(([s, d]) => `- ${s}: ${d.trades} trades, ${d.wins} wins, $${d.pnl} P&L`).join("\n") || "- No session data yet"}
+${Object.entries(tracker.sessionBreakdown).map(([s2, d]) => `- ${s2}: ${d.trades} trades, ${d.wins} wins, $${d.pnl} P&L`).join("\n") || "- No session data yet"}
 
 PAIR PERFORMANCE THIS WEEK (use this to self-correct your trading):
-${Object.keys(tracker.symbolBreakdown || {}).length > 0 ? Object.entries(tracker.symbolBreakdown).sort(([, a], [, b]) => b.pnl - a.pnl).map(([symbol, d]) => {
+${Object.keys(tracker.symbolBreakdown || {}).length > 0 ? Object.entries(tracker.symbolBreakdown).sort(([, a], [, b2]) => b2.pnl - a.pnl).map(([symbol, d]) => {
       const winRate = d.trades > 0 ? Math.round(d.wins / d.trades * 100) : 0;
       let label;
       let instruction;
@@ -41082,7 +41496,7 @@ ${Object.keys(tracker.symbolBreakdown || {}).length > 0 ? Object.entries(tracker
 INSTRUCTION: Use the FAVOUR/NEUTRAL/AVOID ratings above to weight your decisions. Double down on pairs that are working. Be highly selective or skip pairs that are losing money.
 
 PAIR + STRATEGY COMBINATIONS THIS WEEK (use this to pick the right strategy for each pair):
-${Object.keys(tracker.pairStrategyBreakdown || {}).length > 0 ? Object.entries(tracker.pairStrategyBreakdown).sort(([, a], [, b]) => b.pnl - a.pnl).map(([key, d]) => {
+${Object.keys(tracker.pairStrategyBreakdown || {}).length > 0 ? Object.entries(tracker.pairStrategyBreakdown).sort(([, a], [, b2]) => b2.pnl - a.pnl).map(([key, d]) => {
       const [symbol, strategy] = key.split("|");
       const winRate = d.trades > 0 ? Math.round(d.wins / d.trades * 100) : 0;
       let label;
@@ -41113,7 +41527,7 @@ INSTRUCTION: Entries that align with this macro bias get +5% confidence. Entries
     }
     let weightsSection = "";
     if (state.strategyPerformanceWeights && Object.keys(state.strategyPerformanceWeights).length > 0) {
-      const wEntries = Object.entries(state.strategyPerformanceWeights).sort(([, a], [, b]) => b - a).map(([k, v]) => {
+      const wEntries = Object.entries(state.strategyPerformanceWeights).sort(([, a], [, b2]) => b2 - a).map(([k, v]) => {
         const vn = v;
         const tag = vn >= 1.5 ? "\u{1F525}HOT" : vn >= 1.2 ? "\u2705WARM" : vn <= 0.3 ? "\u274CCOLD" : vn <= 0.6 ? "\u26A0\uFE0FCOOL" : "\u25FB\uFE0FOK";
         return `${k}=${vn.toFixed(2)}${tag}`;
@@ -41211,8 +41625,8 @@ These pairs had recent losses. Same-direction entries are code-blocked for 45-90
         const total = mind.sessionWins + mind.sessionLosses;
         const blockedStrats = mind.blockedStrategies ? [...mind.blockedStrategies] : [];
         const softBlocked = Object.entries(mind.softBlockedPairs || {}).filter(([, v]) => v.until > Date.now()).map(([sym]) => sym);
-        const bestHour = Object.entries(mind.hourlyPnL || {}).sort(([, a], [, b]) => b - a)[0];
-        const worstHour = Object.entries(mind.hourlyPnL || {}).sort(([, a], [, b]) => a - b)[0];
+        const bestHour = Object.entries(mind.hourlyPnL || {}).sort(([, a], [, b2]) => b2 - a)[0];
+        const worstHour = Object.entries(mind.hourlyPnL || {}).sort(([, a], [, b2]) => a - b2)[0];
         mindSection = `
 \u{1F9E0} ENGINE MIND STATE (live session learning \u2014 updated after every trade):
 Session: ${mind.sessionWins}W / ${mind.sessionLosses}L | Win rate: ${(mind.sessionWinRate * 100).toFixed(0)}% | Streak: ${mind.sessionConsecutiveWins > 0 ? `+${mind.sessionConsecutiveWins} wins` : mind.sessionConsecutiveLosses > 0 ? `-${mind.sessionConsecutiveLosses} losses` : "neutral"}
@@ -41642,7 +42056,7 @@ Keep it natural \u2014 not every sentence. Weave it in where it fits. ALL prices
       const cacheKey = Object.keys(marketAnalysis).sort().join("|");
       const cached = state.aiResponseCache[cacheKey];
       const pairPrices = Object.values(marketAnalysis).map((d) => d.currentPrice || 0);
-      const avgPrice = pairPrices.length > 0 ? pairPrices.reduce((a, b) => a + b, 0) / pairPrices.length : 0;
+      const avgPrice = pairPrices.length > 0 ? pairPrices.reduce((a, b2) => a + b2, 0) / pairPrices.length : 0;
       const cachedPrice = cached?.price ?? 0;
       const pipMove = cachedPrice > 0 ? Math.abs(avgPrice - cachedPrice) / cachedPrice * 1e4 : 999;
       const cacheAge = cached ? Date.now() - cached.ts : 999999;
@@ -41771,8 +42185,8 @@ async function processDecision(userId, decision, newsCtx) {
   const parseNum = (v) => {
     if (typeof v === "number") return v;
     if (typeof v === "string") {
-      const n = parseFloat(v.replace(/[^0-9.\-]/g, ""));
-      return isNaN(n) ? void 0 : n;
+      const n2 = parseFloat(v.replace(/[^0-9.\-]/g, ""));
+      return isNaN(n2) ? void 0 : n2;
     }
     return void 0;
   };
@@ -41986,8 +42400,8 @@ async function processDecision(userId, decision, newsCtx) {
         });
         if (openUSDPositions.length >= 2) {
           const usdDirOf = (sym, tradeDir) => {
-            const s = sym.toUpperCase().replace("/", "");
-            const usdIsBase = s.startsWith("USD");
+            const s2 = sym.toUpperCase().replace("/", "");
+            const usdIsBase = s2.startsWith("USD");
             if (usdIsBase) return tradeDir === "BUY" ? "BUY_USD" : "SELL_USD";
             return tradeDir === "BUY" ? "SELL_USD" : "BUY_USD";
           };
@@ -42125,8 +42539,8 @@ async function processDecision(userId, decision, newsCtx) {
         const _primaryH1 = config.primaryTimeframe === "H1";
         const _tfs = [["H1", h1], ["H4", h4]].filter(([lbl]) => !(lbl === "H1" && _primaryH1));
         const _h4Age = h4AgeMs != null ? `, H4 age ${(h4AgeMs / 36e5).toFixed(1)}h${h4Expired ? " EXPIRED->missing" : ""}` : "";
-        const _desc = _tfs.map(([l, b]) => `${l} ${b ? b.trend : "n/a"}`).join(", ") + _h4Age;
-        const _verdict = mtfEntryVerdict({ rule: _rule, direction: _dir, trends: _tfs.map(([, b]) => b?.trend ?? null) });
+        const _desc = _tfs.map(([l, b2]) => `${l} ${b2 ? b2.trend : "n/a"}`).join(", ") + _h4Age;
+        const _verdict = mtfEntryVerdict({ rule: _rule, direction: _dir, trends: _tfs.map(([, b2]) => b2?.trend ?? null) });
         if (_verdict.action === "warn") {
           addActivity(userId, { type: "info", symbol: decision.symbol, message: `\u{1F9ED} MTF WARN (data missing): ${_dir} ${decision.symbol} (${_desc}) \u2014 missing read is not opposition; remaining gates still apply.` });
           logGuard(userId, "mtf_missing_warn", decision.symbol, `${_dir} proceeded with missing MTF read (${_desc})`);
@@ -42510,7 +42924,7 @@ async function processDecision(userId, decision, newsCtx) {
     const existingSignals = mt5AccountQueues[userId] ? Object.values(mt5AccountQueues[userId]).flat() : [];
     const cooldownMs = Math.max(config.scanIntervalMs * 3, 3 * 60 * 1e3);
     const hasRecentForPair = existingSignals.some(
-      (s) => s.symbol === decision.symbol && Date.now() - new Date(s.timestamp).getTime() < cooldownMs
+      (s2) => s2.symbol === decision.symbol && Date.now() - new Date(s2.timestamp).getTime() < cooldownMs
     );
     if (hasRecentForPair) {
       addActivity(userId, {
@@ -42937,7 +43351,7 @@ async function processDecision(userId, decision, newsCtx) {
       if (global.recentTrades[_gkey] === void 0) {
         try {
           const _logs = await storage.getTradelockerTradeLogs(userId, 200);
-          const _last = _logs.filter((t) => t.action === "OPEN" && t.status === "executed" && String(t.symbol || "").toUpperCase().replace("/", "") === _gsym && t.createdAt).map((t) => new Date(t.createdAt).getTime()).sort((a, b) => b - a)[0];
+          const _last = _logs.filter((t) => t.action === "OPEN" && t.status === "executed" && String(t.symbol || "").toUpperCase().replace("/", "") === _gsym && t.createdAt).map((t) => new Date(t.createdAt).getTime()).sort((a, b2) => b2 - a)[0];
           global.recentTrades[_gkey] = _last || 0;
         } catch {
         }
@@ -43220,9 +43634,9 @@ async function processDecision(userId, decision, newsCtx) {
         }
       }
       const _posAgg = _mergedPositionsForGates;
-      const _openLots = _posAgg.reduce((s, p) => {
+      const _openLots = _posAgg.reduce((s2, p) => {
         const v = p.lots || p.volume || p.size || 0;
-        return s + (p.source === "dx" ? v / 1e5 : v);
+        return s2 + (p.source === "dx" ? v / 1e5 : v);
       }, 0);
       const _aggCap = safeMaxLot * (config.maxOpenTrades || 3) * 1.5;
       if (_openLots + lotSize > _aggCap) {
@@ -43382,8 +43796,8 @@ async function processDecision(userId, decision, newsCtx) {
                   const _usdjpy = dxSymbol.toUpperCase() === "USDJPY" ? entryPrice : Number(_mkt["USDJPY"]?.price) || 0;
                   _q2usd = _usdjpy > 0 ? 1 / _usdjpy : 1 / 100;
                 }
-                const s = computeRiskQuantity2({ balance, riskPercent: Number(dc.risk_percent) || 1, entryPrice, stopPrice: stopLoss, instrument: spec, quoteToUsd: _q2usd });
-                qty = s.quantity;
+                const s2 = computeRiskQuantity2({ balance, riskPercent: Number(dc.risk_percent) || 1, entryPrice, stopPrice: stopLoss, instrument: spec, quoteToUsd: _q2usd });
+                qty = s2.quantity;
                 sizeLabel = ` (risk ${dc.risk_percent}% of $${balance.toLocaleString()})`;
                 const _notional = qty * (entryPrice || 0) * _q2usd;
                 if (balance > 0 && _notional > balance * 50) {
@@ -43575,7 +43989,7 @@ async function processDecision(userId, decision, newsCtx) {
         const _pairKey = decision.symbol.toUpperCase().replace(/[^A-Z0-9]/g, "");
         const _override = Object.entries(config.pairDailyLimitOverrides || {}).find(([k]) => k.toUpperCase().replace(/[^A-Z0-9]/g, "") === _pairKey)?.[1];
         const _limit = Math.max(0, Math.floor(Number(_override ?? config.maxTradesPerPairPerDay ?? 2)));
-        const _times = _leFills.map((t) => new Date(t.createdAt).getTime()).sort((a, b) => a - b);
+        const _times = _leFills.map((t) => new Date(t.createdAt).getTime()).sort((a, b2) => a - b2);
         let _signals = 0, _groupStart = -Infinity;
         for (const ms of _times) {
           if (ms - _groupStart > 18e4) {
@@ -43592,7 +44006,7 @@ async function processDecision(userId, decision, newsCtx) {
           return;
         }
       } else {
-        const _aiTimes = _leFills.map((t) => new Date(t.createdAt).getTime()).sort((a, b) => a - b);
+        const _aiTimes = _leFills.map((t) => new Date(t.createdAt).getTime()).sort((a, b2) => a - b2);
         let _leDailyCount = 0, _aiGroupStart = -Infinity;
         for (const ms of _aiTimes) {
           if (ms - _aiGroupStart > 18e4) {
@@ -44342,7 +44756,7 @@ function getNYTime(ts) {
 async function getBrokerIndexCandles(userId, symbol, mt5Tf) {
   const cache8 = global.mt5ChartDataCache || {};
   const wanted = new Set(
-    indexSymbolVariants(symbol).map((s) => s.replace(/[^A-Z0-9]/gi, "").toUpperCase())
+    indexSymbolVariants(symbol).map((s2) => s2.replace(/[^A-Z0-9]/gi, "").toUpperCase())
   );
   const prefix = `mt5_chart_${userId}_`;
   const suffix = `_${mt5Tf}`;
@@ -44368,10 +44782,10 @@ async function getBrokerIndexCandles(userId, symbol, mt5Tf) {
   return null;
 }
 function normalizeOrbBarTimes(bars) {
-  return bars.map((b) => {
-    if (!b) return b;
-    const t = toEpochSeconds(b.t);
-    return t > 0 && t !== b.t ? { ...b, t } : b;
+  return bars.map((b2) => {
+    if (!b2) return b2;
+    const t = toEpochSeconds(b2.t);
+    return t > 0 && t !== b2.t ? { ...b2, t } : b2;
   });
 }
 function computeOrbStateFromCandles(m5BC, currentPrice, todayKey) {
@@ -44448,7 +44862,7 @@ async function getOrbStateFull(userId, symbol) {
     const m5Bars = m5Result.bars;
     const h1Bars = h1Result.bars || [];
     currentPrice = m5Bars[m5Bars.length - 1].close;
-    const toBC = (b) => ({ o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume ?? 0, t: Math.floor((b.timestamp ?? Date.now()) / 1e3) });
+    const toBC = (b2) => ({ o: b2.open, h: b2.high, l: b2.low, c: b2.close, v: b2.volume ?? 0, t: Math.floor((b2.timestamp ?? Date.now()) / 1e3) });
     m5BC = [...m5Bars].reverse().map(toBC);
     h1BC = [...h1Bars].reverse().map(toBC);
   }
@@ -44482,7 +44896,7 @@ async function getOrbChartData(userId, symbol) {
     if (!m5Result.bars || m5Result.bars.length < 6) return null;
     const m5Bars = m5Result.bars;
     currentPrice = m5Bars[m5Bars.length - 1].close;
-    const toBC = (b) => ({ o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume ?? 0, t: Math.floor((b.timestamp ?? Date.now()) / 1e3) });
+    const toBC = (b2) => ({ o: b2.open, h: b2.high, l: b2.low, c: b2.close, v: b2.volume ?? 0, t: Math.floor((b2.timestamp ?? Date.now()) / 1e3) });
     m5BC = [...m5Bars].reverse().map(toBC);
   }
   const todayKey = getNYTime(Date.now()).dateStr;
@@ -44592,7 +45006,7 @@ async function runORBAutonomousScan(userId) {
           `Breakout direction: ${direction}`,
           `Retest at: ${entry.toFixed(4)}`,
           `SS AI Bot score: ${aiScore}/100`,
-          ...scoreResult.strategies.filter((s) => s.fired).map((s) => s.name)
+          ...scoreResult.strategies.filter((s2) => s2.fired).map((s2) => s2.name)
         ]
       });
     } catch (err) {
@@ -45430,9 +45844,9 @@ function isEngineHardHalted(userId) {
   return hardHalted(engineStates[userId]);
 }
 function getLiveEngineState(userId) {
-  const s = engineStates[userId];
-  if (s) rollGoalTrackerWeek(s);
-  return s || null;
+  const s2 = engineStates[userId];
+  if (s2) rollGoalTrackerWeek(s2);
+  return s2 || null;
 }
 function getLiveEngineActivity(userId, limit = 50) {
   const state = engineStates[userId];
@@ -45466,12 +45880,12 @@ function getPendingMT5Signals(userId, accountAlias = "default") {
   const alias = queues[accountAlias] ? accountAlias : queues["default"] ? "default" : null;
   if (!alias) return [];
   const now = Date.now();
-  queues[alias].forEach((s) => {
-    if (s.status === "pending" && now - new Date(s.timestamp).getTime() > 5 * 60 * 1e3) {
-      s.status = "expired";
+  queues[alias].forEach((s2) => {
+    if (s2.status === "pending" && now - new Date(s2.timestamp).getTime() > 5 * 60 * 1e3) {
+      s2.status = "expired";
     }
   });
-  return queues[alias].filter((s) => s.status === "pending");
+  return queues[alias].filter((s2) => s2.status === "pending");
 }
 function confirmMT5Signal(userId, signalId, executed, accountAlias = "default") {
   const queues = mt5AccountQueues[userId];
@@ -45479,10 +45893,10 @@ function confirmMT5Signal(userId, signalId, executed, accountAlias = "default") 
   const alias = queues[accountAlias] ? accountAlias : "default";
   const queue = queues[alias];
   if (!queue) return null;
-  const signal = queue.find((s) => s.id === signalId);
+  const signal = queue.find((s2) => s2.id === signalId);
   if (!signal) {
     for (const q of Object.values(queues)) {
-      const found = q.find((s) => s.id === signalId);
+      const found = q.find((s2) => s2.id === signalId);
       if (found) {
         found.status = executed ? "executed" : "rejected";
         _postConfirmActivity(userId, found, executed);
@@ -45527,14 +45941,14 @@ function getAllMT5Signals(userId, limit = 50) {
   const all = [];
   const seen = /* @__PURE__ */ new Set();
   for (const q of Object.values(queues)) {
-    for (const s of q) {
-      if (!seen.has(s.id)) {
-        seen.add(s.id);
-        all.push(s);
+    for (const s2 of q) {
+      if (!seen.has(s2.id)) {
+        seen.add(s2.id);
+        all.push(s2);
       }
     }
   }
-  all.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  all.sort((a, b2) => new Date(b2.timestamp).getTime() - new Date(a.timestamp).getTime());
   return all.slice(0, limit);
 }
 function setModelLock(userId, locked) {
@@ -45680,9 +46094,9 @@ var init_live_trading_engine = __esm({
       minute: "2-digit"
     });
     INDEX_BROKER_ALIASES = {
-      US30: INDEX_SYMBOL_ALIASES.US30.filter((n) => n !== "US30"),
-      NAS100: INDEX_SYMBOL_ALIASES.NAS100.filter((n) => n !== "NAS100"),
-      US500: INDEX_SYMBOL_ALIASES.US500.filter((n) => n !== "US500")
+      US30: INDEX_SYMBOL_ALIASES.US30.filter((n2) => n2 !== "US30"),
+      NAS100: INDEX_SYMBOL_ALIASES.NAS100.filter((n2) => n2 !== "NAS100"),
+      US500: INDEX_SYMBOL_ALIASES.US500.filter((n2) => n2 !== "US500")
     };
     _orbChartCache = /* @__PURE__ */ new Map();
     _sniperOrbCache = /* @__PURE__ */ new Map();
@@ -45691,7 +46105,7 @@ var init_live_trading_engine = __esm({
     _fxLeaderClient = null;
     _fxIsLeader = false;
     _fxLeaderLoop = null;
-    hardHalted = (s) => !!s?.dailyLossHalted && !s?._softLossHalt;
+    hardHalted = (s2) => !!s2?.dailyLossHalted && !s2?._softLossHalt;
   }
 });
 
@@ -45724,18 +46138,18 @@ function validateGroup(g, indicatorIds, label, allowEmpty = false) {
 }
 function validateStrategySpec(x) {
   if (!x || typeof x !== "object") return { ok: false, error: "spec must be an object" };
-  const s = x;
-  if (typeof s.name !== "string" || !s.name.trim() || s.name.length > 80) return { ok: false, error: "name is required (max 80 chars)" };
-  if (s.source !== "template" && s.source !== "builder" && s.source !== "engine") return { ok: false, error: "source must be 'template', 'builder' or 'engine'" };
-  const isEngineNative = s.source === "engine";
-  if (isEngineNative && !ENGINE_STRATEGY_KEYS.includes(s.engineStrategyKey ?? "")) {
+  const s2 = x;
+  if (typeof s2.name !== "string" || !s2.name.trim() || s2.name.length > 80) return { ok: false, error: "name is required (max 80 chars)" };
+  if (s2.source !== "template" && s2.source !== "builder" && s2.source !== "engine") return { ok: false, error: "source must be 'template', 'builder' or 'engine'" };
+  const isEngineNative = s2.source === "engine";
+  if (isEngineNative && !ENGINE_STRATEGY_KEYS.includes(s2.engineStrategyKey ?? "")) {
     return { ok: false, error: "engine source needs a valid engineStrategyKey" };
   }
-  if (typeof s.symbol !== "string" || !/^[A-Za-z0-9./_-]{3,15}$/.test(s.symbol)) return { ok: false, error: "bad symbol" };
-  if (!TIMEFRAMES.includes(s.timeframe)) return { ok: false, error: "bad timeframe" };
-  if (!Array.isArray(s.indicators) || s.indicators.length > 10) return { ok: false, error: "indicators: max 10" };
+  if (typeof s2.symbol !== "string" || !/^[A-Za-z0-9./_-]{3,15}$/.test(s2.symbol)) return { ok: false, error: "bad symbol" };
+  if (!TIMEFRAMES.includes(s2.timeframe)) return { ok: false, error: "bad timeframe" };
+  if (!Array.isArray(s2.indicators) || s2.indicators.length > 10) return { ok: false, error: "indicators: max 10" };
   const ids = /* @__PURE__ */ new Set();
-  for (const ind of s.indicators) {
+  for (const ind of s2.indicators) {
     if (!ind.id || typeof ind.id !== "string" || ids.has(ind.id)) return { ok: false, error: "indicator ids must be unique strings" };
     ids.add(ind.id);
     if (!INDICATOR_CATALOG.some((c) => c.kind === ind.kind)) return { ok: false, error: `bad indicator kind "${ind.kind}"` };
@@ -45753,26 +46167,26 @@ function validateStrategySpec(x) {
     if (ind.sessionStartMinuteUtc !== void 0 && !isNum(ind.sessionStartMinuteUtc, 0, 59)) return { ok: false, error: "sessionStartMinuteUtc out of range" };
     if (ind.rangeMinutes !== void 0 && !isNum(ind.rangeMinutes, 1, 720)) return { ok: false, error: "rangeMinutes out of range" };
   }
-  for (const ind of s.indicators) {
+  for (const ind of s2.indicators) {
     if (ind.sourceId !== void 0 && !ids.has(ind.sourceId)) return { ok: false, error: `sourceId "${ind.sourceId}" is not an indicator` };
     if (ind.sourceId !== void 0 && ind.kind !== "EMA" && ind.kind !== "SMA") return { ok: false, error: "only EMA/SMA can smooth another indicator" };
   }
-  for (const [label, g] of [["entryLong", s.entryLong], ["entryShort", s.entryShort]]) {
+  for (const [label, g] of [["entryLong", s2.entryLong], ["entryShort", s2.entryShort]]) {
     const err = validateGroup(g, ids, label, isEngineNative);
     if (err) return { ok: false, error: err };
   }
-  for (const [label, g] of [["exitLong", s.exitLong], ["exitShort", s.exitShort]]) {
+  for (const [label, g] of [["exitLong", s2.exitLong], ["exitShort", s2.exitShort]]) {
     if (g == null) continue;
     const err = validateGroup(g, ids, label);
     if (err) return { ok: false, error: err };
   }
-  if (s.trendFilter != null) {
-    const tf = s.trendFilter;
+  if (s2.trendFilter != null) {
+    const tf = s2.trendFilter;
     if (!TIMEFRAMES.includes(tf.timeframe)) return { ok: false, error: "trendFilter: bad timeframe" };
-    if (TF_MINUTES2[tf.timeframe] <= TF_MINUTES2[s.timeframe]) {
+    if (TF_MINUTES2[tf.timeframe] <= TF_MINUTES2[s2.timeframe]) {
       return { ok: false, error: "trendFilter timeframe must be HIGHER than the strategy timeframe" };
     }
-    if (tf.timeframe === "D1" && s.timeframe !== "H4" && s.timeframe !== "H1") {
+    if (tf.timeframe === "D1" && s2.timeframe !== "H4" && s2.timeframe !== "H1") {
     }
     for (const [label, g] of [["trendFilter.long", tf.longGroup], ["trendFilter.short", tf.shortGroup]]) {
       if (g == null) continue;
@@ -45783,14 +46197,14 @@ function validateStrategySpec(x) {
       return { ok: false, error: "trendFilter needs at least one filter group" };
     }
   }
-  if (s.sessionFilter != null) {
-    const sf = s.sessionFilter;
+  if (s2.sessionFilter != null) {
+    const sf = s2.sessionFilter;
     if (!isNum(sf.startHourUtc, 0, 23) || !isNum(sf.endHourUtc, 0, 24)) return { ok: false, error: "sessionFilter hours out of range" };
     if (sf.daysUtc !== void 0 && (!Array.isArray(sf.daysUtc) || sf.daysUtc.some((d) => !isNum(d, 0, 6)))) {
       return { ok: false, error: "sessionFilter days must be 0\u20136" };
     }
   }
-  const r = s.risk;
+  const r = s2.risk;
   if (!r || !isNum(r.lotSize, 0.01, 50)) return { ok: false, error: "risk.lotSize must be 0.01\u201350" };
   for (const k of ["stopLossPips", "takeProfitPips", "trailingStopPips", "breakevenTriggerPips", "breakevenOffsetPips"]) {
     if (r[k] != null && !isNum(r[k], 0, 1e5)) return { ok: false, error: `risk.${k} out of range` };
@@ -45799,13 +46213,13 @@ function validateStrategySpec(x) {
     if (r[k] != null && !isNum(r[k], 0, 100)) return { ok: false, error: `risk.${k} out of range` };
   }
   if (r.maxTradesPerDay != null && !isNum(r.maxTradesPerDay, 1, 1e3)) return { ok: false, error: "risk.maxTradesPerDay out of range" };
-  if ((r.stopLossAtrMult != null || r.takeProfitAtrMult != null) && !s.indicators.some((i) => i.kind === "ATR")) {
+  if ((r.stopLossAtrMult != null || r.takeProfitAtrMult != null) && !s2.indicators.some((i) => i.kind === "ATR")) {
     return { ok: false, error: "ATR-based stops need an ATR indicator in the spec" };
   }
   if (!isEngineNative && r.stopLossPips == null && r.stopLossAtrMult == null && r.takeProfitPips == null && r.takeProfitAtrMult == null) {
     return { ok: false, error: "a strategy needs at least a stop loss or a take profit" };
   }
-  return { ok: true, spec: { ...s, symbol: s.symbol.toUpperCase(), name: s.name.trim() } };
+  return { ok: true, spec: { ...s2, symbol: s2.symbol.toUpperCase(), name: s2.name.trim() } };
 }
 var ENGINE_STRATEGY_KEYS, INDICATOR_CATALOG, TIMEFRAMES, OPERATORS, FIELDS, TF_MINUTES2;
 var init_strategy_spec = __esm({
@@ -46708,20 +47122,20 @@ function registerBarsProvider(engine, fn) {
   barsProviders[engine] = fn;
 }
 function classifyDayType(input) {
-  let s = 0;
+  let s2 = 0;
   const adx = Number(input.adx);
-  if (Number.isFinite(adx)) s += adx >= 25 ? 2 : adx >= 18 ? 1 : 0;
+  if (Number.isFinite(adx)) s2 += adx >= 25 ? 2 : adx >= 18 ? 1 : 0;
   const h1 = input.h1 || "NEUTRAL", h4 = input.h4 || "NEUTRAL";
-  if (h1 !== "NEUTRAL" && h1 === h4) s += 2;
-  else if (h1 !== "NEUTRAL" || h4 !== "NEUTRAL") s += 1;
+  if (h1 !== "NEUTRAL" && h1 === h4) s2 += 2;
+  else if (h1 !== "NEUTRAL" || h4 !== "NEUTRAL") s2 += 1;
   const rv = Number(input.relVolume);
-  if (Number.isFinite(rv)) s += rv >= 1.3 ? 1 : rv < 0.8 ? -1 : 0;
-  if (input.news) s += 1;
-  if (input.session === "London/NY overlap" || input.session === "London") s += 1;
-  if (input.session === "Asian") s -= 1;
-  const dayType = s >= 4 ? "trend" : s <= 1 ? "range" : "mixed";
+  if (Number.isFinite(rv)) s2 += rv >= 1.3 ? 1 : rv < 0.8 ? -1 : 0;
+  if (input.news) s2 += 1;
+  if (input.session === "London/NY overlap" || input.session === "London") s2 += 1;
+  if (input.session === "Asian") s2 -= 1;
+  const dayType = s2 >= 4 ? "trend" : s2 <= 1 ? "range" : "mixed";
   const autoModel = dayType === "trend" ? "M2" : dayType === "range" ? "M1" : Number.isFinite(adx) && adx >= 18 ? "M2" : "M1";
-  return { dayType, autoModel, score: s };
+  return { dayType, autoModel, score: s2 };
 }
 function normalizeAiRegimeVote(raw) {
   const regime = String(raw?.regime ?? raw?.dayType ?? "").toLowerCase();
@@ -46782,20 +47196,20 @@ function decisionProvenance(model, symbol, session2, engine = "fx") {
     wasBlockedSession: engine === "fx" && model === "M2" && !M2_SESSIONS.includes(session2)
   };
 }
-function promotionStats(s) {
+function promotionStats(s2) {
   if (modelsEpochOn()) {
     return {
-      trades: Number(s?.epochTrades) || 0,
-      avgR: Number(s?.epochAvgR) || 0,
-      winRate: Number(s?.epochWinRate) || 0,
-      level: String(s?.epochLevel || "Learning")
+      trades: Number(s2?.epochTrades) || 0,
+      avgR: Number(s2?.epochAvgR) || 0,
+      winRate: Number(s2?.epochWinRate) || 0,
+      level: String(s2?.epochLevel || "Learning")
     };
   }
   return {
-    trades: Number(s?.trades) || 0,
-    avgR: Number(s?.avgR) || 0,
-    winRate: Number(s?.winRate) || 0,
-    level: String(s?.allTimeLevel || s?.level || "Learning")
+    trades: Number(s2?.trades) || 0,
+    avgR: Number(s2?.avgR) || 0,
+    winRate: Number(s2?.winRate) || 0,
+    level: String(s2?.allTimeLevel || s2?.level || "Learning")
   };
 }
 function propSimulate(decisions, opts = {}) {
@@ -46815,7 +47229,7 @@ function propSimulate(decisions, opts = {}) {
     if (d?.result == null) return true;
     const res2 = String(d.result).toUpperCase();
     return res2 === "WIN" || res2 === "LOSS" || res2 === "EXPIRED";
-  }).slice().sort((a, b) => tsOf(a) - tsOf(b) || new Date(a?.created_at ?? 0).getTime() - new Date(b?.created_at ?? 0).getTime() || (Number(a?.id) || 0) - (Number(b?.id) || 0));
+  }).slice().sort((a, b2) => tsOf(a) - tsOf(b2) || new Date(a?.created_at ?? 0).getTime() - new Date(b2?.created_at ?? 0).getTime() || (Number(a?.id) || 0) - (Number(b2?.id) || 0));
   let balance = startBalance;
   let curDay = null;
   let dayStartBalance = startBalance;
@@ -46932,19 +47346,19 @@ function compactMarkov(symbol, lastCandle) {
 }
 function aggregateDailyBars(h1Bars) {
   const byDay = /* @__PURE__ */ new Map();
-  for (const b of h1Bars || []) {
-    const raw = Number(b?.timestamp);
+  for (const b2 of h1Bars || []) {
+    const raw = Number(b2?.timestamp);
     if (!Number.isFinite(raw)) continue;
     const ts = raw < 1e12 ? raw * 1e3 : raw;
     const day = Math.floor(ts / 864e5);
     const cur = byDay.get(day);
     if (!cur) {
-      byDay.set(day, { timestamp: day * 864e5, open: Number(b.open), high: Number(b.high), low: Number(b.low), close: Number(b.close), volume: Number(b.volume) || 0 });
+      byDay.set(day, { timestamp: day * 864e5, open: Number(b2.open), high: Number(b2.high), low: Number(b2.low), close: Number(b2.close), volume: Number(b2.volume) || 0 });
     } else {
-      cur.high = Math.max(cur.high, Number(b.high));
-      cur.low = Math.min(cur.low, Number(b.low));
-      cur.close = Number(b.close);
-      cur.volume = (cur.volume || 0) + (Number(b.volume) || 0);
+      cur.high = Math.max(cur.high, Number(b2.high));
+      cur.low = Math.min(cur.low, Number(b2.low));
+      cur.close = Number(b2.close);
+      cur.volume = (cur.volume || 0) + (Number(b2.volume) || 0);
     }
   }
   return Array.from(byDay.entries()).sort((x, y) => x[0] - y[0]).map(([, v]) => v);
@@ -47087,28 +47501,28 @@ async function runFxModelsCycle(userId, ctx) {
   }
 }
 function num11(x) {
-  const n = Number(x);
-  return Number.isFinite(n) ? n : null;
+  const n2 = Number(x);
+  return Number.isFinite(n2) ? n2 : null;
 }
 function computeRangeFeatures(confirmedBars, symbol, nowMs) {
   const bars = confirmedBars || [];
   if (bars.length < 30) return null;
-  const ts = (b) => Number(b.timestamp) < 1e12 ? Number(b.timestamp) * 1e3 : Number(b.timestamp);
+  const ts = (b2) => Number(b2.timestamp) < 1e12 ? Number(b2.timestamp) * 1e3 : Number(b2.timestamp);
   const box = bars.slice(-24);
-  const hi = Math.max(...box.map((b) => b.high)), lo = Math.min(...box.map((b) => b.low));
+  const hi = Math.max(...box.map((b2) => b2.high)), lo = Math.min(...box.map((b2) => b2.low));
   const width = hi - lo;
   if (!(width > 0)) return null;
   const tol = width * 0.15;
-  const touchesHigh = box.filter((b) => b.high >= hi - tol).length;
-  const touchesLow = box.filter((b) => b.low <= lo + tol).length;
+  const touchesHigh = box.filter((b2) => b2.high >= hi - tol).length;
+  const touchesLow = box.filter((b2) => b2.low <= lo + tol).length;
   const last3 = bars[bars.length - 1];
   const price = Number(last3.close);
   const posPct = (price - lo) / width * 100;
   const prior = bars.slice(-25, -1);
-  const pHi = Math.max(...prior.map((b) => b.high)), pLo = Math.min(...prior.map((b) => b.low));
+  const pHi = Math.max(...prior.map((b2) => b2.high)), pLo = Math.min(...prior.map((b2) => b2.low));
   const sweepHigh = last3.high > pHi && last3.close < pHi;
   const sweepLow = last3.low < pLo && last3.close > pLo;
-  const closes2 = bars.map((b) => Number(b.close));
+  const closes2 = bars.map((b2) => Number(b2.close));
   const bw = (i) => {
     const w = closes2.slice(i - 20, i);
     const m = w.reduce((a, c) => a + c, 0) / 20;
@@ -47119,13 +47533,13 @@ function computeRangeFeatures(confirmedBars, symbol, nowMs) {
   for (let i = Math.max(20, closes2.length - 40); i <= closes2.length; i++) widths.push(bw(i));
   const nowW = widths[widths.length - 1];
   const bbPct = Math.round(widths.filter((w) => w <= nowW).length / widths.length * 100);
-  const trs = bars.slice(-15).map((b, i, a) => i === 0 ? b.high - b.low : Math.max(b.high - b.low, Math.abs(b.high - a[i - 1].close), Math.abs(b.low - a[i - 1].close))).slice(1);
-  const atrH1 = trs.reduce((s, x) => s + x, 0) / trs.length;
+  const trs = bars.slice(-15).map((b2, i, a) => i === 0 ? b2.high - b2.low : Math.max(b2.high - b2.low, Math.abs(b2.high - a[i - 1].close), Math.abs(b2.low - a[i - 1].close))).slice(1);
+  const atrH1 = trs.reduce((s2, x) => s2 + x, 0) / trs.length;
   const today = new Date(nowMs);
   today.setUTCHours(0, 0, 0, 0);
   const t0 = today.getTime();
-  const prevDay = bars.filter((b) => ts(b) >= t0 - 864e5 && ts(b) < t0);
-  const asian = bars.filter((b) => ts(b) >= t0 && ts(b) < t0 + 7 * 36e5);
+  const prevDay = bars.filter((b2) => ts(b2) >= t0 - 864e5 && ts(b2) < t0);
+  const asian = bars.filter((b2) => ts(b2) >= t0 && ts(b2) < t0 + 7 * 36e5);
   const data = {
     rangeHigh: hi,
     rangeLow: lo,
@@ -47138,10 +47552,10 @@ function computeRangeFeatures(confirmedBars, symbol, nowMs) {
     sweepHigh,
     sweepLow,
     atrH1: Number(atrH1.toPrecision(5)),
-    prevDayHigh: prevDay.length ? Math.max(...prevDay.map((b) => b.high)) : null,
-    prevDayLow: prevDay.length ? Math.min(...prevDay.map((b) => b.low)) : null,
-    asianHigh: asian.length ? Math.max(...asian.map((b) => b.high)) : null,
-    asianLow: asian.length ? Math.min(...asian.map((b) => b.low)) : null,
+    prevDayHigh: prevDay.length ? Math.max(...prevDay.map((b2) => b2.high)) : null,
+    prevDayLow: prevDay.length ? Math.min(...prevDay.map((b2) => b2.low)) : null,
+    asianHigh: asian.length ? Math.max(...asian.map((b2) => b2.high)) : null,
+    asianLow: asian.length ? Math.min(...asian.map((b2) => b2.low)) : null,
     qualifies: touchesHigh >= 2 && touchesLow >= 2 && bbPct <= 65
   };
   return data;
@@ -47281,7 +47695,7 @@ function namedStrategySignals(ctx, engine = "fx") {
 function normalizeStrategyAligned(raw, ctx, engine = "fx") {
   const c = canonicalStrategyName(raw);
   if (!c) return null;
-  return namedStrategySignals(ctx, engine).some((s) => s.name === c) ? c : null;
+  return namedStrategySignals(ctx, engine).some((s2) => s2.name === c) ? c : null;
 }
 function strategyDirectiveGuidance(engine, pairs) {
   const lines = [
@@ -47290,7 +47704,7 @@ function strategyDirectiveGuidance(engine, pairs) {
     '  \u2022 NAMED STRATEGY SIGNALS active this hour (the only names "strategyAligned" may use, per pair):',
     ...pairs.map((p) => {
       const sigs = namedStrategySignals(p.ctx, engine);
-      return `    - ${p.symbol}: ${sigs.length ? sigs.map((s) => `${s.name} (${s.detail})`).join("; ") : "none active"}`;
+      return `    - ${p.symbol}: ${sigs.length ? sigs.map((s2) => `${s2.name} (${s2.detail})`).join("; ") : "none active"}`;
     }),
     '  \u2022 ALIGNMENT: prefer an idea aligned with an active named strategy when its quality is otherwise comparable \u2014 never force a trade just to align. For each idea, set "strategyAligned" to the exact active signal name the setup is based on, or null when it is based on none of them.'
   ];
@@ -47542,7 +47956,7 @@ async function shadowDecide(userId, session2, pairs, engine = "fx") {
   const { fxModelsAiLane: fxModelsAiLane2 } = await Promise.resolve().then(() => (init_ai_engine_budget(), ai_engine_budget_exports));
   const res2 = await decideModelIdeas(userId, session2, pairs, engine, {
     masteryLines,
-    rangeFor: (s) => rangeFeatures(s, engine).catch(() => null),
+    rangeFor: (s2) => rangeFeatures(s2, engine).catch(() => null),
     aiLane: fxModelsAiLane2(engine) === "fx-models" ? "fx-models" : "general"
   });
   if (res2.regimeSummary.votes) {
@@ -47550,6 +47964,23 @@ async function shadowDecide(userId, session2, pairs, engine = "fx") {
   }
   const dead = fxModelsLessonGateOn() ? await getDeadSlices(userId, engine).catch(() => null) : null;
   for (const o of res2.outcomes) {
+    void Promise.resolve().then(() => (init_candidate_stamps(), candidate_stamps_exports)).then(({ stampCandidate: stampCandidate2 }) => stampCandidate2({
+      userId,
+      lane: engine === "crypto" ? "crypto" : "fx",
+      symbol: o.symbol,
+      direction: o.tradeDirection,
+      strategy: o.model,
+      session: session2,
+      disposition: o.isTrade ? "entered" : "no_trade",
+      bindingGate: o.isTrade ? "none" : "no_trade_verdict",
+      entry: o.entry,
+      stop: o.stopLoss,
+      target: o.takeProfit,
+      score: o.confidence,
+      context: o.storedCtx,
+      source: "fx_shadow_decide"
+    })).catch(() => {
+    });
     const deadStat = o.isTrade && dead ? dead.get(`${o.model}|${o.dayType}|${o.symbol}|${session2}`) : void 0;
     if (deadStat) {
       const winRate = deadStat.trades ? deadStat.wins / deadStat.trades : 0;
@@ -47639,17 +48070,17 @@ function raceResolveOnBars(dec, bars, nowMs) {
   if (!(risk > 0)) return null;
   const buy = dec.direction === "BUY";
   const list = bars || [];
-  for (const b of list) {
-    const ts = Number(b.timestamp) < 1e12 ? Number(b.timestamp) * 1e3 : Number(b.timestamp);
+  for (const b2 of list) {
+    const ts = Number(b2.timestamp) < 1e12 ? Number(b2.timestamp) * 1e3 : Number(b2.timestamp);
     if (ts < t0) continue;
-    const hitSl = buy ? b.low <= sl : b.high >= sl;
-    const hitTp = buy ? b.high >= tp : b.low <= tp;
+    const hitSl = buy ? b2.low <= sl : b2.high >= sl;
+    const hitTp = buy ? b2.high >= tp : b2.low <= tp;
     if (hitSl) return { result: "LOSS", exitPrice: sl, resolvedAtMs: ts };
     if (hitTp) return { result: "WIN", exitPrice: tp, resolvedAtMs: ts };
   }
   if (nowMs - t0 > 48 * 36e5) {
     const cutoff = t0 + 48 * 36e5;
-    const atCut = list.filter((b) => (Number(b.timestamp) < 1e12 ? Number(b.timestamp) * 1e3 : Number(b.timestamp)) <= cutoff);
+    const atCut = list.filter((b2) => (Number(b2.timestamp) < 1e12 ? Number(b2.timestamp) * 1e3 : Number(b2.timestamp)) <= cutoff);
     const exit = Number(atCut[atCut.length - 1]?.close) || Number(list[list.length - 1]?.close) || entry;
     return { result: "EXPIRED", exitPrice: exit, resolvedAtMs: cutoff };
   }
@@ -47710,7 +48141,7 @@ function fxModelListingProof(rows) {
   const statRows = fxModelRowsForStats(current2);
   const wins = statRows.filter((r) => r.tradeOutcome === "WIN").length;
   const tradeCount = current2.length;
-  const epochs = list.map((r) => Number(r?.epoch)).filter((n) => Number.isFinite(n) && n > 0);
+  const epochs = list.map((r) => Number(r?.epoch)).filter((n2) => Number.isFinite(n2) && n2 > 0);
   const byModel = { M1: [], M2: [] };
   for (const r of current2) {
     if (r?.model === "M1" || r?.model === "M2") byModel[r.model].push(r);
@@ -47740,12 +48171,12 @@ async function getFxModelListingRows(userId, filter) {
       ORDER BY created_at DESC LIMIT 3000`,
     [userId, model, dayType, symbols]
   );
-  const n = rows.length;
+  const n2 = rows.length;
   const wins = rows.filter((r) => r.result === "WIN").length;
-  const avgR = n ? rows.reduce((a, r) => a + (Number(r.r_multiple) || 0), 0) / n : 0;
-  const winRate = n ? wins / n : 0;
-  const masteryScore = Math.round(Math.min(1, n / 150) * 50 + Math.max(0, Math.min(1, (avgR + 0.5) / 1.5)) * 50);
-  return { rows, avgR, masteryScore, level: masteryLevel(n, winRate, avgR), epoch: currentModelsEpoch(), proof: fxModelListingProof(rows) };
+  const avgR = n2 ? rows.reduce((a, r) => a + (Number(r.r_multiple) || 0), 0) / n2 : 0;
+  const winRate = n2 ? wins / n2 : 0;
+  const masteryScore = Math.round(Math.min(1, n2 / 150) * 50 + Math.max(0, Math.min(1, (avgR + 0.5) / 1.5)) * 50);
+  return { rows, avgR, masteryScore, level: masteryLevel(n2, winRate, avgR), epoch: currentModelsEpoch(), proof: fxModelListingProof(rows) };
 }
 function fxModelRowsForStats(rows) {
   return rows.map((r) => ({
@@ -47782,7 +48213,7 @@ function stampFxModelImportContext(context, row, provenance) {
 }
 async function importFxModelSnapshot(buyerId, snapshot, provenance) {
   await ensureFxModelTables();
-  let n = 0;
+  let n2 = 0;
   for (const r of snapshot || []) {
     await pool.query(
       `INSERT INTO fx_model_decisions (user_id, symbol, model, mode, day_type, session, direction, entry_price, stop_loss, take_profit,
@@ -47812,11 +48243,11 @@ async function importFxModelSnapshot(buyerId, snapshot, provenance) {
         fxModelImportEpoch(r)
       ]
     ).then(() => {
-      n++;
+      n2++;
     }).catch(() => {
     });
   }
-  return n;
+  return n2;
 }
 async function getFxModelSettings(userId) {
   try {
@@ -47844,17 +48275,17 @@ async function saveFxModelSettings(userId, patch) {
   );
   return next;
 }
-function clampInt(n, lo, hi) {
-  const x = Math.round(Number(n));
+function clampInt(n2, lo, hi) {
+  const x = Math.round(Number(n2));
   return Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : lo;
 }
-function sliceMeetsBar(s) {
-  const p = promotionStats(s);
+function sliceMeetsBar(s2) {
+  const p = promotionStats(s2);
   if (!LIVE_LEVELS.includes(p.level)) return false;
   return p.trades >= GO_LIVE.minTrades && p.avgR >= GO_LIVE.minAvgR && p.winRate >= GO_LIVE.minWinRate;
 }
-async function sliceLiveReady(userId, s) {
-  if (!sliceMeetsBar(s)) return false;
+async function sliceLiveReady(userId, s2) {
+  if (!sliceMeetsBar(s2)) return false;
   const { rows } = await pool.query(
     `SELECT date_trunc('week', created_at) AS wk, SUM(r_multiple)::float AS r
        FROM fx_model_decisions
@@ -47863,23 +48294,23 @@ async function sliceLiveReady(userId, s) {
         ${modelsEpochOn() ? `AND epoch = ${currentModelsEpoch()}` : ""}
         AND created_at >= date_trunc('week', now()) - interval '7 days'
       GROUP BY 1`,
-    [userId, s.model, s.dayType, s.symbol, s.session]
+    [userId, s2.model, s2.dayType, s2.symbol, s2.session]
   );
   return rows.every((r) => Number(r.r) >= 0);
 }
-function importedSliceMeetsBar(s) {
+function importedSliceMeetsBar(s2) {
   if (!fxModelMarketplaceLiveOn()) return false;
-  if (!s || s.source !== "marketplace_model" || s.legacy) return false;
-  if (!(Number(s.listingId) > 0)) return false;
-  if (Number(s.recordEpoch ?? s.epoch) !== currentModelsEpoch()) return false;
-  return sliceMeetsBar(s);
+  if (!s2 || s2.source !== "marketplace_model" || s2.legacy) return false;
+  if (!(Number(s2.listingId) > 0)) return false;
+  if (Number(s2.recordEpoch ?? s2.epoch) !== currentModelsEpoch()) return false;
+  return sliceMeetsBar(s2);
 }
-async function importedSliceLiveReady(userId, s) {
-  if (!importedSliceMeetsBar(s)) return false;
-  if (s?.grantType === "subscription") {
+async function importedSliceLiveReady(userId, s2) {
+  if (!importedSliceMeetsBar(s2)) return false;
+  if (s2?.grantType === "subscription") {
     const subs = await Promise.resolve().then(() => (init_marketplace_subscriptions(), marketplace_subscriptions_exports));
     if (!subs.subscriptionsEnabled()) return false;
-    if (!await subs.hasMarketplaceSubscriptionAccess(userId, Number(s.listingId))) return false;
+    if (!await subs.hasMarketplaceSubscriptionAccess(userId, Number(s2.listingId))) return false;
   }
   const { rows } = await pool.query(
     `SELECT date_trunc('week', created_at) AS wk, SUM(r_multiple)::float AS r
@@ -47890,7 +48321,7 @@ async function importedSliceLiveReady(userId, s) {
         AND created_at >= date_trunc('week', now()) - interval '7 days'
         AND result IN ('WIN','LOSS','EXPIRED')
       GROUP BY 1`,
-    [userId, s.model, s.dayType, s.symbol, s.session, String(s.listingId)]
+    [userId, s2.model, s2.dayType, s2.symbol, s2.session, String(s2.listingId)]
   );
   return rows.every((r) => Number(r.r) >= 0);
 }
@@ -47906,17 +48337,17 @@ async function upgradeFxModelSubscriptionGrants(buyerId, listingId) {
   ).catch(() => ({ rowCount: 0 }));
   return r.rowCount ?? 0;
 }
-function fxModelProvenanceForSlice(s) {
+function fxModelProvenanceForSlice(s2) {
   return {
     source: "marketplace_model",
-    sellerId: Number(s?.sellerId) > 0 ? Number(s.sellerId) : null,
-    listingId: Number(s?.listingId)
+    sellerId: Number(s2?.sellerId) > 0 ? Number(s2.sellerId) : null,
+    listingId: Number(s2?.listingId)
   };
 }
 function fxModelDailyCap(model, settings) {
   const raw = model === "M1" ? settings?.m1DailyCap : settings?.m2DailyCap;
-  const n = Math.floor(Number(raw));
-  return Number.isFinite(n) && n > 0 ? n : 0;
+  const n2 = Math.floor(Number(raw));
+  return Number.isFinite(n2) && n2 > 0 ? n2 : 0;
 }
 function fxModelDailyCapAllows(claimsToday, model, settings) {
   return Number(claimsToday) < fxModelDailyCap(model, settings);
@@ -47924,9 +48355,9 @@ function fxModelDailyCapAllows(claimsToday, model, settings) {
 async function liveEligibleSlices(userId) {
   const m = await getModelMastery(userId, { ownOnly: true });
   const out = [];
-  for (const s of m.slices) if (await sliceLiveReady(userId, s)) out.push(s);
+  for (const s2 of m.slices) if (await sliceLiveReady(userId, s2)) out.push(s2);
   if (fxModelMarketplaceLiveOn()) {
-    for (const s of m.importedSlices) if (await importedSliceLiveReady(userId, s)) out.push(s);
+    for (const s2 of m.importedSlices) if (await importedSliceLiveReady(userId, s2)) out.push(s2);
   }
   return out;
 }
@@ -47935,7 +48366,7 @@ async function maybeGoLive(userId, idea) {
   if (!settings.live) return;
   if (idea.model !== idea.autoModel) return;
   const mastery = await getModelMastery(userId, { ownOnly: true });
-  const matches = (s) => s.model === idea.model && s.dayType === idea.dayType && s.symbol === idea.symbol && s.session === idea.session;
+  const matches = (s2) => s2.model === idea.model && s2.dayType === idea.dayType && s2.symbol === idea.symbol && s2.session === idea.session;
   const ownSlice = mastery.slices.find(matches);
   const ownReady = !!ownSlice && await sliceLiveReady(userId, ownSlice);
   const importedSlice = ownReady ? null : (mastery.importedSlices || []).find(matches) || null;
@@ -47994,7 +48425,7 @@ async function maybeGoLive(userId, idea) {
   }
 }
 function barTrend(bars) {
-  const c = bars.map((b) => Number(b.close));
+  const c = bars.map((b2) => Number(b2.close));
   const e20 = emaLast(c, 20), e50 = emaLast(c, 50), last3 = c[c.length - 1];
   if (!(e20 > 0) || !(e50 > 0)) return "NEUTRAL";
   if (e20 > e50 && last3 > e20) return "BULLISH";
@@ -48063,7 +48494,7 @@ async function runCryptoModelsCycle(userId, symbols) {
       }
       if (h1.length < 55) continue;
       const price = Number(h1[h1.length - 1].close);
-      const vols = h1.map((b) => Number(b.volume) || 0);
+      const vols = h1.map((b2) => Number(b2.volume) || 0);
       const avgVol2 = vols.slice(-21, -1).reduce((a, c) => a + c, 0) / 20;
       const relVolume = avgVol2 > 0 ? vols[vols.length - 1] / avgVol2 : null;
       const adx = adx14(h1);
@@ -48125,20 +48556,20 @@ function summarizeRegimeStats(rows) {
     }
     const src = ctx.regimeSource === "ai_tiebreak" ? "ai_tiebreak" : ctx.regimeSource === "scorecard" ? "scorecard" : null;
     if (src && (r.result === "WIN" || r.result === "LOSS" || r.result === "EXPIRED")) {
-      const s = m.bySource[src];
-      s.trades++;
-      if (r.result === "WIN") s.wins++;
+      const s2 = m.bySource[src];
+      s2.trades++;
+      if (r.result === "WIN") s2.wins++;
       const rv = Number(r.r_multiple);
-      if (Number.isFinite(rv)) s.totalR += rv;
+      if (Number.isFinite(rv)) s2.totalR += rv;
     }
   }
   for (const m of [out.M1, out.M2]) {
     m.agreementRate = m.votes ? m.agreements / m.votes : null;
-    for (const s of [m.bySource.scorecard, m.bySource.ai_tiebreak]) {
-      s.winRate = s.trades ? s.wins / s.trades : 0;
-      s.avgR = s.trades ? s.totalR / s.trades : 0;
-      s.totalR = Math.round(s.totalR * 100) / 100;
-      s.avgR = Math.round(s.avgR * 1e3) / 1e3;
+    for (const s2 of [m.bySource.scorecard, m.bySource.ai_tiebreak]) {
+      s2.winRate = s2.trades ? s2.wins / s2.trades : 0;
+      s2.avgR = s2.trades ? s2.totalR / s2.trades : 0;
+      s2.totalR = Math.round(s2.totalR * 100) / 100;
+      s2.avgR = Math.round(s2.avgR * 1e3) / 1e3;
     }
   }
   return out;
@@ -48356,8 +48787,8 @@ ALTER TABLE fx_day_regimes ADD COLUMN IF NOT EXISTS engine text NOT NULL DEFAULT
 `;
     ensured3 = null;
     barsProviders = {
-      fx: async (symbol, tf, n) => {
-        const r = await marketDataService.fetchMarketData({ symbol, assetType: marketDataService.detectAssetType(symbol), timeframe: tf, limit: n });
+      fx: async (symbol, tf, n2) => {
+        const r = await marketDataService.fetchMarketData({ symbol, assetType: marketDataService.detectAssetType(symbol), timeframe: tf, limit: n2 });
         return r?.bars || [];
       }
     };
@@ -48412,11 +48843,11 @@ ALTER TABLE fx_day_regimes ADD COLUMN IF NOT EXISTS engine text NOT NULL DEFAULT
     DEFAULT_SETTINGS = { live: false, m1DailyCap: 3, m2DailyCap: 2 };
     LIVE_LEVELS = ["Proficient", "Master"];
     GO_LIVE = { minTrades: 50, minAvgR: 0.2, minWinRate: 0.4 };
-    emaLast = (xs, n) => {
-      if (xs.length < n) return NaN;
-      const k = 2 / (n + 1);
-      let e = xs.slice(0, n).reduce((a, c) => a + c, 0) / n;
-      for (const x of xs.slice(n)) e = x * k + e * (1 - k);
+    emaLast = (xs, n2) => {
+      if (xs.length < n2) return NaN;
+      const k = 2 / (n2 + 1);
+      let e = xs.slice(0, n2).reduce((a, c) => a + c, 0) / n2;
+      for (const x of xs.slice(n2)) e = x * k + e * (1 - k);
       return e;
     };
   }
@@ -48453,6 +48884,22 @@ function ensure() {
   return ensured4;
 }
 function logGuard(userId, kind, symbol, detail, data, engine = "fx") {
+  void Promise.resolve().then(() => (init_candidate_stamps(), candidate_stamps_exports)).then(({ stampCandidate: stampCandidate2 }) => stampCandidate2({
+    userId,
+    lane: engine,
+    symbol,
+    direction: data?.direction ?? null,
+    strategy: data?.strategy ?? data?.model ?? null,
+    disposition: /warn|thin|missing|explore|truncated/i.test(kind) ? "warn" : "blocked",
+    bindingGate: kind,
+    context: data,
+    source: "guard_event",
+    entry: data?.entryPrice ?? data?.entry ?? null,
+    stop: data?.stopLoss ?? null,
+    target: data?.takeProfit ?? null,
+    score: data?.confidence ?? data?.score ?? null
+  })).catch(() => {
+  });
   void (async () => {
     try {
       await ensure();
@@ -48485,6 +48932,23 @@ async function guardFireRates(userId, days = 7) {
 }
 function recordBlockedTrade(userId, kind, symbol, plan, detail) {
   if (process.env.GUARD_COUNTERFACTUALS === "off") return;
+  void Promise.resolve().then(() => (init_candidate_stamps(), candidate_stamps_exports)).then(({ stampCandidate: stampCandidate2 }) => stampCandidate2({
+    userId,
+    lane: "fx",
+    symbol,
+    direction: String(plan.direction ?? ""),
+    strategy: String(plan.model ?? "engine"),
+    session: plan.session,
+    disposition: "blocked",
+    bindingGate: kind,
+    context: plan,
+    entry: Number(plan.entryPrice) || null,
+    stop: Number(plan.stopLoss) || null,
+    target: Number(plan.takeProfit) || null,
+    score: Number(plan.confidence) || null,
+    source: "guard_block"
+  })).catch(() => {
+  });
   void (async () => {
     try {
       const dir = String(plan.direction ?? "").toUpperCase();
@@ -48642,36 +49106,36 @@ __export(openai_exports, {
 import OpenAI3 from "openai";
 function getRelevantStrategies(symbol) {
   const relevant = TOP_PROFITABLE_STRATEGIES.filter(
-    (s) => s.pairs.some((p) => symbol.toUpperCase().includes(p) || p.includes(symbol.toUpperCase().replace("USD", "").replace("PIPS", ""))) || s.pairs.includes(symbol.toUpperCase())
+    (s2) => s2.pairs.some((p) => symbol.toUpperCase().includes(p) || p.includes(symbol.toUpperCase().replace("USD", "").replace("PIPS", ""))) || s2.pairs.includes(symbol.toUpperCase())
   ).slice(0, 3);
-  if (relevant.length === 0) return TOP_PROFITABLE_STRATEGIES.slice(0, 3).map((s) => `\u2022 ${s.name}: ${s.winConditions}`).join("\n");
-  return relevant.map((s) => `\u2022 ${s.name}: ${s.description} | Win: ${s.winConditions} | Risk: ${s.riskNote}`).join("\n");
+  if (relevant.length === 0) return TOP_PROFITABLE_STRATEGIES.slice(0, 3).map((s2) => `\u2022 ${s2.name}: ${s2.winConditions}`).join("\n");
+  return relevant.map((s2) => `\u2022 ${s2.name}: ${s2.description} | Win: ${s2.winConditions} | Risk: ${s2.riskNote}`).join("\n");
 }
 function getAllStrategiesForPairs(pairList) {
   const seen = /* @__PURE__ */ new Set();
   const results = [];
   for (const pair of pairList) {
     const relevant = TOP_PROFITABLE_STRATEGIES.filter(
-      (s) => s.pairs.some((p) => pair.toUpperCase().replace("/", "").includes(p) || p.includes(pair.toUpperCase().replace("/", "").replace("USD", "").replace("PIPS", ""))) || s.pairs.includes(pair.toUpperCase().replace("/", ""))
+      (s2) => s2.pairs.some((p) => pair.toUpperCase().replace("/", "").includes(p) || p.includes(pair.toUpperCase().replace("/", "").replace("USD", "").replace("PIPS", ""))) || s2.pairs.includes(pair.toUpperCase().replace("/", ""))
     );
-    for (const s of relevant) {
-      if (!seen.has(s.name)) {
-        seen.add(s.name);
-        results.push(`\u2022 ${s.name} (${s.pairs.join(", ")})
-  Setup: ${s.description}
-  Win conditions: ${s.winConditions}
-  Risk note: ${s.riskNote}`);
+    for (const s2 of relevant) {
+      if (!seen.has(s2.name)) {
+        seen.add(s2.name);
+        results.push(`\u2022 ${s2.name} (${s2.pairs.join(", ")})
+  Setup: ${s2.description}
+  Win conditions: ${s2.winConditions}
+  Risk note: ${s2.riskNote}`);
       }
     }
   }
   if (results.length < 4) {
-    for (const s of TOP_PROFITABLE_STRATEGIES) {
-      if (!seen.has(s.name)) {
-        seen.add(s.name);
-        results.push(`\u2022 ${s.name} (${s.pairs.join(", ")})
-  Setup: ${s.description}
-  Win conditions: ${s.winConditions}
-  Risk note: ${s.riskNote}`);
+    for (const s2 of TOP_PROFITABLE_STRATEGIES) {
+      if (!seen.has(s2.name)) {
+        seen.add(s2.name);
+        results.push(`\u2022 ${s2.name} (${s2.pairs.join(", ")})
+  Setup: ${s2.description}
+  Win conditions: ${s2.winConditions}
+  Risk note: ${s2.riskNote}`);
         if (results.length >= 5) break;
       }
     }
@@ -49973,7 +50437,7 @@ ${ictLines.join("\n")}`;
         const pdConflicts = !pdResult.aligns && pdResult.zone !== "EQUILIBRIUM";
         const aligns = bosAligns && !pdConflicts;
         const recentCloses = level.candles.slice(0, 10).map((c) => c.c);
-        const sma = recentCloses.reduce((s, v) => s + v, 0) / recentCloses.length;
+        const sma = recentCloses.reduce((s2, v) => s2 + v, 0) / recentCloses.length;
         const trendDirection = recentCloses[0] > sma * 1.001 ? "BULLISH" : recentCloses[0] < sma * 0.999 ? "BEARISH" : "NEUTRAL";
         levelResults.push({ label: role, tf: tfLabel, trendDirection, aligns, bosCHOCH: bosResult, pd: pdResult, wyckoff: wyckoffResult });
       }
@@ -50150,8 +50614,8 @@ function cheapFirstPassModel() {
   return process.env.AI_CHEAP_FIRST_PASS_MODEL || "google/gemma-4-31b-it:free";
 }
 function cheapFirstPassBand() {
-  const n = Number(process.env.AI_CHEAP_FIRST_PASS_BAND);
-  return Number.isFinite(n) && n >= 0 ? n : 15;
+  const n2 = Number(process.env.AI_CHEAP_FIRST_PASS_BAND);
+  return Number.isFinite(n2) && n2 >= 0 ? n2 : 15;
 }
 function isBorderlineVerdict(confidence, smcVerdict, floor, band) {
   return Number.isFinite(confidence) && Math.abs(confidence - floor) <= band || smcVerdict === "REQUIRE_BETTER_PRICE";
@@ -50715,8 +51179,8 @@ ${breakoutResult.summary}`,
     const candleSummary = recentCandles.map(
       (c, i) => `[${i}] O:${c.o} H:${c.h} L:${c.l} C:${c.c} V:${c.v || 0}`
     ).join("\n");
-    const firedStrategies = breakoutResult.strategies.filter((s) => s.fired);
-    const strategySummary = breakoutResult.strategies.map((s) => `${s.fired ? "\u2705" : "\u274C"} ${s.name}: ${s.reason}`).join("\n");
+    const firedStrategies = breakoutResult.strategies.filter((s2) => s2.fired);
+    const strategySummary = breakoutResult.strategies.map((s2) => `${s2.fired ? "\u2705" : "\u274C"} ${s2.name}: ${s2.reason}`).join("\n");
     const systemPrompt = `You are VEDD Breakout Master \u2014 an elite institutional breakout specialist and the primary trading AI.
 Your ONLY mission: confirm or deny breakout trades using the 7-strategy engine results below.
 No trailing stop. No chasing. Fixed R:R exits only (TP1=1\xD7ATR, TP2=2\xD7ATR, TP3=3\xD7ATR from entry).
@@ -52601,13 +53065,13 @@ ${context}` : ""}` }
     body: i === slideCount - 1 ? "Join VEDD and put this to work in your own account." : `Here's what you need to know about ${topic}.`,
     imagePrompt: `A clean, modern trading desk scene, warm natural light, cinematic depth of field`
   }));
-  const rawSlides = Array.isArray(data.slides) && data.slides.length > 0 ? data.slides.slice(0, slideCount).map((s, i) => ({
-    heading: s.heading || fallbackSlides[i]?.heading || `Step ${i + 1}`,
-    body: s.body || fallbackSlides[i]?.body || "",
-    imagePrompt: s.imagePrompt || fallbackSlides[i]?.imagePrompt || "A clean, modern trading desk scene, warm natural light",
-    visual: s.visual
+  const rawSlides = Array.isArray(data.slides) && data.slides.length > 0 ? data.slides.slice(0, slideCount).map((s2, i) => ({
+    heading: s2.heading || fallbackSlides[i]?.heading || `Step ${i + 1}`,
+    body: s2.body || fallbackSlides[i]?.body || "",
+    imagePrompt: s2.imagePrompt || fallbackSlides[i]?.imagePrompt || "A clean, modern trading desk scene, warm natural light",
+    visual: s2.visual
   })) : fallbackSlides;
-  const slides = rawSlides.map((s, i) => ensureSlideVisual(s, topic, i, rawSlides.length));
+  const slides = rawSlides.map((s2, i) => ensureSlideVisual(s2, topic, i, rawSlides.length));
   return {
     title: data.title || `How ${topic} Works`,
     caption: data.caption || `Here's exactly how ${topic} works on VEDD \u2014 swipe through, then start free at veddbuild.xyz.`,
@@ -53247,13 +53711,13 @@ async function getCryptoPromotionPanel(userId) {
     computeCryptoShadowAiJudge(userId).catch(() => [])
   ]);
   const activeKeys = new Set(promotions.filter((p) => p.active).map((p) => `${p.strategy}|${p.dim}|${p.bucket}`));
-  const candidates = stats.filter((s) => s.verdict === "avoid").map((s) => ({ ...s, alreadyGuarded: activeKeys.has(`${s.strategy}|${s.dim}|${s.bucket}`) })).sort((a, b) => b.n - a.n);
+  const candidates = stats.filter((s2) => s2.verdict === "avoid").map((s2) => ({ ...s2, alreadyGuarded: activeKeys.has(`${s2.strategy}|${s2.dim}|${s2.bucket}`) })).sort((a, b2) => b2.n - a.n);
   const aiWatchPlans = await cryptoWatchPlansSummaryAsync(userId).catch(() => cryptoWatchPlansSummary(userId));
   return { candidates, promotions, aiJudge, aiWatchPlans };
 }
 async function promoteCryptoBucket(userId, sel) {
   const stats = await computeCryptoShadowStats(userId, true);
-  const stat = stats.find((s) => s.strategy === sel.strategy && s.dim === sel.dim && s.bucket === sel.bucket);
+  const stat = stats.find((s2) => s2.strategy === sel.strategy && s2.dim === sel.dim && s2.bucket === sel.bucket);
   if (!stat || stat.verdict !== "avoid") {
     return { ok: false, status: 422, error: "That shadow bucket no longer qualifies (its rolling 60-day record changed since the list was built). Refresh and check the current numbers." };
   }
@@ -53347,8 +53811,8 @@ __export(cryptocom_scanner_exports, {
   startCryptocomEngineScanner: () => startCryptocomEngineScanner
 });
 function maxSymbolsPerCycle() {
-  const n = Number(process.env.CRYPTO_MAX_SYMBOLS_PER_CYCLE);
-  return Number.isFinite(n) && n >= 1 ? Math.min(25, Math.floor(n)) : 10;
+  const n2 = Number(process.env.CRYPTO_MAX_SYMBOLS_PER_CYCLE);
+  return Number.isFinite(n2) && n2 >= 1 ? Math.min(25, Math.floor(n2)) : 10;
 }
 function universeKey(chain, symbol) {
   return `${chain.toLowerCase()}::${symbol.toUpperCase()}`;
@@ -53356,9 +53820,9 @@ function universeKey(chain, symbol) {
 function getDefiUniverseEntry(symbol, chain) {
   return defiUniverse.get(universeKey(chain, symbol));
 }
-function topDefiUniverse(chain, n) {
+function topDefiUniverse(chain, n2) {
   const pre = `${chain.toLowerCase()}::`;
-  return Array.from(defiUniverse.entries()).filter(([k]) => k.startsWith(pre)).sort((a, b) => (b[1].liquidityUsd || 0) - (a[1].liquidityUsd || 0)).slice(0, n).map(([k, v]) => ({ symbol: k.slice(pre.length), poolAddress: v.poolAddress, address: v.address, liquidityUsd: v.liquidityUsd || 0 }));
+  return Array.from(defiUniverse.entries()).filter(([k]) => k.startsWith(pre)).sort((a, b2) => (b2[1].liquidityUsd || 0) - (a[1].liquidityUsd || 0)).slice(0, n2).map(([k, v]) => ({ symbol: k.slice(pre.length), poolAddress: v.poolAddress, address: v.address, liquidityUsd: v.liquidityUsd || 0 }));
 }
 async function fetchBars(symbol, timeframe, count, chain) {
   if (symbol.toUpperCase().startsWith("KALSHI:")) {
@@ -53403,31 +53867,31 @@ async function refreshDefiUniverse(chain) {
   return tokens.map((t) => t.symbol.toUpperCase());
 }
 function convertToCandles2(bars) {
-  return bars.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
+  return bars.map((b2) => ({ t: b2.t, o: b2.o, h: b2.h, l: b2.l, c: b2.c, v: b2.v }));
 }
-function emaOf(xs, n) {
-  if (xs.length < n) return NaN;
-  const k = 2 / (n + 1);
-  let e = xs.slice(0, n).reduce((a, c) => a + c, 0) / n;
-  for (const x of xs.slice(n)) e = x * k + e * (1 - k);
+function emaOf(xs, n2) {
+  if (xs.length < n2) return NaN;
+  const k = 2 / (n2 + 1);
+  let e = xs.slice(0, n2).reduce((a, c) => a + c, 0) / n2;
+  for (const x of xs.slice(n2)) e = x * k + e * (1 - k);
   return e;
 }
-async function barsFor2(symbol, tf, n, chain, pool2) {
+async function barsFor2(symbol, tf, n2, chain, pool2) {
   if (pool2) {
     try {
       const { getDefiCandles: getDefiCandles2 } = await Promise.resolve().then(() => (init_defi_market_data(), defi_market_data_exports));
-      const b = await getDefiCandles2(chain, pool2, tf, n);
-      if (b?.length) return b;
+      const b2 = await getDefiCandles2(chain, pool2, tf, n2);
+      if (b2?.length) return b2;
     } catch {
     }
   }
-  return fetchBars(symbol, tf, n, chain);
+  return fetchBars(symbol, tf, n2, chain);
 }
 async function tfTrend(symbol, tf, chain, pool2) {
   try {
     const bars = (await barsFor2(symbol, tf, 80, chain, pool2)).slice(0, -1);
     if (bars.length < 55) return null;
-    const c = bars.map((b) => b.c);
+    const c = bars.map((b2) => b2.c);
     const e20 = emaOf(c, 20), e50 = emaOf(c, 50), last3 = c[c.length - 1];
     if (!(e20 > 0) || !(e50 > 0)) return null;
     return e20 > e50 && last3 > e20 ? "BULLISH" : e20 < e50 && last3 < e20 ? "BEARISH" : "NEUTRAL";
@@ -53439,7 +53903,7 @@ async function h1Atr(symbol, chain, pool2) {
   try {
     const bars = (await barsFor2(symbol, "1h", 40, chain, pool2)).slice(0, -1);
     if (bars.length < 16) return null;
-    const trs = bars.slice(1).map((b, i) => Math.max(b.h - b.l, Math.abs(b.h - bars[i].c), Math.abs(b.l - bars[i].c)));
+    const trs = bars.slice(1).map((b2, i) => Math.max(b2.h - b2.l, Math.abs(b2.h - bars[i].c), Math.abs(b2.l - bars[i].c)));
     return { atr: trs.slice(-14).reduce((a, c) => a + c, 0) / 14, bars };
   } catch {
     return null;
@@ -53517,18 +53981,18 @@ async function runOrderFlow(symbol, cfg) {
   const dailyChangePercent = (price - c[0].c) / c[0].c * 100;
   const win = c.slice(-30);
   let pv = 0, vv = 0;
-  for (const b of win) {
-    const tp = (b.h + b.l + b.c) / 3;
-    pv += tp * (b.v ?? 0);
-    vv += b.v ?? 0;
+  for (const b2 of win) {
+    const tp = (b2.h + b2.l + b2.c) / 3;
+    pv += tp * (b2.v ?? 0);
+    vv += b2.v ?? 0;
   }
   const vwap = vv > 0 ? pv / vv : price;
-  const delta = win.map((b) => (b.c >= b.o ? 1 : -1) * (b.v ?? 0));
+  const delta = win.map((b2) => (b2.c >= b2.o ? 1 : -1) * (b2.v ?? 0));
   const mid = Math.floor(delta.length / 2);
-  const cvdFirst = delta.slice(0, mid).reduce((s, d) => s + d, 0);
-  const cvdSecond = delta.slice(mid).reduce((s, d) => s + d, 0);
+  const cvdFirst = delta.slice(0, mid).reduce((s2, d) => s2 + d, 0);
+  const cvdSecond = delta.slice(mid).reduce((s2, d) => s2 + d, 0);
   const cvdShiftPct = vv > 0 ? (cvdSecond - cvdFirst) / vv * 100 : 0;
-  const rangePct = (Math.max(...win.map((b) => b.h)) - Math.min(...win.map((b) => b.l))) / price * 100;
+  const rangePct = (Math.max(...win.map((b2) => b2.h)) - Math.min(...win.map((b2) => b2.l))) / price * 100;
   const last3 = win[win.length - 1];
   let direction = null;
   if (rangePct >= 0.8 && price > vwap && cvdShiftPct > 0 && last3.c >= last3.o) direction = "BUY";
@@ -53546,16 +54010,16 @@ async function runVolumeProfile(symbol, cfg) {
   const c = convertToCandles2(bars);
   const price = c[c.length - 1].c;
   const dailyChangePercent = (price - c[0].c) / c[0].c * 100;
-  const hi = Math.max(...c.map((b) => b.h)), lo = Math.min(...c.map((b) => b.l));
+  const hi = Math.max(...c.map((b2) => b2.h)), lo = Math.min(...c.map((b2) => b2.l));
   const bins = 24, binSize = (hi - lo) / bins || 1;
   const vol = new Array(bins).fill(0);
-  for (const b of c) {
-    const tp = (b.h + b.l + b.c) / 3;
+  for (const b2 of c) {
+    const tp = (b2.h + b2.l + b2.c) / 3;
     let i = Math.floor((tp - lo) / binSize);
     i = Math.max(0, Math.min(bins - 1, i));
-    vol[i] += b.v ?? 0;
+    vol[i] += b2.v ?? 0;
   }
-  const total = vol.reduce((a, b) => a + b, 0) || 1;
+  const total = vol.reduce((a, b2) => a + b2, 0) || 1;
   let poc = 0;
   for (let i = 1; i < bins; i++) if (vol[i] > vol[poc]) poc = i;
   let inc = vol[poc], loI = poc, hiI = poc;
@@ -53571,7 +54035,7 @@ async function runVolumeProfile(symbol, cfg) {
     }
   }
   const VAL = lo + loI * binSize, VAH = lo + (hiI + 1) * binSize;
-  const avgVol2 = total / c.length, recentVol = c.slice(-3).reduce((s, b) => s + (b.v ?? 0), 0) / 3;
+  const avgVol2 = total / c.length, recentVol = c.slice(-3).reduce((s2, b2) => s2 + (b2.v ?? 0), 0) / 3;
   const volConfirm2 = recentVol > avgVol2;
   let direction = null;
   if (price > VAH && volConfirm2) direction = "BUY";
@@ -53592,8 +54056,8 @@ async function runBreakout(symbol, cfg) {
   const dailyChangePercent = (price - c[0].c) / c[0].c * 100;
   const lookback = 20;
   const prior = c.slice(-(lookback + 1), -1);
-  const priorHigh = Math.max(...prior.map((b) => b.h)), priorLow = Math.min(...prior.map((b) => b.l));
-  const avgVol2 = prior.reduce((s, b) => s + (b.v ?? 0), 0) / prior.length;
+  const priorHigh = Math.max(...prior.map((b2) => b2.h)), priorLow = Math.min(...prior.map((b2) => b2.l));
+  const avgVol2 = prior.reduce((s2, b2) => s2 + (b2.v ?? 0), 0) / prior.length;
   const last3 = c[c.length - 1];
   let direction = null;
   if (last3.c > priorHigh) direction = "BUY";
@@ -53666,9 +54130,9 @@ async function runDivergence(symbol, cfg) {
     const v = typeof r === "number" ? r : r && r.value;
     return Number.isFinite(v) ? Number(v) : null;
   };
-  const n = candles.length;
-  const recent = n - 1;
-  const prior = n - 1 - 12;
+  const n2 = candles.length;
+  const recent = n2 - 1;
+  const prior = n2 - 1 - 12;
   if (prior < 20) {
     return { decision: "watching", reasoning: symbol + ": not enough separation for a divergence read.", score: 40, price, dailyChangePercent: null, strategy: "divergence" };
   }
@@ -53752,14 +54216,14 @@ async function scanSymbolRaw(symbol, cfg) {
   if (cfg.strategyMode === "auto") {
     const results = await Promise.all(AUTO_STRATEGIES.map((k) => STRATEGY_RUNNERS[k](symbol, cfg).catch(() => null)));
     const valid = results.filter((r) => !!r);
-    const signals = valid.filter((r) => r.decision === "signal").sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+    const signals = valid.filter((r) => r.decision === "signal").sort((a, b2) => (b2.score ?? 0) - (a.score ?? 0));
     if (signals.length > 0) return signals[0];
     if (cfg.enableCompositeAutonomous) {
       const dir = valid.filter((r) => r.direction);
       const buys = dir.filter((r) => r.direction === "BUY"), sells = dir.filter((r) => r.direction === "SELL");
       const side = buys.length > sells.length ? buys : sells.length > buys.length ? sells : [];
       if (side.length >= 2) {
-        const composite = Math.round(side.reduce((s, r) => s + (r.score ?? 0), 0) / side.length);
+        const composite = Math.round(side.reduce((s2, r) => s2 + (r.score ?? 0), 0) / side.length);
         const floor = cfg.compositeMinEdgeScore ?? 72;
         if (composite >= floor) {
           const direction = side[0].direction;
@@ -53768,7 +54232,7 @@ async function scanSymbolRaw(symbol, cfg) {
         }
       }
     }
-    const watching = valid.filter((r) => r.decision === "watching").sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+    const watching = valid.filter((r) => r.decision === "watching").sort((a, b2) => (b2.score ?? 0) - (a.score ?? 0));
     if (watching.length > 0) return watching[0];
     return valid[0] ?? { decision: "error", reasoning: `${symbol}: all strategies failed.`, score: null, price: null, dailyChangePercent: null, strategy: "auto" };
   }
@@ -53934,7 +54398,7 @@ async function monitorOpenPositions(userId, cfg) {
                 let want = trade.entryPrice + risk;
                 const ax = await h1Atr(trade.symbol, cfg?.defiChain || "base", trade.poolAddress);
                 const last3 = ax?.bars.slice(-3) ?? [];
-                if (last3.length === 3) want = Math.max(want, Math.min(...last3.map((b) => b.l)));
+                if (last3.length === 3) want = Math.max(want, Math.min(...last3.map((b2) => b2.l)));
                 if (want > Number(trade.stopLoss) && want < px) {
                   const { pool: dbp } = await Promise.resolve().then(() => (init_db(), db_exports));
                   await dbp.query(`UPDATE cryptocom_engine_trades SET stop_loss=$2 WHERE id=$1 AND status='open' AND (stop_loss IS NULL OR stop_loss < $2)`, [trade.id, want]);
@@ -54535,7 +54999,7 @@ async function executeSignalSingle(service, connection, userId, symbol, result, 
           const discP0 = getDefiUniverseEntry(symbol, chain);
           const ax0 = result.price ? await h1Atr(symbol, chain).catch(() => null) : null;
           const bars0 = ax0 ? oldestFirst2(ax0.bars) : [];
-          const closes0 = bars0.map((b) => b.c);
+          const closes0 = bars0.map((b2) => b2.c);
           const h4Closes0 = closes0.filter((_, i) => (closes0.length - 1 - i) % 4 === 0);
           const h4Trend0 = trendOf2(h4Closes0, 5, 10);
           const btc0 = await h1Atr("CBBTC", chain).catch(() => null);
@@ -54713,7 +55177,7 @@ async function executeSignalSingle(service, connection, userId, symbol, result, 
               if (t1 === "BULLISH" && t4 === "BULLISH") continue;
               cands.push({ t, px, move, ageH });
             }
-            cands.sort((a, b) => Math.abs(a.move) - Math.abs(b.move) || b.ageH - a.ageH);
+            cands.sort((a, b2) => Math.abs(a.move) - Math.abs(b2.move) || b2.ageH - a.ageH);
             const pick = cands.find((c) => usdc + Number(c.t.quantity || 0) * c.px * 0.98 >= notionalD);
             if (pick) {
               const { saveRuntimeState: saveRuntimeState2 } = await Promise.resolve().then(() => (init_runtime_state(), runtime_state_exports));
@@ -55021,7 +55485,7 @@ async function scanOneUser(userId) {
   const _shadowWork = (async () => {
     try {
       const _chainS = config.defiChain || "base";
-      const _defiSyms = symbols.filter((s) => !!getDefiUniverseEntry(s, _chainS));
+      const _defiSyms = symbols.filter((s2) => !!getDefiUniverseEntry(s2, _chainS));
       if (process.env.CRYPTO_PORTS !== "off" && process.env.CRYPTO_RUNNER_MEME_VELOCITY !== "off") {
         try {
           const { discoverNewPoolTokens: discoverNewPoolTokens2 } = await Promise.resolve().then(() => (init_defi_market_data(), defi_market_data_exports));
@@ -55067,7 +55531,7 @@ async function scanOneUser(userId) {
                 userId,
                 symbol,
                 seriesKind: "ohlcv",
-                candles: bars.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })),
+                candles: bars.map((b2) => ({ t: b2.t, o: b2.o, h: b2.h, l: b2.l, c: b2.c, v: b2.v })),
                 extra: { underlying: underlyingOf2(symbol), chain: _chainS, tokenAddress: uni.address, poolAddress: uni.poolAddress }
               }).catch(() => ({ opened: 0, signals: 0 }));
             }
@@ -55221,9 +55685,9 @@ async function runInPool(items, limit, fn) {
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
-function rotate(arr, n) {
+function rotate(arr, n2) {
   if (arr.length < 2) return arr;
-  const k = n % arr.length;
+  const k = n2 % arr.length;
   return arr.slice(k).concat(arr.slice(0, k));
 }
 async function runUserBounded(key, budgetMs, fn) {
@@ -55260,8 +55724,8 @@ async function runCryptocomEngineScan() {
   let _cg = { hasKey: false, minIntervalMs: 0 };
   try {
     const m = await Promise.resolve().then(() => (init_defi_market_data(), defi_market_data_exports));
-    const b = m.callBudget();
-    _cg = { hasKey: b.hasKey, minIntervalMs: b.minIntervalMs };
+    const b2 = m.callBudget();
+    _cg = { hasKey: b2.hasKey, minIntervalMs: b2.minIntervalMs };
   } catch {
   }
   await hb({ tick_at: /* @__PURE__ */ new Date(), scan_started_at: /* @__PURE__ */ new Date(), phase: "scan:start", cg_key: _cg.hasKey, cg_interval_ms: _cg.minIntervalMs });
@@ -55332,7 +55796,7 @@ async function runCryptocomEngineScan() {
       if (!u || !u.symbols.length) continue;
       await runUserBounded(`models:${config.userId}`, 5e4, async () => {
         const fm = await Promise.resolve().then(() => (init_fx_models(), fx_models_exports));
-        fm.registerBarsProvider("crypto", async (symbol, tf, n) => (await fetchBars(symbol, tf, n, u.chain)).map((b) => ({ timestamp: b.t, open: b.o, high: b.h, low: b.l, close: b.c, volume: b.v })));
+        fm.registerBarsProvider("crypto", async (symbol, tf, n2) => (await fetchBars(symbol, tf, n2, u.chain)).map((b2) => ({ timestamp: b2.t, open: b2.o, high: b2.h, low: b2.l, close: b2.c, volume: b2.v })));
         await fm.runCryptoModelsCycle(config.userId, u.symbols);
       });
     }
@@ -55473,7 +55937,7 @@ async function reconcileOpenQuantities() {
       byToken.set(k, [...byToken.get(k) ?? [], t]);
     }
     for (const t of defi) {
-      const sameToken = (byToken.get(String(t.tokenAddress).toLowerCase()) ?? []).slice().sort((a, b) => a.id - b.id);
+      const sameToken = (byToken.get(String(t.tokenAddress).toLowerCase()) ?? []).slice().sort((a, b2) => a.id - b2.id);
       let held;
       try {
         held = await getWalletTokenBalance2(chain, wallet, t.tokenAddress);
