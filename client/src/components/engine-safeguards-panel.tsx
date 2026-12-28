@@ -1787,6 +1787,59 @@ export function SmcConfluencePanel({ className = "" }: { className?: string }) {
   );
 }
 
+// Direction/Entry timeframe shadow pack (Dec 27, @skylinetradersclub
+// logic studied, native build): big timeframe direction boss, small
+// timeframe entry trigger. MTF gate + SMC already run — gaps only.
+type DeCellT = { key: string; n: number; winRate: number | null; avgR: number | null; meetsFloor: boolean };
+type DePayloadT = { directionEntry: {
+  enabled: boolean; windowDays: number; verdict: string;
+  pairs: { pair: string; htf: string; ltf: string }[];
+  counts: { kalshiPerp: number; crypto: number; fx: number; sol: number; fxCandidates: number; pairKnown: number; roleKnown: number; sequenceKnown: number; fullSequence: number; stamps: number };
+  byPair: DeCellT[]; byRole: DeCellT[]; byStep: DeCellT[]; byTarget: DeCellT[];
+  bySession: DeCellT[]; byMtf: DeCellT[]; baseline: DeCellT[];
+} };
+export function DirectionEntryPanel({ className = "" }: { className?: string }) {
+  const { data } = useQuery<DePayloadT>({
+    queryKey: ["/api/engine/guard-events?view=direction-entry&days=90"],
+    refetchInterval: 300000,
+  });
+  if (!data?.directionEntry) return null;
+  const v = data.directionEntry;
+  const fmtR = (n: number | null) => (n == null ? "—" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}R`);
+  const line = (cells: DeCellT[], empty: string) => cells.length
+    ? cells.slice(0, 8).map((c) => `${c.key} n=${c.n}${c.meetsFloor ? "" : " (thin)"} avg ${fmtR(c.avgR)}`).join(" · ")
+    : empty;
+  return (
+    <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="direction-entry-panel">
+      <PanelHeader
+        icon={<Activity className="w-4 h-4" />}
+        tint="bg-sky-500/15 text-sky-300"
+        title="Direction / Entry — big chart boss, small chart trigger shadow proof"
+        subtitle="15m say sell, 1m bounce say buy — watch only the 1m and u keep buying into the drop. Big timeframe picks direction, small timeframe picks entry: D1→H1, H4→M15, H1→M5, M15→M1 graded separate. Countertrend bounce is pullback timing, not a reversal. Read-only — nothing here moves a gate."
+        explainer={<InfoExplainer title="Direction/Entry timeframe shadow pack" accent="border-l-sky-300/60">
+          <p>MTF H1+H4 agreement already hard-gates FX and SMC FVG/order-block/CHoCH already run in every lane — baselines below are those closes, nothing rebuilt, bouncer untouched.</p>
+          <p>Ordered trigger: HTF direction → HTF FVG/liquidity target marked → LTF CHoCH in HTF direction → order-block retest. Target from the big chart, stop beyond invalidation, R:R computed before entry. Pair/step/target were never stored together, so cohorts read unknown until candidate stamps land. Full-sequence cohorts need 50 closes per lane before any claim.</p>
+        </InfoExplainer>}
+      />
+      {!v.enabled ? (
+        <div className="text-[10px] text-gray-500">Direction/Entry pack is switched off (DIRECTION_ENTRY=off).</div>
+      ) : (
+        <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
+          <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> FX {v.counts.fx} ({v.counts.fxCandidates} candidates) · Kalshi {v.counts.kalshiPerp} · crypto {v.counts.crypto} · Sol {v.counts.sol} · pair known {v.counts.pairKnown} · role known {v.counts.roleKnown} · sequence known {v.counts.sequenceKnown} · full sequence {v.counts.fullSequence} · stamps {v.counts.stamps}</div>
+          <div className="text-amber-200">{v.verdict}</div>
+          <div><span className="text-gray-500">Pair ladder (50/lane floor):</span> {line(v.byPair, "unknown — pair not stamped yet (D1->H1 · H4->M15 · H1->M5 · M15->M1)")}</div>
+          <div><span className="text-gray-500">Sequence step reached (50/lane):</span> {line(v.byStep, "unknown — trigger legs not stamped together yet")}</div>
+          <div><span className="text-gray-500">Role — aligned vs pullback timing (30 floor):</span> {line(v.byRole, "unknown — HTF/LTF reads not stamped yet")}</div>
+          <div><span className="text-gray-500">MTF aligned / disagreed / missing:</span> {line(v.byMtf, "unknown — MTF tag not stamped yet")}</div>
+          <div><span className="text-gray-500">Target type + pre-entry R:R:</span> {line(v.byTarget, "unknown — HTF target/stop not stamped yet")}</div>
+          <div><span className="text-gray-500">Session:</span> {line(v.bySession, "unknown — session not stamped yet")}</div>
+          <div><span className="text-gray-500">SMC baselines (already in brain):</span> {line(v.baseline, "no baseline closes yet")}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Hy4.1 flash shadow test pack (Dec 25): cheap model, shadow only —
 // replay + capped parallel pairs, no surface switched.
 type Hy41SurfaceT = { surface: string; mode: string; paired: number; decisive: number; jsonValidPct: number | null; agreementPct: number | null; confirmInflationPp: number | null; invented: number; p95Ms: number | null; costCentsTotal: number; verdict: string };

@@ -56,11 +56,12 @@ export type LogicPack =
   | 'smc_sequence'            // #269 sweep→BOS/CHoCH→FVG/OB blocks + imbalance gate
   | 'amd'                     // accumulation range → distribution break (proxy)
   | 'london_macro'            // #266 Asia range + London window (proxy)
-  | 'gold_aplus';             // #265 gold A+ blocks (XAUUSD checklist proxy)
+  | 'gold_aplus'
+  | 'direction_entry';             // Dec 27 HTF direction / LTF entry roles (proxy)             // #265 gold A+ blocks (XAUUSD checklist proxy)
 
 export const LOGIC_PACKS: LogicPack[] = [
   'volume_profile_poc', 'delta_absorption', 'vwap_band', 'smc_sequence',
-  'amd', 'london_macro', 'gold_aplus',
+  'amd', 'london_macro', 'gold_aplus', 'direction_entry',
 ];
 
 export type CopilotAction =
@@ -193,6 +194,18 @@ function applyLogicPack(s: StrategySpec, pack: LogicPack): boolean {
     case 'gold_aplus': {
       // A+ checklist proxy: HTF EMA bias gate + FVG/OB/SWINGS blocks for
       // the sweep→shift→IFVG sequence. Full 10-item scorer stays engine-side.
+      const ema = ensureIndicator(s, 'EMA', { period: 50 });
+      const fvg = ensureIndicator(s, 'FVG', { lookbackBars: 100 });
+      const ob = ensureIndicator(s, 'ORDER_BLOCK', { lookbackBars: 100, pivotLeft: 5 });
+      const sw = ensureIndicator(s, 'SWINGS', { pivotLeft: 3, pivotRight: 3 });
+      if (!ema || !fvg || !ob || !sw) return false;
+      return appendGate(s, gateCond(ema, 'value', 'above'), gateCond(ema, 'value', 'below'));
+    }
+    case 'direction_entry': {
+      // Direction/Entry roles proxy: EMA-50 bias gate = big-timeframe
+      // direction boss; FVG/order-block/swing blocks = small-timeframe
+      // trigger tools (CHoCH -> OB retest sequenced in the builder).
+      // Pair ladder + ordered sequence stamp stay engine-side.
       const ema = ensureIndicator(s, 'EMA', { period: 50 });
       const fvg = ensureIndicator(s, 'FVG', { lookbackBars: 100 });
       const ob = ensureIndicator(s, 'ORDER_BLOCK', { lookbackBars: 100, pivotLeft: 5 });
@@ -359,7 +372,7 @@ export const COPILOT_ACTIONS_BRIEF = `You may attach AT MOST ONE action per sugg
 - {"kind":"add_trend_filter"} — add a higher-timeframe gate: price must be above the EMA on the next timeframe up for longs, below for shorts.
 - {"kind":"set_breakeven","triggerPips":<1-2000>} — move the stop to entry after this many pips of profit.
 - {"kind":"set_max_trades_per_day","count":<1-100>} — cap daily trades.
-- {"kind":"add_logic_pack","pack":"<volume_profile_poc|delta_absorption|vwap_band|smc_sequence|amd|london_macro|gold_aplus>"} — add a Dec 25–26 FX-engine logic pack as a gate: volume_profile_poc (price on the right side of the POC), delta_absorption (POC + VWAP side; footprint proxy, FX volume is tick-volume), vwap_band (VWAP control side + session), smc_sequence (swing/FVG/order-block blocks + imbalance gate), amd (accumulation range break; manipulation leg is a proxy), london_macro (Asia range side + London window; sweep state is a proxy), gold_aplus (EMA bias gate + FVG/OB/swing blocks; checklist proxy, gold only).
+- {"kind":"add_logic_pack","pack":"<volume_profile_poc|delta_absorption|vwap_band|smc_sequence|amd|london_macro|gold_aplus|direction_entry>"} — add a Dec 25–26 FX-engine logic pack as a gate: volume_profile_poc (price on the right side of the POC), delta_absorption (POC + VWAP side; footprint proxy, FX volume is tick-volume), vwap_band (VWAP control side + session), smc_sequence (swing/FVG/order-block blocks + imbalance gate), amd (accumulation range break; manipulation leg is a proxy), london_macro (Asia range side + London window; sweep state is a proxy), gold_aplus (EMA bias gate + FVG/OB/swing blocks; checklist proxy, gold only), direction_entry (HTF EMA bias gate + LTF FVG/OB/swing trigger blocks; pair-ladder proxy).
 Attach an action ONLY when your suggestion is exactly that edit. Otherwise give the advice as text with no action. When backtest cohorts are provided, ground every suggestion in the exact cohort numbers, name the main loss driver first, and prefer ONE tweak at a time so the re-run proves what changed.`;
 
 // ── Backtest loss diagnosis (deterministic, exact, no AI) ───────────

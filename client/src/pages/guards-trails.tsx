@@ -18,6 +18,7 @@ import {
   LvnGammaFlowPanel,
   VwapBandPanel,
   SmcConfluencePanel,
+  DirectionEntryPanel,
   Hy41ShadowPanel,
   WatchdogSplitPanel,
 } from "@/components/engine-safeguards-panel";
@@ -62,6 +63,7 @@ export default function GuardsTrailsPage() {
       <LvnGammaFlowPanel />
       <VwapBandPanel />
       <SmcConfluencePanel />
+      <DirectionEntryPanel />
       <Hy41ShadowPanel />
       <EngineSafeguardsPanel />
       <GuardFireRatesPanel />
