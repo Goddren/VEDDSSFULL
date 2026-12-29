@@ -27,6 +27,7 @@ import {
   CandidateStampsPanel,
   AsianShadowPanel,
   VolumeProfileShapesPanel,
+  BlueprintPanel,
 } from "@/components/engine-safeguards-panel";
 
 // Guards & Trails (Dec 29, 2026 upgrade, Chris request): separated
@@ -56,6 +57,7 @@ const FILTERS: { id: GuardReading | "all"; label: string; dot: string }[] = [
 // shared/guards-explainers.ts so captions, audio and tabs stay in sync.
 const PANELS: Record<string, (lane: GuardEngine) => ReactNode> = {
   "candidate-stamps": (lane) => <CandidateStampsPanel lane={lane} />,
+  blueprint: (lane) => <BlueprintPanel lane={lane} />,
   "asian-shadow": () => <AsianShadowPanel />,
   watchdog: () => <WatchdogSplitPanel />,
   ruler: () => <RulerAuditPanel />,

@@ -885,7 +885,7 @@ export async function runCryptoShadowAll(userId: number, cfg: any, symbols: stri
         userId, lane: /sol/i.test(String(chain || '')) ? 'sol' : 'crypto',
         symbol, direction, strategy: strat, disposition: 'entered',
         bindingGate: 'none', entry: price, stop, target, score: sig.score ?? null,
-        context: { h1_trend: h1Trend, h4_trend: h4Trend, htf_aligned: aligned },
+        context: { h1_trend: h1Trend, h4_trend: h4Trend, htf_aligned: aligned, size: NOTIONAL(), costBps, trigger: sig.reasoning ?? null },
         source: 'crypto_shadow',
       })).catch(() => {});
       // Win-Mind stamp (Dec 14): crypto shadow grades flow.

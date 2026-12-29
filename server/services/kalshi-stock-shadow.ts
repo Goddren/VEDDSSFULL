@@ -2920,7 +2920,7 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
           vp_poc: vpProfile?.poc ?? null, vp_vah: vpProfile?.vah ?? null,
           vp_val: vpProfile?.val ?? null, vp_position: vpPos,
           setup_grade: setupGrade, grade_v2: gradeV2?.grade ?? null,
-          ai_judge_verdict: judge?.verdict ?? null, session_et: ctx.session_et },
+          ai_judge_verdict: judge?.verdict ?? null, session_et: ctx.session_et, size: contracts, costBps, spreadBps },
         source: 'kalshi_perp_shadow',
       })).catch(() => {});
       await pool.query(

@@ -1538,6 +1538,12 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
           return volumeProfileShapesHealth();
         } catch { return null; }
       })(),
+      blueprint: await (async () => {
+        try {
+          const { blueprintHealth } = await import('./services/candidate-stamps');
+          return blueprintHealth();
+        } catch { return null; }
+      })(),
       abbaShadowStudies: await (async () => {
         try {
           const { abbaShadowHealth } = await import('./services/abba-shadow-studies');
@@ -25284,6 +25290,11 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         // Dec 29 volume-profile shapes D/P/B/double/thin shadow pack (read-only; VOLUME_PROFILE_SHAPES=off).
         const { getVolumeProfileShapes } = await import('./services/volume-profile-shapes');
         return res.json({ volumeProfileShapes: await getVolumeProfileShapes((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined) });
+      }
+      if (String(req.query.view || '') === 'blueprint') {
+        // Dec 29 Lesson 9 blueprint completeness stamp (read-only; BLUEPRINT_STAMP=off).
+        const { getBlueprint } = await import('./services/candidate-stamps');
+        return res.json({ blueprint: await getBlueprint((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined) });
       }
       if (String(req.query.view || '') === 'candidate-stamps') {
         // Dec 28 pre-gate candidate stamp wiring (read-only; CANDIDATE_STAMPS=off).

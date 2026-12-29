@@ -27,9 +27,23 @@ export const STAMP_MIN_ARM = 50;
 export const STAMP_LANES = ['fx', 'kalshi_perp', 'crypto', 'sol'] as const;
 export const STAMP_PACKS = [
   'ruler', 'gold_aplus', 'london_macro', 'volume_delta', 'vwap',
-  'smc', 'lvn_gamma_tpo', 'direction_entry', 'asian_shadow', 'volume_profile_shapes',
+  'smc', 'lvn_gamma_tpo', 'direction_entry', 'asian_shadow', 'volume_profile_shapes', 'blueprint',
 ] as const;
 export type StampPack = (typeof STAMP_PACKS)[number];
+
+// ── Lesson 9 blueprint completeness (Dec 29, Chris: "make sure the
+// engine is doing this right now with the new + shadow strategies").
+// Born on paper first: market+timeframe, exact trigger, entry/stop/
+// target written, small same size, count the cost, paper/shadow-test
+// + log every try. Stamp measures completeness per candidate —
+// complete vs incomplete cohorts graded. Stamp only: an incomplete
+// blueprint NEVER blocks a trade here; proof first, Chris tap later.
+// Kill switch: BLUEPRINT_STAMP=off.
+export const blueprintStampOn = (): boolean => process.env.BLUEPRINT_STAMP !== 'off';
+export const BLUEPRINT_FIELDS = [
+  'market', 'timeframe', 'trigger', 'entry', 'stop', 'target',
+  'size', 'cost', 'shadowLogged',
+] as const;
 
 const s = (v: any): string | null => {
   const t = String(v ?? '').trim();
@@ -133,8 +147,49 @@ export interface BuiltStamp {
   dedupeKey: string; day: string; source: string;
 }
 
+/** Blueprint completeness for one candidate. Missing stays missing. */
+export function buildBlueprint(ctx: any, opts: {
+  lane?: string; symbol?: string | null; entry?: number | null;
+  stop?: number | null; target?: number | null;
+  disposition?: string; source?: string | null;
+} = {}): Record<string, any> {
+  const f = (...keys: string[]) => ctxFind(ctx, keys);
+  if (!blueprintStampOn()) {
+    return {
+      status: 'off', complete: false, present: [], missing: [...BLUEPRINT_FIELDS],
+      presentCount: 0, totalFields: BLUEPRINT_FIELDS.length,
+      market: 'unknown', timeframe: 'unknown', trigger: 'unknown',
+      entry: null, stop: null, target: null, size: null, cost: null,
+      shadowLogged: 'unknown',
+    };
+  }
+  const symbol = s(opts.symbol ?? f('symbol', 'ticker', 'pair'));
+  const fields: Record<string, any> = {
+    market: symbol && symbol.toLowerCase() !== 'unknown'
+      ? `${opts.lane ?? 'fx'}:${symbol.toUpperCase().replace('/', '')}` : 'unknown',
+    timeframe: s(f('timeframe', 'tf', 'interval', 'dePair', 'timeframePair')) ?? 'unknown',
+    trigger: s(f('trigger', 'triggerReason', 'reason', 'setup', 'advice_at_entry', 'reasoning')) ?? 'unknown',
+    entry: n(opts.entry ?? f('entryPrice', 'entry')),
+    stop: n(opts.stop ?? f('stopLoss', 'stop_loss', 'stop')),
+    target: n(opts.target ?? f('takeProfit', 'take_profit', 'target')),
+    size: n(f('size', 'positionSize', 'lots', 'quantity', 'qty', 'contracts', 'notional', 'notionalUsd', 'notional_usd', 'riskPct', 'risk_pct')),
+    cost: n(f('cost', 'costBps', 'cost_bps', 'spreadBps', 'spread_bps', 'spread', 'spreadPips', 'fee', 'slippage')),
+    // This stamp IS the log row (entered/blocked/warn, deduped) —
+    // shadow/paper logging present by construction, labeled as such.
+    shadowLogged: opts.disposition ? `shadow_stamp:${opts.disposition}:${s(opts.source) ?? 'candidate_birth'}` : 'unknown',
+  };
+  const present = BLUEPRINT_FIELDS.filter((k) => fields[k] != null && fields[k] !== 'unknown');
+  const missing = BLUEPRINT_FIELDS.filter((k) => !present.includes(k));
+  return {
+    status: missing.length === 0 ? 'complete' : 'incomplete',
+    complete: missing.length === 0,
+    present, missing, presentCount: present.length,
+    totalFields: BLUEPRINT_FIELDS.length, ...fields,
+  };
+}
+
 /** Extract every shadow-pack stamp from context; missing = unknown. */
-export function buildPacks(ctx: any, explicit: CandidateStampInput['packs'] = {}, opts: { lane?: string; direction?: string; price?: number | null } = {}): Record<StampPack, Record<string, any>> {
+export function buildPacks(ctx: any, explicit: CandidateStampInput['packs'] = {}, opts: { lane?: string; direction?: string; price?: number | null; symbol?: string | null; entry?: number | null; stop?: number | null; target?: number | null; disposition?: string; source?: string | null } = {}): Record<StampPack, Record<string, any>> {
   const f = (...keys: string[]) => ctxFind(ctx, keys);
   const packs: Record<StampPack, Record<string, any>> = {
     ruler: {
@@ -203,6 +258,11 @@ export function buildPacks(ctx: any, explicit: CandidateStampInput['packs'] = {}
       profileHigh: n(f('profileHigh', 'vp_high')), profileLow: n(f('profileLow', 'vp_low')),
       trend: s(f('trend', 'h4_trend', 'h4Trend', 'htf_trend')),
     }),
+    blueprint: buildBlueprint(ctx, {
+      lane: opts.lane, symbol: opts.symbol,
+      entry: opts.entry ?? opts.price, stop: opts.stop, target: opts.target,
+      disposition: opts.disposition, source: opts.source,
+    }),
   };
   for (const p of STAMP_PACKS) {
     if (explicit?.[p]) packs[p] = { ...packs[p], ...explicit[p] };
@@ -214,7 +274,7 @@ const packKnown = (pack: Record<string, any>): boolean =>
   Object.entries(pack).some(([k, v]) =>
     // Labels/flags alone never make a pack known (gamma feed note,
     // lane-quality label, countertrend flag, shape source tag).
-    !['gamma', 'laneQuality', 'thinCountertrend', 'shapeSource'].includes(k)
+    !['gamma', 'laneQuality', 'thinCountertrend', 'shapeSource', 'presentCount', 'totalFields', 'present', 'missing', 'complete', 'status'].includes(k)
     && v != null && v !== false && v !== 'unknown' && v !== 'unknown_no_dealer_gamma_feed' && v !== 'off');
 
 export function buildCandidateStamp(input: CandidateStampInput, now = new Date()): BuiltStamp {
@@ -222,10 +282,14 @@ export function buildCandidateStamp(input: CandidateStampInput, now = new Date()
   const symbol = (s(input.symbol) ?? 'unknown').toUpperCase().replace('/', '');
   const direction = stampDirection(input.direction ?? ctxFind(input.context, ['direction']));
   const day = now.toISOString().slice(0, 10);
-  const packs = buildPacks(input.context, input.packs, { lane, direction, price: n(input.entry) });
   const disposition = ['entered', 'blocked', 'warn', 'no_trade'].includes(input.disposition)
     ? input.disposition : 'warn';
   const bindingGate = s(input.bindingGate) ?? (disposition === 'entered' ? 'none' : 'unknown');
+  const packs = buildPacks(input.context, input.packs, {
+    lane, direction, price: n(input.entry), symbol,
+    entry: n(input.entry), stop: n(input.stop), target: n(input.target),
+    disposition, source: input.source,
+  });
   return {
     userId: input.userId,
     lane, symbol, direction,
@@ -439,5 +503,84 @@ export function candidateStampsHealth(): {
     floors: { cell: STAMP_MIN_CELL, arm: STAMP_MIN_ARM },
     lanes: STAMP_LANES, packs: STAMP_PACKS,
     note: 'Pre-gate candidate stamp wiring: stamp at candidate birth before gates, entered + blocked both sides, MTF/range/chase/SMC/rescue/verdict + all shadow packs, fail-open writer, deduped symbol/direction/day, gamma unknown — stamp/warn only, CANDIDATE_STAMPS=off kills',
+  };
+}
+
+// ── Blueprint report: complete vs incomplete cohorts ─────────────────
+export interface BlueprintReport {
+  enabled: boolean; windowDays: number;
+  floors: { cell: number; arm: number };
+  fields: readonly string[];
+  totals: { stamps: number; complete: number; incomplete: number; graded: number };
+  cohorts: Array<{ cohort: string; n: number; graded: number; winRate: number | null; avgR: number | null; floorMet: boolean }>;
+  byLane: Array<{ lane: string; n: number; complete: number; graded: number }>;
+  missingFields: Array<{ field: string; n: number }>;
+  recent: Array<Record<string, any>>;
+  verdict: string; note: string;
+}
+
+export async function getBlueprint(userId: number, days = 90, lane?: string): Promise<BlueprintReport> {
+  const d = Math.max(1, Math.min(180, days));
+  const out: BlueprintReport = {
+    enabled: blueprintStampOn(), windowDays: d,
+    floors: { cell: STAMP_MIN_CELL, arm: STAMP_MIN_ARM },
+    fields: BLUEPRINT_FIELDS,
+    totals: { stamps: 0, complete: 0, incomplete: 0, graded: 0 },
+    cohorts: [], byLane: [], missingFields: [], recent: [],
+    verdict: 'No blueprint stamps yet — honest zero. Tape starts when this build is live.',
+    note: 'Lesson 9 blueprint: market+timeframe, exact trigger, entry/stop/target written, small same size, count cost, shadow-logged. Complete vs incomplete graded both sides, floors cell 30 / arm 50. Stamp only — incomplete never blocks here. BLUEPRINT_STAMP=off kills.',
+  };
+  if (!out.enabled) return out;
+  try {
+    await ensureCandidateStampTables();
+    await gradeCandidateStamps(userId, d).catch(() => 0);
+    const laneSql = lane && (STAMP_LANES as readonly string[]).includes(lane) ? ` AND lane='${lane}'` : '';
+    const w = `user_id=$1 AND stamped_at > now() - ($2 || ' days')::interval AND packs ? 'blueprint'${laneSql}`;
+    const completeSql = `(packs->'blueprint'->>'complete') = 'true'`;
+    const [tot, cohorts, lanes, missing, recent] = await Promise.all([
+      pool.query(`SELECT count(*)::int stamps,
+                    count(*) FILTER (WHERE ${completeSql})::int complete,
+                    count(*) FILTER (WHERE NOT ${completeSql})::int incomplete,
+                    count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded
+                   FROM candidate_stamps WHERE ${w}`, [userId, String(d)]),
+      pool.query(`SELECT CASE WHEN ${completeSql} THEN 'complete' ELSE 'incomplete' END AS cohort,
+                    count(*)::int n,
+                    count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
+                    avg(CASE WHEN outcome_r > 0 THEN 1.0 WHEN outcome_r IS NOT NULL THEN 0.0 END)::float AS "winRate",
+                    avg(outcome_r)::float AS "avgR"
+                   FROM candidate_stamps WHERE ${w} GROUP BY cohort ORDER BY cohort`, [userId, String(d)]),
+      pool.query(`SELECT lane, count(*)::int n,
+                    count(*) FILTER (WHERE ${completeSql})::int complete,
+                    count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded
+                   FROM candidate_stamps WHERE ${w} GROUP BY lane ORDER BY n DESC`, [userId, String(d)]),
+      pool.query(`SELECT m AS field, count(*)::int n
+                   FROM candidate_stamps, jsonb_array_elements_text(packs->'blueprint'->'missing') AS m
+                   WHERE ${w} GROUP BY m ORDER BY n DESC`, [userId, String(d)]),
+      pool.query(`SELECT to_char(day,'YYYY-MM-DD') AS day, lane, symbol, direction, disposition,
+                    binding_gate AS "bindingGate", outcome_r AS "outcomeR",
+                    packs->'blueprint' AS "blueprintPack"
+                   FROM candidate_stamps WHERE ${w} ORDER BY stamped_at DESC LIMIT 12`, [userId, String(d)]),
+    ]);
+    out.totals = tot.rows[0];
+    out.cohorts = cohorts.rows.map((r: any) => ({ ...r, floorMet: r.graded >= STAMP_MIN_CELL }));
+    out.byLane = lanes.rows;
+    out.missingFields = missing.rows;
+    out.recent = recent.rows;
+    out.verdict = out.totals.stamps === 0 ? out.verdict
+      : `${out.totals.complete} complete vs ${out.totals.incomplete} incomplete blueprints, ${out.totals.graded} graded. ` +
+        (out.missingFields.length ? `Most-missing line: ${out.missingFields[0].field} (${out.missingFields[0].n}). ` : '') +
+        `Cohorts claim nothing under ${STAMP_MIN_CELL} graded per cell / ${STAMP_MIN_ARM} per arm.`;
+  } catch { /* honest zero */ }
+  return out;
+}
+
+export function blueprintHealth(): {
+  enabled: boolean; fields: readonly string[]; lanes: readonly string[];
+  floors: { cell: number; arm: number }; note: string;
+} {
+  return {
+    enabled: blueprintStampOn(), fields: BLUEPRINT_FIELDS, lanes: STAMP_LANES,
+    floors: { cell: STAMP_MIN_CELL, arm: STAMP_MIN_ARM },
+    note: 'Lesson 9 blueprint completeness stamp every candidate all lanes: market/timeframe/trigger/entry/stop/target/size/cost/shadowLogged, complete vs incomplete cohorts floors 30/50 — stamp only, never blocks, gates/88/live/auto/sizing/pool untouched, BLUEPRINT_STAMP=off kills',
   };
 }

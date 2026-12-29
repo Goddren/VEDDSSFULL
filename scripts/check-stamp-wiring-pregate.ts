@@ -14,7 +14,7 @@ let pass = 0, fail = 0;
 const ok = (name: string, cond: boolean) => { if (cond) pass++; else { fail++; console.error(`FAIL: ${name}`); } };
 
 ok('floors 30/50', STAMP_MIN_CELL === 30 && STAMP_MIN_ARM === 50);
-ok('10 packs incl asian_shadow + volume_profile_shapes', STAMP_PACKS.length === 10 && STAMP_PACKS.includes('asian_shadow'));
+ok('11 packs incl asian_shadow + volume_profile_shapes + blueprint', STAMP_PACKS.length === 11 && STAMP_PACKS.includes('asian_shadow'));
 ok('kill switch default on', candidateStampsOn() === (process.env.CANDIDATE_STAMPS !== 'off'));
 ok('health floors', candidateStampsHealth().floors.arm === 50);
 ok('direction norm', stampDirection('BUY') === 'long' && stampDirection('hypothetical_short') === 'short' && stampDirection(null) === 'unknown');
@@ -51,7 +51,7 @@ ok('gold unknown honest', sample.packs.gold_aplus.band === 'unknown' && !sample.
 
 // Empty context: everything unknown, nothing fabricated.
 const bare = buildCandidateStamp({ userId: 1, lane: 'kalshi_perp', symbol: 'BTC', disposition: 'entered' });
-ok('bare known packs zero', bare.knownPacks.length === 0 && bare.mtf === 'missing' && bare.direction === 'unknown');
+ok('bare known packs blueprint only', bare.knownPacks.length === 1 && bare.knownPacks[0] === 'blueprint' && bare.mtf === 'missing' && bare.direction === 'unknown');
 ok('bare binding gate none', bare.bindingGate === 'none');
 const packs = buildPacks(null);
 ok('null ctx packs unknown', packs.ruler.regime === 'unknown' && packs.vwap.vwap === null);
