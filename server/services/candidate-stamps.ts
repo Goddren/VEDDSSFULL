@@ -26,7 +26,7 @@ export const STAMP_MIN_ARM = 50;
 export const STAMP_LANES = ['fx', 'kalshi_perp', 'crypto', 'sol'] as const;
 export const STAMP_PACKS = [
   'ruler', 'gold_aplus', 'london_macro', 'volume_delta', 'vwap',
-  'smc', 'lvn_gamma_tpo', 'direction_entry',
+  'smc', 'lvn_gamma_tpo', 'direction_entry', 'asian_shadow',
 ] as const;
 export type StampPack = (typeof STAMP_PACKS)[number];
 
@@ -53,16 +53,26 @@ export function ctxFind(ctx: any, keys: string[], depth = 0): any {
   return undefined;
 }
 
+/**
+ * Canonical session slug (server/utils/session.ts sessionForHour):
+ * Asian 00-07 · London 07-13 · New York 13-20 · Late NY 20-24 UTC.
+ * The UTC hour WINS over any explicit/stored label — legacy labels
+ * pollute (fx-models sessionFor 'Asian' meant 21-07 incl. Late NY,
+ * 'London/NY overlap' meant 12-16, old stamps used pre_london 00-08).
+ * Explicit labels only apply when no hour is known. Labeling/stamping
+ * only: no live gate reads this (Gate 4 keeps its own 00-07 check).
+ */
 export function stampSession(hourUtc?: number | null, explicit?: any): string {
-  const e = String(explicit || '').toLowerCase();
-  if (['london', 'new_york', 'ny', 'pre_london', 'asia', 'off', 'overnight'].includes(e)) {
-    return e === 'ny' ? 'new_york' : e;
+  if (hourUtc != null && Number.isFinite(Number(hourUtc))) {
+    const h = ((Math.floor(Number(hourUtc)) % 24) + 24) % 24;
+    return h < 7 ? 'asian' : h < 13 ? 'london' : h < 20 ? 'new_york' : 'late_ny';
   }
-  const h = hourUtc == null ? new Date().getUTCHours() : ((Math.floor(hourUtc) % 24) + 24) % 24;
-  if (h >= 8 && h < 13) return 'london';
-  if (h >= 13 && h < 18) return 'new_york';
-  if (h >= 0 && h < 8) return 'pre_london';
-  return 'off';
+  const e = String(explicit || '').toLowerCase().replace(/[\s-]+/g, '_');
+  if (e === 'asian' || e === 'asia' || e === 'tokyo' || e === 'pre_london') return 'asian';
+  if (e === 'london') return 'london';
+  if (e === 'new_york' || e === 'ny') return 'new_york';
+  if (e === 'late_ny' || e === 'late' || e === 'off' || e === 'overnight') return 'late_ny';
+  return stampSession(new Date().getUTCHours());
 }
 
 export function stampDirection(v: any): string {
@@ -172,6 +182,14 @@ export function buildPacks(ctx: any, explicit: CandidateStampInput['packs'] = {}
       sequenceStep: n(f('deSequenceStep', 'sequenceStep')),
       targetType: s(f('deTargetType', 'targetType')) ?? 'unknown',
     },
+    asian_shadow: {
+      window: s(f('asianWindow')) ?? 'unknown',
+      pair: s(f('asianPair')) ?? 'unknown',
+      dispositionLabel: s(f('asianDispositionLabel')) ?? 'unknown',
+      spread: n(f('spread', 'spreadPips', 'spread_pips')),
+      liquidityRelVol: n(f('relativeVolume', 'relVol', 'rel_volume')),
+      thinData: s(f('thinData', 'thin_data')) ?? 'unknown',
+    },
   };
   for (const p of STAMP_PACKS) {
     if (explicit?.[p]) packs[p] = { ...packs[p], ...explicit[p] };
@@ -196,7 +214,7 @@ export function buildCandidateStamp(input: CandidateStampInput, now = new Date()
     userId: input.userId,
     lane, symbol, direction,
     strategy: s(input.strategy ?? ctxFind(input.context, ['strategy', 'model'])) ?? 'unknown',
-    session: stampSession(input.hourUtc, input.session ?? ctxFind(input.context, ['session', 'session_et'])),
+    session: stampSession(input.hourUtc ?? now.getUTCHours(), input.session ?? ctxFind(input.context, ['session', 'session_et'])),
     mtf: stampMtf(input.context, input as any),
     disposition, bindingGate,
     entry: n(input.entry), stop: n(input.stop), target: n(input.target),

@@ -39,6 +39,20 @@ export function logGuard(userId: number, kind: string, symbol: string | null, de
     stop: (data as any)?.stopLoss ?? null, target: (data as any)?.takeProfit ?? null,
     score: (data as any)?.confidence ?? (data as any)?.score ?? null,
   })).catch(() => {});
+  // Asian shadow lane (Dec 28): blocked/warn side for JPY/AUD/gold in
+  // 00-07 UTC. Shadow/stamp only; off-roster/out-of-window = no-op.
+  if (engine === 'fx') {
+    void import('./asian-shadow').then(({ stampAsianCandidate }) => stampAsianCandidate({
+      userId, lane: 'fx', symbol,
+      direction: (data as any)?.direction ?? null,
+      strategy: (data as any)?.strategy ?? (data as any)?.model ?? null,
+      disposition: /warn|thin|missing|explore|truncated/i.test(kind) ? 'warn' : 'blocked',
+      bindingGate: kind, context: data, source: 'asian_shadow',
+      entry: (data as any)?.entryPrice ?? (data as any)?.entry ?? null,
+      stop: (data as any)?.stopLoss ?? null, target: (data as any)?.takeProfit ?? null,
+      score: (data as any)?.confidence ?? (data as any)?.score ?? null,
+    })).catch(() => {});
+  }
   void (async () => {
     try {
       await ensure();
@@ -104,6 +118,16 @@ export function recordBlockedTrade(userId: number, kind: string, symbol: string 
     entry: Number(plan.entryPrice) || null, stop: Number(plan.stopLoss) || null,
     target: Number(plan.takeProfit) || null,
     score: Number(plan.confidence) || null, source: 'guard_block',
+  })).catch(() => {});
+  // Asian shadow lane (Dec 28): blocked counterfactual side, same
+  // dedupe key as the stamp above so the cohort counts it once.
+  void import('./asian-shadow').then(({ stampAsianCandidate }) => stampAsianCandidate({
+    userId, lane: 'fx', symbol, direction: String(plan.direction ?? ''),
+    strategy: String(plan.model ?? 'engine'),
+    disposition: 'blocked', bindingGate: kind, context: plan,
+    entry: Number(plan.entryPrice) || null, stop: Number(plan.stopLoss) || null,
+    target: Number(plan.takeProfit) || null,
+    score: Number(plan.confidence) || null, source: 'asian_shadow',
   })).catch(() => {});
   void (async () => {
     try {

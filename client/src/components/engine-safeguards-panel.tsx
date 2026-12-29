@@ -2123,3 +2123,95 @@ export function CandidateStampsPanel({ className = "" }: { className?: string })
     </div>
   );
 }
+
+// Asian shadow lane (Dec 28): JPY/AUD/gold candidates 00:00-07:00 UTC
+// (6PM-1AM CST), entered-shadow + blocked both sides, stamp/shadow only.
+// EUR/GBP/CHF excluded Asian (live Gate 4 unchanged), zero AI spend.
+type AsianPayloadT = { asianShadow: {
+  enabled: boolean; windowDays: number; pairs: string[]; excluded: string[];
+  windowUtc: string; sessionMap: string; aiSpend: string; verdict: string; note: string;
+  floors: { cell: number; arm: number };
+  proofBar: { closes: number; avgR: number; winRate: number };
+  totals: { candidates: number; enteredShadow: number; blocked: number; warn: number; graded: number };
+  enteredVsBlocked: Array<{ disposition: string; n: number; graded: number; winRate: number | null; avgR: number | null }>;
+  byPair: Array<{ pair: string; n: number; enteredShadow: number; blocked: number; graded: number; winRate: number | null; avgR: number | null }>;
+  thinData: { thin: number; ok: number; unknown: number; known: number; thinRate: number | null };
+  known: { spread: number; liquidity: number; mtf: number; total: number };
+  proof: { gradedEnteredShadow: number; closesToGo: number; avgR: number | null; avgRToGo: number | null; winRate: number | null; winRateToGo: number | null; met: boolean };
+  recent: Array<Record<string, any>>;
+} };
+export function AsianShadowPanel({ className = "" }: { className?: string }) {
+  const { data } = useQuery<AsianPayloadT>({
+    queryKey: ["/api/engine/guard-events?view=asian-shadow&days=90"],
+    refetchInterval: 300000,
+  });
+  if (!data?.asianShadow) return null;
+  const v = data.asianShadow;
+  const fmtR = (n: number | null) => (n == null ? "—" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}R`);
+  const fmtPct = (n: number | null) => (n == null ? "—" : `${Math.round(n * 100)}%`);
+  const entered = v.enteredVsBlocked.find((e) => e.disposition === "entered-shadow");
+  const blocked = v.enteredVsBlocked.find((e) => e.disposition === "blocked");
+  const status = statusFromEvidence({
+    known: v.totals.candidates,
+    resolved: blocked?.graded ?? 0,
+    avgR: blocked?.avgR ?? null,
+  });
+  return (
+    <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="asian-shadow-panel">
+      <PanelHeader
+        icon={<Activity className="w-4 h-4" />}
+        tint="bg-indigo-500/15 text-indigo-300"
+        title="Asian Shadow — JPY / AUD / gold, 6PM–1AM CST"
+        subtitle="Night shift measuring, not trading: USDJPY, AUDUSD, AUDJPY, XAUUSD candidates stamped pre-gate 00:00–07:00 UTC, entered-shadow + blocked both sides. EUR/GBP/CHF stay out Asian (Gate 4 unchanged). Zero AI spend — London/NY pools untouched."
+        explainer={<InfoExplainer title="Asian shadow lane" accent="border-l-indigo-300/60">
+          <p>Scanner runs Asian hours but AI confirmation is session-blocked pre-London and thin-data runs heavy, so nobody has proof yet that real Asian trades get missed. This lane stamps the candidates that are liquid in Asia and grades both sides against real outcomes.</p>
+          <p>Proof bar before any live talk: 50 graded entered-shadow closes at +0.2R average and 40% wins, then owner tap. Entered-shadow is a shadow-book take, not a live fill. Unknown spread/liquidity/thin-data stays unknown.</p>
+        </InfoExplainer>}
+      />
+      {!v.enabled ? (
+        <div className="text-[10px] text-gray-500">Asian shadow lane switched off (ASIAN_SHADOW=off).</div>
+      ) : (
+        <>
+          <VisualSummary
+            status={status}
+            headline={`Asian night shift: ${v.totals.candidates} candidates stamped — ${v.totals.enteredShadow} entered-shadow, ${v.totals.blocked} blocked, ${v.totals.graded} graded`}
+            mean={`Shadow only, no live Asian prop money. Entered-shadow graded ${entered?.graded ?? 0} at ${fmtR(entered?.avgR ?? null)} / ${fmtPct(entered?.winRate ?? null)} wins; blocked graded ${blocked?.graded ?? 0} at ${fmtR(blocked?.avgR ?? null)} / ${fmtPct(blocked?.winRate ?? null)} wins — blocked side tells us if the night guards protect or choke.`}
+            next={`Proof bar ${v.proofBar.closes} graded entered-shadow closes at +${v.proofBar.avgR}R / ${Math.round(v.proofBar.winRate * 100)}%: ${v.proof.gradedEnteredShadow}/${v.proofBar.closes} closes, ${v.proof.closesToGo} to go${v.proof.avgRToGo != null ? `, avgR ${v.proof.avgRToGo.toFixed(2)}R short` : ""}${v.proof.winRateToGo != null ? `, win rate ${Math.round(v.proof.winRateToGo * 100)}pts short` : ""}. No live talk until proof + ur tap.`}
+          />
+          <div className="grid gap-2">
+            <ProgressBar label="Known bar — graded entered-shadow closes to proof" value={v.proof.gradedEnteredShadow} floor={v.proofBar.closes} suffix="closes" />
+            <ProgressBar label="Candidates stamped to arm floor" value={v.totals.candidates} floor={v.floors.arm} />
+            <KnownBar label="Thin-data known (thin vs ok, rest unknown)" known={v.thinData.known} total={v.totals.candidates} />
+            <KnownBar label="Spread known" known={v.known.spread} total={v.known.total} />
+            <KnownBar label="Liquidity (relVol) known" known={v.known.liquidity} total={v.known.total} />
+            <KnownBar label="MTF aligned/disagreed known" known={v.known.mtf} total={v.known.total} />
+          </div>
+          <div className="text-[10px] text-gray-400 mt-2 break-words tabular-nums">
+            Thin-data rate: <span className="text-gray-200 font-semibold">{fmtPct(v.thinData.thinRate)}</span>
+            {" "}({v.thinData.thin} thin / {v.thinData.ok} ok / {v.thinData.unknown} unknown) · {v.windowDays}d window · {v.windowUtc}
+          </div>
+          <div className="grid gap-2 mt-2">
+            {v.byPair.map((p) => (
+              <ProgressBar
+                key={p.pair}
+                label={`${p.pair} · entered-shadow ${p.enteredShadow} / blocked ${p.blocked} · graded ${p.graded} · win ${fmtPct(p.winRate)} · avg ${fmtR(p.avgR)}`}
+                value={p.n}
+                floor={v.floors.cell}
+              />
+            ))}
+          </div>
+          <SeeDetails>
+            <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
+              <div className="text-amber-200">{v.verdict}</div>
+              <div><span className="text-gray-500">Session map:</span> {v.sessionMap}</div>
+              <div><span className="text-gray-500">AI spend:</span> {v.aiSpend}</div>
+              <div><span className="text-gray-500">Entered-shadow vs blocked:</span> {v.enteredVsBlocked.length ? v.enteredVsBlocked.map((e) => `${e.disposition} n=${e.n} graded=${e.graded} win=${fmtPct(e.winRate)} avg ${fmtR(e.avgR)}`).join(" · ") : "none yet — honest zero"}</div>
+              <div><span className="text-gray-500">Recent stamps:</span> {v.recent.length ? v.recent.map((r) => `${r.day} ${r.symbol} ${r.direction} ${r.disposition}/${r.bindingGate} mtf=${r.mtf} score=${r.score ?? "—"} outcome=${r.outcomeR == null ? "ungraded" : fmtR(Number(r.outcomeR))} thin=${r.asianPack?.thinData ?? "unknown"} spread=${r.asianPack?.spread ?? "unknown"} relVol=${r.asianPack?.liquidityRelVol ?? "unknown"}`).join(" · ") : "none yet — honest zero"}</div>
+              <div>{v.note}</div>
+            </div>
+          </SeeDetails>
+        </>
+      )}
+    </div>
+  );
+}

@@ -19,6 +19,22 @@
 
 export type CanonicalSession = 'Asian' | 'London' | 'New York' | 'Late NY';
 
+/** Canonical windows (UTC): Asian 00-07, London 07-13, New York 13-20,
+ *  Late NY 20-24. Asian = 6PM-1AM CST. This is THE session definition
+ *  for labeling/stamping/audit (candidate-stamps stampSession,
+ *  ruler-audit fxSession, asian-shadow lane all derive from it).
+ *  Legacy labels map by UTC hour, never raw: fx-models sessionFor
+ *  'Asian' meant 21-07 (incl. Late NY) and 'London/NY overlap' meant
+ *  12-16; old candidate stamps used pre_london 00-08. Those producers
+ *  keep their behavior (day-type scoring, lesson slices, stored rows)
+ *  — only the label readers align. Live Gate 4 (EUR/GBP/CHF Asian
+ *  scalp block, live-trading-engine) keeps its own 00-07 check and is
+ *  unchanged by this mapping. */
+export const SESSION_WINDOWS_UTC = {
+  Asian: '00:00-07:00 UTC', London: '07:00-13:00 UTC',
+  'New York': '13:00-20:00 UTC', 'Late NY': '20:00-24:00 UTC',
+} as const;
+
 /** Session for a UTC hour. The single definition — do not re-derive inline. */
 export function sessionForHour(hourUtc: number): CanonicalSession {
   const h = Number(hourUtc);
@@ -34,7 +50,7 @@ export function canonSession(value: any, hourUtc?: number | null): CanonicalSess
   const raw = String(value ?? '').trim().toLowerCase();
   if (raw === 'ny' || raw === 'new york' || raw === 'newyork' || raw === 'new-york') return 'New York';
   if (raw === 'late' || raw === 'late ny' || raw === 'latency' || raw === 'late-ny' || raw === 'lateny') return 'Late NY';
-  if (raw === 'asian' || raw === 'asia' || raw === 'tokyo') return 'Asian';
+  if (raw === 'asian' || raw === 'asia' || raw === 'tokyo' || raw === 'pre-london' || raw === 'pre_london') return 'Asian';
   if (raw === 'london' || raw === 'europe' || raw === 'eu') return 'London';
   if (hourUtc == null || !isFinite(Number(hourUtc))) return null;
   return sessionForHour(Number(hourUtc));

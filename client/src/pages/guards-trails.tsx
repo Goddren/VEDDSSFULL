@@ -22,6 +22,7 @@ import {
   Hy41ShadowPanel,
   WatchdogSplitPanel,
   CandidateStampsPanel,
+  AsianShadowPanel,
 } from "@/components/engine-safeguards-panel";
 
 // Engine Guards & Trails (Nov 12, 2026): the guard and trail panels used to
@@ -66,6 +67,7 @@ export default function GuardsTrailsPage() {
 
       <WatchdogSplitPanel />
       <CandidateStampsPanel />
+      <AsianShadowPanel />
       <RulerAuditPanel />
       <GoldAplusPanel />
       <LondonMacroPanel />
