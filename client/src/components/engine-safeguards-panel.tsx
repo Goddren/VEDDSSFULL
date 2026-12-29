@@ -2295,3 +2295,77 @@ export function VolumeProfileShapesPanel({ className = "", lane }: { className?:
     </div>
   );
 }
+
+// ── Lesson 9 Blueprint completeness (Dec 29, 2026) ──────────────────────
+type BlueprintPayloadT = { blueprint: {
+  enabled: boolean; windowDays: number;
+  floors: { cell: number; arm: number };
+  fields: string[];
+  totals: { stamps: number; complete: number; incomplete: number; graded: number };
+  cohorts: Array<{ cohort: string; n: number; graded: number; winRate: number | null; avgR: number | null; floorMet: boolean }>;
+  byLane: Array<{ lane: string; n: number; complete: number; graded: number }>;
+  missingFields: Array<{ field: string; n: number }>;
+  recent: Array<Record<string, any>>;
+  verdict: string; note: string;
+} };
+export function BlueprintPanel({ className = "", lane }: { className?: string; lane?: string }) {
+  const { data } = useQuery<BlueprintPayloadT>({
+    queryKey: [`/api/engine/guard-events?view=blueprint&days=90${lane ? `&lane=${lane}` : ""}`],
+    refetchInterval: 300000,
+  });
+  if (!data?.blueprint) return null;
+  const v = data.blueprint;
+  const fmtR = (n: number | null) => (n == null ? "—" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}R`);
+  const fmtPct = (n: number | null) => (n == null ? "—" : `${Math.round(n * 100)}%`);
+  const status = statusFromEvidence({ known: v.totals.complete, resolved: v.totals.graded, avgR: null });
+  return (
+    <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="blueprint-panel">
+      <PanelHeader
+        icon={<Activity className="w-4 h-4" />}
+        tint="bg-sky-500/15 text-sky-300"
+        title="Lesson 9 Blueprint — born on paper first"
+        subtitle="Every candidate checked against the blueprint: market + timeframe, exact trigger, entry/stop/target written, small same size, cost counted, shadow-logged. Complete vs incomplete graded. Stamp only — incomplete never blocks here."
+        explainer={<InfoExplainer title="Lesson 9 blueprint" accent="border-l-sky-300/60">
+          <p>No paper, no trade — that is the lesson. This panel measures whether the engine itself follows it on every new and shadow strategy, lane by lane.</p>
+          <p>Missing lines stay missing, never invented. Cohorts claim nothing under 30 graded per cell / 50 per arm.</p>
+        </InfoExplainer>}
+      />
+      {!v.enabled ? (
+        <div className="text-[10px] text-gray-500">Blueprint stamp switched off (BLUEPRINT_STAMP=off).</div>
+      ) : (
+        <>
+          <VisualSummary
+            status={status}
+            headline={`${v.totals.complete} complete vs ${v.totals.incomplete} incomplete blueprints — ${v.totals.graded} graded`}
+            mean={`Written down, or just feelings? Complete means all ${v.fields.length} lines present before the click. Incomplete names the exact missing line.`}
+            next={`Proof floor ${v.floors.cell} graded per cohort cell, ${v.floors.arm} per arm. Under floor = label, not proof. No gate moves on this panel.`}
+          />
+          <div className="grid gap-2">
+            <KnownBar label="Complete blueprints (rest missing a line)" known={v.totals.complete} total={v.totals.stamps} />
+            {v.cohorts.map((c) => (
+              <ProgressBar
+                key={c.cohort}
+                label={`${c.cohort} · n=${c.n} graded=${c.graded} win ${fmtPct(c.winRate)} avg ${fmtR(c.avgR)}${c.floorMet ? " · floor met" : ""}`}
+                value={c.graded}
+                floor={v.floors.cell}
+                suffix="graded"
+              />
+            ))}
+          </div>
+          <div className="text-[10px] text-gray-400 mt-2 break-words tabular-nums">
+            Missing lines: {v.missingFields.length ? v.missingFields.map((m) => `${m.field} ×${m.n}`).join(" · ") : "none yet — honest zero"}
+            {" · "}{v.windowDays}d window{lane ? ` · lane ${lane}` : ""}
+          </div>
+          <SeeDetails>
+            <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
+              <div className="text-amber-200">{v.verdict}</div>
+              <div><span className="text-gray-500">By lane:</span> {v.byLane.length ? v.byLane.map((l) => `${l.lane} n=${l.n} complete=${l.complete} graded=${l.graded}`).join(" · ") : "none yet — honest zero"}</div>
+              <div><span className="text-gray-500">Recent:</span> {v.recent.length ? v.recent.map((r) => `${r.day} ${r.lane} ${r.symbol} ${r.direction} ${r.blueprintPack?.status ?? "unknown"} ${r.blueprintPack?.presentCount ?? "?"}/${r.blueprintPack?.totalFields ?? "?"} missing=${(r.blueprintPack?.missing ?? []).join(",") || "none"} outcome=${r.outcomeR == null ? "ungraded" : fmtR(Number(r.outcomeR))}`).join(" · ") : "none yet — honest zero"}</div>
+              <div>{v.note}</div>
+            </div>
+          </SeeDetails>
+        </>
+      )}
+    </div>
+  );
+}

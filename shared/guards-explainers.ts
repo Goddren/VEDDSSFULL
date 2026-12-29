@@ -150,6 +150,16 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
     ],
   },
   {
+    id: "blueprint", title: "Lesson 9 Blueprint", engines: ALL, reading: "unknown",
+    scenes: [
+      { caption: "Born on paper first. No paper, no trade. That is the blueprint rule.", visual: "blueprint" },
+      { caption: "Every candidate writes market, timeframe, and the exact trigger before any click.", visual: "ticket" },
+      { caption: "Entry, stop, and target written down, small same size, cost counted up front.", visual: "checklist" },
+      { caption: "Shadow tape logs every try, entered and blocked, so feelings can't hide.", visual: "stamp" },
+      { caption: "Complete blueprints grade against incomplete ones. Proof is thirty graded per cell, fifty per arm.", visual: "scales" },
+    ],
+  },
+  {
     id: "abba-shadow", title: "ABBA Shadow Studies", engines: ALL, reading: "unknown",
     scenes: [
       { caption: "Ask ABBA an idea, or share content, and it writes the rules card.", visual: "chat" },
