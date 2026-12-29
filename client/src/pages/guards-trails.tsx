@@ -26,6 +26,7 @@ import {
   WatchdogSplitPanel,
   CandidateStampsPanel,
   AsianShadowPanel,
+  VolumeProfileShapesPanel,
 } from "@/components/engine-safeguards-panel";
 
 // Guards & Trails (Dec 29, 2026 upgrade, Chris request): separated
@@ -61,6 +62,7 @@ const PANELS: Record<string, (lane: GuardEngine) => ReactNode> = {
   "gold-aplus": () => <GoldAplusPanel />,
   "london-macro": () => <LondonMacroPanel />,
   "volume-delta": () => <VolumeProfilePanel />,
+  "volume-profile-shapes": (lane) => <VolumeProfileShapesPanel lane={lane} />,
   "lvn-gamma-tpo": () => <LvnGammaFlowPanel />,
   vwap: () => <VwapBandPanel />,
   smc: () => <SmcConfluencePanel />,
