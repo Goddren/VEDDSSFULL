@@ -96,9 +96,9 @@ ok('health wired', routes.includes('rulerAuditHealth()'));
 const panel = readFileSync(new URL('../client/src/components/engine-safeguards-panel.tsx', import.meta.url), 'utf8');
 ok('panel wired', panel.includes('ruler-audit-panel'));
 const page = readFileSync(new URL('../client/src/pages/guards-trails.tsx', import.meta.url), 'utf8');
-ok('page mounts panel', page.includes('<RulerAuditPanel />'));
+ok('page mounts panel', page.includes('<RulerAuditPanel lane={lane} />'));
 const sw = readFileSync(new URL('../client/public/sw.js', import.meta.url), 'utf8');
-ok('SW v454', sw.includes('vedd-v454'));
+ok('SW v460', sw.includes('vedd-v461'));
 
 console.log(`check-ruler-audit: ${pass}/${pass + fail}`);
 if (fail) process.exit(1);

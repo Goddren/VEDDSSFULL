@@ -271,8 +271,32 @@ interface VwapRow extends Omit<RulerRow, 'lane'> {
   lane: string; band: VwapBandStamp; exhaustion: string; trendDay: string;
   cohort: string; flowLabel: string; pocKnown: boolean;
 }
+
+/** Guards lane separation: optional lane filter for per-engine panels.
+ *  lane undefined/null/'' = legacy aggregate across all lanes (unchanged
+ *  for other callers/health). A valid lane (fx|kalshi_perp|sol|crypto)
+ *  reads ONLY that lane's source rows — kalshi_perp_shadow_trades =
+ *  kalshi_perp, fx_model_decisions/fx_brain_outcomes = fx, and
+ *  crypto_shadow_trades split by chain (chain ~ /sol/i = sol, else
+ *  crypto), so sol has a real source here and laneApplicable is true.
+ *  vwap_band_stamps carries a lane column but this report does
+ *  not read it, so there are no stamp counts to filter or exclude.
+ *  Invalid lane = honest zero + laneApplicable:false, NEVER an aggregate
+ *  fallback (that would leak mixed-lane counts under an engine tab). */
+const GUARD_LANES = new Set(['fx', 'kalshi_perp', 'sol', 'crypto']);
+const normalizeGuardLane = (lane?: string | null):
+  { lane: string | null; laneApplicable: boolean; invalid: boolean } => {
+  if (lane == null || String(lane).trim() === '')
+    return { lane: null, laneApplicable: true, invalid: false };
+  const normalized = String(lane).trim().toLowerCase();
+  return GUARD_LANES.has(normalized)
+    ? { lane: normalized, laneApplicable: true, invalid: false }
+    : { lane: normalized, laneApplicable: false, invalid: true };
+};
+
 export interface VwapBandReport {
   enabled: boolean; windowDays: number; strategy: string;
+  lane: string | null; laneApplicable: boolean;
   floors: { cell: number; arm: number };
   laneQuality: Record<string, string>; laneAnchor: Record<string, string>;
   counts: {
@@ -284,8 +308,10 @@ export interface VwapBandReport {
   fade: Cell[]; baseline: Cell[];
   verdict: string; note: string;
 }
-const emptyReport = (days: number): VwapBandReport => ({
+const emptyReport = (days: number, lane: string | null = null,
+  laneApplicable = true): VwapBandReport => ({
   enabled: vwapBandOn(), windowDays: days, strategy: VWAP_STRATEGY,
+  lane, laneApplicable,
   floors: { cell: VWAP_MIN_CELL, arm: VWAP_MIN_ARM },
   laneQuality: VWAP_LANE_QUALITY, laneAnchor: VWAP_LANE_ANCHOR,
   counts: {
@@ -307,9 +333,16 @@ const ctxNum = (c: Record<string, any>, ...keys: string[]): number | null => {
 };
 
 /** Per-user read. Never throws; missing tables = honest zeros. */
-export async function getVwapBand(userId: number, days = 90): Promise<VwapBandReport> {
+export async function getVwapBand(userId: number, days = 90,
+  lane?: string | null): Promise<VwapBandReport> {
   const d = Math.max(1, Math.min(180, days));
-  const out = emptyReport(d);
+  const laneScope = normalizeGuardLane(lane);
+  const laneFilter = laneScope.invalid ? null : laneScope.lane;
+  const out = emptyReport(d, laneScope.lane, laneScope.laneApplicable);
+  if (laneScope.invalid) {
+    out.verdict = `Invalid lane '${laneScope.lane}' — honest zero, no aggregate fallback.`;
+    return out;
+  }
   if (!out.enabled) return out;
   const rows: VwapRow[] = [];
   const mkRow = (p: {
@@ -344,7 +377,8 @@ export async function getVwapBand(userId: number, days = 90): Promise<VwapBandRe
         WHERE t.user_id=$1 AND t.status='closed' AND t.r_multiple IS NOT NULL
           AND coalesce(t.stats_invalid_reason,'') = ''
           AND t.closed_at > now() - ($2 || ' days')::interval
-        ORDER BY t.closed_at ASC`, [userId, String(d)]);
+          AND ($3::text IS NULL OR $3::text = 'kalshi_perp')
+        ORDER BY t.closed_at ASC`, [userId, String(d), laneFilter]);
     for (const x of kp) {
       const price = num(x.entry_price);
       const atr = price != null && num(x.atr_pct) != null
@@ -370,7 +404,10 @@ export async function getVwapBand(userId: number, days = 90): Promise<VwapBandRe
          LEFT JOIN crypto_shadow_context c ON c.trade_id = t.id
         WHERE t.user_id=$1 AND t.status='closed' AND t.r_multiple IS NOT NULL
           AND t.closed_at > now() - ($2 || ' days')::interval
-        ORDER BY t.closed_at ASC`, [userId, String(d)]);
+          AND ($3::text IS NULL
+            OR ($3::text = 'sol' AND coalesce(t.chain, '') ILIKE '%sol%')
+            OR ($3::text = 'crypto' AND coalesce(t.chain, '') NOT ILIKE '%sol%'))
+        ORDER BY t.closed_at ASC`, [userId, String(d), laneFilter]);
     for (const x of cr) {
       const lane = /sol/i.test(String(x.chain || '')) ? 'sol' : 'crypto';
       const price = num(x.entry_price);
@@ -395,7 +432,8 @@ export async function getVwapBand(userId: number, days = 90): Promise<VwapBandRe
               (created_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_model_decisions
         WHERE user_id=$1 AND created_at > now() - ($2 || ' days')::interval
-        ORDER BY created_at ASC`, [userId, String(d)]);
+          AND ($3::text IS NULL OR $3::text = 'fx')
+        ORDER BY created_at ASC`, [userId, String(d), laneFilter]);
     out.counts.fxCandidates = dec.length;
     for (const x of dec) {
       if (x.r == null) continue;
@@ -424,7 +462,9 @@ export async function getVwapBand(userId: number, days = 90): Promise<VwapBandRe
               (closed_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_brain_outcomes
         WHERE user_id=$1 AND closed_at > now() - ($2 || ' days')::interval
-          AND realised_rr IS NOT NULL ORDER BY closed_at ASC`, [userId, String(d)]);
+          AND realised_rr IS NOT NULL
+          AND ($3::text IS NULL OR $3::text = 'fx')
+        ORDER BY closed_at ASC`, [userId, String(d), laneFilter]);
     for (const x of fx) rows.push(mkRow({
       lane: 'fx', strategy: String(x.strategy), symbol: String(x.symbol),
       direction: String(x.direction), day: String(x.day), r: Number(x.r),
@@ -453,7 +493,7 @@ export async function getVwapBand(userId: number, days = 90): Promise<VwapBandRe
     (r) => `${(r as unknown as VwapRow).lane}:${r.strategy}`, VWAP_MIN_CELL);
 
   // Registered VWAP-band fade trials, one per lane, 50-close screen each.
-  for (const lane of ['kalshi_perp', 'crypto', 'fx', 'sol']) {
+  for (const lane of (laneFilter ? [laneFilter] : ['kalshi_perp', 'crypto', 'fx', 'sol'])) {
     try {
       await registerTrial({
         userId, lane, strategy: VWAP_STRATEGY, kind: 'vwap_band_exhaustion',
@@ -469,12 +509,17 @@ export async function getVwapBand(userId: number, days = 90): Promise<VwapBandRe
   const fade = out.fade.filter((c) => c.key.includes(':vwap_fade_'));
   const fadeN = fade.reduce((s, c) => s + c.n, 0);
   out.verdict = !deduped.length
-    ? 'No closes in window — honest zero, nothing claimed.'
+    ? laneFilter
+      ? `No ${laneFilter} closes in window — honest zero for this lane, nothing claimed.`
+      : 'No closes in window — honest zero, nothing claimed.'
     : out.counts.bandKnown === 0 && out.counts.exhaustionKnown === 0
-      ? `Deduped closes Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / FX ${out.counts.fx} (proxy-volume) / Sol ${out.counts.sol}; VWAP side known on ${out.counts.vwapKnown}, POC known on ${out.counts.pocKnown} (reused from #267). Band/exhaustion/trend-day known on 0 — session VWAP/SD, wick extremes and next-candle failure were never stored, so the fade reads unknown until candidate stamps land. Nothing proven either way.`
+      ? laneFilter
+        ? `Deduped ${laneFilter} closes ${deduped.length}; VWAP side known on ${out.counts.vwapKnown}, POC known on ${out.counts.pocKnown} (reused from #267). Band/exhaustion/trend-day known on 0 — session VWAP/SD, wick extremes and next-candle failure were never stored, so the fade reads unknown until candidate stamps land. Nothing proven either way.`
+        : `Deduped closes Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / FX ${out.counts.fx} (proxy-volume) / Sol ${out.counts.sol}; VWAP side known on ${out.counts.vwapKnown}, POC known on ${out.counts.pocKnown} (reused from #267). Band/exhaustion/trend-day known on 0 — session VWAP/SD, wick extremes and next-candle failure were never stored, so the fade reads unknown until candidate stamps land. Nothing proven either way.`
       : fade.some((c) => c.meetsFloor)
-        ? `VWAP fade cohort floored in a lane (n=${fadeN} total) — shadow evidence only, forward cohort + owner tap before any live talk. Trend-day ride stays its own stay-out cohort.`
+        ? `VWAP fade cohort floored in ${laneFilter ?? 'a lane'} (n=${fadeN} total) — shadow evidence only, forward cohort + owner tap before any live talk. Trend-day ride stays its own stay-out cohort.`
         : `VWAP fade cohort n=${fadeN} below ${VWAP_MIN_ARM} floor per lane — no claim yet. Trend-day ride stays its own stay-out cohort.`;
+  if (laneFilter) out.note = `${out.note}; lane filter: ${laneFilter} only`;
   return out;
 }
 

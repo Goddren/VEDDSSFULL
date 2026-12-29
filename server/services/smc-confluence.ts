@@ -238,8 +238,32 @@ interface SmcRow extends Omit<RulerRow, 'lane'> {
   lane: string; structureLabel: string; sweepQuality: string;
   fvgFill: string; sequence: SmcSequence;
 }
+
+/** Guards lane separation: optional lane filter for per-engine panels.
+ *  lane undefined/null/'' = legacy aggregate across all lanes (unchanged
+ *  for other callers/health). A valid lane (fx|kalshi_perp|sol|crypto)
+ *  reads ONLY that lane's source rows — kalshi_perp_shadow_trades =
+ *  kalshi_perp, fx_model_decisions/fx_brain_outcomes = fx, and
+ *  crypto_shadow_trades split by chain (chain ~ /sol/i = sol, else
+ *  crypto), so sol has a real source here and laneApplicable is true.
+ *  smc_confluence_stamps carries a lane column and IS read below
+ *  (FVG fill counts), so lane-filtered reads filter stamps by lane too.
+ *  Invalid lane = honest zero + laneApplicable:false, NEVER an aggregate
+ *  fallback (that would leak mixed-lane counts under an engine tab). */
+const GUARD_LANES = new Set(['fx', 'kalshi_perp', 'sol', 'crypto']);
+const normalizeGuardLane = (lane?: string | null):
+  { lane: string | null; laneApplicable: boolean; invalid: boolean } => {
+  if (lane == null || String(lane).trim() === '')
+    return { lane: null, laneApplicable: true, invalid: false };
+  const normalized = String(lane).trim().toLowerCase();
+  return GUARD_LANES.has(normalized)
+    ? { lane: normalized, laneApplicable: true, invalid: false }
+    : { lane: normalized, laneApplicable: false, invalid: true };
+};
+
 export interface SmcConfluenceReport {
   enabled: boolean; windowDays: number; strategy: string;
+  lane: string | null; laneApplicable: boolean;
   floors: { cell: number; arm: number };
   counts: {
     kalshiPerp: number; crypto: number; fx: number; sol: number;
@@ -250,8 +274,10 @@ export interface SmcConfluenceReport {
   sequence: Cell[]; baseline: Cell[];
   fillClaim: string; verdict: string; note: string;
 }
-const emptyReport = (days: number): SmcConfluenceReport => ({
+const emptyReport = (days: number, lane: string | null = null,
+  laneApplicable = true): SmcConfluenceReport => ({
   enabled: smcConfluenceOn(), windowDays: days, strategy: SMC_STRATEGY,
+  lane, laneApplicable,
   floors: { cell: SMC_MIN_CELL, arm: SMC_MIN_ARM },
   counts: {
     kalshiPerp: 0, crypto: 0, fx: 0, sol: 0, fxCandidates: 0,
@@ -274,9 +300,16 @@ const ctxNum = (c: Record<string, any>, ...keys: string[]): number | null => {
 };
 
 /** Per-user read. Never throws; missing tables = honest zeros. */
-export async function getSmcConfluence(userId: number, days = 90): Promise<SmcConfluenceReport> {
+export async function getSmcConfluence(userId: number, days = 90,
+  lane?: string | null): Promise<SmcConfluenceReport> {
   const d = Math.max(1, Math.min(180, days));
-  const out = emptyReport(d);
+  const laneScope = normalizeGuardLane(lane);
+  const laneFilter = laneScope.invalid ? null : laneScope.lane;
+  const out = emptyReport(d, laneScope.lane, laneScope.laneApplicable);
+  if (laneScope.invalid) {
+    out.verdict = `Invalid lane '${laneScope.lane}' — honest zero, no aggregate fallback.`;
+    return out;
+  }
   if (!out.enabled) return out;
   const rows: SmcRow[] = [];
   const mkRow = (p: {
@@ -306,7 +339,8 @@ export async function getSmcConfluence(userId: number, days = 90): Promise<SmcCo
         WHERE t.user_id=$1 AND t.status='closed' AND t.r_multiple IS NOT NULL
           AND coalesce(t.stats_invalid_reason,'') = ''
           AND t.closed_at > now() - ($2 || ' days')::interval
-        ORDER BY t.closed_at ASC`, [userId, String(d)]);
+          AND ($3::text IS NULL OR $3::text = 'kalshi_perp')
+        ORDER BY t.closed_at ASC`, [userId, String(d), laneFilter]);
     for (const x of kp) rows.push(mkRow({
       lane: 'kalshi_perp', strategy: String(x.strategy),
       symbol: String(x.symbol), direction: String(x.direction),
@@ -322,7 +356,10 @@ export async function getSmcConfluence(userId: number, days = 90): Promise<SmcCo
          FROM crypto_shadow_trades t
         WHERE t.user_id=$1 AND t.status='closed' AND t.r_multiple IS NOT NULL
           AND t.closed_at > now() - ($2 || ' days')::interval
-        ORDER BY t.closed_at ASC`, [userId, String(d)]);
+          AND ($3::text IS NULL
+            OR ($3::text = 'sol' AND coalesce(t.chain, '') ILIKE '%sol%')
+            OR ($3::text = 'crypto' AND coalesce(t.chain, '') NOT ILIKE '%sol%'))
+        ORDER BY t.closed_at ASC`, [userId, String(d), laneFilter]);
     for (const x of cr) rows.push(mkRow({
       lane: /sol/i.test(String(x.chain || '')) ? 'sol' : 'crypto',
       strategy: String(x.strategy), symbol: String(x.symbol),
@@ -339,7 +376,8 @@ export async function getSmcConfluence(userId: number, days = 90): Promise<SmcCo
               (created_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_model_decisions
         WHERE user_id=$1 AND created_at > now() - ($2 || ' days')::interval
-        ORDER BY created_at ASC`, [userId, String(d)]);
+          AND ($3::text IS NULL OR $3::text = 'fx')
+        ORDER BY created_at ASC`, [userId, String(d), laneFilter]);
     out.counts.fxCandidates = dec.length;
     for (const x of dec) {
       if (x.r == null) continue;
@@ -376,7 +414,9 @@ export async function getSmcConfluence(userId: number, days = 90): Promise<SmcCo
               (closed_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_brain_outcomes
         WHERE user_id=$1 AND closed_at > now() - ($2 || ' days')::interval
-          AND realised_rr IS NOT NULL ORDER BY closed_at ASC`, [userId, String(d)]);
+          AND realised_rr IS NOT NULL
+          AND ($3::text IS NULL OR $3::text = 'fx')
+        ORDER BY closed_at ASC`, [userId, String(d), laneFilter]);
     for (const x of fx) rows.push(mkRow({
       lane: 'fx', strategy: String(x.strategy), symbol: String(x.symbol),
       direction: String(x.direction), day: String(x.day), r: Number(x.r),
@@ -389,7 +429,8 @@ export async function getSmcConfluence(userId: number, days = 90): Promise<SmcCo
     const { rows: st } = await pool.query(
       `SELECT fvg_fill FROM smc_confluence_stamps
         WHERE stamped_at > now() - ($1 || ' days')::interval
-          AND fvg_fill IS NOT NULL AND fvg_fill <> 'unknown'`, [String(d)]);
+          AND fvg_fill IS NOT NULL AND fvg_fill <> 'unknown'
+          AND ($2::text IS NULL OR lane = $2::text)`, [String(d), laneFilter]);
     out.counts.fillMeasured += st.length;
     out.counts.fillFully += st.filter((s: any) => s.fvg_fill === 'fvg_fully_filled').length;
   } catch { /* no stamps yet — honest zero */ }
@@ -419,7 +460,7 @@ export async function getSmcConfluence(userId: number, days = 90): Promise<SmcCo
     (r) => `${(r as unknown as SmcRow).lane}:${r.strategy}`, SMC_MIN_CELL);
 
   // Registered sequence trials, one per lane, 50-close screen each.
-  for (const lane of SMC_LANES) {
+  for (const lane of (laneFilter ? [laneFilter] : SMC_LANES)) {
     try {
       await registerTrial({
         userId, lane, strategy: SMC_STRATEGY, kind: 'smc_confluence',
@@ -436,12 +477,17 @@ export async function getSmcConfluence(userId: number, days = 90): Promise<SmcCo
     || c.key.includes(':smc_sequence_3'));
   const seqN = seq.reduce((s, c) => s + c.n, 0);
   out.verdict = !deduped.length
-    ? 'No closes in window — honest zero, nothing claimed.'
+    ? laneFilter
+      ? `No ${laneFilter} closes in window — honest zero for this lane, nothing claimed.`
+      : 'No closes in window — honest zero, nothing claimed.'
     : out.counts.sequenceKnown === 0 && out.counts.labelKnown === 0
-      ? `Deduped closes Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / FX ${out.counts.fx} / Sol ${out.counts.sol}; the 4 SMC concepts already run in every lane (baselines below). Sequence/label/fill/wick known on ${out.counts.sequenceKnown}/${out.counts.labelKnown}/${out.counts.fillMeasured}/${out.counts.sweepKnown} — legs were never stored together, so confluence reads unknown until candidate stamps land. Nothing proven either way.`
+      ? laneFilter
+        ? `Deduped ${laneFilter} closes ${deduped.length}; the 4 SMC concepts already run in every lane (baselines below). Sequence/label/fill/wick known on ${out.counts.sequenceKnown}/${out.counts.labelKnown}/${out.counts.fillMeasured}/${out.counts.sweepKnown} — legs were never stored together, so confluence reads unknown until candidate stamps land. Nothing proven either way.`
+        : `Deduped closes Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / FX ${out.counts.fx} / Sol ${out.counts.sol}; the 4 SMC concepts already run in every lane (baselines below). Sequence/label/fill/wick known on ${out.counts.sequenceKnown}/${out.counts.labelKnown}/${out.counts.fillMeasured}/${out.counts.sweepKnown} — legs were never stored together, so confluence reads unknown until candidate stamps land. Nothing proven either way.`
       : seq.some((c) => c.meetsFloor)
-        ? `SMC sequence 3–4 cohort floored in a lane (n=${seqN} total) — shadow evidence only, forward cohort + owner tap before any live talk.`
+        ? `SMC sequence 3–4 cohort floored in ${laneFilter ?? 'a lane'} (n=${seqN} total) — shadow evidence only, forward cohort + owner tap before any live talk.`
         : `SMC sequence 3–4 cohort n=${seqN} below ${SMC_MIN_ARM} floor per lane — no claim yet.`;
+  if (laneFilter) out.note = `${out.note}; lane filter: ${laneFilter} only`;
   return out;
 }
 

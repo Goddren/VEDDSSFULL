@@ -119,7 +119,7 @@ ok('explainer present all engines', explainers.includes('id: "volume-profile-sha
 const page = readFileSync('client/src/pages/guards-trails.tsx', 'utf8');
 ok('panel wired per lane', page.includes('VolumeProfileShapesPanel lane={lane}'));
 const sw = readFileSync('client/public/sw.js', 'utf8');
-ok('SW v457', sw.includes('vedd-v460'));
+ok('SW v457', sw.includes('vedd-v461'));
 // Safety pins: pack never touches gates/88/live
 const svc = readFileSync('server/services/volume-profile-shapes.ts', 'utf8');
 ok('kill switch present', svc.includes('VOLUME_PROFILE_SHAPES'));

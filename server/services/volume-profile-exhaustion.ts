@@ -296,8 +296,32 @@ interface VpRow extends Omit<RulerRow, 'lane'> {
   lane: string; poc: PocStamp; exhaustion: string; absorption: string;
   cohort: string; deltaLabel: string; delta: DeltaProfileStamp;
 }
+
+/** Guards lane separation: optional lane filter for per-engine panels.
+ *  lane undefined/null/'' = legacy aggregate across all lanes (unchanged
+ *  for other callers/health). A valid lane (fx|kalshi_perp|sol|crypto)
+ *  reads ONLY that lane's source rows — kalshi_perp_shadow_trades =
+ *  kalshi_perp, fx_model_decisions/fx_brain_outcomes = fx, and
+ *  crypto_shadow_trades split by chain (chain ~ /sol/i = sol, else
+ *  crypto), so sol has a real source here and laneApplicable is true.
+ *  volume_profile_stamps carries a lane column but this report does
+ *  not read it, so there are no stamp counts to filter or exclude.
+ *  Invalid lane = honest zero + laneApplicable:false, NEVER an aggregate
+ *  fallback (that would leak mixed-lane counts under an engine tab). */
+const GUARD_LANES = new Set(['fx', 'kalshi_perp', 'sol', 'crypto']);
+const normalizeGuardLane = (lane?: string | null):
+  { lane: string | null; laneApplicable: boolean; invalid: boolean } => {
+  if (lane == null || String(lane).trim() === '')
+    return { lane: null, laneApplicable: true, invalid: false };
+  const normalized = String(lane).trim().toLowerCase();
+  return GUARD_LANES.has(normalized)
+    ? { lane: normalized, laneApplicable: true, invalid: false }
+    : { lane: normalized, laneApplicable: false, invalid: true };
+};
+
 export interface VolumeProfileReport {
   enabled: boolean; windowDays: number; strategy: string;
+  lane: string | null; laneApplicable: boolean;
   floors: { cell: number; arm: number };
   laneQuality: Record<string, string>;
   counts: {
@@ -310,8 +334,10 @@ export interface VolumeProfileReport {
   deltaNode: Cell[]; deltaCohort: Cell[]; deltaStrategy: string;
   verdict: string; note: string;
 }
-const emptyReport = (days: number): VolumeProfileReport => ({
+const emptyReport = (days: number, lane: string | null = null,
+  laneApplicable = true): VolumeProfileReport => ({
   enabled: volumeProfileOn(), windowDays: days, strategy: VP_STRATEGY,
+  lane, laneApplicable,
   floors: { cell: VP_MIN_CELL, arm: VP_MIN_ARM }, laneQuality: VP_LANE_QUALITY,
   counts: {
     kalshiPerp: 0, crypto: 0, fx: 0, sol: 0, fxCandidates: 0,
@@ -333,9 +359,16 @@ const ctxNum = (c: Record<string, any>, ...keys: string[]): number | null => {
 };
 
 /** Per-user read. Never throws; missing tables = honest zeros. */
-export async function getVolumeProfile(userId: number, days = 90): Promise<VolumeProfileReport> {
+export async function getVolumeProfile(userId: number, days = 90,
+  lane?: string | null): Promise<VolumeProfileReport> {
   const d = Math.max(1, Math.min(180, days));
-  const out = emptyReport(d);
+  const laneScope = normalizeGuardLane(lane);
+  const laneFilter = laneScope.invalid ? null : laneScope.lane;
+  const out = emptyReport(d, laneScope.lane, laneScope.laneApplicable);
+  if (laneScope.invalid) {
+    out.verdict = `Invalid lane '${laneScope.lane}' — honest zero, no aggregate fallback.`;
+    return out;
+  }
   if (!out.enabled) return out;
   const rows: VpRow[] = [];
   const mkRow = (p: {
@@ -371,7 +404,8 @@ export async function getVolumeProfile(userId: number, days = 90): Promise<Volum
         WHERE t.user_id=$1 AND t.status='closed' AND t.r_multiple IS NOT NULL
           AND coalesce(t.stats_invalid_reason,'') = ''
           AND t.closed_at > now() - ($2 || ' days')::interval
-        ORDER BY t.closed_at ASC`, [userId, String(d)]);
+          AND ($3::text IS NULL OR $3::text = 'kalshi_perp')
+        ORDER BY t.closed_at ASC`, [userId, String(d), laneFilter]);
     for (const x of kp) {
       const price = num(x.entry_price);
       const atr = price != null && num(x.atr_pct) != null
@@ -397,7 +431,10 @@ export async function getVolumeProfile(userId: number, days = 90): Promise<Volum
          LEFT JOIN crypto_shadow_context c ON c.trade_id = t.id
         WHERE t.user_id=$1 AND t.status='closed' AND t.r_multiple IS NOT NULL
           AND t.closed_at > now() - ($2 || ' days')::interval
-        ORDER BY t.closed_at ASC`, [userId, String(d)]);
+          AND ($3::text IS NULL
+            OR ($3::text = 'sol' AND coalesce(t.chain, '') ILIKE '%sol%')
+            OR ($3::text = 'crypto' AND coalesce(t.chain, '') NOT ILIKE '%sol%'))
+        ORDER BY t.closed_at ASC`, [userId, String(d), laneFilter]);
     for (const x of cr) {
       const lane = /sol/i.test(String(x.chain || '')) ? 'sol' : 'crypto';
       const price = num(x.entry_price);
@@ -423,7 +460,8 @@ export async function getVolumeProfile(userId: number, days = 90): Promise<Volum
               (created_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_model_decisions
         WHERE user_id=$1 AND created_at > now() - ($2 || ' days')::interval
-        ORDER BY created_at ASC`, [userId, String(d)]);
+          AND ($3::text IS NULL OR $3::text = 'fx')
+        ORDER BY created_at ASC`, [userId, String(d), laneFilter]);
     out.counts.fxCandidates = dec.length;
     for (const x of dec) {
       if (x.r == null) continue;
@@ -449,7 +487,9 @@ export async function getVolumeProfile(userId: number, days = 90): Promise<Volum
               (closed_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_brain_outcomes
         WHERE user_id=$1 AND closed_at > now() - ($2 || ' days')::interval
-          AND realised_rr IS NOT NULL ORDER BY closed_at ASC`, [userId, String(d)]);
+          AND realised_rr IS NOT NULL
+          AND ($3::text IS NULL OR $3::text = 'fx')
+        ORDER BY closed_at ASC`, [userId, String(d), laneFilter]);
     for (const x of fx) rows.push(mkRow({
       lane: 'fx', strategy: String(x.strategy), symbol: String(x.symbol),
       direction: String(x.direction), day: String(x.day), r: Number(x.r),
@@ -479,7 +519,7 @@ export async function getVolumeProfile(userId: number, days = 90): Promise<Volum
     (r) => `${(r as unknown as VpRow).lane}:${r.strategy}`, VP_MIN_CELL);
 
   // Registered POC-hold trials, one per lane, 50-close screen each.
-  for (const lane of ['kalshi_perp', 'crypto', 'fx', 'sol']) {
+  for (const lane of (laneFilter ? [laneFilter] : ['kalshi_perp', 'crypto', 'fx', 'sol'])) {
     try {
       await registerTrial({
         userId, lane, strategy: VP_STRATEGY, kind: 'volume_profile_exhaustion',
@@ -505,12 +545,17 @@ export async function getVolumeProfile(userId: number, days = 90): Promise<Volum
   const hold = out.pocHold.filter((c) => c.key.includes('poc_hold_') && c.key.endsWith('_setup'));
   const holdN = hold.reduce((s, c) => s + c.n, 0);
   out.verdict = !deduped.length
-    ? 'No closes in window — honest zero, nothing claimed.'
+    ? laneFilter
+      ? `No ${laneFilter} closes in window — honest zero for this lane, nothing claimed.`
+      : 'No closes in window — honest zero, nothing claimed.'
     : out.counts.exhaustionKnown === 0 && out.counts.absorptionKnown === 0
-      ? `Deduped closes Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / FX ${out.counts.fx} (proxy-volume) / Sol ${out.counts.sol}; POC position known on ${out.counts.pocKnown}. Exhaustion/absorption known on 0 — push volumes and heavy-at-POC were never stored, delta-profile known on ${out.counts.deltaKnown} (per-bin delta never stored) — POC-hold/delta-node read unknown until candidate stamps land. Nothing proven either way.`
+      ? laneFilter
+        ? `Deduped ${laneFilter} closes ${deduped.length}; POC position known on ${out.counts.pocKnown}. Exhaustion/absorption known on 0 — push volumes and heavy-at-POC were never stored, delta-profile known on ${out.counts.deltaKnown} (per-bin delta never stored) — POC-hold/delta-node read unknown until candidate stamps land. Nothing proven either way.`
+        : `Deduped closes Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / FX ${out.counts.fx} (proxy-volume) / Sol ${out.counts.sol}; POC position known on ${out.counts.pocKnown}. Exhaustion/absorption known on 0 — push volumes and heavy-at-POC were never stored, delta-profile known on ${out.counts.deltaKnown} (per-bin delta never stored) — POC-hold/delta-node read unknown until candidate stamps land. Nothing proven either way.`
       : hold.some((c) => c.meetsFloor)
-        ? `POC-hold setup floored in a lane (n=${holdN} total) — shadow evidence only, forward cohort + owner tap before any live talk.`
+        ? `POC-hold setup floored in ${laneFilter ?? 'a lane'} (n=${holdN} total) — shadow evidence only, forward cohort + owner tap before any live talk.`
         : `POC-hold setup n=${holdN} below ${VP_MIN_ARM} floor per lane — no claim yet. Slice-through stays its own stay-out cohort.`;
+  if (laneFilter) out.note = `${out.note}; lane filter: ${laneFilter} only`;
   return out;
 }
 

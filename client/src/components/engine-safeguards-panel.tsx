@@ -70,6 +70,41 @@ function PanelHeader({ icon, tint, title, subtitle, explainer, compact = false }
   );
 }
 
+// ── Lane separation (Dec 29, 2026, Chris) ───────────────────────────────
+// Every Guards panel under an engine tab fetches ONLY that engine's lane
+// (?lane=fx|kalshi_perp|sol|crypto) and says so on the card. No all-lane
+// aggregate counts under a tab; a pack with no source in a lane reads
+// honest not-applicable instead of borrowing another engine's numbers.
+export type GuardLane = "fx" | "kalshi_perp" | "sol" | "crypto";
+export function laneLabel(lane?: string): string {
+  return lane === "fx" ? "FX" : lane === "kalshi_perp" ? "Kalshi Perps" : lane === "sol" ? "Sol" : lane === "crypto" ? "Crypto" : "All engines";
+}
+function LaneTag({ lane, note }: { lane?: string; note?: string }) {
+  if (!lane) return null;
+  return (
+    <div className="mb-2" data-testid="guards-lane-tag">
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-sky-400/40 bg-sky-500/10 text-sky-200 text-[10px] font-bold">
+        {laneLabel(lane)} only
+      </span>
+      <span className="text-[10px] text-gray-500 ml-1.5">{note ?? `Counts below are ${laneLabel(lane)} lane only — nothing mixed in from other engines.`}</span>
+    </div>
+  );
+}
+function LaneNotApplicable({ lane, what }: { lane?: string; what: string }) {
+  return (
+    <div className="text-[11px] text-gray-400 rounded-lg bg-black/20 px-2.5 py-2" data-testid="guards-lane-na">
+      <b className="text-gray-200">Not applicable to {laneLabel(lane)}.</b> {what} Honest zero here — no other engine's numbers borrowed.
+    </div>
+  );
+}
+function laneCount(counts: { fx?: number; kalshiPerp?: number; crypto?: number; sol?: number }, lane?: string): number {
+  if (lane === "fx") return counts.fx ?? 0;
+  if (lane === "kalshi_perp") return counts.kalshiPerp ?? 0;
+  if (lane === "crypto") return counts.crypto ?? 0;
+  if (lane === "sol") return counts.sol ?? 0;
+  return (counts.fx ?? 0) + (counts.kalshiPerp ?? 0) + (counts.crypto ?? 0) + (counts.sol ?? 0);
+}
+
 // Shows what the engine's safeguards (2026-10-19 bug-scan fixes) actually did:
 // stops it refused to loosen, sizes it capped, partial closes refused, thin-data
 // brain blocks skipped, flatten retries. Display only.
@@ -115,9 +150,9 @@ SKIP_HELP.chase_skip = "The market had already run too far (RSI over 70 for a bu
 const SKIP_KINDS = Object.keys(SKIP_HELP);
 
 /** Why the engine skipped a trade it otherwise wanted — durable reasons, not the in-memory feed. */
-export function SkippedTradesPanel({ className = "" }: { className?: string }) {
+export function SkippedTradesPanel({ className = "", lane }: { className?: string; lane?: GuardLane }) {
   const { data } = useQuery<{ events: Array<{ id: number; kind: string; symbol: string | null; detail: string; created_at: string }> }>({
-    queryKey: [`/api/engine/guard-events?limit=20&kinds=${SKIP_KINDS.join(",")}`],
+    queryKey: [`/api/engine/guard-events?limit=20&kinds=${SKIP_KINDS.join(",")}${lane ? `&engine=${lane}` : ""}`],
     refetchInterval: 60000,
   });
   const events = aggregateEvents(data?.events || []);
@@ -133,6 +168,7 @@ export function SkippedTradesPanel({ className = "" }: { className?: string }) {
           <p>Skips are the system working as designed, not missed chances by default. If one guard seems to skip everything, check its would-be results in Guard fire rates — blocked trades are scored later against real prices.</p>
         </InfoExplainer>}
       />
+      <LaneTag lane={lane} />
       <VisualSummary
         status={events.length ? "protecting" : "unknown"}
         headline={events.length ? `Bouncer turned away ${events.reduce((s, e) => s + e.aggCount, 0)} trade${events.reduce((s, e) => s + e.aggCount, 0) === 1 ? "" : "s"} lately` : "No trades turned away lately"}
@@ -164,13 +200,13 @@ export function SkippedTradesPanel({ className = "" }: { className?: string }) {
 /** Per-guard fire rates (engine report rec #3): which protections fire most,
  *  this week vs last — a guard that fires constantly is a recalibration
  *  candidate; one that never fires is dead weight. */
-export function GuardFireRatesPanel({ className = "" }: { className?: string }) {
+export function GuardFireRatesPanel({ className = "", lane }: { className?: string; lane?: GuardLane }) {
   const { data } = useQuery<{ days: number; rates: Array<{ engine: string; kind: string; fires: number; prev_fires: number; last_fired: string; top_symbol: string | null }> }>({
-    queryKey: ["/api/engine/guard-events?view=rates&days=7"],
+    queryKey: [`/api/engine/guard-events?view=rates&days=7${lane ? `&engine=${lane}` : ""}`],
     refetchInterval: 60000,
   });
   const { data: cf } = useQuery<{ days: number; guards: Array<{ kind: string; resolved: number; would_win: number; would_lose: number; expired: number; pending: number; avg_r: number | null }> }>({
-    queryKey: ["/api/engine/guard-events?view=counterfactuals&days=30"],
+    queryKey: [`/api/engine/guard-events?view=counterfactuals&days=30${lane ? `&engine=${lane}` : ""}`],
     refetchInterval: 60000,
   });
   // Same event-store summary the Engine safeguards panel reads (shared
@@ -178,7 +214,7 @@ export function GuardFireRatesPanel({ className = "" }: { className?: string }) 
   // lib/guard-kinds.ts: guard actions vs AI-call failures vs stood-down
   // checks are three different series and are never summed together.
   const { data: sumData } = useQuery<{ summary: Array<{ kind: string; n: number; last: string }> }>({
-    queryKey: ["/api/engine/guard-events?limit=40"],
+    queryKey: [`/api/engine/guard-events?limit=40${lane ? `&engine=${lane}` : ""}`],
     refetchInterval: 60000,
   });
   const summaryMap = Object.fromEntries((sumData?.summary || []).map((s) => [s.kind, s.n]));
@@ -215,6 +251,7 @@ export function GuardFireRatesPanel({ className = "" }: { className?: string }) 
           <p>• Blocked trades losing on average → the guard is <b>earning its keep</b>.<br/>• Blocked trades winning on average → that guard may be <b>too tight</b> and worth loosening.<br/>• Near zero → mixed; leave it alone.</p>
         </InfoExplainer>}
       />
+      <LaneTag lane={lane} />
       <VisualSummary
         status={statusFromEvidence({ failing: aiFails > 0 && aiFails >= Math.max(guardActions, 1), resolved: (cf?.guards || []).reduce((s, g) => s + g.resolved, 0), avgR: (() => { const gs = (cf?.guards || []).filter((g) => g.avg_r != null && g.resolved >= 10); return gs.length ? Math.max(...gs.map((g) => g.avg_r as number)) : null; })() })}
         headline={`Guards stepped in ${guardActions.toLocaleString()} times last 7 days`}
@@ -313,6 +350,7 @@ export function PromotedRulesPanel({ className = "" }: { className?: string }) {
           <p>Promotion is always your tap, one guard at a time, and the server re-checks the evidence when you tap. Retire a guard anytime and matching trades flow again. Promoted guards' blocks are also scored as would-be results, so you can see whether each guard keeps earning its place.</p>
         </InfoExplainer>}
       />
+      <LaneTag lane="fx" note="Promoted lessons are FX-only in v1 — no other engine lessons listed here." />
       {active.length > 0 && (
         <div className="space-y-1 mb-2">
           {active.map((r) => (
@@ -785,13 +823,13 @@ function TrailGroupRows({ groups, unit }: { groups: TrailGroupT[]; unit: string 
   );
 }
 
-export function TrailStudyPanel({ className = "" }: { className?: string }) {
+export function TrailStudyPanel({ className = "", lane }: { className?: string; lane?: "crypto" | "sol" }) {
   const { data } = useQuery<{
     days: number;
     crypto: { settings: { method: string; activationR: number; fixedR: number; stepR: number; profitLockPct: number; sarInitialAf: number; sarMaxAf: number; breakevenBufferR: number } | null; overall: TrailGroupT | null; byStrategy: TrailGroupT[]; bySymbol: TrailGroupT[]; note: string };
     sol: { settings: { learnedRulesOn: boolean; breakevenAtPct: number; partialAtPct: number; partialFraction: number; trailDistPct: number; stagedTrail: string }; overall: TrailGroupT | null; byStrategy: TrailGroupT[]; bySymbol: TrailGroupT[]; note: string };
   }>({
-    queryKey: ["/api/engine/guard-events?view=trails&days=90"],
+    queryKey: [`/api/engine/guard-events?view=trails&days=90${lane ? `&lane=${lane}` : ""}`],
     refetchInterval: 60000,
   });
   if (!data) return null;
@@ -803,7 +841,7 @@ export function TrailStudyPanel({ className = "" }: { className?: string }) {
         compact
         icon={<Route className="w-3.5 h-3.5" />}
         tint="bg-sky-500/15 text-sky-300"
-        title="Trail study — which trail fits which pair & strategy"
+        title={`Trail study — ${laneLabel(lane)} only`}
         subtitle={`Which trailing-stop style fits which pair and strategy, measured by how much of a winner's peak was given back before it closed. Last ${data.days} days.`}
         explainer={<InfoExplainer title="Trail study & trail guards">
           <p>A trailing stop follows a winning trade's peak and locks in a floor behind it. The key number in this study is <b>giveback</b>: how much of the peak gain a trade handed back before it closed. Small giveback with frequent trail exits means the trail fits; large giveback means winners are round-tripping.</p>
@@ -812,6 +850,7 @@ export function TrailStudyPanel({ className = "" }: { className?: string }) {
         </InfoExplainer>}
       />
 
+      {lane !== "sol" ? (<>
       <div className="text-[10px] font-semibold text-gray-300 mt-1 mb-1 break-words">Crypto engine {cs ? <span className="text-gray-500 font-normal">— your trail now: {cs.method}, arms at {cs.activationR}R, fixed {cs.fixedR}R / step {cs.stepR}R / locks {cs.profitLockPct}%</span> : <span className="text-gray-500 font-normal">— no saved trail settings</span>}</div>
       {data.crypto.overall ? (
         <>
@@ -825,7 +864,9 @@ export function TrailStudyPanel({ className = "" }: { className?: string }) {
         <div className="text-[10px] text-gray-500">No closed live crypto trades in the last {data.days} days yet — the study fills in as trades close.</div>
       )}
       <div className="text-[9px] text-gray-600 mt-1">{data.crypto.note}</div>
+      </>) : null}
 
+      {lane !== "crypto" ? (<>
       <div className="text-[10px] font-semibold text-gray-300 mt-2.5 mb-1 break-words">Sol engine <span className="text-gray-500 font-normal">— learned rules {ss.learnedRulesOn ? "on" : "off"}: breakeven at +{ss.breakevenAtPct}%, half off at +{ss.partialAtPct}%, trail {ss.trailDistPct}% under the peak. {ss.stagedTrail}</span></div>
       {data.sol.overall ? (
         <>
@@ -839,8 +880,9 @@ export function TrailStudyPanel({ className = "" }: { className?: string }) {
         <div className="text-[10px] text-gray-500">No closed Sol paper/shadow trades in the last {data.days} days yet.</div>
       )}
       <div className="text-[9px] text-gray-600 mt-1">{data.sol.note}</div>
-      <TrailGuardsSection />
-      <TrailBrainSection />
+      </>) : null}
+      <TrailGuardsSection lane={lane} />
+      <TrailBrainSection lane={lane} />
     </div>
   );
 }
@@ -862,7 +904,7 @@ type TrailBrainDecisionT = { at: string; engine: string; groupKey: string; versi
 // owner's window + off switches: what each group has learned, the
 // evidence behind it, and the brain's recent decisions in plain words.
 // It never promises profit — it shows settings and measured give-back.
-function TrailBrainSection() {
+function TrailBrainSection({ lane }: { lane?: GuardLane }) {
   const qc = useQueryClient();
   const { data } = useQuery<{ engines: TrailBrainEngineT[]; groups: TrailBrainGroupT[]; decisions: TrailBrainDecisionT[] }>({
     queryKey: ["/api/engine/trail-brain"],
@@ -882,19 +924,23 @@ function TrailBrainSection() {
   const fmtN = (v: number | null | undefined, u: "R" | "pct") => (v == null ? "—" : `${v > 0 ? "+" : ""}${v}${unit(u)}`);
   // Most groups sit on the same (default) trail settings — print that config
   // ONCE as a shared block; a group's row repeats it only where it differs.
-  const sharedBrain = sharedSummaryOf(data.groups.map((g) => g.paramsSummary));
+  const brainEngine = lane === "kalshi_perp" ? "kalshi" : lane;
+  const brainEngines = data.engines.filter((e) => !brainEngine || e.engine === brainEngine);
+  const brainGroups = data.groups.filter((g) => !brainEngine || g.engine === brainEngine);
+  const brainDecisions = data.decisions.filter((d) => !brainEngine || d.engine === brainEngine);
+  const sharedBrain = sharedSummaryOf(brainGroups.map((g) => g.paramsSummary));
   return (
     <div className="mt-2.5 border-t border-white/10 pt-2">
       <div className="flex items-start gap-2 mb-1">
         <div className="rounded bg-violet-500/15 text-violet-300 p-1 shrink-0"><Brain className="w-3.5 h-3.5" /></div>
         <div className="min-w-0 flex-1">
-          <div className="text-[10px] font-semibold text-gray-200">Trail Brain — one learning brain for every engine's exits</div>
+          <div className="text-[10px] font-semibold text-gray-200">Trail Brain — {laneLabel(lane)} exits only</div>
           <div className="text-[9px] text-gray-500 break-words">Learns each group's best trailing-stop settings from the closes it governed, re-scores every 30 minutes, and applies them on the next trade tick. Exit-only: it never opens a trade, never changes a size, and never moves a stop wider than the trade's original stop. Where a trail guard above governs a group, the guard wins and the brain only watches.</div>
         </div>
       </div>
 
       <div className="flex flex-wrap gap-1.5 mb-1.5">
-        {data.engines.map((e) => (
+        {brainEngines.map((e) => (
           <button
             key={e.engine}
             disabled={!e.envOn || engineToggle.isPending}
@@ -908,13 +954,13 @@ function TrailBrainSection() {
 
       {sharedBrain ? (
         <div className="text-[10px] text-gray-400 rounded bg-black/20 px-2 py-1.5 mb-1 break-words">
-          Standard trail settings for {sharedBrain.count} of {data.groups.length} groups: <span className="text-gray-200">{sharedBrain.text}</span>
+          Standard trail settings for {sharedBrain.count} of {brainGroups.length} groups: <span className="text-gray-200">{sharedBrain.text}</span>
           <span className="text-gray-500"> — a group below repeats its settings only where they differ from this.</span>
         </div>
       ) : null}
-      {data.groups.length ? (
+      {brainGroups.length ? (
         <div className="space-y-0.5">
-          {data.groups.map((g) => (
+          {brainGroups.map((g) => (
             <div key={g.key} className="rounded bg-black/20 px-2 py-1.5">
               <div className="text-[10px] flex items-baseline gap-2">
                 <span className="min-w-0 flex-1 truncate text-gray-200 font-medium">{engName(g.engine)} · {g.strategy}{g.condition !== "all" ? ` · ${g.condition}` : ""}</span>
@@ -949,11 +995,11 @@ function TrailBrainSection() {
         <div className="text-[10px] text-gray-500">No groups yet — a group appears the first time the brain evaluates a position for it, and its settings start at the standard trail.</div>
       )}
 
-      {data.decisions.length ? (
+      {brainDecisions.length ? (
         <div className="mt-1.5">
           <div className="text-[10px] text-gray-400 mb-1">Recent decisions</div>
           <div className="space-y-0.5">
-            {data.decisions.slice(0, 8).map((d, i) => (
+            {brainDecisions.slice(0, 8).map((d, i) => (
               <div key={i} className="text-[10px] text-gray-400 rounded bg-black/20 px-2 py-1 break-words">
                 <span className="text-gray-500">{new Date(d.at).toLocaleString()} · </span>{d.text}
               </div>
@@ -970,7 +1016,7 @@ type TrailGuardT = { id: string; engine: "crypto" | "sol"; dimension: "strategy"
 type TrailGuardEvalT = { guardId: string; verdict: "helping" | "hurting" | "unproven"; reason: string; guardedTrades: number; minTrades: number; guardedAvgFinal: number | null; guardedAvgGiveback: number | null; baselineAvgFinal: number | null; baselineAvgGiveback: number | null; evaluatedAt: string };
 type TrailBulkResultT = { promoted: TrailGuardT[]; skipped: Array<{ engine: "crypto" | "sol"; dimension: "strategy" | "symbol"; key: string; action: "tighten" | "lock_profile"; reason: string }>; promotedCount: number; skippedCount: number };
 
-function TrailGuardsSection() {
+function TrailGuardsSection({ lane }: { lane?: "crypto" | "sol" }) {
   const qc = useQueryClient();
   const { data } = useQuery<{ candidates: TrailCandidateT[]; guards: TrailGuardT[]; evaluations?: Record<string, TrailGuardEvalT> }>({
     queryKey: ["/api/engine/trail-guards"],
@@ -1003,12 +1049,12 @@ function TrailGuardsSection() {
   // section is small by default every time the panel loads.
   const [showCandidates, setShowCandidates] = useState(false);
   if (!data) return null;
-  const fresh = data.candidates.filter((c) => !c.alreadyGuarded);
-  const active = data.guards.filter((g) => g.active);
+  const fresh = data.candidates.filter((c) => !c.alreadyGuarded && (!lane || c.engine === lane));
+  const active = data.guards.filter((g) => g.active && (!lane || g.engine === lane));
   // Guards on the same trail profile share one config block (below) instead
   // of repeating the identical profile text on every guard row.
   const sharedGuardProfile = sharedSummaryOf(active.map((g) => g.profileSummary));
-  const retiredByLessons = data.guards.filter((g) => !g.active && g.retiredBy === "lessons");
+  const retiredByLessons = data.guards.filter((g) => !g.active && g.retiredBy === "lessons" && (!lane || g.engine === lane));
   if (!fresh.length && !active.length && !retiredByLessons.length) return null;
   const eng = (e: string) => (e === "crypto" ? "Crypto" : "Sol");
   const unit = (e: string) => (e === "crypto" ? "R" : "%");
@@ -1025,7 +1071,7 @@ function TrailGuardsSection() {
         )}
       </div>
       <div className="text-[9px] text-gray-500 mb-1">When a trail pattern has proven itself in the study above, you can freeze it in or tighten it as a standing rule here — it only changes how trades exit, never whether they open.</div>
-      {fresh.length > 0 && (
+      {fresh.length > 0 && !lane && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-1">
           <button
             className="shrink-0 text-[10px] px-2.5 py-1 rounded-full bg-sky-500/25 text-sky-100 font-semibold border border-sky-500/40 hover:bg-sky-500/40 disabled:opacity-50"
@@ -1121,9 +1167,9 @@ function TrailGuardsSection() {
   );
 }
 
-export function EngineSafeguardsPanel({ className = "" }: { className?: string }) {
+export function EngineSafeguardsPanel({ className = "", lane }: { className?: string; lane?: GuardLane }) {
   const { data } = useQuery<{ events: Array<{ id: number; kind: string; symbol: string | null; detail: string; created_at: string }>; summary: Array<{ kind: string; n: number; last: string }> }>({
-    queryKey: ["/api/engine/guard-events?limit=40"],
+    queryKey: [`/api/engine/guard-events?limit=40${lane ? `&engine=${lane}` : ""}`],
     refetchInterval: 60000,
   });
   const events = aggregateEvents(data?.events || []);
@@ -1140,6 +1186,7 @@ export function EngineSafeguardsPanel({ className = "" }: { className?: string }
           <p>Per-kind counts live in <b>Guard fire rates</b> — this panel is the event feed itself. Runs of identical events are folded into one row with a ×N count.</p>
         </InfoExplainer>}
       />
+      <LaneTag lane={lane} />
       <VisualSummary
         status={events.length ? "protecting" : "unknown"}
         headline={events.length ? `Protections acted ${events.reduce((s, e) => s + e.aggCount, 0).toLocaleString()} times in this feed` : "No protection had to act yet"}
@@ -1163,6 +1210,15 @@ export function EngineSafeguardsPanel({ className = "" }: { className?: string }
         </div>
         </SeeDetails>
       )}
+    </div>
+  );
+}
+
+export function TrailBrainPanel({ className = "", lane }: { className?: string; lane?: GuardLane }) {
+  return (
+    <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="trail-brain-panel">
+      <LaneTag lane={lane} note={`Trail Brain groups, switches and decisions below are ${laneLabel(lane)} only.`} />
+      <TrailBrainSection lane={lane} />
     </div>
   );
 }
@@ -1216,6 +1272,7 @@ export function GateCalibrationPanel({ className = "" }: { className?: string })
           <p><b>Applying is per slice and reversible.</b> An applied value replaces the global default for that pair (and session) only. The hard safety limits — daily-loss halt, drawdown breakers, risk caps, news blackout — are never touched by this.</p>
         </InfoExplainer>}
       />
+      <LaneTag lane="fx" note="Gate calibration measures FX pair/session slices only." />
       {!data.enabled ? (
         <div className="text-[10px] text-gray-500">Gate calibration is switched off right now — the engine is running on the standard gate numbers.</div>
       ) : data.slices.length === 0 ? (
@@ -1290,6 +1347,7 @@ type WsKindT = { kind: string; n: number };
 type WsPayloadT = {
   holidayFence?: { enabled: boolean; fenced: boolean; ctDate: string; label: string };
   split: {
+    lane?: string | null; laneApplicable?: boolean;
     enabled: boolean; guardEventsTotal: number; entryBlocks: number; warnInfo: number;
     topEntryBlockKinds: WsKindT[]; topWarnInfoKinds: WsKindT[];
     verdicts: {
@@ -1322,18 +1380,18 @@ type WsPayloadT = {
 // per engine by |delta|; null = none improving, said plain.
 type TopStratT = { strategy: string; delta: number | null; metric: string | null; curTrades: number; curAvgR: number | null; curWinRate: number | null };
 type HealthTopT = { improvementLoop?: { topStrategies?: Record<string, TopStratT | null> | null; strategyNames?: Record<string, Record<string, TopStratT[]>> | null } };
-function TopStrategiesSection() {
+function TopStrategiesSection({ lane }: { lane?: GuardLane }) {
   const { data } = useQuery<HealthTopT>({ queryKey: ["/api/health"], refetchInterval: 300000 });
   const top = data?.improvementLoop?.topStrategies;
   const names = data?.improvementLoop?.strategyNames;
   if (top === undefined && names === undefined) return null;
   const fmtR = (v: number | null | undefined) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}R`);
-  const engines = Array.from(new Set([...Object.keys(top ?? {}), ...Object.keys(names ?? {})])).sort();
+  const engines = Array.from(new Set([...Object.keys(top ?? {}), ...Object.keys(names ?? {})])).filter((e) => !lane || e === lane).sort();
   return (
     <div className="border-t border-white/10 pt-2" data-testid="top-strategies">
       <div className="text-[10px] text-gray-400 break-words">
-        <span className="text-gray-200 font-semibold">TOP Kalshi perp strategy</span>
-        <span className="text-gray-500"> — the one improving Kalshi perp lane (14d vs prior 14d); trend, not proof of mastery. Other engines list names below, no TOP.</span>
+        <span className="text-gray-200 font-semibold">{lane === "kalshi_perp" ? "TOP Kalshi perp strategy" : `${laneLabel(lane)} strategies`}</span>
+        <span className="text-gray-500"> — {laneLabel(lane)} lane only (14d vs prior 14d); trend, not proof of mastery.</span>
       </div>
       {top === null ? (
         <div className="text-[10px] text-gray-500 mt-1">Strategy names switched off (HEALTH_STRATEGY_NAMES=off).</div>
@@ -1370,9 +1428,9 @@ function TopStrategiesSection() {
   );
 }
 
-export function WatchdogSplitPanel({ className = "" }: { className?: string }) {
+export function WatchdogSplitPanel({ className = "", lane }: { className?: string; lane?: GuardLane }) {
   const { data } = useQuery<WsPayloadT>({
-    queryKey: ["/api/engine/guard-events?view=watchdog-split&days=90"],
+    queryKey: [`/api/engine/guard-events?view=watchdog-split&days=90${lane ? `&lane=${lane}` : ""}`],
     refetchInterval: 300000,
   });
   if (!data) return null;
@@ -1394,6 +1452,8 @@ export function WatchdogSplitPanel({ className = "" }: { className?: string }) {
           <p><b>Shadow calibration</b> scores what each gate's blocked trades would have done, deduped to one per symbol/direction/day so the same move can't be counted over and over. A gate only earns a recommendation with 30+ taken, 30+ resolved blocked, and 10+ in a confidence band. Read-only — nothing here moves a live threshold.</p>
         </InfoExplainer>}
       />
+      <LaneTag lane={lane} />
+      {split.laneApplicable === false ? <LaneNotApplicable lane={lane} what="This pack has no WatchdogSplit source in this lane yet." /> : null}
       {holidayFence ? (
         <div className={`text-[11px] rounded px-2 py-1.5 mb-2 break-words ${holidayFence.fenced ? "bg-amber-500/15 text-amber-200 border border-amber-400/40" : "bg-black/20 text-gray-400"}`} data-testid="holiday-fence-label">
           {holidayFence.label}
@@ -1467,7 +1527,7 @@ export function WatchdogSplitPanel({ className = "" }: { className?: string }) {
               </div>
             )}
           </div>
-          <TopStrategiesSection />
+          <TopStrategiesSection lane={lane} />
         </div>
       )}
     </div>
@@ -1477,7 +1537,7 @@ export function WatchdogSplitPanel({ className = "" }: { className?: string }) {
 // Ruler shadow audit pack (Dec 25): 7 rulers, FX + Kalshi, read-only.
 type RulerCellT = { key: string; n: number; winRate: number | null; avgR: number | null; meetsFloor: boolean };
 type RulerPayloadT = { ruler: {
-  enabled: boolean; windowDays: number;
+  lane?: string | null; laneApplicable?: boolean; enabled: boolean; windowDays: number;
   counts: { fx: number; kalshiPerp: number; blockedCounterfactuals: number };
   regimeSessionMatrix: RulerCellT[]; entryArms: RulerCellT[];
   macro: { cells: RulerCellT[]; note: string }; failedSetups: RulerCellT[];
@@ -1485,9 +1545,9 @@ type RulerPayloadT = { ruler: {
   gradeSeparation: { working: boolean; verdict: string };
   hypotheses: { candidates: Array<{ key: string; n: number; avgR: number }>; registered: number; trialsSearched: number; deflatedZcrit: number | null };
 } };
-export function RulerAuditPanel({ className = "" }: { className?: string }) {
+export function RulerAuditPanel({ className = "", lane }: { className?: string; lane?: GuardLane }) {
   const { data } = useQuery<RulerPayloadT>({
-    queryKey: ["/api/engine/guard-events?view=ruler-audit&days=90"],
+    queryKey: [`/api/engine/guard-events?view=ruler-audit&days=90${lane ? `&lane=${lane}` : ""}`],
     refetchInterval: 300000,
   });
   if (!data?.ruler) return null;
@@ -1501,13 +1561,15 @@ export function RulerAuditPanel({ className = "" }: { className?: string }) {
       <PanelHeader
         icon={<Activity className="w-4 h-4" />}
         tint="bg-amber-500/15 text-amber-300"
-        title="Ruler audit — FX + Kalshi shadow proof"
+        title={`Ruler audit — ${laneLabel(lane)} shadow proof`}
         subtitle="Seven rulers: regime/session, grade separation, entry arms, DXY warn, failed setups, hypothesis feeder, Asian/overnight. Read-only — nothing here moves a gate."
         explainer={<InfoExplainer title="Ruler shadow audit pack" accent="border-l-amber-300/60">
           <p>Every close is stamped by regime and session so we learn <b>when</b> a strategy works, not just whether. Cells need 30+ deduped closes before they can claim anything; entry arms need 50.</p>
           <p>Grades only earn trust when A clearly beats C. DXY alignment is warn-only. Floored cells become registered hypotheses, so searching more ideas raises the proof bar instead of faking a winner.</p>
         </InfoExplainer>}
       />
+      <LaneTag lane={lane} />
+      {r.laneApplicable === false ? <LaneNotApplicable lane={lane} what="This pack has no RulerAudit source in this lane yet." /> : null}
       {!r.enabled ? (
         <div className="text-[10px] text-gray-500">Ruler audit is switched off (RULER_AUDIT=off).</div>
       ) : (
@@ -1515,7 +1577,7 @@ export function RulerAuditPanel({ className = "" }: { className?: string }) {
         <VisualSummary
           status={r.gradeSeparation.working ? "protecting" : "unknown"}
           headline={r.gradeSeparation.working ? "Grades are separating winners from losers" : "Grade is a label right now, not a filter"}
-          mean={`Shadow only — measuring, blocking nothing. ${r.counts.fx} FX + ${r.counts.kalshiPerp} Kalshi deduped closes graded by regime (market mood) and session. Cells need 30 closes, entry arms 50, before any claim.`}
+          mean={`Shadow only — measuring, blocking nothing. ${lane === "kalshi_perp" ? r.counts.kalshiPerp : r.counts.fx} ${laneLabel(lane)} deduped closes graded by regime (market mood) and session. Cells need 30 closes, entry arms 50, before any claim.`}
           next="Stamp wiring fills the unknown cells. Until A clearly beats C by 0.20R, nobody trades off the grade."
         />
         <GradeSepMeter gapR={(() => { const m = r.gradeSeparation.verdict.match(/([+-]?\d+\.\d+)\s*R/); return m ? parseFloat(m[1]) : null; })()} working={r.gradeSeparation.working} />
@@ -1525,7 +1587,7 @@ export function RulerAuditPanel({ className = "" }: { className?: string }) {
         </div>
         <SeeDetails>
         <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
-          <div><span className="text-gray-200 font-semibold">{r.windowDays}d deduped:</span> FX {r.counts.fx} · Kalshi perp {r.counts.kalshiPerp} · blocked counterfactuals {r.counts.blockedCounterfactuals}</div>
+          <div><span className="text-gray-200 font-semibold">{r.windowDays}d deduped ({laneLabel(lane)} only):</span> {lane === "kalshi_perp" ? r.counts.kalshiPerp : r.counts.fx} closes · blocked counterfactuals {r.counts.blockedCounterfactuals}</div>
           <div><span className="text-gray-500">Regime × session:</span> {line(r.regimeSessionMatrix, "no closes yet — honest zero")}</div>
           <div><span className={r.gradeSeparation.working ? "text-emerald-300" : "text-amber-200"}>{r.gradeSeparation.verdict}</span></div>
           <div><span className="text-gray-500">Entry arms (50/arm floor):</span> {line(r.entryArms, "no arm data yet")}</div>
@@ -1544,14 +1606,14 @@ export function RulerAuditPanel({ className = "" }: { className?: string }) {
 // Gold A+ checklist shadow pack (Dec 25): 10-item XAUUSD scorer, read-only.
 type GoldCellT = { key: string; n: number; winRate: number | null; avgR: number | null; meetsFloor: boolean };
 type GoldPayloadT = { gold: {
-  enabled: boolean; windowDays: number; verdict: string;
+  lane?: string | null; laneApplicable?: boolean; enabled: boolean; windowDays: number; verdict: string;
   counts: { goldCloses: number; goldCandidates: number; telegramSignals: number; telegramGraded: number };
   bands: GoldCellT[]; sequence: GoldCellT[]; smt: GoldCellT[]; entryArms: GoldCellT[];
   telegram: { byStatus: Record<string, number>; bands: Record<string, number>; note: string };
 } };
-export function GoldAplusPanel({ className = "" }: { className?: string }) {
+export function GoldAplusPanel({ className = "", lane }: { className?: string; lane?: GuardLane }) {
   const { data } = useQuery<GoldPayloadT>({
-    queryKey: ["/api/engine/guard-events?view=gold-aplus&days=90"],
+    queryKey: [`/api/engine/guard-events?view=gold-aplus&days=90${lane ? `&lane=${lane}` : ""}`],
     refetchInterval: 300000,
   });
   if (!data?.gold) return null;
@@ -1572,6 +1634,8 @@ export function GoldAplusPanel({ className = "" }: { className?: string }) {
           <p>The sweep → 1m shift → second hunt → IFVG sequence runs as shadow strategy gold_continuation with a 50-close screen. SMT divergence is warn-only. Telegram signals get checklist-graded; first graded signal is proof.</p>
         </InfoExplainer>}
       />
+      <LaneTag lane={lane} />
+      {g.laneApplicable === false ? <LaneNotApplicable lane={lane} what="This pack has no GoldAplus source in this lane yet." /> : null}
       {!g.enabled ? (
         <div className="text-[10px] text-gray-500">Gold A+ pack is switched off (GOLD_APLUS=off).</div>
       ) : (
@@ -1607,14 +1671,14 @@ export function GoldAplusPanel({ className = "" }: { className?: string }) {
 // London Macro shadow pack (Dec 25): ICT 2:33 ET window, Asia sweep → NY bias.
 type MacroCellT = { key: string; n: number; winRate: number | null; avgR: number | null; meetsFloor: boolean };
 type MacroPayloadT = { macro: {
-  enabled: boolean; windowDays: number; verdict: string;
+  lane?: string | null; laneApplicable?: boolean; enabled: boolean; windowDays: number; verdict: string;
   counts: { fxCloses: number; fxCandidates: number; kalshiStampOnly: number; levelsKnown: number };
   windows: MacroCellT[]; sweepBias: MacroCellT[]; noSweep: MacroCellT[];
   premiumDiscount: MacroCellT[]; nyFollowThrough: MacroCellT[]; kalshiWindows: MacroCellT[];
 } };
-export function LondonMacroPanel({ className = "" }: { className?: string }) {
+export function LondonMacroPanel({ className = "", lane }: { className?: string; lane?: GuardLane }) {
   const { data } = useQuery<MacroPayloadT>({
-    queryKey: ["/api/engine/guard-events?view=london-macro&days=90"],
+    queryKey: [`/api/engine/guard-events?view=london-macro&days=90${lane ? `&lane=${lane}` : ""}`],
     refetchInterval: 300000,
   });
   if (!data?.macro) return null;
@@ -1632,9 +1696,11 @@ export function LondonMacroPanel({ className = "" }: { className?: string }) {
         subtitle="2:33–3:00 AM ET window, Asia high/low + midnight open, sweep side sets NY bias, no sweep = no trade. Read-only — nothing here moves a gate."
         explainer={<InfoExplainer title="London Macro shadow pack" accent="border-l-sky-300/60">
           <p>Every FX close is stamped by macro window. When Asia/midnight levels are known, a sweep of Asia low below midnight reads low-of-day → NY bias long, mirror for high. No sweep by 3:00 ET is its own cohort.</p>
-          <p>Levels never stored read unknown — unknown is a gap to stamp, not a no-sweep claim. Kalshi perps are stamp-only: timing transfer is measured, never assumed. Bias cohorts need 50 closes before any claim.</p>
+          <p>Levels never stored read unknown — unknown is a gap to stamp, not a no-sweep claim. This is an FX-only pack — Kalshi timing transfer is measured on the Kalshi tab stamps, never assumed here. Bias cohorts need 50 closes before any claim.</p>
         </InfoExplainer>}
       />
+      <LaneTag lane={lane} />
+      {m.laneApplicable === false ? <LaneNotApplicable lane={lane} what="This pack has no LondonMacro source in this lane yet." /> : null}
       {!m.enabled ? (
         <div className="text-[10px] text-gray-500">London Macro pack is switched off (LONDON_MACRO=off).</div>
       ) : (
@@ -1652,14 +1718,14 @@ export function LondonMacroPanel({ className = "" }: { className?: string }) {
         </div>
         <SeeDetails>
         <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
-          <div><span className="text-gray-200 font-semibold">{m.windowDays}d macro:</span> FX {m.counts.fxCloses} deduped closes · {m.counts.fxCandidates} candidates · levels known {m.counts.levelsKnown} · Kalshi stamp-only {m.counts.kalshiStampOnly}</div>
+          <div><span className="text-gray-200 font-semibold">{m.windowDays}d macro:</span> FX {m.counts.fxCloses} deduped closes · {m.counts.fxCandidates} candidates · levels known {m.counts.levelsKnown}{lane ? "" : ` · Kalshi stamp-only ${m.counts.kalshiStampOnly}`}</div>
           <div className="text-amber-200">{m.verdict}</div>
           <div><span className="text-gray-500">Macro windows (30 floor):</span> {line(m.windows, "no FX closes yet — honest zero")}</div>
           <div><span className="text-gray-500">Sweep → NY bias (50 floor):</span> {line(m.sweepBias, "unknown — no Asia/midnight stamps yet")}</div>
           <div><span className="text-gray-500">No-sweep cohort (50 floor):</span> {line(m.noSweep, "unknown — levels not stamped yet")}</div>
           <div><span className="text-gray-500">Premium/discount vs midnight:</span> {line(m.premiumDiscount, "unknown — no midnight stamps yet")}</div>
           <div><span className="text-gray-500">NY follow-through (50 floor):</span> {line(m.nyFollowThrough, "no NY-session closes with bias yet")}</div>
-          <div><span className="text-gray-500">Kalshi windows (stamp-only):</span> {line(m.kalshiWindows, "no Kalshi closes yet")}</div>
+          {lane ? null : <div><span className="text-gray-500">Kalshi windows (stamp-only):</span> {line(m.kalshiWindows, "no Kalshi closes yet")}</div>}
         </div>
         </SeeDetails>
         </>
@@ -1671,15 +1737,15 @@ export function LondonMacroPanel({ className = "" }: { className?: string }) {
 // Volume Profile exhaustion/absorption shadow pack (Dec 25): POC hold ruler.
 type VpCellT = { key: string; n: number; winRate: number | null; avgR: number | null; meetsFloor: boolean };
 type VpPayloadT = { volumeProfile: {
-  enabled: boolean; windowDays: number; verdict: string;
+  lane?: string | null; laneApplicable?: boolean; enabled: boolean; windowDays: number; verdict: string;
   counts: { kalshiPerp: number; crypto: number; fx: number; sol: number; fxCandidates: number; pocKnown: number; exhaustionKnown: number; absorptionKnown: number; deltaKnown: number };
   position: VpCellT[]; rubberBand: VpCellT[]; exhaustion: VpCellT[];
   absorption: VpCellT[]; pocHold: VpCellT[]; baseline: VpCellT[];
   deltaNode: VpCellT[]; deltaCohort: VpCellT[];
 } };
-export function VolumeProfilePanel({ className = "" }: { className?: string }) {
+export function VolumeProfilePanel({ className = "", lane }: { className?: string; lane?: GuardLane }) {
   const { data } = useQuery<VpPayloadT>({
-    queryKey: ["/api/engine/guard-events?view=volume-profile&days=90"],
+    queryKey: [`/api/engine/guard-events?view=volume-profile&days=90${lane ? `&lane=${lane}` : ""}`],
     refetchInterval: 300000,
   });
   if (!data?.volumeProfile) return null;
@@ -1700,6 +1766,8 @@ export function VolumeProfilePanel({ className = "" }: { className?: string }) {
           <p>Push-by-push volumes and heavy-at-POC were never stored, so exhaustion/absorption read unknown until candidate stamps land — unknown is a gap, not a setup. POC-hold cohorts need 50 closes per lane before any claim.</p>
         </InfoExplainer>}
       />
+      <LaneTag lane={lane} />
+      {v.laneApplicable === false ? <LaneNotApplicable lane={lane} what="This pack has no VolumeProfile source in this lane yet." /> : null}
       {!v.enabled ? (
         <div className="text-[10px] text-gray-500">Volume Profile pack is switched off (VOLUME_PROFILE=off).</div>
       ) : (
@@ -1718,7 +1786,7 @@ export function VolumeProfilePanel({ className = "" }: { className?: string }) {
         </div>
         <SeeDetails>
         <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
-          <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> Kalshi {v.counts.kalshiPerp} · crypto {v.counts.crypto} · FX {v.counts.fx} (proxy-volume, {v.counts.fxCandidates} candidates) · Sol {v.counts.sol} · POC known {v.counts.pocKnown} · exhaustion known {v.counts.exhaustionKnown} · absorption known {v.counts.absorptionKnown} · delta known {v.counts.deltaKnown ?? 0}</div>
+          <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> {laneLabel(lane)} closes {laneCount(v.counts, lane)} · POC known {v.counts.pocKnown} · exhaustion known {v.counts.exhaustionKnown} · absorption known {v.counts.absorptionKnown} · delta known {v.counts.deltaKnown ?? 0}</div>
           <div className="text-amber-200">{v.verdict}</div>
           <div><span className="text-gray-500">Value position (30 floor):</span> {line(v.position, "no closes yet — honest zero")}</div>
           <div><span className="text-gray-500">Rubber-band stretch vs POC:</span> {line(v.rubberBand, "unknown — no POC/ATR stamps yet")}</div>
@@ -1740,15 +1808,15 @@ export function VolumeProfilePanel({ className = "" }: { className?: string }) {
 // @cabatrades): same LVN entry, opposite outcome — absorption + gamma decide.
 type LgfCellT = { key: string; n: number; winRate: number | null; avgR: number | null; meetsFloor: boolean };
 type LgfPayloadT = { lvnGammaFlow: {
-  enabled: boolean; windowDays: number; verdict: string; gammaNote: string;
+  lane?: string | null; laneApplicable?: boolean; enabled: boolean; windowDays: number; verdict: string; gammaNote: string;
   counts: { kalshiPerp: number; crypto: number; fx: number; sol: number; fxCandidates: number; nodeKnown: number; gammaKnown: number; cvdKnown: number; tpoKnown: number; stackedKnown: number };
   nodeType: LgfCellT[]; gamma: LgfCellT[]; cvd: LgfCellT[]; cohort: LgfCellT[];
   interaction: LgfCellT[]; tpo: LgfCellT[]; stacked: LgfCellT[]; returnZone: LgfCellT[];
   baseline: LgfCellT[];
 } };
-export function LvnGammaFlowPanel({ className = "" }: { className?: string }) {
+export function LvnGammaFlowPanel({ className = "", lane }: { className?: string; lane?: GuardLane }) {
   const { data } = useQuery<LgfPayloadT>({
-    queryKey: ["/api/engine/guard-events?view=lvn-gamma-flow&days=90"],
+    queryKey: [`/api/engine/guard-events?view=lvn-gamma-flow&days=90${lane ? `&lane=${lane}` : ""}`],
     refetchInterval: 300000,
   });
   if (!data?.lvnGammaFlow) return null;
@@ -1770,6 +1838,8 @@ export function LvnGammaFlowPanel({ className = "" }: { className?: string }) {
           <p>Profile bins, gamma, CVD extremes and time-at-price were never stored on closes, so these cohorts read unknown until candidate stamps land — unknown is a gap to stamp, not a setup. Cohorts need 50 closes per lane before any claim.</p>
         </InfoExplainer>}
       />
+      <LaneTag lane={lane} />
+      {v.laneApplicable === false ? <LaneNotApplicable lane={lane} what="This pack has no LvnGammaFlow source in this lane yet." /> : null}
       {!v.enabled ? (
         <div className="text-[10px] text-gray-500">LVN/Gamma/Flow pack is switched off (LVN_GAMMA_FLOW=off).</div>
       ) : (
@@ -1788,7 +1858,7 @@ export function LvnGammaFlowPanel({ className = "" }: { className?: string }) {
         </div>
         <SeeDetails>
         <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
-          <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> Kalshi {v.counts.kalshiPerp} · crypto {v.counts.crypto} · FX {v.counts.fx} (proxy-volume, {v.counts.fxCandidates} candidates) · Sol {v.counts.sol} · node known {v.counts.nodeKnown} · gamma known {v.counts.gammaKnown} · CVD known {v.counts.cvdKnown} · TPO known {v.counts.tpoKnown} · stacked known {v.counts.stackedKnown}</div>
+          <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> {laneLabel(lane)} closes {laneCount(v.counts, lane)} · node known {v.counts.nodeKnown} · gamma known {v.counts.gammaKnown} · CVD known {v.counts.cvdKnown} · TPO known {v.counts.tpoKnown} · stacked known {v.counts.stackedKnown}</div>
           <div className="text-amber-200">{v.verdict}</div>
           <div><span className="text-gray-500">Gamma:</span> {v.gammaNote}</div>
           <div><span className="text-gray-500">Node type + session (30 floor):</span> {line(v.nodeType, "unknown — profile bins not stamped yet")}</div>
@@ -1811,15 +1881,15 @@ export function LvnGammaFlowPanel({ className = "" }: { className?: string }) {
 // VWAP band exhaustion shadow pack (Dec 25, after #267): fade the 3SD wick to POC.
 type VwapCellT = { key: string; n: number; winRate: number | null; avgR: number | null; meetsFloor: boolean };
 type VwapPayloadT = { vwapBand: {
-  enabled: boolean; windowDays: number; verdict: string;
+  lane?: string | null; laneApplicable?: boolean; enabled: boolean; windowDays: number; verdict: string;
   laneAnchor: Record<string, string>;
   counts: { kalshiPerp: number; crypto: number; fx: number; sol: number; fxCandidates: number; vwapKnown: number; bandKnown: number; pocKnown: number; exhaustionKnown: number; trendKnown: number };
   band: VwapCellT[]; side: VwapCellT[]; exhaustion: VwapCellT[];
   trendDay: VwapCellT[]; fade: VwapCellT[]; baseline: VwapCellT[];
 } };
-export function VwapBandPanel({ className = "" }: { className?: string }) {
+export function VwapBandPanel({ className = "", lane }: { className?: string; lane?: GuardLane }) {
   const { data } = useQuery<VwapPayloadT>({
-    queryKey: ["/api/engine/guard-events?view=vwap-band&days=90"],
+    queryKey: [`/api/engine/guard-events?view=vwap-band&days=90${lane ? `&lane=${lane}` : ""}`],
     refetchInterval: 300000,
   });
   if (!data?.vwapBand) return null;
@@ -1840,6 +1910,8 @@ export function VwapBandPanel({ className = "" }: { className?: string }) {
           <p>Session VWAP/SD, wick extremes and next-candle failure were never stored, so band/exhaustion/trend-day read unknown until candidate stamps land — unknown is a gap, not a setup. Flow failure is a labeled proxy where footprint is unavailable. Fade cohorts need 50 closes per lane before any claim.</p>
         </InfoExplainer>}
       />
+      <LaneTag lane={lane} />
+      {v.laneApplicable === false ? <LaneNotApplicable lane={lane} what="This pack has no VwapBand source in this lane yet." /> : null}
       {!v.enabled ? (
         <div className="text-[10px] text-gray-500">VWAP Band pack is switched off (VWAP_BAND=off).</div>
       ) : (
@@ -1857,7 +1929,7 @@ export function VwapBandPanel({ className = "" }: { className?: string }) {
         </div>
         <SeeDetails>
         <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
-          <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> Kalshi {v.counts.kalshiPerp} · crypto {v.counts.crypto} · FX {v.counts.fx} (proxy-volume, {v.counts.fxCandidates} candidates) · Sol {v.counts.sol} · VWAP known {v.counts.vwapKnown} · band known {v.counts.bandKnown} · POC known {v.counts.pocKnown} · exhaustion known {v.counts.exhaustionKnown} · trend-day known {v.counts.trendKnown}</div>
+          <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> {laneLabel(lane)} closes {laneCount(v.counts, lane)} · VWAP known {v.counts.vwapKnown} · band known {v.counts.bandKnown} · POC known {v.counts.pocKnown} · exhaustion known {v.counts.exhaustionKnown} · trend-day known {v.counts.trendKnown}</div>
           <div className="text-amber-200">{v.verdict}</div>
           <div><span className="text-gray-500">Anchors:</span> Kalshi {v.laneAnchor.kalshi_perp} · crypto {v.laneAnchor.crypto} · FX {v.laneAnchor.fx} · Sol {v.laneAnchor.sol}</div>
           <div><span className="text-gray-500">SD band (30 floor):</span> {line(v.band, "unknown — no session VWAP/SD stamps yet")}</div>
@@ -1878,14 +1950,14 @@ export function VwapBandPanel({ className = "" }: { className?: string }) {
 // the 4 concepts already run in every lane; this grades the sequence.
 type SmcCellT = { key: string; n: number; winRate: number | null; avgR: number | null; meetsFloor: boolean };
 type SmcPayloadT = { smcConfluence: {
-  enabled: boolean; windowDays: number; verdict: string; fillClaim: string;
+  lane?: string | null; laneApplicable?: boolean; enabled: boolean; windowDays: number; verdict: string; fillClaim: string;
   counts: { kalshiPerp: number; crypto: number; fx: number; sol: number; fxCandidates: number; labelKnown: number; sweepKnown: number; fillMeasured: number; fillFully: number; sequenceKnown: number };
   structureLabel: SmcCellT[]; sweepQuality: SmcCellT[]; fvgFill: SmcCellT[];
   sequence: SmcCellT[]; baseline: SmcCellT[];
 } };
-export function SmcConfluencePanel({ className = "" }: { className?: string }) {
+export function SmcConfluencePanel({ className = "", lane }: { className?: string; lane?: GuardLane }) {
   const { data } = useQuery<SmcPayloadT>({
-    queryKey: ["/api/engine/guard-events?view=smc-confluence&days=90"],
+    queryKey: [`/api/engine/guard-events?view=smc-confluence&days=90${lane ? `&lane=${lane}` : ""}`],
     refetchInterval: 300000,
   });
   if (!data?.smcConfluence) return null;
@@ -1906,6 +1978,8 @@ export function SmcConfluencePanel({ className = "" }: { className?: string }) {
           <p>Sequence legs, prior trend, gap fills and sweep wicks were never stored together, so confluence reads unknown until candidate stamps land — unknown is a gap, not a setup. Sequence cohorts need 50 closes per lane before any claim.</p>
         </InfoExplainer>}
       />
+      <LaneTag lane={lane} />
+      {v.laneApplicable === false ? <LaneNotApplicable lane={lane} what="This pack has no SmcConfluence source in this lane yet." /> : null}
       {!v.enabled ? (
         <div className="text-[10px] text-gray-500">SMC Confluence pack is switched off (SMC_CONFLUENCE=off).</div>
       ) : (
@@ -1923,7 +1997,7 @@ export function SmcConfluencePanel({ className = "" }: { className?: string }) {
         </div>
         <SeeDetails>
         <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
-          <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> Kalshi {v.counts.kalshiPerp} · crypto {v.counts.crypto} · FX {v.counts.fx} ({v.counts.fxCandidates} candidates) · Sol {v.counts.sol} · label known {v.counts.labelKnown} · sweep known {v.counts.sweepKnown} · sequence known {v.counts.sequenceKnown}</div>
+          <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> {laneLabel(lane)} closes {laneCount(v.counts, lane)} · label known {v.counts.labelKnown} · sweep known {v.counts.sweepKnown} · sequence known {v.counts.sequenceKnown}</div>
           <div className="text-amber-200">{v.verdict}</div>
           <div className="text-amber-200">{v.fillClaim} (measured {v.counts.fillMeasured}, fully filled {v.counts.fillFully})</div>
           <div><span className="text-gray-500">Sequence score 0–4 (50/lane floor):</span> {line(v.sequence, "unknown — legs not stamped together yet")}</div>
@@ -1944,15 +2018,15 @@ export function SmcConfluencePanel({ className = "" }: { className?: string }) {
 // timeframe entry trigger. MTF gate + SMC already run — gaps only.
 type DeCellT = { key: string; n: number; winRate: number | null; avgR: number | null; meetsFloor: boolean };
 type DePayloadT = { directionEntry: {
-  enabled: boolean; windowDays: number; verdict: string;
+  lane?: string | null; laneApplicable?: boolean; enabled: boolean; windowDays: number; verdict: string;
   pairs: { pair: string; htf: string; ltf: string }[];
   counts: { kalshiPerp: number; crypto: number; fx: number; sol: number; fxCandidates: number; pairKnown: number; roleKnown: number; sequenceKnown: number; fullSequence: number; stamps: number };
   byPair: DeCellT[]; byRole: DeCellT[]; byStep: DeCellT[]; byTarget: DeCellT[];
   bySession: DeCellT[]; byMtf: DeCellT[]; baseline: DeCellT[];
 } };
-export function DirectionEntryPanel({ className = "" }: { className?: string }) {
+export function DirectionEntryPanel({ className = "", lane }: { className?: string; lane?: GuardLane }) {
   const { data } = useQuery<DePayloadT>({
-    queryKey: ["/api/engine/guard-events?view=direction-entry&days=90"],
+    queryKey: [`/api/engine/guard-events?view=direction-entry&days=90${lane ? `&lane=${lane}` : ""}`],
     refetchInterval: 300000,
   });
   if (!data?.directionEntry) return null;
@@ -1973,6 +2047,8 @@ export function DirectionEntryPanel({ className = "" }: { className?: string }) 
           <p>Ordered trigger: HTF direction → HTF FVG/liquidity target marked → LTF CHoCH in HTF direction → order-block retest. Target from the big chart, stop beyond invalidation, R:R computed before entry. Pair/step/target were never stored together, so cohorts read unknown until candidate stamps land. Full-sequence cohorts need 50 closes per lane before any claim.</p>
         </InfoExplainer>}
       />
+      <LaneTag lane={lane} />
+      {v.laneApplicable === false ? <LaneNotApplicable lane={lane} what="This pack has no DirectionEntry source in this lane yet." /> : null}
       {!v.enabled ? (
         <div className="text-[10px] text-gray-500">Direction/Entry pack is switched off (DIRECTION_ENTRY=off).</div>
       ) : (
@@ -1990,7 +2066,7 @@ export function DirectionEntryPanel({ className = "" }: { className?: string }) 
         </div>
         <SeeDetails>
         <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
-          <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> FX {v.counts.fx} ({v.counts.fxCandidates} candidates) · Kalshi {v.counts.kalshiPerp} · crypto {v.counts.crypto} · Sol {v.counts.sol} · pair known {v.counts.pairKnown} · role known {v.counts.roleKnown} · sequence known {v.counts.sequenceKnown} · full sequence {v.counts.fullSequence} · stamps {v.counts.stamps}</div>
+          <div><span className="text-gray-200 font-semibold">{v.windowDays}d deduped:</span> {laneLabel(lane)} closes {laneCount(v.counts, lane)} · pair known {v.counts.pairKnown} · role known {v.counts.roleKnown} · sequence known {v.counts.sequenceKnown} · full sequence {v.counts.fullSequence} · stamps {v.counts.stamps}</div>
           <div className="text-amber-200">{v.verdict}</div>
           <div><span className="text-gray-500">Pair ladder (50/lane floor):</span> {line(v.byPair, "unknown — pair not stamped yet (D1->H1 · H4->M15 · H1->M5 · M15->M1)")}</div>
           <div><span className="text-gray-500">Sequence step reached (50/lane):</span> {line(v.byStep, "unknown — trigger legs not stamped together yet")}</div>
@@ -2011,15 +2087,15 @@ export function DirectionEntryPanel({ className = "" }: { className?: string }) 
 // replay + capped parallel pairs, no surface switched.
 type Hy41SurfaceT = { surface: string; mode: string; paired: number; decisive: number; jsonValidPct: number | null; agreementPct: number | null; confirmInflationPp: number | null; invented: number; p95Ms: number | null; costCentsTotal: number; verdict: string };
 type Hy41PayloadT = { hy41: {
-  enabled: boolean; windowDays: number; model: string; capCentsPerDay: number;
+  lane?: string | null; laneApplicable?: boolean; enabled: boolean; windowDays: number; model: string; capCentsPerDay: number;
   spentTodayCents: number; savingsPromoPct: number; savingsListPct: number;
-  verdict: string; bySurface: Hy41SurfaceT[];
+  verdict: string; bySurface: Hy41SurfaceT[]; globalExcluded?: number;
   drift: { surface: string; status: string; alerts: string[] }[];
   surfaces: { surface: string; risk: string; wired: boolean; sampleFloor: number }[];
 } };
-export function Hy41ShadowPanel({ className = "" }: { className?: string }) {
+export function Hy41ShadowPanel({ className = "", lane }: { className?: string; lane?: GuardLane }) {
   const { data } = useQuery<Hy41PayloadT>({
-    queryKey: ["/api/engine/guard-events?view=hy41-shadow&days=90"],
+    queryKey: [`/api/engine/guard-events?view=hy41-shadow&days=90${lane ? `&lane=${lane}` : ""}`],
     refetchInterval: 300000,
   });
   if (!data?.hy41) return null;
@@ -2036,6 +2112,8 @@ export function Hy41ShadowPanel({ className = "" }: { className?: string }) {
           <p>Pass bar per surface: 200 paired decisive verdicts, JSON-valid ≥99%, p95 inside the stale guard, no confirm inflation, no invented levels. Chart/content/ABBA surfaces also need a human quality read. Owner tap before any switch.</p>
         </InfoExplainer>}
       />
+      <LaneTag lane={lane} />
+      {v.laneApplicable === false ? <LaneNotApplicable lane={lane} what="This pack has no Hy41Shadow source in this lane yet." /> : null}
       {!v.enabled ? (
         <div className="text-[10px] text-gray-500">Hy4.1 shadow pack is switched off (HY41_SHADOW=off).</div>
       ) : (
@@ -2043,7 +2121,7 @@ export function Hy41ShadowPanel({ className = "" }: { className?: string }) {
         <VisualSummary
           status="unknown"
           headline={`Cheap model test: ${v.bySurface.reduce((s, x) => s + x.paired, 0)} paired verdicts, spent ${v.spentTodayCents}¢ today`}
-          mean={`Shadow only — Hy4.1 answers beside the live model, gates nothing, switches nothing. Cap ${v.capCentsPerDay}¢/day, promo savings ${v.savingsPromoPct}% vs mini. A looser-confirming model changes fills, not just cost, so it proves first.`}
+          mean={`Shadow only — Hy4.1 answers beside the live model, gates nothing, switches nothing. Surfaces + spend above are ${laneLabel(lane)} only; the ${v.capCentsPerDay}¢/day cap itself is app-wide (global). ${lane && v.globalExcluded ? `${v.globalExcluded} global/app verdicts excluded from this tab. ` : ""}Promo savings ${v.savingsPromoPct}% vs mini.`}
           next="Pass bar per surface: 200 paired decisive, JSON-valid 99%+, no confirm inflation, no invented levels. Ur tap before any switch."
         />
         <div className="grid gap-2">
@@ -2070,7 +2148,7 @@ export function Hy41ShadowPanel({ className = "" }: { className?: string }) {
 // Pre-gate candidate stamps (Dec 28): stamp at candidate birth, entered
 // + blocked both sides. Known-progress per pack toward arm floor.
 type CsPayloadT = { candidateStamps: {
-  enabled: boolean; windowDays: number; verdict: string;
+  lane?: string | null; laneApplicable?: boolean; enabled: boolean; windowDays: number; verdict: string;
   floors: { cell: number; arm: number };
   totals: { stamps: number; entered: number; blocked: number; warn: number; graded: number };
   byLane: Array<{ lane: string; stamps: number; entered: number; blocked: number }>;
@@ -2081,7 +2159,7 @@ type CsPayloadT = { candidateStamps: {
 } };
 export function CandidateStampsPanel({ className = "", lane }: { className?: string; lane?: string }) {
   const { data } = useQuery<CsPayloadT>({
-    queryKey: ["/api/engine/guard-events?view=candidate-stamps&days=90"],
+    queryKey: [`/api/engine/guard-events?view=candidate-stamps&days=90${lane ? `&lane=${lane}` : ""}`],
     refetchInterval: 300000,
   });
   if (!data?.candidateStamps) return null;
@@ -2099,6 +2177,8 @@ export function CandidateStampsPanel({ className = "", lane }: { className?: str
           <p>Unknown stays unknown — a field the engine didn't supply stamps unknown, gamma stays unknown (no dealer feed). Cohorts claim nothing until cell 30 / arm 50 floors fill, then forward proof + owner tap before any live talk.</p>
         </InfoExplainer>}
       />
+      <LaneTag lane={lane} />
+      {v.laneApplicable === false ? <LaneNotApplicable lane={lane} what="This pack has no CandidateStamps source in this lane yet." /> : null}
       {!v.enabled ? (
         <div className="text-[10px] text-gray-500">Candidate stamps switched off (CANDIDATE_STAMPS=off).</div>
       ) : (
@@ -2114,7 +2194,7 @@ export function CandidateStampsPanel({ className = "", lane }: { className?: str
               </div>
             ))}
           </div>
-          <div><span className="text-gray-500">By lane:</span> {(lane ? v.byLane.filter((l) => l.lane === lane) : v.byLane).length ? (lane ? v.byLane.filter((l) => l.lane === lane) : v.byLane).map((l) => `${l.lane} ${l.stamps} (entered ${l.entered} / blocked ${l.blocked})`).join(" · ") : "none yet — honest zero"}</div>
+          <div><span className="text-gray-500">{lane ? `${laneLabel(lane)} lane:` : "By lane:"}</span> {(lane ? v.byLane.filter((l) => l.lane === lane) : v.byLane).length ? (lane ? v.byLane.filter((l) => l.lane === lane) : v.byLane).map((l) => `${l.lane} ${l.stamps} (entered ${l.entered} / blocked ${l.blocked})`).join(" · ") : "none yet — honest zero"}</div>
           <div><span className="text-gray-500">Binding gates (blocked):</span> {v.byGate.length ? v.byGate.map((g) => `${g.gate} n=${g.n} graded=${g.graded} avg ${fmtR(g.avgR)}`).join(" · ") : "none yet"}</div>
           <div><span className="text-gray-500">MTF aligned / disagreed / missing:</span> {v.byMtf.length ? v.byMtf.map((m) => `${m.mtf} n=${m.n} graded=${m.graded} avg ${fmtR(m.avgR)}`).join(" · ") : "none yet"}</div>
           <div><span className="text-gray-500">Entered vs blocked graded:</span> {v.enteredVsBlocked.length ? v.enteredVsBlocked.map((e) => `${e.disposition} n=${e.n} graded=${e.graded} win=${e.winRate == null ? "—" : Math.round(e.winRate * 100) + "%"} avg ${fmtR(e.avgR)}`).join(" · ") : "none yet"}</div>
@@ -2168,6 +2248,7 @@ export function AsianShadowPanel({ className = "" }: { className?: string }) {
           <p>Proof bar before any live talk: 50 graded entered-shadow closes at +0.2R average and 40% wins, then owner tap. Entered-shadow is a shadow-book take, not a live fill. Unknown spread/liquidity/thin-data stays unknown.</p>
         </InfoExplainer>}
       />
+      <LaneTag lane="fx" note="Asian shadow is an FX-only lane (JPY/AUD/gold) — it does not run on Kalshi, Sol or Crypto." />
       {!v.enabled ? (
         <div className="text-[10px] text-gray-500">Asian shadow lane switched off (ASIAN_SHADOW=off).</div>
       ) : (
@@ -2255,6 +2336,7 @@ export function VolumeProfileShapesPanel({ className = "", lane }: { className?:
           <p>Alignment grades the reel rule against direction: aligned, opposed, or never-enter spot. Nothing here blocks a trade — cohorts claim nothing under 30 graded per cell / 50 per arm.</p>
         </InfoExplainer>}
       />
+      <LaneTag lane={lane} />
       {!v.enabled ? (
         <div className="text-[10px] text-gray-500">Volume profile shapes switched off (VOLUME_PROFILE_SHAPES=off).</div>
       ) : (
@@ -2331,6 +2413,7 @@ export function BlueprintPanel({ className = "", lane }: { className?: string; l
           <p>Missing lines stay missing, never invented. Cohorts claim nothing under 30 graded per cell / 50 per arm.</p>
         </InfoExplainer>}
       />
+      <LaneTag lane={lane} />
       {!v.enabled ? (
         <div className="text-[10px] text-gray-500">Blueprint stamp switched off (BLUEPRINT_STAMP=off).</div>
       ) : (

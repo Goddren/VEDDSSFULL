@@ -12,12 +12,39 @@
 // stored read 'unknown', never invented as no-sweep.
 // NEVER moves a gate/threshold/live flag; rescue 88 untouched.
 // Kill switch: LONDON_MACRO=off.
+//
+// LANE SEPARATION (Dec 29): optional lane (fx|kalshi_perp|sol|crypto).
+// Undefined = legacy FX + Kalshi stamp-only aggregate, unchanged.
+// lane=fx counts only fx_brain_outcomes + fx_model_decisions
+// engine='fx' rows (engine='crypto' shadow rows excluded); the Kalshi
+// source is dropped entirely. lane=kalshi_perp counts only the
+// kalshi_perp_shadow_trades stamp-only window source — FX closes,
+// candidates, sweep/NY-bias cohorts read honest zero and the FX trial
+// is not registered from a Kalshi-tab read. sol/crypto/invalid: honest
+// zero + laneApplicable:false, no queries, never aggregate fallback.
 // ─────────────────────────────────────────────────────────────────────────────
 import { pool } from '../db';
 import { aggregateCells, dedupeRulerRows, type Cell, type RulerRow } from './ruler-audit';
 import { registerTrial } from './experiment-registry';
 
 export const londonMacroOn = (): boolean => process.env.LONDON_MACRO !== 'off';
+
+export type GuardsLane = 'fx' | 'kalshi_perp' | 'sol' | 'crypto';
+const GUARDS_LANE_SET = new Set<string>(['fx', 'kalshi_perp', 'sol', 'crypto']);
+/** Normalize the optional Guards lane (lane separation, Dec 29):
+ *  undefined/null/'' = legacy aggregate read, unchanged (lane: null).
+ *  A valid lane = ONLY that lane's source data counts.
+ *  A non-empty invalid lane = honest zero + laneApplicable:false —
+ *  NEVER an aggregate fallback under an engine tab. */
+function normalizeLane(lane?: string | null): { requested: string | null; valid: GuardsLane | null; invalid: boolean } {
+  if (lane == null) return { requested: null, valid: null, invalid: false };
+  const s = String(lane).trim().toLowerCase().slice(0, 32);
+  if (!s) return { requested: null, valid: null, invalid: false };
+  return GUARDS_LANE_SET.has(s)
+    ? { requested: s, valid: s as GuardsLane, invalid: false }
+    : { requested: s, valid: null, invalid: true };
+}
+
 export const MACRO_MIN_CELL = 30;
 export const MACRO_MIN_ARM = 50; // sweep-bias / no-sweep verdict floor
 
@@ -171,6 +198,10 @@ interface MacroRow extends RulerRow {
   macroWindow: string; phase: string; asia: AsiaStamp; noSweep: string; follow: string;
 }
 export interface LondonMacroReport {
+  /** Lane this read was scoped to; null = legacy aggregate read. */
+  lane: string | null;
+  /** False for sol/crypto/invalid lanes (no macro source, honest zero). */
+  laneApplicable: boolean;
   enabled: boolean; windowDays: number; strategy: string;
   floors: { cell: number; arm: number };
   counts: { fxCloses: number; fxCandidates: number; kalshiStampOnly: number; levelsKnown: number };
@@ -179,7 +210,8 @@ export interface LondonMacroReport {
   kalshiWindows: Cell[];
   verdict: string; note: string;
 }
-const emptyReport = (days: number): LondonMacroReport => ({
+const emptyReport = (days: number, lane: string | null = null, laneApplicable = true): LondonMacroReport => ({
+  lane, laneApplicable,
   enabled: londonMacroOn(), windowDays: days, strategy: 'london_macro_sweep',
   floors: { cell: MACRO_MIN_CELL, arm: MACRO_MIN_ARM },
   counts: { fxCloses: 0, fxCandidates: 0, kalshiStampOnly: 0, levelsKnown: 0 },
@@ -201,10 +233,16 @@ const ctxBool = (c: Record<string, any>, ...keys: string[]): boolean | null => {
 };
 
 /** Per-user read. Never throws; missing tables = honest zeros. */
-export async function getLondonMacro(userId: number, days = 90): Promise<LondonMacroReport> {
+export async function getLondonMacro(userId: number, days = 90, lane?: string | null): Promise<LondonMacroReport> {
   const d = Math.max(1, Math.min(180, days));
-  const out = emptyReport(d);
-  if (!out.enabled) return out;
+  const ln = normalizeLane(lane);
+  const applicable = !ln.invalid
+    && (ln.valid == null || ln.valid === 'fx' || ln.valid === 'kalshi_perp');
+  const out = emptyReport(d, ln.requested, applicable);
+  if (!applicable) {
+    out.verdict = `London Macro has no ${ln.requested} source — honest zero, nothing claimed.`;
+  }
+  if (!out.enabled || !applicable) return out;
   const rows: MacroRow[] = [];
   const mkRow = (p: Partial<MacroRow> & { at: Date | string | null; asia: AsiaStamp }): MacroRow => {
     const { at, asia, ...rest } = p;
@@ -218,7 +256,7 @@ export async function getLondonMacro(userId: number, days = 90): Promise<LondonM
       follow: nyFollowThrough(rest.direction, asia.nyBias), ...rest,
     } as MacroRow;
   };
-  try {
+  if (ln.valid == null || ln.valid === 'fx') try {
     // Entry time ≈ closed_at − holding_minutes (stored entry snapshot row).
     const { rows: fx } = await pool.query(
       `SELECT symbol, direction, realised_rr AS r, entry_price,
@@ -236,13 +274,14 @@ export async function getLondonMacro(userId: number, days = 90): Promise<LondonM
     }));
   } catch { /* honest zero */ }
   let candidates = 0;
-  try {
+  if (ln.valid == null || ln.valid === 'fx') try {
     const { rows: dec } = await pool.query(
       `SELECT symbol, direction, r_multiple AS r, context, created_at,
               (created_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_model_decisions
-        WHERE user_id=$1 AND created_at > now() - ($2 || ' days')::interval
-        ORDER BY created_at ASC`, [userId, String(d)]);
+        WHERE user_id=$1 ${ln.valid === 'fx' ? 'AND engine=$3' : ''}
+          AND created_at > now() - ($2 || ' days')::interval
+        ORDER BY created_at ASC`, [userId, String(d), ...(ln.valid === 'fx' ? ['fx'] : [])]);
     candidates = dec.length;
     for (const x of dec) {
       if (x.r == null) continue;
@@ -277,7 +316,8 @@ export async function getLondonMacro(userId: number, days = 90): Promise<LondonM
     (r) => `fx:${(r as MacroRow).follow}`, MACRO_MIN_ARM);
 
   // Kalshi: stamp-only window measurement, no bias transfer assumed.
-  try {
+  // Dropped entirely under the FX tab.
+  if (ln.valid == null || ln.valid === 'kalshi_perp') try {
     const { rows: kp } = await pool.query(
       `SELECT strategy, ticker AS symbol, direction, r_multiple AS r, opened_at,
               (opened_at AT TIME ZONE 'UTC')::date::text AS day
@@ -296,7 +336,9 @@ export async function getLondonMacro(userId: number, days = 90): Promise<LondonM
       (r) => `kalshi_perp:${(r as MacroRow).macroWindow}`, MACRO_MIN_CELL);
   } catch { /* honest zero */ }
 
-  try {
+  // FX trial registration only from legacy/FX reads — a Kalshi-tab
+  // read must not register FX hypotheses.
+  if (ln.valid == null || ln.valid === 'fx') try {
     await registerTrial({
       userId, lane: 'fx', strategy: 'london_macro_sweep', kind: 'london_macro',
       variantKey: 'london_macro:asia_sweep_ny_bias',
@@ -315,6 +357,9 @@ export async function getLondonMacro(userId: number, days = 90): Promise<LondonM
       : withBias?.meetsFloor
         ? `With-NY-bias cohort floored: n=${withBias.n}, avg ${withBias.avgR}R — shadow evidence only, forward cohort + owner tap before any live talk.`
         : `Levels known on ${out.counts.levelsKnown}/${deduped.length} closes; with-bias cohort ${withBias ? `n=${withBias.n}` : 'n=0'} below ${MACRO_MIN_ARM} floor — no claim yet.`;
+  if (ln.valid === 'kalshi_perp') {
+    out.verdict = `Kalshi stamp-only: n=${out.counts.kalshiStampOnly} deduped closes window-stamped; FX sweep/NY-bias cohorts are not applicable to this lane — no bias transfer claimed.`;
+  }
   return out;
 }
 

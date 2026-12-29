@@ -101,7 +101,7 @@ const panel = readFileSync('client/src/components/engine-safeguards-panel.tsx', 
 ok('panel VwapBandPanel', panel.includes('VwapBandPanel') && panel.includes('vwap-band-panel'));
 ok('panel proxy labeled', panel.includes('proxy-volume') && panel.includes('target POC'));
 const page = readFileSync('client/src/pages/guards-trails.tsx', 'utf8');
-ok('page mounts panel', page.includes('<VwapBandPanel />'));
+ok('page mounts panel', page.includes('<VwapBandPanel lane={lane} />'));
 const svc = readFileSync('server/services/vwap-band-exhaustion.ts', 'utf8');
 ok('kill switch VWAP_BAND', svc.includes("process.env.VWAP_BAND !== 'off'"));
 ok('no live flip in svc', !/auto_trade|ENABLE_|is_active\s*=/.test(svc));
@@ -111,7 +111,7 @@ ok('stamp writer not wired honest', svc.includes('NOT wired into any entry'));
 ok('trials per lane', svc.includes("['kalshi_perp', 'crypto', 'fx', 'sol']"));
 ok('target poc not vwap pinned', svc.includes("targetKind: 'poc'"));
 const sw = readFileSync('client/public/sw.js', 'utf8');
-ok('sw v441', sw.includes('vedd-v441'));
+ok('sw v460', sw.includes('vedd-v461'));
 
 console.log(`check-vwap-band: ${pass} pass, ${fail} fail`);
 if (fail) process.exit(1);

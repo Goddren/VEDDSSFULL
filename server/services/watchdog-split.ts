@@ -39,6 +39,17 @@
 // with honest zeros and the watchdog message reverts to the legacy
 // conflated wording. Verdict counting has its own switch:
 // VERDICT_FEED_FIX=off restores the legacy clean-confirm/null counting.
+//
+// LANE SEPARATION (Dec 29): optional lane (fx|kalshi_perp|sol|crypto).
+// Undefined = legacy read unchanged. A set lane counts ONLY that lane:
+// guard events filter engine_guard_events.engine to the lane's labels
+// (kalshi_perp also matches the legacy 'kalshi' label the improvement
+// loop writes; the global 'ai' budget label belongs to no lane tab).
+// Verdicts (ai_confirmation_outcomes) and shadow calibration
+// (fx_brain_outcomes + fx_model_decisions guard_block) are FX-lane
+// tables: a non-fx lane reads honest zeros there, never FX numbers
+// under another engine's tab. Invalid lane = honest zero +
+// laneApplicable:false, never aggregate fallback.
 // ─────────────────────────────────────────────────────────────────────────────
 import { pool } from '../db';
 import { CONF_BANDS, bandIndexFor, GC_MIN_TAKEN, GC_MIN_BLOCKED, GC_MIN_BAND_N } from './gate-calibration';
@@ -52,6 +63,28 @@ export type { VerdictDistribution };
 export function watchdogSplitOn(): boolean {
   return process.env.WATCHDOG_SPLIT !== 'off';
 }
+
+export type GuardsLane = 'fx' | 'kalshi_perp' | 'sol' | 'crypto';
+const GUARDS_LANE_SET = new Set<string>(['fx', 'kalshi_perp', 'sol', 'crypto']);
+/** Normalize the optional Guards lane (lane separation, Dec 29):
+ *  undefined/null/'' = legacy aggregate read, unchanged (lane: null).
+ *  A valid lane = ONLY that lane's source data counts.
+ *  A non-empty invalid lane = honest zero + laneApplicable:false —
+ *  NEVER an aggregate fallback under an engine tab. */
+function normalizeLane(lane?: string | null): { requested: string | null; valid: GuardsLane | null; invalid: boolean } {
+  if (lane == null) return { requested: null, valid: null, invalid: false };
+  const s = String(lane).trim().toLowerCase().slice(0, 32);
+  if (!s) return { requested: null, valid: null, invalid: false };
+  return GUARDS_LANE_SET.has(s)
+    ? { requested: s, valid: s as GuardsLane, invalid: false }
+    : { requested: s, valid: null, invalid: true };
+}
+/** engine_guard_events.engine labels per lane. 'kalshi' is the label
+ *  improvement-loop's guardEngineFor writes for kalshi_perp throttle
+ *  events; 'ai' (global AI-budget blocks) maps to no lane. */
+const GUARD_ENGINE_LABELS: Record<GuardsLane, string[]> = {
+  fx: ['fx'], kalshi_perp: ['kalshi_perp', 'kalshi'], sol: ['sol'], crypto: ['crypto'],
+};
 
 // Kinds that LOOK like blocks but did not block an entry.
 const WARN_INFO_EXCEPTIONS = new Set([
@@ -77,6 +110,12 @@ export interface KindCount { kind: string; n: number; cls: GuardKindClass }
 // VerdictDistribution lives in verdict-feed.ts (pure counting logic).
 
 export interface WatchdogSplit {
+  /** Lane this read was scoped to; null = legacy aggregate read. */
+  lane: string | null;
+  /** False only for an invalid lane (honest zero). Every valid lane has
+   *  a guard-events source; the verdicts sub-panel is FX-only and reads
+   *  honest zero for non-fx lanes. */
+  laneApplicable: boolean;
   enabled: boolean;
   windowHours: number;
   guardEventsTotal: number;
@@ -89,8 +128,11 @@ export interface WatchdogSplit {
 
 const emptyVerdicts = (): VerdictDistribution => emptyVerdictDistribution();
 
-export function emptyWatchdogSplit(enabled = watchdogSplitOn()): WatchdogSplit {
+export function emptyWatchdogSplit(
+  enabled = watchdogSplitOn(), lane: string | null = null, laneApplicable = true,
+): WatchdogSplit {
   return {
+    lane, laneApplicable,
     enabled, windowHours: 24, guardEventsTotal: 0, entryBlocks: 0, warnInfo: 0,
     topEntryBlockKinds: [], topWarnInfoKinds: [], verdicts: emptyVerdicts(),
   };
@@ -121,23 +163,38 @@ export function splitKindCounts(rows: Array<{ kind: string; n: number }>): {
  * legacy guardEvents24h scope); a userId scopes to that user (panel).
  * Never throws — missing tables read as honest zeros.
  */
-export async function getWatchdogSplit(userId: number | null): Promise<WatchdogSplit> {
-  if (!watchdogSplitOn()) return emptyWatchdogSplit(false);
-  const out = emptyWatchdogSplit(true);
+export async function getWatchdogSplit(userId: number | null, lane?: string | null): Promise<WatchdogSplit> {
+  const ln = normalizeLane(lane);
+  const validLane = ln.valid;
+  if (ln.invalid) return emptyWatchdogSplit(watchdogSplitOn(), ln.requested, false);
+  if (!watchdogSplitOn()) return emptyWatchdogSplit(false, ln.requested, true);
+  const out = emptyWatchdogSplit(true, ln.requested, true);
   try {
-    const { rows } = userId == null
-      ? await pool.query(
-          `SELECT kind, count(*)::int AS n FROM engine_guard_events
-            WHERE engine='fx' AND created_at > now() - interval '24 hours'
-            GROUP BY kind ORDER BY n DESC`)
-      : await pool.query(
-          `SELECT kind, count(*)::int AS n FROM engine_guard_events
-            WHERE engine='fx' AND user_id=$1 AND created_at > now() - interval '24 hours'
-            GROUP BY kind ORDER BY n DESC`, [userId]);
+    const { rows } = validLane == null
+      ? userId == null
+        ? await pool.query(
+            `SELECT kind, count(*)::int AS n FROM engine_guard_events
+              WHERE engine='fx' AND created_at > now() - interval '24 hours'
+              GROUP BY kind ORDER BY n DESC`)
+        : await pool.query(
+            `SELECT kind, count(*)::int AS n FROM engine_guard_events
+              WHERE engine='fx' AND user_id=$1 AND created_at > now() - interval '24 hours'
+              GROUP BY kind ORDER BY n DESC`, [userId])
+      : userId == null
+        ? await pool.query(
+            `SELECT kind, count(*)::int AS n FROM engine_guard_events
+              WHERE engine = ANY($1::text[]) AND created_at > now() - interval '24 hours'
+              GROUP BY kind ORDER BY n DESC`, [GUARD_ENGINE_LABELS[validLane]])
+        : await pool.query(
+            `SELECT kind, count(*)::int AS n FROM engine_guard_events
+              WHERE engine = ANY($2::text[]) AND user_id=$1 AND created_at > now() - interval '24 hours'
+              GROUP BY kind ORDER BY n DESC`, [userId, GUARD_ENGINE_LABELS[validLane]]);
     Object.assign(out, splitKindCounts(rows));
     out.guardEventsTotal = out.entryBlocks + out.warnInfo;
   } catch { /* honest zeros */ }
-  try {
+  // Verdicts are an FX-lane table: legacy/fx reads only, honest zero
+  // under any other engine tab.
+  if (validLane == null || validLane === 'fx') try {
     // Group by everything the pure classifier reads, so counting rules
     // live in exactly one place (verdict-feed.ts). The reasoning-marker
     // flag is computed in SQL from the same pattern list the classifier
@@ -186,6 +243,11 @@ export interface GateCalibrationRow {
   recommendation: string | null;
 }
 export interface ShadowCalibration {
+  /** Lane this read was scoped to; null = legacy aggregate read. */
+  lane: string | null;
+  /** Calibration sources are FX tables — false (honest zero) for any
+   *  non-fx or invalid lane. */
+  laneApplicable: boolean;
   enabled: boolean;
   windowDays: number;
   dedupe: string;
@@ -267,16 +329,19 @@ export function aggregateGateCalibration(
  * re-booking of the same move cannot inflate a gate's record.
  * Never throws; empty evidence reads as honest zeros.
  */
-export async function getShadowGateCalibration(userId: number, days = 90): Promise<ShadowCalibration> {
+export async function getShadowGateCalibration(userId: number, days = 90, lane?: string | null): Promise<ShadowCalibration> {
   const d = Math.max(1, Math.min(90, days));
+  const ln = normalizeLane(lane);
   const base: ShadowCalibration = {
+    lane: ln.requested,
+    laneApplicable: !ln.invalid && (ln.valid == null || ln.valid === 'fx'),
     enabled: watchdogSplitOn(), windowDays: d,
     dedupe: 'symbol/direction/day (blocked also per gate), first row wins',
     takenDeduped: 0, takenWins: 0, takenAvgR: null,
     floors: { minTaken: GC_MIN_TAKEN, minBlocked: GC_MIN_BLOCKED, minBand: GC_MIN_BAND_N },
     gates: [],
   };
-  if (!base.enabled) return base;
+  if (!base.enabled || !base.laneApplicable) return base;
   try {
     const [takenRes, blockedRes] = await Promise.all([
       pool.query(
@@ -293,10 +358,11 @@ export async function getShadowGateCalibration(userId: number, days = 90): Promi
                 coalesce(context->>'guard','unknown') AS gate, confidence, result, r_multiple
            FROM fx_model_decisions
           WHERE user_id=$1 AND source='guard_block' AND mode='blocked'
+            ${ln.valid === 'fx' ? 'AND engine=$3' : ''}
             AND created_at > now() - ($2 || ' days')::interval
           ORDER BY upper(symbol), upper(coalesce(direction,'')), (created_at AT TIME ZONE 'UTC')::date,
                    coalesce(context->>'guard','unknown'), created_at ASC`,
-        [userId, String(d)],
+        [userId, String(d), ...(ln.valid === 'fx' ? ['fx'] : [])],
       ).catch(() => ({ rows: [] as any[] })),
     ]);
     const taken = takenRes.rows.map((r: any) => ({

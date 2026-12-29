@@ -6121,8 +6121,9 @@ function solVerdict(g) {
   }
   return "Mixed picture \u2014 no clear trail change suggested yet.";
 }
-async function trailStudyReport(userId, days = 90) {
+async function trailStudyReport(userId, days = 90, lane) {
   const d = Math.min(365, Math.max(1, Math.floor(days) || 90));
+  const laneFilter = lane === "crypto" || lane === "sol" ? lane : lane ? "none" : null;
   const cfgRows = await pool.query(
     `SELECT trail_method, trail_activation_r, trail_fixed_r, trail_step_r, trail_profit_lock_pct,
             trail_sar_initial_af, trail_sar_max_af, breakeven_buffer_r
@@ -6161,11 +6162,7 @@ async function trailStudyReport(userId, days = 90) {
       return g;
     }).filter((g) => g.trades > 0).sort((a, b2) => b2.trades - a.trades);
   };
-  const [cOverall, cByStrategy, cBySymbol] = await Promise.all([
-    cryptoAgg(null),
-    cryptoAgg("strategy"),
-    cryptoAgg("symbol")
-  ]);
+  const [cOverall, cByStrategy, cBySymbol] = laneFilter && laneFilter !== "crypto" ? [[], [], []] : await Promise.all([cryptoAgg(null), cryptoAgg("strategy"), cryptoAgg("symbol")]);
   const solAgg = async (groupCol) => {
     const sel = groupCol ? `${groupCol} AS key,` : `'all' AS key,`;
     const grp = groupCol ? `GROUP BY ${groupCol}` : "";
@@ -6196,15 +6193,13 @@ async function trailStudyReport(userId, days = 90) {
       return g;
     }).filter((g) => g.trades > 0).sort((a, b2) => b2.trades - a.trades);
   };
-  const [sOverall, sByStrategy, sBySymbol] = await Promise.all([
-    solAgg(null),
-    solAgg("strategy_id"),
-    solAgg("symbol")
-  ]);
+  const [sOverall, sByStrategy, sBySymbol] = laneFilter && laneFilter !== "sol" ? [[], [], []] : await Promise.all([solAgg(null), solAgg("strategy_id"), solAgg("symbol")]);
   return {
     days: d,
+    lane: laneFilter === "none" ? lane : laneFilter,
+    laneApplicable: laneFilter !== "none",
     crypto: {
-      settings: cfg ? {
+      settings: cfg && (!laneFilter || laneFilter === "crypto") ? {
         method: cfg.trail_method,
         activationR: Number(cfg.trail_activation_r),
         fixedR: Number(cfg.trail_fixed_r),
@@ -14038,9 +14033,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "3b41bed4-dirty";
-    BUILD_BRANCH = "feat/smc-mtf-ab-grader";
-    BUILT_AT = "2026-12-30T03:23:37.762Z";
+    BUILD_COMMIT = "93e445b1";
+    BUILD_BRANCH = "feat/guards-lane-separation";
+    BUILT_AT = "2026-12-30T04:07:46.357Z";
   }
 });
 
@@ -19913,11 +19908,14 @@ async function gradeCandidateStamps(userId, days = 90) {
        AND cs.symbol=sub.symbol AND cs.direction=sub.direction AND cs.day=sub.day`);
   return graded;
 }
-async function getCandidateStamps(userId, days = 90) {
+async function getCandidateStamps(userId, days = 90, lane) {
   const d = Math.max(1, Math.min(180, days));
+  const laneFilter = lane ? String(lane) : null;
   const out = {
     enabled: candidateStampsOn(),
     windowDays: d,
+    lane: laneFilter,
+    laneApplicable: laneFilter == null || STAMP_LANES.includes(laneFilter),
     floors: { cell: STAMP_MIN_CELL, arm: STAMP_MIN_ARM },
     totals: { stamps: 0, entered: 0, blocked: 0, warn: 0, graded: 0 },
     byLane: [],
@@ -19925,43 +19923,52 @@ async function getCandidateStamps(userId, days = 90) {
     byMtf: [],
     packs: STAMP_PACKS.map((pack) => ({ pack, known: 0, floor: STAMP_MIN_ARM, progressPct: 0 })),
     enteredVsBlocked: [],
-    verdict: "No candidate stamps yet \u2014 honest zero. Writers fire at candidate birth once this build is live.",
-    note: "Pre-gate candidate stamps: entered + blocked both sides, deduped symbol/direction/day, floors cell 30 / arm 50. Stamp/warn only \u2014 nothing here moves a gate, 88, live, auto, sizing, or AI pool. Gamma unknown (no dealer feed). CANDIDATE_STAMPS=off kills."
+    recent: [],
+    verdict: laneFilter ? `No ${laneFilter} candidate stamps yet \u2014 honest zero. Writers fire at candidate birth once this build is live.` : "No candidate stamps yet \u2014 honest zero. Writers fire at candidate birth once this build is live.",
+    note: "Pre-gate candidate stamps: entered + blocked both sides, deduped symbol/direction/day, floors cell 30 / arm 50. Stamp/warn only \u2014 nothing here moves a gate, 88, live, auto, sizing, or AI pool. Gamma unknown (no dealer feed). CANDIDATE_STAMPS=off kills." + (laneFilter ? ` Lane-filtered to ${laneFilter} only \u2014 totals/packs/gates/MTF/entered-vs-blocked/recent count no other lane.` : "")
   };
   if (!out.enabled) return out;
   try {
     await ensureCandidateStampTables();
     await gradeCandidateStamps(userId, d).catch(() => 0);
-    const w = `user_id=$1 AND stamped_at > now() - ($2 || ' days')::interval`;
-    const [tot, lanes, gates, mtfs, packs, evb] = await Promise.all([
+    const w = `user_id=$1 AND stamped_at > now() - ($2 || ' days')::interval` + (laneFilter ? ` AND lane=$3` : "");
+    const args = laneFilter ? [userId, String(d), laneFilter] : [userId, String(d)];
+    const [tot, lanes, gates, mtfs, packs, evb, recent] = await Promise.all([
       pool.query(`SELECT count(*)::int stamps,
                     count(*) FILTER (WHERE disposition='entered')::int entered,
                     count(*) FILTER (WHERE disposition='blocked')::int blocked,
                     count(*) FILTER (WHERE disposition IN ('warn','no_trade'))::int warn,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded
-                   FROM candidate_stamps WHERE ${w}`, [userId, String(d)]),
+                   FROM candidate_stamps WHERE ${w}`, args),
       pool.query(`SELECT lane, count(*)::int stamps,
                     count(*) FILTER (WHERE disposition='entered')::int entered,
                     count(*) FILTER (WHERE disposition='blocked')::int blocked
-                   FROM candidate_stamps WHERE ${w} GROUP BY lane ORDER BY stamps DESC`, [userId, String(d)]),
+                   FROM candidate_stamps WHERE ${w} GROUP BY lane ORDER BY stamps DESC`, args),
       pool.query(`SELECT binding_gate AS gate, count(*)::int n,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
                     avg(outcome_r)::float AS "avgR"
                    FROM candidate_stamps WHERE ${w} AND disposition='blocked'
-                   GROUP BY binding_gate ORDER BY n DESC LIMIT 12`, [userId, String(d)]),
+                   GROUP BY binding_gate ORDER BY n DESC LIMIT 12`, args),
       pool.query(`SELECT mtf, count(*)::int n,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
                     avg(outcome_r)::float AS "avgR"
-                   FROM candidate_stamps WHERE ${w} GROUP BY mtf ORDER BY n DESC`, [userId, String(d)]),
+                   FROM candidate_stamps WHERE ${w} GROUP BY mtf ORDER BY n DESC`, args),
       pool.query(`SELECT p AS pack, count(*)::int known
                    FROM candidate_stamps, unnest(known_packs) AS p
-                   WHERE ${w} GROUP BY p`, [userId, String(d)]),
+                   WHERE ${w} GROUP BY p`, args),
       pool.query(`SELECT disposition, count(*)::int n,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
                     avg(CASE WHEN outcome_r > 0 THEN 1.0 WHEN outcome_r IS NOT NULL THEN 0.0 END)::float AS "winRate",
                     avg(outcome_r)::float AS "avgR"
                    FROM candidate_stamps WHERE ${w}
-                   GROUP BY disposition ORDER BY n DESC`, [userId, String(d)])
+                   GROUP BY disposition ORDER BY n DESC`, args),
+      pool.query(`SELECT to_char(day,'YYYY-MM-DD') AS day, lane, symbol, direction,
+                    strategy, session, mtf, disposition,
+                    binding_gate AS "bindingGate", score, verdict,
+                    outcome_r AS "outcomeR", known_packs AS "knownPacks",
+                    stamped_at AS "stampedAt"
+                   FROM candidate_stamps WHERE ${w}
+                   ORDER BY stamped_at DESC LIMIT 12`, args)
     ]);
     out.totals = tot.rows[0];
     out.byLane = lanes.rows;
@@ -19973,7 +19980,8 @@ async function getCandidateStamps(userId, days = 90) {
       return { pack, known, floor: STAMP_MIN_ARM, progressPct: Math.min(100, Math.round(known / STAMP_MIN_ARM * 100)) };
     });
     out.enteredVsBlocked = evb.rows;
-    out.verdict = out.totals.stamps === 0 ? out.verdict : `${out.totals.stamps} deduped candidate stamps (${out.totals.entered} entered / ${out.totals.blocked} blocked / ${out.totals.warn} warn), ${out.totals.graded} graded against outcomes. Pack known counts below \u2014 cohorts claim nothing until ${STAMP_MIN_CELL} cell / ${STAMP_MIN_ARM} arm floors fill.`;
+    out.recent = recent.rows;
+    out.verdict = out.totals.stamps === 0 ? out.verdict : `${out.totals.stamps} deduped ${laneFilter ? `${laneFilter} ` : ""}candidate stamps (${out.totals.entered} entered / ${out.totals.blocked} blocked / ${out.totals.warn} warn), ${out.totals.graded} graded against outcomes. Pack known counts below \u2014 cohorts claim nothing until ${STAMP_MIN_CELL} cell / ${STAMP_MIN_ARM} arm floors fill.`;
   } catch {
   }
   return out;
@@ -20006,32 +20014,33 @@ async function getBlueprint(userId, days = 90, lane) {
   try {
     await ensureCandidateStampTables();
     await gradeCandidateStamps(userId, d).catch(() => 0);
-    const laneSql = lane && STAMP_LANES.includes(lane) ? ` AND lane='${lane}'` : "";
-    const w = `user_id=$1 AND stamped_at > now() - ($2 || ' days')::interval AND packs ? 'blueprint'${laneSql}`;
+    const laneOk = lane && STAMP_LANES.includes(lane) ? lane : null;
+    const w = `user_id=$1 AND stamped_at > now() - ($2 || ' days')::interval AND packs ? 'blueprint'` + (laneOk ? ` AND lane=$3` : "");
+    const args = laneOk ? [userId, String(d), laneOk] : [userId, String(d)];
     const completeSql = `(packs->'blueprint'->>'complete') = 'true'`;
     const [tot, cohorts, lanes, missing, recent] = await Promise.all([
       pool.query(`SELECT count(*)::int stamps,
                     count(*) FILTER (WHERE ${completeSql})::int complete,
                     count(*) FILTER (WHERE NOT ${completeSql})::int incomplete,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded
-                   FROM candidate_stamps WHERE ${w}`, [userId, String(d)]),
+                   FROM candidate_stamps WHERE ${w}`, args),
       pool.query(`SELECT CASE WHEN ${completeSql} THEN 'complete' ELSE 'incomplete' END AS cohort,
                     count(*)::int n,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
                     avg(CASE WHEN outcome_r > 0 THEN 1.0 WHEN outcome_r IS NOT NULL THEN 0.0 END)::float AS "winRate",
                     avg(outcome_r)::float AS "avgR"
-                   FROM candidate_stamps WHERE ${w} GROUP BY cohort ORDER BY cohort`, [userId, String(d)]),
+                   FROM candidate_stamps WHERE ${w} GROUP BY cohort ORDER BY cohort`, args),
       pool.query(`SELECT lane, count(*)::int n,
                     count(*) FILTER (WHERE ${completeSql})::int complete,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded
-                   FROM candidate_stamps WHERE ${w} GROUP BY lane ORDER BY n DESC`, [userId, String(d)]),
+                   FROM candidate_stamps WHERE ${w} GROUP BY lane ORDER BY n DESC`, args),
       pool.query(`SELECT m AS field, count(*)::int n
                    FROM candidate_stamps, jsonb_array_elements_text(packs->'blueprint'->'missing') AS m
-                   WHERE ${w} GROUP BY m ORDER BY n DESC`, [userId, String(d)]),
+                   WHERE ${w} GROUP BY m ORDER BY n DESC`, args),
       pool.query(`SELECT to_char(day,'YYYY-MM-DD') AS day, lane, symbol, direction, disposition,
                     binding_gate AS "bindingGate", outcome_r AS "outcomeR",
                     packs->'blueprint' AS "blueprintPack"
-                   FROM candidate_stamps WHERE ${w} ORDER BY stamped_at DESC LIMIT 12`, [userId, String(d)])
+                   FROM candidate_stamps WHERE ${w} ORDER BY stamped_at DESC LIMIT 12`, args)
     ]);
     out.totals = tot.rows[0];
     out.cohorts = cohorts.rows.map((r) => ({ ...r, floorMet: r.graded >= STAMP_MIN_CELL }));
@@ -20166,6 +20175,8 @@ async function getAsianShadow(userId, days = 90) {
   const out = {
     enabled: asianShadowOn(),
     windowDays: d,
+    lane: "fx",
+    laneApplicable: true,
     pairs: ASIAN_PAIRS,
     excluded: ASIAN_EXCLUDED,
     windowUtc: ASIAN_WINDOW_UTC,
@@ -45983,9 +45994,10 @@ function logGuard(userId, kind, symbol, detail, data, engine = "fx") {
     }
   })();
 }
-async function guardFireRates(userId, days = 7) {
+async function guardFireRates(userId, days = 7, engine) {
   await ensure();
   const d = Math.max(1, Math.min(90, days));
+  const engineFilter = engine ? String(engine) : null;
   const { rows } = await pool.query(
     `SELECT e.engine, e.kind,
             count(*) FILTER (WHERE e.created_at > now() - ($2 || ' days')::interval)::int AS fires,
@@ -45996,11 +46008,12 @@ async function guardFireRates(userId, days = 7) {
               GROUP BY e2.symbol ORDER BY count(*) DESC LIMIT 1) AS top_symbol
        FROM engine_guard_events e
       WHERE e.user_id = $1 AND e.created_at > now() - (2 * ($2 || ' days')::interval)
+        ${engineFilter ? "AND e.engine = $3" : ""}
       GROUP BY e.engine, e.kind
       ORDER BY fires DESC`,
-    [userId, String(d)]
+    engineFilter ? [userId, String(d), engineFilter] : [userId, String(d)]
   );
-  return { days: d, rates: rows };
+  return { days: d, engine: engineFilter, rates: rows };
 }
 function recordBlockedTrade(userId, kind, symbol, plan, detail) {
   if (process.env.GUARD_COUNTERFACTUALS === "off") return;
@@ -46073,8 +46086,9 @@ function recordBlockedTrade(userId, kind, symbol, plan, detail) {
     }
   })();
 }
-async function guardCounterfactuals(userId, days = 30) {
+async function guardCounterfactuals(userId, days = 30, engine) {
   const d = Math.max(1, Math.min(90, days));
+  const engineFilter = engine ? String(engine) : null;
   try {
     const { ensureFxModelTables: ensureFxModelTables2 } = await Promise.resolve().then(() => (init_fx_models(), fx_models_exports));
     await ensureFxModelTables2();
@@ -46089,22 +46103,42 @@ async function guardCounterfactuals(userId, days = 30) {
               avg(r_multiple) FILTER (WHERE result IN ('WIN','LOSS','EXPIRED'))::float AS avg_r
          FROM fx_model_decisions
         WHERE user_id = $1 AND source = 'guard_block' AND created_at > now() - ($2 || ' days')::interval
+          ${engineFilter ? "AND engine = $3" : ""}
         GROUP BY 1 ORDER BY resolved DESC, recorded DESC`,
-      [userId, String(d)]
+      engineFilter ? [userId, String(d), engineFilter] : [userId, String(d)]
     );
-    return { days: d, guards: rows };
+    return { days: d, engine: engineFilter, guards: rows };
   } catch {
-    return { days: d, guards: [] };
+    return { days: d, engine: engineFilter, guards: [] };
   }
 }
-async function recentGuardEvents(userId, limit = 100, kinds) {
+async function recentGuardEvents(userId, limit = 100, kinds, engine) {
   await ensure();
   const _k = (kinds || []).filter((k2) => /^[a-z_]{1,40}$/.test(k2));
+  const engineFilter = engine ? String(engine) : null;
+  const lim = Math.min(500, Math.max(1, limit));
+  const evWhere = ["user_id=$1"];
+  const evArgs = [userId, lim];
+  if (_k.length) {
+    evArgs.push(_k);
+    evWhere.push(`kind = ANY($${evArgs.length})`);
+  }
+  if (engineFilter) {
+    evArgs.push(engineFilter);
+    evWhere.push(`engine = $${evArgs.length}`);
+  }
+  const sumArgs = engineFilter ? [userId, engineFilter] : [userId];
   const [ev, sum] = await Promise.all([
-    _k.length ? pool.query(`SELECT id, engine, kind, symbol, detail, created_at FROM engine_guard_events WHERE user_id=$1 AND kind = ANY($3) ORDER BY created_at DESC LIMIT $2`, [userId, Math.min(500, Math.max(1, limit)), _k]) : pool.query(`SELECT id, engine, kind, symbol, detail, created_at FROM engine_guard_events WHERE user_id=$1 ORDER BY created_at DESC LIMIT $2`, [userId, Math.min(500, Math.max(1, limit))]),
-    pool.query(`SELECT kind, count(*)::int AS n, max(created_at) AS last FROM engine_guard_events WHERE user_id=$1 AND created_at > now() - interval '7 days' GROUP BY kind ORDER BY n DESC`, [userId])
+    pool.query(
+      `SELECT id, engine, kind, symbol, detail, created_at FROM engine_guard_events WHERE ${evWhere.join(" AND ")} ORDER BY created_at DESC LIMIT $2`,
+      evArgs
+    ),
+    pool.query(
+      `SELECT kind, count(*)::int AS n, max(created_at) AS last FROM engine_guard_events WHERE user_id=$1 AND created_at > now() - interval '7 days'${engineFilter ? " AND engine = $2" : ""} GROUP BY kind ORDER BY n DESC`,
+      sumArgs
+    )
   ]);
-  return { events: ev.rows, summary: sum.rows };
+  return { engine: engineFilter, events: ev.rows, summary: sum.rows };
 }
 var ensured4;
 var init_guard_events = __esm({
@@ -65215,7 +65249,9 @@ var init_experiment_registry = __esm({
 var hy41_shadow_exports = {};
 __export(hy41_shadow_exports, {
   HY41_CONFIRM_INFLATION_PP: () => HY41_CONFIRM_INFLATION_PP,
+  HY41_GLOBAL_SURFACES: () => HY41_GLOBAL_SURFACES,
   HY41_JSON_FLOOR_PCT: () => HY41_JSON_FLOOR_PCT,
+  HY41_LANE_SURFACES: () => HY41_LANE_SURFACES,
   HY41_MIN_PAIRED: () => HY41_MIN_PAIRED,
   HY41_MODEL: () => HY41_MODEL,
   HY41_P95_BUDGET_MS: () => HY41_P95_BUDGET_MS,
@@ -65561,28 +65597,44 @@ function hy41Drift(surface, recent, prior) {
     alerts.push(`provider changed ${prov(prior)} \u2192 ${prov(recent)}`);
   return { surface, recentN: recent.length, priorN: prior.length, alerts, status: alerts.length ? "drift" : "stable", recent: R, prior: P };
 }
-async function getHy41Shadow(userId, days = 90) {
+async function getHy41Shadow(userId, days = 90, lane) {
   const d = Math.max(1, Math.min(180, days));
+  const laneFilter = lane ? String(lane) : null;
+  const laneSurfaces = laneFilter ? HY41_LANE_SURFACES[laneFilter] ?? null : null;
+  const laneApplicable = laneFilter == null || laneSurfaces != null && laneSurfaces.length > 0;
   const base = {
     enabled: hy41ShadowOn(),
     windowDays: d,
     model: HY41_MODEL,
+    lane: laneFilter,
+    laneApplicable,
+    globalExcluded: 0,
     capCentsPerDay: hy41DailyCapCents(),
     spentTodayCents: 0,
     pricing: HY41_PRICING,
     savingsPromoPct: savingsPct("hyPromo"),
     savingsListPct: savingsPct("hyList"),
     floors: { pairedDecisive: HY41_MIN_PAIRED, jsonValidPct: HY41_JSON_FLOOR_PCT, p95Ms: HY41_P95_BUDGET_MS },
-    surfaces: HY41_SURFACES,
+    surfaces: laneFilter ? HY41_SURFACES.filter((s2) => (laneSurfaces ?? []).includes(s2.surface)) : HY41_SURFACES,
     bySurface: [],
     drift: [],
-    verdict: "No paired shadow verdicts yet \u2014 honest zero, nothing claimed.",
-    note: "Hy4.1 flash shadow only: offline replay (reconstructed prompts, labeled) + capped parallel shadow on already-bought candidates, schema-locked, temp 0, reasoning off; never gates/rescues/switches any surface; HY41_SHADOW=off kills, HY41_SHADOW_CAP_CENTS sets daily cap"
+    verdict: laneFilter && !laneApplicable ? `${laneFilter} lane: no Hy4.1 surface for this engine \u2014 honest zero, not applicable, nothing claimed.` : "No paired shadow verdicts yet \u2014 honest zero, nothing claimed.",
+    note: "Hy4.1 flash shadow only: offline replay (reconstructed prompts, labeled) + capped parallel shadow on already-bought candidates, schema-locked, temp 0, reasoning off; never gates/rescues/switches any surface; HY41_SHADOW=off kills, HY41_SHADOW_CAP_CENTS sets daily cap" + (laneFilter ? `; lane-filtered to ${laneFilter} surfaces only (${(laneSurfaces ?? []).join(", ") || "none"}) \u2014 global/app surfaces (${HY41_GLOBAL_SURFACES.join(", ")}) and other engines excluded, global rows counted in globalExcluded; daily cap itself is app-wide, spentTodayCents is this lane only` : "")
   };
   if (!base.enabled) return base;
   try {
-    base.spentTodayCents = Math.round(await hy41SpentTodayCents() * 100) / 100;
-    const { rows } = await pool.query(
+    if (laneFilter) {
+      const { rows: spent } = await pool.query(
+        `SELECT coalesce(sum(cost_cents),0) AS c FROM hy41_shadow_verdicts
+          WHERE surface = ANY($1::text[])
+            AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC')`,
+        [laneSurfaces ?? []]
+      );
+      base.spentTodayCents = Math.round(Number(spent[0]?.c || 0) * 100) / 100;
+    } else {
+      base.spentTodayCents = Math.round(await hy41SpentTodayCents() * 100) / 100;
+    }
+    const { rows: allRows } = await pool.query(
       `SELECT surface, mode, baseline_confirmed, hy_confirmed, json_valid,
               schema_valid, invented_levels, decisive, agree, latency_ms, cost_cents, provider_returned, created_at
          FROM hy41_shadow_verdicts
@@ -65590,6 +65642,11 @@ async function getHy41Shadow(userId, days = 90) {
           AND created_at > now() - ($2 || ' days')::interval`,
       [userId, String(d)]
     );
+    const allLaneSurfaces = new Set(Object.values(HY41_LANE_SURFACES).flat());
+    const rows = laneFilter ? allRows.filter((r) => (laneSurfaces ?? []).includes(r.surface)) : allRows;
+    if (laneFilter) {
+      base.globalExcluded = allRows.filter((r) => HY41_GLOBAL_SURFACES.includes(r.surface) || !allLaneSurfaces.has(r.surface)).length;
+    }
     const groups = /* @__PURE__ */ new Map();
     for (const r of rows) {
       const k2 = `${r.surface}|${r.mode}`;
@@ -65635,11 +65692,15 @@ async function getHy41Shadow(userId, days = 90) {
     if (base.bySurface.length) {
       const fx = base.bySurface.filter((s2) => s2.surface === "fx_vision_confirmation");
       const dec = fx.reduce((s2, x) => s2 + x.decisive, 0);
-      base.verdict = (driftAlerts.length ? `DRIFT ALERT \u2014 ${driftAlerts.join("; ")}. ` : "") + `FX vision paired decisive ${dec}/${HY41_MIN_PAIRED} across replay+parallel; spent today ${base.spentTodayCents}\xA2 of ${base.capCentsPerDay}\xA2 cap. Promo savings ${base.savingsPromoPct}% vs mini (list ${base.savingsListPct}%) \u2014 price only, quality unproven until floors hit. No surface switched.`;
+      const laneDec = base.bySurface.reduce((s2, x) => s2 + x.decisive, 0);
+      base.verdict = (driftAlerts.length ? `DRIFT ALERT \u2014 ${driftAlerts.join("; ")}. ` : "") + (laneFilter ? `${laneFilter} lane paired decisive ${laneDec}/${HY41_MIN_PAIRED} across replay+parallel (${(laneSurfaces ?? []).join(", ")} only; ${base.globalExcluded} global/app verdicts excluded); spent today ${base.spentTodayCents}\xA2 on this lane of ${base.capCentsPerDay}\xA2 app-wide cap. Promo savings ${base.savingsPromoPct}% vs mini (list ${base.savingsListPct}%) \u2014 price only, quality unproven until floors hit. No surface switched.` : `FX vision paired decisive ${dec}/${HY41_MIN_PAIRED} across replay+parallel; spent today ${base.spentTodayCents}\xA2 of ${base.capCentsPerDay}\xA2 cap. Promo savings ${base.savingsPromoPct}% vs mini (list ${base.savingsListPct}%) \u2014 price only, quality unproven until floors hit. No surface switched.`);
+    } else if (laneFilter && laneApplicable && base.globalExcluded > 0) {
+      base.verdict = `${laneFilter} lane: no paired shadow verdicts on this engine's surfaces yet \u2014 honest zero (${base.globalExcluded} global/app verdicts excluded, not counted here). Nothing claimed.`;
     }
   } catch {
   }
   for (const s2 of HY41_SURFACES) {
+    if (laneFilter && !(laneSurfaces ?? []).includes(s2.surface)) continue;
     try {
       await registerTrial({
         userId,
@@ -65669,7 +65730,7 @@ function hy41Health() {
     note: "Hy4.1 flash shadow test: offline replay + capped parallel shadow, schema-locked, never gates/live; HY41_SHADOW=off kills"
   };
 }
-var hy41ShadowOn, HY41_MODEL, HY41_STRATEGY, HY41_MIN_PAIRED, HY41_JSON_FLOOR_PCT, HY41_P95_BUDGET_MS, HY41_CONFIRM_INFLATION_PP, hy41DailyCapCents, HY41_PRICING, HY41_SURFACES, HY41_VERDICT_SCHEMA, _ensured21, promptHash;
+var hy41ShadowOn, HY41_MODEL, HY41_STRATEGY, HY41_MIN_PAIRED, HY41_JSON_FLOOR_PCT, HY41_P95_BUDGET_MS, HY41_CONFIRM_INFLATION_PP, hy41DailyCapCents, HY41_PRICING, HY41_SURFACES, HY41_VERDICT_SCHEMA, _ensured21, promptHash, HY41_LANE_SURFACES, HY41_GLOBAL_SURFACES;
 var init_hy41_shadow = __esm({
   "server/services/hy41-shadow.ts"() {
     "use strict";
@@ -65720,6 +65781,19 @@ var init_hy41_shadow = __esm({
     _ensured21 = null;
     promptHash = (system, user) => createHash3("sha256").update(`${system}
 ${user}`).digest("hex").slice(0, 32);
+    HY41_LANE_SURFACES = {
+      fx: ["fx_vision_confirmation", "breakout_vision_fallback"],
+      kalshi_perp: ["kalshi_perp_ai_judge"],
+      crypto: ["crypto_ai_confirmation"],
+      sol: []
+    };
+    HY41_GLOBAL_SURFACES = [
+      "chart_analysis",
+      "content_generation",
+      "abba_chat_strategy",
+      "watch_plans",
+      "lead_hunter_persona"
+    ];
   }
 });
 
@@ -81405,14 +81479,22 @@ __export(watchdog_split_exports, {
 function watchdogSplitOn() {
   return process.env.WATCHDOG_SPLIT !== "off";
 }
+function normalizeLane(lane) {
+  if (lane == null) return { requested: null, valid: null, invalid: false };
+  const s2 = String(lane).trim().toLowerCase().slice(0, 32);
+  if (!s2) return { requested: null, valid: null, invalid: false };
+  return GUARDS_LANE_SET.has(s2) ? { requested: s2, valid: s2, invalid: false } : { requested: s2, valid: null, invalid: true };
+}
 function classifyGuardKind(kind) {
   const k2 = String(kind || "").toLowerCase();
   if (WARN_INFO_EXCEPTIONS.has(k2)) return "warn_info";
   if (k2.endsWith("_skip") || k2.endsWith("_block")) return "entry_block";
   return "warn_info";
 }
-function emptyWatchdogSplit(enabled2 = watchdogSplitOn()) {
+function emptyWatchdogSplit(enabled2 = watchdogSplitOn(), lane = null, laneApplicable = true) {
   return {
+    lane,
+    laneApplicable,
     enabled: enabled2,
     windowHours: 24,
     guardEventsTotal: 0,
@@ -81435,25 +81517,38 @@ function splitKindCounts(rows) {
     topWarnInfoKinds: warn.slice(0, 8)
   };
 }
-async function getWatchdogSplit(userId) {
-  if (!watchdogSplitOn()) return emptyWatchdogSplit(false);
-  const out = emptyWatchdogSplit(true);
+async function getWatchdogSplit(userId, lane) {
+  const ln = normalizeLane(lane);
+  const validLane = ln.valid;
+  if (ln.invalid) return emptyWatchdogSplit(watchdogSplitOn(), ln.requested, false);
+  if (!watchdogSplitOn()) return emptyWatchdogSplit(false, ln.requested, true);
+  const out = emptyWatchdogSplit(true, ln.requested, true);
   try {
-    const { rows } = userId == null ? await pool.query(
+    const { rows } = validLane == null ? userId == null ? await pool.query(
       `SELECT kind, count(*)::int AS n FROM engine_guard_events
-            WHERE engine='fx' AND created_at > now() - interval '24 hours'
-            GROUP BY kind ORDER BY n DESC`
+              WHERE engine='fx' AND created_at > now() - interval '24 hours'
+              GROUP BY kind ORDER BY n DESC`
     ) : await pool.query(
       `SELECT kind, count(*)::int AS n FROM engine_guard_events
-            WHERE engine='fx' AND user_id=$1 AND created_at > now() - interval '24 hours'
-            GROUP BY kind ORDER BY n DESC`,
+              WHERE engine='fx' AND user_id=$1 AND created_at > now() - interval '24 hours'
+              GROUP BY kind ORDER BY n DESC`,
       [userId]
+    ) : userId == null ? await pool.query(
+      `SELECT kind, count(*)::int AS n FROM engine_guard_events
+              WHERE engine = ANY($1::text[]) AND created_at > now() - interval '24 hours'
+              GROUP BY kind ORDER BY n DESC`,
+      [GUARD_ENGINE_LABELS[validLane]]
+    ) : await pool.query(
+      `SELECT kind, count(*)::int AS n FROM engine_guard_events
+              WHERE engine = ANY($2::text[]) AND user_id=$1 AND created_at > now() - interval '24 hours'
+              GROUP BY kind ORDER BY n DESC`,
+      [userId, GUARD_ENGINE_LABELS[validLane]]
     );
     Object.assign(out, splitKindCounts(rows));
     out.guardEventsTotal = out.entryBlocks + out.warnInfo;
   } catch {
   }
-  try {
+  if (validLane == null || validLane === "fx") try {
     const params = userId == null ? [] : [userId];
     const where = userId == null ? "" : "AND user_id=$1";
     const markerParams = NO_MODEL_REASONING_PATTERNS.map((p2) => {
@@ -81538,9 +81633,12 @@ function aggregateGateCalibration(taken, blocked) {
   }).sort((a, b2) => b2.blockedResolved - a.blockedResolved || b2.blockedRecorded - a.blockedRecorded);
   return { takenDeduped: takenScored.length, takenWins, takenAvgR, gates };
 }
-async function getShadowGateCalibration(userId, days = 90) {
+async function getShadowGateCalibration(userId, days = 90, lane) {
   const d = Math.max(1, Math.min(90, days));
+  const ln = normalizeLane(lane);
   const base = {
+    lane: ln.requested,
+    laneApplicable: !ln.invalid && (ln.valid == null || ln.valid === "fx"),
     enabled: watchdogSplitOn(),
     windowDays: d,
     dedupe: "symbol/direction/day (blocked also per gate), first row wins",
@@ -81550,7 +81648,7 @@ async function getShadowGateCalibration(userId, days = 90) {
     floors: { minTaken: GC_MIN_TAKEN, minBlocked: GC_MIN_BLOCKED, minBand: GC_MIN_BAND_N },
     gates: []
   };
-  if (!base.enabled) return base;
+  if (!base.enabled || !base.laneApplicable) return base;
   try {
     const [takenRes, blockedRes] = await Promise.all([
       pool.query(
@@ -81567,10 +81665,11 @@ async function getShadowGateCalibration(userId, days = 90) {
                 coalesce(context->>'guard','unknown') AS gate, confidence, result, r_multiple
            FROM fx_model_decisions
           WHERE user_id=$1 AND source='guard_block' AND mode='blocked'
+            ${ln.valid === "fx" ? "AND engine=$3" : ""}
             AND created_at > now() - ($2 || ' days')::interval
           ORDER BY upper(symbol), upper(coalesce(direction,'')), (created_at AT TIME ZONE 'UTC')::date,
                    coalesce(context->>'guard','unknown'), created_at ASC`,
-        [userId, String(d)]
+        [userId, String(d), ...ln.valid === "fx" ? ["fx"] : []]
       ).catch(() => ({ rows: [] }))
     ]);
     const taken = takenRes.rows.map((r) => ({
@@ -81589,13 +81688,20 @@ async function getShadowGateCalibration(userId, days = 90) {
   }
   return base;
 }
-var WARN_INFO_EXCEPTIONS, emptyVerdicts;
+var GUARDS_LANE_SET, GUARD_ENGINE_LABELS, WARN_INFO_EXCEPTIONS, emptyVerdicts;
 var init_watchdog_split = __esm({
   "server/services/watchdog-split.ts"() {
     "use strict";
     init_db();
     init_gate_calibration();
     init_verdict_feed();
+    GUARDS_LANE_SET = /* @__PURE__ */ new Set(["fx", "kalshi_perp", "sol", "crypto"]);
+    GUARD_ENGINE_LABELS = {
+      fx: ["fx"],
+      kalshi_perp: ["kalshi_perp", "kalshi"],
+      sol: ["sol"],
+      crypto: ["crypto"]
+    };
     WARN_INFO_EXCEPTIONS = /* @__PURE__ */ new Set([
       "brain_block_thin_data",
       // "not blocking (needs N)" — stood down
@@ -92173,6 +92279,12 @@ __export(ruler_audit_exports, {
   trapType: () => trapType,
   usdExposure: () => usdExposure
 });
+function normalizeLane2(lane) {
+  if (lane == null) return { requested: null, valid: null, invalid: false };
+  const s2 = String(lane).trim().toLowerCase().slice(0, 32);
+  if (!s2) return { requested: null, valid: null, invalid: false };
+  return GUARDS_LANE_SET2.has(s2) ? { requested: s2, valid: s2, invalid: false } : { requested: s2, valid: null, invalid: true };
+}
 function fxSession(hourUtc, stored) {
   if (hourUtc != null && Number.isFinite(Number(hourUtc))) {
     const h = (Math.floor(Number(hourUtc)) % 24 + 24) % 24;
@@ -92312,13 +92424,15 @@ function stampMacroAlignment(lane, symbol, dxyTrend, btcTrend) {
   )).then(() => void 0).catch(() => {
   });
 }
-async function getRulerAudit(userId, days = 90) {
+async function getRulerAudit(userId, days = 90, lane) {
   const d = Math.max(1, Math.min(180, days));
-  const out = emptyReport(d);
-  if (!out.enabled) return out;
+  const ln = normalizeLane2(lane);
+  const applicable = !ln.invalid && (ln.valid == null || ln.valid === "fx" || ln.valid === "kalshi_perp");
+  const out = emptyReport(d, ln.requested, applicable);
+  if (!out.enabled || !applicable) return out;
   const rows = [];
   const blocked = [];
-  try {
+  if (ln.valid == null || ln.valid === "fx") try {
     const { rows: fx } = await pool.query(
       `SELECT symbol, direction, realised_rr AS r, session, hour_utc, hold_regime,
               adx_value, confluence_grade, coalesce(strategy_mode,'fx_live') AS strategy,
@@ -92344,7 +92458,7 @@ async function getRulerAudit(userId, days = 90) {
     });
   } catch {
   }
-  try {
+  if (ln.valid == null || ln.valid === "kalshi_perp") try {
     const { rows: kp } = await pool.query(
       `SELECT t.strategy, t.ticker AS symbol, t.direction, t.r_multiple AS r,
               t.variant_id, c.h1_trend, c.h4_trend, c.atr_pct, c.hour_utc,
@@ -92374,17 +92488,18 @@ async function getRulerAudit(userId, days = 90) {
     });
   } catch {
   }
-  try {
+  if (ln.valid == null || ln.valid === "fx") try {
     const { rows: dec } = await pool.query(
       `SELECT symbol, direction, r_multiple AS r, session, model AS strategy, setup,
               context, mode, (created_at AT TIME ZONE 'UTC')::date::text AS day,
               extract(hour FROM created_at AT TIME ZONE 'UTC')::int AS hour_utc
          FROM fx_model_decisions
-        WHERE user_id=$1 AND r_multiple IS NOT NULL
+        WHERE user_id=$1 ${ln.valid === "fx" ? "AND engine=$3" : ""}
+          AND r_multiple IS NOT NULL
           AND upper(coalesce(result,'')) IN ('WIN','LOSS','EXPIRED')
           AND created_at > now() - ($2 || ' days')::interval
         ORDER BY created_at ASC`,
-      [userId, String(d)]
+      [userId, String(d), ...ln.valid === "fx" ? ["fx"] : []]
     );
     for (const x of dec) {
       const ctx = x.context && typeof x.context === "object" ? x.context : {};
@@ -92428,10 +92543,10 @@ async function getRulerAudit(userId, days = 90) {
   let registered = 0;
   for (const h of candidates.slice(0, 20)) {
     try {
-      const [lane, strategy] = h.key.split(":");
+      const [lane2, strategy] = h.key.split(":");
       if (await registerTrial({
         userId,
-        lane,
+        lane: lane2,
         strategy,
         kind: "ruler_hypothesis",
         variantKey: h.key,
@@ -92461,7 +92576,7 @@ function rulerAuditHealth() {
     note: "shadow audit pack: regime/session matrix, grade separation, entry arms, macro warn, failed setups, hypothesis feeder, asian/overnight \u2014 read-only, RULER_AUDIT=off kills"
   };
 }
-var rulerAuditOn, RULER_MIN_CELL, RULER_MIN_ARM, RULER_GRADE_SEP_R, r32, winsor, _ensured22, emptyReport;
+var rulerAuditOn, RULER_MIN_CELL, RULER_MIN_ARM, RULER_GRADE_SEP_R, GUARDS_LANE_SET2, r32, winsor, _ensured22, emptyReport;
 var init_ruler_audit = __esm({
   "server/services/ruler-audit.ts"() {
     "use strict";
@@ -92472,10 +92587,13 @@ var init_ruler_audit = __esm({
     RULER_MIN_CELL = 30;
     RULER_MIN_ARM = 50;
     RULER_GRADE_SEP_R = 0.2;
+    GUARDS_LANE_SET2 = /* @__PURE__ */ new Set(["fx", "kalshi_perp", "sol", "crypto"]);
     r32 = (v2) => v2 == null ? null : Math.round(v2 * 1e3) / 1e3;
     winsor = (r) => Math.max(-2, Math.min(5, r));
     _ensured22 = null;
-    emptyReport = (days) => ({
+    emptyReport = (days, lane = null, laneApplicable = true) => ({
+      lane,
+      laneApplicable,
       enabled: rulerAuditOn(),
       windowDays: days,
       dedupe: "lane/strategy/symbol/direction/day, first row wins; R winsorized [-2,+5]",
@@ -92510,6 +92628,12 @@ __export(gold_aplus_exports, {
   smtAlignment: () => smtAlignment,
   stampGoldCandidate: () => stampGoldCandidate
 });
+function normalizeLane3(lane) {
+  if (lane == null) return { requested: null, valid: null, invalid: false };
+  const s2 = String(lane).trim().toLowerCase().slice(0, 32);
+  if (!s2) return { requested: null, valid: null, invalid: false };
+  return GUARDS_LANE_SET3.has(s2) ? { requested: s2, valid: s2, invalid: false } : { requested: s2, valid: null, invalid: true };
+}
 function scoreGoldChecklist(input) {
   const c = input.context && typeof input.context === "object" ? input.context : {};
   const smc = String(input.smcVerdict ?? c.smc_verdict ?? c.smc ?? "").toUpperCase();
@@ -92613,10 +92737,15 @@ function stampGoldCandidate(input) {
   )).then(() => void 0).catch(() => {
   });
 }
-async function getGoldAplus(userId, days = 90) {
+async function getGoldAplus(userId, days = 90, lane) {
   const d = Math.max(1, Math.min(180, days));
-  const out = emptyReport2(d);
-  if (!out.enabled) return out;
+  const ln = normalizeLane3(lane);
+  const applicable = !ln.invalid && (ln.valid == null || ln.valid === "fx");
+  const out = emptyReport2(d, ln.requested, applicable);
+  if (!applicable) {
+    out.verdict = `Gold A+ is an FX-lane pack \u2014 no ${ln.requested} source; honest zero, nothing claimed.`;
+  }
+  if (!out.enabled || !applicable) return out;
   const rows = [];
   const mkRow = (p2) => ({
     lane: "fx",
@@ -92674,10 +92803,11 @@ async function getGoldAplus(userId, days = 90) {
       `SELECT direction, r_multiple AS r, context, setup,
               (created_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_model_decisions
-        WHERE user_id=$1 AND upper(symbol) LIKE 'XAU%'
+        WHERE user_id=$1 ${ln.valid === "fx" ? "AND engine=$3" : ""}
+          AND upper(symbol) LIKE 'XAU%'
           AND created_at > now() - ($2 || ' days')::interval
         ORDER BY created_at ASC`,
-      [userId, String(d)]
+      [userId, String(d), ...ln.valid === "fx" ? ["fx"] : []]
     );
     candidates = dec.length;
     for (const x of dec) {
@@ -92762,7 +92892,7 @@ function goldAplusHealth() {
     note: "gold A+ checklist shadow: 10-item XAUUSD scorer, sweep\u2192shift\u2192hunt\u2192IFVG sequence, SMT warn-only, 1m arm, Telegram grade hook \u2014 read-only, GOLD_APLUS=off kills"
   };
 }
-var goldAplusOn, GOLD_MIN_CELL, GOLD_MIN_ARM, GOLD_CHECKLIST, boolItem, ctxBool, GOLD_SEQUENCE, _ensured23, emptyReport2;
+var goldAplusOn, GUARDS_LANE_SET3, GOLD_MIN_CELL, GOLD_MIN_ARM, GOLD_CHECKLIST, boolItem, ctxBool, GOLD_SEQUENCE, _ensured23, emptyReport2;
 var init_gold_aplus = __esm({
   "server/services/gold-aplus.ts"() {
     "use strict";
@@ -92770,6 +92900,7 @@ var init_gold_aplus = __esm({
     init_ruler_audit();
     init_experiment_registry();
     goldAplusOn = () => process.env.GOLD_APLUS !== "off";
+    GUARDS_LANE_SET3 = /* @__PURE__ */ new Set(["fx", "kalshi_perp", "sol", "crypto"]);
     GOLD_MIN_CELL = 30;
     GOLD_MIN_ARM = 50;
     GOLD_CHECKLIST = [
@@ -92791,7 +92922,9 @@ var init_gold_aplus = __esm({
     };
     GOLD_SEQUENCE = ["sweep", "shift", "second_hunt", "ifvg"];
     _ensured23 = null;
-    emptyReport2 = (days) => ({
+    emptyReport2 = (days, lane = null, laneApplicable = true) => ({
+      lane,
+      laneApplicable,
       enabled: goldAplusOn(),
       windowDays: days,
       strategy: "gold_continuation",
@@ -92826,6 +92959,12 @@ __export(london_macro_exports, {
   nyFollowThrough: () => nyFollowThrough,
   stampLondonMacro: () => stampLondonMacro
 });
+function normalizeLane4(lane) {
+  if (lane == null) return { requested: null, valid: null, invalid: false };
+  const s2 = String(lane).trim().toLowerCase().slice(0, 32);
+  if (!s2) return { requested: null, valid: null, invalid: false };
+  return GUARDS_LANE_SET4.has(s2) ? { requested: s2, valid: s2, invalid: false } : { requested: s2, valid: null, invalid: true };
+}
 function etMinutes(at) {
   if (at == null) return null;
   const d = at instanceof Date ? at : new Date(at);
@@ -92922,10 +93061,15 @@ function stampLondonMacro(input) {
   )).then(() => void 0).catch(() => {
   });
 }
-async function getLondonMacro(userId, days = 90) {
+async function getLondonMacro(userId, days = 90, lane) {
   const d = Math.max(1, Math.min(180, days));
-  const out = emptyReport3(d);
-  if (!out.enabled) return out;
+  const ln = normalizeLane4(lane);
+  const applicable = !ln.invalid && (ln.valid == null || ln.valid === "fx" || ln.valid === "kalshi_perp");
+  const out = emptyReport3(d, ln.requested, applicable);
+  if (!applicable) {
+    out.verdict = `London Macro has no ${ln.requested} source \u2014 honest zero, nothing claimed.`;
+  }
+  if (!out.enabled || !applicable) return out;
   const rows = [];
   const mkRow = (p2) => {
     const { at, asia, ...rest } = p2;
@@ -92951,7 +93095,7 @@ async function getLondonMacro(userId, days = 90) {
       ...rest
     };
   };
-  try {
+  if (ln.valid == null || ln.valid === "fx") try {
     const { rows: fx } = await pool.query(
       `SELECT symbol, direction, realised_rr AS r, entry_price,
               coalesce(strategy_mode,'fx_live') AS strategy,
@@ -92975,14 +93119,15 @@ async function getLondonMacro(userId, days = 90) {
   } catch {
   }
   let candidates = 0;
-  try {
+  if (ln.valid == null || ln.valid === "fx") try {
     const { rows: dec } = await pool.query(
       `SELECT symbol, direction, r_multiple AS r, context, created_at,
               (created_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_model_decisions
-        WHERE user_id=$1 AND created_at > now() - ($2 || ' days')::interval
+        WHERE user_id=$1 ${ln.valid === "fx" ? "AND engine=$3" : ""}
+          AND created_at > now() - ($2 || ' days')::interval
         ORDER BY created_at ASC`,
-      [userId, String(d)]
+      [userId, String(d), ...ln.valid === "fx" ? ["fx"] : []]
     );
     candidates = dec.length;
     for (const x of dec) {
@@ -93021,7 +93166,7 @@ async function getLondonMacro(userId, days = 90) {
     (r) => `fx:${r.follow}`,
     MACRO_MIN_ARM
   );
-  try {
+  if (ln.valid == null || ln.valid === "kalshi_perp") try {
     const { rows: kp } = await pool.query(
       `SELECT strategy, ticker AS symbol, direction, r_multiple AS r, opened_at,
               (opened_at AT TIME ZONE 'UTC')::date::text AS day
@@ -93050,7 +93195,7 @@ async function getLondonMacro(userId, days = 90) {
     );
   } catch {
   }
-  try {
+  if (ln.valid == null || ln.valid === "fx") try {
     await registerTrial({
       userId,
       lane: "fx",
@@ -93066,6 +93211,9 @@ async function getLondonMacro(userId, days = 90) {
   }
   const withBias = out.nyFollowThrough.find((c) => c.key === "fx:with_ny_bias");
   out.verdict = !deduped.length ? "No FX closes in window \u2014 honest zero, nothing claimed." : out.counts.levelsKnown === 0 ? `FX closes n=${deduped.length} deduped, macro windows stamped, but Asia/midnight levels known on 0 \u2014 sweep/no-sweep cohorts read unknown until candidate stamps land. Window timing alone is measured; bias is not proven either way.` : withBias?.meetsFloor ? `With-NY-bias cohort floored: n=${withBias.n}, avg ${withBias.avgR}R \u2014 shadow evidence only, forward cohort + owner tap before any live talk.` : `Levels known on ${out.counts.levelsKnown}/${deduped.length} closes; with-bias cohort ${withBias ? `n=${withBias.n}` : "n=0"} below ${MACRO_MIN_ARM} floor \u2014 no claim yet.`;
+  if (ln.valid === "kalshi_perp") {
+    out.verdict = `Kalshi stamp-only: n=${out.counts.kalshiStampOnly} deduped closes window-stamped; FX sweep/NY-bias cohorts are not applicable to this lane \u2014 no bias transfer claimed.`;
+  }
   return out;
 }
 function londonMacroHealth() {
@@ -93077,7 +93225,7 @@ function londonMacroHealth() {
     note: "London Macro shadow: 2:33 ET window + Asia H/L + midnight premium/discount stamps, sweep\u2192NY-bias + no-sweep cohorts, Kalshi stamp-only \u2014 read-only, LONDON_MACRO=off kills"
   };
 }
-var londonMacroOn, MACRO_MIN_CELL, MACRO_MIN_ARM, MACRO_WINDOWS2, num21, _ensured24, emptyReport3, ctxNum, ctxBool2;
+var londonMacroOn, GUARDS_LANE_SET4, MACRO_MIN_CELL, MACRO_MIN_ARM, MACRO_WINDOWS2, num21, _ensured24, emptyReport3, ctxNum, ctxBool2;
 var init_london_macro = __esm({
   "server/services/london-macro.ts"() {
     "use strict";
@@ -93085,6 +93233,7 @@ var init_london_macro = __esm({
     init_ruler_audit();
     init_experiment_registry();
     londonMacroOn = () => process.env.LONDON_MACRO !== "off";
+    GUARDS_LANE_SET4 = /* @__PURE__ */ new Set(["fx", "kalshi_perp", "sol", "crypto"]);
     MACRO_MIN_CELL = 30;
     MACRO_MIN_ARM = 50;
     MACRO_WINDOWS2 = [
@@ -93102,7 +93251,9 @@ var init_london_macro = __esm({
       return v2 != null && Number.isFinite(n2) && n2 > 0 ? n2 : null;
     };
     _ensured24 = null;
-    emptyReport3 = (days) => ({
+    emptyReport3 = (days, lane = null, laneApplicable = true) => ({
+      lane,
+      laneApplicable,
       enabled: londonMacroOn(),
       windowDays: days,
       strategy: "london_macro_sweep",
@@ -93368,9 +93519,15 @@ function stampVolumeProfile(input) {
   )).then(() => void 0).catch(() => {
   });
 }
-async function getVolumeProfile(userId, days = 90) {
+async function getVolumeProfile(userId, days = 90, lane) {
   const d = Math.max(1, Math.min(180, days));
-  const out = emptyReport4(d);
+  const laneScope = normalizeGuardLane(lane);
+  const laneFilter = laneScope.invalid ? null : laneScope.lane;
+  const out = emptyReport4(d, laneScope.lane, laneScope.laneApplicable);
+  if (laneScope.invalid) {
+    out.verdict = `Invalid lane '${laneScope.lane}' \u2014 honest zero, no aggregate fallback.`;
+    return out;
+  }
   if (!out.enabled) return out;
   const rows = [];
   const mkRow = (p2) => {
@@ -93407,8 +93564,9 @@ async function getVolumeProfile(userId, days = 90) {
         WHERE t.user_id=$1 AND t.status='closed' AND t.r_multiple IS NOT NULL
           AND coalesce(t.stats_invalid_reason,'') = ''
           AND t.closed_at > now() - ($2 || ' days')::interval
+          AND ($3::text IS NULL OR $3::text = 'kalshi_perp')
         ORDER BY t.closed_at ASC`,
-      [userId, String(d)]
+      [userId, String(d), laneFilter]
     );
     for (const x of kp) {
       const price = num22(x.entry_price);
@@ -93438,16 +93596,19 @@ async function getVolumeProfile(userId, days = 90) {
          LEFT JOIN crypto_shadow_context c ON c.trade_id = t.id
         WHERE t.user_id=$1 AND t.status='closed' AND t.r_multiple IS NOT NULL
           AND t.closed_at > now() - ($2 || ' days')::interval
+          AND ($3::text IS NULL
+            OR ($3::text = 'sol' AND coalesce(t.chain, '') ILIKE '%sol%')
+            OR ($3::text = 'crypto' AND coalesce(t.chain, '') NOT ILIKE '%sol%'))
         ORDER BY t.closed_at ASC`,
-      [userId, String(d)]
+      [userId, String(d), laneFilter]
     );
     for (const x of cr) {
-      const lane = /sol/i.test(String(x.chain || "")) ? "sol" : "crypto";
+      const lane2 = /sol/i.test(String(x.chain || "")) ? "sol" : "crypto";
       const price = num22(x.entry_price);
       const atr3 = price != null && num22(x.atr_pct) != null ? price * Number(x.atr_pct) / 100 : null;
       const buyShare2 = x.buy_share_h1 != null ? Number(x.buy_share_h1) : null;
       rows.push(mkRow({
-        lane,
+        lane: lane2,
         strategy: String(x.strategy),
         symbol: String(x.symbol),
         direction: String(x.direction),
@@ -93467,8 +93628,9 @@ async function getVolumeProfile(userId, days = 90) {
               (created_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_model_decisions
         WHERE user_id=$1 AND created_at > now() - ($2 || ' days')::interval
+          AND ($3::text IS NULL OR $3::text = 'fx')
         ORDER BY created_at ASC`,
-      [userId, String(d)]
+      [userId, String(d), laneFilter]
     );
     out.counts.fxCandidates = dec.length;
     for (const x of dec) {
@@ -93498,8 +93660,10 @@ async function getVolumeProfile(userId, days = 90) {
               (closed_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_brain_outcomes
         WHERE user_id=$1 AND closed_at > now() - ($2 || ' days')::interval
-          AND realised_rr IS NOT NULL ORDER BY closed_at ASC`,
-      [userId, String(d)]
+          AND realised_rr IS NOT NULL
+          AND ($3::text IS NULL OR $3::text = 'fx')
+        ORDER BY closed_at ASC`,
+      [userId, String(d), laneFilter]
     );
     for (const x of fx) rows.push(mkRow({
       lane: "fx",
@@ -93534,39 +93698,40 @@ async function getVolumeProfile(userId, days = 90) {
     (r) => `${r.lane}:${r.strategy}`,
     VP_MIN_CELL
   );
-  for (const lane of ["kalshi_perp", "crypto", "fx", "sol"]) {
+  for (const lane2 of laneFilter ? [laneFilter] : ["kalshi_perp", "crypto", "fx", "sol"]) {
     try {
       await registerTrial({
         userId,
-        lane,
+        lane: lane2,
         strategy: VP_STRATEGY,
         kind: "volume_profile_exhaustion",
-        variantKey: `volume_profile:${lane}:poc_hold`,
-        hypothesis: `${lane} (${vpLaneQuality(lane)}): exhaustion on declining push volume, rubber-band snapback to POC, heavy flow absorbed at POC with price holding (buy POC hold, stop through POC, target breakout extreme) beats slice-through-POC and expanding-volume continuation in shadow`,
+        variantKey: `volume_profile:${lane2}:poc_hold`,
+        hypothesis: `${lane2} (${vpLaneQuality(lane2)}): exhaustion on declining push volume, rubber-band snapback to POC, heavy flow absorbed at POC with price holding (buy POC hold, stop through POC, target breakout extreme) beats slice-through-POC and expanding-volume continuation in shadow`,
         sampleTarget: VP_MIN_ARM,
         stopRule: "forward shadow only; no gate/sizing/live/auto use without 50 fresh closes + owner tap",
-        params: { lane, volumeQuality: vpLaneQuality(lane), cellFloor: VP_MIN_CELL }
+        params: { lane: lane2, volumeQuality: vpLaneQuality(lane2), cellFloor: VP_MIN_CELL }
       });
     } catch {
     }
     try {
       await registerTrial({
         userId,
-        lane,
+        lane: lane2,
         strategy: DELTA_STRATEGY,
         kind: "delta_profile_node",
-        variantKey: `volume_profile:${lane}:delta_node`,
-        hypothesis: `${lane} (${vpLaneQuality(lane)}): deep delta aggression into a high-volume node with no price progress (deep red, no lower low / deep green, no higher high) = absorption divergence; push-away confirms; deep aggression WITH progress = accepted, stay out. Volume gave the level, delta gave the side`,
+        variantKey: `volume_profile:${lane2}:delta_node`,
+        hypothesis: `${lane2} (${vpLaneQuality(lane2)}): deep delta aggression into a high-volume node with no price progress (deep red, no lower low / deep green, no higher high) = absorption divergence; push-away confirms; deep aggression WITH progress = accepted, stay out. Volume gave the level, delta gave the side`,
         sampleTarget: VP_MIN_ARM,
         stopRule: "forward shadow only; no gate/sizing/live/auto use without 50 fresh closes + owner tap",
-        params: { lane, volumeQuality: vpLaneQuality(lane), deepImbalance: DELTA_DEEP_IMBALANCE, cellFloor: VP_MIN_CELL }
+        params: { lane: lane2, volumeQuality: vpLaneQuality(lane2), deepImbalance: DELTA_DEEP_IMBALANCE, cellFloor: VP_MIN_CELL }
       });
     } catch {
     }
   }
   const hold = out.pocHold.filter((c) => c.key.includes("poc_hold_") && c.key.endsWith("_setup"));
   const holdN = hold.reduce((s2, c) => s2 + c.n, 0);
-  out.verdict = !deduped.length ? "No closes in window \u2014 honest zero, nothing claimed." : out.counts.exhaustionKnown === 0 && out.counts.absorptionKnown === 0 ? `Deduped closes Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / FX ${out.counts.fx} (proxy-volume) / Sol ${out.counts.sol}; POC position known on ${out.counts.pocKnown}. Exhaustion/absorption known on 0 \u2014 push volumes and heavy-at-POC were never stored, delta-profile known on ${out.counts.deltaKnown} (per-bin delta never stored) \u2014 POC-hold/delta-node read unknown until candidate stamps land. Nothing proven either way.` : hold.some((c) => c.meetsFloor) ? `POC-hold setup floored in a lane (n=${holdN} total) \u2014 shadow evidence only, forward cohort + owner tap before any live talk.` : `POC-hold setup n=${holdN} below ${VP_MIN_ARM} floor per lane \u2014 no claim yet. Slice-through stays its own stay-out cohort.`;
+  out.verdict = !deduped.length ? laneFilter ? `No ${laneFilter} closes in window \u2014 honest zero for this lane, nothing claimed.` : "No closes in window \u2014 honest zero, nothing claimed." : out.counts.exhaustionKnown === 0 && out.counts.absorptionKnown === 0 ? laneFilter ? `Deduped ${laneFilter} closes ${deduped.length}; POC position known on ${out.counts.pocKnown}. Exhaustion/absorption known on 0 \u2014 push volumes and heavy-at-POC were never stored, delta-profile known on ${out.counts.deltaKnown} (per-bin delta never stored) \u2014 POC-hold/delta-node read unknown until candidate stamps land. Nothing proven either way.` : `Deduped closes Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / FX ${out.counts.fx} (proxy-volume) / Sol ${out.counts.sol}; POC position known on ${out.counts.pocKnown}. Exhaustion/absorption known on 0 \u2014 push volumes and heavy-at-POC were never stored, delta-profile known on ${out.counts.deltaKnown} (per-bin delta never stored) \u2014 POC-hold/delta-node read unknown until candidate stamps land. Nothing proven either way.` : hold.some((c) => c.meetsFloor) ? `POC-hold setup floored in ${laneFilter ?? "a lane"} (n=${holdN} total) \u2014 shadow evidence only, forward cohort + owner tap before any live talk.` : `POC-hold setup n=${holdN} below ${VP_MIN_ARM} floor per lane \u2014 no claim yet. Slice-through stays its own stay-out cohort.`;
+  if (laneFilter) out.note = `${out.note}; lane filter: ${laneFilter} only`;
   return out;
 }
 function volumeProfileHealth() {
@@ -93579,7 +93744,7 @@ function volumeProfileHealth() {
     note: "Volume + delta profile shadow: POC/VAH/VAL, exhaustion, absorption, POC-hold + delta-node absorption (HVN, deep red/green no-progress divergence, push-away confirmation, footprint vs proxy) \u2014 Kalshi real volume first, FX proxy-volume, Sol DEX caution, read-only, VOLUME_PROFILE=off kills"
   };
 }
-var volumeProfileOn, VP_MIN_CELL, VP_MIN_ARM, VP_STRATEGY, DELTA_STRATEGY, DELTA_DEEP_IMBALANCE, VP_LANE_QUALITY, vpLaneQuality, num22, r33, _ensured25, emptyReport4, BASELINE_STRATEGIES, ctxNum2;
+var volumeProfileOn, VP_MIN_CELL, VP_MIN_ARM, VP_STRATEGY, DELTA_STRATEGY, DELTA_DEEP_IMBALANCE, VP_LANE_QUALITY, vpLaneQuality, num22, r33, _ensured25, GUARD_LANES, normalizeGuardLane, emptyReport4, BASELINE_STRATEGIES, ctxNum2;
 var init_volume_profile_exhaustion = __esm({
   "server/services/volume-profile-exhaustion.ts"() {
     "use strict";
@@ -93606,10 +93771,19 @@ var init_volume_profile_exhaustion = __esm({
     };
     r33 = (v2) => Math.round(v2 * 1e3) / 1e3;
     _ensured25 = null;
-    emptyReport4 = (days) => ({
+    GUARD_LANES = /* @__PURE__ */ new Set(["fx", "kalshi_perp", "sol", "crypto"]);
+    normalizeGuardLane = (lane) => {
+      if (lane == null || String(lane).trim() === "")
+        return { lane: null, laneApplicable: true, invalid: false };
+      const normalized = String(lane).trim().toLowerCase();
+      return GUARD_LANES.has(normalized) ? { lane: normalized, laneApplicable: true, invalid: false } : { lane: normalized, laneApplicable: false, invalid: true };
+    };
+    emptyReport4 = (days, lane = null, laneApplicable = true) => ({
       enabled: volumeProfileOn(),
       windowDays: days,
       strategy: VP_STRATEGY,
+      lane,
+      laneApplicable,
       floors: { cell: VP_MIN_CELL, arm: VP_MIN_ARM },
       laneQuality: VP_LANE_QUALITY,
       counts: {
@@ -93825,9 +93999,15 @@ function stampVwapBand(input) {
   )).then(() => void 0).catch(() => {
   });
 }
-async function getVwapBand(userId, days = 90) {
+async function getVwapBand(userId, days = 90, lane) {
   const d = Math.max(1, Math.min(180, days));
-  const out = emptyReport5(d);
+  const laneScope = normalizeGuardLane2(lane);
+  const laneFilter = laneScope.invalid ? null : laneScope.lane;
+  const out = emptyReport5(d, laneScope.lane, laneScope.laneApplicable);
+  if (laneScope.invalid) {
+    out.verdict = `Invalid lane '${laneScope.lane}' \u2014 honest zero, no aggregate fallback.`;
+    return out;
+  }
   if (!out.enabled) return out;
   const rows = [];
   const mkRow = (p2) => {
@@ -93863,8 +94043,9 @@ async function getVwapBand(userId, days = 90) {
         WHERE t.user_id=$1 AND t.status='closed' AND t.r_multiple IS NOT NULL
           AND coalesce(t.stats_invalid_reason,'') = ''
           AND t.closed_at > now() - ($2 || ' days')::interval
+          AND ($3::text IS NULL OR $3::text = 'kalshi_perp')
         ORDER BY t.closed_at ASC`,
-      [userId, String(d)]
+      [userId, String(d), laneFilter]
     );
     for (const x of kp) {
       const price = num23(x.entry_price);
@@ -93894,15 +94075,18 @@ async function getVwapBand(userId, days = 90) {
          LEFT JOIN crypto_shadow_context c ON c.trade_id = t.id
         WHERE t.user_id=$1 AND t.status='closed' AND t.r_multiple IS NOT NULL
           AND t.closed_at > now() - ($2 || ' days')::interval
+          AND ($3::text IS NULL
+            OR ($3::text = 'sol' AND coalesce(t.chain, '') ILIKE '%sol%')
+            OR ($3::text = 'crypto' AND coalesce(t.chain, '') NOT ILIKE '%sol%'))
         ORDER BY t.closed_at ASC`,
-      [userId, String(d)]
+      [userId, String(d), laneFilter]
     );
     for (const x of cr) {
-      const lane = /sol/i.test(String(x.chain || "")) ? "sol" : "crypto";
+      const lane2 = /sol/i.test(String(x.chain || "")) ? "sol" : "crypto";
       const price = num23(x.entry_price);
       const atr3 = price != null && num23(x.atr_pct) != null ? price * Number(x.atr_pct) / 100 : null;
       rows.push(mkRow({
-        lane,
+        lane: lane2,
         strategy: String(x.strategy),
         symbol: String(x.symbol),
         direction: String(x.direction),
@@ -93921,8 +94105,9 @@ async function getVwapBand(userId, days = 90) {
               (created_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_model_decisions
         WHERE user_id=$1 AND created_at > now() - ($2 || ' days')::interval
+          AND ($3::text IS NULL OR $3::text = 'fx')
         ORDER BY created_at ASC`,
-      [userId, String(d)]
+      [userId, String(d), laneFilter]
     );
     out.counts.fxCandidates = dec.length;
     for (const x of dec) {
@@ -93955,8 +94140,10 @@ async function getVwapBand(userId, days = 90) {
               (closed_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_brain_outcomes
         WHERE user_id=$1 AND closed_at > now() - ($2 || ' days')::interval
-          AND realised_rr IS NOT NULL ORDER BY closed_at ASC`,
-      [userId, String(d)]
+          AND realised_rr IS NOT NULL
+          AND ($3::text IS NULL OR $3::text = 'fx')
+        ORDER BY closed_at ASC`,
+      [userId, String(d), laneFilter]
     );
     for (const x of fx) rows.push(mkRow({
       lane: "fx",
@@ -93990,25 +94177,26 @@ async function getVwapBand(userId, days = 90) {
     (r) => `${r.lane}:${r.strategy}`,
     VWAP_MIN_CELL
   );
-  for (const lane of ["kalshi_perp", "crypto", "fx", "sol"]) {
+  for (const lane2 of laneFilter ? [laneFilter] : ["kalshi_perp", "crypto", "fx", "sol"]) {
     try {
       await registerTrial({
         userId,
-        lane,
+        lane: lane2,
         strategy: VWAP_STRATEGY,
         kind: "vwap_band_exhaustion",
-        variantKey: `vwap_band:${lane}:fade_to_poc`,
-        hypothesis: `${lane} (${vwapLaneQuality(lane)}, anchor ${vwapLaneAnchor(lane)}): wick into 3SD session VWAP band + flow failure (proxy labeled) + next candle failing higher/lower, faded with stop beyond the wick and target POC (not VWAP), beats trend-day band-riding continuation which stays out, in shadow`,
+        variantKey: `vwap_band:${lane2}:fade_to_poc`,
+        hypothesis: `${lane2} (${vwapLaneQuality(lane2)}, anchor ${vwapLaneAnchor(lane2)}): wick into 3SD session VWAP band + flow failure (proxy labeled) + next candle failing higher/lower, faded with stop beyond the wick and target POC (not VWAP), beats trend-day band-riding continuation which stays out, in shadow`,
         sampleTarget: VWAP_MIN_ARM,
         stopRule: "forward shadow only; no gate/sizing/live/auto use without 50 fresh closes + owner tap",
-        params: { lane, volumeQuality: vwapLaneQuality(lane), anchor: vwapLaneAnchor(lane), cellFloor: VWAP_MIN_CELL, target: "poc" }
+        params: { lane: lane2, volumeQuality: vwapLaneQuality(lane2), anchor: vwapLaneAnchor(lane2), cellFloor: VWAP_MIN_CELL, target: "poc" }
       });
     } catch {
     }
   }
   const fade = out.fade.filter((c) => c.key.includes(":vwap_fade_"));
   const fadeN = fade.reduce((s2, c) => s2 + c.n, 0);
-  out.verdict = !deduped.length ? "No closes in window \u2014 honest zero, nothing claimed." : out.counts.bandKnown === 0 && out.counts.exhaustionKnown === 0 ? `Deduped closes Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / FX ${out.counts.fx} (proxy-volume) / Sol ${out.counts.sol}; VWAP side known on ${out.counts.vwapKnown}, POC known on ${out.counts.pocKnown} (reused from #267). Band/exhaustion/trend-day known on 0 \u2014 session VWAP/SD, wick extremes and next-candle failure were never stored, so the fade reads unknown until candidate stamps land. Nothing proven either way.` : fade.some((c) => c.meetsFloor) ? `VWAP fade cohort floored in a lane (n=${fadeN} total) \u2014 shadow evidence only, forward cohort + owner tap before any live talk. Trend-day ride stays its own stay-out cohort.` : `VWAP fade cohort n=${fadeN} below ${VWAP_MIN_ARM} floor per lane \u2014 no claim yet. Trend-day ride stays its own stay-out cohort.`;
+  out.verdict = !deduped.length ? laneFilter ? `No ${laneFilter} closes in window \u2014 honest zero for this lane, nothing claimed.` : "No closes in window \u2014 honest zero, nothing claimed." : out.counts.bandKnown === 0 && out.counts.exhaustionKnown === 0 ? laneFilter ? `Deduped ${laneFilter} closes ${deduped.length}; VWAP side known on ${out.counts.vwapKnown}, POC known on ${out.counts.pocKnown} (reused from #267). Band/exhaustion/trend-day known on 0 \u2014 session VWAP/SD, wick extremes and next-candle failure were never stored, so the fade reads unknown until candidate stamps land. Nothing proven either way.` : `Deduped closes Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / FX ${out.counts.fx} (proxy-volume) / Sol ${out.counts.sol}; VWAP side known on ${out.counts.vwapKnown}, POC known on ${out.counts.pocKnown} (reused from #267). Band/exhaustion/trend-day known on 0 \u2014 session VWAP/SD, wick extremes and next-candle failure were never stored, so the fade reads unknown until candidate stamps land. Nothing proven either way.` : fade.some((c) => c.meetsFloor) ? `VWAP fade cohort floored in ${laneFilter ?? "a lane"} (n=${fadeN} total) \u2014 shadow evidence only, forward cohort + owner tap before any live talk. Trend-day ride stays its own stay-out cohort.` : `VWAP fade cohort n=${fadeN} below ${VWAP_MIN_ARM} floor per lane \u2014 no claim yet. Trend-day ride stays its own stay-out cohort.`;
+  if (laneFilter) out.note = `${out.note}; lane filter: ${laneFilter} only`;
   return out;
 }
 function vwapBandHealth() {
@@ -94021,7 +94209,7 @@ function vwapBandHealth() {
     note: "VWAP band exhaustion shadow: session VWAP + 1/2/3 SD bands per lane anchor, wick into 3SD + flow failure (proxy labeled) + next-candle failure fade to POC (stop beyond wick, target POC not VWAP), trend-day band-ride stay-out \u2014 Kalshi real volume first, FX proxy-volume, Sol DEX caution, read-only, VWAP_BAND=off kills"
   };
 }
-var vwapBandOn, VWAP_MIN_CELL, VWAP_MIN_ARM, VWAP_STRATEGY, VWAP_LANE_QUALITY, vwapLaneQuality, VWAP_LANE_ANCHOR, vwapLaneAnchor, num23, r34, _ensured26, emptyReport5, BASELINE_STRATEGIES2, ctxNum3;
+var vwapBandOn, VWAP_MIN_CELL, VWAP_MIN_ARM, VWAP_STRATEGY, VWAP_LANE_QUALITY, vwapLaneQuality, VWAP_LANE_ANCHOR, vwapLaneAnchor, num23, r34, _ensured26, GUARD_LANES2, normalizeGuardLane2, emptyReport5, BASELINE_STRATEGIES2, ctxNum3;
 var init_vwap_band_exhaustion = __esm({
   "server/services/vwap-band-exhaustion.ts"() {
     "use strict";
@@ -94054,10 +94242,19 @@ var init_vwap_band_exhaustion = __esm({
     };
     r34 = (v2) => Math.round(v2 * 1e3) / 1e3;
     _ensured26 = null;
-    emptyReport5 = (days) => ({
+    GUARD_LANES2 = /* @__PURE__ */ new Set(["fx", "kalshi_perp", "sol", "crypto"]);
+    normalizeGuardLane2 = (lane) => {
+      if (lane == null || String(lane).trim() === "")
+        return { lane: null, laneApplicable: true, invalid: false };
+      const normalized = String(lane).trim().toLowerCase();
+      return GUARD_LANES2.has(normalized) ? { lane: normalized, laneApplicable: true, invalid: false } : { lane: normalized, laneApplicable: false, invalid: true };
+    };
+    emptyReport5 = (days, lane = null, laneApplicable = true) => ({
       enabled: vwapBandOn(),
       windowDays: days,
       strategy: VWAP_STRATEGY,
+      lane,
+      laneApplicable,
       floors: { cell: VWAP_MIN_CELL, arm: VWAP_MIN_ARM },
       laneQuality: VWAP_LANE_QUALITY,
       laneAnchor: VWAP_LANE_ANCHOR,
@@ -94251,9 +94448,15 @@ function stampSmcConfluence(input) {
   )).then(() => void 0).catch(() => {
   });
 }
-async function getSmcConfluence(userId, days = 90) {
+async function getSmcConfluence(userId, days = 90, lane) {
   const d = Math.max(1, Math.min(180, days));
-  const out = emptyReport6(d);
+  const laneScope = normalizeGuardLane3(lane);
+  const laneFilter = laneScope.invalid ? null : laneScope.lane;
+  const out = emptyReport6(d, laneScope.lane, laneScope.laneApplicable);
+  if (laneScope.invalid) {
+    out.verdict = `Invalid lane '${laneScope.lane}' \u2014 honest zero, no aggregate fallback.`;
+    return out;
+  }
   if (!out.enabled) return out;
   const rows = [];
   const mkRow = (p2) => ({
@@ -94282,8 +94485,9 @@ async function getSmcConfluence(userId, days = 90) {
         WHERE t.user_id=$1 AND t.status='closed' AND t.r_multiple IS NOT NULL
           AND coalesce(t.stats_invalid_reason,'') = ''
           AND t.closed_at > now() - ($2 || ' days')::interval
+          AND ($3::text IS NULL OR $3::text = 'kalshi_perp')
         ORDER BY t.closed_at ASC`,
-      [userId, String(d)]
+      [userId, String(d), laneFilter]
     );
     for (const x of kp) rows.push(mkRow({
       lane: "kalshi_perp",
@@ -94302,8 +94506,11 @@ async function getSmcConfluence(userId, days = 90) {
          FROM crypto_shadow_trades t
         WHERE t.user_id=$1 AND t.status='closed' AND t.r_multiple IS NOT NULL
           AND t.closed_at > now() - ($2 || ' days')::interval
+          AND ($3::text IS NULL
+            OR ($3::text = 'sol' AND coalesce(t.chain, '') ILIKE '%sol%')
+            OR ($3::text = 'crypto' AND coalesce(t.chain, '') NOT ILIKE '%sol%'))
         ORDER BY t.closed_at ASC`,
-      [userId, String(d)]
+      [userId, String(d), laneFilter]
     );
     for (const x of cr) rows.push(mkRow({
       lane: /sol/i.test(String(x.chain || "")) ? "sol" : "crypto",
@@ -94322,8 +94529,9 @@ async function getSmcConfluence(userId, days = 90) {
               (created_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_model_decisions
         WHERE user_id=$1 AND created_at > now() - ($2 || ' days')::interval
+          AND ($3::text IS NULL OR $3::text = 'fx')
         ORDER BY created_at ASC`,
-      [userId, String(d)]
+      [userId, String(d), laneFilter]
     );
     out.counts.fxCandidates = dec.length;
     for (const x of dec) {
@@ -94364,8 +94572,10 @@ async function getSmcConfluence(userId, days = 90) {
               (closed_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_brain_outcomes
         WHERE user_id=$1 AND closed_at > now() - ($2 || ' days')::interval
-          AND realised_rr IS NOT NULL ORDER BY closed_at ASC`,
-      [userId, String(d)]
+          AND realised_rr IS NOT NULL
+          AND ($3::text IS NULL OR $3::text = 'fx')
+        ORDER BY closed_at ASC`,
+      [userId, String(d), laneFilter]
     );
     for (const x of fx) rows.push(mkRow({
       lane: "fx",
@@ -94381,8 +94591,9 @@ async function getSmcConfluence(userId, days = 90) {
     const { rows: st } = await pool.query(
       `SELECT fvg_fill FROM smc_confluence_stamps
         WHERE stamped_at > now() - ($1 || ' days')::interval
-          AND fvg_fill IS NOT NULL AND fvg_fill <> 'unknown'`,
-      [String(d)]
+          AND fvg_fill IS NOT NULL AND fvg_fill <> 'unknown'
+          AND ($2::text IS NULL OR lane = $2::text)`,
+      [String(d), laneFilter]
     );
     out.counts.fillMeasured += st.length;
     out.counts.fillFully += st.filter((s2) => s2.fvg_fill === "fvg_fully_filled").length;
@@ -94411,25 +94622,26 @@ async function getSmcConfluence(userId, days = 90) {
     (r) => `${r.lane}:${r.strategy}`,
     SMC_MIN_CELL
   );
-  for (const lane of SMC_LANES) {
+  for (const lane2 of laneFilter ? [laneFilter] : SMC_LANES) {
     try {
       await registerTrial({
         userId,
-        lane,
+        lane: lane2,
         strategy: SMC_STRATEGY,
         kind: "smc_confluence",
-        variantKey: `smc_confluence:${lane}:sequence_0_4`,
-        hypothesis: `${lane}: sweep \u2192 BOS/CHoCH \u2192 FVG/OB retest sequence (score 3\u20134, in order) beats single-leg SMC entries (ict_fvg/ict_liquidity_sweep/ict_bos/ict_order_blocks baselines) in shadow; CHoCH reversals and long-wick sweeps graded separately; FVG fill rate measured against the ${FVG_FILL_CLAIM_PCT}% claim`,
+        variantKey: `smc_confluence:${lane2}:sequence_0_4`,
+        hypothesis: `${lane2}: sweep \u2192 BOS/CHoCH \u2192 FVG/OB retest sequence (score 3\u20134, in order) beats single-leg SMC entries (ict_fvg/ict_liquidity_sweep/ict_bos/ict_order_blocks baselines) in shadow; CHoCH reversals and long-wick sweeps graded separately; FVG fill rate measured against the ${FVG_FILL_CLAIM_PCT}% claim`,
         sampleTarget: SMC_MIN_ARM,
         stopRule: "forward shadow only; no gate/sizing/live/auto use without 50 fresh closes + owner tap",
-        params: { lane, cellFloor: SMC_MIN_CELL, fillClaimPct: FVG_FILL_CLAIM_PCT }
+        params: { lane: lane2, cellFloor: SMC_MIN_CELL, fillClaimPct: FVG_FILL_CLAIM_PCT }
       });
     } catch {
     }
   }
   const seq2 = out.sequence.filter((c) => c.key.includes(":smc_full_sequence_4") || c.key.includes(":smc_sequence_3"));
   const seqN = seq2.reduce((s2, c) => s2 + c.n, 0);
-  out.verdict = !deduped.length ? "No closes in window \u2014 honest zero, nothing claimed." : out.counts.sequenceKnown === 0 && out.counts.labelKnown === 0 ? `Deduped closes Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / FX ${out.counts.fx} / Sol ${out.counts.sol}; the 4 SMC concepts already run in every lane (baselines below). Sequence/label/fill/wick known on ${out.counts.sequenceKnown}/${out.counts.labelKnown}/${out.counts.fillMeasured}/${out.counts.sweepKnown} \u2014 legs were never stored together, so confluence reads unknown until candidate stamps land. Nothing proven either way.` : seq2.some((c) => c.meetsFloor) ? `SMC sequence 3\u20134 cohort floored in a lane (n=${seqN} total) \u2014 shadow evidence only, forward cohort + owner tap before any live talk.` : `SMC sequence 3\u20134 cohort n=${seqN} below ${SMC_MIN_ARM} floor per lane \u2014 no claim yet.`;
+  out.verdict = !deduped.length ? laneFilter ? `No ${laneFilter} closes in window \u2014 honest zero for this lane, nothing claimed.` : "No closes in window \u2014 honest zero, nothing claimed." : out.counts.sequenceKnown === 0 && out.counts.labelKnown === 0 ? laneFilter ? `Deduped ${laneFilter} closes ${deduped.length}; the 4 SMC concepts already run in every lane (baselines below). Sequence/label/fill/wick known on ${out.counts.sequenceKnown}/${out.counts.labelKnown}/${out.counts.fillMeasured}/${out.counts.sweepKnown} \u2014 legs were never stored together, so confluence reads unknown until candidate stamps land. Nothing proven either way.` : `Deduped closes Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / FX ${out.counts.fx} / Sol ${out.counts.sol}; the 4 SMC concepts already run in every lane (baselines below). Sequence/label/fill/wick known on ${out.counts.sequenceKnown}/${out.counts.labelKnown}/${out.counts.fillMeasured}/${out.counts.sweepKnown} \u2014 legs were never stored together, so confluence reads unknown until candidate stamps land. Nothing proven either way.` : seq2.some((c) => c.meetsFloor) ? `SMC sequence 3\u20134 cohort floored in ${laneFilter ?? "a lane"} (n=${seqN} total) \u2014 shadow evidence only, forward cohort + owner tap before any live talk.` : `SMC sequence 3\u20134 cohort n=${seqN} below ${SMC_MIN_ARM} floor per lane \u2014 no claim yet.`;
+  if (laneFilter) out.note = `${out.note}; lane filter: ${laneFilter} only`;
   return out;
 }
 function smcConfluenceHealth() {
@@ -94442,7 +94654,7 @@ function smcConfluenceHealth() {
     note: "SMC confluence shadow, gaps only (4 concepts already in every brain): CHoCH-vs-BOS label, sweep\u2192structure\u2192FVG/OB sequence score 0\u20134, FVG fill-rate test of the 90% claim, long-wick sweep quality \u2014 all engines, read-only, SMC_CONFLUENCE=off kills"
   };
 }
-var smcConfluenceOn, SMC_MIN_CELL, SMC_MIN_ARM, SMC_STRATEGY, SMC_LANES, SMC_BASELINE_STRATEGIES, FVG_FILL_CLAIM_PCT, num24, r35, dirOf, isChoch, isBos, _ensured27, emptyReport6, ctxBool3, ctxNum4;
+var smcConfluenceOn, SMC_MIN_CELL, SMC_MIN_ARM, SMC_STRATEGY, SMC_LANES, SMC_BASELINE_STRATEGIES, FVG_FILL_CLAIM_PCT, num24, r35, dirOf, isChoch, isBos, _ensured27, GUARD_LANES3, normalizeGuardLane3, emptyReport6, ctxBool3, ctxNum4;
 var init_smc_confluence = __esm({
   "server/services/smc-confluence.ts"() {
     "use strict";
@@ -94477,10 +94689,19 @@ var init_smc_confluence = __esm({
     isChoch = (label) => label.startsWith("choch_");
     isBos = (label) => label.startsWith("bos_");
     _ensured27 = null;
-    emptyReport6 = (days) => ({
+    GUARD_LANES3 = /* @__PURE__ */ new Set(["fx", "kalshi_perp", "sol", "crypto"]);
+    normalizeGuardLane3 = (lane) => {
+      if (lane == null || String(lane).trim() === "")
+        return { lane: null, laneApplicable: true, invalid: false };
+      const normalized = String(lane).trim().toLowerCase();
+      return GUARD_LANES3.has(normalized) ? { lane: normalized, laneApplicable: true, invalid: false } : { lane: normalized, laneApplicable: false, invalid: true };
+    };
+    emptyReport6 = (days, lane = null, laneApplicable = true) => ({
       enabled: smcConfluenceOn(),
       windowDays: days,
       strategy: SMC_STRATEGY,
+      lane,
+      laneApplicable,
       floors: { cell: SMC_MIN_CELL, arm: SMC_MIN_ARM },
       counts: {
         kalshiPerp: 0,
@@ -94853,9 +95074,15 @@ function stampLvnGammaFlow(input) {
   )).then(() => void 0).catch(() => {
   });
 }
-async function getLvnGammaFlow(userId, days = 90) {
+async function getLvnGammaFlow(userId, days = 90, lane) {
   const d = Math.max(1, Math.min(180, days));
-  const out = emptyReport7(d);
+  const laneScope = normalizeGuardLane4(lane);
+  const laneFilter = laneScope.invalid ? null : laneScope.lane;
+  const out = emptyReport7(d, laneScope.lane, laneScope.laneApplicable);
+  if (laneScope.invalid) {
+    out.verdict = `Invalid lane '${laneScope.lane}' \u2014 honest zero, no aggregate fallback.`;
+    return out;
+  }
   if (!out.enabled) return out;
   const rows = [];
   const mkRow = (p2) => {
@@ -94893,8 +95120,9 @@ async function getLvnGammaFlow(userId, days = 90) {
         WHERE t.user_id=$1 AND t.status='closed' AND t.r_multiple IS NOT NULL
           AND coalesce(t.stats_invalid_reason,'') = ''
           AND t.closed_at > now() - ($2 || ' days')::interval
+          AND ($3::text IS NULL OR $3::text = 'kalshi_perp')
         ORDER BY t.closed_at ASC`,
-      [userId, String(d)]
+      [userId, String(d), laneFilter]
     );
     for (const x of kp) rows.push(mkRow({
       lane: "kalshi_perp",
@@ -94913,8 +95141,11 @@ async function getLvnGammaFlow(userId, days = 90) {
          FROM crypto_shadow_trades t
         WHERE t.user_id=$1 AND t.status='closed' AND t.r_multiple IS NOT NULL
           AND t.closed_at > now() - ($2 || ' days')::interval
+          AND ($3::text IS NULL
+            OR ($3::text = 'sol' AND coalesce(t.chain, '') ILIKE '%sol%')
+            OR ($3::text = 'crypto' AND coalesce(t.chain, '') NOT ILIKE '%sol%'))
         ORDER BY t.closed_at ASC`,
-      [userId, String(d)]
+      [userId, String(d), laneFilter]
     );
     for (const x of cr) rows.push(mkRow({
       lane: /sol/i.test(String(x.chain || "")) ? "sol" : "crypto",
@@ -94933,8 +95164,9 @@ async function getLvnGammaFlow(userId, days = 90) {
               (created_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_model_decisions
         WHERE user_id=$1 AND created_at > now() - ($2 || ' days')::interval
+          AND ($3::text IS NULL OR $3::text = 'fx')
         ORDER BY created_at ASC`,
-      [userId, String(d)]
+      [userId, String(d), laneFilter]
     );
     out.counts.fxCandidates = dec.length;
     for (const x of dec) {
@@ -94957,8 +95189,10 @@ async function getLvnGammaFlow(userId, days = 90) {
               (closed_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_brain_outcomes
         WHERE user_id=$1 AND closed_at > now() - ($2 || ' days')::interval
-          AND realised_rr IS NOT NULL ORDER BY closed_at ASC`,
-      [userId, String(d)]
+          AND realised_rr IS NOT NULL
+          AND ($3::text IS NULL OR $3::text = 'fx')
+        ORDER BY closed_at ASC`,
+      [userId, String(d), laneFilter]
     );
     for (const x of fx) rows.push(mkRow({
       lane: "fx",
@@ -94995,39 +95229,40 @@ async function getLvnGammaFlow(userId, days = 90) {
     (r) => `${r.lane}:${r.strategy}`,
     LGF_MIN_CELL
   );
-  for (const lane of ["kalshi_perp", "crypto", "fx", "sol"]) {
+  for (const lane2 of laneFilter ? [laneFilter] : ["kalshi_perp", "crypto", "fx", "sol"]) {
     try {
       await registerTrial({
         userId,
-        lane,
+        lane: lane2,
         strategy: LGF_STRATEGY,
         kind: "lvn_gamma_flow",
-        variantKey: `lvn_gamma_flow:${lane}:hold_vs_break`,
-        hypothesis: `${lane} (${vpLaneQuality(lane)}): at an LVN, CVD-extreme absorption (CVD new low/high, price holds) = level holds/bounces; no absorption = break-through to the next HVN. Positive gamma (dealers buy dips/sell rips) favors holds, negative gamma (sell drops/buy rallies) favors breaks; gamma reads unknown until a dealer feed exists, proxy labeled`,
+        variantKey: `lvn_gamma_flow:${lane2}:hold_vs_break`,
+        hypothesis: `${lane2} (${vpLaneQuality(lane2)}): at an LVN, CVD-extreme absorption (CVD new low/high, price holds) = level holds/bounces; no absorption = break-through to the next HVN. Positive gamma (dealers buy dips/sell rips) favors holds, negative gamma (sell drops/buy rallies) favors breaks; gamma reads unknown until a dealer feed exists, proxy labeled`,
         sampleTarget: LGF_MIN_ARM,
         stopRule: "forward shadow only; no gate/sizing/live/auto use without 50 fresh closes + owner tap",
-        params: { lane, volumeQuality: vpLaneQuality(lane), cellFloor: LGF_MIN_CELL, gamma: "unknown_no_dealer_gamma_feed" }
+        params: { lane: lane2, volumeQuality: vpLaneQuality(lane2), cellFloor: LGF_MIN_CELL, gamma: "unknown_no_dealer_gamma_feed" }
       });
     } catch {
     }
     try {
       await registerTrial({
         userId,
-        lane,
+        lane: lane2,
         strategy: TPO_STRATEGY,
         kind: "tpo_stacked_zone",
-        variantKey: `lvn_gamma_flow:${lane}:stacked_zone`,
-        hypothesis: `${lane} (${vpLaneQuality(lane)}): prior-session stacked zone (delta outlier + LVN + TPO single prints at the same price; volume=where, delta=who, TPO=time) \u2014 price returns, push into the zone absorbed in the wick, control flips = trend; no wick absorption = through the zone. Heavy volume + little time = size pushed through`,
+        variantKey: `lvn_gamma_flow:${lane2}:stacked_zone`,
+        hypothesis: `${lane2} (${vpLaneQuality(lane2)}): prior-session stacked zone (delta outlier + LVN + TPO single prints at the same price; volume=where, delta=who, TPO=time) \u2014 price returns, push into the zone absorbed in the wick, control flips = trend; no wick absorption = through the zone. Heavy volume + little time = size pushed through`,
         sampleTarget: LGF_MIN_ARM,
         stopRule: "forward shadow only; no gate/sizing/live/auto use without 50 fresh closes + owner tap",
-        params: { lane, volumeQuality: vpLaneQuality(lane), cellFloor: LGF_MIN_CELL, deepImbalance: DELTA_DEEP_IMBALANCE }
+        params: { lane: lane2, volumeQuality: vpLaneQuality(lane2), cellFloor: LGF_MIN_CELL, deepImbalance: DELTA_DEEP_IMBALANCE }
       });
     } catch {
     }
   }
   const hold = out.cohort.filter((c) => c.key.includes("_hold_") || c.key.includes("return_absorbed"));
   const holdN = hold.reduce((s2, c) => s2 + c.n, 0);
-  out.verdict = !deduped.length ? "No closes in window \u2014 honest zero, nothing claimed." : out.counts.nodeKnown === 0 ? `Deduped closes Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / FX ${out.counts.fx} (proxy-volume) / Sol ${out.counts.sol}. Node/gamma/CVD/TPO known on 0 \u2014 profile bins, dealer gamma, CVD extremes and time-at-price were never stored on closes, so LVN hold-vs-break, gamma interaction and stacked-zone read unknown until candidate stamps land. Gamma stays unknown (no dealer feed in any lane), never invented. Nothing proven either way.` : hold.some((c) => c.meetsFloor) ? `Hold/absorbed cohort floored in a lane (n=${holdN} total) \u2014 shadow evidence only, forward cohort + owner tap before any live talk.` : `Hold/absorbed cohort n=${holdN} below ${LGF_MIN_ARM} floor per lane \u2014 no claim yet. Break-through stays its own cohort.`;
+  out.verdict = !deduped.length ? laneFilter ? `No ${laneFilter} closes in window \u2014 honest zero for this lane, nothing claimed.` : "No closes in window \u2014 honest zero, nothing claimed." : out.counts.nodeKnown === 0 ? laneFilter ? `Deduped ${laneFilter} closes ${deduped.length}. Node/gamma/CVD/TPO known on 0 \u2014 profile bins, dealer gamma, CVD extremes and time-at-price were never stored on closes, so LVN hold-vs-break, gamma interaction and stacked-zone read unknown until candidate stamps land. Gamma stays unknown (no dealer feed in any lane), never invented. Nothing proven either way.` : `Deduped closes Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / FX ${out.counts.fx} (proxy-volume) / Sol ${out.counts.sol}. Node/gamma/CVD/TPO known on 0 \u2014 profile bins, dealer gamma, CVD extremes and time-at-price were never stored on closes, so LVN hold-vs-break, gamma interaction and stacked-zone read unknown until candidate stamps land. Gamma stays unknown (no dealer feed in any lane), never invented. Nothing proven either way.` : hold.some((c) => c.meetsFloor) ? `Hold/absorbed cohort floored in ${laneFilter ?? "a lane"} (n=${holdN} total) \u2014 shadow evidence only, forward cohort + owner tap before any live talk.` : `Hold/absorbed cohort n=${holdN} below ${LGF_MIN_ARM} floor per lane \u2014 no claim yet. Break-through stays its own cohort.`;
+  if (laneFilter) out.note = `${out.note}; lane filter: ${laneFilter} only`;
   return out;
 }
 function lvnGammaFlowHealth() {
@@ -95041,7 +95276,7 @@ function lvnGammaFlowHealth() {
     note: "LVN/gamma/CVD-flow + TPO stacked-zone shadow: LVN vs HVN agreement, next-HVN traversal, gamma hold-vs-break (honest unknown/proxy, no dealer feed), CVD-extreme absorption, TPO single prints, delta-outlier+LVN+single-print stack, return-to-zone wick absorption \u2014 extends #267/#272 gaps only, read-only, LVN_GAMMA_FLOW=off kills"
   };
 }
-var lvnGammaFlowOn, LGF_MIN_CELL, LGF_MIN_ARM, LGF_STRATEGY, TPO_STRATEGY, LVN_MAX_MEDIAN_RATIO, HVN_MIN_SHARE, HVN_MIN_MEDIAN_RATIO, num25, fin, r36, median2, cleanBins, classifyVolume, binSpacing, atTolerance, _ensured28, GAMMA_NOTE, emptyReport7, BASELINE_STRATEGIES3;
+var lvnGammaFlowOn, LGF_MIN_CELL, LGF_MIN_ARM, LGF_STRATEGY, TPO_STRATEGY, LVN_MAX_MEDIAN_RATIO, HVN_MIN_SHARE, HVN_MIN_MEDIAN_RATIO, num25, fin, r36, median2, cleanBins, classifyVolume, binSpacing, atTolerance, _ensured28, GUARD_LANES4, normalizeGuardLane4, GAMMA_NOTE, emptyReport7, BASELINE_STRATEGIES3;
 var init_lvn_gamma_flow = __esm({
   "server/services/lvn-gamma-flow.ts"() {
     "use strict";
@@ -95086,11 +95321,20 @@ var init_lvn_gamma_flow = __esm({
     };
     atTolerance = (atr3, spacing) => atr3 != null ? 0.5 * atr3 : spacing != null ? 0.75 * spacing : null;
     _ensured28 = null;
+    GUARD_LANES4 = /* @__PURE__ */ new Set(["fx", "kalshi_perp", "sol", "crypto"]);
+    normalizeGuardLane4 = (lane) => {
+      if (lane == null || String(lane).trim() === "")
+        return { lane: null, laneApplicable: true, invalid: false };
+      const normalized = String(lane).trim().toLowerCase();
+      return GUARD_LANES4.has(normalized) ? { lane: normalized, laneApplicable: true, invalid: false } : { lane: normalized, laneApplicable: false, invalid: true };
+    };
     GAMMA_NOTE = "dealer gamma: no feed in FX/Kalshi-perp/crypto/Sol lanes \u2014 regime reads unknown_no_dealer_gamma_feed until a real source is wired; supplied proxy labeled proxy, never derived from price/vol";
-    emptyReport7 = (days) => ({
+    emptyReport7 = (days, lane = null, laneApplicable = true) => ({
       enabled: lvnGammaFlowOn(),
       windowDays: days,
       strategy: LGF_STRATEGY,
+      lane,
+      laneApplicable,
       tpoStrategy: TPO_STRATEGY,
       floors: { cell: LGF_MIN_CELL, arm: LGF_MIN_ARM },
       laneQuality: VP_LANE_QUALITY,
@@ -95269,10 +95513,21 @@ function stampDirectionEntry(input) {
   )).then(() => void 0).catch(() => {
   });
 }
-async function getDirectionEntry(userId, days = 90) {
+async function getDirectionEntry(userId, days = 90, lane) {
   const d = Math.max(1, Math.min(180, days));
-  const out = emptyReport8(d);
+  const laneFilter = lane ? String(lane) : null;
+  const out = emptyReport8(d, laneFilter);
+  if (laneFilter === "sol") {
+    out.note += "; sol lane: no dedicated direction/entry close source \u2014 honest zero (crypto_shadow_trades Sol-chain rows not counted here or under crypto); stamps below are lane-filtered only";
+    out.verdict = "Sol lane: no dedicated direction/entry close source \u2014 honest zero, nothing claimed.";
+  } else if (laneFilter && !out.laneApplicable) {
+    out.note += `; unknown lane '${laneFilter}' \u2014 no sources read, honest zero`;
+    out.verdict = `Unknown lane '${laneFilter}' \u2014 honest zero, nothing claimed.`;
+  } else if (laneFilter) {
+    out.note += `; lane-filtered to ${laneFilter} only \u2014 no other-lane closes, candidates, or stamps counted`;
+  }
   if (!out.enabled) return out;
+  const want = (l) => laneFilter == null || laneFilter === l;
   const rows = [];
   const mkRow = (p2) => {
     const role = directionEntryRole(p2);
@@ -95305,7 +95560,7 @@ async function getDirectionEntry(userId, days = 90) {
       geometry: rr.geometry
     };
   };
-  try {
+  if (want("kalshi_perp")) try {
     const { rows: kp } = await pool.query(
       `SELECT t.strategy, t.ticker AS symbol, t.direction, t.r_multiple AS r,
               (t.closed_at AT TIME ZONE 'UTC')::date::text AS day
@@ -95326,7 +95581,7 @@ async function getDirectionEntry(userId, days = 90) {
     }));
   } catch {
   }
-  try {
+  if (want("crypto")) try {
     const { rows: cr } = await pool.query(
       `SELECT t.strategy, t.symbol, t.direction, t.r_multiple AS r, t.chain,
               (t.closed_at AT TIME ZONE 'UTC')::date::text AS day
@@ -95336,17 +95591,20 @@ async function getDirectionEntry(userId, days = 90) {
         ORDER BY t.closed_at ASC`,
       [userId, String(d)]
     );
-    for (const x of cr) rows.push(mkRow({
-      lane: /sol/i.test(String(x.chain || "")) ? "sol" : "crypto",
-      strategy: String(x.strategy),
-      symbol: String(x.symbol),
-      direction: String(x.direction),
-      day: String(x.day),
-      r: Number(x.r)
-    }));
+    for (const x of cr) {
+      if (laneFilter === "crypto" && /sol/i.test(String(x.chain || ""))) continue;
+      rows.push(mkRow({
+        lane: /sol/i.test(String(x.chain || "")) ? "sol" : "crypto",
+        strategy: String(x.strategy),
+        symbol: String(x.symbol),
+        direction: String(x.direction),
+        day: String(x.day),
+        r: Number(x.r)
+      }));
+    }
   } catch {
   }
-  try {
+  if (want("fx")) try {
     const { rows: dec } = await pool.query(
       `SELECT symbol, direction, r_multiple AS r, context,
               coalesce(model,'fx_shadow') AS strategy,
@@ -95384,7 +95642,7 @@ async function getDirectionEntry(userId, days = 90) {
     }
   } catch {
   }
-  try {
+  if (want("fx")) try {
     const { rows: fx } = await pool.query(
       `SELECT symbol, direction, realised_rr AS r,
               coalesce(strategy_mode,'fx_live') AS strategy,
@@ -95405,12 +95663,31 @@ async function getDirectionEntry(userId, days = 90) {
   } catch {
   }
   try {
-    const { rows: st } = await pool.query(
-      `SELECT count(*)::int AS n FROM direction_entry_stamps
-        WHERE stamped_at > now() - ($1 || ' days')::interval`,
-      [String(d)]
-    );
-    out.counts.stamps = Number(st[0]?.n || 0);
+    if (laneFilter) {
+      const { rows: col } = await pool.query(
+        `SELECT 1 FROM information_schema.columns
+          WHERE table_name=$1 AND column_name=$2`,
+        ["direction_entry_stamps", "lane"]
+      );
+      if (!col.length) {
+        out.counts.stamps = 0;
+        out.note += "; direction_entry_stamps has no lane column in this DB \u2014 stamps excluded from this lane view rather than shown as an all-lane count";
+      } else {
+        const { rows: st } = await pool.query(
+          `SELECT count(*)::int AS n FROM direction_entry_stamps
+            WHERE lane=$2 AND stamped_at > now() - ($1 || ' days')::interval`,
+          [String(d), laneFilter]
+        );
+        out.counts.stamps = Number(st[0]?.n || 0);
+      }
+    } else {
+      const { rows: st } = await pool.query(
+        `SELECT count(*)::int AS n FROM direction_entry_stamps
+          WHERE stamped_at > now() - ($1 || ' days')::interval`,
+        [String(d)]
+      );
+      out.counts.stamps = Number(st[0]?.n || 0);
+    }
   } catch {
   }
   const deduped = dedupeRulerRows(rows);
@@ -95435,25 +95712,27 @@ async function getDirectionEntry(userId, days = 90) {
     (r) => `${r.lane}:${r.strategy}`,
     DE_MIN_CELL
   );
-  for (const lane of DE_LANES) {
+  for (const trialLane of DE_LANES) {
+    if (laneFilter && trialLane !== laneFilter) continue;
     try {
       await registerTrial({
         userId,
-        lane,
+        lane: trialLane,
         strategy: DE_STRATEGY,
         kind: "direction_entry",
-        variantKey: `direction_entry:${lane}:pair_ladder`,
-        hypothesis: `${lane}: entries taken only in HTF direction with LTF trigger (HTF direction -> HTF FVG/liquidity target -> LTF CHoCH -> OB retest, full sequence) beat countertrend LTF entries and partial sequences in shadow; pairs D1->H1/H4->M15/H1->M5/M15->M1 graded separately; pullback-timing bounces are not reversal signals`,
+        variantKey: `direction_entry:${trialLane}:pair_ladder`,
+        hypothesis: `${trialLane}: entries taken only in HTF direction with LTF trigger (HTF direction -> HTF FVG/liquidity target -> LTF CHoCH -> OB retest, full sequence) beat countertrend LTF entries and partial sequences in shadow; pairs D1->H1/H4->M15/H1->M5/M15->M1 graded separately; pullback-timing bounces are not reversal signals`,
         sampleTarget: DE_MIN_ARM,
         stopRule: "forward shadow only; no gate/sizing/live/auto use without 50 fresh closes + owner tap",
-        params: { lane, cellFloor: DE_MIN_CELL, pairs: DE_PAIRS.map((p2) => p2.pair) }
+        params: { lane: trialLane, cellFloor: DE_MIN_CELL, pairs: DE_PAIRS.map((p2) => p2.pair) }
       });
     } catch {
     }
   }
   const full = out.byStep.filter((c) => c.key.includes(":de_full_sequence_4"));
   const fullN = full.reduce((s2, c) => s2 + c.n, 0);
-  out.verdict = !deduped.length ? "No closes in window \u2014 honest zero, nothing claimed." : out.counts.sequenceKnown === 0 ? `Deduped closes FX ${out.counts.fx} / Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / Sol ${out.counts.sol}; MTF gate + SMC baselines already run (below). Pair/role/sequence known on ${out.counts.pairKnown}/${out.counts.roleKnown}/${out.counts.sequenceKnown} \u2014 direction/entry legs were never stored together, so cohorts read unknown until candidate stamps land (${out.counts.stamps} stamps). Nothing proven either way.` : full.some((c) => c.meetsFloor) ? `Full direction/entry sequence cohort floored in a lane (n=${fullN} total) \u2014 shadow evidence only, forward cohort + owner tap before any live talk.` : `Full direction/entry sequence n=${fullN} below ${DE_MIN_ARM} floor per lane \u2014 no claim yet.`;
+  const laneCloses = laneFilter === "fx" ? out.counts.fx : laneFilter === "kalshi_perp" ? out.counts.kalshiPerp : laneFilter === "crypto" ? out.counts.crypto : 0;
+  out.verdict = laneFilter && !out.laneApplicable ? out.verdict : !deduped.length ? `${laneFilter ? `${laneFilter} lane: n` : "N"}o closes in window \u2014 honest zero, nothing claimed.` : out.counts.sequenceKnown === 0 ? laneFilter ? `${laneFilter} lane deduped closes ${laneCloses}; MTF gate + SMC baselines already run (below). Pair/role/sequence known on ${out.counts.pairKnown}/${out.counts.roleKnown}/${out.counts.sequenceKnown} \u2014 direction/entry legs were never stored together, so cohorts read unknown until candidate stamps land (${out.counts.stamps} ${laneFilter} stamps). Nothing proven either way.` : `Deduped closes FX ${out.counts.fx} / Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / Sol ${out.counts.sol}; MTF gate + SMC baselines already run (below). Pair/role/sequence known on ${out.counts.pairKnown}/${out.counts.roleKnown}/${out.counts.sequenceKnown} \u2014 direction/entry legs were never stored together, so cohorts read unknown until candidate stamps land (${out.counts.stamps} stamps). Nothing proven either way.` : full.some((c) => c.meetsFloor) ? `Full direction/entry sequence cohort floored ${laneFilter ? `in ${laneFilter}` : "in a lane"} (n=${fullN}${laneFilter ? "" : " total"}) \u2014 shadow evidence only, forward cohort + owner tap before any live talk.` : `Full direction/entry sequence n=${fullN} below ${DE_MIN_ARM} floor ${laneFilter ? `for ${laneFilter}` : "per lane"} \u2014 no claim yet.`;
   return out;
 }
 function directionEntryHealth() {
@@ -95497,10 +95776,12 @@ var init_direction_entry = __esm({
       return null;
     };
     _ensured29 = null;
-    emptyReport8 = (days) => ({
+    emptyReport8 = (days, lane = null) => ({
       enabled: directionEntryOn(),
       windowDays: days,
       strategy: DE_STRATEGY,
+      lane,
+      laneApplicable: lane == null || DE_LANES.includes(lane) && lane !== "sol",
       floors: { cell: DE_MIN_CELL, arm: DE_MIN_ARM },
       pairs: DE_PAIRS,
       counts: {
@@ -148252,47 +148533,47 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
     try {
       const { recentGuardEvents: recentGuardEvents2, guardFireRates: guardFireRates2, guardCounterfactuals: guardCounterfactuals2 } = await Promise.resolve().then(() => (init_guard_events(), guard_events_exports));
       if (String(req.query.view || "") === "rates") {
-        return res2.json(await guardFireRates2(req.user.id, Number(req.query.days) || 7));
+        return res2.json(await guardFireRates2(req.user.id, Number(req.query.days) || 7, String(req.query.engine || req.query.lane || "") || void 0));
       }
       if (String(req.query.view || "") === "counterfactuals") {
-        return res2.json(await guardCounterfactuals2(req.user.id, Number(req.query.days) || 30));
+        return res2.json(await guardCounterfactuals2(req.user.id, Number(req.query.days) || 30, String(req.query.engine || req.query.lane || "") || void 0));
       }
       if (String(req.query.view || "") === "watchdog-split") {
         const { getWatchdogSplit: getWatchdogSplit2, getShadowGateCalibration: getShadowGateCalibration2 } = await Promise.resolve().then(() => (init_watchdog_split(), watchdog_split_exports));
         const uid2 = req.user.id;
         const [split, calibration] = await Promise.all([
-          getWatchdogSplit2(uid2),
-          getShadowGateCalibration2(uid2, Number(req.query.days) || 90)
+          getWatchdogSplit2(uid2, String(req.query.lane || "") || void 0),
+          getShadowGateCalibration2(uid2, Number(req.query.days) || 90, String(req.query.lane || "") || void 0)
         ]);
         return res2.json({ split, calibration, holidayFence: holidayFenceState() });
       }
       if (String(req.query.view || "") === "ruler-audit") {
         const { getRulerAudit: getRulerAudit2 } = await Promise.resolve().then(() => (init_ruler_audit(), ruler_audit_exports));
-        return res2.json({ ruler: await getRulerAudit2(req.user.id, Number(req.query.days) || 90) });
+        return res2.json({ ruler: await getRulerAudit2(req.user.id, Number(req.query.days) || 90, String(req.query.lane || "") || void 0) });
       }
       if (String(req.query.view || "") === "gold-aplus") {
         const { getGoldAplus: getGoldAplus2 } = await Promise.resolve().then(() => (init_gold_aplus(), gold_aplus_exports));
-        return res2.json({ gold: await getGoldAplus2(req.user.id, Number(req.query.days) || 90) });
+        return res2.json({ gold: await getGoldAplus2(req.user.id, Number(req.query.days) || 90, String(req.query.lane || "") || void 0) });
       }
       if (String(req.query.view || "") === "london-macro") {
         const { getLondonMacro: getLondonMacro2 } = await Promise.resolve().then(() => (init_london_macro(), london_macro_exports));
-        return res2.json({ macro: await getLondonMacro2(req.user.id, Number(req.query.days) || 90) });
+        return res2.json({ macro: await getLondonMacro2(req.user.id, Number(req.query.days) || 90, String(req.query.lane || "") || void 0) });
       }
       if (String(req.query.view || "") === "volume-profile") {
         const { getVolumeProfile: getVolumeProfile2 } = await Promise.resolve().then(() => (init_volume_profile_exhaustion(), volume_profile_exhaustion_exports));
-        return res2.json({ volumeProfile: await getVolumeProfile2(req.user.id, Number(req.query.days) || 90) });
+        return res2.json({ volumeProfile: await getVolumeProfile2(req.user.id, Number(req.query.days) || 90, String(req.query.lane || "") || void 0) });
       }
       if (String(req.query.view || "") === "vwap-band") {
         const { getVwapBand: getVwapBand2 } = await Promise.resolve().then(() => (init_vwap_band_exhaustion(), vwap_band_exhaustion_exports));
-        return res2.json({ vwapBand: await getVwapBand2(req.user.id, Number(req.query.days) || 90) });
+        return res2.json({ vwapBand: await getVwapBand2(req.user.id, Number(req.query.days) || 90, String(req.query.lane || "") || void 0) });
       }
       if (String(req.query.view || "") === "smc-confluence") {
         const { getSmcConfluence: getSmcConfluence2 } = await Promise.resolve().then(() => (init_smc_confluence(), smc_confluence_exports));
-        return res2.json({ smcConfluence: await getSmcConfluence2(req.user.id, Number(req.query.days) || 90) });
+        return res2.json({ smcConfluence: await getSmcConfluence2(req.user.id, Number(req.query.days) || 90, String(req.query.lane || "") || void 0) });
       }
       if (String(req.query.view || "") === "lvn-gamma-flow") {
         const { getLvnGammaFlow: getLvnGammaFlow2 } = await Promise.resolve().then(() => (init_lvn_gamma_flow(), lvn_gamma_flow_exports));
-        return res2.json({ lvnGammaFlow: await getLvnGammaFlow2(req.user.id, Number(req.query.days) || 90) });
+        return res2.json({ lvnGammaFlow: await getLvnGammaFlow2(req.user.id, Number(req.query.days) || 90, String(req.query.lane || "") || void 0) });
       }
       if (String(req.query.view || "") === "asian-shadow") {
         const { getAsianShadow: getAsianShadow2 } = await Promise.resolve().then(() => (init_asian_shadow(), asian_shadow_exports));
@@ -148312,15 +148593,15 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       }
       if (String(req.query.view || "") === "candidate-stamps") {
         const { getCandidateStamps: getCandidateStamps2 } = await Promise.resolve().then(() => (init_candidate_stamps(), candidate_stamps_exports));
-        return res2.json({ candidateStamps: await getCandidateStamps2(req.user.id, Number(req.query.days) || 90) });
+        return res2.json({ candidateStamps: await getCandidateStamps2(req.user.id, Number(req.query.days) || 90, String(req.query.lane || "") || void 0) });
       }
       if (String(req.query.view || "") === "direction-entry") {
         const { getDirectionEntry: getDirectionEntry2 } = await Promise.resolve().then(() => (init_direction_entry(), direction_entry_exports));
-        return res2.json({ directionEntry: await getDirectionEntry2(req.user.id, Number(req.query.days) || 90) });
+        return res2.json({ directionEntry: await getDirectionEntry2(req.user.id, Number(req.query.days) || 90, String(req.query.lane || "") || void 0) });
       }
       if (String(req.query.view || "") === "hy41-shadow") {
         const { getHy41Shadow: getHy41Shadow2 } = await Promise.resolve().then(() => (init_hy41_shadow(), hy41_shadow_exports));
-        return res2.json({ hy41: await getHy41Shadow2(req.user.id, Number(req.query.days) || 90) });
+        return res2.json({ hy41: await getHy41Shadow2(req.user.id, Number(req.query.days) || 90, String(req.query.lane || "") || void 0) });
       }
       if (String(req.query.view || "") === "settings") {
         const { getSettingsOverview: getSettingsOverview2 } = await Promise.resolve().then(() => (init_settings_overview(), settings_overview_exports));
@@ -148332,9 +148613,9 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       }
       if (String(req.query.view || "") === "trails") {
         const { trailStudyReport: trailStudyReport2 } = await Promise.resolve().then(() => (init_trail_study(), trail_study_exports));
-        return res2.json(await trailStudyReport2(req.user.id, Number(req.query.days) || 90));
+        return res2.json(await trailStudyReport2(req.user.id, Number(req.query.days) || 90, String(req.query.lane || "") || void 0));
       }
-      res2.json(await recentGuardEvents2(req.user.id, Number(req.query.limit) || 60, req.query.kinds ? String(req.query.kinds).split(",") : void 0));
+      res2.json(await recentGuardEvents2(req.user.id, Number(req.query.limit) || 60, req.query.kinds ? String(req.query.kinds).split(",") : void 0, String(req.query.engine || req.query.lane || "") || void 0));
     } catch (err) {
       res2.status(500).json({ error: err.message });
     }

@@ -71,7 +71,7 @@ ok('health londonMacro', routes.includes('londonMacro'));
 const panel = readFileSync('client/src/components/engine-safeguards-panel.tsx', 'utf8');
 ok('panel LondonMacroPanel', panel.includes('LondonMacroPanel') && panel.includes('london-macro-panel'));
 const page = readFileSync('client/src/pages/guards-trails.tsx', 'utf8');
-ok('page mounts panel', page.includes('<LondonMacroPanel />'));
+ok('page mounts panel', page.includes('<LondonMacroPanel lane={lane} />'));
 const svc = readFileSync('server/services/london-macro.ts', 'utf8');
 ok('kill switch LONDON_MACRO', svc.includes("process.env.LONDON_MACRO !== 'off'"));
 ok('no live flip in svc', !/auto_trade|ENABLE_|is_active\s*=/.test(svc));
