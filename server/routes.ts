@@ -34337,8 +34337,12 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
       const text = guardExplainerNarration(req.params.id);
       if (!text) return res.status(404).json({ error: 'No such explainer' });
       const { ensureGVoiceNarration } = await import('./services/devotional-narration');
-      const file = await ensureGVoiceNarration(`guards-explainer-${req.params.id}`, text);
-      res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=86400' });
+      const userId = (req as any).user?.id;
+      const storedElKey = userId
+        ? (await storage.getUserApiKeys(userId).catch(() => [])).find((k: any) => k.provider === 'elevenlabs' && k.isActive)?.apiKey
+        : undefined;
+      const file = await ensureGVoiceNarration(`guards-explainer-${req.params.id}`, text, storedElKey);
+      res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-cache', 'X-G-Voice': 'yusuf-hakeem-kiser-direct-elevenlabs' });
       const { createReadStream } = await import('fs');
       createReadStream(file).pipe(res);
     } catch (err: any) {

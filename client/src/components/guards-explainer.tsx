@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Play, Pause, RotateCcw, ChevronDown, Volume2, Check, X } from "lucide-react";
+import { Play, Pause, RotateCcw, ChevronDown, Volume2 } from "lucide-react";
 import type { GuardExplainer } from "@shared/guards-explainers";
 
 // Animated explainer player (Dec 29, 2026): each section teaches its own
@@ -7,7 +7,7 @@ import type { GuardExplainer } from "@shared/guards-explainers";
 // with G-voice narration (generated/cached server-side on first play,
 // same route pattern as Street School). No robotic fallback: if audio
 // fails, label it and captions still play on a timer. Play/pause,
-// progress, replay, transcript toggle, 1-question check.
+// progress, replay, transcript toggle.
 
 const VISUAL_GLYPH: Record<string, string> = {
   stamp: "▣", ticket: "🎫", scales: "⚖", zero: "0", bar: "▰", moon: "☾",
@@ -26,7 +26,6 @@ export function GuardExplainerCard({ explainer }: { explainer: GuardExplainer })
   const [progress, setProgress] = useState(0);
   const [audioState, setAudioState] = useState<"idle" | "loading" | "ready" | "unavailable">("idle");
   const [showTranscript, setShowTranscript] = useState(false);
-  const [picked, setPicked] = useState<number | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const timerRef = useRef<number | null>(null);
 
@@ -65,7 +64,7 @@ export function GuardExplainerCard({ explainer }: { explainer: GuardExplainer })
     setPlaying(true);
     if (progress >= 1) { setProgress(0); setScene(0); }
     if (!audioRef.current) {
-      const a = new Audio(`/api/guards/explainer/${explainer.id}/narration`);
+      const a = new Audio(`/api/guards/explainer/${explainer.id}/narration?v=gvoice-v2`);
       audioRef.current = a;
       setAudioState("loading");
       a.addEventListener("canplay", () => setAudioState("ready"));
@@ -157,24 +156,6 @@ export function GuardExplainerCard({ explainer }: { explainer: GuardExplainer })
               ))}
             </ol>
           ) : null}
-          <div className="mt-3 rounded-xl bg-white/5 border border-white/10 px-3 py-2">
-            <p className="text-[11px] font-bold text-gray-100">Check understanding: {explainer.quiz.question}</p>
-            <div className="flex flex-wrap gap-1.5 mt-1.5">
-              {explainer.quiz.choices.map((c, i) => (
-                <button key={i} type="button" onClick={() => setPicked(i)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold ${
-                    picked == null ? "bg-white/5 border-white/15 text-gray-200"
-                    : i === explainer.quiz.answer ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-200"
-                    : i === picked ? "bg-rose-500/20 border-rose-400/50 text-rose-200"
-                    : "bg-white/5 border-white/10 text-gray-500"}`}>
-                  {picked != null && i === explainer.quiz.answer ? <Check className="w-3 h-3" /> : null}
-                  {picked === i && i !== explainer.quiz.answer ? <X className="w-3 h-3" /> : null}
-                  {c}
-                </button>
-              ))}
-            </div>
-            {picked != null ? <p className="text-[11px] text-gray-300 mt-1.5">{explainer.quiz.why}</p> : null}
-          </div>
         </div>
       ) : null}
     </div>
