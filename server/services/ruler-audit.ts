@@ -33,31 +33,40 @@ export interface RulerRow {
 const r3 = (v: number | null) => (v == null ? null : Math.round(v * 1000) / 1000);
 const winsor = (r: number) => Math.max(-2, Math.min(5, r));
 
-/** FX session from UTC hour (same boundaries as fx-models sessionFor). */
+/**
+ * FX session slug on the CANONICAL clock (server/utils/session.ts):
+ * Asian 00-07 · London 07-13 · New York 13-20 · Late NY 20-24 UTC.
+ * The UTC hour WINS over stored labels — the old fallback (London
+ * 07-12 / overlap 12-16 / NY 16-21 / else asian 21-07) polluted the
+ * Asian cell with Late NY, and stored fx-models labels carry the same
+ * pollution ('Asian' = 21-07, 'London/NY overlap' = 12-16). Stored
+ * labels only apply when no hour is known; 'overlap' with no hour
+ * stays london_ny_overlap (12-16 spans London+NY, cannot split).
+ * Read-only audit labeling — no live gate reads this.
+ */
 export function fxSession(hourUtc: number | null | undefined, stored?: string | null): string {
+  if (hourUtc != null && Number.isFinite(Number(hourUtc))) {
+    const h = ((Math.floor(Number(hourUtc)) % 24) + 24) % 24;
+    return h < 7 ? 'asian' : h < 13 ? 'london' : h < 20 ? 'new_york' : 'late_ny';
+  }
   if (stored) {
     const s = stored.toLowerCase();
     if (s.includes('overlap')) return 'london_ny_overlap';
+    if (s.includes('late')) return 'late_ny';
     if (s.includes('london')) return 'london';
     if (s.includes('new york') || s.includes('ny')) return 'new_york';
     if (s.includes('asian') || s.includes('asia') || s.includes('tokyo')) return 'asian';
   }
-  if (hourUtc == null) return 'unknown';
-  const h = Number(hourUtc);
-  if (!Number.isFinite(h)) return 'unknown';
-  if (h >= 12 && h < 16) return 'london_ny_overlap';
-  if (h >= 7 && h < 12) return 'london';
-  if (h >= 16 && h < 21) return 'new_york';
-  return 'asian';
+  return 'unknown';
 }
-/** Kalshi perp session: US hours vs overnight (Asian/overnight shadow). */
+/** Kalshi perp session on the same canonical boundaries. */
 export function kalshiSession(hourUtc: number | null | undefined): string {
-  if (hourUtc == null) return 'unknown';
-  const h = Number(hourUtc);
-  if (!Number.isFinite(h)) return 'unknown';
-  if (h >= 13 && h < 21) return 'us_hours';
-  if (h >= 0 && h < 7) return 'asian_overnight';
-  return 'overnight';
+  if (hourUtc == null || !Number.isFinite(Number(hourUtc))) return 'unknown';
+  const h = ((Math.floor(Number(hourUtc)) % 24) + 24) % 24;
+  if (h < 7) return 'asian_overnight';
+  if (h < 13) return 'london_overnight';
+  if (h < 20) return 'us_hours';
+  return 'late_ny_overnight';
 }
 export function fxRegime(holdRegime?: string | null, adx?: number | null): string {
   const s = String(holdRegime || '').toLowerCase();
@@ -288,7 +297,7 @@ export async function getRulerAudit(userId: number, days = 90): Promise<RulerAud
   out.macro.cells = aggregateCells(deduped, (r) => `${r.lane}:${r.macroAlign}`);
   out.failedSetups = aggregateCells(dedupedBlocked, (r) => `fx:${r.trap ?? 'unknown'}`);
   out.asianOvernight = aggregateCells(
-    deduped.filter((r) => r.session === 'asian' || r.session.includes('overnight')),
+    deduped.filter((r) => r.session === 'asian' || r.session === 'asian_overnight'),
     (r) => `${r.lane}:${r.strategy}:${r.session}`);
 
   // 6 hypothesis feeder: floored cells -> registered trials (idempotent).

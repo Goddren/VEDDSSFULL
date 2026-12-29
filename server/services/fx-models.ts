@@ -1479,6 +1479,20 @@ async function shadowDecide(userId: number, session: string, pairs: Array<{ symb
       entry: o.entry, stop: o.stopLoss, target: o.takeProfit,
       score: o.confidence, context: o.storedCtx, source: 'fx_shadow_decide',
     })).catch(() => {});
+    // Asian shadow lane (Dec 28): JPY/AUD/gold candidates in 00-07 UTC
+    // also stamp the asian_shadow pack (spread/liquidity/thin-data).
+    // Shadow/stamp only, zero AI spend, dedupe merges with the stamp
+    // above. Off-roster / out-of-window resolves false inside.
+    if (engine === 'fx') {
+      void import('./asian-shadow').then(({ stampAsianCandidate }) => stampAsianCandidate({
+        userId, lane: 'fx', symbol: o.symbol,
+        direction: o.tradeDirection, strategy: o.model,
+        disposition: o.isTrade ? 'entered' : 'no_trade',
+        bindingGate: o.isTrade ? 'none' : 'no_trade_verdict',
+        entry: o.entry, stop: o.stopLoss, target: o.takeProfit,
+        score: o.confidence, context: o.storedCtx, source: 'asian_shadow',
+      })).catch(() => {});
+    }
     const deadStat = o.isTrade && dead ? dead.get(`${o.model}|${o.dayType}|${o.symbol}|${session}`) : undefined;
     if (deadStat) {
       const winRate = deadStat.trades ? deadStat.wins / deadStat.trades : 0;

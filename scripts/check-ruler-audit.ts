@@ -22,13 +22,17 @@ const row = (p: Partial<RulerRow>): RulerRow => ({
 // 1 regime+session stamps
 ok('fx asian 03UTC', fxSession(3) === 'asian');
 ok('fx london 09UTC', fxSession(9) === 'london');
-ok('fx overlap 14UTC', fxSession(14) === 'london_ny_overlap');
+ok('fx ny 14UTC canonical (was overlap)', fxSession(14) === 'new_york');
+ok('fx late ny 22UTC not asian', fxSession(22) === 'late_ny');
+ok('fx london 12UTC canonical', fxSession(12) === 'london');
 ok('fx ny 18UTC', fxSession(18) === 'new_york');
-ok('fx stored session wins', fxSession(3, 'London') === 'london');
+ok('fx hour wins over polluted stored label', fxSession(22, 'Asian') === 'late_ny' && fxSession(3, 'London') === 'asian');
+ok('fx stored label only without hour', fxSession(null, 'London') === 'london' && fxSession(null, 'London/NY overlap') === 'london_ny_overlap');
 ok('fx unknown hour', fxSession(null) === 'unknown');
 ok('kalshi us hours', kalshiSession(15) === 'us_hours');
 ok('kalshi asian overnight', kalshiSession(3) === 'asian_overnight');
-ok('kalshi overnight', kalshiSession(10) === 'overnight');
+ok('kalshi london overnight', kalshiSession(10) === 'london_overnight');
+ok('kalshi late ny overnight', kalshiSession(22) === 'late_ny_overnight');
 ok('fx regime adx trend', fxRegime(null, 30) === 'trend');
 ok('fx regime adx range', fxRegime(null, 15) === 'range');
 ok('fx regime hold volatile', fxRegime('volatile', null) === 'high_vol');
@@ -94,7 +98,7 @@ ok('panel wired', panel.includes('ruler-audit-panel'));
 const page = readFileSync(new URL('../client/src/pages/guards-trails.tsx', import.meta.url), 'utf8');
 ok('page mounts panel', page.includes('<RulerAuditPanel />'));
 const sw = readFileSync(new URL('../client/public/sw.js', import.meta.url), 'utf8');
-ok('SW v437', sw.includes('vedd-v437'));
+ok('SW v453', sw.includes('vedd-v453'));
 
 console.log(`check-ruler-audit: ${pass}/${pass + fail}`);
 if (fail) process.exit(1);

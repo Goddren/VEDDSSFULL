@@ -14,11 +14,12 @@ let pass = 0, fail = 0;
 const ok = (name: string, cond: boolean) => { if (cond) pass++; else { fail++; console.error(`FAIL: ${name}`); } };
 
 ok('floors 30/50', STAMP_MIN_CELL === 30 && STAMP_MIN_ARM === 50);
-ok('8 packs', STAMP_PACKS.length === 8);
+ok('9 packs incl asian_shadow', STAMP_PACKS.length === 9 && STAMP_PACKS.includes('asian_shadow'));
 ok('kill switch default on', candidateStampsOn() === (process.env.CANDIDATE_STAMPS !== 'off'));
 ok('health floors', candidateStampsHealth().floors.arm === 50);
 ok('direction norm', stampDirection('BUY') === 'long' && stampDirection('hypothetical_short') === 'short' && stampDirection(null) === 'unknown');
-ok('session london/ny', stampSession(9) === 'london' && stampSession(15) === 'new_york' && stampSession(3) === 'pre_london');
+ok('session canonical clock', stampSession(9) === 'london' && stampSession(15) === 'new_york' && stampSession(3) === 'asian' && stampSession(22) === 'late_ny');
+ok('session hour wins over legacy label', stampSession(22, 'Asian') === 'late_ny' && stampSession(3, 'pre_london') === 'asian');
 ok('mtf aligned flag', stampMtf({ htf_aligned: true }) === 'aligned');
 ok('mtf disagreed flag', stampMtf({ htf_aligned: false }) === 'disagreed');
 ok('mtf trends', stampMtf({ h1_trend: 'up', h4_trend: 'down' }) === 'disagreed');
@@ -79,7 +80,7 @@ ok('wire crypto native', pin('server/services/crypto-shadow.ts', "source: 'crypt
 ok('route view', pin('server/routes.ts', "view || '') === 'candidate-stamps'"));
 ok('health key', pin('server/routes.ts', 'candidateStamps: await'));
 ok('panel rendered', pin('client/src/pages/guards-trails.tsx', '<CandidateStampsPanel />'));
-ok('sw bumped v452', pin('client/public/sw.js', 'vedd-v452'));
+ok('sw bumped v453', pin('client/public/sw.js', 'vedd-v453'));
 // Safety pins: writer module touches no gate/live/auto/sizing flag.
 const mod = readFileSync('server/services/candidate-stamps.ts', 'utf8');
 ok('no live/auto flags', !/auto_trade|is_active|ENABLE_|liveGate|rescue.*88.*=/.test(mod));

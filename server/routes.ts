@@ -1525,6 +1525,12 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
           return candidateStampsHealth();
         } catch { return null; }
       })(),
+      asianShadow: await (async () => {
+        try {
+          const { asianShadowHealth } = await import('./services/asian-shadow');
+          return asianShadowHealth();
+        } catch { return null; }
+      })(),
       hy41Shadow: await (async () => {
         try {
           const { hy41Health } = await import('./services/hy41-shadow');
@@ -25211,6 +25217,11 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         // Dec 27 LVN/gamma/CVD-flow + TPO stacked-zone shadow pack (read-only; LVN_GAMMA_FLOW=off).
         const { getLvnGammaFlow } = await import('./services/lvn-gamma-flow');
         return res.json({ lvnGammaFlow: await getLvnGammaFlow((req.user as User).id, Number(req.query.days) || 90) });
+      }
+      if (String(req.query.view || '') === 'asian-shadow') {
+        // Dec 28 Asian shadow lane JPY/AUD/gold (read-only; ASIAN_SHADOW=off).
+        const { getAsianShadow } = await import('./services/asian-shadow');
+        return res.json({ asianShadow: await getAsianShadow((req.user as User).id, Number(req.query.days) || 90) });
       }
       if (String(req.query.view || '') === 'candidate-stamps') {
         // Dec 28 pre-gate candidate stamp wiring (read-only; CANDIDATE_STAMPS=off).

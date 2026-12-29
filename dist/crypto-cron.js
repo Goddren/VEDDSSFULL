@@ -16587,6 +16587,7 @@ var init_ictMacroUtils = __esm({
 // server/utils/session.ts
 var session_exports = {};
 __export(session_exports, {
+  SESSION_WINDOWS_UTC: () => SESSION_WINDOWS_UTC,
   canonSession: () => canonSession,
   sameSession: () => sameSession,
   sessionForHour: () => sessionForHour
@@ -16600,7 +16601,7 @@ function canonSession(value, hourUtc) {
   const raw = String(value ?? "").trim().toLowerCase();
   if (raw === "ny" || raw === "new york" || raw === "newyork" || raw === "new-york") return "New York";
   if (raw === "late" || raw === "late ny" || raw === "latency" || raw === "late-ny" || raw === "lateny") return "Late NY";
-  if (raw === "asian" || raw === "asia" || raw === "tokyo") return "Asian";
+  if (raw === "asian" || raw === "asia" || raw === "tokyo" || raw === "pre-london" || raw === "pre_london") return "Asian";
   if (raw === "london" || raw === "europe" || raw === "eu") return "London";
   if (hourUtc == null || !isFinite(Number(hourUtc))) return null;
   return sessionForHour(Number(hourUtc));
@@ -16610,9 +16611,16 @@ function sameSession(a, b2) {
   const cb = canonSession(b2);
   return ca != null && cb != null && ca === cb;
 }
+var SESSION_WINDOWS_UTC;
 var init_session = __esm({
   "server/utils/session.ts"() {
     "use strict";
+    SESSION_WINDOWS_UTC = {
+      Asian: "00:00-07:00 UTC",
+      London: "07:00-13:00 UTC",
+      "New York": "13:00-20:00 UTC",
+      "Late NY": "20:00-24:00 UTC"
+    };
   }
 });
 
@@ -17097,7 +17105,7 @@ var BUILD_COMMIT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "000718bd-dirty";
+    BUILD_COMMIT = "5a96cf0c-dirty";
   }
 });
 
@@ -19924,15 +19932,16 @@ function ctxFind(ctx, keys, depth = 0) {
   return void 0;
 }
 function stampSession(hourUtc, explicit) {
-  const e = String(explicit || "").toLowerCase();
-  if (["london", "new_york", "ny", "pre_london", "asia", "off", "overnight"].includes(e)) {
-    return e === "ny" ? "new_york" : e;
+  if (hourUtc != null && Number.isFinite(Number(hourUtc))) {
+    const h = (Math.floor(Number(hourUtc)) % 24 + 24) % 24;
+    return h < 7 ? "asian" : h < 13 ? "london" : h < 20 ? "new_york" : "late_ny";
   }
-  const h = hourUtc == null ? (/* @__PURE__ */ new Date()).getUTCHours() : (Math.floor(hourUtc) % 24 + 24) % 24;
-  if (h >= 8 && h < 13) return "london";
-  if (h >= 13 && h < 18) return "new_york";
-  if (h >= 0 && h < 8) return "pre_london";
-  return "off";
+  const e = String(explicit || "").toLowerCase().replace(/[\s-]+/g, "_");
+  if (e === "asian" || e === "asia" || e === "tokyo" || e === "pre_london") return "asian";
+  if (e === "london") return "london";
+  if (e === "new_york" || e === "ny") return "new_york";
+  if (e === "late_ny" || e === "late" || e === "off" || e === "overnight") return "late_ny";
+  return stampSession((/* @__PURE__ */ new Date()).getUTCHours());
 }
 function stampDirection(v) {
   const t = String(v || "").toLowerCase();
@@ -20006,6 +20015,14 @@ function buildPacks(ctx, explicit = {}) {
       role: s(f("deRole", "role")) ?? "unknown",
       sequenceStep: n(f("deSequenceStep", "sequenceStep")),
       targetType: s(f("deTargetType", "targetType")) ?? "unknown"
+    },
+    asian_shadow: {
+      window: s(f("asianWindow")) ?? "unknown",
+      pair: s(f("asianPair")) ?? "unknown",
+      dispositionLabel: s(f("asianDispositionLabel")) ?? "unknown",
+      spread: n(f("spread", "spreadPips", "spread_pips")),
+      liquidityRelVol: n(f("relativeVolume", "relVol", "rel_volume")),
+      thinData: s(f("thinData", "thin_data")) ?? "unknown"
     }
   };
   for (const p of STAMP_PACKS) {
@@ -20027,7 +20044,7 @@ function buildCandidateStamp(input, now = /* @__PURE__ */ new Date()) {
     symbol,
     direction,
     strategy: s(input.strategy ?? ctxFind(input.context, ["strategy", "model"])) ?? "unknown",
-    session: stampSession(input.hourUtc, input.session ?? ctxFind(input.context, ["session", "session_et"])),
+    session: stampSession(input.hourUtc ?? now.getUTCHours(), input.session ?? ctxFind(input.context, ["session", "session_et"])),
     mtf: stampMtf(input.context, input),
     disposition,
     bindingGate,
@@ -20260,7 +20277,8 @@ var init_candidate_stamps = __esm({
       "vwap",
       "smc",
       "lvn_gamma_tpo",
-      "direction_entry"
+      "direction_entry",
+      "asian_shadow"
     ];
     s = (v) => {
       const t = String(v ?? "").trim();
@@ -20273,6 +20291,225 @@ var init_candidate_stamps = __esm({
     b = (v) => typeof v === "boolean" ? v : null;
     packKnown = (pack) => Object.entries(pack).some(([k, v]) => k !== "gamma" && v != null && v !== "unknown" && v !== "unknown_no_dealer_gamma_feed");
     _ensured7 = null;
+  }
+});
+
+// server/services/asian-shadow.ts
+var asian_shadow_exports = {};
+__export(asian_shadow_exports, {
+  ASIAN_EXCLUDED: () => ASIAN_EXCLUDED,
+  ASIAN_FLOORS: () => ASIAN_FLOORS,
+  ASIAN_PAIRS: () => ASIAN_PAIRS,
+  ASIAN_PROOF: () => ASIAN_PROOF,
+  ASIAN_WINDOW_UTC: () => ASIAN_WINDOW_UTC,
+  asianEligibility: () => asianEligibility,
+  asianPackFields: () => asianPackFields,
+  asianShadowHealth: () => asianShadowHealth,
+  asianShadowOn: () => asianShadowOn,
+  getAsianShadow: () => getAsianShadow,
+  isAsianHour: () => isAsianHour,
+  isAsianPair: () => isAsianPair,
+  normalizePair: () => normalizePair,
+  stampAsianCandidate: () => stampAsianCandidate
+});
+function asianEligibility(symbol, hourUtc) {
+  if (!asianShadowOn()) return { eligible: false, reason: "ASIAN_SHADOW=off" };
+  if (!isAsianHour(hourUtc)) return { eligible: false, reason: `outside Asian window ${ASIAN_WINDOW_UTC}` };
+  const pair = normalizePair(symbol);
+  if (!isAsianPair(pair)) {
+    return { eligible: false, reason: `${pair || "unknown"} not in Asian roster ${ASIAN_PAIRS.join("/")}` };
+  }
+  return { eligible: true, reason: `${pair} in Asian window ${ASIAN_WINDOW_UTC}` };
+}
+function asianPackFields(input) {
+  const ctx = input.context;
+  const thinRaw = ctxFind(ctx, ["thinData", "thin_data", "thinDataFlag", "brain_block_thin_data"]);
+  const thinData = typeof thinRaw === "boolean" ? thinRaw ? "thin" : "ok" : typeof thinRaw === "string" && thinRaw.trim() ? thinRaw.trim().slice(0, 40) : /thin/i.test(String(input.bindingGate || "")) ? "thin" : "unknown";
+  return {
+    window: ASIAN_WINDOW_UTC,
+    pair: normalizePair(input.symbol),
+    dispositionLabel: input.disposition === "entered" ? "entered-shadow" : input.disposition === "blocked" ? "blocked" : input.disposition,
+    spread: num6(ctxFind(ctx, ["spread", "spreadPips", "spread_pips", "bidAskSpread"])),
+    liquidityRelVol: num6(ctxFind(ctx, ["relativeVolume", "relVol", "rel_volume", "liquidityRelVol"])),
+    thinData
+  };
+}
+function stampAsianCandidate(input) {
+  try {
+    const hourUtc = input.hourUtc ?? (input.now ?? /* @__PURE__ */ new Date()).getUTCHours();
+    if (!asianEligibility(input.symbol, hourUtc).eligible) return Promise.resolve(false);
+    return stampCandidate({
+      ...input,
+      lane: "fx",
+      session: "asian",
+      hourUtc,
+      source: "asian_shadow",
+      packs: { ...input.packs || {}, asian_shadow: asianPackFields(input) }
+    });
+  } catch {
+    return Promise.resolve(false);
+  }
+}
+async function getAsianShadow(userId, days = 90) {
+  const d = Math.max(1, Math.min(180, days));
+  const out = {
+    enabled: asianShadowOn(),
+    windowDays: d,
+    pairs: ASIAN_PAIRS,
+    excluded: ASIAN_EXCLUDED,
+    windowUtc: ASIAN_WINDOW_UTC,
+    sessionMap: "Asian 00-07 \xB7 London 07-13 \xB7 New York 13-20 \xB7 Late NY 20-24 UTC (canonical sessionForHour; legacy fx-models Asian=21-07 / overlap=12-16 labels map by UTC hour, never trusted raw)",
+    aiSpend: "none \u2014 deterministic/rules verdicts only, London/NY AI pools untouched",
+    floors: { ...ASIAN_FLOORS },
+    proofBar: { ...ASIAN_PROOF },
+    totals: { candidates: 0, enteredShadow: 0, blocked: 0, warn: 0, graded: 0 },
+    enteredVsBlocked: [],
+    byPair: [],
+    thinData: { thin: 0, ok: 0, unknown: 0, known: 0, thinRate: null },
+    known: { spread: 0, liquidity: 0, mtf: 0, total: 0 },
+    proof: {
+      gradedEnteredShadow: 0,
+      closesToGo: ASIAN_PROOF.closes,
+      avgR: null,
+      avgRToGo: null,
+      winRate: null,
+      winRateToGo: null,
+      met: false
+    },
+    recent: [],
+    verdict: "No Asian shadow candidates stamped yet \u2014 honest zero. Stamps fire pre-gate in the 00:00-07:00 UTC window once this build is live.",
+    note: NOTE
+  };
+  if (!out.enabled) return out;
+  try {
+    await ensureCandidateStampTables();
+    await gradeCandidateStamps(userId, d).catch(() => 0);
+    const w = `user_id=$1 AND lane='fx' AND session IN ('asian','asia')
+               AND symbol = ANY($3::text[])
+               AND stamped_at > now() - ($2 || ' days')::interval`;
+    const args = [userId, String(d), [...ASIAN_PAIRS]];
+    const [tot, evb, pairs, thin, recent] = await Promise.all([
+      pool.query(`SELECT count(*)::int candidates,
+                    count(*) FILTER (WHERE disposition='entered')::int "enteredShadow",
+                    count(*) FILTER (WHERE disposition='blocked')::int blocked,
+                    count(*) FILTER (WHERE disposition IN ('warn','no_trade'))::int warn,
+                    count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
+                    count(*) FILTER (WHERE packs->'asian_shadow'->>'spread' IS NOT NULL
+                                       AND packs->'asian_shadow'->>'spread' <> 'null')::int "knownSpread",
+                    count(*) FILTER (WHERE packs->'asian_shadow'->>'liquidityRelVol' IS NOT NULL
+                                       AND packs->'asian_shadow'->>'liquidityRelVol' <> 'null')::int "knownLiquidity",
+                    count(*) FILTER (WHERE mtf IN ('aligned','disagreed'))::int "knownMtf"
+                   FROM candidate_stamps WHERE ${w}`, args),
+      pool.query(`SELECT CASE WHEN disposition='entered' THEN 'entered-shadow' ELSE disposition END AS disposition,
+                    count(*)::int n,
+                    count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
+                    avg(CASE WHEN outcome_r > 0 THEN 1.0 WHEN outcome_r IS NOT NULL THEN 0.0 END)::float AS "winRate",
+                    avg(outcome_r)::float AS "avgR"
+                   FROM candidate_stamps WHERE ${w}
+                   GROUP BY 1 ORDER BY n DESC`, args),
+      pool.query(`SELECT symbol AS pair, count(*)::int n,
+                    count(*) FILTER (WHERE disposition='entered')::int "enteredShadow",
+                    count(*) FILTER (WHERE disposition='blocked')::int blocked,
+                    count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
+                    avg(CASE WHEN outcome_r > 0 THEN 1.0 WHEN outcome_r IS NOT NULL THEN 0.0 END)::float AS "winRate",
+                    avg(outcome_r)::float AS "avgR"
+                   FROM candidate_stamps WHERE ${w}
+                   GROUP BY symbol ORDER BY n DESC`, args),
+      pool.query(`SELECT coalesce(packs->'asian_shadow'->>'thinData','unknown') AS thin,
+                    count(*)::int n
+                   FROM candidate_stamps WHERE ${w} GROUP BY 1`, args),
+      pool.query(`SELECT symbol, direction, strategy, session, mtf, disposition,
+                    binding_gate AS "bindingGate", score, verdict, outcome_r AS "outcomeR",
+                    day::text AS day, source,
+                    packs->'asian_shadow' AS "asianPack",
+                    stamped_at AS "stampedAt"
+                   FROM candidate_stamps WHERE ${w}
+                   ORDER BY stamped_at DESC LIMIT 30`, args)
+    ]);
+    const t = tot.rows[0] || {};
+    out.totals = {
+      candidates: t.candidates || 0,
+      enteredShadow: t.enteredShadow || 0,
+      blocked: t.blocked || 0,
+      warn: t.warn || 0,
+      graded: t.graded || 0
+    };
+    out.known = {
+      spread: t.knownSpread || 0,
+      liquidity: t.knownLiquidity || 0,
+      mtf: t.knownMtf || 0,
+      total: out.totals.candidates
+    };
+    out.enteredVsBlocked = evb.rows;
+    const pairMap = new Map(pairs.rows.map((r) => [r.pair, r]));
+    out.byPair = ASIAN_PAIRS.map((pair) => pairMap.get(pair) || {
+      pair,
+      n: 0,
+      enteredShadow: 0,
+      blocked: 0,
+      graded: 0,
+      winRate: null,
+      avgR: null
+    });
+    for (const r of thin.rows) {
+      if (r.thin === "thin") out.thinData.thin += r.n;
+      else if (r.thin === "ok") out.thinData.ok += r.n;
+      else out.thinData.unknown += r.n;
+    }
+    out.thinData.known = out.thinData.thin + out.thinData.ok;
+    out.thinData.thinRate = out.thinData.known ? Math.round(out.thinData.thin / out.thinData.known * 1e3) / 1e3 : null;
+    out.recent = recent.rows;
+    const entered = evb.rows.find((r) => r.disposition === "entered-shadow");
+    const gradedEntered = entered?.graded || 0;
+    out.proof = {
+      gradedEnteredShadow: gradedEntered,
+      closesToGo: Math.max(0, ASIAN_PROOF.closes - gradedEntered),
+      avgR: entered?.avgR ?? null,
+      avgRToGo: entered?.avgR == null ? null : Math.round(Math.max(0, ASIAN_PROOF.avgR - entered.avgR) * 1e3) / 1e3,
+      winRate: entered?.winRate ?? null,
+      winRateToGo: entered?.winRate == null ? null : Math.round(Math.max(0, ASIAN_PROOF.winRate - entered.winRate) * 1e3) / 1e3,
+      met: gradedEntered >= ASIAN_PROOF.closes && (entered?.avgR ?? -Infinity) >= ASIAN_PROOF.avgR && (entered?.winRate ?? 0) >= ASIAN_PROOF.winRate
+    };
+    if (out.totals.candidates > 0) {
+      out.verdict = `${out.totals.candidates} Asian candidates stamped (${out.totals.enteredShadow} entered-shadow / ${out.totals.blocked} blocked / ${out.totals.warn} warn), ${out.totals.graded} graded. Proof bar ${ASIAN_PROOF.closes} graded entered-shadow closes at +${ASIAN_PROOF.avgR}R / ${Math.round(ASIAN_PROOF.winRate * 100)}% wins: ${gradedEntered}/${ASIAN_PROOF.closes} closes, ${out.proof.closesToGo} to go \u2014 shadow only until proof + owner tap, no live Asian prop.`;
+    }
+  } catch {
+  }
+  return out;
+}
+function asianShadowHealth() {
+  return {
+    enabled: asianShadowOn(),
+    pairs: ASIAN_PAIRS,
+    excluded: ASIAN_EXCLUDED,
+    windowUtc: ASIAN_WINDOW_UTC,
+    floors: { ...ASIAN_FLOORS },
+    proofBar: { ...ASIAN_PROOF },
+    aiSpend: "none \u2014 deterministic/rules verdicts only, London 200c / NY 150c pools untouched",
+    note: "Asian shadow lane JPY/AUD/gold only, stamp pre-gate entered-shadow + blocked both sides, deduped symbol/direction/day \u2014 shadow only, no live prop/gate/88/auto/sizing move, EUR/GBP/CHF excluded (Gate 4 unchanged), ASIAN_SHADOW=off kills"
+  };
+}
+var asianShadowOn, ASIAN_PAIRS, ASIAN_EXCLUDED, ASIAN_WINDOW_UTC, ASIAN_PROOF, ASIAN_FLOORS, normalizePair, isAsianHour, isAsianPair, num6, NOTE;
+var init_asian_shadow = __esm({
+  "server/services/asian-shadow.ts"() {
+    "use strict";
+    init_db();
+    init_session();
+    init_candidate_stamps();
+    asianShadowOn = () => process.env.ASIAN_SHADOW !== "off";
+    ASIAN_PAIRS = ["USDJPY", "AUDUSD", "AUDJPY", "XAUUSD"];
+    ASIAN_EXCLUDED = ["EUR", "GBP", "CHF"];
+    ASIAN_WINDOW_UTC = "00:00-07:00 UTC";
+    ASIAN_PROOF = { closes: 50, avgR: 0.2, winRate: 0.4 };
+    ASIAN_FLOORS = { cell: 30, arm: 50 };
+    normalizePair = (symbol) => String(symbol ?? "").toUpperCase().replace(/[^A-Z]/g, "");
+    isAsianHour = (hourUtc) => Number.isFinite(hourUtc) && sessionForHour((Math.floor(hourUtc) % 24 + 24) % 24) === "Asian";
+    isAsianPair = (symbol) => ASIAN_PAIRS.includes(normalizePair(symbol));
+    num6 = (v) => {
+      const x = Number(v);
+      return v != null && v !== "" && Number.isFinite(x) ? x : null;
+    };
+    NOTE = "Asian shadow lane JPY/AUD/gold only (USDJPY/AUDUSD/AUDJPY/XAUUSD), 00:00-07:00 UTC = 6PM-1AM CST. EUR/GBP/CHF excluded Asian \u2014 live Gate 4 hard block unchanged. Stamp/shadow only: no Asian live prop, no gate/88/live/auto/sizing move, zero AI spend (London 200c / NY 150c pools untouched, deterministic/rules verdicts only). Entered-shadow = candidate the shadow book took, not a live fill. Unknown spread/liquidity/thin-data stays unknown. Legacy pre_london stamps (00-08 UTC, polluted with 07-08 London) are excluded from this cohort. ASIAN_SHADOW=off kills.";
   }
 });
 
@@ -23801,7 +24038,7 @@ function aggregate(rows) {
       (g.get(k) ?? g.set(k, []).get(k)).push(v);
     }
   }
-  const minN = num6("CRYPTO_SHADOW_STATS_MIN_N", 15), fav = num6("CRYPTO_SHADOW_FAVOR_MEDIAN_PCT", 0.5), avd = num6("CRYPTO_SHADOW_AVOID_MEDIAN_PCT", 1);
+  const minN = num7("CRYPTO_SHADOW_STATS_MIN_N", 15), fav = num7("CRYPTO_SHADOW_FAVOR_MEDIAN_PCT", 0.5), avd = num7("CRYPTO_SHADOW_AVOID_MEDIAN_PCT", 1);
   return Array.from(g.entries()).map(([k, v]) => {
     const [strategy, dim, bucket] = k.split("|");
     const s2 = v.slice().sort((a, b2) => a - b2);
@@ -24261,7 +24498,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
   const btc = deps.universe("CBBTC") ? await deps.h1("CBBTC").catch(() => null) : null;
   const btcChange = btc ? pctChange(oldestFirst(btc.bars), 24) : null;
   const sStamp = sentimentStampOf(await getSentimentBrief().catch(() => null));
-  const lo = num6("CRYPTO_PAPER_SL_MIN", 1.5), hi = num6("CRYPTO_PAPER_SL_MAX", 12), atrMult = num6("CRYPTO_SL_ATR_MULT", 1.5), rr = num6("CRYPTO_MIN_RR", 2);
+  const lo = num7("CRYPTO_PAPER_SL_MIN", 1.5), hi = num7("CRYPTO_PAPER_SL_MAX", 12), atrMult = num7("CRYPTO_SL_ATR_MULT", 1.5), rr = num7("CRYPTO_MIN_RR", 2);
   let opened = 0;
   let costFloorSkips = 0;
   let capBlocked = false;
@@ -24583,7 +24820,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
   }
   return { opened, closed, costFloorSkips, capBlocked, capOpen: open.length, capLimit: MAX_OPEN2() };
 }
-var num6, shadowAllEnabled, MAX_OPEN2, MAX_PER_STRAT, COOLDOWN_MS, EVERY_MS2, NOTIONAL, _ensured8, _statsCache, cryptoShadowAiJudgeOn, JUDGE_TIMEOUT_MS, NO_VERDICT, _judgeStatsCache, _pct, _r, _usd, toPlanSummary, _lastRun;
+var num7, shadowAllEnabled, MAX_OPEN2, MAX_PER_STRAT, COOLDOWN_MS, EVERY_MS2, NOTIONAL, _ensured8, _statsCache, cryptoShadowAiJudgeOn, JUDGE_TIMEOUT_MS, NO_VERDICT, _judgeStatsCache, _pct, _r, _usd, toPlanSummary, _lastRun;
 var init_crypto_shadow = __esm({
   "server/services/crypto-shadow.ts"() {
     "use strict";
@@ -24596,20 +24833,20 @@ var init_crypto_shadow = __esm({
     init_win_side_brain();
     init_win_side_lanes();
     init_defi_entry_truth();
-    num6 = (n2, d) => {
+    num7 = (n2, d) => {
       const v = Number(process.env[n2]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     shadowAllEnabled = () => process.env.CRYPTO_SHADOW_ALL !== "off";
-    MAX_OPEN2 = () => Math.floor(num6("CRYPTO_SHADOW_MAX_OPEN", 30));
-    MAX_PER_STRAT = () => Math.floor(num6("CRYPTO_SHADOW_MAX_PER_STRATEGY", 3));
-    COOLDOWN_MS = () => num6("CRYPTO_SHADOW_COOLDOWN_MIN", 60) * 6e4;
-    EVERY_MS2 = () => num6("CRYPTO_SHADOW_EVERY_MIN", 10) * 6e4;
-    NOTIONAL = () => num6("CRYPTO_SHADOW_NOTIONAL_USD", 20);
+    MAX_OPEN2 = () => Math.floor(num7("CRYPTO_SHADOW_MAX_OPEN", 30));
+    MAX_PER_STRAT = () => Math.floor(num7("CRYPTO_SHADOW_MAX_PER_STRATEGY", 3));
+    COOLDOWN_MS = () => num7("CRYPTO_SHADOW_COOLDOWN_MIN", 60) * 6e4;
+    EVERY_MS2 = () => num7("CRYPTO_SHADOW_EVERY_MIN", 10) * 6e4;
+    NOTIONAL = () => num7("CRYPTO_SHADOW_NOTIONAL_USD", 20);
     _ensured8 = null;
     _statsCache = /* @__PURE__ */ new Map();
     cryptoShadowAiJudgeOn = () => process.env.CRYPTO_SHADOW_AI_JUDGE !== "off";
-    JUDGE_TIMEOUT_MS = () => num6("CRYPTO_SHADOW_AI_JUDGE_TIMEOUT_MS", 3e4);
+    JUDGE_TIMEOUT_MS = () => num7("CRYPTO_SHADOW_AI_JUDGE_TIMEOUT_MS", 3e4);
     NO_VERDICT = (failure) => ({ verdict: "no_verdict", aiDirection: null, confidence: null, reason: null, failure });
     _judgeStatsCache = /* @__PURE__ */ new Map();
     _pct = (x) => `${x >= 0 ? "+" : ""}${x.toFixed(2)}%`;
@@ -29393,8 +29630,8 @@ function logDecisionShadow(r) {
     _seen.set(k, Date.now());
     if (_seen.size > 5e3) _seen.clear();
   }
-  const num12 = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
-  const verdict = r.picked ? fxShadowLevelsVerdict(r.direction, num12(r.entry), num12(r.sl), num12(r.tp)) : null;
+  const num13 = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
+  const verdict = r.picked ? fxShadowLevelsVerdict(r.direction, num13(r.entry), num13(r.sl), num13(r.tp)) : null;
   const invalidLevels = !!(verdict && !verdict.valid && verdict.reason !== "missing_levels" && fxShadowLevelGuardOn());
   const terms = invalidLevels ? { ...r.terms && typeof r.terms === "object" ? r.terms : {}, invalid_levels: true, invalid_levels_reason: verdict.reason } : r.terms;
   void ensureDecisionShadowTable().then(() => pool.query(
@@ -29413,11 +29650,11 @@ function logDecisionShadow(r) {
       !!r.picked,
       r.aiStatus ?? null,
       r.direction ?? null,
-      num12(r.score),
+      num13(r.score),
       terms == null ? null : JSON.stringify(terms),
-      num12(r.entry),
-      num12(r.sl),
-      num12(r.tp),
+      num13(r.entry),
+      num13(r.sl),
+      num13(r.tp),
       r.gateResult ?? null,
       invalidLevels ? /* @__PURE__ */ new Date() : null,
       invalidLevels ? "invalid_levels" : null
@@ -29426,7 +29663,7 @@ function logDecisionShadow(r) {
     const id = res2?.rows?.[0]?.id;
     if (id == null || !r.picked || invalidLevels) return;
     const { stampWinMind: stampWinMind2, strategyFamily: strategyFamily2 } = await Promise.resolve().then(() => (init_win_mind(), win_mind_exports));
-    const score = num12(r.score);
+    const score = num13(r.score);
     stampWinMind2({
       lane: "fx",
       userId: r.userId,
@@ -32029,19 +32266,19 @@ async function getSolShadowStatsText(userId, max = 12) {
     return "";
   }
 }
-var num7, MIN_N, FAVOR_PCT, AVOID_PCT, _ensured16, _trailColsEnsured, _cache5;
+var num8, MIN_N, FAVOR_PCT, AVOID_PCT, _ensured16, _trailColsEnsured, _cache5;
 var init_sol_shadow_stats = __esm({
   "server/services/sol-shadow-stats.ts"() {
     "use strict";
     init_db();
     init_sentiment_brief();
-    num7 = (name, dflt) => {
+    num8 = (name, dflt) => {
       const v = Number(process.env[name]);
       return Number.isFinite(v) && v > 0 ? v : dflt;
     };
-    MIN_N = () => num7("SOL_SHADOW_STATS_MIN_N", 15);
-    FAVOR_PCT = () => num7("SOL_SHADOW_FAVOR_MEDIAN_PCT", 1);
-    AVOID_PCT = () => num7("SOL_SHADOW_AVOID_MEDIAN_PCT", 2);
+    MIN_N = () => num8("SOL_SHADOW_STATS_MIN_N", 15);
+    FAVOR_PCT = () => num8("SOL_SHADOW_FAVOR_MEDIAN_PCT", 1);
+    AVOID_PCT = () => num8("SOL_SHADOW_AVOID_MEDIAN_PCT", 2);
     _ensured16 = null;
     _trailColsEnsured = null;
     _cache5 = /* @__PURE__ */ new Map();
@@ -32858,7 +33095,7 @@ async function runAllEngineShadowHook(input) {
       const refPrice = Number(input.extra?.refPrice);
       const liq = Number(input.extra?.liquidityUsd);
       const lastClose = input.candles[input.candles.length - 1]?.c;
-      const minLiq = num8("SOL_AES_MIN_LIQUIDITY_USD", 1e4);
+      const minLiq = num9("SOL_AES_MIN_LIQUIDITY_USD", 1e4);
       if (!mint || !(refPrice > 0) || !(lastClose > 0) || !solEntryPriceFresh(lastClose, refPrice) || !(liq >= minLiq)) return { opened: 0, signals: signals.length };
       const coinOpen = rows.some((r) => r.open && (r.mint === mint || r.symbol === input.symbol));
       if (coinOpen) return { opened: 0, signals: signals.length };
@@ -32997,7 +33234,7 @@ async function getStrategyEngineMatrix(userId) {
     note: "E = runner already existed on that engine \xB7 N = new shadow-first runner from the all-engines build. Counts are that engine's shadow book (existing + new rows share the book). Nothing here is live \u2014 promotion still needs mastery + your tap."
   };
 }
-var allEngineStrategiesOn, num8, MAX_PER_SYMBOL_CYCLE, MAX_PER_ENGINE_WINDOW, WINDOW_MS2, MIN_INTERVAL_MS, COOLDOWN_MS2, MAX_HOLD_HOURS2, WIN_MIND_LANE, _lastRun2, _windowOpens, _series, SERIES_CAP, solMintHint, _predEnsured, _aesSweepAt;
+var allEngineStrategiesOn, num9, MAX_PER_SYMBOL_CYCLE, MAX_PER_ENGINE_WINDOW, WINDOW_MS2, MIN_INTERVAL_MS, COOLDOWN_MS2, MAX_HOLD_HOURS2, WIN_MIND_LANE, _lastRun2, _windowOpens, _series, SERIES_CAP, solMintHint, _predEnsured, _aesSweepAt;
 var init_all_engine_strategies = __esm({
   "server/services/all-engine-strategies.ts"() {
     "use strict";
@@ -33009,16 +33246,16 @@ var init_all_engine_strategies = __esm({
     init_sol_liquidity_watchdog();
     init_sol_mechanics();
     allEngineStrategiesOn = () => process.env.ALL_ENGINE_STRATEGIES !== "off";
-    num8 = (name, dflt) => {
+    num9 = (name, dflt) => {
       const v = Number(process.env[name]);
       return Number.isFinite(v) && v > 0 ? v : dflt;
     };
-    MAX_PER_SYMBOL_CYCLE = () => Math.floor(num8("AES_MAX_PER_SYMBOL_CYCLE", 3));
-    MAX_PER_ENGINE_WINDOW = () => Math.floor(num8("AES_MAX_PER_ENGINE_WINDOW", 20));
-    WINDOW_MS2 = () => num8("AES_WINDOW_MIN", 10) * 6e4;
-    MIN_INTERVAL_MS = () => num8("AES_MIN_INTERVAL_MIN", 10) * 6e4;
-    COOLDOWN_MS2 = () => num8("AES_COOLDOWN_MIN", 60) * 6e4;
-    MAX_HOLD_HOURS2 = () => num8("AES_MAX_HOLD_HOURS", 48);
+    MAX_PER_SYMBOL_CYCLE = () => Math.floor(num9("AES_MAX_PER_SYMBOL_CYCLE", 3));
+    MAX_PER_ENGINE_WINDOW = () => Math.floor(num9("AES_MAX_PER_ENGINE_WINDOW", 20));
+    WINDOW_MS2 = () => num9("AES_WINDOW_MIN", 10) * 6e4;
+    MIN_INTERVAL_MS = () => num9("AES_MIN_INTERVAL_MIN", 10) * 6e4;
+    COOLDOWN_MS2 = () => num9("AES_COOLDOWN_MIN", 60) * 6e4;
+    MAX_HOLD_HOURS2 = () => num9("AES_MAX_HOLD_HOURS", 48);
     WIN_MIND_LANE = {
       fx: "fx",
       kalshi_perp: "kalshi_perp",
@@ -34862,13 +35099,13 @@ function perpSaMode(equityUsd) {
   return "standard";
 }
 function perpSaRiskPct(mode) {
-  if (mode === "survival") return num9("KALSHI_PERP_SA_SURVIVAL_RISK_PCT", 2);
-  if (mode === "growth") return num9("KALSHI_PERP_SA_GROWTH_RISK_PCT", 3);
+  if (mode === "survival") return num10("KALSHI_PERP_SA_SURVIVAL_RISK_PCT", 2);
+  if (mode === "growth") return num10("KALSHI_PERP_SA_GROWTH_RISK_PCT", 3);
   return null;
 }
 function perpSaMaxOpen(mode) {
-  if (mode === "survival") return Math.max(1, Math.floor(num9("KALSHI_PERP_SA_SURVIVAL_MAX_OPEN", 1)));
-  if (mode === "growth") return Math.max(1, Math.floor(num9("KALSHI_PERP_SA_GROWTH_MAX_OPEN", 2)));
+  if (mode === "survival") return Math.max(1, Math.floor(num10("KALSHI_PERP_SA_SURVIVAL_MAX_OPEN", 1)));
+  if (mode === "growth") return Math.max(1, Math.floor(num10("KALSHI_PERP_SA_GROWTH_MAX_OPEN", 2)));
   return null;
 }
 function floorToIncrement(x, increment = SA_MIN_INCREMENT()) {
@@ -34920,22 +35157,22 @@ function perpLossStreak(closesNewestFirst) {
   }
   return n2;
 }
-var num9, smallAccountEnabled, SA_SURVIVAL_MAX_USD, SA_GROWTH_MAX_USD, SA_NOTIONAL_CAP_USD, SA_EQUITY_FLOOR_USD, SA_LOSS_STREAK, SA_MIN_INCREMENT;
+var num10, smallAccountEnabled, SA_SURVIVAL_MAX_USD, SA_GROWTH_MAX_USD, SA_NOTIONAL_CAP_USD, SA_EQUITY_FLOOR_USD, SA_LOSS_STREAK, SA_MIN_INCREMENT;
 var init_kalshi_perp_small_account = __esm({
   "server/services/kalshi-perp-small-account.ts"() {
     "use strict";
     init_runtime_state();
-    num9 = (n2, d) => {
+    num10 = (n2, d) => {
       const v = Number(process.env[n2]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     smallAccountEnabled = () => process.env.KALSHI_PERP_SMALL_ACCOUNT !== "off";
-    SA_SURVIVAL_MAX_USD = () => num9("KALSHI_PERP_SA_SURVIVAL_MAX_USD", 100);
-    SA_GROWTH_MAX_USD = () => num9("KALSHI_PERP_SA_GROWTH_MAX_USD", 1e3);
-    SA_NOTIONAL_CAP_USD = () => num9("KALSHI_PERP_SA_NOTIONAL_CAP_USD", 250);
-    SA_EQUITY_FLOOR_USD = () => num9("KALSHI_PERP_SA_EQUITY_FLOOR_USD", 10);
-    SA_LOSS_STREAK = () => Math.max(1, Math.floor(num9("KALSHI_PERP_SA_LOSS_STREAK", 3)));
-    SA_MIN_INCREMENT = () => num9("KALSHI_PERP_SA_MIN_INCREMENT", 0.02);
+    SA_SURVIVAL_MAX_USD = () => num10("KALSHI_PERP_SA_SURVIVAL_MAX_USD", 100);
+    SA_GROWTH_MAX_USD = () => num10("KALSHI_PERP_SA_GROWTH_MAX_USD", 1e3);
+    SA_NOTIONAL_CAP_USD = () => num10("KALSHI_PERP_SA_NOTIONAL_CAP_USD", 250);
+    SA_EQUITY_FLOOR_USD = () => num10("KALSHI_PERP_SA_EQUITY_FLOOR_USD", 10);
+    SA_LOSS_STREAK = () => Math.max(1, Math.floor(num10("KALSHI_PERP_SA_LOSS_STREAK", 3)));
+    SA_MIN_INCREMENT = () => num10("KALSHI_PERP_SA_MIN_INCREMENT", 0.02);
   }
 });
 
@@ -36573,7 +36810,7 @@ function startKalshiPerpLive() {
   setInterval(tick, 6e4).unref?.();
   console.log(perpLiveEnabled() ? "[kalshi-perp-live] started \u2014 LIVE perp lane: entries require arm + promotion bar + margin-enabled, re-verified every cycle." : "[kalshi-perp-live] started with KALSHI_PERP_LIVE=off \u2014 entries disabled; exit monitoring + reconciliation active.");
 }
-var num10, perpLiveEnabled, NOTIONAL2, MAX_OPEN3, MAX_PER_STRAT2, MAX_ORDERS_DAY, MAX_EQUITY_PCT, ASSUMED_LEVERAGE, DAILY_LOSS_PCT, SIGNAL_MAX_AGE_MIN, EXIT_SLIPPAGE_PCT, ERROR_STORM_LIMIT, ERROR_PAUSE_MS, AMBIGUOUS_ABANDON_MS, ARM_SCOPES, STATE_SCOPE, defaultState, utcDayKey, _exitWatermark, _livePeakEnsured, _ownerId2, _started3;
+var num11, perpLiveEnabled, NOTIONAL2, MAX_OPEN3, MAX_PER_STRAT2, MAX_ORDERS_DAY, MAX_EQUITY_PCT, ASSUMED_LEVERAGE, DAILY_LOSS_PCT, SIGNAL_MAX_AGE_MIN, EXIT_SLIPPAGE_PCT, ERROR_STORM_LIMIT, ERROR_PAUSE_MS, AMBIGUOUS_ABANDON_MS, ARM_SCOPES, STATE_SCOPE, defaultState, utcDayKey, _exitWatermark, _livePeakEnsured, _ownerId2, _started3;
 var init_kalshi_perp_live = __esm({
   "server/services/kalshi-perp-live.ts"() {
     "use strict";
@@ -36589,20 +36826,20 @@ var init_kalshi_perp_live = __esm({
     init_kalshi_stock_shadow();
     init_kalshi_perp_costs();
     init_kalshi_perp_small_account();
-    num10 = (n2, d) => {
+    num11 = (n2, d) => {
       const v = Number(process.env[n2]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     perpLiveEnabled = () => process.env.KALSHI_PERP_LIVE !== "off";
-    NOTIONAL2 = () => num10("KALSHI_PERP_LIVE_NOTIONAL_USD", 250);
-    MAX_OPEN3 = () => Math.max(1, Math.floor(num10("KALSHI_PERP_LIVE_MAX_OPEN", 3)));
-    MAX_PER_STRAT2 = () => Math.max(1, Math.floor(num10("KALSHI_PERP_LIVE_MAX_PER_STRATEGY", 2)));
-    MAX_ORDERS_DAY = () => Math.max(1, Math.floor(num10("KALSHI_PERP_LIVE_MAX_ORDERS_PER_DAY", 10)));
-    MAX_EQUITY_PCT = () => num10("KALSHI_PERP_LIVE_MAX_EQUITY_PCT_PER_TRADE", 25);
-    ASSUMED_LEVERAGE = () => num10("KALSHI_PERP_LIVE_ASSUMED_LEVERAGE", 5);
-    DAILY_LOSS_PCT = () => num10("KALSHI_PERP_LIVE_DAILY_LOSS_PCT", 5);
-    SIGNAL_MAX_AGE_MIN = () => num10("KALSHI_PERP_LIVE_SIGNAL_MAX_AGE_MIN", 10);
-    EXIT_SLIPPAGE_PCT = () => num10("KALSHI_PERP_LIVE_EXIT_SLIPPAGE_PCT", 0.5);
+    NOTIONAL2 = () => num11("KALSHI_PERP_LIVE_NOTIONAL_USD", 250);
+    MAX_OPEN3 = () => Math.max(1, Math.floor(num11("KALSHI_PERP_LIVE_MAX_OPEN", 3)));
+    MAX_PER_STRAT2 = () => Math.max(1, Math.floor(num11("KALSHI_PERP_LIVE_MAX_PER_STRATEGY", 2)));
+    MAX_ORDERS_DAY = () => Math.max(1, Math.floor(num11("KALSHI_PERP_LIVE_MAX_ORDERS_PER_DAY", 10)));
+    MAX_EQUITY_PCT = () => num11("KALSHI_PERP_LIVE_MAX_EQUITY_PCT_PER_TRADE", 25);
+    ASSUMED_LEVERAGE = () => num11("KALSHI_PERP_LIVE_ASSUMED_LEVERAGE", 5);
+    DAILY_LOSS_PCT = () => num11("KALSHI_PERP_LIVE_DAILY_LOSS_PCT", 5);
+    SIGNAL_MAX_AGE_MIN = () => num11("KALSHI_PERP_LIVE_SIGNAL_MAX_AGE_MIN", 10);
+    EXIT_SLIPPAGE_PCT = () => num11("KALSHI_PERP_LIVE_EXIT_SLIPPAGE_PCT", 0.5);
     ERROR_STORM_LIMIT = 3;
     ERROR_PAUSE_MS = 30 * 6e4;
     AMBIGUOUS_ABANDON_MS = 15 * 6e4;
@@ -47476,7 +47713,7 @@ async function runFxModelsCycle(userId, ctx) {
          ON CONFLICT (user_id, symbol, day, hour_utc) DO UPDATE SET day_type=EXCLUDED.day_type, auto_model=EXCLUDED.auto_model,
            trend_score=EXCLUDED.trend_score, adx_m15=EXCLUDED.adx_m15, rel_volume=EXCLUDED.rel_volume, atr=EXCLUDED.atr,
            h1_trend=EXCLUDED.h1_trend, h4_trend=EXCLUDED.h4_trend, features=EXCLUDED.features`,
-        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num11(snap.adx), num11(snap.relativeVolume), num11(snap.atr), h1?.trend ?? null, h4?.trend ?? null, JSON.stringify(features)]
+        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num12(snap.adx), num12(snap.relativeVolume), num12(snap.atr), h1?.trend ?? null, h4?.trend ?? null, JSON.stringify(features)]
       ).catch(() => {
       });
       const candle = Math.floor(now.getTime() / 36e5);
@@ -47500,7 +47737,7 @@ async function runFxModelsCycle(userId, ctx) {
     console.error("[fx-models] cycle failed (non-fatal):", e?.message || e);
   }
 }
-function num11(x) {
+function num12(x) {
   const n2 = Number(x);
   return Number.isFinite(n2) ? n2 : null;
 }
@@ -47981,6 +48218,24 @@ async function shadowDecide(userId, session2, pairs, engine = "fx") {
       source: "fx_shadow_decide"
     })).catch(() => {
     });
+    if (engine === "fx") {
+      void Promise.resolve().then(() => (init_asian_shadow(), asian_shadow_exports)).then(({ stampAsianCandidate: stampAsianCandidate2 }) => stampAsianCandidate2({
+        userId,
+        lane: "fx",
+        symbol: o.symbol,
+        direction: o.tradeDirection,
+        strategy: o.model,
+        disposition: o.isTrade ? "entered" : "no_trade",
+        bindingGate: o.isTrade ? "none" : "no_trade_verdict",
+        entry: o.entry,
+        stop: o.stopLoss,
+        target: o.takeProfit,
+        score: o.confidence,
+        context: o.storedCtx,
+        source: "asian_shadow"
+      })).catch(() => {
+      });
+    }
     const deadStat = o.isTrade && dead ? dead.get(`${o.model}|${o.dayType}|${o.symbol}|${session2}`) : void 0;
     if (deadStat) {
       const winRate = deadStat.trades ? deadStat.wins / deadStat.trades : 0;
@@ -48515,7 +48770,7 @@ async function runCryptoModelsCycle(userId, symbols) {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULL,$11,$12,$13::jsonb,'crypto')
          ON CONFLICT (user_id, symbol, day, hour_utc) DO UPDATE SET day_type=EXCLUDED.day_type, auto_model=EXCLUDED.auto_model, trend_score=EXCLUDED.trend_score,
            adx_m15=EXCLUDED.adx_m15, rel_volume=EXCLUDED.rel_volume, h1_trend=EXCLUDED.h1_trend, h4_trend=EXCLUDED.h4_trend, features=EXCLUDED.features, engine='crypto'`,
-        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num11(adx), num11(relVolume), t1, t4, JSON.stringify(features)]
+        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num12(adx), num12(relVolume), t1, t4, JSON.stringify(features)]
       ).catch(() => {
       });
       lastShadowCandle.set(key, candle);
@@ -48900,6 +49155,24 @@ function logGuard(userId, kind, symbol, detail, data, engine = "fx") {
     score: data?.confidence ?? data?.score ?? null
   })).catch(() => {
   });
+  if (engine === "fx") {
+    void Promise.resolve().then(() => (init_asian_shadow(), asian_shadow_exports)).then(({ stampAsianCandidate: stampAsianCandidate2 }) => stampAsianCandidate2({
+      userId,
+      lane: "fx",
+      symbol,
+      direction: data?.direction ?? null,
+      strategy: data?.strategy ?? data?.model ?? null,
+      disposition: /warn|thin|missing|explore|truncated/i.test(kind) ? "warn" : "blocked",
+      bindingGate: kind,
+      context: data,
+      source: "asian_shadow",
+      entry: data?.entryPrice ?? data?.entry ?? null,
+      stop: data?.stopLoss ?? null,
+      target: data?.takeProfit ?? null,
+      score: data?.confidence ?? data?.score ?? null
+    })).catch(() => {
+    });
+  }
   void (async () => {
     try {
       await ensure();
@@ -48947,6 +49220,22 @@ function recordBlockedTrade(userId, kind, symbol, plan, detail) {
     target: Number(plan.takeProfit) || null,
     score: Number(plan.confidence) || null,
     source: "guard_block"
+  })).catch(() => {
+  });
+  void Promise.resolve().then(() => (init_asian_shadow(), asian_shadow_exports)).then(({ stampAsianCandidate: stampAsianCandidate2 }) => stampAsianCandidate2({
+    userId,
+    lane: "fx",
+    symbol,
+    direction: String(plan.direction ?? ""),
+    strategy: String(plan.model ?? "engine"),
+    disposition: "blocked",
+    bindingGate: kind,
+    context: plan,
+    entry: Number(plan.entryPrice) || null,
+    stop: Number(plan.stopLoss) || null,
+    target: Number(plan.takeProfit) || null,
+    score: Number(plan.confidence) || null,
+    source: "asian_shadow"
   })).catch(() => {
   });
   void (async () => {
