@@ -98,7 +98,7 @@ ok('panel wired', panel.includes('ruler-audit-panel'));
 const page = readFileSync(new URL('../client/src/pages/guards-trails.tsx', import.meta.url), 'utf8');
 ok('page mounts panel', page.includes('<RulerAuditPanel />'));
 const sw = readFileSync(new URL('../client/public/sw.js', import.meta.url), 'utf8');
-ok('SW v453', sw.includes('vedd-v453'));
+ok('SW v454', sw.includes('vedd-v454'));
 
 console.log(`check-ruler-audit: ${pass}/${pass + fail}`);
 if (fail) process.exit(1);

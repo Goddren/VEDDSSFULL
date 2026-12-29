@@ -1531,6 +1531,12 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
           return asianShadowHealth();
         } catch { return null; }
       })(),
+      abbaShadowStudies: await (async () => {
+        try {
+          const { abbaShadowHealth } = await import('./services/abba-shadow-studies');
+          return abbaShadowHealth();
+        } catch { return null; }
+      })(),
       hy41Shadow: await (async () => {
         try {
           const { hy41Health } = await import('./services/hy41-shadow');
@@ -4489,6 +4495,50 @@ Respond ONLY in valid JSON format with these exact keys:
       const { setIdeaStatus } = await import('./services/brain-ideas');
       const ok = await setIdeaStatus((req.user as any).id, Number(req.params.id), status);
       res.json({ ok });
+    } catch (e: any) { res.status(500).json({ error: e.message }); }
+  });
+  // ABBA ask-to-shadow + shared content import: parse -> user confirms ->
+  // shadow-only study graded on candidate-stamps tape. Never flips live.
+  app.post('/api/abba/shadow-study/parse', async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Authentication required' });
+    try {
+      const { abbaShadowOn, parseStudy } = await import('./services/abba-shadow-studies');
+      if (!abbaShadowOn()) return res.status(404).json({ error: 'Shadow studies are off right now.' });
+      const text = String(req.body?.text || '').trim();
+      if (text.length < 8) return res.status(400).json({ error: 'Tell ABBA the idea or paste the shared content first.' });
+      const sourceType = req.body?.sourceType === 'shared' ? 'shared' : 'ask';
+      const draft = await parseStudy((req.user as any).id, text, sourceType);
+      res.json({ draft });
+    } catch (e: any) { res.status(500).json({ error: e.message }); }
+  });
+  app.post('/api/abba/shadow-study/start', async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Authentication required' });
+    if (req.body?.confirm !== true) return res.status(400).json({ error: 'Confirm the rules first — tap Start shadow study.' });
+    try {
+      const { abbaShadowOn, sanitizeStudyRules, startStudy } = await import('./services/abba-shadow-studies');
+      if (!abbaShadowOn()) return res.status(404).json({ error: 'Shadow studies are off right now.' });
+      const rules = sanitizeStudyRules(req.body?.draft?.rules);
+      if (!rules) return res.status(400).json({ error: 'Rules need at least a pair, session, or concept ABBA can stamp.' });
+      const draft = { ...req.body.draft, rules };
+      const study = await startStudy((req.user as any).id, draft, String(req.body?.text || ''));
+      res.status(201).json({ study });
+    } catch (e: any) { res.status(400).json({ error: e.message }); }
+  });
+  app.get('/api/abba/shadow-studies', async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Authentication required' });
+    try {
+      const { abbaShadowOn, listStudiesWithBoard } = await import('./services/abba-shadow-studies');
+      if (!abbaShadowOn()) return res.json({ studies: [], enabled: false });
+      res.json({ studies: await listStudiesWithBoard((req.user as any).id), enabled: true });
+    } catch (e: any) { res.status(500).json({ error: e.message }); }
+  });
+  app.patch('/api/abba/shadow-studies/:id', async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: 'Authentication required' });
+    const status = req.body?.status;
+    if (!['shadow', 'paused', 'retired'].includes(status)) return res.status(400).json({ error: 'status must be shadow, paused or retired — live is never settable here' });
+    try {
+      const { setStudyStatus } = await import('./services/abba-shadow-studies');
+      res.json({ ok: await setStudyStatus((req.user as any).id, Number(req.params.id), status) });
     } catch (e: any) { res.status(500).json({ error: e.message }); }
   });
   app.get('/api/abba/review', async (req, res) => {
