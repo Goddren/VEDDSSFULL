@@ -2079,7 +2079,7 @@ type CsPayloadT = { candidateStamps: {
   packs: Array<{ pack: string; known: number; floor: number; progressPct: number }>;
   enteredVsBlocked: Array<{ disposition: string; n: number; graded: number; winRate: number | null; avgR: number | null }>;
 } };
-export function CandidateStampsPanel({ className = "" }: { className?: string }) {
+export function CandidateStampsPanel({ className = "", lane }: { className?: string; lane?: string }) {
   const { data } = useQuery<CsPayloadT>({
     queryKey: ["/api/engine/guard-events?view=candidate-stamps&days=90"],
     refetchInterval: 300000,
@@ -2114,7 +2114,7 @@ export function CandidateStampsPanel({ className = "" }: { className?: string })
               </div>
             ))}
           </div>
-          <div><span className="text-gray-500">By lane:</span> {v.byLane.length ? v.byLane.map((l) => `${l.lane} ${l.stamps} (entered ${l.entered} / blocked ${l.blocked})`).join(" · ") : "none yet — honest zero"}</div>
+          <div><span className="text-gray-500">By lane:</span> {(lane ? v.byLane.filter((l) => l.lane === lane) : v.byLane).length ? (lane ? v.byLane.filter((l) => l.lane === lane) : v.byLane).map((l) => `${l.lane} ${l.stamps} (entered ${l.entered} / blocked ${l.blocked})`).join(" · ") : "none yet — honest zero"}</div>
           <div><span className="text-gray-500">Binding gates (blocked):</span> {v.byGate.length ? v.byGate.map((g) => `${g.gate} n=${g.n} graded=${g.graded} avg ${fmtR(g.avgR)}`).join(" · ") : "none yet"}</div>
           <div><span className="text-gray-500">MTF aligned / disagreed / missing:</span> {v.byMtf.length ? v.byMtf.map((m) => `${m.mtf} n=${m.n} graded=${m.graded} avg ${fmtR(m.avgR)}`).join(" · ") : "none yet"}</div>
           <div><span className="text-gray-500">Entered vs blocked graded:</span> {v.enteredVsBlocked.length ? v.enteredVsBlocked.map((e) => `${e.disposition} n=${e.n} graded=${e.graded} win=${e.winRate == null ? "—" : Math.round(e.winRate * 100) + "%"} avg ${fmtR(e.avgR)}`).join(" · ") : "none yet"}</div>

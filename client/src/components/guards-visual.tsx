@@ -74,8 +74,11 @@ export function ProgressBar({ label, value, floor, suffix }: {
 }) {
   const pct = floor > 0 ? Math.min(100, Math.max(0, (value / floor) * 100)) : 0;
   const done = value >= floor && floor > 0;
+  const [explain, setExplain] = useState(false);
   return (
     <div className="min-w-0" data-testid="guard-progress-bar">
+      <button type="button" onClick={() => setExplain((e) => !e)} aria-expanded={explain}
+        className="block w-full text-left" aria-label={`${label}: tap to explain the proof floor`}>
       <div className="flex flex-wrap items-baseline gap-x-2 text-[10px] tabular-nums">
         <span className="text-gray-400 break-words">{label}</span>
         <span className={`ml-auto font-bold ${done ? "text-emerald-300" : "text-gray-200"}`}>
@@ -88,6 +91,13 @@ export function ProgressBar({ label, value, floor, suffix }: {
           style={{ width: `${pct}%` }}
         />
       </div>
+      </button>
+      {explain ? (
+        <p className="text-[9px] text-sky-200 mt-0.5">
+          Floor {floor.toLocaleString()} is the minimum graded sample before any claim.
+          {done ? " Floor cleared — average and win rate decide next." : ` ${Math.max(0, floor - value).toLocaleString()} more graded needed. Under the floor, numbers are a label, not proof.`}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -119,10 +129,13 @@ export function WouldBeBar({ label, won, lost, expired, avgR }: {
   avgR: number | null;
 }) {
   const total = won + lost + expired;
+  const [detail, setDetail] = useState(false);
   if (total <= 0) return null;
   const seg = (n: number) => `${(n / total) * 100}%`;
   return (
     <div className="min-w-0" data-testid="guard-wouldbe-bar">
+      <button type="button" onClick={() => setDetail((d) => !d)} aria-expanded={detail}
+        className="block w-full text-left" aria-label={`${label} would-be chart: tap for details`}>
       <div className="flex flex-wrap items-baseline gap-x-2 text-[10px] tabular-nums">
         <span className="text-gray-300 font-semibold break-words">{label}</span>
         <span className="text-emerald-300">{won} won</span>
@@ -145,6 +158,15 @@ export function WouldBeBar({ label, won, lost, expired, avgR }: {
           : avgR <= -0.1 ? "Blocked trades mostly would have lost — this guard is protecting the account."
           : "Mixed would-be results — leave this guard alone for now."}
       </div>
+      </button>
+      {detail ? (
+        <p className="text-[9px] text-sky-200 mt-0.5">
+          Tap read: {total.toLocaleString()} blocked trades scored against real prices after the block —
+          {won} would have won, {lost} lost{expired ? `, ${expired} expired flat` : ""}.
+          {avgR == null ? " Average R not scored yet." : ` Average ${avgR >= 0 ? "+" : ""}${avgR.toFixed(2)}R per blocked trade.`}
+          {" "}Counterfactual only — no money moved on blocked trades.
+        </p>
+      ) : null}
     </div>
   );
 }
