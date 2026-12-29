@@ -10,6 +10,7 @@ import {
   CheckCircle2, XCircle, AlertCircle, Send as SendIcon,
 } from "lucide-react";
 import { IdeaDraftCard, MyIdeasPanel, type IdeaDraft } from "@/components/abba/idea-lab";
+import { ShadowStudyPanel } from "@/components/abba/shadow-study-panel";
 import { useVoice, ABBA_VOICE_PRESETS, TTS_PROVIDER_LABELS, type AbbaVoicePresetId } from "@/components/abba/voice";
 import { useAbbaChat } from "@/components/abba/use-abba-chat";
 import { EngineRoomCard } from "@/components/abba/engine-room-card";
@@ -578,6 +579,8 @@ export default function AbbaBotPage() {
                 only; body bounded at 420px with its own scroll when opened),
                 so the chat stays the primary surface on this tab. */}
             <EngineRoomCard defaultExpanded={false} expandedMaxHeightClass="max-h-[420px]" />
+
+            <ShadowStudyPanel />
 
             <MyIdeasPanel />
 

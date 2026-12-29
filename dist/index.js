@@ -14038,9 +14038,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "5a96cf0c-dirty";
-    BUILD_BRANCH = "feat/asian-shadow-lane";
-    BUILT_AT = "2026-12-29T01:08:21.142Z";
+    BUILD_COMMIT = "c2a7fd58-dirty";
+    BUILD_BRANCH = "feat/abba-ask-to-shadow";
+    BUILT_AT = "2026-12-29T01:12:08.920Z";
   }
 });
 
@@ -95035,6 +95035,412 @@ var init_direction_entry = __esm({
   }
 });
 
+// server/services/abba-shadow-studies.ts
+var abba_shadow_studies_exports = {};
+__export(abba_shadow_studies_exports, {
+  STUDY_AI_PARSE_CAP_PER_DAY: () => STUDY_AI_PARSE_CAP_PER_DAY,
+  STUDY_MAX_ACTIVE: () => STUDY_MAX_ACTIVE,
+  STUDY_MIN_ARM: () => STUDY_MIN_ARM,
+  abbaShadowHealth: () => abbaShadowHealth,
+  abbaShadowOn: () => abbaShadowOn,
+  ensureStudyTables: () => ensureStudyTables,
+  extractSourceUrl: () => extractSourceUrl,
+  listStudiesWithBoard: () => listStudiesWithBoard,
+  parseStudy: () => parseStudy,
+  parseStudyDeterministic: () => parseStudyDeterministic,
+  sanitizeStudyRules: () => sanitizeStudyRules,
+  setStudyStatus: () => setStudyStatus,
+  startStudy: () => startStudy
+});
+function extractSourceUrl(text3) {
+  const m = String(text3 || "").match(/https?:\/\/[^\s)]+/i);
+  return m ? m[0].slice(0, 300) : null;
+}
+function parseStudyDeterministic(rawText, sourceType) {
+  const text3 = String(rawText || "").slice(0, 4e3);
+  const upper = text3.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const pairs = PAIRS.filter((p2) => upper.includes(p2));
+  for (const [re, p2] of PAIR_ALIASES) if (re.test(text3) && !pairs.includes(p2)) pairs.push(p2);
+  const sessions = [];
+  if (/asian|asia session|tokyo/i.test(text3)) sessions.push("asian");
+  if (/london/i.test(text3)) sessions.push("london");
+  if (/new york|\bny session\b|newyork/i.test(text3)) sessions.push("new_york");
+  if (/overlap/i.test(text3)) sessions.push("overlap");
+  const direction = /\b(only )?(buy|long)s?\b/i.test(text3) && !/\b(sell|short)s?\b/i.test(text3) ? "long" : /\b(only )?(sell|short)s?\b/i.test(text3) && !/\b(buy|long)s?\b/i.test(text3) ? "short" : "both";
+  const concepts = CONCEPT_PATTERNS.filter(([, re]) => re.test(text3)).map(([c]) => c);
+  const entry = [];
+  const exit = [];
+  const risk = [];
+  const grab = (re, into, label) => {
+    const m = text3.match(re);
+    if (m) into.push(`${label}: ${m[0].trim().slice(0, 90)}`);
+  };
+  grab(/enter (when|after|on)[^.!?\n]{3,80}/i, entry, "Entry");
+  grab(/wait for[^.!?\n]{3,80}/i, entry, "Entry");
+  grab(/target[^.!?\n]{0,60}/i, exit, "Target");
+  grab(/take profit[^.!?\n]{0,60}/i, exit, "Take profit");
+  grab(/stop ?loss[^.!?\n]{0,60}/i, risk, "Stop");
+  grab(/\d+(\.\d+)?\s*:\s*1\s*(r:?r|risk)/i, risk, "R:R");
+  grab(/risk\s*\d+(\.\d+)?\s*%/i, risk, "Risk");
+  if (!entry.length && concepts.length) entry.push(`Entry trigger to confirm: ${concepts.slice(0, 3).join(" + ")}`);
+  if (!risk.length) risk.push("Risk not stated \u2014 study grades in R, stop defined per candidate tape");
+  if (!exit.length) exit.push("Exit not stated \u2014 graded on candidate outcome R");
+  const tf = text3.match(/\b(m1|m5|m15|m30|h1|h4|d1|1m|5m|15m|1h|4h|daily)\b/i);
+  const flags = MARKETING.filter(([re]) => re.test(text3)).map(([, f]) => f);
+  if (sourceType === "shared" && !/\b(record|graded|verified|myfxbook|statement|journal)\b/i.test(text3)) {
+    flags.push("Shared content with no graded record \u2014 shadow study is the record-builder");
+  }
+  const alreadyInBrain = concepts.filter((c) => IN_BRAIN[c]).map((c) => IN_BRAIN[c]);
+  const gaps = concepts.filter((c) => GAPS[c]).map((c) => GAPS[c]);
+  const scope = [
+    pairs.length ? pairs.join(", ") : "pairs to confirm",
+    sessions.length ? `${sessions.join("/")} session` : "session to confirm",
+    direction !== "both" ? `${direction} only` : "both directions"
+  ].join(" \xB7 ");
+  const title = (sessions.includes("asian") && pairs.length <= 3 ? `Asian session study${pairs.length ? ` \u2014 ${pairs.join("/")}` : ""}` : concepts.length ? `${concepts.slice(0, 2).join(" + ")} study` : sourceType === "shared" ? "Shared strategy study" : "ABBA shadow study").slice(0, 90);
+  return {
+    title,
+    sourceType,
+    sourceUrl: extractSourceUrl(text3),
+    rules: { pairs: pairs.slice(0, 8), sessions, direction, entry, exit, risk, concepts, timeframe: tf ? tf[1].toUpperCase() : null },
+    flags,
+    brainMap: { alreadyInBrain, gaps },
+    summary: `Shadow study: ${scope}. ${entry[0]}. Tape grades it \u2014 no live money, no promise.`,
+    parsedBy: "deterministic"
+  };
+}
+function ensureStudyTables() {
+  if (!_ensured30) {
+    _ensured30 = pool.query(`
+      CREATE TABLE IF NOT EXISTS abba_shadow_studies (
+        id serial PRIMARY KEY,
+        user_id integer NOT NULL,
+        title text NOT NULL,
+        source_type text NOT NULL DEFAULT 'ask',
+        source_text text,
+        source_url text,
+        rules jsonb NOT NULL DEFAULT '{}'::jsonb,
+        flags jsonb NOT NULL DEFAULT '[]'::jsonb,
+        brain_map jsonb NOT NULL DEFAULT '{}'::jsonb,
+        summary text,
+        status text NOT NULL DEFAULT 'shadow',
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS abba_shadow_studies_user ON abba_shadow_studies (user_id, status, created_at DESC);
+      CREATE TABLE IF NOT EXISTS abba_shadow_parse_log (
+        id serial PRIMARY KEY,
+        user_id integer NOT NULL,
+        parsed_by text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS abba_shadow_parse_user_day ON abba_shadow_parse_log (user_id, created_at DESC);
+    `).then(() => void 0).catch((e) => {
+      _ensured30 = null;
+      throw e;
+    });
+  }
+  return _ensured30;
+}
+async function parseStudy(userId, text3, sourceType) {
+  const base = parseStudyDeterministic(text3, sourceType);
+  if (!abbaShadowOn() || process.env.ABBA_SHADOW_AI === "off") return base;
+  try {
+    await ensureStudyTables();
+    const { rows } = await pool.query(
+      `SELECT count(*)::int n FROM abba_shadow_parse_log
+        WHERE user_id=$1 AND parsed_by='ai' AND created_at > date_trunc('day', now())`,
+      [userId]
+    );
+    if ((rows[0]?.n || 0) >= STUDY_AI_PARSE_CAP_PER_DAY) return base;
+    const { getPlatformOpenAIClient: getPlatformOpenAIClient2 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
+    const client3 = getPlatformOpenAIClient2();
+    const resp = await Promise.race([
+      client3.chat.completions.create({
+        model: process.env.ABBA_SHADOW_MODEL || "gpt-4o-mini",
+        max_tokens: 400,
+        temperature: 0,
+        messages: [
+          { role: "system", content: 'Extract trading strategy rules as JSON only: {"entry":[],"exit":[],"risk":[],"title":""}. Only rules stated in the text. Never invent pairs, sessions, win rates or promises. Empty arrays if unstated.' },
+          { role: "user", content: String(text3).slice(0, 3e3) }
+        ]
+      }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("ai parse timeout")), 2e4))
+    ]);
+    const raw = resp?.choices?.[0]?.message?.content || "";
+    const json2 = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+    const clean2 = (v2) => Array.isArray(v2) ? v2.map((x) => String(x).slice(0, 120)).filter(Boolean).slice(0, 5) : [];
+    if (clean2(json2.entry).length) base.rules.entry = clean2(json2.entry);
+    if (clean2(json2.exit).length) base.rules.exit = clean2(json2.exit);
+    if (clean2(json2.risk).length) base.rules.risk = clean2(json2.risk);
+    if (json2.title) base.title = String(json2.title).slice(0, 90);
+    base.parsedBy = "ai+deterministic";
+    await pool.query(`INSERT INTO abba_shadow_parse_log (user_id, parsed_by) VALUES ($1,'ai')`, [userId]).catch(() => {
+    });
+  } catch {
+  }
+  return base;
+}
+function sanitizeStudyRules(r) {
+  if (!r || typeof r !== "object") return null;
+  const arr2 = (v2, max) => Array.isArray(v2) ? v2.map((x) => String(x).slice(0, 120)).filter(Boolean).slice(0, max) : [];
+  const rules = {
+    pairs: arr2(r.pairs, 8).map((p2) => p2.toUpperCase().replace(/[^A-Z0-9]/g, "")).filter((p2) => PAIRS.includes(p2)),
+    sessions: arr2(r.sessions, 4).filter((s2) => ["asian", "london", "new_york", "overlap"].includes(s2)),
+    direction: r.direction === "long" || r.direction === "short" ? r.direction : "both",
+    entry: arr2(r.entry, 5),
+    exit: arr2(r.exit, 5),
+    risk: arr2(r.risk, 5),
+    concepts: arr2(r.concepts, 12),
+    timeframe: r.timeframe ? String(r.timeframe).slice(0, 8) : null
+  };
+  if (!rules.pairs.length && !rules.sessions.length && !rules.concepts.length) return null;
+  return rules;
+}
+async function startStudy(userId, draft, sourceText) {
+  await ensureStudyTables();
+  const { rows: active } = await pool.query(
+    `SELECT count(*)::int n FROM abba_shadow_studies WHERE user_id=$1 AND status='shadow'`,
+    [userId]
+  );
+  if ((active[0]?.n || 0) >= STUDY_MAX_ACTIVE) {
+    throw new Error(`Study board full (${STUDY_MAX_ACTIVE} active). Pause or retire one first.`);
+  }
+  const { rows } = await pool.query(
+    `INSERT INTO abba_shadow_studies (user_id, title, source_type, source_text, source_url, rules, flags, brain_map, summary)
+     VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8::jsonb,$9)
+     RETURNING id, title, source_type, source_url, rules, flags, brain_map, summary, status, created_at`,
+    [
+      userId,
+      draft.title.slice(0, 90),
+      draft.sourceType,
+      String(sourceText || "").slice(0, 4e3),
+      draft.sourceUrl,
+      JSON.stringify(draft.rules),
+      JSON.stringify(draft.flags),
+      JSON.stringify(draft.brainMap),
+      draft.summary.slice(0, 400)
+    ]
+  );
+  return rows[0];
+}
+async function setStudyStatus(userId, id, status) {
+  await ensureStudyTables();
+  const { rowCount } = await pool.query(
+    `UPDATE abba_shadow_studies SET status=$3, updated_at=now() WHERE id=$1 AND user_id=$2`,
+    [id, userId, status]
+  );
+  return (rowCount || 0) > 0;
+}
+async function listStudiesWithBoard(userId) {
+  await ensureStudyTables();
+  const { rows: studies } = await pool.query(
+    `SELECT id, title, source_type, source_url, rules, flags, brain_map, summary, status, created_at
+       FROM abba_shadow_studies WHERE user_id=$1 AND status <> 'retired'
+      ORDER BY created_at DESC LIMIT 20`,
+    [userId]
+  );
+  const out = [];
+  for (const st of studies) {
+    const rules = st.rules || { pairs: [], sessions: [], direction: "both" };
+    const sessionMap = {
+      asian: ["asia", "asian", "pre_london"],
+      london: ["london"],
+      new_york: ["new_york"],
+      overlap: ["london", "new_york"]
+    };
+    const stampSessions = Array.from(new Set((rules.sessions || []).flatMap((s2) => sessionMap[s2] || [])));
+    let board = {
+      candidates: 0,
+      entered: 0,
+      blocked: 0,
+      graded: 0,
+      wins: 0,
+      winRate: null,
+      avgR: null,
+      enteredAvgR: null,
+      blockedAvgR: null,
+      known: 0,
+      floor: STUDY_MIN_ARM,
+      progressPct: 0,
+      proofDistance: STUDY_MIN_ARM,
+      etaDays: null,
+      verdict: "No tape yet \u2014 honest zero. Candidates matching ur rules stamp at birth; board moves as sessions run."
+    };
+    try {
+      const { gradeCandidateStamps: gradeCandidateStamps2 } = await Promise.resolve().then(() => (init_candidate_stamps(), candidate_stamps_exports));
+      await gradeCandidateStamps2(userId, 90).catch(() => 0);
+      const { rows } = await pool.query(
+        `SELECT count(*)::int candidates,
+                count(*) FILTER (WHERE disposition='entered')::int entered,
+                count(*) FILTER (WHERE disposition='blocked')::int blocked,
+                count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
+                count(*) FILTER (WHERE outcome_r > 0)::int wins,
+                avg(outcome_r)::float AS "avgR",
+                avg(outcome_r) FILTER (WHERE disposition='entered')::float AS "enteredAvgR",
+                avg(outcome_r) FILTER (WHERE disposition='blocked')::float AS "blockedAvgR"
+           FROM candidate_stamps
+          WHERE user_id=$1 AND stamped_at >= $2
+            AND ($3::text[] IS NULL OR symbol = ANY($3))
+            AND ($4::text[] IS NULL OR session = ANY($4))
+            AND ($5::text IS NULL OR direction = $5)`,
+        [
+          userId,
+          st.created_at,
+          rules.pairs?.length ? rules.pairs : null,
+          stampSessions.length ? stampSessions : null,
+          rules.direction !== "both" ? rules.direction : null
+        ]
+      );
+      const r = rows[0] || {};
+      const graded = Number(r.graded || 0);
+      const ageDays = Math.max(1 / 24, (Date.now() - new Date(st.created_at).getTime()) / 864e5);
+      const rate = graded / ageDays;
+      board = {
+        candidates: Number(r.candidates || 0),
+        entered: Number(r.entered || 0),
+        blocked: Number(r.blocked || 0),
+        graded,
+        wins: Number(r.wins || 0),
+        winRate: graded ? Math.round(Number(r.wins) / graded * 1e3) / 10 : null,
+        avgR: r.avgR == null ? null : Math.round(Number(r.avgR) * 1e3) / 1e3,
+        enteredAvgR: r.enteredAvgR == null ? null : Math.round(Number(r.enteredAvgR) * 1e3) / 1e3,
+        blockedAvgR: r.blockedAvgR == null ? null : Math.round(Number(r.blockedAvgR) * 1e3) / 1e3,
+        known: graded,
+        floor: STUDY_MIN_ARM,
+        progressPct: Math.min(100, Math.round(graded / STUDY_MIN_ARM * 100)),
+        proofDistance: Math.max(0, STUDY_MIN_ARM - graded),
+        etaDays: graded >= STUDY_MIN_ARM ? 0 : rate > 0 ? Math.ceil((STUDY_MIN_ARM - graded) / rate) : null,
+        verdict: graded === 0 ? board.verdict : graded < STUDY_MIN_ARM ? `${graded}/${STUDY_MIN_ARM} graded \u2014 measuring, not proof. Avg ${board.avgR ?? "\u2014"}R so far means nothing until floor fills.` : `Floor filled: ${graded} graded, avg ${board.avgR}R, wins ${board.winRate}%. Screen bar avg \u2265 +0.2R + wins \u2265 40%, then 50 fresh forward + owner tap before anything live.`
+      };
+      if (graded > 0 && graded < STUDY_MIN_ARM) {
+        board.verdict = `${graded}/${STUDY_MIN_ARM} graded \u2014 measuring, not proof yet.`;
+      }
+    } catch {
+    }
+    out.push({
+      ...st,
+      board,
+      promoteLocked: true,
+      promoteNote: "Locked: screen pass (50 graded, avg \u2265 +0.2R, wins \u2265 40%) + 50 fresh forward + owner tap. ABBA never flips live."
+    });
+  }
+  return out;
+}
+function abbaShadowHealth() {
+  return {
+    enabled: abbaShadowOn(),
+    floor: STUDY_MIN_ARM,
+    aiParseCapPerDay: STUDY_AI_PARSE_CAP_PER_DAY,
+    maxActive: STUDY_MAX_ACTIVE,
+    note: "ABBA ask-to-shadow + shared content import: extract rules, flag marketing/no-record, brain-map gaps, user confirms, shadow-only study graded on candidate-stamps tape. Never flips live/auto/gates/88/sizing/AI pool. ABBA_SHADOW_STUDIES=off kills"
+  };
+}
+var abbaShadowOn, STUDY_MIN_ARM, STUDY_AI_PARSE_CAP_PER_DAY, STUDY_MAX_ACTIVE, IN_BRAIN, GAPS, CONCEPT_PATTERNS, PAIRS, PAIR_ALIASES, MARKETING, _ensured30;
+var init_abba_shadow_studies = __esm({
+  "server/services/abba-shadow-studies.ts"() {
+    "use strict";
+    init_db();
+    abbaShadowOn = () => process.env.ABBA_SHADOW_STUDIES !== "off";
+    STUDY_MIN_ARM = 50;
+    STUDY_AI_PARSE_CAP_PER_DAY = 20;
+    STUDY_MAX_ACTIVE = 10;
+    IN_BRAIN = {
+      fvg: "Fair value gap \u2014 SMC pack stamps it",
+      order_block: "Order block \u2014 SMC pack stamps it",
+      choch: "CHoCH/BOS label \u2014 SMC pack stamps it",
+      bos: "Break of structure \u2014 SMC pack stamps it",
+      liquidity_sweep: "Liquidity sweep \u2014 SMC/London Macro stamp it",
+      vwap: "VWAP bands \u2014 VWAP pack stamps it",
+      volume_profile: "Volume profile POC/VAH/VAL \u2014 Volume+Delta stamps it",
+      delta: "Delta/absorption \u2014 Volume+Delta stamps it",
+      lvn: "LVN/HVN nodes \u2014 LVN pack stamps it",
+      tpo: "TPO stacked zone \u2014 TPO pack stamps it",
+      mtf: "Multi-timeframe direction \u2014 MTF gate + Direction/Entry stamp it",
+      support_resistance: "Support/resistance zones \u2014 zone logic in brains",
+      breakout: "Breakout \u2014 breakout brains stamp it",
+      pullback: "Pullback timing \u2014 Direction/Entry stamps it",
+      rsi: "RSI \u2014 indicator brains read it",
+      ema: "EMA trend \u2014 indicator brains read it",
+      doji: "Doji/indecision candle \u2014 candle logic reads it",
+      engulfing: "Engulfing candle \u2014 candle logic reads it",
+      amd: "AMD accumulation/manipulation/distribution \u2014 AMD logic stamps it",
+      opening_range: "Opening range \u2014 London Macro stamps Asia range",
+      session: "Session windows \u2014 session gates stamp it"
+    };
+    GAPS = {
+      gamma: "Dealer gamma \u2014 NO feed, reads unknown, never invented",
+      options_flow: "Options flow \u2014 no feed wired",
+      news_sentiment: "News sentiment \u2014 not a gate, warn only at best",
+      order_book: "Live order book depth \u2014 no feed wired"
+    };
+    CONCEPT_PATTERNS = [
+      ["fvg", /\bfvg\b|fair value gap/i],
+      ["order_block", /order block/i],
+      ["choch", /choch|change of character/i],
+      ["bos", /\bbos\b|break of structure/i],
+      ["liquidity_sweep", /liquidity sweep|sweep(s|ed|ing)? (the )?(high|low|liquidity)|stop hunt/i],
+      ["vwap", /\bvwap\b/i],
+      ["volume_profile", /volume profile|\bpoc\b|value area/i],
+      ["delta", /\bdelta\b|absorption|cvd/i],
+      ["lvn", /\blvn\b|\bhvn\b|low volume node/i],
+      ["tpo", /\btpo\b|single prints|stacked zone/i],
+      ["gamma", /\bgamma\b/i],
+      ["options_flow", /options flow|unusual options/i],
+      ["news_sentiment", /news sentiment|headline/i],
+      ["order_book", /order book|depth of market|\bdom\b/i],
+      ["mtf", /multi.?timeframe|\bmtf\b|higher timeframe|big timeframe/i],
+      ["support_resistance", /support (and|&|\/) resistance|support\/resistance|floor and ceiling|zones?\b/i],
+      ["breakout", /breakout|break(s|ing)? (above|below|out)/i],
+      ["pullback", /pullback|retest/i],
+      ["rsi", /\brsi\b/i],
+      ["ema", /\bema\b|moving average/i],
+      ["doji", /doji/i],
+      ["engulfing", /engulfing/i],
+      ["amd", /\bamd\b|accumulation.{0,20}manipulation/i],
+      ["opening_range", /opening range|asia(n)? (high|low|range)/i],
+      ["session", /asian session|london session|new york session|\bny session\b/i]
+    ];
+    PAIRS = [
+      "EURUSD",
+      "GBPUSD",
+      "USDJPY",
+      "AUDUSD",
+      "USDCAD",
+      "USDCHF",
+      "NZDUSD",
+      "GBPJPY",
+      "EURJPY",
+      "AUDJPY",
+      "EURGBP",
+      "XAUUSD",
+      "XAGUSD",
+      "BTCUSD",
+      "ETHUSD",
+      "US30",
+      "NAS100",
+      "SPX500",
+      "GER40"
+    ];
+    PAIR_ALIASES = [
+      [/\bgold\b|\bxau\b/i, "XAUUSD"],
+      [/\bsilver\b|\bxag\b/i, "XAGUSD"],
+      [/\bbitcoin\b|\bbtc\b/i, "BTCUSD"],
+      [/\bethereum\b|\beth\b/i, "ETHUSD"],
+      [/\bjpy pairs?\b|yen pairs?/i, "USDJPY"],
+      [/\baud pairs?\b/i, "AUDUSD"]
+    ];
+    MARKETING = [
+      [/high win.?rate|\d{2,3}\s?%\s*(win|accuracy|success)/i, "Win-rate claim with no graded record attached \u2014 marketing until tape proves it"],
+      [/guarantee|never lose|risk.?free|easy money|get rich/i, "Guarantee language \u2014 no strategy can promise that"],
+      [/\$\d[\d,]*\s*(per|\/)\s*(day|week|month)|made \$\d/i, "Income claim \u2014 screenshot money is not a record"],
+      [/signal(s| group| channel)?\b|course|mentorship|join (my|the)/i, "Selling something (signals/course) \u2014 rules may be the ad, not the edge"],
+      [/secret|hidden (trick|strategy)|banks don'?t want/i, "Secret-strategy framing \u2014 treat as marketing"]
+    ];
+    _ensured30 = null;
+  }
+});
+
 // server/services/persona-content-engine.ts
 var persona_content_engine_exports = {};
 __export(persona_content_engine_exports, {
@@ -99624,19 +100030,19 @@ __export(prediction_grades_exports, {
   startPredictionGradeResolver: () => startPredictionGradeResolver
 });
 function ensureTable7() {
-  if (!_ensured30) {
-    _ensured30 = pool.query(`CREATE TABLE IF NOT EXISTS prediction_grades (
+  if (!_ensured31) {
+    _ensured31 = pool.query(`CREATE TABLE IF NOT EXISTS prediction_grades (
       id serial PRIMARY KEY, user_id int NOT NULL, kind text NOT NULL,
       strategy text NOT NULL, ref text NOT NULL, direction text,
       confidence double precision, entry_price double precision,
       context jsonb, created_at timestamptz NOT NULL DEFAULT now(),
       resolve_after timestamptz, resolved_at timestamptz,
       outcome text, r_multiple double precision)`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS prediction_grades_user_kind ON prediction_grades (user_id, kind, created_at)`)).then(() => void 0).catch((e) => {
-      _ensured30 = null;
+      _ensured31 = null;
       throw e;
     });
   }
-  return _ensured30;
+  return _ensured31;
 }
 function noteKalshiBracketContext(ev) {
   if (!ev) return;
@@ -99853,14 +100259,14 @@ async function predictionGradeSummaries(userId) {
     return [];
   }
 }
-var predictionGradesOn, _ensured30, _bracketCtx, _lastResolveByUser, _loopStarted4;
+var predictionGradesOn, _ensured31, _bracketCtx, _lastResolveByUser, _loopStarted4;
 var init_prediction_grades = __esm({
   "server/services/prediction-grades.ts"() {
     "use strict";
     init_db();
     init_win_mind();
     predictionGradesOn = () => process.env.PREDICTION_GRADES !== "off";
-    _ensured30 = null;
+    _ensured31 = null;
     _bracketCtx = null;
     _lastResolveByUser = /* @__PURE__ */ new Map();
     _loopStarted4 = false;
@@ -99869,18 +100275,18 @@ var init_prediction_grades = __esm({
 
 // server/services/kalshi-price-snapshots.ts
 function ensureKalshiPriceSnapshotTable() {
-  if (!_ensured31) {
-    _ensured31 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_price_snapshots (
+  if (!_ensured32) {
+    _ensured32 = pool.query(`CREATE TABLE IF NOT EXISTS kalshi_price_snapshots (
       id serial PRIMARY KEY, lane text NOT NULL, user_id int NOT NULL,
       market_ticker text NOT NULL, event_ticker text, series_ticker text,
       yes_bid_cents int, yes_ask_cents int, last_price_cents int,
       volume double precision, kind text NOT NULL DEFAULT 'interval',
       captured_at timestamptz NOT NULL DEFAULT now())`).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_price_snapshots_market_time ON kalshi_price_snapshots (market_ticker, captured_at)`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_price_snapshots_time ON kalshi_price_snapshots (captured_at)`)).then(() => pool.query(`CREATE INDEX IF NOT EXISTS kalshi_price_snapshots_lane_user ON kalshi_price_snapshots (lane, user_id)`)).then(() => void 0).catch((e) => {
-      _ensured31 = null;
+      _ensured32 = null;
       throw e;
     });
   }
-  return _ensured31;
+  return _ensured32;
 }
 async function recordKalshiPriceSnapshots(rows) {
   if (!rows.length) return 0;
@@ -99944,12 +100350,12 @@ async function pruneKalshiPriceSnapshots(nowMs = Date.now()) {
     return -1;
   }
 }
-var _ensured31, centsOrNull, INTERVAL_RETENTION_DAYS, DECISION_RETENTION_DAYS, _lastPruneMs;
+var _ensured32, centsOrNull, INTERVAL_RETENTION_DAYS, DECISION_RETENTION_DAYS, _lastPruneMs;
 var init_kalshi_price_snapshots = __esm({
   "server/services/kalshi-price-snapshots.ts"() {
     "use strict";
     init_db();
-    _ensured31 = null;
+    _ensured32 = null;
     centsOrNull = (v2) => v2 == null || !Number.isFinite(v2) ? null : Math.round(v2);
     INTERVAL_RETENTION_DAYS = 45;
     DECISION_RETENTION_DAYS = 180;
@@ -127135,6 +127541,14 @@ async function registerRoutes(app2, existingServer) {
           return null;
         }
       })(),
+      abbaShadowStudies: await (async () => {
+        try {
+          const { abbaShadowHealth: abbaShadowHealth2 } = await Promise.resolve().then(() => (init_abba_shadow_studies(), abba_shadow_studies_exports));
+          return abbaShadowHealth2();
+        } catch {
+          return null;
+        }
+      })(),
       hy41Shadow: await (async () => {
         try {
           const { hy41Health: hy41Health2 } = await Promise.resolve().then(() => (init_hy41_shadow(), hy41_shadow_exports));
@@ -129549,6 +129963,56 @@ Respond ONLY in valid JSON format with these exact keys:
       const { setIdeaStatus: setIdeaStatus2 } = await Promise.resolve().then(() => (init_brain_ideas(), brain_ideas_exports));
       const ok2 = await setIdeaStatus2(req.user.id, Number(req.params.id), status);
       res2.json({ ok: ok2 });
+    } catch (e) {
+      res2.status(500).json({ error: e.message });
+    }
+  });
+  app2.post("/api/abba/shadow-study/parse", async (req, res2) => {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
+    try {
+      const { abbaShadowOn: abbaShadowOn2, parseStudy: parseStudy2 } = await Promise.resolve().then(() => (init_abba_shadow_studies(), abba_shadow_studies_exports));
+      if (!abbaShadowOn2()) return res2.status(404).json({ error: "Shadow studies are off right now." });
+      const text3 = String(req.body?.text || "").trim();
+      if (text3.length < 8) return res2.status(400).json({ error: "Tell ABBA the idea or paste the shared content first." });
+      const sourceType = req.body?.sourceType === "shared" ? "shared" : "ask";
+      const draft = await parseStudy2(req.user.id, text3, sourceType);
+      res2.json({ draft });
+    } catch (e) {
+      res2.status(500).json({ error: e.message });
+    }
+  });
+  app2.post("/api/abba/shadow-study/start", async (req, res2) => {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
+    if (req.body?.confirm !== true) return res2.status(400).json({ error: "Confirm the rules first \u2014 tap Start shadow study." });
+    try {
+      const { abbaShadowOn: abbaShadowOn2, sanitizeStudyRules: sanitizeStudyRules2, startStudy: startStudy2 } = await Promise.resolve().then(() => (init_abba_shadow_studies(), abba_shadow_studies_exports));
+      if (!abbaShadowOn2()) return res2.status(404).json({ error: "Shadow studies are off right now." });
+      const rules = sanitizeStudyRules2(req.body?.draft?.rules);
+      if (!rules) return res2.status(400).json({ error: "Rules need at least a pair, session, or concept ABBA can stamp." });
+      const draft = { ...req.body.draft, rules };
+      const study = await startStudy2(req.user.id, draft, String(req.body?.text || ""));
+      res2.status(201).json({ study });
+    } catch (e) {
+      res2.status(400).json({ error: e.message });
+    }
+  });
+  app2.get("/api/abba/shadow-studies", async (req, res2) => {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
+    try {
+      const { abbaShadowOn: abbaShadowOn2, listStudiesWithBoard: listStudiesWithBoard2 } = await Promise.resolve().then(() => (init_abba_shadow_studies(), abba_shadow_studies_exports));
+      if (!abbaShadowOn2()) return res2.json({ studies: [], enabled: false });
+      res2.json({ studies: await listStudiesWithBoard2(req.user.id), enabled: true });
+    } catch (e) {
+      res2.status(500).json({ error: e.message });
+    }
+  });
+  app2.patch("/api/abba/shadow-studies/:id", async (req, res2) => {
+    if (!req.isAuthenticated()) return res2.status(401).json({ error: "Authentication required" });
+    const status = req.body?.status;
+    if (!["shadow", "paused", "retired"].includes(status)) return res2.status(400).json({ error: "status must be shadow, paused or retired \u2014 live is never settable here" });
+    try {
+      const { setStudyStatus: setStudyStatus2 } = await Promise.resolve().then(() => (init_abba_shadow_studies(), abba_shadow_studies_exports));
+      res2.json({ ok: await setStudyStatus2(req.user.id, Number(req.params.id), status) });
     } catch (e) {
       res2.status(500).json({ error: e.message });
     }
