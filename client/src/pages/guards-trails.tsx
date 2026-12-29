@@ -1,5 +1,8 @@
+import { useState, type ReactNode } from "react";
 import { ShieldCheck } from "lucide-react";
 import { InfoExplainer } from "@/components/info-explainer";
+import { GuardExplainerCard } from "@/components/guards-explainer";
+import { GUARD_EXPLAINERS, type GuardEngine, type GuardReading } from "@shared/guards-explainers";
 import {
   CryptoLiveTogglesPanel,
   CryptoShadowAiJudgePanel,
@@ -25,13 +28,79 @@ import {
   AsianShadowPanel,
 } from "@/components/engine-safeguards-panel";
 
-// Engine Guards & Trails (Nov 12, 2026): the guard and trail panels used to
-// live stacked on the Weekly Strategy page under the engine controls, where
-// they crowded everything else out. They have their own page now, written in
-// plain language: what the protections did, which trades they turned away,
-// the evidence behind each guard, and the trail study — with promote/retire
-// exactly as before (same components, same endpoints, same flows).
+// Guards & Trails (Dec 29, 2026 upgrade, Chris request): separated
+// completely by engine — FX / Kalshi Perps / Sol / Crypto tabs, each tab
+// only that engine's panels, no mixed repeats. Every section carries an
+// animated explainer with G-voice audio + captions + check question.
+// Traffic-light filter narrows sections by current reading. Polymarket
+// stays labeled STOPPED. Presentation/education only.
+
+type EngineTab = GuardEngine | "polymarket";
+const TABS: { id: EngineTab; label: string; note: string }[] = [
+  { id: "fx", label: "FX", note: "Prop lane. London + New York, Asian shadow only." },
+  { id: "kalshi_perp", label: "Kalshi Perps", note: "Shadow prove-it lane. Real exchange volume." },
+  { id: "sol", label: "Sol", note: "Live OFF. Shadow grading only, DEX caution." },
+  { id: "crypto", label: "Crypto", note: "Auto OFF. Shadow lessons before any hot-wallet guard." },
+  { id: "polymarket", label: "Polymarket", note: "STOPPED at owner call. Data kept, loops off." },
+];
+
+const FILTERS: { id: GuardReading | "all"; label: string; dot: string }[] = [
+  { id: "all", label: "All sections", dot: "bg-gray-400" },
+  { id: "protecting", label: "Protecting", dot: "bg-emerald-400" },
+  { id: "unknown", label: "Unknown yet", dot: "bg-amber-400" },
+  { id: "choking", label: "Choking or failing", dot: "bg-rose-400" },
+];
+
+// Section -> live panel. Explainer metadata (engines/reading) lives in
+// shared/guards-explainers.ts so captions, audio and tabs stay in sync.
+const PANELS: Record<string, (lane: GuardEngine) => ReactNode> = {
+  "candidate-stamps": (lane) => <CandidateStampsPanel lane={lane} />,
+  "asian-shadow": () => <AsianShadowPanel />,
+  watchdog: () => <WatchdogSplitPanel />,
+  ruler: () => <RulerAuditPanel />,
+  "gold-aplus": () => <GoldAplusPanel />,
+  "london-macro": () => <LondonMacroPanel />,
+  "volume-delta": () => <VolumeProfilePanel />,
+  "lvn-gamma-tpo": () => <LvnGammaFlowPanel />,
+  vwap: () => <VwapBandPanel />,
+  smc: () => <SmcConfluencePanel />,
+  "direction-entry": () => <DirectionEntryPanel />,
+  hy41: () => <Hy41ShadowPanel />,
+  "abba-shadow": () => (
+    <div className="rounded-2xl px-3 py-2.5 text-[11px] text-gray-300" style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }}>
+      <b className="text-gray-100">ABBA Shadow Studies</b> live in the ABBA tab → Ask ABBA → Shadow Study.
+      Ask an idea or share content, confirm the rules card, tap Start shadow study — board grades to 50, promote locked.
+    </div>
+  ),
+};
+
+// Engine-only panels with no explainer script of their own, kept on
+// their own engine tab so nothing repeats across tabs.
+const ENGINE_EXTRA: Partial<Record<GuardEngine, () => ReactNode>> = {
+  fx: () => (<>
+    <EngineSafeguardsPanel />
+    <GuardFireRatesPanel />
+    <SkippedTradesPanel />
+    <PromotedRulesPanel />
+    <GateCalibrationPanel />
+    <TrailStudyPanel />
+  </>),
+  crypto: () => (<>
+    <CryptoLiveTogglesPanel />
+    <CryptoShadowPromotionsPanel />
+    <CryptoShadowAiJudgePanel />
+    <CryptoWatchPlansPanel />
+  </>),
+};
+
 export default function GuardsTrailsPage() {
+  const [tab, setTab] = useState<EngineTab>("fx");
+  const [filter, setFilter] = useState<GuardReading | "all">("all");
+  const active = TABS.find((t) => t.id === tab)!;
+  const sections = tab === "polymarket" ? [] : GUARD_EXPLAINERS.filter(
+    (e) => e.engines.includes(tab) && (filter === "all" || e.reading === filter),
+  );
+
   return (
     <div className="mx-auto max-w-5xl px-3 py-4 sm:px-4 space-y-3" data-testid="guards-trails-page">
       <div className="flex flex-wrap items-start gap-x-2.5 px-1">
@@ -41,52 +110,61 @@ export default function GuardsTrailsPage() {
         <div className="min-w-0 flex-1">
           <h1 className="text-lg font-bold text-gray-100 leading-tight">Engine Guards &amp; Trails</h1>
           <p className="text-[11px] leading-snug text-gray-400 mt-1">
-            <b className="text-gray-200">Guards</b> are the safety checks watching every trade your engines try to take — they can cap a size,
-            hold a stop where it belongs, or turn a trade away when the evidence says it is a bad one.{" "}
-            <b className="text-gray-200">Trails</b> are trailing stops: they follow a winning trade as it runs and lock in a floor
-            underneath it, so a winner cannot round-trip into a loss. On this page you can see what the guards actually did, read the
-            evidence behind each one, and — when a pattern has proven itself — turn it into a real guard, or retire one that no
-            longer earns its place.
+            Pick your engine. Each tab shows <b className="text-gray-200">only that engine</b> — its guards, stamps and proof bars.
+            Every section has a <b className="text-gray-200">▶ explainer</b> with G voice, captions and a check question.
+            Tap a proof bar or would-be chart for the plain read. Raw rows stay behind See details.
           </p>
         </div>
         <InfoExplainer title="Engine Guards & Trails" accent="border-l-emerald-300/60">
-          <p>Nothing on this page is an error report. A busy page on a wild day means the protections were working while the market moved.</p>
-          <p><b>Start with the receipts:</b> Engine safeguards shows every protection that acted, newest first. Guard fire rates counts how often each one stepped in and — the important part — what the trades they blocked <i>would have done</i>, scored later against real prices.</p>
-          <p><b>Proven lessons</b> are patterns your engines found while practicing in shadow mode. Only a pattern with hard proof behind it can become a real guard, and only when you tap the button — one at a time, reversible anytime.</p>
-          <p><b>The trail study</b> measures giveback — how much of a winning trade's peak was handed back before it closed — so you can see which trailing style fits which pair or strategy, and freeze or tighten the proven ones as trail guards.</p>
+          <p>Nothing on this page is an error report. Zero usually means tape just started, window closed, or none qualified yet — each explainer says which.</p>
+          <p><b>Proof floor:</b> 50 graded closes, average at least +0.2R, wins at least 40% before any claim. Under the floor, numbers are a label, not proof.</p>
+          <p><b>Shadow</b> means practice tape. Nothing here flips live, loosens a gate, or moves money.</p>
         </InfoExplainer>
       </div>
 
-      <div className="rounded-2xl px-3 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-gray-300" style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="guards-legend">
-        <span className="font-bold text-gray-100">How to read this page:</span>
-        <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-400" aria-hidden="true" /> Protecting</span>
-        <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-amber-400" aria-hidden="true" /> Unknown yet — shadow measuring, no claim</span>
-        <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-rose-400" aria-hidden="true" /> Choking or failing</span>
-        <span className="text-gray-500">Bars show progress to the proof floor. Raw rows sit behind See details.</span>
+      <div className="flex gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Engine" data-testid="guards-engine-tabs">
+        {TABS.map((t) => (
+          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
+            onClick={() => setTab(t.id)}
+            className={`shrink-0 px-3 py-1.5 rounded-full border text-[11px] font-bold ${
+              tab === t.id ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-200" : "bg-white/5 border-white/15 text-gray-300"}`}>
+            {t.label}{t.id === "polymarket" ? " · STOPPED" : ""}
+          </button>
+        ))}
       </div>
+      <p className="text-[11px] text-gray-400 px-1" data-testid="guards-engine-note"><b className="text-gray-200">{active.label}:</b> {active.note}</p>
 
-      <WatchdogSplitPanel />
-      <CandidateStampsPanel />
-      <AsianShadowPanel />
-      <RulerAuditPanel />
-      <GoldAplusPanel />
-      <LondonMacroPanel />
-      <VolumeProfilePanel />
-      <LvnGammaFlowPanel />
-      <VwapBandPanel />
-      <SmcConfluencePanel />
-      <DirectionEntryPanel />
-      <Hy41ShadowPanel />
-      <EngineSafeguardsPanel />
-      <GuardFireRatesPanel />
-      <SkippedTradesPanel />
-      <PromotedRulesPanel />
-      <CryptoLiveTogglesPanel />
-      <CryptoShadowPromotionsPanel />
-      <CryptoShadowAiJudgePanel />
-      <CryptoWatchPlansPanel />
-      <GateCalibrationPanel />
-      <TrailStudyPanel />
+      {tab === "polymarket" ? (
+        <div className="rounded-2xl px-3 py-3 text-[12px] text-gray-300" style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="guards-polymarket-stopped">
+          <b className="text-rose-300">STOPPED.</b> Polymarket loops are off at owner call, data kept.
+          No panels run here until the owner re-enables it. Nothing on this tab trades.
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-1.5" data-testid="guards-status-filter" aria-label="Filter sections by reading">
+            <span className="text-[11px] font-bold text-gray-200 mr-1" data-testid="guards-legend">How to read this page — show:</span>
+            {FILTERS.map((f) => (
+              <button key={f.id} type="button" onClick={() => setFilter(f.id)} aria-pressed={filter === f.id}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold ${
+                  filter === f.id ? "bg-sky-500/20 border-sky-400/50 text-sky-200" : "bg-white/5 border-white/15 text-gray-300"}`}>
+                <span className={`w-2 h-2 rounded-full ${f.dot}`} aria-hidden="true" />{f.label}
+              </button>
+            ))}
+            <span className="text-[10px] text-gray-500">Reading = section's current honest class; counts inside each panel decide.</span>
+          </div>
+
+          {sections.length === 0 ? (
+            <p className="text-[11px] text-gray-400 px-1">No {active.label} sections reading that way right now. Tap All sections.</p>
+          ) : sections.map((e) => (
+            <div key={e.id} className="space-y-2" data-testid={`guards-section-${e.id}`}>
+              <GuardExplainerCard explainer={e} />
+              {PANELS[e.id] ? PANELS[e.id](tab as GuardEngine) : null}
+            </div>
+          ))}
+
+          {filter === "all" && ENGINE_EXTRA[tab as GuardEngine] ? ENGINE_EXTRA[tab as GuardEngine]!() : null}
+        </>
+      )}
     </div>
   );
 }
