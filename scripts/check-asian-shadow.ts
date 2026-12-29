@@ -95,7 +95,7 @@ ok('health key', pin('server/routes.ts', 'asianShadow: await'));
 ok('panel rendered', pin('client/src/pages/guards-trails.tsx', '<AsianShadowPanel />'));
 ok('panel visual', pin('client/src/components/engine-safeguards-panel.tsx', 'data-testid="asian-shadow-panel"')
   && pin('client/src/components/engine-safeguards-panel.tsx', 'Asian night shift'));
-ok('sw bumped v457', pin('client/public/sw.js', 'vedd-v457'));
+ok('sw bumped v457', pin('client/public/sw.js', 'vedd-v459'));
 
 // Safety pins: shadow module touches no gate/live/auto/sizing/AI-pool flag,
 // Gate 4 live block byte-unchanged in behavior (own 00-07 check intact).

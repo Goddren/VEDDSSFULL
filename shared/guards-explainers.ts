@@ -30,6 +30,16 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
     ],
   },
   {
+    id: "blueprint", title: "Lesson 9 Blueprint", engines: ALL, reading: "unknown",
+    scenes: [
+      { caption: "Born on paper first. No paper, no trade. That is the blueprint rule.", visual: "blueprint" },
+      { caption: "Every candidate writes market, timeframe, and the exact trigger before any click.", visual: "ticket" },
+      { caption: "Entry, stop, and target written down, small same size, cost counted up front.", visual: "checklist" },
+      { caption: "Shadow tape logs every try, entered and blocked, so feelings can't hide.", visual: "stamp" },
+      { caption: "Complete blueprints grade against incomplete ones. Proof is thirty graded per cell, fifty per arm.", visual: "scales" },
+    ],
+  },
+  {
     id: "asian-shadow", title: "Asian Shadow", engines: ["fx"], reading: "unknown",
     scenes: [
       { caption: "Asian session runs six at night to one in the morning, Central time.", visual: "moon" },
@@ -147,16 +157,6 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
       { caption: "P shape buyers live on top, B shape sellers live on bottom. The thin stem means move over.", visual: "stem" },
       { caption: "Double distribution has two bellies and a thin gap. Trade toward the far zone, never inside the gap.", visual: "gap" },
       { caption: "Thin profile is a trend day. Never bet against it. Zero known means no profile stamped yet, proof is fifty graded closes per shape.", visual: "trend" },
-    ],
-  },
-  {
-    id: "blueprint", title: "Lesson 9 Blueprint", engines: ALL, reading: "unknown",
-    scenes: [
-      { caption: "Born on paper first. No paper, no trade. That is the blueprint rule.", visual: "blueprint" },
-      { caption: "Every candidate writes market, timeframe, and the exact trigger before any click.", visual: "ticket" },
-      { caption: "Entry, stop, and target written down, small same size, cost counted up front.", visual: "checklist" },
-      { caption: "Shadow tape logs every try, entered and blocked, so feelings can't hide.", visual: "stamp" },
-      { caption: "Complete blueprints grade against incomplete ones. Proof is thirty graded per cell, fifty per arm.", visual: "scales" },
     ],
   },
   {
