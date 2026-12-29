@@ -14038,9 +14038,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "55b9257f-dirty";
-    BUILD_BRANCH = "feat/volume-profile-shapes-shadow";
-    BUILT_AT = "2026-12-29T10:02:05.092Z";
+    BUILD_COMMIT = "271771af-dirty";
+    BUILD_BRANCH = "feat/guards-explainers-no-quiz";
+    BUILT_AT = "2026-12-29T10:11:13.071Z";
   }
 });
 
@@ -91370,7 +91370,10 @@ var init_training_drop = __esm({
 // server/services/devotional-narration.ts
 var devotional_narration_exports = {};
 __export(devotional_narration_exports, {
+  G_VOICE_CACHE_VERSION: () => G_VOICE_CACHE_VERSION,
   G_VOICE_ID: () => G_VOICE_ID,
+  G_VOICE_MODEL: () => G_VOICE_MODEL,
+  G_VOICE_SETTINGS: () => G_VOICE_SETTINGS,
   chunkNarration: () => chunkNarration,
   devotionalNarrationPath: () => devotionalNarrationPath,
   devotionalNarrationText: () => devotionalNarrationText,
@@ -91406,20 +91409,20 @@ function chunkNarration(text3, max = 900) {
 function gVoiceText(raw) {
   return String(raw || "").replace(/\[YOUR REFERRAL LINK\]/gi, "your referral link").replace(/\[Referrer's Name\]/gi, "your referrer").replace(/\[Name\]/gi, "friend").replace(/\[Your Name\]/gi, "your ambassador").replace(/https?:\/\/\S+/g, "").replace(/[\u2600-\u27BF\u2190-\u21FF\uFE0F]|\uD83C[\uDF00-\uDFFF]|\uD83D[\uDC00-\uDE4F\uDE80-\uDEFF]|\uD83E[\uDD00-\uDDFF]/g, " ").replace(/[*_~`#>]/g, "").replace(/\s+/g, " ").trim();
 }
-async function ensureGVoiceNarration(cacheKey, rawText) {
+async function ensureGVoiceNarration(cacheKey, rawText, apiKey) {
   if (!/^[a-z0-9][a-z0-9-]{0,60}$/.test(cacheKey)) throw new Error("bad cache key");
   const { createHash: createHash5 } = await import("crypto");
   const text3 = gVoiceText(rawText).slice(0, 4e4);
-  const hash = createHash5("sha256").update(text3).digest("hex").slice(0, 10);
+  const hash = createHash5("sha256").update(`${G_VOICE_CACHE_VERSION}|${G_VOICE_ID}|${G_VOICE_MODEL}|${JSON.stringify(G_VOICE_SETTINGS)}|${text3}`).digest("hex").slice(0, 10);
   const dir = process.env.LESSON_MEDIA_DIR || "/opt/vedd-media";
   const file = path11.join(dir, "audio", "g-voice", `${cacheKey}-${hash}.mp3`);
-  return ensureNarrationFile(cacheKey, file, text3);
+  return ensureNarrationFile(cacheKey, file, text3, apiKey);
 }
 async function ensureDevotionalNarration(date2, devotional) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date2)) throw new Error("bad date");
   return ensureNarrationFile(date2, devotionalNarrationPath(date2), devotionalNarrationText(devotional));
 }
-async function ensureNarrationFile(key, file, text3) {
+async function ensureNarrationFile(key, file, text3, apiKey) {
   try {
     const st = await fs10.stat(file);
     if (st.size > 1e3) return file;
@@ -91429,8 +91432,8 @@ async function ensureNarrationFile(key, file, text3) {
   if (existing) return existing;
   const job = (async () => {
     if (process.env.DEVOTIONAL_NARRATION === "off") throw new Error("narration disabled");
-    const orKey2 = process.env.OPENROUTER_API_KEY;
-    if (!orKey2) throw new Error("no OpenRouter key configured for G-voice narration");
+    const elKey = apiKey || process.env.ELEVENLABS_API_KEY;
+    if (!elKey) throw new Error("no direct ElevenLabs key configured for G-voice narration \u2014 captions only, no substitute voice");
     if (!text3) throw new Error("no speakable text");
     const parts = [];
     for (const chunk of chunkNarration(text3)) {
@@ -91438,16 +91441,11 @@ async function ensureNarrationFile(key, file, text3) {
       const timer3 = setTimeout(() => ctrl.abort(), 6e4);
       let res2;
       try {
-        res2 = await fetch("https://openrouter.ai/api/v1/audio/speech", {
+        res2 = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${G_VOICE_ID}`, {
           method: "POST",
           signal: ctrl.signal,
-          headers: { Authorization: `Bearer ${orKey2}`, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model: process.env.ABBA_TTS_OR_EL_MODEL || "elevenlabs/eleven-turbo-v2.5",
-            input: chunk,
-            voice: G_VOICE_ID,
-            response_format: "mp3"
-          })
+          headers: { "xi-api-key": elKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
+          body: JSON.stringify({ text: chunk, model_id: G_VOICE_MODEL, voice_settings: G_VOICE_SETTINGS })
         });
       } finally {
         clearTimeout(timer3);
@@ -91471,11 +91469,19 @@ async function ensureNarrationFile(key, file, text3) {
     inFlight2.delete(key);
   }
 }
-var G_VOICE_ID, inFlight2;
+var G_VOICE_ID, G_VOICE_MODEL, G_VOICE_SETTINGS, G_VOICE_CACHE_VERSION, inFlight2;
 var init_devotional_narration = __esm({
   "server/services/devotional-narration.ts"() {
     "use strict";
     G_VOICE_ID = "nJvj5shg2xu1GKGxqfkE";
+    G_VOICE_MODEL = "eleven_turbo_v2_5";
+    G_VOICE_SETTINGS = {
+      stability: 0.32,
+      similarity_boost: 0.8,
+      style: 0.4,
+      use_speaker_boost: true
+    };
+    G_VOICE_CACHE_VERSION = "gvoice-v2-direct-el";
     inFlight2 = /* @__PURE__ */ new Map();
   }
 });
@@ -119421,8 +119427,7 @@ var GUARD_EXPLAINERS = [
       { caption: "Entered and blocked both get graded later, so no side hides.", visual: "scales" },
       { caption: "Zero known means tape just started, not that the section is dead.", visual: "zero" },
       { caption: "Proof is fifty graded closes, plus zero point two R average, forty percent wins.", visual: "bar" }
-    ],
-    quiz: { question: "Stamp panel shows 0 known. What that mean?", choices: ["Section broken", "Tape just started, nothing stamped yet", "Strategy proven"], answer: 1, why: "Old trades never stored these details. Known counts move as new candidates stamp." }
+    ]
   },
   {
     id: "asian-shadow",
@@ -119435,8 +119440,7 @@ var GUARD_EXPLAINERS = [
       { caption: "Shadow means practice tape. No real money, no live prop trade.", visual: "shadow" },
       { caption: "Zero in daytime is normal. The window ain't open yet.", visual: "clock" },
       { caption: "Fifty graded closes decide if Asian earns a real look.", visual: "bar" }
-    ],
-    quiz: { question: "Asian Shadow zero at noon means?", choices: ["Window closed, normal", "Engine dead", "Asian proven bad"], answer: 0, why: "Asian window is 6 PM to 1 AM CT. Outside it, zero is honest." }
+    ]
   },
   {
     id: "watchdog",
@@ -119449,8 +119453,7 @@ var GUARD_EXPLAINERS = [
       { caption: "Thin data means not enough info, so the brain refuses to guess.", visual: "thin" },
       { caption: "Zero clean confirms means the AI never fully blessed a trade yet.", visual: "zero" },
       { caption: "Proof is blocks stopping losers, not choking winners.", visual: "scales" }
-    ],
-    quiz: { question: "Warning versus block \u2014 which stops a trade?", choices: ["Warning", "Block", "Both"], answer: 1, why: "Warnings record. Blocks turn the entry away." }
+    ]
   },
   {
     id: "ruler",
@@ -119463,8 +119466,7 @@ var GUARD_EXPLAINERS = [
       { caption: "Grade separation asks: do A trades really beat C trades?", visual: "grades" },
       { caption: "Cells under thirty trades are thin. Thin means don't trust it yet.", visual: "thin" },
       { caption: "Proof is A beating C by zero point two R or more.", visual: "bar" }
-    ],
-    quiz: { question: "A grade barely beats C. Grade is?", choices: ["A filter", "A label, not a filter yet", "Proof to go live"], answer: 1, why: "Separation under 0.2R means the grade ain't earning trust yet." }
+    ]
   },
   {
     id: "gold-aplus",
@@ -119477,8 +119479,7 @@ var GUARD_EXPLAINERS = [
       { caption: "Shift means small timeframe flips direction after the grab.", visual: "flip" },
       { caption: "Zero A plus means no gold setup passed every item yet.", visual: "zero" },
       { caption: "Proof is A plus closes beating the rest over fifty trades.", visual: "bar" }
-    ],
-    quiz: { question: "Gold closes exist but A+ band is 0. Claim?", choices: ["A+ proven", "No A+ claim yet", "Gold dead"], answer: 1, why: "No setup cleared all ten items, so nothing to grade yet." }
+    ]
   },
   {
     id: "london-macro",
@@ -119491,8 +119492,7 @@ var GUARD_EXPLAINERS = [
       { caption: "Sweep of that ceiling or floor can set New York bias. Bias means lean.", visual: "sweep" },
       { caption: "Zero means no sweep stamped in the window yet.", visual: "zero" },
       { caption: "Proof is sweep days beating no-sweep days over fifty closes.", visual: "scales" }
-    ],
-    quiz: { question: "Bias means what here?", choices: ["Guaranteed direction", "A lean, not a promise", "A live order"], answer: 1, why: "Bias is a lean the tape still has to prove." }
+    ]
   },
   {
     id: "volume-delta",
@@ -119505,8 +119505,7 @@ var GUARD_EXPLAINERS = [
       { caption: "Absorption means big orders soak up pushes and price stops moving.", visual: "sponge" },
       { caption: "FX volume is a proxy, an estimate, labeled that way. Zero known means nothing stamped yet.", visual: "proxy" },
       { caption: "Proof is absorption spots holding over fifty graded closes.", visual: "bar" }
-    ],
-    quiz: { question: "Delta tells you what?", choices: ["Where", "Who pushed harder", "When"], answer: 1, why: "Volume is where. Delta is who. Time is the third leg." }
+    ]
   },
   {
     id: "lvn-gamma-tpo",
@@ -119519,8 +119518,7 @@ var GUARD_EXPLAINERS = [
       { caption: "Gamma reads unknown. No dealer feed, so we never invent it.", visual: "unknown" },
       { caption: "TPO counts time at price. Stacked zone means where, who, time agree.", visual: "stack" },
       { caption: "Proof is stacked zones beating single reads over fifty closes.", visual: "bar" }
-    ],
-    quiz: { question: "Gamma unknown means?", choices: ["Gamma is zero", "No feed, honestly not measured", "Sell signal"], answer: 1, why: "Unknown stays unknown until a real feed is wired." }
+    ]
   },
   {
     id: "vwap",
@@ -119533,8 +119531,7 @@ var GUARD_EXPLAINERS = [
       { caption: "Fade means betting price snaps back toward fair price.", visual: "snap" },
       { caption: "Trend days stay out, and zero fades there is correct. Rubber bands break when the move is real.", visual: "trend" },
       { caption: "Proof is fades winning over fifty closes, trend days excluded.", visual: "bar" }
-    ],
-    quiz: { question: "VWAP fade on a strong trend day?", choices: ["Best setup", "Stay out, band can break", "Double size"], answer: 1, why: "Trend days are the stay-out rule for this pack." }
+    ]
   },
   {
     id: "smc",
@@ -119547,8 +119544,7 @@ var GUARD_EXPLAINERS = [
       { caption: "Sequence scores the order: sweep first, then shift, then entry zone.", visual: "steps" },
       { caption: "Zero sequence means pieces showed up, but never in order.", visual: "zero" },
       { caption: "Proof is high sequence scores beating low ones over fifty closes.", visual: "scales" }
-    ],
-    quiz: { question: "Confluence means?", choices: ["One strong signal", "Several reads agreeing", "A guarantee"], answer: 1, why: "Agreement across reads, graded \u2014 never a guarantee." }
+    ]
   },
   {
     id: "direction-entry",
@@ -119561,8 +119557,7 @@ var GUARD_EXPLAINERS = [
       { caption: "Pullback against direction is timing, not a reversal call.", visual: "pullback" },
       { caption: "Zero means the full sequence never stamped in order yet.", visual: "zero" },
       { caption: "Proof is each pair graded separate over fifty closes.", visual: "bar" }
-    ],
-    quiz: { question: "Small timeframe dip against big direction is?", choices: ["Reversal proven", "Pullback timing", "Ignore everything"], answer: 1, why: "Direction stays big-picture; the dip is entry timing." }
+    ]
   },
   {
     id: "hy41",
@@ -119575,8 +119570,7 @@ var GUARD_EXPLAINERS = [
       { caption: "Agreement and clean JSON, that is readable answers, both get scored.", visual: "checklist" },
       { caption: "Under two hundred paired, the bar ain't cleared. No switch yet.", visual: "bar" },
       { caption: "Proof is two hundred paired, ninety-nine percent clean, no invented levels.", visual: "proof" }
-    ],
-    quiz: { question: "Hy4.1 at 57 of 200 paired means?", choices: ["Switch models now", "Promising, unproven", "Model failed"], answer: 1, why: "Bar is 200 paired decisive before any live trust." }
+    ]
   },
   {
     id: "volume-profile-shapes",
@@ -119589,8 +119583,7 @@ var GUARD_EXPLAINERS = [
       { caption: "P shape buyers live on top, B shape sellers live on bottom. The thin stem means move over.", visual: "stem" },
       { caption: "Double distribution has two bellies and a thin gap. Trade toward the far zone, never inside the gap.", visual: "gap" },
       { caption: "Thin profile is a trend day. Never bet against it. Zero known means no profile stamped yet, proof is fifty graded closes per shape.", visual: "trend" }
-    ],
-    quiz: { question: "D shape, price in the middle. Reel rule?", choices: ["Best entry", "Never enter the middle", "Double size"], answer: 1, why: "D shape pays at the edges toward middle. Middle entry has no edge." }
+    ]
   },
   {
     id: "abba-shadow",
@@ -119603,8 +119596,7 @@ var GUARD_EXPLAINERS = [
       { caption: "Start shadow study stamps the idea on real tape, practice only.", visual: "stamp" },
       { caption: "Zero of fifty means study started and tape is still coming.", visual: "zero" },
       { caption: "Promote stays locked: screen pass, fifty forward, owner tap.", visual: "lock" }
-    ],
-    quiz: { question: "Shared reel claims 90% wins. ABBA does what?", choices: ["Believes it", "Flags no-record, shadows it", "Trades it live"], answer: 1, why: "Claims get measured on tape before any trust." }
+    ]
   }
 ];
 function guardExplainer(id) {
@@ -155430,8 +155422,10 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const text3 = guardExplainerNarration(req.params.id);
       if (!text3) return res2.status(404).json({ error: "No such explainer" });
       const { ensureGVoiceNarration: ensureGVoiceNarration2 } = await Promise.resolve().then(() => (init_devotional_narration(), devotional_narration_exports));
-      const file = await ensureGVoiceNarration2(`guards-explainer-${req.params.id}`, text3);
-      res2.set({ "Content-Type": "audio/mpeg", "Cache-Control": "public, max-age=86400" });
+      const userId = req.user?.id;
+      const storedElKey = userId ? (await storage.getUserApiKeys(userId).catch(() => [])).find((k2) => k2.provider === "elevenlabs" && k2.isActive)?.apiKey : void 0;
+      const file = await ensureGVoiceNarration2(`guards-explainer-${req.params.id}`, text3, storedElKey);
+      res2.set({ "Content-Type": "audio/mpeg", "Cache-Control": "no-cache", "X-G-Voice": "yusuf-hakeem-kiser-direct-elevenlabs" });
       const { createReadStream } = await import("fs");
       createReadStream(file).pipe(res2);
     } catch (err) {

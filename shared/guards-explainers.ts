@@ -14,7 +14,6 @@ export interface GuardExplainer {
   engines: GuardEngine[];
   reading: GuardReading;
   scenes: GuardExplainerScene[];
-  quiz: { question: string; choices: string[]; answer: number; why: string };
 }
 
 const ALL: GuardEngine[] = ["fx", "kalshi_perp", "sol", "crypto"];
@@ -29,7 +28,6 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
       { caption: "Zero known means tape just started, not that the section is dead.", visual: "zero" },
       { caption: "Proof is fifty graded closes, plus zero point two R average, forty percent wins.", visual: "bar" },
     ],
-    quiz: { question: "Stamp panel shows 0 known. What that mean?", choices: ["Section broken", "Tape just started, nothing stamped yet", "Strategy proven"], answer: 1, why: "Old trades never stored these details. Known counts move as new candidates stamp." },
   },
   {
     id: "asian-shadow", title: "Asian Shadow", engines: ["fx"], reading: "unknown",
@@ -40,7 +38,6 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
       { caption: "Zero in daytime is normal. The window ain't open yet.", visual: "clock" },
       { caption: "Fifty graded closes decide if Asian earns a real look.", visual: "bar" },
     ],
-    quiz: { question: "Asian Shadow zero at noon means?", choices: ["Window closed, normal", "Engine dead", "Asian proven bad"], answer: 0, why: "Asian window is 6 PM to 1 AM CT. Outside it, zero is honest." },
   },
   {
     id: "watchdog", title: "Watchdog Split", engines: ["fx"], reading: "choking",
@@ -51,7 +48,6 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
       { caption: "Zero clean confirms means the AI never fully blessed a trade yet.", visual: "zero" },
       { caption: "Proof is blocks stopping losers, not choking winners.", visual: "scales" },
     ],
-    quiz: { question: "Warning versus block — which stops a trade?", choices: ["Warning", "Block", "Both"], answer: 1, why: "Warnings record. Blocks turn the entry away." },
   },
   {
     id: "ruler", title: "Ruler Audit", engines: ["fx", "kalshi_perp"], reading: "unknown",
@@ -62,7 +58,6 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
       { caption: "Cells under thirty trades are thin. Thin means don't trust it yet.", visual: "thin" },
       { caption: "Proof is A beating C by zero point two R or more.", visual: "bar" },
     ],
-    quiz: { question: "A grade barely beats C. Grade is?", choices: ["A filter", "A label, not a filter yet", "Proof to go live"], answer: 1, why: "Separation under 0.2R means the grade ain't earning trust yet." },
   },
   {
     id: "gold-aplus", title: "Gold A+ Checklist", engines: ["fx"], reading: "unknown",
@@ -73,7 +68,6 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
       { caption: "Zero A plus means no gold setup passed every item yet.", visual: "zero" },
       { caption: "Proof is A plus closes beating the rest over fifty trades.", visual: "bar" },
     ],
-    quiz: { question: "Gold closes exist but A+ band is 0. Claim?", choices: ["A+ proven", "No A+ claim yet", "Gold dead"], answer: 1, why: "No setup cleared all ten items, so nothing to grade yet." },
   },
   {
     id: "london-macro", title: "London Macro", engines: ["fx"], reading: "unknown",
@@ -84,7 +78,6 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
       { caption: "Zero means no sweep stamped in the window yet.", visual: "zero" },
       { caption: "Proof is sweep days beating no-sweep days over fifty closes.", visual: "scales" },
     ],
-    quiz: { question: "Bias means what here?", choices: ["Guaranteed direction", "A lean, not a promise", "A live order"], answer: 1, why: "Bias is a lean the tape still has to prove." },
   },
   {
     id: "volume-delta", title: "Volume + Delta", engines: ALL, reading: "unknown",
@@ -95,7 +88,6 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
       { caption: "FX volume is a proxy, an estimate, labeled that way. Zero known means nothing stamped yet.", visual: "proxy" },
       { caption: "Proof is absorption spots holding over fifty graded closes.", visual: "bar" },
     ],
-    quiz: { question: "Delta tells you what?", choices: ["Where", "Who pushed harder", "When"], answer: 1, why: "Volume is where. Delta is who. Time is the third leg." },
   },
   {
     id: "lvn-gamma-tpo", title: "LVN / Gamma / TPO", engines: ALL, reading: "unknown",
@@ -106,7 +98,6 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
       { caption: "TPO counts time at price. Stacked zone means where, who, time agree.", visual: "stack" },
       { caption: "Proof is stacked zones beating single reads over fifty closes.", visual: "bar" },
     ],
-    quiz: { question: "Gamma unknown means?", choices: ["Gamma is zero", "No feed, honestly not measured", "Sell signal"], answer: 1, why: "Unknown stays unknown until a real feed is wired." },
   },
   {
     id: "vwap", title: "VWAP Band Fade", engines: ALL, reading: "unknown",
@@ -117,7 +108,6 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
       { caption: "Trend days stay out, and zero fades there is correct. Rubber bands break when the move is real.", visual: "trend" },
       { caption: "Proof is fades winning over fifty closes, trend days excluded.", visual: "bar" },
     ],
-    quiz: { question: "VWAP fade on a strong trend day?", choices: ["Best setup", "Stay out, band can break", "Double size"], answer: 1, why: "Trend days are the stay-out rule for this pack." },
   },
   {
     id: "smc", title: "SMC Confluence", engines: ALL, reading: "unknown",
@@ -128,7 +118,6 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
       { caption: "Zero sequence means pieces showed up, but never in order.", visual: "zero" },
       { caption: "Proof is high sequence scores beating low ones over fifty closes.", visual: "scales" },
     ],
-    quiz: { question: "Confluence means?", choices: ["One strong signal", "Several reads agreeing", "A guarantee"], answer: 1, why: "Agreement across reads, graded — never a guarantee." },
   },
   {
     id: "direction-entry", title: "Direction / Entry", engines: ALL, reading: "unknown",
@@ -139,7 +128,6 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
       { caption: "Zero means the full sequence never stamped in order yet.", visual: "zero" },
       { caption: "Proof is each pair graded separate over fifty closes.", visual: "bar" },
     ],
-    quiz: { question: "Small timeframe dip against big direction is?", choices: ["Reversal proven", "Pullback timing", "Ignore everything"], answer: 1, why: "Direction stays big-picture; the dip is entry timing." },
   },
   {
     id: "hy41", title: "Hy4.1 Flash Shadow", engines: ["fx", "kalshi_perp", "crypto"], reading: "unknown",
@@ -150,7 +138,6 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
       { caption: "Under two hundred paired, the bar ain't cleared. No switch yet.", visual: "bar" },
       { caption: "Proof is two hundred paired, ninety-nine percent clean, no invented levels.", visual: "proof" },
     ],
-    quiz: { question: "Hy4.1 at 57 of 200 paired means?", choices: ["Switch models now", "Promising, unproven", "Model failed"], answer: 1, why: "Bar is 200 paired decisive before any live trust." },
   },
   {
     id: "volume-profile-shapes", title: "Volume Profile Shapes", engines: ALL, reading: "unknown",
@@ -161,7 +148,6 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
       { caption: "Double distribution has two bellies and a thin gap. Trade toward the far zone, never inside the gap.", visual: "gap" },
       { caption: "Thin profile is a trend day. Never bet against it. Zero known means no profile stamped yet, proof is fifty graded closes per shape.", visual: "trend" },
     ],
-    quiz: { question: "D shape, price in the middle. Reel rule?", choices: ["Best entry", "Never enter the middle", "Double size"], answer: 1, why: "D shape pays at the edges toward middle. Middle entry has no edge." },
   },
   {
     id: "abba-shadow", title: "ABBA Shadow Studies", engines: ALL, reading: "unknown",
@@ -172,7 +158,6 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
       { caption: "Zero of fifty means study started and tape is still coming.", visual: "zero" },
       { caption: "Promote stays locked: screen pass, fifty forward, owner tap.", visual: "lock" },
     ],
-    quiz: { question: "Shared reel claims 90% wins. ABBA does what?", choices: ["Believes it", "Flags no-record, shadows it", "Trades it live"], answer: 1, why: "Claims get measured on tape before any trust." },
   },
 ];
 
