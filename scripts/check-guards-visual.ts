@@ -25,7 +25,7 @@ check("panel SeeDetails >=10", (panel.match(/<SeeDetails>/g) || []).length >= 10
 check("Hy floor 200", panel.includes("floor={200}"));
 check("grade sep bar 0.2R", visual.includes("barR = 0.2"));
 check("page legend", page.includes("guards-legend") && page.includes("How to read this page"));
-check("SW v457", sw.includes("vedd-v457"));
+check("SW v459", sw.includes("vedd-v459"));
 check("no gate constants touched in visual", !/88|auto_trade|ENABLE_/.test(visual));
 
 console.log(`guards-visual ${pass}/${pass + fail}`);

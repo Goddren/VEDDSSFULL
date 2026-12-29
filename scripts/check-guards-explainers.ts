@@ -46,7 +46,7 @@ check("narration route", routes.includes("/api/guards/explainer/:id/narration") 
 check("proof bar tap explain", visual.includes("tap to explain the proof floor"));
 check("would-be tap detail", visual.includes("Counterfactual only"));
 check("see details stays", visual.includes("See details"));
-check("SW v457", sw.includes("vedd-v457"));
+check("SW v459", sw.includes("vedd-v459"));
 check("no gate constants in explainers", !/auto_trade|ENABLE_|88/.test(readFileSync("shared/guards-explainers.ts", "utf8")));
 
 console.log(`guards-explainers ${pass}/${pass + fail}`);

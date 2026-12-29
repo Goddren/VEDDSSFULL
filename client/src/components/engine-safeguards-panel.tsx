@@ -2318,6 +2318,7 @@ export function BlueprintPanel({ className = "", lane }: { className?: string; l
   const fmtR = (n: number | null) => (n == null ? "—" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}R`);
   const fmtPct = (n: number | null) => (n == null ? "—" : `${Math.round(n * 100)}%`);
   const status = statusFromEvidence({ known: v.totals.complete, resolved: v.totals.graded, avgR: null });
+  const FIELD_PLAIN: Record<string, string> = { market: "market (what coin/pair)", timeframe: "timeframe (chart clock)", trigger: "exact trigger (why now)", entry: "entry price", stop: "stop (exit if wrong)", target: "target (exit if right)", size: "size (same small bet)", cost: "cost counted (spread/fees)", shadowLogged: "shadow-logged (practice tape)" };
   return (
     <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="blueprint-panel">
       <PanelHeader
@@ -2336,7 +2337,7 @@ export function BlueprintPanel({ className = "", lane }: { className?: string; l
         <>
           <VisualSummary
             status={status}
-            headline={`${v.totals.complete} complete vs ${v.totals.incomplete} incomplete blueprints — ${v.totals.graded} graded`}
+            headline={`${v.totals.complete} complete ✅ vs ${v.totals.incomplete} incomplete ⚠️ — ${v.totals.graded} graded so far`}
             mean={`Written down, or just feelings? Complete means all ${v.fields.length} lines present before the click. Incomplete names the exact missing line.`}
             next={`Proof floor ${v.floors.cell} graded per cohort cell, ${v.floors.arm} per arm. Under floor = label, not proof. No gate moves on this panel.`}
           />
@@ -2345,16 +2346,16 @@ export function BlueprintPanel({ className = "", lane }: { className?: string; l
             {v.cohorts.map((c) => (
               <ProgressBar
                 key={c.cohort}
-                label={`${c.cohort} · n=${c.n} graded=${c.graded} win ${fmtPct(c.winRate)} avg ${fmtR(c.avgR)}${c.floorMet ? " · floor met" : ""}`}
+                label={`${c.cohort === "complete" ? "✅ Complete blueprint" : c.cohort === "incomplete" ? "⚠️ Incomplete — missing a line" : c.cohort} · ${c.n} stamped, ${c.graded} graded, win ${fmtPct(c.winRate)}, avg ${fmtR(c.avgR)}${c.floorMet ? " · floor met" : ""}`}
                 value={c.graded}
                 floor={v.floors.cell}
                 suffix="graded"
               />
             ))}
           </div>
-          <div className="text-[10px] text-gray-400 mt-2 break-words tabular-nums">
-            Missing lines: {v.missingFields.length ? v.missingFields.map((m) => `${m.field} ×${m.n}`).join(" · ") : "none yet — honest zero"}
-            {" · "}{v.windowDays}d window{lane ? ` · lane ${lane}` : ""}
+          <div className="text-[12px] leading-relaxed text-gray-200 mt-2.5 break-words" data-testid="blueprint-missing-lines">
+            <b>Missing lines:</b> {v.missingFields.length ? v.missingFields.map((m) => `${FIELD_PLAIN[m.field] ?? m.field} ×${m.n}`).join(" · ") : "none yet — honest zero, tape just started"}
+            <span className="text-gray-500"> · {v.windowDays}-day window{lane ? ` · this engine only` : ""}</span>
           </div>
           <SeeDetails>
             <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">

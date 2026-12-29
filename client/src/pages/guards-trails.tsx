@@ -33,7 +33,7 @@ import {
 // Guards & Trails (Dec 29, 2026 upgrade, Chris request): separated
 // completely by engine — FX / Kalshi Perps / Sol / Crypto tabs, each tab
 // only that engine's panels, no mixed repeats. Every section carries an
-// animated explainer with G-voice audio + captions + check question.
+// animated explainer with G-voice audio + captions. Lesson 9 Blueprint sits second on every engine tab.
 // Traffic-light filter narrows sections by current reading. Polymarket
 // stays labeled STOPPED. Presentation/education only.
 
@@ -115,7 +115,7 @@ export default function GuardsTrailsPage() {
           <h1 className="text-lg font-bold text-gray-100 leading-tight">Engine Guards &amp; Trails</h1>
           <p className="text-[11px] leading-snug text-gray-400 mt-1">
             Pick your engine. Each tab shows <b className="text-gray-200">only that engine</b> — its guards, stamps and proof bars.
-            Every section has a <b className="text-gray-200">▶ explainer</b> with G voice, captions and a check question.
+            Every section has a <b className="text-gray-200">▶ explainer</b> with G voice and captions. <b className="text-sky-200">Lesson 9 Blueprint is section 2</b> on every engine tab.
             Tap a proof bar or would-be chart for the plain read. Raw rows stay behind See details.
           </p>
         </div>
@@ -137,6 +137,13 @@ export default function GuardsTrailsPage() {
         ))}
       </div>
       <p className="text-[11px] text-gray-400 px-1" data-testid="guards-engine-note"><b className="text-gray-200">{active.label}:</b> {active.note}</p>
+      {tab !== "polymarket" && (
+        <button type="button" data-testid="guards-blueprint-jump"
+          onClick={() => { setFilter("all"); requestAnimationFrame(() => document.getElementById("guards-section-blueprint")?.scrollIntoView({ behavior: "smooth", block: "start" })); }}
+          className="w-full text-left rounded-2xl px-3 py-2.5 border border-sky-400/40 bg-sky-500/10 text-[12px] font-bold text-sky-100">
+          📐 Lesson 9 Blueprint — born on paper first <span className="font-semibold text-sky-300">· section 2 below, tap to jump ↓</span>
+        </button>
+      )}
 
       {tab === "polymarket" ? (
         <div className="rounded-2xl px-3 py-3 text-[12px] text-gray-300" style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="guards-polymarket-stopped">
@@ -160,7 +167,7 @@ export default function GuardsTrailsPage() {
           {sections.length === 0 ? (
             <p className="text-[11px] text-gray-400 px-1">No {active.label} sections reading that way right now. Tap All sections.</p>
           ) : sections.map((e) => (
-            <div key={e.id} className="space-y-2" data-testid={`guards-section-${e.id}`}>
+            <div key={e.id} id={`guards-section-${e.id}`} className="space-y-2 scroll-mt-3" data-testid={`guards-section-${e.id}`}>
               <GuardExplainerCard explainer={e} />
               {PANELS[e.id] ? PANELS[e.id](tab as GuardEngine) : null}
             </div>
