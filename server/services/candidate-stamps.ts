@@ -19,6 +19,7 @@
 // Polymarket stopped untouched. Kill switch: CANDIDATE_STAMPS=off.
 // ─────────────────────────────────────────────────────────────────────────────
 import { pool } from '../db';
+import { vpShapePack } from './volume-profile-shapes';
 
 export const candidateStampsOn = (): boolean => process.env.CANDIDATE_STAMPS !== 'off';
 export const STAMP_MIN_CELL = 30;
@@ -26,7 +27,7 @@ export const STAMP_MIN_ARM = 50;
 export const STAMP_LANES = ['fx', 'kalshi_perp', 'crypto', 'sol'] as const;
 export const STAMP_PACKS = [
   'ruler', 'gold_aplus', 'london_macro', 'volume_delta', 'vwap',
-  'smc', 'lvn_gamma_tpo', 'direction_entry', 'asian_shadow',
+  'smc', 'lvn_gamma_tpo', 'direction_entry', 'asian_shadow', 'volume_profile_shapes',
 ] as const;
 export type StampPack = (typeof STAMP_PACKS)[number];
 
@@ -133,7 +134,7 @@ export interface BuiltStamp {
 }
 
 /** Extract every shadow-pack stamp from context; missing = unknown. */
-export function buildPacks(ctx: any, explicit: CandidateStampInput['packs'] = {}): Record<StampPack, Record<string, any>> {
+export function buildPacks(ctx: any, explicit: CandidateStampInput['packs'] = {}, opts: { lane?: string; direction?: string; price?: number | null } = {}): Record<StampPack, Record<string, any>> {
   const f = (...keys: string[]) => ctxFind(ctx, keys);
   const packs: Record<StampPack, Record<string, any>> = {
     ruler: {
@@ -190,6 +191,18 @@ export function buildPacks(ctx: any, explicit: CandidateStampInput['packs'] = {}
       liquidityRelVol: n(f('relativeVolume', 'relVol', 'rel_volume')),
       thinData: s(f('thinData', 'thin_data')) ?? 'unknown',
     },
+    // Dec 29 volume-profile shapes: classifier runs on whatever profile
+    // data the caller carried (bins, else POC/VAH/VAL proxy, else unknown).
+    volume_profile_shapes: vpShapePack({
+      lane: opts.lane ?? 'fx',
+      direction: opts.direction ?? stampDirection(f('direction')),
+      price: opts.price ?? n(f('entryPrice', 'entry', 'currentPrice', 'price')),
+      bins: f('vpBins', 'profileBins', 'volumeProfileBins', 'bins', 'buckets'),
+      poc: n(f('vp_poc', 'poc')), vah: n(f('vp_vah', 'vah')), val: n(f('vp_val', 'val')),
+      pocStrength: n(f('pocStrength', 'vp_poc_strength')),
+      profileHigh: n(f('profileHigh', 'vp_high')), profileLow: n(f('profileLow', 'vp_low')),
+      trend: s(f('trend', 'h4_trend', 'h4Trend', 'htf_trend')),
+    }),
   };
   for (const p of STAMP_PACKS) {
     if (explicit?.[p]) packs[p] = { ...packs[p], ...explicit[p] };
@@ -199,14 +212,17 @@ export function buildPacks(ctx: any, explicit: CandidateStampInput['packs'] = {}
 
 const packKnown = (pack: Record<string, any>): boolean =>
   Object.entries(pack).some(([k, v]) =>
-    k !== 'gamma' && v != null && v !== 'unknown' && v !== 'unknown_no_dealer_gamma_feed');
+    // Labels/flags alone never make a pack known (gamma feed note,
+    // lane-quality label, countertrend flag, shape source tag).
+    !['gamma', 'laneQuality', 'thinCountertrend', 'shapeSource'].includes(k)
+    && v != null && v !== false && v !== 'unknown' && v !== 'unknown_no_dealer_gamma_feed' && v !== 'off');
 
 export function buildCandidateStamp(input: CandidateStampInput, now = new Date()): BuiltStamp {
   const lane = (STAMP_LANES as readonly string[]).includes(input.lane) ? input.lane : 'fx';
   const symbol = (s(input.symbol) ?? 'unknown').toUpperCase().replace('/', '');
   const direction = stampDirection(input.direction ?? ctxFind(input.context, ['direction']));
   const day = now.toISOString().slice(0, 10);
-  const packs = buildPacks(input.context, input.packs);
+  const packs = buildPacks(input.context, input.packs, { lane, direction, price: n(input.entry) });
   const disposition = ['entered', 'blocked', 'warn', 'no_trade'].includes(input.disposition)
     ? input.disposition : 'warn';
   const bindingGate = s(input.bindingGate) ?? (disposition === 'entered' ? 'none' : 'unknown');

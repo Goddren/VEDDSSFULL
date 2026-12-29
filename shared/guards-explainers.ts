@@ -153,6 +153,17 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
     quiz: { question: "Hy4.1 at 57 of 200 paired means?", choices: ["Switch models now", "Promising, unproven", "Model failed"], answer: 1, why: "Bar is 200 paired decisive before any live trust." },
   },
   {
+    id: "volume-profile-shapes", title: "Volume Profile Shapes", engines: ALL, reading: "unknown",
+    scenes: [
+      { caption: "The profile shape tells where the crowd lives: middle, top, bottom, two homes, or nowhere.", visual: "shape" },
+      { caption: "D shape balanced: fade the edges toward the middle, never enter in the middle.", visual: "d-shape" },
+      { caption: "P shape buyers live on top, B shape sellers live on bottom. The thin stem means move over.", visual: "stem" },
+      { caption: "Double distribution has two bellies and a thin gap. Trade toward the far zone, never inside the gap.", visual: "gap" },
+      { caption: "Thin profile is a trend day. Never bet against it. Zero known means no profile stamped yet, proof is fifty graded closes per shape.", visual: "trend" },
+    ],
+    quiz: { question: "D shape, price in the middle. Reel rule?", choices: ["Best entry", "Never enter the middle", "Double size"], answer: 1, why: "D shape pays at the edges toward middle. Middle entry has no edge." },
+  },
+  {
     id: "abba-shadow", title: "ABBA Shadow Studies", engines: ALL, reading: "unknown",
     scenes: [
       { caption: "Ask ABBA an idea, or share content, and it writes the rules card.", visual: "chat" },

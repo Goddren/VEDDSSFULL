@@ -2215,3 +2215,83 @@ export function AsianShadowPanel({ className = "" }: { className?: string }) {
     </div>
   );
 }
+
+// ── Volume Profile Shapes D/P/B/double/thin (Dec 29, 2026) ──────────────
+type VpShapesPayloadT = { volumeProfileShapes: {
+  enabled: boolean; windowDays: number;
+  floors: { cell: number; arm: number };
+  totals: { stamps: number; known: number; graded: number; neverEnter: number; thinCountertrend: number };
+  byShapeAlignment: Array<{ shape: string; alignment: string; n: number; graded: number; winRate: number | null; avgR: number | null; floorMet: boolean }>;
+  byLane: Array<{ lane: string; n: number; known: number; graded: number }>;
+  byLocation: Array<{ location: string; n: number; graded: number; avgR: number | null }>;
+  recent: Array<Record<string, any>>;
+  verdict: string; note: string;
+} };
+export function VolumeProfileShapesPanel({ className = "", lane }: { className?: string; lane?: string }) {
+  const { data } = useQuery<VpShapesPayloadT>({
+    queryKey: [`/api/engine/guard-events?view=volume-profile-shapes&days=90${lane ? `&lane=${lane}` : ""}`],
+    refetchInterval: 300000,
+  });
+  if (!data?.volumeProfileShapes) return null;
+  const v = data.volumeProfileShapes;
+  const fmtR = (n: number | null) => (n == null ? "—" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}R`);
+  const fmtPct = (n: number | null) => (n == null ? "—" : `${Math.round(n * 100)}%`);
+  const aligned = v.byShapeAlignment.filter((c) => c.alignment === "aligned");
+  const alignedGraded = aligned.reduce((a, c) => a + c.graded, 0);
+  const status = statusFromEvidence({ known: v.totals.known, resolved: alignedGraded, avgR: null });
+  const shapeLabel: Record<string, string> = {
+    d_shape: "D balanced", p_shape: "P buyers top", b_shape: "B sellers bottom",
+    double_distribution: "Double distribution", thin: "Thin trend", unknown: "Unknown",
+  };
+  return (
+    <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="volume-profile-shapes-panel">
+      <PanelHeader
+        icon={<Activity className="w-4 h-4" />}
+        tint="bg-teal-500/15 text-teal-300"
+        title="Volume Profile Shapes — D / P / B / double / thin"
+        subtitle="Where the crowd lives decides the play: D fade edges never enter middle, P buy pullbacks top belly, B sell rallies bottom belly, double trade toward far zone never inside gap, thin trend never bet against. Stamped pre-gate, shadow only."
+        explainer={<InfoExplainer title="Volume profile shapes" accent="border-l-teal-300/60">
+          <p>Shape comes from the real profile bins when the candidate carried them; POC-in-value-area reads are labeled proxy, missing profile stays unknown. FX volume is a proxy estimate, Sol carries DEX caution.</p>
+          <p>Alignment grades the reel rule against direction: aligned, opposed, or never-enter spot. Nothing here blocks a trade — cohorts claim nothing under 30 graded per cell / 50 per arm.</p>
+        </InfoExplainer>}
+      />
+      {!v.enabled ? (
+        <div className="text-[10px] text-gray-500">Volume profile shapes switched off (VOLUME_PROFILE_SHAPES=off).</div>
+      ) : (
+        <>
+          <VisualSummary
+            status={status}
+            headline={`Shapes known on ${v.totals.known} of ${v.totals.stamps} candidates — ${v.totals.graded} graded, ${v.totals.neverEnter} never-enter spots, ${v.totals.thinCountertrend} thin countertrend flags`}
+            mean={`Shape tells where home base is. Location tells if price sits at edge, middle, stem, gap, or far zone. Alignment tells if the trade direction agrees with the reel rule or fights it.`}
+            next={`Proof floor ${v.floors.cell} graded per shape×alignment cell, ${v.floors.arm} per arm. Under floor = label, not proof. No gate moves on this panel.`}
+          />
+          <div className="grid gap-2">
+            <KnownBar label="Shape known (rest unknown, no profile carried)" known={v.totals.known} total={v.totals.stamps} />
+            <ProgressBar label="Shape-known stamps to arm floor" value={v.totals.known} floor={v.floors.arm} />
+            {v.byShapeAlignment.filter((c) => c.shape !== "unknown").slice(0, 10).map((c) => (
+              <ProgressBar
+                key={`${c.shape}-${c.alignment}`}
+                label={`${shapeLabel[c.shape] ?? c.shape} · ${c.alignment.replace("_", "-")} · n=${c.n} graded=${c.graded} win ${fmtPct(c.winRate)} avg ${fmtR(c.avgR)}${c.floorMet ? " · floor met" : ""}`}
+                value={c.graded}
+                floor={v.floors.cell}
+                suffix="graded"
+              />
+            ))}
+          </div>
+          <div className="text-[10px] text-gray-400 mt-2 break-words tabular-nums">
+            Locations: {v.byLocation.length ? v.byLocation.map((l) => `${l.location.replace(/_/g, " ")} n=${l.n} graded=${l.graded} avg ${fmtR(l.avgR)}`).join(" · ") : "none yet — honest zero"}
+            {" · "}{v.windowDays}d window{lane ? ` · lane ${lane}` : ""}
+          </div>
+          <SeeDetails>
+            <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
+              <div className="text-amber-200">{v.verdict}</div>
+              <div><span className="text-gray-500">By lane:</span> {v.byLane.length ? v.byLane.map((l) => `${l.lane} n=${l.n} known=${l.known} graded=${l.graded}`).join(" · ") : "none yet — honest zero"}</div>
+              <div><span className="text-gray-500">Recent shape stamps:</span> {v.recent.length ? v.recent.map((r) => `${r.day} ${r.lane} ${r.symbol} ${r.direction} ${r.shapePack?.shape ?? "unknown"}/${r.shapePack?.location ?? "unknown"}/${r.shapePack?.alignment ?? "unknown"} (${r.shapePack?.shapeSource ?? "unknown"}) outcome=${r.outcomeR == null ? "ungraded" : fmtR(Number(r.outcomeR))}`).join(" · ") : "none yet — honest zero"}</div>
+              <div>{v.note}</div>
+            </div>
+          </SeeDetails>
+        </>
+      )}
+    </div>
+  );
+}

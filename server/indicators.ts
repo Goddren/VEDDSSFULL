@@ -21,7 +21,7 @@ export interface AdvancedIndicators {
   sessionContext?: { session: string; dayOfWeek: string; hourUTC: number; isSessionOpen: boolean; distanceFromSessionHigh: number; distanceFromSessionLow: number };
   volatilityContext?: { currentATR: number; atr30Avg: number; volatilityPercentile: string; isExpanding: boolean };
   swingPoints?: { lastSwingHigh: number; lastSwingLow: number; swingHighIndex: number; swingLowIndex: number };
-  volumeProfile?: { avgVolume: number; currentVolume: number; volumeRatio: number; volumeTrend: string; poc?: number; vah?: number; val?: number; pocStrength?: number };
+  volumeProfile?: { avgVolume: number; currentVolume: number; volumeRatio: number; volumeTrend: string; poc?: number; vah?: number; val?: number; pocStrength?: number; bins?: number[]; profileHigh?: number; profileLow?: number };
   cvd?: {
     cumulativeDelta: number;
     deltaPerBar: number;
@@ -506,6 +506,11 @@ export function calculateVolumeProfile(candles: CandleData[]): AdvancedIndicator
     vah: vp?.vah,
     val: vp?.val,
     pocStrength: vp?.pocStrength,
+    // Dec 29 shapes pack: normalized profile bins (bottom→top shares)
+    // + range, so shape classifier reads the real distribution.
+    bins: vp?.bins,
+    profileHigh: vp?.profileHigh,
+    profileLow: vp?.profileLow,
   };
 }
 
@@ -514,7 +519,7 @@ export function calculateVolumeProfile(candles: CandleData[]): AdvancedIndicator
  * Returns POC (Point of Control), VAH/VAL (70% Value Area High/Low), and pocStrength (% of total vol at POC).
  * Works on any instrument — uses relative price buckets.
  */
-export function computeTrueVolumeProfile(candles: CandleData[]): { poc: number; vah: number; val: number; pocStrength: number } | undefined {
+export function computeTrueVolumeProfile(candles: CandleData[]): { poc: number; vah: number; val: number; pocStrength: number; bins: number[]; profileHigh: number; profileLow: number } | undefined {
   if (candles.length < 10) return undefined;
 
   // Skip candles with non-finite h/l/c/v — a single NaN/Infinity poisons the
@@ -596,7 +601,7 @@ export function computeTrueVolumeProfile(candles: CandleData[]): { poc: number; 
 
   // Round to 5 decimal places (handles forex precision; indices just get trimmed)
   const r = (n: number) => Math.round(n * 100000) / 100000;
-  return { poc: r(poc), vah: r(vah), val: r(val), pocStrength };
+  return { poc: r(poc), vah: r(vah), val: r(val), pocStrength, bins: buckets.map((b) => Math.round((b / totalVol) * 10000) / 10000), profileHigh: r(priceHigh), profileLow: r(priceLow) };
 }
 
 export function calculateRSI(candles: CandleData[], period: number = 14): AdvancedIndicators['rsi'] {

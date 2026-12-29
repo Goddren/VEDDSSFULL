@@ -1532,6 +1532,12 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
           return asianShadowHealth();
         } catch { return null; }
       })(),
+      volumeProfileShapes: await (async () => {
+        try {
+          const { volumeProfileShapesHealth } = await import('./services/volume-profile-shapes');
+          return volumeProfileShapesHealth();
+        } catch { return null; }
+      })(),
       abbaShadowStudies: await (async () => {
         try {
           const { abbaShadowHealth } = await import('./services/abba-shadow-studies');
@@ -25273,6 +25279,11 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         // Dec 28 Asian shadow lane JPY/AUD/gold (read-only; ASIAN_SHADOW=off).
         const { getAsianShadow } = await import('./services/asian-shadow');
         return res.json({ asianShadow: await getAsianShadow((req.user as User).id, Number(req.query.days) || 90) });
+      }
+      if (String(req.query.view || '') === 'volume-profile-shapes') {
+        // Dec 29 volume-profile shapes D/P/B/double/thin shadow pack (read-only; VOLUME_PROFILE_SHAPES=off).
+        const { getVolumeProfileShapes } = await import('./services/volume-profile-shapes');
+        return res.json({ volumeProfileShapes: await getVolumeProfileShapes((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined) });
       }
       if (String(req.query.view || '') === 'candidate-stamps') {
         // Dec 28 pre-gate candidate stamp wiring (read-only; CANDIDATE_STAMPS=off).

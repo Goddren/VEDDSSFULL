@@ -14,7 +14,7 @@ let pass = 0, fail = 0;
 const ok = (name: string, cond: boolean) => { if (cond) pass++; else { fail++; console.error(`FAIL: ${name}`); } };
 
 ok('floors 30/50', STAMP_MIN_CELL === 30 && STAMP_MIN_ARM === 50);
-ok('9 packs incl asian_shadow', STAMP_PACKS.length === 9 && STAMP_PACKS.includes('asian_shadow'));
+ok('10 packs incl asian_shadow + volume_profile_shapes', STAMP_PACKS.length === 10 && STAMP_PACKS.includes('asian_shadow'));
 ok('kill switch default on', candidateStampsOn() === (process.env.CANDIDATE_STAMPS !== 'off'));
 ok('health floors', candidateStampsHealth().floors.arm === 50);
 ok('direction norm', stampDirection('BUY') === 'long' && stampDirection('hypothetical_short') === 'short' && stampDirection(null) === 'unknown');
@@ -79,8 +79,8 @@ ok('wire kalshi native', pin('server/services/kalshi-stock-shadow.ts', "source: 
 ok('wire crypto native', pin('server/services/crypto-shadow.ts', "source: 'crypto_shadow'"));
 ok('route view', pin('server/routes.ts', "view || '') === 'candidate-stamps'"));
 ok('health key', pin('server/routes.ts', 'candidateStamps: await'));
-ok('panel rendered', pin('client/src/pages/guards-trails.tsx', '<CandidateStampsPanel />'));
-ok('sw bumped v454', pin('client/public/sw.js', 'vedd-v454'));
+ok('panel rendered', pin('client/src/pages/guards-trails.tsx', '<CandidateStampsPanel lane={lane} />'));
+ok('sw bumped v456', pin('client/public/sw.js', 'vedd-v456'));
 // Safety pins: writer module touches no gate/live/auto/sizing flag.
 const mod = readFileSync('server/services/candidate-stamps.ts', 'utf8');
 ok('no live/auto flags', !/auto_trade|is_active|ENABLE_|liveGate|rescue.*88.*=/.test(mod));

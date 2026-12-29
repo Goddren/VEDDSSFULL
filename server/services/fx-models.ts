@@ -579,11 +579,16 @@ export function altClassifyD1H1(input: {
  */
 export function compactVolumeProfile(vp: any, price: number): {
   poc: number; vah: number; val: number; pricePos: 'above VA' | 'in VA' | 'below VA'; distToPocPct: number;
+  bins?: number[]; pocStrength?: number; profileHigh?: number; profileLow?: number;
 } | null {
   const poc = Number(vp?.poc), vah = Number(vp?.vah), val = Number(vp?.val), px = Number(price);
   if (!(poc > 0) || !(vah > 0) || !(val > 0) || !(px > 0)) return null;
   const pricePos = px > vah ? 'above VA' : px < val ? 'below VA' : 'in VA';
-  return { poc, vah, val, pricePos, distToPocPct: Math.round(((px - poc) / poc) * 10000) / 100 };
+  return { poc, vah, val, pricePos, distToPocPct: Math.round(((px - poc) / poc) * 10000) / 100,
+    ...(Array.isArray(vp?.bins) ? { bins: vp.bins } : {}),
+    ...(Number.isFinite(Number(vp?.pocStrength)) ? { pocStrength: Number(vp.pocStrength) } : {}),
+    ...(Number.isFinite(Number(vp?.profileHigh)) ? { profileHigh: Number(vp.profileHigh) } : {}),
+    ...(Number.isFinite(Number(vp?.profileLow)) ? { profileLow: Number(vp.profileLow) } : {}) };
 }
 
 /**
