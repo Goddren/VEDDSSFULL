@@ -16954,7 +16954,7 @@ var BUILD_COMMIT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "81d9e472-dirty";
+    BUILD_COMMIT = "3b41bed4-dirty";
   }
 });
 
@@ -20116,6 +20116,8 @@ function buildPacks(ctx, explicit = {}, opts = {}) {
       exhaustion: s(f("vwapExhaustion", "exhaustion")) ?? "unknown"
     },
     smc: {
+      verdict: s(f("smcVerdict", "smc_verdict")) ?? "unknown",
+      htfState: s(f("htfState", "htf_state", "mtfState")) ?? "unknown",
       label: s(f("smcLabel", "structureLabel", "chochBos")) ?? "unknown",
       sequenceScore: n(f("smcSequenceScore", "sequenceScore")),
       sweepQuality: s(f("sweepQuality")) ?? "unknown",

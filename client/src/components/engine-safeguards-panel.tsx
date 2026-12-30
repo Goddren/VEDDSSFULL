@@ -2370,3 +2370,80 @@ export function BlueprintPanel({ className = "", lane }: { className?: string; l
     </div>
   );
 }
+
+// ── SMC + MTF shadow A/B grader (Dec 29, 2026) ──────────────────────────
+type SmcMtfAbPayloadT = { smcMtfAb: {
+  enabled: boolean; windowDays: number; population: number;
+  floors: { cell: number; arm: number };
+  arms: Array<{ arm: string; n: number; graded: number; winRate: number | null; avgR: number | null; floorMet: boolean;
+    freed: { n: number; graded: number; winRate: number | null; avgR: number | null } }>;
+  byScore: Array<Record<string, any>>; byHtf: Array<Record<string, any>>; bySmc: Array<Record<string, any>>;
+  verdict: string; note: string;
+} };
+export function SmcMtfAbPanel({ className = "" }: { className?: string }) {
+  const { data } = useQuery<SmcMtfAbPayloadT>({
+    queryKey: ["/api/engine/guard-events?view=smc-mtf-ab&days=90"],
+    refetchInterval: 300000,
+  });
+  if (!data?.smcMtfAb) return null;
+  const v = data.smcMtfAb;
+  const fmtR = (n: number | null) => (n == null ? "—" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}R`);
+  const fmtPct = (n: number | null) => (n == null ? "—" : `${Math.round(n * 100)}%`);
+  const ARM: Record<string, string> = {
+    current: "Current gates (both bouncers on)",
+    smc_stamp: "SMC stamp-only (MTF still blocks)",
+    mtf_stamp: "MTF stamp-only (SMC still blocks)",
+    both_stamp: "Both stamp-only (watching, not blocking)",
+  };
+  const both = v.arms.find((a) => a.arm === "both_stamp");
+  const status = statusFromEvidence({ known: v.population, resolved: both?.freed.graded ?? 0, avgR: both?.freed.avgR ?? null });
+  const splitLine = (rows: Array<Record<string, any>>) => rows.length
+    ? rows.map((r) => `${r.cell} n=${r.n} graded=${r.graded} win=${fmtPct(r.winRate)} avg=${fmtR(r.avgR)}`).join(" · ")
+    : "none yet — honest zero";
+  return (
+    <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="smc-mtf-ab-panel">
+      <PanelHeader
+        icon={<Ban className="w-4 h-4" />}
+        tint="bg-rose-500/15 text-rose-300"
+        title="SMC + MTF A/B Grader — which bouncer stealing winners?"
+        subtitle="FX only. Same candidates four ways, deduped, would-be R graded. Shadow only — no gate loosens here."
+        explainer={<InfoExplainer title="SMC + MTF A/B" accent="border-l-rose-300/60">
+          <p>SMC PASS veto and MTF disagreement stack. This grades each bouncer on vs stamp-only on the same tape.</p>
+          <p>Freed cohort = blocked trades that arm would let through. Positive freed avgR = winners stolen. Negative = bouncer protecting.</p>
+        </InfoExplainer>}
+      />
+      {!v.enabled ? (
+        <div className="text-[10px] text-gray-500">A/B grader switched off (SMC_MTF_AB=off).</div>
+      ) : (
+        <>
+          <VisualSummary
+            status={status}
+            headline={`${v.population} deduped FX candidates · both-stamp frees ${both?.freed.n ?? 0} (${both?.freed.graded ?? 0} graded, avg ${fmtR(both?.freed.avgR ?? null)})`}
+            mean="Clean confirms stay zero while doors stack. This panel names the exact door costing winners, with numbers."
+            next={`Proof floor ${v.floors.arm} graded per arm, ${v.floors.cell} per score/HTF/SMC cell. Under floor = watch, not loosen.`}
+          />
+          <div className="grid gap-2">
+            {v.arms.map((a) => (
+              <ProgressBar
+                key={a.arm}
+                label={`${ARM[a.arm] ?? a.arm} · admitted ${a.n}, graded ${a.graded}, win ${fmtPct(a.winRate)}, avg ${fmtR(a.avgR)}${a.arm !== "current" ? ` · freed ${a.freed.n} avg ${fmtR(a.freed.avgR)}` : ""}${a.floorMet ? " · floor met" : ""}`}
+                value={a.graded}
+                floor={v.floors.arm}
+                suffix="graded"
+              />
+            ))}
+          </div>
+          <SeeDetails>
+            <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
+              <div className="text-amber-200">{v.verdict}</div>
+              <div><span className="text-gray-500">By score:</span> {splitLine(v.byScore)}</div>
+              <div><span className="text-gray-500">By HTF:</span> {splitLine(v.byHtf)}</div>
+              <div><span className="text-gray-500">By SMC:</span> {splitLine(v.bySmc)}</div>
+              <div>{v.note} · {v.windowDays}-day window · FX only</div>
+            </div>
+          </SeeDetails>
+        </>
+      )}
+    </div>
+  );
+}

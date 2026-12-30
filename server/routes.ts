@@ -1544,6 +1544,12 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
           return blueprintHealth();
         } catch { return null; }
       })(),
+      smcMtfAb: await (async () => {
+        try {
+          const { smcMtfAbHealth } = await import('./services/smc-mtf-ab');
+          return smcMtfAbHealth();
+        } catch { return null; }
+      })(),
       abbaShadowStudies: await (async () => {
         try {
           const { abbaShadowHealth } = await import('./services/abba-shadow-studies');
@@ -25295,6 +25301,11 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         // Dec 29 Lesson 9 blueprint completeness stamp (read-only; BLUEPRINT_STAMP=off).
         const { getBlueprint } = await import('./services/candidate-stamps');
         return res.json({ blueprint: await getBlueprint((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined) });
+      }
+      if (String(req.query.view || '') === 'smc-mtf-ab') {
+        // Dec 29 SMC + MTF shadow A/B grader (read-only; SMC_MTF_AB=off).
+        const { getSmcMtfAb } = await import('./services/smc-mtf-ab');
+        return res.json({ smcMtfAb: await getSmcMtfAb((req.user as User).id, Number(req.query.days) || 90) });
       }
       if (String(req.query.view || '') === 'candidate-stamps') {
         // Dec 28 pre-gate candidate stamp wiring (read-only; CANDIDATE_STAMPS=off).

@@ -40,6 +40,16 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
     ],
   },
   {
+    id: "smc-mtf-ab", title: "SMC + MTF A/B Grader", engines: ["fx"], reading: "choking",
+    scenes: [
+      { caption: "Two bouncers stack on FX: SMC structure veto and MTF timeframe disagreement.", visual: "split" },
+      { caption: "Same candidates grade four ways: current gates, each bouncer stamp-only, both stamp-only.", visual: "scales" },
+      { caption: "Stamp-only means bouncer watches and writes, never turns the trade away in that arm.", visual: "stamp" },
+      { caption: "Freed trades show winners stolen or losers stopped, by score, timeframe, and SMC read.", visual: "ticket" },
+      { caption: "Proof is fifty graded per arm, thirty per cell. No gate loosens on this panel alone.", visual: "bar" },
+    ],
+  },
+  {
     id: "asian-shadow", title: "Asian Shadow", engines: ["fx"], reading: "unknown",
     scenes: [
       { caption: "Asian session runs six at night to one in the morning, Central time.", visual: "moon" },
