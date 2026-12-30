@@ -34360,16 +34360,19 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
       if (!text) return res.status(404).json({ error: 'No such explainer' });
       const { ensureGVoiceNarration } = await import('./services/devotional-narration');
       const userId = (req as any).user?.id;
-      const storedElKey = userId
-        ? (await storage.getUserApiKeys(userId).catch(() => [])).find((k: any) => k.provider === 'elevenlabs' && k.isActive)?.apiKey
-        : undefined;
-      const file = await ensureGVoiceNarration(`guards-explainer-${req.params.id}`, text, storedElKey);
+      const storedElKeys = userId
+        ? (await storage.getUserApiKeys(userId).catch(() => []))
+            .filter((k: any) => k.provider === 'elevenlabs' && k.isActive && k.apiKey)
+            .map((k: any) => k.apiKey)
+        : [];
+      const file = await ensureGVoiceNarration(`guards-explainer-${req.params.id}`, text, storedElKeys);
       res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-cache', 'X-G-Voice': 'yusuf-hakeem-kiser-direct-elevenlabs' });
       const { createReadStream } = await import('fs');
       createReadStream(file).pipe(res);
     } catch (err: any) {
       console.warn('[guards-explainer-narration] failed:', err?.message);
-      res.status(503).json({ error: "G's voice is warming up — captions still play, try audio again in a minute." });
+      const reason = String(err?.message || '').split(':')[0] || 'provider_error';
+      res.status(503).json({ error: "Audio unavailable — captions playing. Tap Replay to retry G voice.", reason });
     }
   });
 

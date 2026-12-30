@@ -100,7 +100,7 @@ ok('temperature 0 reasoning off default', svc.includes('temperature: 0') && svc.
 ok('no live switch language in service', !/ENABLE_KALSHI|auto_trade|placeOrder/.test(svc));
 const panel = readFileSync('client/src/components/engine-safeguards-panel.tsx', 'utf8');
 ok('panel present', panel.includes('Hy41ShadowPanel') && panel.includes('hy41-shadow-panel'));
-ok('sw v460', readFileSync('client/public/sw.js', 'utf8').includes('vedd-v461'));
+ok('sw v462', readFileSync('client/public/sw.js', 'utf8').includes('vedd-v462'));
 
 
 // Drift monitor

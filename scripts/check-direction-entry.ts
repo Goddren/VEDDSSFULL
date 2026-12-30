@@ -66,7 +66,7 @@ ok('panel wired', panel.includes('DirectionEntryPanel') && panel.includes('view=
 const guards = readFileSync('client/src/pages/guards-trails.tsx', 'utf8');
 ok('guards page panel', guards.includes('<DirectionEntryPanel lane={lane} />'));
 const sw = readFileSync('client/public/sw.js', 'utf8');
-ok('sw v460', sw.includes('vedd-v461'));
+ok('sw v462', sw.includes('vedd-v462'));
 const clientCopilot = readFileSync('client/src/lib/studio-copilot.ts', 'utf8');
 const serverCopilot = readFileSync('server/services/studio-copilot.ts', 'utf8');
 ok('abba pack client', clientCopilot.includes("'direction_entry'") && clientCopilot.includes('Direction/Entry pack'));

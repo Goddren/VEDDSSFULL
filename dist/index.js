@@ -14033,9 +14033,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "93e445b1";
-    BUILD_BRANCH = "feat/guards-lane-separation";
-    BUILT_AT = "2026-12-30T04:07:46.357Z";
+    BUILD_COMMIT = "809cabe8-dirty";
+    BUILD_BRANCH = "fix/guards-explainer-voice";
+    BUILT_AT = "2026-12-30T19:12:37.449Z";
   }
 });
 
@@ -91694,29 +91694,45 @@ async function ensureNarrationFile(key, file, text3, apiKey) {
   if (existing) return existing;
   const job = (async () => {
     if (process.env.DEVOTIONAL_NARRATION === "off") throw new Error("narration disabled");
-    const elKey = apiKey || process.env.ELEVENLABS_API_KEY;
-    if (!elKey) throw new Error("no direct ElevenLabs key configured for G-voice narration \u2014 captions only, no substitute voice");
+    const elKeys = [...new Set([...Array.isArray(apiKey) ? apiKey : [apiKey], process.env.ELEVENLABS_API_KEY].map((k2) => (k2 || "").trim()).filter(Boolean))];
+    if (!elKeys.length) throw new Error("no_key: no direct ElevenLabs key configured for G-voice narration \u2014 captions only, no substitute voice");
     if (!text3) throw new Error("no speakable text");
-    const parts = [];
-    for (const chunk of chunkNarration(text3)) {
-      const ctrl = new AbortController();
-      const timer3 = setTimeout(() => ctrl.abort(), 6e4);
-      let res2;
+    const chunks = chunkNarration(text3);
+    let parts = [];
+    let lastError = "";
+    for (const elKey of elKeys) {
+      parts = [];
       try {
-        res2 = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${G_VOICE_ID}`, {
-          method: "POST",
-          signal: ctrl.signal,
-          headers: { "xi-api-key": elKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
-          body: JSON.stringify({ text: chunk, model_id: G_VOICE_MODEL, voice_settings: G_VOICE_SETTINGS })
-        });
-      } finally {
-        clearTimeout(timer3);
+        for (const chunk of chunks) {
+          const ctrl = new AbortController();
+          const timer3 = setTimeout(() => ctrl.abort(), 6e4);
+          let res2;
+          try {
+            res2 = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${G_VOICE_ID}`, {
+              method: "POST",
+              signal: ctrl.signal,
+              headers: { "xi-api-key": elKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
+              body: JSON.stringify({ text: chunk, model_id: G_VOICE_MODEL, voice_settings: G_VOICE_SETTINGS })
+            });
+          } finally {
+            clearTimeout(timer3);
+          }
+          if (!res2.ok) {
+            const detail = (await res2.text().catch(() => "")).replace(/sk_[A-Za-z0-9_-]+/g, "[redacted]").slice(0, 160);
+            throw new Error(`provider_${res2.status}: G-voice narration failed (${res2.status}) ${detail}`);
+          }
+          const buf = Buffer.from(await res2.arrayBuffer());
+          if (buf.length < 100) throw new Error("provider_empty: G-voice narration returned no audio");
+          parts.push(buf);
+        }
+        lastError = "";
+        break;
+      } catch (e) {
+        lastError = e?.message || "provider_error";
+        console.warn(`[g-voice-narration] ${key} direct key attempt failed:`, lastError);
       }
-      if (!res2.ok) throw new Error(`G-voice narration failed (${res2.status})`);
-      const buf = Buffer.from(await res2.arrayBuffer());
-      if (buf.length < 100) throw new Error("G-voice narration returned no audio");
-      parts.push(buf);
     }
+    if (lastError || !parts.length) throw new Error(lastError || "provider_empty: G-voice narration returned no audio");
     await fs10.mkdir(path11.dirname(file), { recursive: true });
     const tmp = `${file}.tmp-${process.pid}`;
     await fs10.writeFile(tmp, Buffer.concat(parts));
@@ -156059,14 +156075,15 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       if (!text3) return res2.status(404).json({ error: "No such explainer" });
       const { ensureGVoiceNarration: ensureGVoiceNarration2 } = await Promise.resolve().then(() => (init_devotional_narration(), devotional_narration_exports));
       const userId = req.user?.id;
-      const storedElKey = userId ? (await storage.getUserApiKeys(userId).catch(() => [])).find((k2) => k2.provider === "elevenlabs" && k2.isActive)?.apiKey : void 0;
-      const file = await ensureGVoiceNarration2(`guards-explainer-${req.params.id}`, text3, storedElKey);
+      const storedElKeys = userId ? (await storage.getUserApiKeys(userId).catch(() => [])).filter((k2) => k2.provider === "elevenlabs" && k2.isActive && k2.apiKey).map((k2) => k2.apiKey) : [];
+      const file = await ensureGVoiceNarration2(`guards-explainer-${req.params.id}`, text3, storedElKeys);
       res2.set({ "Content-Type": "audio/mpeg", "Cache-Control": "no-cache", "X-G-Voice": "yusuf-hakeem-kiser-direct-elevenlabs" });
       const { createReadStream } = await import("fs");
       createReadStream(file).pipe(res2);
     } catch (err) {
       console.warn("[guards-explainer-narration] failed:", err?.message);
-      res2.status(503).json({ error: "G's voice is warming up \u2014 captions still play, try audio again in a minute." });
+      const reason = String(err?.message || "").split(":")[0] || "provider_error";
+      res2.status(503).json({ error: "Audio unavailable \u2014 captions playing. Tap Replay to retry G voice.", reason });
     }
   });
   app2.get("/api/devotionals/today", async (req, res2) => {

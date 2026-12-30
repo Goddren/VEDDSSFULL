@@ -63,7 +63,7 @@ ok('panel start tap', pin('client/src/components/abba/shadow-study-panel.tsx', '
 ok('panel promote locked', pin('client/src/components/abba/shadow-study-panel.tsx', 'Promote locked'));
 ok('board candidate stamps', pin('server/services/abba-shadow-studies.ts', 'FROM candidate_stamps'));
 ok('board entered vs blocked', pin('server/services/abba-shadow-studies.ts', "disposition='entered'"));
-ok('sw v460', pin('client/public/sw.js', 'vedd-v461'));
+ok('sw v462', pin('client/public/sw.js', 'vedd-v462'));
 
 // Safety pins: no live/auto/gate writes in the new service.
 const svc = readFileSync('server/services/abba-shadow-studies.ts', 'utf8');

@@ -27,6 +27,7 @@ export function GuardExplainerCard({ explainer }: { explainer: GuardExplainer })
   const [audioState, setAudioState] = useState<"idle" | "loading" | "ready" | "unavailable">("idle");
   const [showTranscript, setShowTranscript] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const attemptRef = useRef(0);
   const timerRef = useRef<number | null>(null);
 
   const weights = useMemo(() => explainer.scenes.map((s) => Math.max(1, s.caption.length)), [explainer]);
@@ -63,8 +64,13 @@ export function GuardExplainerCard({ explainer }: { explainer: GuardExplainer })
     }
     setPlaying(true);
     if (progress >= 1) { setProgress(0); setScene(0); }
-    if (!audioRef.current) {
-      const a = new Audio(`/api/guards/explainer/${explainer.id}/narration?v=gvoice-v2`);
+    if (!audioRef.current || audioState === "unavailable") {
+      // A failed first load must not lock the player into captions
+      // forever: Replay / Play again builds a fresh audio element and
+      // re-requests narration (Dec 30 voice-not-working fix).
+      audioRef.current?.pause();
+      attemptRef.current += 1;
+      const a = new Audio(`/api/guards/explainer/${explainer.id}/narration?v=gvoice-v2&attempt=${attemptRef.current}`);
       audioRef.current = a;
       setAudioState("loading");
       a.addEventListener("canplay", () => setAudioState("ready"));
@@ -82,10 +88,6 @@ export function GuardExplainerCard({ explainer }: { explainer: GuardExplainer })
       });
     }
     const a = audioRef.current;
-    if (audioState === "unavailable") {
-      startTimerFallback(progress >= 1 ? 0 : progress);
-      return;
-    }
     if (progress >= 1) a.currentTime = 0;
     a.play().catch(() => {
       setAudioState("unavailable");
@@ -98,6 +100,7 @@ export function GuardExplainerCard({ explainer }: { explainer: GuardExplainer })
     setProgress(0);
     setScene(0);
     if (audioRef.current && audioState !== "unavailable") audioRef.current.currentTime = 0;
+    if (audioState === "unavailable") { audioRef.current = null; setAudioState("idle"); }
     setPlaying(false);
     window.setTimeout(togglePlay, 50);
   };
@@ -137,7 +140,7 @@ export function GuardExplainerCard({ explainer }: { explainer: GuardExplainer })
             </button>
             <span className="ml-auto inline-flex items-center gap-1 text-[10px] text-gray-400">
               <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
-              {audioState === "loading" ? "G voice warming up…" : audioState === "unavailable" ? "Audio unavailable — captions playing" : "G voice"}
+              {audioState === "loading" ? "G voice warming up…" : audioState === "unavailable" ? "Audio unavailable — captions playing, tap Replay to retry" : "G voice"}
             </span>
           </div>
           <div className="h-1.5 rounded-full bg-white/10 overflow-hidden mt-2" role="progressbar"

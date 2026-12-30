@@ -85,7 +85,7 @@ ok('stamp writer not wired honest', svc.includes('NOT wired into any'));
 ok('trials per lane', svc.includes('laneFilter ? [laneFilter] : SMC_LANES'));
 ok('no detector rebuilt', !svc.includes('strategy-signals'));
 const sw = readFileSync('client/public/sw.js', 'utf8');
-ok('sw v460', sw.includes('vedd-v461'));
+ok('sw v462', sw.includes('vedd-v462'));
 
 console.log(`check-smc-confluence: ${pass} pass, ${fail} fail`);
 if (fail) process.exit(1);

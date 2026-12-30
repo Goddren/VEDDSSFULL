@@ -67,7 +67,7 @@ ok('route view', pin('server/routes.ts', "view || '') === 'smc-mtf-ab'"));
 ok('health wired', pin('server/routes.ts', 'smcMtfAbHealth'));
 ok('panel wired', pin('client/src/pages/guards-trails.tsx', 'SmcMtfAbPanel'));
 ok('kill switch', pin('server/services/smc-mtf-ab.ts', 'SMC_MTF_AB=off'));
-ok('sw v460', pin('client/public/sw.js', 'vedd-v461'));
+ok('sw v462', pin('client/public/sw.js', 'vedd-v462'));
 
 console.log(`smc-mtf-ab ${pass}/${pass + fail}`);
 if (fail) process.exit(1);

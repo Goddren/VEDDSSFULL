@@ -111,7 +111,7 @@ ok('stamp writer not wired honest', svc.includes('NOT wired into any entry'));
 ok('trials per lane', svc.includes("['kalshi_perp', 'crypto', 'fx', 'sol']"));
 ok('target poc not vwap pinned', svc.includes("targetKind: 'poc'"));
 const sw = readFileSync('client/public/sw.js', 'utf8');
-ok('sw v460', sw.includes('vedd-v461'));
+ok('sw v462', sw.includes('vedd-v462'));
 
 console.log(`check-vwap-band: ${pass} pass, ${fail} fail`);
 if (fail) process.exit(1);

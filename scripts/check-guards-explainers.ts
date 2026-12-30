@@ -46,8 +46,12 @@ check("narration route", routes.includes("/api/guards/explainer/:id/narration") 
 check("proof bar tap explain", visual.includes("tap to explain the proof floor"));
 check("would-be tap detail", visual.includes("Counterfactual only"));
 check("see details stays", visual.includes("See details"));
-check("SW v460", sw.includes("vedd-v461"));
+check("SW v462", sw.includes("vedd-v462"));
 check("no gate constants in explainers", !/auto_trade|ENABLE_|88/.test(readFileSync("shared/guards-explainers.ts", "utf8")));
 
+check("voice retry recreates audio", player.includes("attempt=") && player.includes('audioState === "unavailable"'));
+check("stored key cannot block env key", narrationSvc.includes("elKeys") && narrationSvc.includes("process.env.ELEVENLABS_API_KEY"));
+check("honest narration reason", routes.includes("Audio unavailable — captions playing. Tap Replay to retry G voice."));
 console.log(`guards-explainers ${pass}/${pass + fail}`);
 if (fail) process.exit(1);
+

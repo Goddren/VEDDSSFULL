@@ -71,7 +71,7 @@ export function gVoiceText(raw: string): string {
  *  (devotional, ambassador sales script sections). Cache key is a
  *  safe slug; text hash in the filename busts stale script edits. */
 export async function ensureGVoiceNarration(
-  cacheKey: string, rawText: string, apiKey?: string,
+  cacheKey: string, rawText: string, apiKey?: string | string[],
 ): Promise<string> {
   if (!/^[a-z0-9][a-z0-9-]{0,60}$/.test(cacheKey)) throw new Error('bad cache key');
   const { createHash } = await import('crypto');
@@ -93,7 +93,7 @@ export async function ensureDevotionalNarration(
 }
 
 async function ensureNarrationFile(
-  key: string, file: string, text: string, apiKey?: string,
+  key: string, file: string, text: string, apiKey?: string | string[],
 ): Promise<string> {
   try {
     const st = await fs.stat(file);
@@ -103,26 +103,46 @@ async function ensureNarrationFile(
   if (existing) return existing;
   const job = (async () => {
     if (process.env.DEVOTIONAL_NARRATION === 'off') throw new Error('narration disabled');
-    const elKey = apiKey || process.env.ELEVENLABS_API_KEY;
-    if (!elKey) throw new Error('no direct ElevenLabs key configured for G-voice narration — captions only, no substitute voice');
+    // Try every distinct direct key (signed-in user's stored key first,
+    // then platform env). A stale/revoked stored key must not block a
+    // working env key — that was the Dec 30 silent-explainer bug shape.
+    const elKeys = [...new Set([...(Array.isArray(apiKey) ? apiKey : [apiKey]), process.env.ELEVENLABS_API_KEY]
+      .map((k) => (k || '').trim()).filter(Boolean))];
+    if (!elKeys.length) throw new Error('no_key: no direct ElevenLabs key configured for G-voice narration — captions only, no substitute voice');
     if (!text) throw new Error('no speakable text');
-    const parts: Buffer[] = [];
-    for (const chunk of chunkNarration(text)) {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 60000);
-      let res: Response;
+    const chunks = chunkNarration(text);
+    let parts: Buffer[] = [];
+    let lastError = '';
+    for (const elKey of elKeys) {
+      parts = [];
       try {
-        res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${G_VOICE_ID}`, {
-          method: 'POST', signal: ctrl.signal,
-          headers: { 'xi-api-key': elKey, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
-          body: JSON.stringify({ text: chunk, model_id: G_VOICE_MODEL, voice_settings: G_VOICE_SETTINGS }),
-        });
-      } finally { clearTimeout(timer); }
-      if (!res.ok) throw new Error(`G-voice narration failed (${res.status})`);
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.length < 100) throw new Error('G-voice narration returned no audio');
-      parts.push(buf);
+        for (const chunk of chunks) {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 60000);
+          let res: Response;
+          try {
+            res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${G_VOICE_ID}`, {
+              method: 'POST', signal: ctrl.signal,
+              headers: { 'xi-api-key': elKey, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+              body: JSON.stringify({ text: chunk, model_id: G_VOICE_MODEL, voice_settings: G_VOICE_SETTINGS }),
+            });
+          } finally { clearTimeout(timer); }
+          if (!res.ok) {
+            const detail = (await res.text().catch(() => '')).replace(/sk_[A-Za-z0-9_-]+/g, '[redacted]').slice(0, 160);
+            throw new Error(`provider_${res.status}: G-voice narration failed (${res.status}) ${detail}`);
+          }
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (buf.length < 100) throw new Error('provider_empty: G-voice narration returned no audio');
+          parts.push(buf);
+        }
+        lastError = '';
+        break;
+      } catch (e: any) {
+        lastError = e?.message || 'provider_error';
+        console.warn(`[g-voice-narration] ${key} direct key attempt failed:`, lastError);
+      }
     }
+    if (lastError || !parts.length) throw new Error(lastError || 'provider_empty: G-voice narration returned no audio');
     await fs.mkdir(path.dirname(file), { recursive: true });
     const tmp = `${file}.tmp-${process.pid}`;
     await fs.writeFile(tmp, Buffer.concat(parts));
