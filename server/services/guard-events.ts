@@ -71,9 +71,10 @@ export function logGuard(userId: number, kind: string, symbol: string | null, de
  * fires constantly is a recalibration candidate; a guard that never fires is
  * dead weight — this turns guard tuning from opinion into measurement.
  */
-export async function guardFireRates(userId: number, days = 7): Promise<{ days: number; rates: any[] }> {
+export async function guardFireRates(userId: number, days = 7, engine?: string): Promise<{ days: number; engine: string | null; rates: any[] }> {
   await ensure();
   const d = Math.max(1, Math.min(90, days));
+  const engineFilter = engine ? String(engine) : null;
   const { rows } = await pool.query(
     `SELECT e.engine, e.kind,
             count(*) FILTER (WHERE e.created_at > now() - ($2 || ' days')::interval)::int AS fires,
@@ -84,11 +85,12 @@ export async function guardFireRates(userId: number, days = 7): Promise<{ days: 
               GROUP BY e2.symbol ORDER BY count(*) DESC LIMIT 1) AS top_symbol
        FROM engine_guard_events e
       WHERE e.user_id = $1 AND e.created_at > now() - (2 * ($2 || ' days')::interval)
+        ${engineFilter ? 'AND e.engine = $3' : ''}
       GROUP BY e.engine, e.kind
       ORDER BY fires DESC`,
-    [userId, String(d)],
+    engineFilter ? [userId, String(d), engineFilter] : [userId, String(d)],
   );
-  return { days: d, rates: rows };
+  return { days: d, engine: engineFilter, rates: rows };
 }
 
 /**
@@ -162,9 +164,13 @@ export function recordBlockedTrade(userId: number, kind: string, symbol: string 
 }
 
 /** Per-guard counterfactual scoreboard: of the trades each guard stopped,
- *  how many would have won / lost (resolved by the shadow resolver). */
-export async function guardCounterfactuals(userId: number, days = 30): Promise<{ days: number; guards: any[] }> {
+ *  how many would have won / lost (resolved by the shadow resolver).
+ *  engine set = filter fx_model_decisions.engine (blocked rows are
+ *  recorded engine='fx', so a non-fx engine reads honest zero);
+ *  undefined = legacy aggregate. */
+export async function guardCounterfactuals(userId: number, days = 30, engine?: string): Promise<{ days: number; engine: string | null; guards: any[] }> {
   const d = Math.max(1, Math.min(90, days));
+  const engineFilter = engine ? String(engine) : null;
   try {
     const { ensureFxModelTables } = await import('./fx-models');
     await ensureFxModelTables();
@@ -179,23 +185,35 @@ export async function guardCounterfactuals(userId: number, days = 30): Promise<{
               avg(r_multiple) FILTER (WHERE result IN ('WIN','LOSS','EXPIRED'))::float AS avg_r
          FROM fx_model_decisions
         WHERE user_id = $1 AND source = 'guard_block' AND created_at > now() - ($2 || ' days')::interval
+          ${engineFilter ? 'AND engine = $3' : ''}
         GROUP BY 1 ORDER BY resolved DESC, recorded DESC`,
-      [userId, String(d)],
+      engineFilter ? [userId, String(d), engineFilter] : [userId, String(d)],
     );
-    return { days: d, guards: rows };
+    return { days: d, engine: engineFilter, guards: rows };
   } catch {
-    return { days: d, guards: [] };
+    return { days: d, engine: engineFilter, guards: [] };
   }
 }
 
-export async function recentGuardEvents(userId: number, limit = 100, kinds?: string[]): Promise<{ events: any[]; summary: any[] }> {
+/** engine set = events AND 7d summary filtered to that engine only;
+ *  undefined = legacy all-engine aggregate. All values parameterized. */
+export async function recentGuardEvents(userId: number, limit = 100, kinds?: string[], engine?: string): Promise<{ engine: string | null; events: any[]; summary: any[] }> {
   await ensure();
   const _k = (kinds || []).filter((k) => /^[a-z_]{1,40}$/.test(k));
+  const engineFilter = engine ? String(engine) : null;
+  const lim = Math.min(500, Math.max(1, limit));
+  const evWhere = ['user_id=$1'];
+  const evArgs: any[] = [userId, lim];
+  if (_k.length) { evArgs.push(_k); evWhere.push(`kind = ANY($${evArgs.length})`); }
+  if (engineFilter) { evArgs.push(engineFilter); evWhere.push(`engine = $${evArgs.length}`); }
+  const sumArgs: any[] = engineFilter ? [userId, engineFilter] : [userId];
   const [ev, sum] = await Promise.all([
-    _k.length
-      ? pool.query(`SELECT id, engine, kind, symbol, detail, created_at FROM engine_guard_events WHERE user_id=$1 AND kind = ANY($3) ORDER BY created_at DESC LIMIT $2`, [userId, Math.min(500, Math.max(1, limit)), _k])
-      : pool.query(`SELECT id, engine, kind, symbol, detail, created_at FROM engine_guard_events WHERE user_id=$1 ORDER BY created_at DESC LIMIT $2`, [userId, Math.min(500, Math.max(1, limit))]),
-    pool.query(`SELECT kind, count(*)::int AS n, max(created_at) AS last FROM engine_guard_events WHERE user_id=$1 AND created_at > now() - interval '7 days' GROUP BY kind ORDER BY n DESC`, [userId]),
+    pool.query(
+      `SELECT id, engine, kind, symbol, detail, created_at FROM engine_guard_events WHERE ${evWhere.join(' AND ')} ORDER BY created_at DESC LIMIT $2`,
+      evArgs),
+    pool.query(
+      `SELECT kind, count(*)::int AS n, max(created_at) AS last FROM engine_guard_events WHERE user_id=$1 AND created_at > now() - interval '7 days'${engineFilter ? ' AND engine = $2' : ''} GROUP BY kind ORDER BY n DESC`,
+      sumArgs),
   ]);
-  return { events: ev.rows, summary: sum.rows };
+  return { engine: engineFilter, events: ev.rows, summary: sum.rows };
 }

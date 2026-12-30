@@ -82,7 +82,7 @@ const panel = readFileSync('client/src/components/engine-safeguards-panel.tsx', 
 ok('panel VolumeProfilePanel', panel.includes('VolumeProfilePanel') && panel.includes('volume-profile-panel'));
 ok('panel proxy labeled', panel.includes('proxy-volume'));
 const page = readFileSync('client/src/pages/guards-trails.tsx', 'utf8');
-ok('page mounts panel', page.includes('<VolumeProfilePanel />'));
+ok('page mounts panel', page.includes('<VolumeProfilePanel lane={lane} />'));
 const svc = readFileSync('server/services/volume-profile-exhaustion.ts', 'utf8');
 ok('kill switch VOLUME_PROFILE', svc.includes("process.env.VOLUME_PROFILE !== 'off'"));
 ok('no live flip in svc', !/auto_trade|ENABLE_|is_active\s*=/.test(svc));
@@ -90,7 +90,7 @@ ok('kalshi first in svc', svc.indexOf('kalshi_perp_shadow_trades') < svc.indexOf
 ok('stamp writer not wired honest', svc.includes('NOT wired into any entry'));
 ok('trials per lane', svc.includes("['kalshi_perp', 'crypto', 'fx', 'sol']"));
 const sw = readFileSync('client/public/sw.js', 'utf8');
-ok('sw v457', sw.includes('vedd-v460'));
+ok('sw v457', sw.includes('vedd-v461'));
 ok('panel delta lines', panel.includes('Delta at node') && panel.includes('deltaCohort'));
 ok('delta trial strategy', DELTA_STRATEGY === 'delta_node_absorption' && svc.includes('delta_node_absorption'));
 // Delta profile: deep red at HVN, no lower low = absorbed long; push up confirms

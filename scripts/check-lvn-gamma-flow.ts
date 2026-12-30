@@ -132,7 +132,7 @@ ok('panel LvnGammaFlowPanel', panel.includes('LvnGammaFlowPanel') && panel.inclu
 ok('panel gamma honest', panel.includes('no dealer-gamma feed'));
 ok('panel stacked zone', panel.includes('Stacked zone'));
 const page = readFileSync('client/src/pages/guards-trails.tsx', 'utf8');
-ok('page mounts panel', page.includes('<LvnGammaFlowPanel />'));
+ok('page mounts panel', page.includes('<LvnGammaFlowPanel lane={lane} />'));
 const svc = readFileSync('server/services/lvn-gamma-flow.ts', 'utf8');
 ok('kill switch LVN_GAMMA_FLOW', svc.includes("process.env.LVN_GAMMA_FLOW !== 'off'"));
 ok('no live flip in svc', !/auto_trade|ENABLE_|is_active\s*=/.test(svc));
@@ -142,7 +142,7 @@ ok('trials per lane', svc.includes("['kalshi_perp', 'crypto', 'fx', 'sol']"));
 ok('gamma never invented in svc', svc.includes('unknown_no_dealer_gamma_feed'));
 ok('reuses 272 hvn/delta bar', svc.includes('DELTA_DEEP_IMBALANCE') && svc.includes("from './volume-profile-exhaustion'"));
 const sw = readFileSync('client/public/sw.js', 'utf8');
-ok('sw v449', sw.includes('vedd-v449'));
+ok('sw v460', sw.includes('vedd-v461'));
 
 console.log(`check-lvn-gamma-flow: ${pass} pass, ${fail} fail`);
 if (fail) process.exit(1);

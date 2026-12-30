@@ -449,8 +449,31 @@ export function hy41Drift(surface: string, recent: any[], prior: any[]): Hy41Dri
 }
 
 // ── Report ───────────────────────────────────────────────────────────────
+/** Lane → surfaces that belong to that engine tab. Everything else
+ *  (chart_analysis / content_generation / abba_chat_strategy /
+ *  watch_plans / lead_hunter_persona, plus any unknown surface) is
+ *  GLOBAL/app-wide: excluded from a lane view, counted in
+ *  globalExcluded, never shown as an engine's numbers. Sol has no
+ *  Hy4.1 surface — honest zero / not applicable. */
+export const HY41_LANE_SURFACES: Record<string, string[]> = {
+  fx: ['fx_vision_confirmation', 'breakout_vision_fallback'],
+  kalshi_perp: ['kalshi_perp_ai_judge'],
+  crypto: ['crypto_ai_confirmation'],
+  sol: [],
+};
+export const HY41_GLOBAL_SURFACES = [
+  'chart_analysis', 'content_generation', 'abba_chat_strategy',
+  'watch_plans', 'lead_hunter_persona',
+] as const;
+
 export interface Hy41Report {
   enabled: boolean; windowDays: number; model: string;
+  /** Requested lane or null = legacy all-surface aggregate. */
+  lane: string | null;
+  /** False for sol (no Hy4.1 surface) / unknown lane. */
+  laneApplicable: boolean;
+  /** Global/app-surface verdict rows excluded from this lane view (0 in aggregate). */
+  globalExcluded: number;
   capCentsPerDay: number; spentTodayCents: number;
   pricing: typeof HY41_PRICING; savingsPromoPct: number; savingsListPct: number;
   floors: { pairedDecisive: number; jsonValidPct: number; p95Ms: number };
@@ -459,27 +482,64 @@ export interface Hy41Report {
   drift: Hy41Drift[];
   verdict: string; note: string;
 }
-export async function getHy41Shadow(userId: number, days = 90): Promise<Hy41Report> {
+export async function getHy41Shadow(userId: number, days = 90, lane?: string): Promise<Hy41Report> {
   const d = Math.max(1, Math.min(180, days));
+  const laneFilter = lane ? String(lane) : null;
+  const laneSurfaces = laneFilter ? (HY41_LANE_SURFACES[laneFilter] ?? null) : null;
+  const laneApplicable = laneFilter == null
+    || (laneSurfaces != null && laneSurfaces.length > 0);
   const base: Hy41Report = {
     enabled: hy41ShadowOn(), windowDays: d, model: HY41_MODEL,
+    lane: laneFilter,
+    laneApplicable,
+    globalExcluded: 0,
     capCentsPerDay: hy41DailyCapCents(), spentTodayCents: 0,
     pricing: HY41_PRICING, savingsPromoPct: savingsPct('hyPromo'),
     savingsListPct: savingsPct('hyList'),
     floors: { pairedDecisive: HY41_MIN_PAIRED, jsonValidPct: HY41_JSON_FLOOR_PCT, p95Ms: HY41_P95_BUDGET_MS },
-    surfaces: HY41_SURFACES, bySurface: [], drift: [],
-    verdict: 'No paired shadow verdicts yet — honest zero, nothing claimed.',
-    note: 'Hy4.1 flash shadow only: offline replay (reconstructed prompts, labeled) + capped parallel shadow on already-bought candidates, schema-locked, temp 0, reasoning off; never gates/rescues/switches any surface; HY41_SHADOW=off kills, HY41_SHADOW_CAP_CENTS sets daily cap',
+    surfaces: laneFilter
+      ? HY41_SURFACES.filter((s) => (laneSurfaces ?? []).includes(s.surface))
+      : HY41_SURFACES,
+    bySurface: [], drift: [],
+    verdict: laneFilter && !laneApplicable
+      ? `${laneFilter} lane: no Hy4.1 surface for this engine — honest zero, not applicable, nothing claimed.`
+      : 'No paired shadow verdicts yet — honest zero, nothing claimed.',
+    note: 'Hy4.1 flash shadow only: offline replay (reconstructed prompts, labeled) + capped parallel shadow on already-bought candidates, schema-locked, temp 0, reasoning off; never gates/rescues/switches any surface; HY41_SHADOW=off kills, HY41_SHADOW_CAP_CENTS sets daily cap'
+      + (laneFilter
+        ? `; lane-filtered to ${laneFilter} surfaces only (${(laneSurfaces ?? []).join(', ') || 'none'}) — global/app surfaces (${HY41_GLOBAL_SURFACES.join(', ')}) and other engines excluded, global rows counted in globalExcluded; daily cap itself is app-wide, spentTodayCents is this lane only`
+        : ''),
   };
   if (!base.enabled) return base;
   try {
-    base.spentTodayCents = Math.round((await hy41SpentTodayCents()) * 100) / 100;
-    const { rows } = await pool.query(
+    if (laneFilter) {
+      // Lane-only spend today (cap stays app-wide config, above).
+      const { rows: spent } = await pool.query(
+        `SELECT coalesce(sum(cost_cents),0) AS c FROM hy41_shadow_verdicts
+          WHERE surface = ANY($1::text[])
+            AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC')`,
+        [laneSurfaces ?? []]);
+      base.spentTodayCents = Math.round(Number(spent[0]?.c || 0) * 100) / 100;
+    } else {
+      base.spentTodayCents = Math.round((await hy41SpentTodayCents()) * 100) / 100;
+    }
+    const { rows: allRows } = await pool.query(
       `SELECT surface, mode, baseline_confirmed, hy_confirmed, json_valid,
               schema_valid, invented_levels, decisive, agree, latency_ms, cost_cents, provider_returned, created_at
          FROM hy41_shadow_verdicts
         WHERE (user_id=$1 OR user_id IS NULL)
           AND created_at > now() - ($2 || ' days')::interval`, [userId, String(d)]);
+    // Lane view: only this engine's surfaces feed bySurface/drift.
+    // Global/app surfaces (and unknown surfaces) are excluded and
+    // counted; other engines' surfaces are excluded silently.
+    const allLaneSurfaces = new Set(Object.values(HY41_LANE_SURFACES).flat());
+    const rows = laneFilter
+      ? allRows.filter((r: any) => (laneSurfaces ?? []).includes(r.surface))
+      : allRows;
+    if (laneFilter) {
+      base.globalExcluded = allRows.filter((r: any) =>
+        (HY41_GLOBAL_SURFACES as readonly string[]).includes(r.surface)
+        || !allLaneSurfaces.has(r.surface)).length;
+    }
     const groups = new Map<string, any[]>();
     for (const r of rows) {
       const k = `${r.surface}|${r.mode}`;
@@ -526,10 +586,17 @@ export async function getHy41Shadow(userId: number, days = 90): Promise<Hy41Repo
     if (base.bySurface.length) {
       const fx = base.bySurface.filter((s) => s.surface === 'fx_vision_confirmation');
       const dec = fx.reduce((s, x) => s + x.decisive, 0);
-      base.verdict = (driftAlerts.length ? `DRIFT ALERT — ${driftAlerts.join('; ')}. ` : '') + `FX vision paired decisive ${dec}/${HY41_MIN_PAIRED} across replay+parallel; spent today ${base.spentTodayCents}¢ of ${base.capCentsPerDay}¢ cap. Promo savings ${base.savingsPromoPct}% vs mini (list ${base.savingsListPct}%) — price only, quality unproven until floors hit. No surface switched.`;
+      const laneDec = base.bySurface.reduce((s, x) => s + x.decisive, 0);
+      base.verdict = (driftAlerts.length ? `DRIFT ALERT — ${driftAlerts.join('; ')}. ` : '')
+        + (laneFilter
+          ? `${laneFilter} lane paired decisive ${laneDec}/${HY41_MIN_PAIRED} across replay+parallel (${(laneSurfaces ?? []).join(', ')} only; ${base.globalExcluded} global/app verdicts excluded); spent today ${base.spentTodayCents}¢ on this lane of ${base.capCentsPerDay}¢ app-wide cap. Promo savings ${base.savingsPromoPct}% vs mini (list ${base.savingsListPct}%) — price only, quality unproven until floors hit. No surface switched.`
+          : `FX vision paired decisive ${dec}/${HY41_MIN_PAIRED} across replay+parallel; spent today ${base.spentTodayCents}¢ of ${base.capCentsPerDay}¢ cap. Promo savings ${base.savingsPromoPct}% vs mini (list ${base.savingsListPct}%) — price only, quality unproven until floors hit. No surface switched.`);
+    } else if (laneFilter && laneApplicable && base.globalExcluded > 0) {
+      base.verdict = `${laneFilter} lane: no paired shadow verdicts on this engine's surfaces yet — honest zero (${base.globalExcluded} global/app verdicts excluded, not counted here). Nothing claimed.`;
     }
   } catch { /* honest zero */ }
   for (const s of HY41_SURFACES) {
+    if (laneFilter && !(laneSurfaces ?? []).includes(s.surface)) continue;
     try {
       await registerTrial({
         userId, lane: s.lane, strategy: HY41_STRATEGY, kind: 'hy41_shadow',

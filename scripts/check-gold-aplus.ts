@@ -80,7 +80,7 @@ ok('health goldAplus', routes.includes('goldAplus'));
 const panel = readFileSync('client/src/components/engine-safeguards-panel.tsx', 'utf8');
 ok('panel GoldAplusPanel', panel.includes('GoldAplusPanel') && panel.includes('gold-aplus-panel'));
 const page = readFileSync('client/src/pages/guards-trails.tsx', 'utf8');
-ok('page mounts panel', page.includes('<GoldAplusPanel />'));
+ok('page mounts panel', page.includes('<GoldAplusPanel lane={lane} />'));
 const svc = readFileSync('server/services/gold-aplus.ts', 'utf8');
 ok('kill switch GOLD_APLUS', svc.includes("process.env.GOLD_APLUS !== 'off'"));
 ok('no live flip in svc', !/auto_trade|ENABLE_|is_active\s*=/.test(svc));

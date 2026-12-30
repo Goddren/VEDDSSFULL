@@ -17110,7 +17110,7 @@ var BUILD_COMMIT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "3b41bed4-dirty";
+    BUILD_COMMIT = "93e445b1";
   }
 });
 
@@ -18957,7 +18957,9 @@ var init_experiment_registry = __esm({
 var hy41_shadow_exports = {};
 __export(hy41_shadow_exports, {
   HY41_CONFIRM_INFLATION_PP: () => HY41_CONFIRM_INFLATION_PP,
+  HY41_GLOBAL_SURFACES: () => HY41_GLOBAL_SURFACES,
   HY41_JSON_FLOOR_PCT: () => HY41_JSON_FLOOR_PCT,
+  HY41_LANE_SURFACES: () => HY41_LANE_SURFACES,
   HY41_MIN_PAIRED: () => HY41_MIN_PAIRED,
   HY41_MODEL: () => HY41_MODEL,
   HY41_P95_BUDGET_MS: () => HY41_P95_BUDGET_MS,
@@ -19303,28 +19305,44 @@ function hy41Drift(surface, recent, prior) {
     alerts.push(`provider changed ${prov(prior)} \u2192 ${prov(recent)}`);
   return { surface, recentN: recent.length, priorN: prior.length, alerts, status: alerts.length ? "drift" : "stable", recent: R, prior: P };
 }
-async function getHy41Shadow(userId, days = 90) {
+async function getHy41Shadow(userId, days = 90, lane) {
   const d = Math.max(1, Math.min(180, days));
+  const laneFilter = lane ? String(lane) : null;
+  const laneSurfaces = laneFilter ? HY41_LANE_SURFACES[laneFilter] ?? null : null;
+  const laneApplicable = laneFilter == null || laneSurfaces != null && laneSurfaces.length > 0;
   const base = {
     enabled: hy41ShadowOn(),
     windowDays: d,
     model: HY41_MODEL,
+    lane: laneFilter,
+    laneApplicable,
+    globalExcluded: 0,
     capCentsPerDay: hy41DailyCapCents(),
     spentTodayCents: 0,
     pricing: HY41_PRICING,
     savingsPromoPct: savingsPct("hyPromo"),
     savingsListPct: savingsPct("hyList"),
     floors: { pairedDecisive: HY41_MIN_PAIRED, jsonValidPct: HY41_JSON_FLOOR_PCT, p95Ms: HY41_P95_BUDGET_MS },
-    surfaces: HY41_SURFACES,
+    surfaces: laneFilter ? HY41_SURFACES.filter((s2) => (laneSurfaces ?? []).includes(s2.surface)) : HY41_SURFACES,
     bySurface: [],
     drift: [],
-    verdict: "No paired shadow verdicts yet \u2014 honest zero, nothing claimed.",
-    note: "Hy4.1 flash shadow only: offline replay (reconstructed prompts, labeled) + capped parallel shadow on already-bought candidates, schema-locked, temp 0, reasoning off; never gates/rescues/switches any surface; HY41_SHADOW=off kills, HY41_SHADOW_CAP_CENTS sets daily cap"
+    verdict: laneFilter && !laneApplicable ? `${laneFilter} lane: no Hy4.1 surface for this engine \u2014 honest zero, not applicable, nothing claimed.` : "No paired shadow verdicts yet \u2014 honest zero, nothing claimed.",
+    note: "Hy4.1 flash shadow only: offline replay (reconstructed prompts, labeled) + capped parallel shadow on already-bought candidates, schema-locked, temp 0, reasoning off; never gates/rescues/switches any surface; HY41_SHADOW=off kills, HY41_SHADOW_CAP_CENTS sets daily cap" + (laneFilter ? `; lane-filtered to ${laneFilter} surfaces only (${(laneSurfaces ?? []).join(", ") || "none"}) \u2014 global/app surfaces (${HY41_GLOBAL_SURFACES.join(", ")}) and other engines excluded, global rows counted in globalExcluded; daily cap itself is app-wide, spentTodayCents is this lane only` : "")
   };
   if (!base.enabled) return base;
   try {
-    base.spentTodayCents = Math.round(await hy41SpentTodayCents() * 100) / 100;
-    const { rows } = await pool.query(
+    if (laneFilter) {
+      const { rows: spent } = await pool.query(
+        `SELECT coalesce(sum(cost_cents),0) AS c FROM hy41_shadow_verdicts
+          WHERE surface = ANY($1::text[])
+            AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC')`,
+        [laneSurfaces ?? []]
+      );
+      base.spentTodayCents = Math.round(Number(spent[0]?.c || 0) * 100) / 100;
+    } else {
+      base.spentTodayCents = Math.round(await hy41SpentTodayCents() * 100) / 100;
+    }
+    const { rows: allRows } = await pool.query(
       `SELECT surface, mode, baseline_confirmed, hy_confirmed, json_valid,
               schema_valid, invented_levels, decisive, agree, latency_ms, cost_cents, provider_returned, created_at
          FROM hy41_shadow_verdicts
@@ -19332,6 +19350,11 @@ async function getHy41Shadow(userId, days = 90) {
           AND created_at > now() - ($2 || ' days')::interval`,
       [userId, String(d)]
     );
+    const allLaneSurfaces = new Set(Object.values(HY41_LANE_SURFACES).flat());
+    const rows = laneFilter ? allRows.filter((r) => (laneSurfaces ?? []).includes(r.surface)) : allRows;
+    if (laneFilter) {
+      base.globalExcluded = allRows.filter((r) => HY41_GLOBAL_SURFACES.includes(r.surface) || !allLaneSurfaces.has(r.surface)).length;
+    }
     const groups = /* @__PURE__ */ new Map();
     for (const r of rows) {
       const k = `${r.surface}|${r.mode}`;
@@ -19377,11 +19400,15 @@ async function getHy41Shadow(userId, days = 90) {
     if (base.bySurface.length) {
       const fx = base.bySurface.filter((s2) => s2.surface === "fx_vision_confirmation");
       const dec = fx.reduce((s2, x) => s2 + x.decisive, 0);
-      base.verdict = (driftAlerts.length ? `DRIFT ALERT \u2014 ${driftAlerts.join("; ")}. ` : "") + `FX vision paired decisive ${dec}/${HY41_MIN_PAIRED} across replay+parallel; spent today ${base.spentTodayCents}\xA2 of ${base.capCentsPerDay}\xA2 cap. Promo savings ${base.savingsPromoPct}% vs mini (list ${base.savingsListPct}%) \u2014 price only, quality unproven until floors hit. No surface switched.`;
+      const laneDec = base.bySurface.reduce((s2, x) => s2 + x.decisive, 0);
+      base.verdict = (driftAlerts.length ? `DRIFT ALERT \u2014 ${driftAlerts.join("; ")}. ` : "") + (laneFilter ? `${laneFilter} lane paired decisive ${laneDec}/${HY41_MIN_PAIRED} across replay+parallel (${(laneSurfaces ?? []).join(", ")} only; ${base.globalExcluded} global/app verdicts excluded); spent today ${base.spentTodayCents}\xA2 on this lane of ${base.capCentsPerDay}\xA2 app-wide cap. Promo savings ${base.savingsPromoPct}% vs mini (list ${base.savingsListPct}%) \u2014 price only, quality unproven until floors hit. No surface switched.` : `FX vision paired decisive ${dec}/${HY41_MIN_PAIRED} across replay+parallel; spent today ${base.spentTodayCents}\xA2 of ${base.capCentsPerDay}\xA2 cap. Promo savings ${base.savingsPromoPct}% vs mini (list ${base.savingsListPct}%) \u2014 price only, quality unproven until floors hit. No surface switched.`);
+    } else if (laneFilter && laneApplicable && base.globalExcluded > 0) {
+      base.verdict = `${laneFilter} lane: no paired shadow verdicts on this engine's surfaces yet \u2014 honest zero (${base.globalExcluded} global/app verdicts excluded, not counted here). Nothing claimed.`;
     }
   } catch {
   }
   for (const s2 of HY41_SURFACES) {
+    if (laneFilter && !(laneSurfaces ?? []).includes(s2.surface)) continue;
     try {
       await registerTrial({
         userId,
@@ -19411,7 +19438,7 @@ function hy41Health() {
     note: "Hy4.1 flash shadow test: offline replay + capped parallel shadow, schema-locked, never gates/live; HY41_SHADOW=off kills"
   };
 }
-var hy41ShadowOn, HY41_MODEL, HY41_STRATEGY, HY41_MIN_PAIRED, HY41_JSON_FLOOR_PCT, HY41_P95_BUDGET_MS, HY41_CONFIRM_INFLATION_PP, hy41DailyCapCents, HY41_PRICING, HY41_SURFACES, HY41_VERDICT_SCHEMA, _ensured6, promptHash;
+var hy41ShadowOn, HY41_MODEL, HY41_STRATEGY, HY41_MIN_PAIRED, HY41_JSON_FLOOR_PCT, HY41_P95_BUDGET_MS, HY41_CONFIRM_INFLATION_PP, hy41DailyCapCents, HY41_PRICING, HY41_SURFACES, HY41_VERDICT_SCHEMA, _ensured6, promptHash, HY41_LANE_SURFACES, HY41_GLOBAL_SURFACES;
 var init_hy41_shadow = __esm({
   "server/services/hy41-shadow.ts"() {
     "use strict";
@@ -19462,6 +19489,19 @@ var init_hy41_shadow = __esm({
     _ensured6 = null;
     promptHash = (system, user) => createHash2("sha256").update(`${system}
 ${user}`).digest("hex").slice(0, 32);
+    HY41_LANE_SURFACES = {
+      fx: ["fx_vision_confirmation", "breakout_vision_fallback"],
+      kalshi_perp: ["kalshi_perp_ai_judge"],
+      crypto: ["crypto_ai_confirmation"],
+      sol: []
+    };
+    HY41_GLOBAL_SURFACES = [
+      "chart_analysis",
+      "content_generation",
+      "abba_chat_strategy",
+      "watch_plans",
+      "lead_hunter_persona"
+    ];
   }
 });
 
@@ -20496,11 +20536,14 @@ async function gradeCandidateStamps(userId, days = 90) {
        AND cs.symbol=sub.symbol AND cs.direction=sub.direction AND cs.day=sub.day`);
   return graded;
 }
-async function getCandidateStamps(userId, days = 90) {
+async function getCandidateStamps(userId, days = 90, lane) {
   const d = Math.max(1, Math.min(180, days));
+  const laneFilter = lane ? String(lane) : null;
   const out = {
     enabled: candidateStampsOn(),
     windowDays: d,
+    lane: laneFilter,
+    laneApplicable: laneFilter == null || STAMP_LANES.includes(laneFilter),
     floors: { cell: STAMP_MIN_CELL, arm: STAMP_MIN_ARM },
     totals: { stamps: 0, entered: 0, blocked: 0, warn: 0, graded: 0 },
     byLane: [],
@@ -20508,43 +20551,52 @@ async function getCandidateStamps(userId, days = 90) {
     byMtf: [],
     packs: STAMP_PACKS.map((pack) => ({ pack, known: 0, floor: STAMP_MIN_ARM, progressPct: 0 })),
     enteredVsBlocked: [],
-    verdict: "No candidate stamps yet \u2014 honest zero. Writers fire at candidate birth once this build is live.",
-    note: "Pre-gate candidate stamps: entered + blocked both sides, deduped symbol/direction/day, floors cell 30 / arm 50. Stamp/warn only \u2014 nothing here moves a gate, 88, live, auto, sizing, or AI pool. Gamma unknown (no dealer feed). CANDIDATE_STAMPS=off kills."
+    recent: [],
+    verdict: laneFilter ? `No ${laneFilter} candidate stamps yet \u2014 honest zero. Writers fire at candidate birth once this build is live.` : "No candidate stamps yet \u2014 honest zero. Writers fire at candidate birth once this build is live.",
+    note: "Pre-gate candidate stamps: entered + blocked both sides, deduped symbol/direction/day, floors cell 30 / arm 50. Stamp/warn only \u2014 nothing here moves a gate, 88, live, auto, sizing, or AI pool. Gamma unknown (no dealer feed). CANDIDATE_STAMPS=off kills." + (laneFilter ? ` Lane-filtered to ${laneFilter} only \u2014 totals/packs/gates/MTF/entered-vs-blocked/recent count no other lane.` : "")
   };
   if (!out.enabled) return out;
   try {
     await ensureCandidateStampTables();
     await gradeCandidateStamps(userId, d).catch(() => 0);
-    const w = `user_id=$1 AND stamped_at > now() - ($2 || ' days')::interval`;
-    const [tot, lanes, gates, mtfs, packs, evb] = await Promise.all([
+    const w = `user_id=$1 AND stamped_at > now() - ($2 || ' days')::interval` + (laneFilter ? ` AND lane=$3` : "");
+    const args = laneFilter ? [userId, String(d), laneFilter] : [userId, String(d)];
+    const [tot, lanes, gates, mtfs, packs, evb, recent] = await Promise.all([
       pool.query(`SELECT count(*)::int stamps,
                     count(*) FILTER (WHERE disposition='entered')::int entered,
                     count(*) FILTER (WHERE disposition='blocked')::int blocked,
                     count(*) FILTER (WHERE disposition IN ('warn','no_trade'))::int warn,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded
-                   FROM candidate_stamps WHERE ${w}`, [userId, String(d)]),
+                   FROM candidate_stamps WHERE ${w}`, args),
       pool.query(`SELECT lane, count(*)::int stamps,
                     count(*) FILTER (WHERE disposition='entered')::int entered,
                     count(*) FILTER (WHERE disposition='blocked')::int blocked
-                   FROM candidate_stamps WHERE ${w} GROUP BY lane ORDER BY stamps DESC`, [userId, String(d)]),
+                   FROM candidate_stamps WHERE ${w} GROUP BY lane ORDER BY stamps DESC`, args),
       pool.query(`SELECT binding_gate AS gate, count(*)::int n,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
                     avg(outcome_r)::float AS "avgR"
                    FROM candidate_stamps WHERE ${w} AND disposition='blocked'
-                   GROUP BY binding_gate ORDER BY n DESC LIMIT 12`, [userId, String(d)]),
+                   GROUP BY binding_gate ORDER BY n DESC LIMIT 12`, args),
       pool.query(`SELECT mtf, count(*)::int n,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
                     avg(outcome_r)::float AS "avgR"
-                   FROM candidate_stamps WHERE ${w} GROUP BY mtf ORDER BY n DESC`, [userId, String(d)]),
+                   FROM candidate_stamps WHERE ${w} GROUP BY mtf ORDER BY n DESC`, args),
       pool.query(`SELECT p AS pack, count(*)::int known
                    FROM candidate_stamps, unnest(known_packs) AS p
-                   WHERE ${w} GROUP BY p`, [userId, String(d)]),
+                   WHERE ${w} GROUP BY p`, args),
       pool.query(`SELECT disposition, count(*)::int n,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
                     avg(CASE WHEN outcome_r > 0 THEN 1.0 WHEN outcome_r IS NOT NULL THEN 0.0 END)::float AS "winRate",
                     avg(outcome_r)::float AS "avgR"
                    FROM candidate_stamps WHERE ${w}
-                   GROUP BY disposition ORDER BY n DESC`, [userId, String(d)])
+                   GROUP BY disposition ORDER BY n DESC`, args),
+      pool.query(`SELECT to_char(day,'YYYY-MM-DD') AS day, lane, symbol, direction,
+                    strategy, session, mtf, disposition,
+                    binding_gate AS "bindingGate", score, verdict,
+                    outcome_r AS "outcomeR", known_packs AS "knownPacks",
+                    stamped_at AS "stampedAt"
+                   FROM candidate_stamps WHERE ${w}
+                   ORDER BY stamped_at DESC LIMIT 12`, args)
     ]);
     out.totals = tot.rows[0];
     out.byLane = lanes.rows;
@@ -20556,7 +20608,8 @@ async function getCandidateStamps(userId, days = 90) {
       return { pack, known, floor: STAMP_MIN_ARM, progressPct: Math.min(100, Math.round(known / STAMP_MIN_ARM * 100)) };
     });
     out.enteredVsBlocked = evb.rows;
-    out.verdict = out.totals.stamps === 0 ? out.verdict : `${out.totals.stamps} deduped candidate stamps (${out.totals.entered} entered / ${out.totals.blocked} blocked / ${out.totals.warn} warn), ${out.totals.graded} graded against outcomes. Pack known counts below \u2014 cohorts claim nothing until ${STAMP_MIN_CELL} cell / ${STAMP_MIN_ARM} arm floors fill.`;
+    out.recent = recent.rows;
+    out.verdict = out.totals.stamps === 0 ? out.verdict : `${out.totals.stamps} deduped ${laneFilter ? `${laneFilter} ` : ""}candidate stamps (${out.totals.entered} entered / ${out.totals.blocked} blocked / ${out.totals.warn} warn), ${out.totals.graded} graded against outcomes. Pack known counts below \u2014 cohorts claim nothing until ${STAMP_MIN_CELL} cell / ${STAMP_MIN_ARM} arm floors fill.`;
   } catch {
   }
   return out;
@@ -20589,32 +20642,33 @@ async function getBlueprint(userId, days = 90, lane) {
   try {
     await ensureCandidateStampTables();
     await gradeCandidateStamps(userId, d).catch(() => 0);
-    const laneSql = lane && STAMP_LANES.includes(lane) ? ` AND lane='${lane}'` : "";
-    const w = `user_id=$1 AND stamped_at > now() - ($2 || ' days')::interval AND packs ? 'blueprint'${laneSql}`;
+    const laneOk = lane && STAMP_LANES.includes(lane) ? lane : null;
+    const w = `user_id=$1 AND stamped_at > now() - ($2 || ' days')::interval AND packs ? 'blueprint'` + (laneOk ? ` AND lane=$3` : "");
+    const args = laneOk ? [userId, String(d), laneOk] : [userId, String(d)];
     const completeSql = `(packs->'blueprint'->>'complete') = 'true'`;
     const [tot, cohorts, lanes, missing, recent] = await Promise.all([
       pool.query(`SELECT count(*)::int stamps,
                     count(*) FILTER (WHERE ${completeSql})::int complete,
                     count(*) FILTER (WHERE NOT ${completeSql})::int incomplete,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded
-                   FROM candidate_stamps WHERE ${w}`, [userId, String(d)]),
+                   FROM candidate_stamps WHERE ${w}`, args),
       pool.query(`SELECT CASE WHEN ${completeSql} THEN 'complete' ELSE 'incomplete' END AS cohort,
                     count(*)::int n,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
                     avg(CASE WHEN outcome_r > 0 THEN 1.0 WHEN outcome_r IS NOT NULL THEN 0.0 END)::float AS "winRate",
                     avg(outcome_r)::float AS "avgR"
-                   FROM candidate_stamps WHERE ${w} GROUP BY cohort ORDER BY cohort`, [userId, String(d)]),
+                   FROM candidate_stamps WHERE ${w} GROUP BY cohort ORDER BY cohort`, args),
       pool.query(`SELECT lane, count(*)::int n,
                     count(*) FILTER (WHERE ${completeSql})::int complete,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded
-                   FROM candidate_stamps WHERE ${w} GROUP BY lane ORDER BY n DESC`, [userId, String(d)]),
+                   FROM candidate_stamps WHERE ${w} GROUP BY lane ORDER BY n DESC`, args),
       pool.query(`SELECT m AS field, count(*)::int n
                    FROM candidate_stamps, jsonb_array_elements_text(packs->'blueprint'->'missing') AS m
-                   WHERE ${w} GROUP BY m ORDER BY n DESC`, [userId, String(d)]),
+                   WHERE ${w} GROUP BY m ORDER BY n DESC`, args),
       pool.query(`SELECT to_char(day,'YYYY-MM-DD') AS day, lane, symbol, direction, disposition,
                     binding_gate AS "bindingGate", outcome_r AS "outcomeR",
                     packs->'blueprint' AS "blueprintPack"
-                   FROM candidate_stamps WHERE ${w} ORDER BY stamped_at DESC LIMIT 12`, [userId, String(d)])
+                   FROM candidate_stamps WHERE ${w} ORDER BY stamped_at DESC LIMIT 12`, args)
     ]);
     out.totals = tot.rows[0];
     out.cohorts = cohorts.rows.map((r) => ({ ...r, floorMet: r.graded >= STAMP_MIN_CELL }));
@@ -20749,6 +20803,8 @@ async function getAsianShadow(userId, days = 90) {
   const out = {
     enabled: asianShadowOn(),
     windowDays: d,
+    lane: "fx",
+    laneApplicable: true,
     pairs: ASIAN_PAIRS,
     excluded: ASIAN_EXCLUDED,
     windowUtc: ASIAN_WINDOW_UTC,
@@ -49590,9 +49646,10 @@ function logGuard(userId, kind, symbol, detail, data, engine = "fx") {
     }
   })();
 }
-async function guardFireRates(userId, days = 7) {
+async function guardFireRates(userId, days = 7, engine) {
   await ensure();
   const d = Math.max(1, Math.min(90, days));
+  const engineFilter = engine ? String(engine) : null;
   const { rows } = await pool.query(
     `SELECT e.engine, e.kind,
             count(*) FILTER (WHERE e.created_at > now() - ($2 || ' days')::interval)::int AS fires,
@@ -49603,11 +49660,12 @@ async function guardFireRates(userId, days = 7) {
               GROUP BY e2.symbol ORDER BY count(*) DESC LIMIT 1) AS top_symbol
        FROM engine_guard_events e
       WHERE e.user_id = $1 AND e.created_at > now() - (2 * ($2 || ' days')::interval)
+        ${engineFilter ? "AND e.engine = $3" : ""}
       GROUP BY e.engine, e.kind
       ORDER BY fires DESC`,
-    [userId, String(d)]
+    engineFilter ? [userId, String(d), engineFilter] : [userId, String(d)]
   );
-  return { days: d, rates: rows };
+  return { days: d, engine: engineFilter, rates: rows };
 }
 function recordBlockedTrade(userId, kind, symbol, plan, detail) {
   if (process.env.GUARD_COUNTERFACTUALS === "off") return;
@@ -49680,8 +49738,9 @@ function recordBlockedTrade(userId, kind, symbol, plan, detail) {
     }
   })();
 }
-async function guardCounterfactuals(userId, days = 30) {
+async function guardCounterfactuals(userId, days = 30, engine) {
   const d = Math.max(1, Math.min(90, days));
+  const engineFilter = engine ? String(engine) : null;
   try {
     const { ensureFxModelTables: ensureFxModelTables2 } = await Promise.resolve().then(() => (init_fx_models(), fx_models_exports));
     await ensureFxModelTables2();
@@ -49696,22 +49755,42 @@ async function guardCounterfactuals(userId, days = 30) {
               avg(r_multiple) FILTER (WHERE result IN ('WIN','LOSS','EXPIRED'))::float AS avg_r
          FROM fx_model_decisions
         WHERE user_id = $1 AND source = 'guard_block' AND created_at > now() - ($2 || ' days')::interval
+          ${engineFilter ? "AND engine = $3" : ""}
         GROUP BY 1 ORDER BY resolved DESC, recorded DESC`,
-      [userId, String(d)]
+      engineFilter ? [userId, String(d), engineFilter] : [userId, String(d)]
     );
-    return { days: d, guards: rows };
+    return { days: d, engine: engineFilter, guards: rows };
   } catch {
-    return { days: d, guards: [] };
+    return { days: d, engine: engineFilter, guards: [] };
   }
 }
-async function recentGuardEvents(userId, limit = 100, kinds) {
+async function recentGuardEvents(userId, limit = 100, kinds, engine) {
   await ensure();
   const _k = (kinds || []).filter((k) => /^[a-z_]{1,40}$/.test(k));
+  const engineFilter = engine ? String(engine) : null;
+  const lim = Math.min(500, Math.max(1, limit));
+  const evWhere = ["user_id=$1"];
+  const evArgs = [userId, lim];
+  if (_k.length) {
+    evArgs.push(_k);
+    evWhere.push(`kind = ANY($${evArgs.length})`);
+  }
+  if (engineFilter) {
+    evArgs.push(engineFilter);
+    evWhere.push(`engine = $${evArgs.length}`);
+  }
+  const sumArgs = engineFilter ? [userId, engineFilter] : [userId];
   const [ev, sum] = await Promise.all([
-    _k.length ? pool.query(`SELECT id, engine, kind, symbol, detail, created_at FROM engine_guard_events WHERE user_id=$1 AND kind = ANY($3) ORDER BY created_at DESC LIMIT $2`, [userId, Math.min(500, Math.max(1, limit)), _k]) : pool.query(`SELECT id, engine, kind, symbol, detail, created_at FROM engine_guard_events WHERE user_id=$1 ORDER BY created_at DESC LIMIT $2`, [userId, Math.min(500, Math.max(1, limit))]),
-    pool.query(`SELECT kind, count(*)::int AS n, max(created_at) AS last FROM engine_guard_events WHERE user_id=$1 AND created_at > now() - interval '7 days' GROUP BY kind ORDER BY n DESC`, [userId])
+    pool.query(
+      `SELECT id, engine, kind, symbol, detail, created_at FROM engine_guard_events WHERE ${evWhere.join(" AND ")} ORDER BY created_at DESC LIMIT $2`,
+      evArgs
+    ),
+    pool.query(
+      `SELECT kind, count(*)::int AS n, max(created_at) AS last FROM engine_guard_events WHERE user_id=$1 AND created_at > now() - interval '7 days'${engineFilter ? " AND engine = $2" : ""} GROUP BY kind ORDER BY n DESC`,
+      sumArgs
+    )
   ]);
-  return { events: ev.rows, summary: sum.rows };
+  return { engine: engineFilter, events: ev.rows, summary: sum.rows };
 }
 var ensured4;
 var init_guard_events = __esm({

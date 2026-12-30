@@ -70,8 +70,12 @@ function solVerdict(g: TrailGroup): string | null {
   return 'Mixed picture — no clear trail change suggested yet.';
 }
 
-export async function trailStudyReport(userId: number, days = 90) {
+export async function trailStudyReport(userId: number, days = 90, lane?: string) {
   const d = Math.min(365, Math.max(1, Math.floor(days) || 90));
+  // Dec 29 lane separation: lane=crypto|sol returns only that engine's
+  // study (other side honest-empty); fx/kalshi_perp have no trail study
+  // source here. Undefined = legacy both-lane report for other callers.
+  const laneFilter = lane === 'crypto' || lane === 'sol' ? lane : lane ? 'none' : null;
 
   // ── Crypto ────────────────────────────────────────────────────────────────
   const cfgRows = await pool.query(
@@ -105,9 +109,9 @@ export async function trailStudyReport(userId: number, days = 90) {
     }).filter(g => g.trades > 0).sort((a, b) => b.trades - a.trades);
   };
 
-  const [cOverall, cByStrategy, cBySymbol] = await Promise.all([
-    cryptoAgg(null), cryptoAgg('strategy'), cryptoAgg('symbol'),
-  ]);
+  const [cOverall, cByStrategy, cBySymbol] = laneFilter && laneFilter !== 'crypto'
+    ? [[], [], []] as TrailGroup[][]
+    : await Promise.all([cryptoAgg(null), cryptoAgg('strategy'), cryptoAgg('symbol')]);
 
   // ── Sol ───────────────────────────────────────────────────────────────────
   const solAgg = async (groupCol: string | null): Promise<TrailGroup[]> => {
@@ -134,14 +138,16 @@ export async function trailStudyReport(userId: number, days = 90) {
     }).filter(g => g.trades > 0).sort((a, b) => b.trades - a.trades);
   };
 
-  const [sOverall, sByStrategy, sBySymbol] = await Promise.all([
-    solAgg(null), solAgg('strategy_id'), solAgg('symbol'),
-  ]);
+  const [sOverall, sByStrategy, sBySymbol] = laneFilter && laneFilter !== 'sol'
+    ? [[], [], []] as TrailGroup[][]
+    : await Promise.all([solAgg(null), solAgg('strategy_id'), solAgg('symbol')]);
 
   return {
     days: d,
+    lane: laneFilter === 'none' ? lane : laneFilter,
+    laneApplicable: laneFilter !== 'none',
     crypto: {
-      settings: cfg ? {
+      settings: cfg && (!laneFilter || laneFilter === 'crypto') ? {
         method: cfg.trail_method, activationR: Number(cfg.trail_activation_r),
         fixedR: Number(cfg.trail_fixed_r), stepR: Number(cfg.trail_step_r),
         profitLockPct: Number(cfg.trail_profit_lock_pct),

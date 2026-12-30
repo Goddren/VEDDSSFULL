@@ -75,17 +75,17 @@ const panel = readFileSync('client/src/components/engine-safeguards-panel.tsx', 
 ok('panel SmcConfluencePanel', panel.includes('SmcConfluencePanel') && panel.includes('smc-confluence-panel'));
 ok('panel gaps only honest', panel.includes('already run in every lane'));
 const page = readFileSync('client/src/pages/guards-trails.tsx', 'utf8');
-ok('page mounts panel', page.includes('<SmcConfluencePanel />'));
+ok('page mounts panel', page.includes('<SmcConfluencePanel lane={lane} />'));
 const svc = readFileSync('server/services/smc-confluence.ts', 'utf8');
 ok('kill switch SMC_CONFLUENCE', svc.includes("process.env.SMC_CONFLUENCE !== 'off'"));
 ok('no live flip in svc', !/auto_trade|ENABLE_|is_active\s*=/.test(svc));
 ok('all lanes read', svc.includes('kalshi_perp_shadow_trades') && svc.includes('crypto_shadow_trades')
   && svc.includes('fx_model_decisions') && svc.includes('fx_brain_outcomes'));
 ok('stamp writer not wired honest', svc.includes('NOT wired into any'));
-ok('trials per lane', svc.includes('for (const lane of SMC_LANES)'));
+ok('trials per lane', svc.includes('laneFilter ? [laneFilter] : SMC_LANES'));
 ok('no detector rebuilt', !svc.includes('strategy-signals'));
 const sw = readFileSync('client/public/sw.js', 'utf8');
-ok('sw v442', sw.includes('vedd-v442'));
+ok('sw v460', sw.includes('vedd-v461'));
 
 console.log(`check-smc-confluence: ${pass} pass, ${fail} fail`);
 if (fail) process.exit(1);

@@ -13,12 +13,38 @@
 // stored read 'unknown', never invented as present/missing.
 // NEVER moves a gate/threshold/live flag; rescue 88 untouched.
 // Kill switch: GOLD_APLUS=off.
+//
+// LANE SEPARATION (Dec 29): optional lane (fx|kalshi_perp|sol|crypto).
+// Gold A+ is an FX-lane pack (XAUUSD closes/candidates + Telegram gold
+// signals, which are FX-lane). Undefined = legacy read unchanged.
+// lane=fx counts only fx_brain_outcomes XAU rows + fx_model_decisions
+// engine='fx' XAU rows (engine='crypto' shadow rows excluded) +
+// telegram_signals. Any other/invalid lane: honest zero +
+// laneApplicable:false, no queries, no trial registration, never an
+// aggregate fallback.
 // ─────────────────────────────────────────────────────────────────────────────
 import { pool } from '../db';
 import { aggregateCells, type Cell, type RulerRow } from './ruler-audit';
 import { registerTrial } from './experiment-registry';
 
 export const goldAplusOn = (): boolean => process.env.GOLD_APLUS !== 'off';
+
+export type GuardsLane = 'fx' | 'kalshi_perp' | 'sol' | 'crypto';
+const GUARDS_LANE_SET = new Set<string>(['fx', 'kalshi_perp', 'sol', 'crypto']);
+/** Normalize the optional Guards lane (lane separation, Dec 29):
+ *  undefined/null/'' = legacy aggregate read, unchanged (lane: null).
+ *  A valid lane = ONLY that lane's source data counts.
+ *  A non-empty invalid lane = honest zero + laneApplicable:false —
+ *  NEVER an aggregate fallback under an engine tab. */
+function normalizeLane(lane?: string | null): { requested: string | null; valid: GuardsLane | null; invalid: boolean } {
+  if (lane == null) return { requested: null, valid: null, invalid: false };
+  const s = String(lane).trim().toLowerCase().slice(0, 32);
+  if (!s) return { requested: null, valid: null, invalid: false };
+  return GUARDS_LANE_SET.has(s)
+    ? { requested: s, valid: s as GuardsLane, invalid: false }
+    : { requested: s, valid: null, invalid: true };
+}
+
 export const GOLD_MIN_CELL = 30;
 export const GOLD_MIN_ARM = 50; // gold_continuation / 1m arm screen floor
 
@@ -193,6 +219,10 @@ interface GoldRow extends RulerRow {
   items: Record<GoldItem, ItemState>; sequenceComplete: boolean; smt: string;
 }
 export interface GoldAplusReport {
+  /** Lane this read was scoped to; null = legacy aggregate read. */
+  lane: string | null;
+  /** Gold A+ is FX-only — false (honest zero) for any non-fx/invalid lane. */
+  laneApplicable: boolean;
   enabled: boolean; windowDays: number; strategy: string;
   floors: { cell: number; arm: number };
   counts: { goldCloses: number; goldCandidates: number; telegramSignals: number; telegramGraded: number };
@@ -200,7 +230,8 @@ export interface GoldAplusReport {
   telegram: { byStatus: Record<string, number>; bands: Record<string, number>; note: string };
   verdict: string; note: string;
 }
-const emptyReport = (days: number): GoldAplusReport => ({
+const emptyReport = (days: number, lane: string | null = null, laneApplicable = true): GoldAplusReport => ({
+  lane, laneApplicable,
   enabled: goldAplusOn(), windowDays: days, strategy: 'gold_continuation',
   floors: { cell: GOLD_MIN_CELL, arm: GOLD_MIN_ARM },
   counts: { goldCloses: 0, goldCandidates: 0, telegramSignals: 0, telegramGraded: 0 },
@@ -211,10 +242,15 @@ const emptyReport = (days: number): GoldAplusReport => ({
 });
 
 /** Per-user read. Never throws; missing tables = honest zeros. */
-export async function getGoldAplus(userId: number, days = 90): Promise<GoldAplusReport> {
+export async function getGoldAplus(userId: number, days = 90, lane?: string | null): Promise<GoldAplusReport> {
   const d = Math.max(1, Math.min(180, days));
-  const out = emptyReport(d);
-  if (!out.enabled) return out;
+  const ln = normalizeLane(lane);
+  const applicable = !ln.invalid && (ln.valid == null || ln.valid === 'fx');
+  const out = emptyReport(d, ln.requested, applicable);
+  if (!applicable) {
+    out.verdict = `Gold A+ is an FX-lane pack — no ${ln.requested} source; honest zero, nothing claimed.`;
+  }
+  if (!out.enabled || !applicable) return out;
   const rows: GoldRow[] = [];
   const mkRow = (p: Partial<GoldRow> & { checklist: ReturnType<typeof scoreGoldChecklist> }): GoldRow => ({
     lane: 'fx', strategy: 'gold_continuation', symbol: 'XAUUSD', direction: '',
@@ -247,9 +283,10 @@ export async function getGoldAplus(userId: number, days = 90): Promise<GoldAplus
       `SELECT direction, r_multiple AS r, context, setup,
               (created_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_model_decisions
-        WHERE user_id=$1 AND upper(symbol) LIKE 'XAU%'
+        WHERE user_id=$1 ${ln.valid === 'fx' ? 'AND engine=$3' : ''}
+          AND upper(symbol) LIKE 'XAU%'
           AND created_at > now() - ($2 || ' days')::interval
-        ORDER BY created_at ASC`, [userId, String(d)]);
+        ORDER BY created_at ASC`, [userId, String(d), ...(ln.valid === 'fx' ? ['fx'] : [])]);
     candidates = dec.length;
     for (const x of dec) {
       if (x.r == null) continue;

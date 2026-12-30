@@ -113,6 +113,8 @@ export function stampAsianCandidate(
 
 export interface AsianShadowReport {
   enabled: boolean; windowDays: number;
+  /** FX-only lane by construction — additive lane-separation fields. */
+  lane: 'fx'; laneApplicable: true;
   pairs: readonly string[]; excluded: readonly string[]; windowUtc: string;
   sessionMap: string; aiSpend: string;
   floors: { cell: number; arm: number };
@@ -143,6 +145,7 @@ export async function getAsianShadow(userId: number, days = 90): Promise<AsianSh
   const d = Math.max(1, Math.min(180, days));
   const out: AsianShadowReport = {
     enabled: asianShadowOn(), windowDays: d,
+    lane: 'fx', laneApplicable: true,
     pairs: ASIAN_PAIRS, excluded: ASIAN_EXCLUDED, windowUtc: ASIAN_WINDOW_UTC,
     sessionMap: 'Asian 00-07 · London 07-13 · New York 13-20 · Late NY 20-24 UTC (canonical sessionForHour; legacy fx-models Asian=21-07 / overlap=12-16 labels map by UTC hour, never trusted raw)',
     aiSpend: 'none — deterministic/rules verdicts only, London/NY AI pools untouched',

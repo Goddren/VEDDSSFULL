@@ -422,6 +422,10 @@ export async function gradeCandidateStamps(userId: number, days = 90): Promise<n
 
 export interface CandidateStampsReport {
   enabled: boolean; windowDays: number;
+  /** Requested lane or null = legacy all-lane aggregate. */
+  lane: string | null;
+  /** False only for an unknown lane (all stamp lanes are applicable). */
+  laneApplicable: boolean;
   floors: { cell: number; arm: number };
   totals: { stamps: number; entered: number; blocked: number; warn: number; graded: number };
   byLane: Array<{ lane: string; stamps: number; entered: number; blocked: number }>;
@@ -429,55 +433,76 @@ export interface CandidateStampsReport {
   byMtf: Array<{ mtf: string; n: number; graded: number; avgR: number | null }>;
   packs: Array<{ pack: string; known: number; floor: number; progressPct: number }>;
   enteredVsBlocked: Array<{ disposition: string; n: number; graded: number; winRate: number | null; avgR: number | null }>;
+  recent: Array<Record<string, any>>;
   verdict: string; note: string;
 }
 
-export async function getCandidateStamps(userId: number, days = 90): Promise<CandidateStampsReport> {
+/** lane undefined = legacy all-lane aggregate. lane set = EVERY
+ *  aggregate (totals, byLane, byGate, byMtf, packs known,
+ *  enteredVsBlocked, recent) filtered by candidate_stamps.lane, so
+ *  byLane then contains only that lane. */
+export async function getCandidateStamps(userId: number, days = 90, lane?: string): Promise<CandidateStampsReport> {
   const d = Math.max(1, Math.min(180, days));
+  const laneFilter = lane ? String(lane) : null;
   const out: CandidateStampsReport = {
     enabled: candidateStampsOn(), windowDays: d,
+    lane: laneFilter,
+    laneApplicable: laneFilter == null
+      || (STAMP_LANES as readonly string[]).includes(laneFilter),
     floors: { cell: STAMP_MIN_CELL, arm: STAMP_MIN_ARM },
     totals: { stamps: 0, entered: 0, blocked: 0, warn: 0, graded: 0 },
     byLane: [], byGate: [], byMtf: [],
     packs: STAMP_PACKS.map((pack) => ({ pack, known: 0, floor: STAMP_MIN_ARM, progressPct: 0 })),
-    enteredVsBlocked: [],
-    verdict: 'No candidate stamps yet — honest zero. Writers fire at candidate birth once this build is live.',
-    note: 'Pre-gate candidate stamps: entered + blocked both sides, deduped symbol/direction/day, floors cell 30 / arm 50. Stamp/warn only — nothing here moves a gate, 88, live, auto, sizing, or AI pool. Gamma unknown (no dealer feed). CANDIDATE_STAMPS=off kills.',
+    enteredVsBlocked: [], recent: [],
+    verdict: laneFilter
+      ? `No ${laneFilter} candidate stamps yet — honest zero. Writers fire at candidate birth once this build is live.`
+      : 'No candidate stamps yet — honest zero. Writers fire at candidate birth once this build is live.',
+    note: 'Pre-gate candidate stamps: entered + blocked both sides, deduped symbol/direction/day, floors cell 30 / arm 50. Stamp/warn only — nothing here moves a gate, 88, live, auto, sizing, or AI pool. Gamma unknown (no dealer feed). CANDIDATE_STAMPS=off kills.'
+      + (laneFilter ? ` Lane-filtered to ${laneFilter} only — totals/packs/gates/MTF/entered-vs-blocked/recent count no other lane.` : ''),
   };
   if (!out.enabled) return out;
   try {
     await ensureCandidateStampTables();
     await gradeCandidateStamps(userId, d).catch(() => 0);
-    const w = `user_id=$1 AND stamped_at > now() - ($2 || ' days')::interval`;
-    const [tot, lanes, gates, mtfs, packs, evb] = await Promise.all([
+    const w = `user_id=$1 AND stamped_at > now() - ($2 || ' days')::interval`
+      + (laneFilter ? ` AND lane=$3` : '');
+    const args: any[] = laneFilter ? [userId, String(d), laneFilter] : [userId, String(d)];
+    const [tot, lanes, gates, mtfs, packs, evb, recent] = await Promise.all([
       pool.query(`SELECT count(*)::int stamps,
                     count(*) FILTER (WHERE disposition='entered')::int entered,
                     count(*) FILTER (WHERE disposition='blocked')::int blocked,
                     count(*) FILTER (WHERE disposition IN ('warn','no_trade'))::int warn,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded
-                   FROM candidate_stamps WHERE ${w}`, [userId, String(d)]),
+                   FROM candidate_stamps WHERE ${w}`, args),
       pool.query(`SELECT lane, count(*)::int stamps,
                     count(*) FILTER (WHERE disposition='entered')::int entered,
                     count(*) FILTER (WHERE disposition='blocked')::int blocked
-                   FROM candidate_stamps WHERE ${w} GROUP BY lane ORDER BY stamps DESC`, [userId, String(d)]),
+                   FROM candidate_stamps WHERE ${w} GROUP BY lane ORDER BY stamps DESC`, args),
       pool.query(`SELECT binding_gate AS gate, count(*)::int n,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
                     avg(outcome_r)::float AS "avgR"
                    FROM candidate_stamps WHERE ${w} AND disposition='blocked'
-                   GROUP BY binding_gate ORDER BY n DESC LIMIT 12`, [userId, String(d)]),
+                   GROUP BY binding_gate ORDER BY n DESC LIMIT 12`, args),
       pool.query(`SELECT mtf, count(*)::int n,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
                     avg(outcome_r)::float AS "avgR"
-                   FROM candidate_stamps WHERE ${w} GROUP BY mtf ORDER BY n DESC`, [userId, String(d)]),
+                   FROM candidate_stamps WHERE ${w} GROUP BY mtf ORDER BY n DESC`, args),
       pool.query(`SELECT p AS pack, count(*)::int known
                    FROM candidate_stamps, unnest(known_packs) AS p
-                   WHERE ${w} GROUP BY p`, [userId, String(d)]),
+                   WHERE ${w} GROUP BY p`, args),
       pool.query(`SELECT disposition, count(*)::int n,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
                     avg(CASE WHEN outcome_r > 0 THEN 1.0 WHEN outcome_r IS NOT NULL THEN 0.0 END)::float AS "winRate",
                     avg(outcome_r)::float AS "avgR"
                    FROM candidate_stamps WHERE ${w}
-                   GROUP BY disposition ORDER BY n DESC`, [userId, String(d)]),
+                   GROUP BY disposition ORDER BY n DESC`, args),
+      pool.query(`SELECT to_char(day,'YYYY-MM-DD') AS day, lane, symbol, direction,
+                    strategy, session, mtf, disposition,
+                    binding_gate AS "bindingGate", score, verdict,
+                    outcome_r AS "outcomeR", known_packs AS "knownPacks",
+                    stamped_at AS "stampedAt"
+                   FROM candidate_stamps WHERE ${w}
+                   ORDER BY stamped_at DESC LIMIT 12`, args),
     ]);
     out.totals = tot.rows[0];
     out.byLane = lanes.rows;
@@ -489,9 +514,10 @@ export async function getCandidateStamps(userId: number, days = 90): Promise<Can
       return { pack, known, floor: STAMP_MIN_ARM, progressPct: Math.min(100, Math.round((known / STAMP_MIN_ARM) * 100)) };
     });
     out.enteredVsBlocked = evb.rows;
+    out.recent = recent.rows;
     out.verdict = out.totals.stamps === 0
       ? out.verdict
-      : `${out.totals.stamps} deduped candidate stamps (${out.totals.entered} entered / ${out.totals.blocked} blocked / ${out.totals.warn} warn), ${out.totals.graded} graded against outcomes. Pack known counts below — cohorts claim nothing until ${STAMP_MIN_CELL} cell / ${STAMP_MIN_ARM} arm floors fill.`;
+      : `${out.totals.stamps} deduped ${laneFilter ? `${laneFilter} ` : ''}candidate stamps (${out.totals.entered} entered / ${out.totals.blocked} blocked / ${out.totals.warn} warn), ${out.totals.graded} graded against outcomes. Pack known counts below — cohorts claim nothing until ${STAMP_MIN_CELL} cell / ${STAMP_MIN_ARM} arm floors fill.`;
   } catch { /* honest zero */ }
   return out;
 }
@@ -536,32 +562,34 @@ export async function getBlueprint(userId: number, days = 90, lane?: string): Pr
   try {
     await ensureCandidateStampTables();
     await gradeCandidateStamps(userId, d).catch(() => 0);
-    const laneSql = lane && (STAMP_LANES as readonly string[]).includes(lane) ? ` AND lane='${lane}'` : '';
-    const w = `user_id=$1 AND stamped_at > now() - ($2 || ' days')::interval AND packs ? 'blueprint'${laneSql}`;
+    const laneOk = lane && (STAMP_LANES as readonly string[]).includes(lane) ? lane : null;
+    const w = `user_id=$1 AND stamped_at > now() - ($2 || ' days')::interval AND packs ? 'blueprint'`
+      + (laneOk ? ` AND lane=$3` : '');
+    const args: any[] = laneOk ? [userId, String(d), laneOk] : [userId, String(d)];
     const completeSql = `(packs->'blueprint'->>'complete') = 'true'`;
     const [tot, cohorts, lanes, missing, recent] = await Promise.all([
       pool.query(`SELECT count(*)::int stamps,
                     count(*) FILTER (WHERE ${completeSql})::int complete,
                     count(*) FILTER (WHERE NOT ${completeSql})::int incomplete,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded
-                   FROM candidate_stamps WHERE ${w}`, [userId, String(d)]),
+                   FROM candidate_stamps WHERE ${w}`, args),
       pool.query(`SELECT CASE WHEN ${completeSql} THEN 'complete' ELSE 'incomplete' END AS cohort,
                     count(*)::int n,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
                     avg(CASE WHEN outcome_r > 0 THEN 1.0 WHEN outcome_r IS NOT NULL THEN 0.0 END)::float AS "winRate",
                     avg(outcome_r)::float AS "avgR"
-                   FROM candidate_stamps WHERE ${w} GROUP BY cohort ORDER BY cohort`, [userId, String(d)]),
+                   FROM candidate_stamps WHERE ${w} GROUP BY cohort ORDER BY cohort`, args),
       pool.query(`SELECT lane, count(*)::int n,
                     count(*) FILTER (WHERE ${completeSql})::int complete,
                     count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded
-                   FROM candidate_stamps WHERE ${w} GROUP BY lane ORDER BY n DESC`, [userId, String(d)]),
+                   FROM candidate_stamps WHERE ${w} GROUP BY lane ORDER BY n DESC`, args),
       pool.query(`SELECT m AS field, count(*)::int n
                    FROM candidate_stamps, jsonb_array_elements_text(packs->'blueprint'->'missing') AS m
-                   WHERE ${w} GROUP BY m ORDER BY n DESC`, [userId, String(d)]),
+                   WHERE ${w} GROUP BY m ORDER BY n DESC`, args),
       pool.query(`SELECT to_char(day,'YYYY-MM-DD') AS day, lane, symbol, direction, disposition,
                     binding_gate AS "bindingGate", outcome_r AS "outcomeR",
                     packs->'blueprint' AS "blueprintPack"
-                   FROM candidate_stamps WHERE ${w} ORDER BY stamped_at DESC LIMIT 12`, [userId, String(d)]),
+                   FROM candidate_stamps WHERE ${w} ORDER BY stamped_at DESC LIMIT 12`, args),
     ]);
     out.totals = tot.rows[0];
     out.cohorts = cohorts.rows.map((r: any) => ({ ...r, floorMet: r.graded >= STAMP_MIN_CELL }));

@@ -543,8 +543,32 @@ interface LgfRow extends Omit<RulerRow, 'lane'> {
   lane: string; node: NodeMapStamp; gamma: GammaStamp; cvd: CvdStamp;
   tpo: TpoStamp; stack: StackedZoneStamp; flow: FlowCohort; ret: string;
 }
+
+/** Guards lane separation: optional lane filter for per-engine panels.
+ *  lane undefined/null/'' = legacy aggregate across all lanes (unchanged
+ *  for other callers/health). A valid lane (fx|kalshi_perp|sol|crypto)
+ *  reads ONLY that lane's source rows — kalshi_perp_shadow_trades =
+ *  kalshi_perp, fx_model_decisions/fx_brain_outcomes = fx, and
+ *  crypto_shadow_trades split by chain (chain ~ /sol/i = sol, else
+ *  crypto), so sol has a real source here and laneApplicable is true.
+ *  lvn_gamma_flow_stamps carries a lane column but this report
+ *  does not read it, so there are no stamp counts to filter or exclude.
+ *  Invalid lane = honest zero + laneApplicable:false, NEVER an aggregate
+ *  fallback (that would leak mixed-lane counts under an engine tab). */
+const GUARD_LANES = new Set(['fx', 'kalshi_perp', 'sol', 'crypto']);
+const normalizeGuardLane = (lane?: string | null):
+  { lane: string | null; laneApplicable: boolean; invalid: boolean } => {
+  if (lane == null || String(lane).trim() === '')
+    return { lane: null, laneApplicable: true, invalid: false };
+  const normalized = String(lane).trim().toLowerCase();
+  return GUARD_LANES.has(normalized)
+    ? { lane: normalized, laneApplicable: true, invalid: false }
+    : { lane: normalized, laneApplicable: false, invalid: true };
+};
+
 export interface LvnGammaFlowReport {
   enabled: boolean; windowDays: number; strategy: string; tpoStrategy: string;
+  lane: string | null; laneApplicable: boolean;
   floors: { cell: number; arm: number };
   laneQuality: Record<string, string>;
   gammaNote: string;
@@ -559,8 +583,10 @@ export interface LvnGammaFlowReport {
   verdict: string; note: string;
 }
 const GAMMA_NOTE = 'dealer gamma: no feed in FX/Kalshi-perp/crypto/Sol lanes — regime reads unknown_no_dealer_gamma_feed until a real source is wired; supplied proxy labeled proxy, never derived from price/vol';
-const emptyReport = (days: number): LvnGammaFlowReport => ({
+const emptyReport = (days: number, lane: string | null = null,
+  laneApplicable = true): LvnGammaFlowReport => ({
   enabled: lvnGammaFlowOn(), windowDays: days, strategy: LGF_STRATEGY,
+  lane, laneApplicable,
   tpoStrategy: TPO_STRATEGY,
   floors: { cell: LGF_MIN_CELL, arm: LGF_MIN_ARM }, laneQuality: VP_LANE_QUALITY,
   gammaNote: GAMMA_NOTE,
@@ -584,9 +610,16 @@ const BASELINE_STRATEGIES = new Set([
  *  gamma, CVD extremes and TPO were never stored on closes, so every
  *  cohort reads unknown until candidate stamps land — counts still show
  *  the deduped closes per lane the cohorts will grade. */
-export async function getLvnGammaFlow(userId: number, days = 90): Promise<LvnGammaFlowReport> {
+export async function getLvnGammaFlow(userId: number, days = 90,
+  lane?: string | null): Promise<LvnGammaFlowReport> {
   const d = Math.max(1, Math.min(180, days));
-  const out = emptyReport(d);
+  const laneScope = normalizeGuardLane(lane);
+  const laneFilter = laneScope.invalid ? null : laneScope.lane;
+  const out = emptyReport(d, laneScope.lane, laneScope.laneApplicable);
+  if (laneScope.invalid) {
+    out.verdict = `Invalid lane '${laneScope.lane}' — honest zero, no aggregate fallback.`;
+    return out;
+  }
   if (!out.enabled) return out;
   const rows: LgfRow[] = [];
   const mkRow = (p: {
@@ -617,7 +650,8 @@ export async function getLvnGammaFlow(userId: number, days = 90): Promise<LvnGam
         WHERE t.user_id=$1 AND t.status='closed' AND t.r_multiple IS NOT NULL
           AND coalesce(t.stats_invalid_reason,'') = ''
           AND t.closed_at > now() - ($2 || ' days')::interval
-        ORDER BY t.closed_at ASC`, [userId, String(d)]);
+          AND ($3::text IS NULL OR $3::text = 'kalshi_perp')
+        ORDER BY t.closed_at ASC`, [userId, String(d), laneFilter]);
     for (const x of kp) rows.push(mkRow({
       lane: 'kalshi_perp', strategy: String(x.strategy), symbol: String(x.symbol),
       direction: String(x.direction), day: String(x.day), r: Number(x.r),
@@ -632,7 +666,10 @@ export async function getLvnGammaFlow(userId: number, days = 90): Promise<LvnGam
          FROM crypto_shadow_trades t
         WHERE t.user_id=$1 AND t.status='closed' AND t.r_multiple IS NOT NULL
           AND t.closed_at > now() - ($2 || ' days')::interval
-        ORDER BY t.closed_at ASC`, [userId, String(d)]);
+          AND ($3::text IS NULL
+            OR ($3::text = 'sol' AND coalesce(t.chain, '') ILIKE '%sol%')
+            OR ($3::text = 'crypto' AND coalesce(t.chain, '') NOT ILIKE '%sol%'))
+        ORDER BY t.closed_at ASC`, [userId, String(d), laneFilter]);
     for (const x of cr) rows.push(mkRow({
       lane: /sol/i.test(String(x.chain || '')) ? 'sol' : 'crypto',
       strategy: String(x.strategy), symbol: String(x.symbol),
@@ -648,7 +685,8 @@ export async function getLvnGammaFlow(userId: number, days = 90): Promise<LvnGam
               (created_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_model_decisions
         WHERE user_id=$1 AND created_at > now() - ($2 || ' days')::interval
-        ORDER BY created_at ASC`, [userId, String(d)]);
+          AND ($3::text IS NULL OR $3::text = 'fx')
+        ORDER BY created_at ASC`, [userId, String(d), laneFilter]);
     out.counts.fxCandidates = dec.length;
     for (const x of dec) {
       if (x.r == null) continue;
@@ -665,7 +703,9 @@ export async function getLvnGammaFlow(userId: number, days = 90): Promise<LvnGam
               (closed_at AT TIME ZONE 'UTC')::date::text AS day
          FROM fx_brain_outcomes
         WHERE user_id=$1 AND closed_at > now() - ($2 || ' days')::interval
-          AND realised_rr IS NOT NULL ORDER BY closed_at ASC`, [userId, String(d)]);
+          AND realised_rr IS NOT NULL
+          AND ($3::text IS NULL OR $3::text = 'fx')
+        ORDER BY closed_at ASC`, [userId, String(d), laneFilter]);
     for (const x of fx) rows.push(mkRow({
       lane: 'fx', strategy: String(x.strategy), symbol: String(x.symbol),
       direction: String(x.direction), day: String(x.day), r: Number(x.r),
@@ -698,7 +738,7 @@ export async function getLvnGammaFlow(userId: number, days = 90): Promise<LvnGam
     (r) => `${(r as unknown as LgfRow).lane}:${r.strategy}`, LGF_MIN_CELL);
 
   // Registered trials, one per lane per reel logic, 50-close screen each.
-  for (const lane of ['kalshi_perp', 'crypto', 'fx', 'sol']) {
+  for (const lane of (laneFilter ? [laneFilter] : ['kalshi_perp', 'crypto', 'fx', 'sol'])) {
     try {
       await registerTrial({
         userId, lane, strategy: LGF_STRATEGY, kind: 'lvn_gamma_flow',
@@ -724,12 +764,17 @@ export async function getLvnGammaFlow(userId: number, days = 90): Promise<LvnGam
   const hold = out.cohort.filter((c) => c.key.includes('_hold_') || c.key.includes('return_absorbed'));
   const holdN = hold.reduce((s, c) => s + c.n, 0);
   out.verdict = !deduped.length
-    ? 'No closes in window — honest zero, nothing claimed.'
+    ? laneFilter
+      ? `No ${laneFilter} closes in window — honest zero for this lane, nothing claimed.`
+      : 'No closes in window — honest zero, nothing claimed.'
     : out.counts.nodeKnown === 0
-      ? `Deduped closes Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / FX ${out.counts.fx} (proxy-volume) / Sol ${out.counts.sol}. Node/gamma/CVD/TPO known on 0 — profile bins, dealer gamma, CVD extremes and time-at-price were never stored on closes, so LVN hold-vs-break, gamma interaction and stacked-zone read unknown until candidate stamps land. Gamma stays unknown (no dealer feed in any lane), never invented. Nothing proven either way.`
+      ? laneFilter
+        ? `Deduped ${laneFilter} closes ${deduped.length}. Node/gamma/CVD/TPO known on 0 — profile bins, dealer gamma, CVD extremes and time-at-price were never stored on closes, so LVN hold-vs-break, gamma interaction and stacked-zone read unknown until candidate stamps land. Gamma stays unknown (no dealer feed in any lane), never invented. Nothing proven either way.`
+        : `Deduped closes Kalshi ${out.counts.kalshiPerp} / crypto ${out.counts.crypto} / FX ${out.counts.fx} (proxy-volume) / Sol ${out.counts.sol}. Node/gamma/CVD/TPO known on 0 — profile bins, dealer gamma, CVD extremes and time-at-price were never stored on closes, so LVN hold-vs-break, gamma interaction and stacked-zone read unknown until candidate stamps land. Gamma stays unknown (no dealer feed in any lane), never invented. Nothing proven either way.`
       : hold.some((c) => c.meetsFloor)
-        ? `Hold/absorbed cohort floored in a lane (n=${holdN} total) — shadow evidence only, forward cohort + owner tap before any live talk.`
+        ? `Hold/absorbed cohort floored in ${laneFilter ?? 'a lane'} (n=${holdN} total) — shadow evidence only, forward cohort + owner tap before any live talk.`
         : `Hold/absorbed cohort n=${holdN} below ${LGF_MIN_ARM} floor per lane — no claim yet. Break-through stays its own cohort.`;
+  if (laneFilter) out.note = `${out.note}; lane filter: ${laneFilter} only`;
   return out;
 }
 

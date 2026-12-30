@@ -25236,10 +25236,10 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
     try {
       const { recentGuardEvents, guardFireRates, guardCounterfactuals } = await import('./services/guard-events');
       if (String(req.query.view || '') === 'rates') {
-        return res.json(await guardFireRates((req.user as User).id, Number(req.query.days) || 7));
+        return res.json(await guardFireRates((req.user as User).id, Number(req.query.days) || 7, String(req.query.engine || req.query.lane || '') || undefined));
       }
       if (String(req.query.view || '') === 'counterfactuals') {
-        return res.json(await guardCounterfactuals((req.user as User).id, Number(req.query.days) || 30));
+        return res.json(await guardCounterfactuals((req.user as User).id, Number(req.query.days) || 30, String(req.query.engine || req.query.lane || '') || undefined));
       }
       if (String(req.query.view || '') === 'watchdog-split') {
         // Dec 23: entry-block vs warn/info split + verdict distribution +
@@ -25247,45 +25247,45 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         const { getWatchdogSplit, getShadowGateCalibration } = await import('./services/watchdog-split');
         const uid = (req.user as User).id;
         const [split, calibration] = await Promise.all([
-          getWatchdogSplit(uid),
-          getShadowGateCalibration(uid, Number(req.query.days) || 90),
+          getWatchdogSplit(uid, String(req.query.lane || '') || undefined),
+          getShadowGateCalibration(uid, Number(req.query.days) || 90, String(req.query.lane || '') || undefined),
         ]);
         return res.json({ split, calibration, holidayFence: holidayFenceState() });
       }
       if (String(req.query.view || '') === 'ruler-audit') {
         // Dec 25 ruler shadow audit pack (read-only; RULER_AUDIT=off).
         const { getRulerAudit } = await import('./services/ruler-audit');
-        return res.json({ ruler: await getRulerAudit((req.user as User).id, Number(req.query.days) || 90) });
+        return res.json({ ruler: await getRulerAudit((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined) });
       }
       if (String(req.query.view || '') === 'gold-aplus') {
         // Dec 25 gold A+ checklist shadow pack (read-only; GOLD_APLUS=off).
         const { getGoldAplus } = await import('./services/gold-aplus');
-        return res.json({ gold: await getGoldAplus((req.user as User).id, Number(req.query.days) || 90) });
+        return res.json({ gold: await getGoldAplus((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined) });
       }
       if (String(req.query.view || '') === 'london-macro') {
         // Dec 25 London Macro shadow pack (read-only; LONDON_MACRO=off).
         const { getLondonMacro } = await import('./services/london-macro');
-        return res.json({ macro: await getLondonMacro((req.user as User).id, Number(req.query.days) || 90) });
+        return res.json({ macro: await getLondonMacro((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined) });
       }
       if (String(req.query.view || '') === 'volume-profile') {
         // Dec 25 volume profile exhaustion/absorption shadow pack (read-only; VOLUME_PROFILE=off).
         const { getVolumeProfile } = await import('./services/volume-profile-exhaustion');
-        return res.json({ volumeProfile: await getVolumeProfile((req.user as User).id, Number(req.query.days) || 90) });
+        return res.json({ volumeProfile: await getVolumeProfile((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined) });
       }
       if (String(req.query.view || '') === 'vwap-band') {
         // Dec 25 VWAP band exhaustion shadow pack (read-only; VWAP_BAND=off).
         const { getVwapBand } = await import('./services/vwap-band-exhaustion');
-        return res.json({ vwapBand: await getVwapBand((req.user as User).id, Number(req.query.days) || 90) });
+        return res.json({ vwapBand: await getVwapBand((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined) });
       }
       if (String(req.query.view || '') === 'smc-confluence') {
         // Dec 25 SMC confluence shadow pack, gaps only (read-only; SMC_CONFLUENCE=off).
         const { getSmcConfluence } = await import('./services/smc-confluence');
-        return res.json({ smcConfluence: await getSmcConfluence((req.user as User).id, Number(req.query.days) || 90) });
+        return res.json({ smcConfluence: await getSmcConfluence((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined) });
       }
       if (String(req.query.view || '') === 'lvn-gamma-flow') {
         // Dec 27 LVN/gamma/CVD-flow + TPO stacked-zone shadow pack (read-only; LVN_GAMMA_FLOW=off).
         const { getLvnGammaFlow } = await import('./services/lvn-gamma-flow');
-        return res.json({ lvnGammaFlow: await getLvnGammaFlow((req.user as User).id, Number(req.query.days) || 90) });
+        return res.json({ lvnGammaFlow: await getLvnGammaFlow((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined) });
       }
       if (String(req.query.view || '') === 'asian-shadow') {
         // Dec 28 Asian shadow lane JPY/AUD/gold (read-only; ASIAN_SHADOW=off).
@@ -25310,17 +25310,17 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       if (String(req.query.view || '') === 'candidate-stamps') {
         // Dec 28 pre-gate candidate stamp wiring (read-only; CANDIDATE_STAMPS=off).
         const { getCandidateStamps } = await import('./services/candidate-stamps');
-        return res.json({ candidateStamps: await getCandidateStamps((req.user as User).id, Number(req.query.days) || 90) });
+        return res.json({ candidateStamps: await getCandidateStamps((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined) });
       }
       if (String(req.query.view || '') === 'direction-entry') {
         // Dec 27 Direction/Entry timeframe shadow pack (read-only; DIRECTION_ENTRY=off).
         const { getDirectionEntry } = await import('./services/direction-entry');
-        return res.json({ directionEntry: await getDirectionEntry((req.user as User).id, Number(req.query.days) || 90) });
+        return res.json({ directionEntry: await getDirectionEntry((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined) });
       }
       if (String(req.query.view || '') === 'hy41-shadow') {
         // Dec 25 Hy4.1 flash shadow test pack (read-only; HY41_SHADOW=off).
         const { getHy41Shadow } = await import('./services/hy41-shadow');
-        return res.json({ hy41: await getHy41Shadow((req.user as User).id, Number(req.query.days) || 90) });
+        return res.json({ hy41: await getHy41Shadow((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined) });
       }
       if (String(req.query.view || '') === 'settings') {
         const { getSettingsOverview } = await import('./services/settings-overview');
@@ -25332,9 +25332,9 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       }
       if (String(req.query.view || '') === 'trails') {
         const { trailStudyReport } = await import('./services/trail-study');
-        return res.json(await trailStudyReport((req.user as User).id, Number(req.query.days) || 90));
+        return res.json(await trailStudyReport((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined));
       }
-      res.json(await recentGuardEvents((req.user as User).id, Number(req.query.limit) || 60, req.query.kinds ? String(req.query.kinds).split(',') : undefined));
+      res.json(await recentGuardEvents((req.user as User).id, Number(req.query.limit) || 60, req.query.kinds ? String(req.query.kinds).split(',') : undefined, String(req.query.engine || req.query.lane || '') || undefined));
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }

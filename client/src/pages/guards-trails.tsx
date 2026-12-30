@@ -29,6 +29,7 @@ import {
   VolumeProfileShapesPanel,
   BlueprintPanel,
   SmcMtfAbPanel,
+  TrailBrainPanel,
 } from "@/components/engine-safeguards-panel";
 
 // Guards & Trails (Dec 29, 2026 upgrade, Chris request): separated
@@ -56,22 +57,24 @@ const FILTERS: { id: GuardReading | "all"; label: string; dot: string }[] = [
 
 // Section -> live panel. Explainer metadata (engines/reading) lives in
 // shared/guards-explainers.ts so captions, audio and tabs stay in sync.
+// Dec 29 lane separation: EVERY panel receives the selected engine lane
+// and fetches lane-filtered counts — no all-lane aggregate under a tab.
 const PANELS: Record<string, (lane: GuardEngine) => ReactNode> = {
   "candidate-stamps": (lane) => <CandidateStampsPanel lane={lane} />,
   blueprint: (lane) => <BlueprintPanel lane={lane} />,
   "smc-mtf-ab": () => <SmcMtfAbPanel />,
   "asian-shadow": () => <AsianShadowPanel />,
-  watchdog: () => <WatchdogSplitPanel />,
-  ruler: () => <RulerAuditPanel />,
-  "gold-aplus": () => <GoldAplusPanel />,
-  "london-macro": () => <LondonMacroPanel />,
-  "volume-delta": () => <VolumeProfilePanel />,
+  watchdog: (lane) => <WatchdogSplitPanel lane={lane} />,
+  ruler: (lane) => <RulerAuditPanel lane={lane} />,
+  "gold-aplus": (lane) => <GoldAplusPanel lane={lane} />,
+  "london-macro": (lane) => <LondonMacroPanel lane={lane} />,
+  "volume-delta": (lane) => <VolumeProfilePanel lane={lane} />,
   "volume-profile-shapes": (lane) => <VolumeProfileShapesPanel lane={lane} />,
-  "lvn-gamma-tpo": () => <LvnGammaFlowPanel />,
-  vwap: () => <VwapBandPanel />,
-  smc: () => <SmcConfluencePanel />,
-  "direction-entry": () => <DirectionEntryPanel />,
-  hy41: () => <Hy41ShadowPanel />,
+  "lvn-gamma-tpo": (lane) => <LvnGammaFlowPanel lane={lane} />,
+  vwap: (lane) => <VwapBandPanel lane={lane} />,
+  smc: (lane) => <SmcConfluencePanel lane={lane} />,
+  "direction-entry": (lane) => <DirectionEntryPanel lane={lane} />,
+  hy41: (lane) => <Hy41ShadowPanel lane={lane} />,
   "abba-shadow": () => (
     <div className="rounded-2xl px-3 py-2.5 text-[11px] text-gray-300" style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }}>
       <b className="text-gray-100">ABBA Shadow Studies</b> live in the ABBA tab → Ask ABBA → Shadow Study.
@@ -84,18 +87,25 @@ const PANELS: Record<string, (lane: GuardEngine) => ReactNode> = {
 // their own engine tab so nothing repeats across tabs.
 const ENGINE_EXTRA: Partial<Record<GuardEngine, () => ReactNode>> = {
   fx: () => (<>
-    <EngineSafeguardsPanel />
-    <GuardFireRatesPanel />
-    <SkippedTradesPanel />
+    <EngineSafeguardsPanel lane="fx" />
+    <GuardFireRatesPanel lane="fx" />
+    <SkippedTradesPanel lane="fx" />
     <PromotedRulesPanel />
     <GateCalibrationPanel />
-    <TrailStudyPanel />
+    <TrailBrainPanel lane="fx" />
+  </>),
+  kalshi_perp: () => (<>
+    <TrailBrainPanel lane="kalshi_perp" />
+  </>),
+  sol: () => (<>
+    <TrailStudyPanel lane="sol" />
   </>),
   crypto: () => (<>
     <CryptoLiveTogglesPanel />
     <CryptoShadowPromotionsPanel />
     <CryptoShadowAiJudgePanel />
     <CryptoWatchPlansPanel />
+    <TrailStudyPanel lane="crypto" />
   </>),
 };
 
@@ -116,7 +126,7 @@ export default function GuardsTrailsPage() {
         <div className="min-w-0 flex-1">
           <h1 className="text-lg font-bold text-gray-100 leading-tight">Engine Guards &amp; Trails</h1>
           <p className="text-[11px] leading-snug text-gray-400 mt-1">
-            Pick your engine. Each tab shows <b className="text-gray-200">only that engine</b> — its guards, stamps and proof bars.
+            Pick your engine. Each tab shows <b className="text-gray-200">only that engine</b> — its guards, stamps and proof bars, counts filtered to that lane, nothing mixed in from other engines.
             Every section has a <b className="text-gray-200">▶ explainer</b> with G voice and captions. <b className="text-sky-200">Lesson 9 Blueprint is section 2</b> on every engine tab.
             Tap a proof bar or would-be chart for the plain read. Raw rows stay behind See details.
           </p>

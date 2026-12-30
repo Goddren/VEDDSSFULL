@@ -13,6 +13,19 @@
 // stamp lands via stampMacroAlignment (warn-only, never a gate).
 // NEVER moves a threshold/gate/live flag; rescue 88 untouched.
 // Kill switch: RULER_AUDIT=off.
+//
+// LANE SEPARATION (Dec 29): optional lane (fx|kalshi_perp|sol|crypto).
+// Undefined = legacy FX+Kalshi aggregate, unchanged. lane=fx counts
+// only fx_brain_outcomes + fx_model_decisions engine='fx' rows (the
+// table also holds engine='crypto' shadow rows — excluded under the
+// FX tab; legacy reads keep the old unfiltered behavior).
+// lane=kalshi_perp counts only kalshi_perp_shadow_trades (+context);
+// blocked counterfactuals are an FX source and read zero there.
+// sol/crypto/invalid have no ruler source: honest zero +
+// laneApplicable:false, no queries, no trial registration, never an
+// aggregate fallback. hypotheses.trialsSearched/deflatedZcrit stay
+// GLOBAL by design (multiple-testing deflation counts every searched
+// trial, not one lane's) — the one truly-global number left.
 // ─────────────────────────────────────────────────────────────────────────────
 import { pool } from '../db';
 import { classifyRegime } from './win-mind';
@@ -24,6 +37,23 @@ export const RULER_MIN_ARM = 50;       // entry-arm verdict floor (per arm)
 export const RULER_GRADE_SEP_R = 0.2;  // A must beat C by this to "work"
 
 export type RulerLane = 'fx' | 'kalshi_perp';
+
+export type GuardsLane = 'fx' | 'kalshi_perp' | 'sol' | 'crypto';
+const GUARDS_LANE_SET = new Set<string>(['fx', 'kalshi_perp', 'sol', 'crypto']);
+/** Normalize the optional Guards lane (lane separation, Dec 29):
+ *  undefined/null/'' = legacy aggregate read, unchanged (lane: null).
+ *  A valid lane = ONLY that lane's source data counts.
+ *  A non-empty invalid lane = honest zero + laneApplicable:false —
+ *  NEVER an aggregate fallback under an engine tab. */
+function normalizeLane(lane?: string | null): { requested: string | null; valid: GuardsLane | null; invalid: boolean } {
+  if (lane == null) return { requested: null, valid: null, invalid: false };
+  const s = String(lane).trim().toLowerCase().slice(0, 32);
+  if (!s) return { requested: null, valid: null, invalid: false };
+  return GUARDS_LANE_SET.has(s)
+    ? { requested: s, valid: s as GuardsLane, invalid: false }
+    : { requested: s, valid: null, invalid: true };
+}
+
 export interface RulerRow {
   lane: RulerLane; strategy: string; symbol: string; direction: string;
   day: string; r: number | null; regime: string; session: string;
@@ -195,6 +225,10 @@ export function stampMacroAlignment(lane: string, symbol: string, dxyTrend?: str
 }
 
 export interface RulerAuditReport {
+  /** Lane this read was scoped to; null = legacy aggregate read. */
+  lane: string | null;
+  /** False for sol/crypto/invalid lanes (no ruler source, honest zero). */
+  laneApplicable: boolean;
   enabled: boolean; windowDays: number; dedupe: string;
   floors: { cell: number; arm: number; gradeSepR: number };
   counts: { fx: number; kalshiPerp: number; blockedCounterfactuals: number };
@@ -206,7 +240,8 @@ export interface RulerAuditReport {
   hypotheses: { candidates: ReturnType<typeof hypothesesFromCells>; registered: number; trialsSearched: number; deflatedZcrit: number | null; note: string }; // 6
   asianOvernight: Cell[];               // 7
 }
-const emptyReport = (days: number): RulerAuditReport => ({
+const emptyReport = (days: number, lane: string | null = null, laneApplicable = true): RulerAuditReport => ({
+  lane, laneApplicable,
   enabled: rulerAuditOn(), windowDays: days,
   dedupe: 'lane/strategy/symbol/direction/day, first row wins; R winsorized [-2,+5]',
   floors: { cell: RULER_MIN_CELL, arm: RULER_MIN_ARM, gradeSepR: RULER_GRADE_SEP_R },
@@ -218,12 +253,15 @@ const emptyReport = (days: number): RulerAuditReport => ({
 });
 
 /** Per-user read. Never throws; missing tables = honest zeros. */
-export async function getRulerAudit(userId: number, days = 90): Promise<RulerAuditReport> {
+export async function getRulerAudit(userId: number, days = 90, lane?: string | null): Promise<RulerAuditReport> {
   const d = Math.max(1, Math.min(180, days));
-  const out = emptyReport(d);
-  if (!out.enabled) return out;
+  const ln = normalizeLane(lane);
+  const applicable = !ln.invalid
+    && (ln.valid == null || ln.valid === 'fx' || ln.valid === 'kalshi_perp');
+  const out = emptyReport(d, ln.requested, applicable);
+  if (!out.enabled || !applicable) return out;
   const rows: RulerRow[] = []; const blocked: RulerRow[] = [];
-  try {
+  if (ln.valid == null || ln.valid === 'fx') try {
     const { rows: fx } = await pool.query(
       `SELECT symbol, direction, realised_rr AS r, session, hour_utc, hold_regime,
               adx_value, confluence_grade, coalesce(strategy_mode,'fx_live') AS strategy,
@@ -238,7 +276,7 @@ export async function getRulerAudit(userId: number, days = 90): Promise<RulerAud
       entryArm: 'control', macroAlign: 'unknown', trap: null,
     });
   } catch { /* honest zero */ }
-  try {
+  if (ln.valid == null || ln.valid === 'kalshi_perp') try {
     const { rows: kp } = await pool.query(
       `SELECT t.strategy, t.ticker AS symbol, t.direction, t.r_multiple AS r,
               t.variant_id, c.h1_trend, c.h4_trend, c.atr_pct, c.hour_utc,
@@ -258,17 +296,18 @@ export async function getRulerAudit(userId: number, days = 90): Promise<RulerAud
       entryArm: normalizeEntryArm(x.variant_id), macroAlign: 'unknown', trap: null,
     });
   } catch { /* honest zero */ }
-  try {
+  if (ln.valid == null || ln.valid === 'fx') try {
     // Failed-setup investigator + FX entry arms from resolved counterfactuals.
     const { rows: dec } = await pool.query(
       `SELECT symbol, direction, r_multiple AS r, session, model AS strategy, setup,
               context, mode, (created_at AT TIME ZONE 'UTC')::date::text AS day,
               extract(hour FROM created_at AT TIME ZONE 'UTC')::int AS hour_utc
          FROM fx_model_decisions
-        WHERE user_id=$1 AND r_multiple IS NOT NULL
+        WHERE user_id=$1 ${ln.valid === 'fx' ? 'AND engine=$3' : ''}
+          AND r_multiple IS NOT NULL
           AND upper(coalesce(result,'')) IN ('WIN','LOSS','EXPIRED')
           AND created_at > now() - ($2 || ' days')::interval
-        ORDER BY created_at ASC`, [userId, String(d)]);
+        ORDER BY created_at ASC`, [userId, String(d), ...(ln.valid === 'fx' ? ['fx'] : [])]);
     for (const x of dec) {
       const ctx = (x.context && typeof x.context === 'object') ? x.context : {};
       const row: RulerRow = {
@@ -314,6 +353,8 @@ export async function getRulerAudit(userId: number, days = 90): Promise<RulerAud
       })) registered++;
     } catch { /* feeder never breaks the read */ }
   }
+  // Global on purpose: deflation counts every trial ever searched,
+  // across lanes — scoping it to one tab would lower the bar.
   const trials = await countTrials(userId).catch(() => 0);
   out.hypotheses = {
     candidates, registered, trialsSearched: trials,
