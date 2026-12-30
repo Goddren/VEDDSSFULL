@@ -80,7 +80,7 @@ ok('wire crypto native', pin('server/services/crypto-shadow.ts', "source: 'crypt
 ok('route view', pin('server/routes.ts', "view || '') === 'candidate-stamps'"));
 ok('health key', pin('server/routes.ts', 'candidateStamps: await'));
 ok('panel rendered', pin('client/src/pages/guards-trails.tsx', '<CandidateStampsPanel lane={lane} />'));
-ok('sw bumped v457', pin('client/public/sw.js', 'vedd-v459'));
+ok('sw bumped v457', pin('client/public/sw.js', 'vedd-v460'));
 // Safety pins: writer module touches no gate/live/auto/sizing flag.
 const mod = readFileSync('server/services/candidate-stamps.ts', 'utf8');
 ok('no live/auto flags', !/auto_trade|is_active|ENABLE_|liveGate|rescue.*88.*=/.test(mod));

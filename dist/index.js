@@ -13665,10 +13665,10 @@ async function pairDailyStopVerdict(userId, symbol) {
   let entry = cache2.get(userId);
   try {
     if (!entry || entry.day !== today || Date.now() - entry.at > TTL_MS) {
-      const stats = await compute(userId);
-      entry = { at: Date.now(), day: today, stats };
+      const stats2 = await compute(userId);
+      entry = { at: Date.now(), day: today, stats: stats2 };
       cache2.set(userId, entry);
-      const stopped = Array.from(stats.values()).filter((s2) => s2.stopped);
+      const stopped = Array.from(stats2.values()).filter((s2) => s2.stopped);
       if (stopped.length) {
         console.log(`[PairDailyStop] user ${userId}: ${stopped.length} pair(s) stopped for ${today} \u2014 ` + stopped.map((s2) => `${s2.symbol} (${s2.losingSignals}L, ${s2.netPnl})`).join(", "));
       }
@@ -13732,17 +13732,17 @@ async function pairDayStopHistory(userId, symbol, lookbackDays = 180) {
   return Array.from(perDow.entries()).map(([dayOfWeek, v2]) => ({ dayOfWeek, daysActive: v2.active, daysStopped: v2.stopped })).sort((a, b2) => a.dayOfWeek - b2.dayOfWeek);
 }
 async function pairDailyStopTable(userId) {
-  let stats;
+  let stats2;
   try {
-    stats = await compute(userId);
+    stats2 = await compute(userId);
   } catch {
-    stats = cache2.get(userId)?.stats ?? /* @__PURE__ */ new Map();
+    stats2 = cache2.get(userId)?.stats ?? /* @__PURE__ */ new Map();
   }
   return {
     day: utcDay3(),
     limit: MAX_LOSING_SIGNALS,
     maxLoss: MAX_DAILY_LOSS,
-    pairs: Array.from(stats.values()).sort((a, b2) => a.netPnl - b2.netPnl)
+    pairs: Array.from(stats2.values()).sort((a, b2) => a.netPnl - b2.netPnl)
   };
 }
 var MAX_LOSING_SIGNALS, MAX_DAILY_LOSS, GROUP_MS, TTL_MS, cache2, norm2, utcDay3;
@@ -14038,9 +14038,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "81d9e472-dirty";
-    BUILD_BRANCH = "feat/blueprint-panel-ux";
-    BUILT_AT = "2026-12-29T19:36:25.621Z";
+    BUILD_COMMIT = "3b41bed4-dirty";
+    BUILD_BRANCH = "feat/smc-mtf-ab-grader";
+    BUILT_AT = "2026-12-30T03:23:37.762Z";
   }
 });
 
@@ -15019,10 +15019,10 @@ function polymarketDims(input) {
   const prob = input.entryProb;
   const probBand = prob < 35 ? "prob<35" : prob < 50 ? "prob35-50" : prob < 65 ? "prob50-65" : "prob65+";
   const sc = Math.max(input.score, 100 - input.score);
-  const scoreBand = sc < 70 ? "score<70" : sc < 80 ? "score70-80" : "score80+";
+  const scoreBand2 = sc < 70 ? "score<70" : sc < 80 ? "score70-80" : "score80+";
   const et = new Date(new Date(input.nowMs ?? Date.now()).toLocaleString("en-US", { timeZone: "America/New_York" })).getHours();
   const hourEt = et < 8 ? "00-08ET" : et < 12 ? "08-12ET" : et < 16 ? "12-16ET" : "16-24ET";
-  return { side: input.side.toLowerCase(), prob_band: probBand, score_band: scoreBand, hourEt };
+  return { side: input.side.toLowerCase(), prob_band: probBand, score_band: scoreBand2, hourEt };
 }
 function aggregatePolymarketStats(rows, nowMs = Date.now()) {
   const map = /* @__PURE__ */ new Map();
@@ -18322,10 +18322,10 @@ async function getSolFollowerReport(userId) {
       weeks.set(wk, (weeks.get(wk) ?? 0) + Number(c.net_pct));
     }
     const lags = mine.map((c) => c.entry_lag_sec).filter((x) => x != null).map(Number);
-    const stats = { trades, wins, avgNetPct, avgR, weeklyNetPct: Array.from(weeks.values()) };
-    const v2 = walletVerdict(stats);
+    const stats2 = { trades, wins, avgNetPct, avgR, weeklyNetPct: Array.from(weeks.values()) };
+    const v2 = walletVerdict(stats2);
     return {
-      ...stats,
+      ...stats2,
       wallet: w.wallet,
       label: w.label,
       openCount: open2.filter((o) => o.leader_wallet === w.wallet).length,
@@ -19122,12 +19122,12 @@ function promotionBarLoser(s2) {
   if (s2.weeklyR && s2.weeklyR.length && !s2.weeklyR.every((r) => r <= 0)) return false;
   return true;
 }
-function matchingAvoidBucket(stats, strategy, buckets, opts = {}) {
+function matchingAvoidBucket(stats2, strategy, buckets, opts = {}) {
   if (opts.includeAll !== false) {
-    const all = stats.find((s2) => s2.strategy === strategy && s2.dim === "all" && s2.verdict === "avoid");
+    const all = stats2.find((s2) => s2.strategy === strategy && s2.dim === "all" && s2.verdict === "avoid");
     if (all) return all;
   }
-  return stats.find((s2) => s2.strategy === strategy && s2.verdict === "avoid" && buckets[s2.dim] === s2.bucket) ?? null;
+  return stats2.find((s2) => s2.strategy === strategy && s2.verdict === "avoid" && buckets[s2.dim] === s2.bucket) ?? null;
 }
 function studioDeploymentProvenLosing(s2) {
   if (!s2 || !(s2.rTrades >= 30)) return false;
@@ -19689,6 +19689,8 @@ function buildPacks(ctx, explicit = {}, opts = {}) {
       exhaustion: s(f("vwapExhaustion", "exhaustion")) ?? "unknown"
     },
     smc: {
+      verdict: s(f("smcVerdict", "smc_verdict")) ?? "unknown",
+      htfState: s(f("htfState", "htf_state", "mtfState")) ?? "unknown",
       label: s(f("smcLabel", "structureLabel", "chochBos")) ?? "unknown",
       sequenceScore: n(f("smcSequenceScore", "sequenceScore")),
       sweepQuality: s(f("sweepQuality")) ?? "unknown",
@@ -31596,13 +31598,13 @@ async function computeSolShadowStats(userId, force = false) {
         AND net_pct <= 1000 AND net_pct >= -101`,
     [userId, process.env.SOL_AES_QUARANTINE !== "off"]
   );
-  const stats = aggregate(rows);
-  _cache4.set(userId, { at: Date.now(), stats });
-  return stats;
+  const stats2 = aggregate(rows);
+  _cache4.set(userId, { at: Date.now(), stats: stats2 });
+  return stats2;
 }
-function adviceFor(stats, strategyId, ctx) {
+function adviceFor(stats2, strategyId, ctx) {
   const bs2 = bucketsOf(ctx);
-  const hits = stats.filter((s2) => s2.strategy === strategyId && s2.verdict !== "learning" && bs2[s2.dim] === s2.bucket);
+  const hits = stats2.filter((s2) => s2.strategy === strategyId && s2.verdict !== "learning" && bs2[s2.dim] === s2.bucket);
   const fmt4 = (s2) => `${s2.verdict}: ${s2.dim} ${s2.bucket} (n=${s2.n}, median ${s2.medianNet >= 0 ? "+" : ""}${s2.medianNet.toFixed(1)}%)`;
   const avoid = hits.filter((s2) => s2.verdict === "avoid"), favor = hits.filter((s2) => s2.verdict === "favor");
   const verdict = avoid.length ? "avoid" : favor.length ? "favor" : "learning";
@@ -31610,9 +31612,9 @@ function adviceFor(stats, strategyId, ctx) {
 }
 async function getSolShadowStatsText(userId, max = 12) {
   try {
-    const stats = (await computeSolShadowStats(userId)).filter((s2) => s2.verdict !== "learning" && s2.dim !== "all");
-    if (!stats.length) return "";
-    const top = stats.sort((a, b2) => Math.abs(b2.medianNet) * Math.sqrt(b2.n) - Math.abs(a.medianNet) * Math.sqrt(a.n)).slice(0, max);
+    const stats2 = (await computeSolShadowStats(userId)).filter((s2) => s2.verdict !== "learning" && s2.dim !== "all");
+    if (!stats2.length) return "";
+    const top = stats2.sort((a, b2) => Math.abs(b2.medianNet) * Math.sqrt(b2.n) - Math.abs(a.medianNet) * Math.sqrt(a.n)).slice(0, max);
     return `SOL SHADOW EVIDENCE (virtual trades of every strategy, net of costs, judged by MEDIAN; advice only):
 ` + top.map((s2) => `- ${s2.strategy} ${s2.verdict.toUpperCase()} when ${s2.dim}=${s2.bucket}: n=${s2.n}, median ${s2.medianNet >= 0 ? "+" : ""}${s2.medianNet.toFixed(1)}%, win ${(s2.winRate * 100).toFixed(0)}%`).join("\n");
   } catch {
@@ -34801,15 +34803,15 @@ async function compute2(userId) {
     if (s2.result === "WIN") e.w++;
     byHour.set(h, e);
   }
-  const stats = Array.from(byHour.entries()).map(([hour, e]) => ({
+  const stats2 = Array.from(byHour.entries()).map(([hour, e]) => ({
     hour,
     trades: e.n,
     winRate: Math.round(1e3 * e.w / e.n) / 10
   }));
   const blocked = new Set(
-    stats.filter((s2) => s2.trades >= MIN_SAMPLE && s2.winRate < WR_FLOOR).map((s2) => s2.hour)
+    stats2.filter((s2) => s2.trades >= MIN_SAMPLE && s2.winRate < WR_FLOOR).map((s2) => s2.hour)
   );
-  return { stats, blocked };
+  return { stats: stats2, blocked };
 }
 async function hourFilterVerdict(userId, hourUtc) {
   if (process.env.HOUR_FILTER_ENABLED === "false") return null;
@@ -34831,8 +34833,8 @@ async function hourFilterVerdict(userId, hourUtc) {
   }
 }
 async function hourFilterTable(userId) {
-  const { stats, blocked } = await compute2(userId);
-  return { stats: stats.sort((a, b2) => a.hour - b2.hour), blocked: Array.from(blocked).sort((a, b2) => a - b2) };
+  const { stats: stats2, blocked } = await compute2(userId);
+  return { stats: stats2.sort((a, b2) => a.hour - b2.hour), blocked: Array.from(blocked).sort((a, b2) => a - b2) };
 }
 var MIN_SAMPLE, WR_FLOOR, TTL_MS5, LOOKBACK_DAYS3, cache6;
 var init_hour_filter = __esm({
@@ -45454,7 +45456,7 @@ async function maybeGoLive(userId, idea) {
     client3.release();
   }
   if (!claimed) return;
-  const stats = promotionStats(slice);
+  const stats2 = promotionStats(slice);
   const { submitFxModelTrade: submitFxModelTrade2 } = await Promise.resolve().then(() => (init_live_trading_engine(), live_trading_engine_exports));
   const placed = await submitFxModelTrade2(userId, {
     model: idea.model,
@@ -45464,7 +45466,7 @@ async function maybeGoLive(userId, idea) {
     entryPrice: idea.entry,
     stopLoss: idea.stopLoss,
     takeProfit: idea.takeProfit,
-    reason: `${idea.model === "M1" ? "Model 1 \xB7 Range" : "Model 2 \xB7 Trend"} [${stats.level}, ${stats.trades} current-system ideas, ${(stats.winRate * 100).toFixed(0)}% WR, ${stats.avgR >= 0 ? "+" : ""}${stats.avgR.toFixed(2)}R]${provenance ? ` [Marketplace model \xB7 listing #${provenance.listingId}${provenance.sellerId ? ` \xB7 seller #${provenance.sellerId}` : ""}]` : ""} ${idea.setup}: ${idea.reason}`.slice(0, 500)
+    reason: `${idea.model === "M1" ? "Model 1 \xB7 Range" : "Model 2 \xB7 Trend"} [${stats2.level}, ${stats2.trades} current-system ideas, ${(stats2.winRate * 100).toFixed(0)}% WR, ${stats2.avgR >= 0 ? "+" : ""}${stats2.avgR.toFixed(2)}R]${provenance ? ` [Marketplace model \xB7 listing #${provenance.listingId}${provenance.sellerId ? ` \xB7 seller #${provenance.sellerId}` : ""}]` : ""} ${idea.setup}: ${idea.reason}`.slice(0, 500)
   }).catch(() => false);
   await pool.query(`UPDATE fx_model_decisions SET mode=$2 WHERE id=$1`, [idea.id, placed ? "live" : "shadow"]).catch(() => {
   });
@@ -48851,11 +48853,11 @@ function createConfirmationCache(opts = {}) {
       for (const [k2, v2] of Array.from(cache14.entries())) if (now - v2.at > STALE_USABLE_MS) cache14.delete(k2);
     }
   }
-  function stats() {
+  function stats2() {
     const total = hits + misses + throttled;
     return { hits, misses, throttled, total, savedPct: total ? Math.round((hits + throttled) / total * 100) : 0, entries: cache14.size, barAware: barOn() };
   }
-  return { get, put, stats };
+  return { get, put, stats: stats2 };
 }
 function getCachedConfirmation(userId, symbol, timeframe, direction, eaConfidence, price) {
   return fxConfirmationCache.get(userId, symbol, timeframe, direction, eaConfidence, price);
@@ -49169,13 +49171,13 @@ async function computeCryptoShadowStats(userId, force = false) {
       WHERE user_id=$1 AND closed_at IS NOT NULL AND net_pct IS NOT NULL AND closed_at >= now() - interval '60 days'`,
     [userId]
   );
-  const stats = aggregate2(rows);
-  _statsCache.set(userId, { at: Date.now(), stats });
-  return stats;
+  const stats2 = aggregate2(rows);
+  _statsCache.set(userId, { at: Date.now(), stats: stats2 });
+  return stats2;
 }
-function adviceFor2(stats, strategy, ctx) {
+function adviceFor2(stats2, strategy, ctx) {
   const bs2 = bucketsOf2(ctx);
-  const hits = stats.filter((s2) => s2.strategy === strategy && s2.verdict !== "learning" && bs2[s2.dim] === s2.bucket);
+  const hits = stats2.filter((s2) => s2.strategy === strategy && s2.verdict !== "learning" && bs2[s2.dim] === s2.bucket);
   if (!hits.length) return "learning";
   const avoid = hits.filter((s2) => s2.verdict === "avoid");
   const f = (s2) => `${s2.verdict}: ${s2.dim} ${s2.bucket} (n=${s2.n}, median ${s2.medianNet.toFixed(1)}%)`;
@@ -49284,9 +49286,9 @@ async function computeCryptoShadowAiJudge(userId, force = false) {
         AND c.closed_at >= now() - interval '60 days'`,
     [userId]
   );
-  const stats = aggregateAiJudge(rows);
-  _judgeStatsCache.set(userId, { at: Date.now(), stats });
-  return stats;
+  const stats2 = aggregateAiJudge(rows);
+  _judgeStatsCache.set(userId, { at: Date.now(), stats: stats2 });
+  return stats2;
 }
 function summarizeJudgeCloses(rows) {
   const nets = [], rs = [];
@@ -49602,7 +49604,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
   _lastRun2.set(userId, Date.now());
   const { isTokenizedAsset: isTokenizedAsset2, underlyingOf: underlyingOf2, paperMaxHoursFor: paperMaxHoursFor2 } = await Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports));
   const { estimateCryptoRoundTripBps: estimateCryptoRoundTripBps2 } = await Promise.resolve().then(() => (init_paper_costs(), paper_costs_exports));
-  const stats = await computeCryptoShadowStats(userId).catch(() => []);
+  const stats2 = await computeCryptoShadowStats(userId).catch(() => []);
   const { rows: open2 } = await pool.query(`SELECT strategy, underlying FROM crypto_shadow_trades WHERE user_id=$1 AND status='open'`, [userId]);
   const { rows: recent } = await pool.query(
     `SELECT strategy, underlying FROM crypto_shadow_trades WHERE user_id=$1 AND status='closed' AND closed_at >= now() - ($2::text || ' milliseconds')::interval`,
@@ -49702,9 +49704,9 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
         market_cap_usd: fl ? fl.marketCapUsd ?? fl.fdvUsd : null,
         token_age_hours: Number.isFinite(created) ? (Date.now() - created) / 36e5 : null
       };
-      const advice = adviceFor2(stats, strat, ctx);
+      const advice = adviceFor2(stats2, strat, ctx);
       if (cryptoShadowLessonsOn()) {
-        const hit = matchingAvoidBucket(stats, strat, bucketsOf2(ctx), { includeAll: true });
+        const hit = matchingAvoidBucket(stats2, strat, bucketsOf2(ctx), { includeAll: true });
         if (hit) {
           void logShadowLessonBlock({
             lane: "crypto_shadow",
@@ -49741,7 +49743,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
           const planEvidence = await collectCryptoPlanEvidence(userId, {
             underlying: und,
             strategy: strat,
-            stats,
+            stats: stats2,
             ctx
           }).catch(() => void 0);
           res2 = await resolveCryptoWatchPlan({
@@ -49826,7 +49828,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
         const evidence = await collectJudgeEvidence(userId, {
           underlying: und,
           strategy: strat,
-          stats,
+          stats: stats2,
           ctx: { ...ctx, change_1h: ch1 },
           h1Trend,
           h4Trend,
@@ -51395,8 +51397,8 @@ var init_kalshi_orb = __esm({
 });
 
 // server/services/kalshi-perp-brain.ts
-function evaluatePerpBrainGate(stats, strategy, buckets) {
-  const hits = (stats || []).filter(
+function evaluatePerpBrainGate(stats2, strategy, buckets) {
+  const hits = (stats2 || []).filter(
     (s2) => s2.strategy === strategy && s2.verdict !== "learning" && buckets[s2.dim] === s2.bucket
   );
   const avoidAll = hits.filter((s2) => s2.verdict === "avoid");
@@ -51799,9 +51801,9 @@ function strategyRecordFromRows(rows, nowMs) {
     prior14d: prior.length ? summarizeJudgeRows(prior) : null
   };
 }
-function bucketEvidenceFor(stats, strategy, buckets, cap = 8) {
+function bucketEvidenceFor(stats2, strategy, buckets, cap = 8) {
   const rank = (v2) => v2 === "avoid" ? 0 : v2 === "favor" ? 1 : 2;
-  return (stats || []).filter((s2) => s2.strategy === strategy && buckets[s2.dim] === s2.bucket).map((s2) => ({ dim: s2.dim, bucket: s2.bucket, verdict: s2.verdict, n: s2.n, medianNet: s2.medianNet })).sort((a, b2) => rank(a.verdict) - rank(b2.verdict) || b2.n - a.n).slice(0, Math.max(1, cap));
+  return (stats2 || []).filter((s2) => s2.strategy === strategy && buckets[s2.dim] === s2.bucket).map((s2) => ({ dim: s2.dim, bucket: s2.bucket, verdict: s2.verdict, n: s2.n, medianNet: s2.medianNet })).sort((a, b2) => rank(a.verdict) - rank(b2.verdict) || b2.n - a.n).slice(0, Math.max(1, cap));
 }
 function classifyJudgeFailure(e) {
   const msg = String(e?.message || e || "");
@@ -54368,7 +54370,7 @@ async function storePromotions(userId, promotions) {
   saveRuntimeState(SCOPE6, String(userId), promotions);
 }
 async function getCryptoPromotionPanel(userId) {
-  const [stats, promotions, aiJudge] = await Promise.all([
+  const [stats2, promotions, aiJudge] = await Promise.all([
     computeCryptoShadowStats(userId),
     getCryptoPromotions(userId),
     // The AI judge scoreboard rides this panel payload (its section sits
@@ -54377,13 +54379,13 @@ async function getCryptoPromotionPanel(userId) {
     computeCryptoShadowAiJudge(userId).catch(() => [])
   ]);
   const activeKeys = new Set(promotions.filter((p2) => p2.active).map((p2) => `${p2.strategy}|${p2.dim}|${p2.bucket}`));
-  const candidates = stats.filter((s2) => s2.verdict === "avoid").map((s2) => ({ ...s2, alreadyGuarded: activeKeys.has(`${s2.strategy}|${s2.dim}|${s2.bucket}`) })).sort((a, b2) => b2.n - a.n);
+  const candidates = stats2.filter((s2) => s2.verdict === "avoid").map((s2) => ({ ...s2, alreadyGuarded: activeKeys.has(`${s2.strategy}|${s2.dim}|${s2.bucket}`) })).sort((a, b2) => b2.n - a.n);
   const aiWatchPlans = await cryptoWatchPlansSummaryAsync(userId).catch(() => cryptoWatchPlansSummary(userId));
   return { candidates, promotions, aiJudge, aiWatchPlans };
 }
 async function promoteCryptoBucket(userId, sel) {
-  const stats = await computeCryptoShadowStats(userId, true);
-  const stat = stats.find((s2) => s2.strategy === sel.strategy && s2.dim === sel.dim && s2.bucket === sel.bucket);
+  const stats2 = await computeCryptoShadowStats(userId, true);
+  const stat = stats2.find((s2) => s2.strategy === sel.strategy && s2.dim === sel.dim && s2.bucket === sel.bucket);
   if (!stat || stat.verdict !== "avoid") {
     return { ok: false, status: 422, error: "That shadow bucket no longer qualifies (its rolling 60-day record changed since the list was built). Refresh and check the current numbers." };
   }
@@ -54918,21 +54920,21 @@ async function computeCryptocomQuantity(userId, cfg, accountBalance, price, symb
     }
   }
   if (cfg.brainLearningMode) {
-    const stats = await storage.getCryptocomEngineTradeStats(userId);
-    const brainLocked = stats.totalClosed < 10 || stats.winRate < 60;
+    const stats2 = await storage.getCryptocomEngineTradeStats(userId);
+    const brainLocked = stats2.totalClosed < 10 || stats2.winRate < 60;
     if (brainLocked) {
-      return { quantity: baseQty > 0 ? Math.min(baseQty, Math.max(1e-3, baseQty * 0.25)) : 0, reasoning: `\u{1F9E0} Learning Mode: sized conservatively (${stats.totalClosed}/10 trades, ${stats.winRate}%/60% WR).` };
+      return { quantity: baseQty > 0 ? Math.min(baseQty, Math.max(1e-3, baseQty * 0.25)) : 0, reasoning: `\u{1F9E0} Learning Mode: sized conservatively (${stats2.totalClosed}/10 trades, ${stats2.winRate}%/60% WR).` };
     }
     if (cfg.useKellyCriterion) {
-      const fractionalKelly = stats.winRate / 100 * 0.25;
-      return { quantity: baseQty * (1 + fractionalKelly), reasoning: `\u{1F9E0} Brain unlocked (${stats.totalClosed} trades @ ${stats.winRate}% WR) + Kelly sizing.${brainNote}` };
+      const fractionalKelly = stats2.winRate / 100 * 0.25;
+      return { quantity: baseQty * (1 + fractionalKelly), reasoning: `\u{1F9E0} Brain unlocked (${stats2.totalClosed} trades @ ${stats2.winRate}% WR) + Kelly sizing.${brainNote}` };
     }
-    return { quantity: baseQty, reasoning: `\u{1F9E0} Brain unlocked (${stats.totalClosed} trades @ ${stats.winRate}% WR) \u2014 full risk sizing.${brainNote}` };
+    return { quantity: baseQty, reasoning: `\u{1F9E0} Brain unlocked (${stats2.totalClosed} trades @ ${stats2.winRate}% WR) \u2014 full risk sizing.${brainNote}` };
   }
   if (cfg.useKellyCriterion) {
-    const stats = await storage.getCryptocomEngineTradeStats(userId);
-    const fractionalKelly = stats.winRate / 100 * 0.25;
-    return { quantity: baseQty * (1 + fractionalKelly), reasoning: `Kelly sizing (${stats.winRate}% WR over ${stats.totalClosed} trades).${brainNote}` };
+    const stats2 = await storage.getCryptocomEngineTradeStats(userId);
+    const fractionalKelly = stats2.winRate / 100 * 0.25;
+    return { quantity: baseQty * (1 + fractionalKelly), reasoning: `Kelly sizing (${stats2.winRate}% WR over ${stats2.totalClosed} trades).${brainNote}` };
   }
   return { quantity: baseQty, reasoning: brainNote.trim() };
 }
@@ -57838,15 +57840,15 @@ async function computeContractQuantity(userId, cfg, equity, askPrice, signalScor
   const riskAmount = equity * (cfg.riskPerTrade / 100);
   let baseQty = Math.max(0, Math.min(Math.floor(riskAmount / contractCost), cfg.maxContractsPerTrade));
   const notes = [];
-  const stats = await storage.getOptionsEngineTradeStats(userId);
+  const stats2 = await storage.getOptionsEngineTradeStats(userId);
   if (cfg.volatileCapMode === "risk_scaled" && typeof contractIv === "number" && contractIv > 0.5 && baseQty > 1) {
     baseQty = Math.max(1, Math.floor(baseQty / 2));
     notes.push(`Volatile Cap: high IV (${(contractIv * 100).toFixed(0)}%) halved base size to ${baseQty}`);
   }
   const finalize = (qty, reason) => {
-    if (stats.lossStreak >= 3 && qty > 1) {
+    if (stats2.lossStreak >= 3 && qty > 1) {
       const relocked = qty > 0 ? 1 : 0;
-      return { quantity: relocked, reasoning: `${reason} \u26A0\uFE0F Loss-streak re-lock: ${stats.lossStreak} losses in a row \u2014 capped to ${relocked} contract.` };
+      return { quantity: relocked, reasoning: `${reason} \u26A0\uFE0F Loss-streak re-lock: ${stats2.lossStreak} losses in a row \u2014 capped to ${relocked} contract.` };
     }
     return { quantity: qty, reasoning: [reason, ...notes].filter(Boolean).join(" ") };
   };
@@ -57855,20 +57857,20 @@ async function computeContractQuantity(userId, cfg, equity, askPrice, signalScor
     return finalize(qty, `\u26A1 High Confidence Override: ${signalScore}/100 score bypasses Brain Learning lock \u2014 ${qty} contracts.`);
   }
   if (cfg.brainLearningMode) {
-    const brainLocked = stats.totalClosed < 10 || stats.winRate < 60;
+    const brainLocked = stats2.totalClosed < 10 || stats2.winRate < 60;
     if (brainLocked) {
       const lockedQty = baseQty > 0 ? 1 : 0;
-      return finalize(lockedQty, `\u{1F9E0} Learning Mode: contracts locked at 1 (${stats.totalClosed}/10 trades, ${stats.winRate}%/60% WR) \u2014 full sizing unlocks automatically.`);
+      return finalize(lockedQty, `\u{1F9E0} Learning Mode: contracts locked at 1 (${stats2.totalClosed}/10 trades, ${stats2.winRate}%/60% WR) \u2014 full sizing unlocks automatically.`);
     }
     if (cfg.useKellyCriterion && brainMultiplier != null) {
       const kellyQty = Math.max(0, Math.min(cfg.maxContractsPerTrade, Math.round(baseQty * brainMultiplier)));
-      return finalize(kellyQty, `\u{1F9E0} Brain unlocked (${stats.totalClosed} trades @ ${stats.winRate}% WR) + real Kelly sizing (${brainMultiplier.toFixed(2)}x): ${kellyQty} contracts.`);
+      return finalize(kellyQty, `\u{1F9E0} Brain unlocked (${stats2.totalClosed} trades @ ${stats2.winRate}% WR) + real Kelly sizing (${brainMultiplier.toFixed(2)}x): ${kellyQty} contracts.`);
     }
-    return finalize(baseQty, `\u{1F9E0} Brain unlocked (${stats.totalClosed} trades @ ${stats.winRate}% WR) \u2014 full risk sizing active.`);
+    return finalize(baseQty, `\u{1F9E0} Brain unlocked (${stats2.totalClosed} trades @ ${stats2.winRate}% WR) \u2014 full risk sizing active.`);
   }
   if (cfg.useKellyCriterion && brainMultiplier != null) {
     const kellyQty = Math.max(0, Math.min(cfg.maxContractsPerTrade, Math.round(baseQty * brainMultiplier)));
-    return finalize(kellyQty, `Kelly Criterion sizing (${brainMultiplier.toFixed(2)}x, ${stats.winRate}% WR over ${stats.totalClosed} trades): ${kellyQty} contracts.`);
+    return finalize(kellyQty, `Kelly Criterion sizing (${brainMultiplier.toFixed(2)}x, ${stats2.winRate}% WR over ${stats2.totalClosed} trades): ${kellyQty} contracts.`);
   }
   return finalize(baseQty, "");
 }
@@ -59869,9 +59871,9 @@ async function computeKalshiStockShadowStats(userId, force = false) {
         AND c.closed_at >= now() - interval '60 days'`,
     [userId, maxValidReturnPct()]
   );
-  const stats = aggregateKalshiStats(rows);
-  _statsCache2.set(userId, { at: Date.now(), stats });
-  return stats;
+  const stats2 = aggregateKalshiStats(rows);
+  _statsCache2.set(userId, { at: Date.now(), stats: stats2 });
+  return stats2;
 }
 function accountReplay(closes2, startBalance = 100, maxValidPct) {
   const start = Number.isFinite(startBalance) && startBalance > 0 ? startBalance : 100;
@@ -60337,9 +60339,9 @@ async function getKalshiStockShadowReport(userId, days = 30) {
     }))
   };
 }
-function adviceFor3(stats, strategy, ctx) {
+function adviceFor3(stats2, strategy, ctx) {
   const bs2 = kalshiBucketsOf(ctx);
-  const hits = stats.filter((s2) => s2.strategy === strategy && s2.verdict !== "learning" && bs2[s2.dim] === s2.bucket);
+  const hits = stats2.filter((s2) => s2.strategy === strategy && s2.verdict !== "learning" && bs2[s2.dim] === s2.bucket);
   if (!hits.length) return "learning";
   const avoid = hits.filter((s2) => s2.verdict === "avoid");
   const f = (s2) => `${s2.verdict}: ${s2.dim} ${s2.bucket} (n=${s2.n}, median ${s2.medianNet.toFixed(1)}%)`;
@@ -60942,7 +60944,7 @@ async function runKalshiStockShadowCycle(userId) {
     Promise.resolve().then(() => (init_crypto_paper(), crypto_paper_exports)),
     Promise.resolve().then(() => (init_corporateActionGuard(), corporateActionGuard_exports))
   ]);
-  const stats = await computeKalshiStockShadowStats(userId).catch(() => []);
+  const stats2 = await computeKalshiStockShadowStats(userId).catch(() => []);
   const wsOn = winSideBrainOn();
   const wsFavorBuckets = wsOn ? await computeWinSideFavorBuckets(userId).catch(() => []) : [];
   const wsDefaults = winSideRecipesOn() ? await recipeDefaultsCached(userId).catch(() => ({})) : {};
@@ -61473,7 +61475,7 @@ async function runKalshiStockShadowCycle(userId) {
       }
       let brainWarnDims = [];
       if (perpBrainEnabled()) {
-        const gate = evaluatePerpBrainGate(stats, sig2.strategy, kalshiBucketsOf(ctx));
+        const gate = evaluatePerpBrainGate(stats2, sig2.strategy, kalshiBucketsOf(ctx));
         if (gate.warn.length) {
           brainWarnDims = gate.warn.map((s2) => s2.dim);
           await logPerpBrainBlocks(userId, gate.warn.map((s2) => ({
@@ -61589,7 +61591,7 @@ async function runKalshiStockShadowCycle(userId) {
         })),
         now
       );
-      const bucketEvidence = bucketEvidenceFor(stats, sig2.strategy, kalshiBucketsOf(ctx));
+      const bucketEvidence = bucketEvidenceFor(stats2, sig2.strategy, kalshiBucketsOf(ctx));
       let viaPlan = false;
       let budgetDegradedEntry = false;
       if (plansOn) {
@@ -61664,17 +61666,17 @@ async function runKalshiStockShadowCycle(userId) {
           h1Trend,
           h4Trend,
           vpPosition: vpPos,
-          adviceAtEntry: adviceFor3(stats, sig2.strategy, ctx),
+          adviceAtEntry: adviceFor3(stats2, sig2.strategy, ctx),
           recentCloses: h1Bars.slice(-12).map((b2) => b2.c),
           earningsWithin48h: earnings48,
           tickerHistory,
           strategyRecord,
-          bucketEvidence: bucketEvidenceFor(stats, sig2.strategy, kalshiBucketsOf(ctx)),
+          bucketEvidence: bucketEvidenceFor(stats2, sig2.strategy, kalshiBucketsOf(ctx)),
           accountContext: saAccountContext,
           sentimentBriefLine: sbLine
         }).catch(() => null);
       }
-      const adviceAtEntry = budgetDegradedEntry ? `${adviceFor3(stats, sig2.strategy, ctx)} | ${KALSHI_PERP_DEGRADED_CONTEXT_LINE}` : adviceFor3(stats, sig2.strategy, ctx);
+      const adviceAtEntry = budgetDegradedEntry ? `${adviceFor3(stats2, sig2.strategy, ctx)} | ${KALSHI_PERP_DEGRADED_CONTEXT_LINE}` : adviceFor3(stats2, sig2.strategy, ctx);
       let setupGrade = null;
       let gradeFavor = null;
       let gradeJudge = null;
@@ -63328,8 +63330,8 @@ async function cryptoStrategyCloses(userId, strategy) {
   return rows.map((r) => ({ returnPct: Number(r.return_pct), closedAt: r.closed_at }));
 }
 async function getCryptoStrategyBar(userId, strategy) {
-  const stats = summarizeCloses(await cryptoStrategyCloses(userId, strategy), /* @__PURE__ */ new Date(), "pct");
-  const { weeks: _weeks, ...snapshot } = stats;
+  const stats2 = summarizeCloses(await cryptoStrategyCloses(userId, strategy), /* @__PURE__ */ new Date(), "pct");
+  const { weeks: _weeks, ...snapshot } = stats2;
   return { ...snapshot, ...evaluateCryptoBar(snapshot) };
 }
 async function getCryptoLiveToggles(userId) {
@@ -63438,8 +63440,8 @@ async function kalshiStrategyCloses(userId, strategy) {
   }));
 }
 async function getKalshiStrategyBar(userId, strategy) {
-  const stats = summarizeCloses(await kalshiStrategyCloses(userId, strategy), /* @__PURE__ */ new Date(), "r");
-  const { weeks: _weeks, ...snapshot } = stats;
+  const stats2 = summarizeCloses(await kalshiStrategyCloses(userId, strategy), /* @__PURE__ */ new Date(), "r");
+  const { weeks: _weeks, ...snapshot } = stats2;
   return { ...snapshot, ...evaluateKalshiBar(snapshot) };
 }
 async function getKalshiPerpArms(userId) {
@@ -64869,22 +64871,22 @@ function forwardStats(rows, frozenAtMs) {
   }
   return { n: n2, avgR, winRate: winRate2, activeDays, spanDays, tStat };
 }
-function forwardVerdict(stats, rule) {
-  if (stats.n < rule.targetN) {
-    return { verdict: "collecting", reasons: [`${stats.n}/${rule.targetN} forward closes`] };
+function forwardVerdict(stats2, rule) {
+  if (stats2.n < rule.targetN) {
+    return { verdict: "collecting", reasons: [`${stats2.n}/${rule.targetN} forward closes`] };
   }
   const reasons = [];
-  if (stats.avgR == null || stats.avgR < rule.minAvgR)
-    reasons.push(`forward avgR ${stats.avgR == null ? "\u2014" : stats.avgR.toFixed(2)} vs +${rule.minAvgR} floor`);
-  if (stats.winRate == null || stats.winRate < rule.minWinRate)
-    reasons.push(`forward win rate ${stats.winRate == null ? "\u2014" : Math.round(stats.winRate * 100) + "%"} vs ${Math.round(rule.minWinRate * 100)}% floor`);
-  if (stats.spanDays < rule.minSpanDays)
-    reasons.push(`forward span ${stats.spanDays.toFixed(1)}d vs ${rule.minSpanDays}d floor`);
-  if (stats.activeDays < rule.minActiveDays)
-    reasons.push(`forward active days ${stats.activeDays} vs ${rule.minActiveDays} floor`);
-  if (stats.tStat == null || stats.tStat < rule.zCrit)
-    reasons.push(`significance t=${stats.tStat == null ? "\u2014" : stats.tStat.toFixed(2)} vs deflated bar ${rule.zCrit.toFixed(2)} (trial-count adjusted)`);
-  return reasons.length ? { verdict: "failed", reasons } : { verdict: "proven", reasons: [`forward ${stats.n} closes, avgR +${(stats.avgR ?? 0).toFixed(2)}, t=${(stats.tStat ?? 0).toFixed(2)} clears deflated bar ${rule.zCrit.toFixed(2)}`] };
+  if (stats2.avgR == null || stats2.avgR < rule.minAvgR)
+    reasons.push(`forward avgR ${stats2.avgR == null ? "\u2014" : stats2.avgR.toFixed(2)} vs +${rule.minAvgR} floor`);
+  if (stats2.winRate == null || stats2.winRate < rule.minWinRate)
+    reasons.push(`forward win rate ${stats2.winRate == null ? "\u2014" : Math.round(stats2.winRate * 100) + "%"} vs ${Math.round(rule.minWinRate * 100)}% floor`);
+  if (stats2.spanDays < rule.minSpanDays)
+    reasons.push(`forward span ${stats2.spanDays.toFixed(1)}d vs ${rule.minSpanDays}d floor`);
+  if (stats2.activeDays < rule.minActiveDays)
+    reasons.push(`forward active days ${stats2.activeDays} vs ${rule.minActiveDays} floor`);
+  if (stats2.tStat == null || stats2.tStat < rule.zCrit)
+    reasons.push(`significance t=${stats2.tStat == null ? "\u2014" : stats2.tStat.toFixed(2)} vs deflated bar ${rule.zCrit.toFixed(2)} (trial-count adjusted)`);
+  return reasons.length ? { verdict: "failed", reasons } : { verdict: "proven", reasons: [`forward ${stats2.n} closes, avgR +${(stats2.avgR ?? 0).toFixed(2)}, t=${(stats2.tStat ?? 0).toFixed(2)} clears deflated bar ${rule.zCrit.toFixed(2)}`] };
 }
 function proofLabel(input) {
   if (input.cohortStatus === "proven") return "proven (forward)";
@@ -65053,12 +65055,12 @@ async function syncExperiments(userId, lanes) {
     }
     for (const c of cohorts) {
       if (c.status !== "collecting") continue;
-      const stats = forwardStats(
+      const stats2 = forwardStats(
         rowsByKey.get(`${c.lane}|${c.strategy}`) ?? [],
         new Date(c.frozenAt).getTime()
       );
-      const { verdict, reasons } = forwardVerdict(stats, c.rule);
-      c.stats = stats;
+      const { verdict, reasons } = forwardVerdict(stats2, c.rule);
+      c.stats = stats2;
       c.reasons = reasons;
       if (verdict !== "collecting") {
         c.status = verdict;
@@ -65067,19 +65069,19 @@ async function syncExperiments(userId, lanes) {
           `UPDATE brain_forward_cohorts
               SET status=$2, decided_at=now(), verdict_reasons=$3::jsonb, forward_stats=$4::jsonb
             WHERE id=$1 AND status='collecting'`,
-          [c.id, verdict, JSON.stringify(reasons), JSON.stringify(stats)]
+          [c.id, verdict, JSON.stringify(reasons), JSON.stringify(stats2)]
         );
         await pool.query(
           `UPDATE brain_experiment_trials
               SET status=$4, decided_at=now(), decision=$5, result=$6::jsonb
             WHERE user_id=$1 AND lane=$2 AND strategy=$3 AND kind='strategy_screen'
               AND decided_at IS NULL`,
-          [userId, c.lane, c.strategy, verdict, reasons.join(" \xB7 "), JSON.stringify(stats)]
+          [userId, c.lane, c.strategy, verdict, reasons.join(" \xB7 "), JSON.stringify(stats2)]
         );
       } else {
         await pool.query(
           `UPDATE brain_forward_cohorts SET forward_stats=$2::jsonb, verdict_reasons=$3::jsonb WHERE id=$1`,
-          [c.id, JSON.stringify(stats), JSON.stringify(reasons)]
+          [c.id, JSON.stringify(stats2), JSON.stringify(reasons)]
         );
       }
     }
@@ -65598,7 +65600,7 @@ async function getHy41Shadow(userId, days = 90) {
       const [surface, mode] = k2.split("|");
       const pairedRows = g.filter((r) => r.baseline_confirmed != null && r.hy_confirmed != null);
       const pct3 = (xs, f) => xs.length ? Math.round(xs.filter(f).length / xs.length * 1e3) / 10 : null;
-      const stats = {
+      const stats2 = {
         paired: pairedRows.length,
         decisive: g.filter((r) => r.decisive).length,
         jsonValidPct: pct3(g, (r) => r.json_valid && r.schema_valid),
@@ -65611,9 +65613,9 @@ async function getHy41Shadow(userId, days = 90) {
         p95Ms: percentile(g.map((r) => Number(r.latency_ms)).filter(Number.isFinite), 95),
         costCentsTotal: Math.round(g.reduce((s2, r) => s2 + Number(r.cost_cents || 0), 0) * 100) / 100
       };
-      stats.confirmInflationPp = stats.hyConfirmPct != null && stats.baseConfirmPct != null ? Math.round((stats.hyConfirmPct - stats.baseConfirmPct) * 10) / 10 : null;
+      stats2.confirmInflationPp = stats2.hyConfirmPct != null && stats2.baseConfirmPct != null ? Math.round((stats2.hyConfirmPct - stats2.baseConfirmPct) * 10) / 10 : null;
       const floor = HY41_SURFACES.find((s2) => s2.surface === surface)?.sampleFloor ?? HY41_MIN_PAIRED;
-      base.bySurface.push({ surface, mode, ...stats, verdict: hy41PassVerdict(stats, floor) });
+      base.bySurface.push({ surface, mode, ...stats2, verdict: hy41PassVerdict(stats2, floor) });
     }
     const nowMs = Date.now();
     const bySurf = /* @__PURE__ */ new Map();
@@ -76676,9 +76678,9 @@ async function analyzeToken(token, options = {}) {
   let recommendedSolAmount;
   if (kellyStats && portfolioSol > 0 && (signal === "STRONG_BUY" || signal === "BUY")) {
     const dexKey = (token.dexId || "").toLowerCase().split("_")[0];
-    const stats = kellyStats[dexKey];
-    if (stats) {
-      const solAmt = calculateSolKellySize(stats.wins, stats.losses, stats.totalGainPct, portfolioSol);
+    const stats2 = kellyStats[dexKey];
+    if (stats2) {
+      const solAmt = calculateSolKellySize(stats2.wins, stats2.losses, stats2.totalGainPct, portfolioSol);
       if (solAmt > 0) recommendedSolAmount = solAmt;
     }
   }
@@ -77708,8 +77710,8 @@ function computeAutoSolSize(state, dex, overrideStrategy, mode = "live") {
   const phaseMultiplier = getPhaseMultiplier(state.weeklyGoal.phase, state.weeklyGoal.winStreak);
   let fraction = strategy.baseFraction * phaseMultiplier;
   if (state.config.useKelly) {
-    const stats = state.kellyStats[dex] || { wins: 0, losses: 0, totalGainPct: 0 };
-    const kellySize2 = calculateSolKellySize2(stats.wins, stats.losses, stats.totalGainPct, portfolio);
+    const stats2 = state.kellyStats[dex] || { wins: 0, losses: 0, totalGainPct: 0 };
+    const kellySize2 = calculateSolKellySize2(stats2.wins, stats2.losses, stats2.totalGainPct, portfolio);
     if (kellySize2 > 0) {
       const kellyFrac = kellySize2 / portfolio;
       fraction = (fraction + kellyFrac) / 2;
@@ -78217,7 +78219,7 @@ async function evaluateShadowEntries(userId, state, scanResult) {
   const strategies = shadowStrategies();
   if (!strategies.length) return;
   const statsMod = await Promise.resolve().then(() => (init_sol_shadow_stats(), sol_shadow_stats_exports));
-  const stats = await statsMod.computeSolShadowStats(userId).catch(() => []);
+  const stats2 = await statsMod.computeSolShadowStats(userId).catch(() => []);
   const gateMod = await Promise.resolve().then(() => (init_shadow_lesson_gate(), shadow_lesson_gate_exports));
   const lessonVerdicts = gateMod.solShadowLessonsOn() ? await gateMod.getSolShadowLessonVerdicts(userId).catch(() => null) : null;
   const impMod = await Promise.resolve().then(() => (init_improvement_loop(), improvement_loop_exports));
@@ -78314,7 +78316,7 @@ async function evaluateShadowEntries(userId, state, scanResult) {
         costPct: pos.costPct ?? null,
         openedAt: now
       };
-      const advice = statsMod.adviceFor(stats, strat.id, {
+      const advice = statsMod.adviceFor(stats2, strat.id, {
         hour_utc: now.getUTCHours(),
         liquidity_usd: ctx.liquidityUsd,
         dex: dexKey,
@@ -78353,7 +78355,7 @@ async function evaluateShadowEntries(userId, state, scanResult) {
           const liqTier = (ctx.liquidityUsd ?? 0) >= 1e5 ? "deep-liquidity" : (ctx.liquidityUsd ?? 0) >= 25e3 ? "mid-liquidity" : "thin-liquidity";
           const buyTier = ctx.buyRatio1h == null ? "buyers-unknown" : ctx.buyRatio1h >= 0.6 ? "buyers-strong" : ctx.buyRatio1h >= 0.45 ? "buyers-even" : "buyers-weak";
           const bucket = `${liqTier}|${buyTier}`;
-          const own = stats.filter((s2) => s2.strategy === strat.id && s2.dim === "all");
+          const own = stats2.filter((s2) => s2.strategy === strat.id && s2.dim === "all");
           const rec = own[0];
           const mult = wm.sizeByEdgeMultiplier(rec ? { n: rec.n, winRate: rec.winRate, avgR: rec.medianNet / Math.max(1, pos.slPct || 10) } : null);
           if (wm.winMindActiveOn() && mult !== 1) {
@@ -85298,23 +85300,23 @@ async function computeFuturesContractSize(userId, cfg, accountBalance, riskPerTr
     return { contracts: qty, reasoning: `\u26A1 High Confidence Override: ${signalScore}/100 bypasses Brain Learning lock.` };
   }
   if (cfg.brainLearningMode) {
-    const stats = await storage.getFuturesEngineTradeStats(userId);
-    const brainLocked = stats.totalClosed < 10 || stats.winRate < 60;
+    const stats2 = await storage.getFuturesEngineTradeStats(userId);
+    const brainLocked = stats2.totalClosed < 10 || stats2.winRate < 60;
     if (brainLocked) {
-      return { contracts: 1, reasoning: `\u{1F9E0} Learning Mode: contracts locked at 1 (${stats.totalClosed}/10 trades, ${stats.winRate}%/60% WR).` };
+      return { contracts: 1, reasoning: `\u{1F9E0} Learning Mode: contracts locked at 1 (${stats2.totalClosed}/10 trades, ${stats2.winRate}%/60% WR).` };
     }
     if (cfg.useKellyCriterion) {
-      const fractionalKelly = stats.winRate / 100 * 0.25;
+      const fractionalKelly = stats2.winRate / 100 * 0.25;
       const kellyContracts = Math.max(baseContracts, Math.round(baseContracts * (1 + fractionalKelly)));
-      return { contracts: kellyContracts, reasoning: `\u{1F9E0} Brain unlocked (${stats.totalClosed} trades @ ${stats.winRate}% WR) + Kelly sizing.` };
+      return { contracts: kellyContracts, reasoning: `\u{1F9E0} Brain unlocked (${stats2.totalClosed} trades @ ${stats2.winRate}% WR) + Kelly sizing.` };
     }
-    return { contracts: baseContracts, reasoning: `\u{1F9E0} Brain unlocked (${stats.totalClosed} trades @ ${stats.winRate}% WR) \u2014 full risk sizing.` };
+    return { contracts: baseContracts, reasoning: `\u{1F9E0} Brain unlocked (${stats2.totalClosed} trades @ ${stats2.winRate}% WR) \u2014 full risk sizing.` };
   }
   if (cfg.useKellyCriterion) {
-    const stats = await storage.getFuturesEngineTradeStats(userId);
-    const fractionalKelly = stats.winRate / 100 * 0.25;
+    const stats2 = await storage.getFuturesEngineTradeStats(userId);
+    const fractionalKelly = stats2.winRate / 100 * 0.25;
     const kellyContracts = Math.max(baseContracts, Math.round(baseContracts * (1 + fractionalKelly)));
-    return { contracts: kellyContracts, reasoning: `Kelly sizing (${stats.winRate}% WR over ${stats.totalClosed} trades).` };
+    return { contracts: kellyContracts, reasoning: `Kelly sizing (${stats2.winRate}% WR over ${stats2.totalClosed} trades).` };
   }
   return { contracts: baseContracts, reasoning: "" };
 }
@@ -95545,6 +95547,155 @@ var init_direction_entry = __esm({
   }
 });
 
+// server/services/smc-mtf-ab.ts
+var smc_mtf_ab_exports = {};
+__export(smc_mtf_ab_exports, {
+  AB_ARMS: () => AB_ARMS,
+  armAdmits: () => armAdmits,
+  blockedByMtf: () => blockedByMtf,
+  blockedBySmc: () => blockedBySmc,
+  dedupeAbRows: () => dedupeAbRows,
+  getSmcMtfAb: () => getSmcMtfAb,
+  gradeAbArms: () => gradeAbArms,
+  htfStateOf: () => htfStateOf2,
+  scoreBand: () => scoreBand,
+  smcMtfAbHealth: () => smcMtfAbHealth,
+  smcMtfAbOn: () => smcMtfAbOn,
+  smcStateOf: () => smcStateOf
+});
+function htfStateOf2(r) {
+  const h = String(r.htfState || "").toLowerCase();
+  if (["aligned", "opposed", "neutral", "missing"].includes(h)) return h;
+  if (r.mtf === "aligned") return "aligned";
+  if (r.mtf === "disagreed") return "opposed";
+  return "missing";
+}
+function smcStateOf(r) {
+  const v2 = String(r.smcVerdict || "").toUpperCase();
+  if (v2 === "CONFIRM") return "confirm";
+  if (v2 === "PASS") return "pass";
+  if (v2 === "REQUIRE_BETTER_PRICE") return "neutral";
+  return "missing";
+}
+function scoreBand(score) {
+  if (score == null || !Number.isFinite(Number(score))) return "unknown";
+  const s2 = Number(score);
+  return s2 >= 88 ? "88+" : s2 >= 85 ? "85-87" : s2 >= 80 ? "80-84" : s2 >= 72 ? "72-79" : "<72";
+}
+function armAdmits(arm, r) {
+  if (r.disposition === "entered") return true;
+  if (arm === "current") return false;
+  if (arm === "smc_stamp") return blockedBySmc(r) && !blockedByMtf(r);
+  if (arm === "mtf_stamp") return blockedByMtf(r) && !blockedBySmc(r);
+  return blockedBySmc(r) || blockedByMtf(r);
+}
+function dedupeAbRows(rows) {
+  const rank = (r) => r.disposition === "entered" ? 0 : r.outcomeR != null ? 1 : r.disposition === "blocked" ? 2 : 3;
+  const best = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    const k2 = [r.symbol, r.direction, r.day].join("|");
+    const cur = best.get(k2);
+    if (!cur || rank(r) < rank(cur)) best.set(k2, r);
+  }
+  return Array.from(best.values());
+}
+function gradeAbArms(rows) {
+  const deduped = dedupeAbRows(rows);
+  const arms = AB_ARMS.map((arm) => {
+    const admitted = deduped.filter((r) => armAdmits(arm, r));
+    const freed = arm === "current" ? [] : admitted.filter((r) => r.disposition !== "entered");
+    return { arm, ...stats(admitted), freed: stats(freed) };
+  });
+  const split = (key) => {
+    const groups = /* @__PURE__ */ new Map();
+    for (const r of deduped) groups.set(key(r), [...groups.get(key(r)) || [], r]);
+    return Array.from(groups.entries()).map(([cell, rs]) => ({
+      cell,
+      ...stats(rs),
+      floorMet: rs.filter((r) => r.outcomeR != null).length >= STAMP_MIN_CELL,
+      blockedSmc: rs.filter(blockedBySmc).length,
+      blockedMtf: rs.filter(blockedByMtf).length
+    })).sort((a, b2) => b2.n - a.n);
+  };
+  return {
+    population: deduped.length,
+    arms,
+    byScore: split((r) => scoreBand(r.score)),
+    byHtf: split(htfStateOf2),
+    bySmc: split(smcStateOf)
+  };
+}
+async function getSmcMtfAb(userId, days = 90) {
+  const d = Math.max(1, Math.min(180, days));
+  const empty = gradeAbArms([]);
+  const out = {
+    enabled: smcMtfAbOn(),
+    windowDays: d,
+    lane: "fx",
+    floors: { cell: STAMP_MIN_CELL, arm: STAMP_MIN_ARM },
+    ...empty,
+    verdict: "No FX candidate stamps yet \u2014 honest zero. Tape fills London/NY.",
+    note: "Same FX candidates four ways: current gates, SMC stamp-only, MTF stamp-only, both stamp-only. Deduped symbol/direction/day, would-be R graded, floors cell 30 / arm 50. Shadow only \u2014 no gate/88/live/auto/sizing/pool moves. SMC_MTF_AB=off kills."
+  };
+  if (!out.enabled) return out;
+  try {
+    await ensureCandidateStampTables();
+    await gradeCandidateStamps(userId, d).catch(() => 0);
+    const r = await pool.query(
+      `SELECT symbol, direction, to_char(day,'YYYY-MM-DD') AS day, disposition,
+              binding_gate AS "bindingGate", mtf, score, outcome_r AS "outcomeR",
+              packs->'smc'->>'verdict' AS "smcVerdict",
+              packs->'smc'->>'htfState' AS "htfState"
+         FROM candidate_stamps
+        WHERE user_id=$1 AND lane='fx'
+          AND stamped_at > now() - ($2 || ' days')::interval
+        ORDER BY stamped_at DESC LIMIT 5000`,
+      [userId, String(d)]
+    );
+    Object.assign(out, gradeAbArms(r.rows));
+    if (out.population > 0) {
+      const both = out.arms.find((a) => a.arm === "both_stamp");
+      out.verdict = `${out.population} deduped FX candidates graded four ways. Both-stamp arm would free ${both.freed.n} blocked (${both.freed.graded} graded, avg ${both.freed.avgR == null ? "\u2014" : both.freed.avgR.toFixed(2) + "R"}). Arms claim nothing under ${STAMP_MIN_ARM} graded / cells under ${STAMP_MIN_CELL}.`;
+    }
+  } catch {
+  }
+  return out;
+}
+function smcMtfAbHealth() {
+  return {
+    enabled: smcMtfAbOn(),
+    lane: "fx",
+    arms: AB_ARMS,
+    floors: { cell: STAMP_MIN_CELL, arm: STAMP_MIN_ARM },
+    note: "SMC + MTF shadow A/B grader: same FX candidates current/SMC-stamp/MTF-stamp/both-stamp, deduped would-be R, score/HTF/SMC splits floors 30/50 \u2014 shadow only, gates/88/live/auto/sizing/pool untouched, SMC_MTF_AB=off kills"
+  };
+}
+var smcMtfAbOn, AB_ARMS, gateIs, blockedBySmc, blockedByMtf, stats;
+var init_smc_mtf_ab = __esm({
+  "server/services/smc-mtf-ab.ts"() {
+    "use strict";
+    init_db();
+    init_candidate_stamps();
+    smcMtfAbOn = () => process.env.SMC_MTF_AB !== "off";
+    AB_ARMS = ["current", "smc_stamp", "mtf_stamp", "both_stamp"];
+    gateIs = (r, re) => re.test(String(r.bindingGate || "").toLowerCase());
+    blockedBySmc = (r) => r.disposition === "blocked" && (gateIs(r, /smc|structure.*veto|pass_veto/) || smcStateOf(r) === "pass");
+    blockedByMtf = (r) => r.disposition === "blocked" && (gateIs(r, /mtf|h1.*h4|htf/) || htfStateOf2(r) === "opposed");
+    stats = (rows) => {
+      const graded = rows.filter((r) => r.outcomeR != null && Number.isFinite(Number(r.outcomeR)));
+      const avgR = graded.length ? graded.reduce((a, r) => a + Number(r.outcomeR), 0) / graded.length : null;
+      return {
+        n: rows.length,
+        graded: graded.length,
+        winRate: graded.length ? graded.filter((r) => Number(r.outcomeR) > 0).length / graded.length : null,
+        avgR,
+        totalR: graded.length ? graded.reduce((a, r) => a + Number(r.outcomeR), 0) : null,
+        floorMet: graded.length >= STAMP_MIN_ARM
+      };
+    };
+  }
+});
+
 // server/services/abba-shadow-studies.ts
 var abba_shadow_studies_exports = {};
 __export(abba_shadow_studies_exports, {
@@ -98789,7 +98940,7 @@ function replayMasteryLines(decisions) {
   return formatMasteryLines(slices);
 }
 function computeReplayResults(decisions) {
-  const stats = (rows) => {
+  const stats2 = (rows) => {
     const trades = rows.length;
     const wins = rows.filter((r) => r.result === "WIN").length;
     const totalR = rows.reduce((a, r) => a + (Number(r.r_multiple) || 0), 0);
@@ -98806,7 +98957,7 @@ function computeReplayResults(decisions) {
   const blockedBy = (m) => resolvedTrades.filter((d) => d.model === m && d.old_rules_blocked).length;
   return {
     simulation: true,
-    perModel: { M1: stats(byModel("M1")), M2: stats(byModel("M2")) },
+    perModel: { M1: stats2(byModel("M1")), M2: stats2(byModel("M2")) },
     propSim: {
       M1: propSimulate(byModel("M1").map((d) => ({ ...d, created_at: d.hour_at ?? d.created_at }))),
       M2: propSimulate(byModel("M2").map((d) => ({ ...d, created_at: d.hour_at ?? d.created_at })))
@@ -103667,7 +103818,7 @@ function sanitizeBacktestInput(raw) {
       exitIndex: Number.isFinite(Number(t.exitIndex)) ? Number(t.exitIndex) : void 0
     });
   }
-  const stats = {};
+  const stats2 = {};
   if (raw.stats && typeof raw.stats === "object") {
     for (const k2 of [
       "totalTrades",
@@ -103683,10 +103834,10 @@ function sanitizeBacktestInput(raw) {
       "barsUsed"
     ]) {
       const n2 = Number(raw.stats[k2]);
-      stats[k2] = raw.stats[k2] == null || !Number.isFinite(n2) ? null : n2;
+      stats2[k2] = raw.stats[k2] == null || !Number.isFinite(n2) ? null : n2;
     }
   }
-  return { stats, trades };
+  return { stats: stats2, trades };
 }
 function diagnoseBacktest(spec, bt) {
   const trades = bt.trades;
@@ -107709,7 +107860,7 @@ async function getHostResults(userId) {
   }
   const events = [];
   for (const r of regs) {
-    const [stats] = await safe2(pool.query(
+    const [stats2] = await safe2(pool.query(
       `SELECT count(*) FILTER (WHERE role='attendee' OR role IS NULL)::int AS registered,
               count(*) FILTER (WHERE status='attended')::int AS attended,
               avg(rating)::float AS rating
@@ -107721,9 +107872,9 @@ async function getHostResults(userId) {
       title: r.title,
       start: r.scheduled_date,
       status: r.status,
-      registered: stats?.registered ?? 0,
-      attended: stats?.attended ?? 0,
-      rating: stats?.rating ?? null,
+      registered: stats2?.registered ?? 0,
+      attended: stats2?.attended ?? 0,
+      rating: stats2?.rating ?? null,
       tokens: r.tokens_earned ?? 0
     });
   }
@@ -119597,6 +119748,19 @@ var GUARD_EXPLAINERS = [
     ]
   },
   {
+    id: "smc-mtf-ab",
+    title: "SMC + MTF A/B Grader",
+    engines: ["fx"],
+    reading: "choking",
+    scenes: [
+      { caption: "Two bouncers stack on FX: SMC structure veto and MTF timeframe disagreement.", visual: "split" },
+      { caption: "Same candidates grade four ways: current gates, each bouncer stamp-only, both stamp-only.", visual: "scales" },
+      { caption: "Stamp-only means bouncer watches and writes, never turns the trade away in that arm.", visual: "stamp" },
+      { caption: "Freed trades show winners stolen or losers stopped, by score, timeframe, and SMC read.", visual: "ticket" },
+      { caption: "Proof is fifty graded per arm, thirty per cell. No gate loosens on this panel alone.", visual: "bar" }
+    ]
+  },
+  {
     id: "asian-shadow",
     title: "Asian Shadow",
     engines: ["fx"],
@@ -123446,15 +123610,15 @@ async function cryptoPerpsPanel(userId) {
       at: iso(r.created_at)
     }));
     let lastActivityAt = feed[0]?.at ?? null;
-    const stats = [];
+    const stats2 = [];
     try {
       const hb2 = await pool.query(`SELECT tick_at, phase, last_error FROM crypto_engine_heartbeat WHERE id = 1`);
       const row = hb2.rows[0];
       if (row) {
         const tick3 = iso(row.tick_at);
         if (tick3 && (!lastActivityAt || tick3 > lastActivityAt)) lastActivityAt = tick3;
-        if (row.phase) stats.push({ label: "Worker phase", value: String(row.phase) });
-        if (row.last_error) stats.push({ label: "Last worker error", value: truncate(row.last_error, 100) ?? "" });
+        if (row.phase) stats2.push({ label: "Worker phase", value: String(row.phase) });
+        if (row.last_error) stats2.push({ label: "Last worker error", value: truncate(row.last_error, 100) ?? "" });
       }
     } catch {
     }
@@ -123463,7 +123627,7 @@ async function cryptoPerpsPanel(userId) {
       ...base,
       lastActivityAt,
       feed,
-      stats,
+      stats: stats2,
       emptyNote: has2 ? null : "No engine decisions logged yet \u2014 the perps engine has not scanned since this server started."
     }, has2);
   } catch {
@@ -123585,7 +123749,7 @@ async function fxPanel(userId) {
         WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1`
     );
     const decCount = await safe3(`SELECT count(*)::int AS n, max(created_at) AS last_at FROM fx_decision_shadow WHERE user_id = $1`);
-    const stats = [
+    const stats2 = [
       { label: "Brain shadow", value: shadowEnabled ? "ON \u2014 every block rule practices in shadow" : "OFF in engine settings \u2014 blocks teach nothing until re-enabled" },
       { label: "Last block shadowed", value: lastBlock[0] ? `${lastBlock[0].symbol} ${lastBlock[0].direction ?? ""} (${lastBlock[0].block_rule ?? lastBlock[0].source ?? "brain"}) ${iso(lastBlock[0].created_at) ?? ""}`.trim() : "none yet \u2014 no blocked entry has opened a shadow" },
       { label: "Decision shadow rows", value: `${decCount[0]?.n ?? 0}${decCount[0]?.last_at ? ` (latest ${iso(decCount[0].last_at)})` : ""}` }
@@ -123601,7 +123765,7 @@ async function fxPanel(userId) {
       lastActivityAt: lastAt,
       totals,
       books: [book, decBook, outBook],
-      stats,
+      stats: stats2,
       emptyNote: has2 ? null : `No FX practice results yet. Brain shadow is ${shadowEnabled ? "ON" : "OFF"}; decision book has ${decCount[0]?.n ?? 0} rows. If the engine is scanning and blocking, shadows should appear here \u2014 an empty book with a running engine means wiring, not "nothing blocked".`
     }, has2);
   } catch {
@@ -123657,13 +123821,13 @@ async function brainPanel(userId) {
     }
     items.sort((a, b2) => b2._t - a._t);
     const feed = items.slice(0, 6).map(({ _t, ...rest }) => rest);
-    const stats = [];
+    const stats2 = [];
     try {
       const c = await pool.query(
         `SELECT count(*)::int AS n FROM shadow_lesson_blocks WHERE user_id = $1 AND created_at > now() - interval '7 days'`,
         [userId]
       );
-      stats.push({ label: "Lesson blocks, last 7 days", value: String(c.rows[0]?.n ?? 0) });
+      stats2.push({ label: "Lesson blocks, last 7 days", value: String(c.rows[0]?.n ?? 0) });
     } catch {
     }
     try {
@@ -123671,7 +123835,7 @@ async function brainPanel(userId) {
         `SELECT count(*)::int AS n FROM brain_shadow_trades WHERE user_id = $1 AND status = 'open'`,
         [userId]
       );
-      stats.push({ label: "Brain shadow trades open now", value: String(c.rows[0]?.n ?? 0) });
+      stats2.push({ label: "Brain shadow trades open now", value: String(c.rows[0]?.n ?? 0) });
     } catch {
     }
     const lastActivityAt = feed[0]?.at ?? null;
@@ -123680,7 +123844,7 @@ async function brainPanel(userId) {
       ...base,
       lastActivityAt,
       feed,
-      stats,
+      stats: stats2,
       emptyNote: has2 ? null : "Nothing learned yet on this fresh start \u2014 the brain files its first lesson the first time a lane blocks or scores a trade."
     }, has2);
     return p2;
@@ -124317,8 +124481,8 @@ router5.get("/campaigns", requireAgentCenterAccess, async (req, res2) => {
     }
     const daysRaw = Number(req.query.days ?? 30);
     const days = [7, 30, 90].includes(daysRaw) ? daysRaw : 30;
-    const stats = await getCampaignStats(days);
-    res2.json({ ...stats, links: EARN_YOUR_WAY_LINKS });
+    const stats2 = await getCampaignStats(days);
+    res2.json({ ...stats2, links: EARN_YOUR_WAY_LINKS });
   } catch (err) {
     console.error("[agent-center campaigns]", err);
     res2.status(500).json({ error: "Failed to load campaign numbers" });
@@ -124331,8 +124495,8 @@ router5.get("/seminar", requireAgentCenterAccess, async (req, res2) => {
     if (!access?.isAdmin) {
       return res2.status(403).json({ error: "Seminar numbers are admin-only" });
     }
-    const stats = await getSeminarStats();
-    res2.json(stats);
+    const stats2 = await getSeminarStats();
+    res2.json(stats2);
   } catch (err) {
     console.error("[agent-center seminar]", err);
     res2.status(500).json({ error: "Failed to load seminar numbers" });
@@ -128271,6 +128435,14 @@ async function registerRoutes(app2, existingServer) {
         try {
           const { blueprintHealth: blueprintHealth2 } = await Promise.resolve().then(() => (init_candidate_stamps(), candidate_stamps_exports));
           return blueprintHealth2();
+        } catch {
+          return null;
+        }
+      })(),
+      smcMtfAb: await (async () => {
+        try {
+          const { smcMtfAbHealth: smcMtfAbHealth2 } = await Promise.resolve().then(() => (init_smc_mtf_ab(), smc_mtf_ab_exports));
+          return smcMtfAbHealth2();
         } catch {
           return null;
         }
@@ -134527,44 +134699,44 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
               sellLosses: 0
             };
           }
-          const stats = symbolStats[sym2];
+          const stats2 = symbolStats[sym2];
           const isWin = trade.profit > 0;
           const isLoss = trade.profit < 0;
           const isBuy = trade.direction === "BUY";
           const hour2 = trade.closeHour || 0;
           const day = trade.closeDay || 0;
-          if (!stats.hourlyTrades[hour2]) stats.hourlyTrades[hour2] = { wins: 0, losses: 0 };
-          if (!stats.dailyTrades[day]) stats.dailyTrades[day] = { wins: 0, losses: 0 };
+          if (!stats2.hourlyTrades[hour2]) stats2.hourlyTrades[hour2] = { wins: 0, losses: 0 };
+          if (!stats2.dailyTrades[day]) stats2.dailyTrades[day] = { wins: 0, losses: 0 };
           if (isWin) {
-            stats.wins++;
-            stats.avgWinPL += trade.profit;
-            if (isBuy) stats.buyWins++;
-            else stats.sellWins++;
-            stats.hourlyTrades[hour2].wins++;
-            stats.dailyTrades[day].wins++;
+            stats2.wins++;
+            stats2.avgWinPL += trade.profit;
+            if (isBuy) stats2.buyWins++;
+            else stats2.sellWins++;
+            stats2.hourlyTrades[hour2].wins++;
+            stats2.dailyTrades[day].wins++;
           } else if (isLoss) {
-            stats.losses++;
-            stats.avgLossPL += trade.profit;
-            if (isBuy) stats.buyLosses++;
-            else stats.sellLosses++;
-            stats.hourlyTrades[hour2].losses++;
-            stats.dailyTrades[day].losses++;
+            stats2.losses++;
+            stats2.avgLossPL += trade.profit;
+            if (isBuy) stats2.buyLosses++;
+            else stats2.sellLosses++;
+            stats2.hourlyTrades[hour2].losses++;
+            stats2.dailyTrades[day].losses++;
           }
         }
         const recommendations = {};
-        for (const [sym2, stats] of Object.entries(symbolStats)) {
-          const totalTrades = stats.wins + stats.losses;
+        for (const [sym2, stats2] of Object.entries(symbolStats)) {
+          const totalTrades = stats2.wins + stats2.losses;
           if (totalTrades < 3) continue;
-          const winRate2 = stats.wins / totalTrades;
-          const avgWin = stats.wins > 0 ? stats.avgWinPL / stats.wins : 0;
-          const avgLoss = stats.losses > 0 ? Math.abs(stats.avgLossPL / stats.losses) : 0;
-          const buyWinRate = stats.buyWins / Math.max(1, stats.buyWins + stats.buyLosses);
-          const sellWinRate = stats.sellWins / Math.max(1, stats.sellWins + stats.sellLosses);
+          const winRate2 = stats2.wins / totalTrades;
+          const avgWin = stats2.wins > 0 ? stats2.avgWinPL / stats2.wins : 0;
+          const avgLoss = stats2.losses > 0 ? Math.abs(stats2.avgLossPL / stats2.losses) : 0;
+          const buyWinRate = stats2.buyWins / Math.max(1, stats2.buyWins + stats2.buyLosses);
+          const sellWinRate = stats2.sellWins / Math.max(1, stats2.sellWins + stats2.sellLosses);
           let directionBias = 0;
           if (buyWinRate < 0.35 && sellWinRate > 0.5) directionBias = 2;
           else if (sellWinRate < 0.35 && buyWinRate > 0.5) directionBias = 1;
           const avoidHours = [];
-          for (const [hour2, hourData] of Object.entries(stats.hourlyTrades)) {
+          for (const [hour2, hourData] of Object.entries(stats2.hourlyTrades)) {
             const hData = hourData;
             const hTotal = hData.wins + hData.losses;
             if (hTotal >= 3) {
@@ -134574,7 +134746,7 @@ Analyze if the market direction has changed. Respond with ONLY valid JSON:
           }
           const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
           const avoidDays = [];
-          for (const [day, dayData] of Object.entries(stats.dailyTrades)) {
+          for (const [day, dayData] of Object.entries(stats2.dailyTrades)) {
             const dData = dayData;
             const dTotal = dData.wins + dData.losses;
             if (dTotal >= 3) {
@@ -140820,7 +140992,7 @@ Return this EXACT JSON (no markdown, no commentary):
       ctx.textAlign = "center";
       ctx.fillText(`${weeklyProgress}% of weekly goal`, W / 2, y + 25);
       y += 62;
-      const stats = [
+      const stats2 = [
         { label: "Session P&L", value: `${pnlSession >= 0 ? "+" : ""}$${pnlSession.toFixed(2)}`, color: pnlSession >= 0 ? "#22c55e" : "#ef4444" },
         { label: "Weekly Target", value: `$${weeklyGoal.toLocaleString()}`, color: "#f97316" },
         { label: "Signals Fired", value: `${signalsGenerated}`, color: "#a78bfa" },
@@ -140828,7 +141000,7 @@ Return this EXACT JSON (no markdown, no commentary):
       ];
       const boxW = (W - 120 - 30) / 2;
       const boxH = 96;
-      stats.forEach((s2, i) => {
+      stats2.forEach((s2, i) => {
         const col = i % 2, row = Math.floor(i / 2);
         const bx = 60 + col * (boxW + 30), by = y + row * (boxH + 14);
         ctx.fillStyle = "#0f1f3a";
@@ -145983,14 +146155,14 @@ Respond with ONLY valid JSON:
         source: "wizard_strategy",
         strategyName: strat.name
       }));
-      const stats = computeListingStats2(rows);
+      const stats2 = computeListingStats2(rows);
       const layer = isShadow ? brain.shadow : brain.live;
       const rRows = rows.filter((r) => r.rMultiple != null && isFinite(Number(r.rMultiple)));
       const avgR = rRows.length ? rRows.reduce((a, r) => a + Number(r.rMultiple), 0) / rRows.length : layer.avgR ?? null;
       const proofLabel2 = isShadow ? "Proven in shadow" : "Proven live";
       const title = String(req.body?.title || `${strat.name} \u2014 ${proofLabel2}`);
       const description = String(req.body?.description || `${proofLabel2}: the custom strategy "${strat.name}" (${strat.spec.symbol} ${strat.spec.timeframe}), built in the Strategy Studio. ${layer.trades} ${isShadow ? "shadow (virtual)" : "live"} trades, ${layer.winRate != null ? Math.round(layer.winRate * 100) : "\u2014"}% win rate${avgR != null ? `, avg ${avgR >= 0 ? "+" : ""}${Number(avgR).toFixed(2)}R` : ""}. ${strat.spec.source === "engine" ? "Engine-native strategy: buyers receive its outcome record merged into their brain (it has no deployable spec)." : "Buyers receive their own copy of this strategy, ready to deploy to Shadow or to their own accounts."} Backtest results inform the profile but are never the proof.`);
-      const price = clampPrice2(Number(req.body?.priceVedd ?? stats.suggestedPriceVedd));
+      const price = clampPrice2(Number(req.body?.priceVedd ?? stats2.suggestedPriceVedd));
       const monthlyRaw = req.body?.priceVeddMonthly;
       let monthlyPrice = null;
       if (monthlyRaw !== void 0) {
@@ -146014,14 +146186,14 @@ Respond with ONLY valid JSON:
         description,
         priceVedd: price,
         priceVeddMonthly: monthlyPrice,
-        suggestedPriceVedd: stats.suggestedPriceVedd,
+        suggestedPriceVedd: stats2.suggestedPriceVedd,
         snapshotData: rows,
-        tradeCount: stats.tradeCount,
-        distinctPairs: stats.distinctPairs,
-        ageDays: stats.ageDays,
-        winRate: stats.winRate,
-        oldestTradeAt: stats.oldestTradeAt,
-        newestTradeAt: stats.newestTradeAt
+        tradeCount: stats2.tradeCount,
+        distinctPairs: stats2.distinctPairs,
+        ageDays: stats2.ageDays,
+        winRate: stats2.winRate,
+        oldestTradeAt: stats2.oldestTradeAt,
+        newestTradeAt: stats2.newestTradeAt
       });
       if (cloneable) {
         try {
@@ -146032,7 +146204,7 @@ Respond with ONLY valid JSON:
             sourceStrategyId: strategyId,
             spec: strat.spec,
             proofType,
-            proofStats: { trades: stats.tradeCount, winRate: stats.winRate, avgR, netR: layer.netR ?? null, netPnl: layer.netPnl ?? null }
+            proofStats: { trades: stats2.tradeCount, winRate: stats2.winRate, avgR, netR: layer.netR ?? null, netPnl: layer.netPnl ?? null }
           });
         } catch (pkgErr) {
           await storage.deactivateBrainListing(listing.id).catch(() => {
@@ -146043,7 +146215,7 @@ Respond with ONLY valid JSON:
       await recordWizardBrain2(userId, strategyId, { listingId: listing.id });
       const { snapshotData: _omit, ...safe3 } = listing;
       return res2.status(201).json({
-        listing: { ...safe3, marketplaceProof: { kind: "strategy", proofType, tradeCount: stats.tradeCount, winRate: stats.winRate, avgR, strategyId } },
+        listing: { ...safe3, marketplaceProof: { kind: "strategy", proofType, tradeCount: stats2.tradeCount, winRate: stats2.winRate, avgR, strategyId } },
         brain
       });
     } catch (err) {
@@ -146263,7 +146435,7 @@ Respond with ONLY valid JSON:
         const stdDev = Math.sqrt(variance);
         sharpeRatio = stdDev > 0 ? mean / stdDev * Math.sqrt(252 / pd) : 0;
       }
-      const stats = {
+      const stats2 = {
         totalTrades,
         wins,
         losses,
@@ -146277,7 +146449,7 @@ Respond with ONLY valid JSON:
         avgLossPct
       };
       return res2.json({
-        stats,
+        stats: stats2,
         tradeLog: tradeLog.slice(-50),
         pair,
         strategyMode,
@@ -148134,6 +148306,10 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         const { getBlueprint: getBlueprint2 } = await Promise.resolve().then(() => (init_candidate_stamps(), candidate_stamps_exports));
         return res2.json({ blueprint: await getBlueprint2(req.user.id, Number(req.query.days) || 90, String(req.query.lane || "") || void 0) });
       }
+      if (String(req.query.view || "") === "smc-mtf-ab") {
+        const { getSmcMtfAb: getSmcMtfAb2 } = await Promise.resolve().then(() => (init_smc_mtf_ab(), smc_mtf_ab_exports));
+        return res2.json({ smcMtfAb: await getSmcMtfAb2(req.user.id, Number(req.query.days) || 90) });
+      }
       if (String(req.query.view || "") === "candidate-stamps") {
         const { getCandidateStamps: getCandidateStamps2 } = await Promise.resolve().then(() => (init_candidate_stamps(), candidate_stamps_exports));
         return res2.json({ candidateStamps: await getCandidateStamps2(req.user.id, Number(req.query.days) || 90) });
@@ -149303,9 +149479,9 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
     }
     try {
       const userId = req.user.id;
-      let stats = await storage.getAmbassadorContentStats(userId);
-      if (!stats) {
-        stats = await storage.createAmbassadorContentStats({
+      let stats2 = await storage.getAmbassadorContentStats(userId);
+      if (!stats2) {
+        stats2 = await storage.createAmbassadorContentStats({
           userId,
           currentDay: 1,
           completedDays: 0,
@@ -149316,7 +149492,7 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
           journeyStartedAt: null
         });
       }
-      res2.json(stats);
+      res2.json(stats2);
     } catch (err) {
       res2.status(500).json({ error: err instanceof Error ? err.message : "Unknown error" });
     }
@@ -149349,8 +149525,8 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         return res2.status(404).json({ error: "Lesson not found" });
       }
       const userProgress = await storage.getAmbassadorDayProgress(userId, dayNumber2);
-      const stats = await storage.getAmbassadorContentStats(userId);
-      const currentDay = stats?.currentDay || 1;
+      const stats2 = await storage.getAmbassadorContentStats(userId);
+      const currentDay = stats2?.currentDay || 1;
       const isUnlocked = dayNumber2 === 1 || dayNumber2 <= currentDay;
       res2.json({
         lesson,
@@ -149366,8 +149542,8 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
     try {
       const dayNumber2 = parseInt(req.params.dayNumber);
       if (isNaN(dayNumber2) || dayNumber2 < 1 || dayNumber2 > 44) return res2.status(400).json({ error: "Invalid day number (1-44)" });
-      const stats = await storage.getAmbassadorContentStats(req.user.id);
-      const currentDay = stats?.currentDay || 1;
+      const stats2 = await storage.getAmbassadorContentStats(req.user.id);
+      const currentDay = stats2?.currentDay || 1;
       if (!(dayNumber2 === 1 || dayNumber2 <= currentDay)) return res2.status(403).json({ error: "Day locked" });
       const { ambassadorContentCurriculum: ambassadorContentCurriculum2 } = await Promise.resolve().then(() => (init_ambassador_content_data(), ambassador_content_data_exports));
       const lesson = ambassadorContentCurriculum2.find((l) => l.dayNumber === dayNumber2);
@@ -149392,9 +149568,9 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       if (isNaN(dayNumber2) || dayNumber2 < 1 || dayNumber2 > 44) {
         return res2.status(400).json({ error: "Invalid day number (1-44)" });
       }
-      let stats = await storage.getAmbassadorContentStats(userId);
-      if (!stats) {
-        stats = await storage.createAmbassadorContentStats({
+      let stats2 = await storage.getAmbassadorContentStats(userId);
+      if (!stats2) {
+        stats2 = await storage.createAmbassadorContentStats({
           userId,
           currentDay: 1,
           completedDays: 0,
@@ -149405,7 +149581,7 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
           journeyStartedAt: /* @__PURE__ */ new Date()
         });
       }
-      if (dayNumber2 > stats.currentDay) {
+      if (dayNumber2 > stats2.currentDay) {
         return res2.status(403).json({ error: "Day not yet unlocked" });
       }
       const progress2 = await storage.upsertAmbassadorDayProgress(userId, dayNumber2, {
@@ -149535,9 +149711,9 @@ Format your response as JSON with exactly these keys:
       if (!lesson) {
         return res2.status(404).json({ error: "Lesson not found" });
       }
-      let stats = await storage.getAmbassadorContentStats(userId);
-      if (!stats) {
-        stats = await storage.createAmbassadorContentStats({
+      let stats2 = await storage.getAmbassadorContentStats(userId);
+      if (!stats2) {
+        stats2 = await storage.createAmbassadorContentStats({
           userId,
           currentDay: 1,
           completedDays: 0,
@@ -149548,7 +149724,7 @@ Format your response as JSON with exactly these keys:
           journeyStartedAt: /* @__PURE__ */ new Date()
         });
       }
-      if (dayNumber2 > stats.currentDay) {
+      if (dayNumber2 > stats2.currentDay) {
         return res2.status(403).json({ error: "Day not yet unlocked" });
       }
       const existingProgress = await storage.getAmbassadorDayProgress(userId, dayNumber2);
@@ -149582,14 +149758,14 @@ Format your response as JSON with exactly these keys:
         customContent: customContent || null,
         tokensEarned
       });
-      const isConsecutive = stats.lastCompletedAt ? (/* @__PURE__ */ new Date()).getTime() - new Date(stats.lastCompletedAt).getTime() < 48 * 60 * 60 * 1e3 : true;
-      const newStreak = isConsecutive ? stats.currentStreak + 1 : 1;
-      const newLongestStreak = Math.max(newStreak, stats.longestStreak);
-      const newCurrentDay = dayNumber2 === stats.currentDay ? Math.min(dayNumber2 + 1, 44) : Math.max(stats.currentDay, dayNumber2 + 1);
+      const isConsecutive = stats2.lastCompletedAt ? (/* @__PURE__ */ new Date()).getTime() - new Date(stats2.lastCompletedAt).getTime() < 48 * 60 * 60 * 1e3 : true;
+      const newStreak = isConsecutive ? stats2.currentStreak + 1 : 1;
+      const newLongestStreak = Math.max(newStreak, stats2.longestStreak);
+      const newCurrentDay = dayNumber2 === stats2.currentDay ? Math.min(dayNumber2 + 1, 44) : Math.max(stats2.currentDay, dayNumber2 + 1);
       const updatedStats = await storage.updateAmbassadorContentStats(userId, {
         currentDay: newCurrentDay,
-        completedDays: stats.completedDays + 1,
-        totalTokensEarned: stats.totalTokensEarned + tokensEarned,
+        completedDays: stats2.completedDays + 1,
+        totalTokensEarned: stats2.totalTokensEarned + tokensEarned,
         currentStreak: newStreak,
         longestStreak: newLongestStreak,
         lastCompletedAt: /* @__PURE__ */ new Date(),
@@ -149841,11 +150017,11 @@ Generate a JSON object with:
         proofUrl,
         tokensEarned: challenge.tokenReward
       });
-      const stats = await storage.getAmbassadorContentStats(userId);
-      if (stats) {
+      const stats2 = await storage.getAmbassadorContentStats(userId);
+      if (stats2) {
         await storage.updateAmbassadorContentStats(userId, {
           // Single source of truth — must match the VEDD reward enqueued below.
-          totalTokensEarned: stats.totalTokensEarned + TOKEN_REWARDS.challenge_completion
+          totalTokensEarned: stats2.totalTokensEarned + TOKEN_REWARDS.challenge_completion
         });
       }
       let veddRewardResult = null;
@@ -150101,10 +150277,10 @@ Generate a JSON object with:
         attendedAt: /* @__PURE__ */ new Date(),
         tokensEarned
       });
-      const stats = await storage.getAmbassadorContentStats(userId);
-      if (stats) {
+      const stats2 = await storage.getAmbassadorContentStats(userId);
+      if (stats2) {
         await storage.updateAmbassadorContentStats(userId, {
-          totalTokensEarned: stats.totalTokensEarned + tokensEarned
+          totalTokensEarned: stats2.totalTokensEarned + tokensEarned
         });
       }
       res2.json({ success: true, tokensEarned });
@@ -150770,10 +150946,10 @@ Generate a breakdown with 3-5 actionable steps. Return JSON: {
         tokensEarned: challenge.tokenReward,
         completedAt: /* @__PURE__ */ new Date()
       });
-      const stats = await storage.getAmbassadorContentStats(userId);
-      if (stats) {
+      const stats2 = await storage.getAmbassadorContentStats(userId);
+      if (stats2) {
         await storage.updateAmbassadorContentStats(userId, {
-          totalTokensEarned: (stats.totalTokensEarned || 0) + challenge.tokenReward
+          totalTokensEarned: (stats2.totalTokensEarned || 0) + challenge.tokenReward
         });
       }
       await storage.updateChallengeSession(userId, challengeId, { tokensClaimed: true });
@@ -150877,11 +151053,11 @@ Generate an agenda with timing, topics, and hosting tips. Return JSON: {
       } else if (existingReg.role === "attendee") {
         await storage.updateEventRegistration(userId, eventId, { role: "host" });
       }
-      const stats = await storage.getAmbassadorContentStats(userId);
-      if (stats) {
+      const stats2 = await storage.getAmbassadorContentStats(userId);
+      if (stats2) {
         await storage.updateAmbassadorContentStats(userId, {
           // Single source of truth — must match the VEDD reward enqueued below.
-          totalTokensEarned: (stats.totalTokensEarned || 0) + TOKEN_REWARDS.event_hosting
+          totalTokensEarned: (stats2.totalTokensEarned || 0) + TOKEN_REWARDS.event_hosting
         });
       }
       let veddRewardResult = null;
@@ -153999,8 +154175,8 @@ This request will not trigger a transaction or cost any fees.`;
   app2.get("/api/grants/dashboard", async (req, res2) => {
     const user = requireGrantAccess(req, res2);
     if (!user) return;
-    const stats = await storage.getGrantDashboardStats(user.id, !!user.isAdmin);
-    res2.json(stats);
+    const stats2 = await storage.getGrantDashboardStats(user.id, !!user.isAdmin);
+    res2.json(stats2);
   });
   app2.get("/api/grants/applications", async (req, res2) => {
     const user = requireGrantAccess(req, res2);
@@ -154378,8 +154554,8 @@ This request will not trigger a transaction or cost any fees.`;
   });
   app2.get("/api/referral/stats", async (req, res2) => {
     if (!req.user) return res2.status(401).json({ message: "Unauthorized" });
-    const stats = await storage.getReferralStats(req.user.id);
-    res2.json(stats);
+    const stats2 = await storage.getReferralStats(req.user.id);
+    res2.json(stats2);
   });
   app2.post("/api/referral/track", async (req, res2) => {
     const { referralCode, eventSlug } = req.body;
@@ -154420,7 +154596,7 @@ This request will not trigger a transaction or cost any fees.`;
     try {
       const q = await Promise.resolve().then(() => (init_ambassador_post_queue(), ambassador_post_queue_exports));
       const date2 = typeof req.query.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-      const [posts, stats] = await Promise.all([q.getQueue(req.user.id, date2), q.getPostStats(req.user.id)]);
+      const [posts, stats2] = await Promise.all([q.getQueue(req.user.id, date2), q.getPostStats(req.user.id)]);
       const day = posts[0]?.day_number;
       let blog = day ? await q.getDayBlog(day).catch(() => null) : null;
       if (day && !blog) q.ensureDayBlogDraft(day, req.user.id).catch(() => {
@@ -154429,7 +154605,7 @@ This request will not trigger a transaction or cost any fees.`;
         const code = req.user.referralCode;
         blog = { ...blog, shareUrl: `${req.protocol}://${req.get("host")}/blog/${blog.slug}${code ? `?ref=${encodeURIComponent(code)}` : ""}` };
       }
-      res2.json({ date: date2, posts, stats, blog, disclosure: q.DISCLOSURE, riskLine: q.RISK_LINE });
+      res2.json({ date: date2, posts, stats: stats2, blog, disclosure: q.DISCLOSURE, riskLine: q.RISK_LINE });
     } catch (err) {
       res2.status(500).json({ message: err.message });
     }
@@ -157096,8 +157272,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
     if (!req.isAuthenticated()) return res2.status(401).json({ error: "Not authenticated" });
     try {
       const { getPaperTradeStats: getPaperTradeStats2 } = await Promise.resolve().then(() => (init_paper_trade_tracker(), paper_trade_tracker_exports));
-      const stats = await getPaperTradeStats2(req.user.id);
-      res2.json(stats);
+      const stats2 = await getPaperTradeStats2(req.user.id);
+      res2.json(stats2);
     } catch (err) {
       res2.status(500).json({ error: err.message });
     }
@@ -157149,14 +157325,14 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
           COALESCE(SUM(pnl) FILTER (WHERE status='closed'), 0) AS total_pnl
         FROM fx_paper_trades WHERE user_id=${userId}
       `);
-      const stats = (Array.isArray(statsRows) ? statsRows[0] : statsRows.rows?.[0]) ?? {};
+      const stats2 = (Array.isArray(statsRows) ? statsRows[0] : statsRows.rows?.[0]) ?? {};
       res2.json({
         balance: parseFloat(row.balance ?? 1e4),
         initialBalance: parseFloat(row.initial_balance ?? 1e4),
         isEnabled: !!row.is_enabled,
-        openTrades: parseInt(stats.open_trades ?? 0),
-        closedTrades: parseInt(stats.closed_trades ?? 0),
-        totalPnl: parseFloat(stats.total_pnl ?? 0)
+        openTrades: parseInt(stats2.open_trades ?? 0),
+        closedTrades: parseInt(stats2.closed_trades ?? 0),
+        totalPnl: parseFloat(stats2.total_pnl ?? 0)
       });
     } catch (e) {
       res2.status(500).json({ error: e.message });
@@ -157649,7 +157825,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
       const manualOptIn = !!includeManualTrades && category === "forex";
       const { computeListingStats: computeListingStats2, clampPrice: clampPrice2, MIN_TRADES_TO_LIST: MIN_TRADES_TO_LIST2 } = await Promise.resolve().then(() => (init_brain_marketplace(), brain_marketplace_exports));
       let rows;
-      let stats;
+      let stats2;
       let fxProof = null;
       if (category === "fx_models") {
         const fm = await Promise.resolve().then(() => (init_fx_models(), fx_models_exports));
@@ -157662,8 +157838,8 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
         }
         rows = r.rows;
         fxProof = r.proof;
-        stats = computeListingStats2(fm.fxModelRowsForStats(rows));
-        stats.suggestedPriceVedd = clampPrice2(stats.suggestedPriceVedd * (1 + r.masteryScore / 100));
+        stats2 = computeListingStats2(fm.fxModelRowsForStats(rows));
+        stats2.suggestedPriceVedd = clampPrice2(stats2.suggestedPriceVedd * (1 + r.masteryScore / 100));
       } else if (category === "kalshi") {
         const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
         const { kalshiBrainOutcomes: kalshiBrainOutcomes2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
@@ -157672,7 +157848,7 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
         if (rows.length < MIN_TRADES_TO_LIST2) {
           return res2.status(400).json({ error: `Need at least ${MIN_TRADES_TO_LIST2} Kalshi trades to list (you have ${rows.length}).` });
         }
-        stats = computeListingStats2(rows.map((r) => ({ symbol: r.coin, confirmedAt: r.closedAt, tradeOutcome: r.result })));
+        stats2 = computeListingStats2(rows.map((r) => ({ symbol: r.coin, confirmedAt: r.closedAt, tradeOutcome: r.result })));
       } else if (category === "options") {
         const trades = await storage.getUserOptionsEngineTrades(userId, 2e3);
         const closedT = trades.filter((t) => t.status === "closed");
@@ -157699,15 +157875,15 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
             closedAt
           };
         });
-        stats = computeListingStats2(rows.map((r) => ({ symbol: r.underlyingSymbol, confirmedAt: r.closedAt, tradeOutcome: r.result })));
+        stats2 = computeListingStats2(rows.map((r) => ({ symbol: r.underlyingSymbol, confirmedAt: r.closedAt, tradeOutcome: r.result })));
       } else {
         rows = await storage.getOutcomesForListing(userId, category, symbolFilter ?? void 0, manualOptIn);
         if (rows.length < MIN_TRADES_TO_LIST2) {
           return res2.status(400).json({ error: `Need at least ${MIN_TRADES_TO_LIST2} ${category === "tradelocker" ? "TradeLocker" : "forex/MT5"} trades${symbolFilter ? ` on ${symbolFilter.join("/")}` : ""} to list (you have ${rows.length}).` });
         }
-        stats = computeListingStats2(rows);
+        stats2 = computeListingStats2(rows);
       }
-      const finalPrice = clampPrice2(priceVedd ?? stats.suggestedPriceVedd);
+      const finalPrice = clampPrice2(priceVedd ?? stats2.suggestedPriceVedd);
       const existing = await storage.getUserActiveBrainListingBySymbols(userId, category, symbolFilter);
       if (existing) await storage.deactivateBrainListing(existing.id);
       const monthlyPrice = priceVeddMonthly !== void 0 ? Number.isFinite(Number(priceVeddMonthly)) && Number(priceVeddMonthly) > 0 ? clampPrice2(Number(priceVeddMonthly)) : null : existing?.priceVeddMonthly ?? null;
@@ -157720,14 +157896,14 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
         description: description || null,
         priceVeddMonthly: monthlyPrice,
         priceVedd: finalPrice,
-        suggestedPriceVedd: stats.suggestedPriceVedd,
+        suggestedPriceVedd: stats2.suggestedPriceVedd,
         snapshotData: rows,
-        tradeCount: stats.tradeCount,
-        distinctPairs: stats.distinctPairs,
-        ageDays: stats.ageDays,
-        winRate: stats.winRate,
-        oldestTradeAt: stats.oldestTradeAt,
-        newestTradeAt: stats.newestTradeAt
+        tradeCount: stats2.tradeCount,
+        distinctPairs: stats2.distinctPairs,
+        ageDays: stats2.ageDays,
+        winRate: stats2.winRate,
+        oldestTradeAt: stats2.oldestTradeAt,
+        newestTradeAt: stats2.newestTradeAt
       });
       const { snapshotData: _omit, ...safeListing } = listing;
       res2.status(201).json(fxProof ? { ...safeListing, marketplaceProof: fxProof } : safeListing);
@@ -157776,11 +157952,11 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
             reason: r.rows.length < fm.FX_MODEL_MIN_TO_LIST ? "not enough resolved ideas in the current system record" : "no positive edge yet"
           });
         }
-        const stats2 = computeListingStats2(fm.fxModelRowsForStats(r.rows));
+        const stats3 = computeListingStats2(fm.fxModelRowsForStats(r.rows));
         return res2.json({
           eligible: true,
-          ...stats2,
-          suggestedPriceVedd: clampPrice2(stats2.suggestedPriceVedd * (1 + r.masteryScore / 100)),
+          ...stats3,
+          suggestedPriceVedd: clampPrice2(stats3.suggestedPriceVedd * (1 + r.masteryScore / 100)),
           avgR: r.avgR,
           masteryLevel: r.level,
           masteryScore: r.masteryScore,
@@ -157795,22 +157971,22 @@ Sitemap: ${SEO_BASE_URL}/sitemap.xml
         const { and: and12, eq: eq23, ne: ne2, desc: desc12 } = await import("drizzle-orm");
         const raw = await db2.select().from(kalshiBrainOutcomes2).where(and12(eq23(kalshiBrainOutcomes2.userId, userId), ne2(kalshiBrainOutcomes2.source, "purchased_brain"))).orderBy(desc12(kalshiBrainOutcomes2.closedAt)).limit(2e3);
         if (raw.length < MIN_TRADES_TO_LIST2) return res2.json({ eligible: false, tradeCount: raw.length, minTradesRequired: MIN_TRADES_TO_LIST2 });
-        const stats2 = computeListingStats2(raw.map((r) => ({ symbol: r.coin, confirmedAt: r.closedAt, tradeOutcome: r.result })));
-        return res2.json({ eligible: true, ...stats2 });
+        const stats3 = computeListingStats2(raw.map((r) => ({ symbol: r.coin, confirmedAt: r.closedAt, tradeOutcome: r.result })));
+        return res2.json({ eligible: true, ...stats3 });
       }
       if (category === "options") {
         const trades = await storage.getUserOptionsEngineTrades(userId, 2e3);
         const closedT = trades.filter((t) => t.status === "closed");
         if (closedT.length < MIN_TRADES_TO_LIST2) return res2.json({ eligible: false, tradeCount: closedT.length, minTradesRequired: MIN_TRADES_TO_LIST2 });
-        const stats2 = computeListingStats2(closedT.map((t) => ({ symbol: t.underlyingSymbol, confirmedAt: t.closedAt ?? t.createdAt, tradeOutcome: Number(t.realizedPnl ?? 0) > 0 ? "WIN" : Number(t.realizedPnl ?? 0) < 0 ? "LOSS" : "BREAKEVEN" })));
-        return res2.json({ eligible: true, ...stats2 });
+        const stats3 = computeListingStats2(closedT.map((t) => ({ symbol: t.underlyingSymbol, confirmedAt: t.closedAt ?? t.createdAt, tradeOutcome: Number(t.realizedPnl ?? 0) > 0 ? "WIN" : Number(t.realizedPnl ?? 0) < 0 ? "LOSS" : "BREAKEVEN" })));
+        return res2.json({ eligible: true, ...stats3 });
       }
       rows = await storage.getOutcomesForListing(userId, category, symbols.length ? symbols : void 0, manualOptIn);
       if (rows.length < MIN_TRADES_TO_LIST2) {
         return res2.json({ eligible: false, tradeCount: rows.length, minTradesRequired: MIN_TRADES_TO_LIST2 });
       }
-      const stats = computeListingStats2(rows);
-      res2.json({ eligible: true, ...stats });
+      const stats2 = computeListingStats2(rows);
+      res2.json({ eligible: true, ...stats2 });
     } catch (e) {
       res2.status(500).json({ error: e.message });
     }

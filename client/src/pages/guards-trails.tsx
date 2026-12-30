@@ -28,6 +28,7 @@ import {
   AsianShadowPanel,
   VolumeProfileShapesPanel,
   BlueprintPanel,
+  SmcMtfAbPanel,
 } from "@/components/engine-safeguards-panel";
 
 // Guards & Trails (Dec 29, 2026 upgrade, Chris request): separated
@@ -58,6 +59,7 @@ const FILTERS: { id: GuardReading | "all"; label: string; dot: string }[] = [
 const PANELS: Record<string, (lane: GuardEngine) => ReactNode> = {
   "candidate-stamps": (lane) => <CandidateStampsPanel lane={lane} />,
   blueprint: (lane) => <BlueprintPanel lane={lane} />,
+  "smc-mtf-ab": () => <SmcMtfAbPanel />,
   "asian-shadow": () => <AsianShadowPanel />,
   watchdog: () => <WatchdogSplitPanel />,
   ruler: () => <RulerAuditPanel />,
