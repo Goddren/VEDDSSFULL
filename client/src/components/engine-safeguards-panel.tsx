@@ -2378,6 +2378,158 @@ export function VolumeProfileShapesPanel({ className = "", lane }: { className?:
   );
 }
 
+
+// ── Swing-anchored VP POC/LVN rejection continuation (Dec 31, 2026) ───
+type SwingVpPayloadT = { swingVp: {
+  enabled: boolean; windowDays: number;
+  floors: { cell: number; arm: number };
+  totals: { stamps: number; known: number; graded: number; continuation: number; sliceThrough: number; rrOk: number };
+  byCohort: Array<{ cohort: string; n: number; graded: number; winRate: number | null; avgR: number | null; floorMet: boolean }>;
+  byNode: Array<{ nodeType: string; n: number; graded: number; avgR: number | null }>;
+  byLane: Array<{ lane: string; n: number; known: number; graded: number }>;
+  recent: Array<Record<string, any>>;
+  verdict: string; note: string;
+} };
+export function SwingVpPanel({ className = "", lane }: { className?: string; lane?: string }) {
+  const { data } = useQuery<SwingVpPayloadT>({
+    queryKey: [`/api/engine/guard-events?view=swing-vp&days=90${lane ? `&lane=${lane}` : ""}`],
+    refetchInterval: 300000,
+  });
+  if (!data?.swingVp) return null;
+  const v = data.swingVp;
+  const fmtR = (n: number | null) => (n == null ? "—" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}R`);
+  const fmtPct = (n: number | null) => (n == null ? "—" : `${Math.round(n * 100)}%`);
+  const status = statusFromEvidence({ known: v.totals.known, resolved: v.totals.graded, avgR: null });
+  return (
+    <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="swing-vp-panel">
+      <PanelHeader
+        icon={<Activity className="w-4 h-4" />}
+        tint="bg-amber-500/15 text-amber-300"
+        title="Swing-Anchored Volume Profile — POC / LVN rejection continuation"
+        subtitle="Profile anchored to the swing leg, not the session. Trend pulls back into the anchored POC (busiest price) or an LVN (thin price), rejection or absorption there rides continuation to the swing extreme at 2:1+. Slice-through stays out. Stamped pre-gate, shadow only."
+        explainer={<InfoExplainer title="Swing-anchored volume profile" accent="border-l-amber-300/60">
+          <p>Anchored profile builds only from candles the candidate carried, or explicit swing + POC/LVN levels — labeled either way, missing stays unknown. FX volume is a proxy estimate, Sol carries DEX caution.</p>
+          <p>Nothing here blocks a trade — cohorts claim nothing under 30 graded per cell / 50 per arm.</p>
+        </InfoExplainer>}
+      />
+      <LaneTag lane={lane} />
+      {!v.enabled ? (
+        <div className="text-[10px] text-gray-500">Swing-anchored VP switched off (SWIFT_SWING_VP=off).</div>
+      ) : (
+        <>
+          <VisualSummary
+            status={status}
+            headline={`Swing VP known on ${v.totals.known} of ${v.totals.stamps} candidates — ${v.totals.graded} graded, ${v.totals.continuation} rejection-continuation setups at 2:1+, ${v.totals.sliceThrough} slice-through stay-outs`}
+            mean={`Anchor tells which leg the crowd traded. Node tells if price pulled back to the busy POC or a thin LVN. Rejection tells if the trend defended it or sliced through.`}
+            next={`Proof floor ${v.floors.cell} graded per cohort cell, ${v.floors.arm} per arm. Under floor = label, not proof. No gate moves on this panel.`}
+          />
+          <div className="grid gap-2">
+            <KnownBar label="Swing VP known (rest unknown, no candles/swing carried)" known={v.totals.known} total={v.totals.stamps} />
+            <ProgressBar label="Swing-VP-known stamps to arm floor" value={v.totals.known} floor={v.floors.arm} />
+            {v.byCohort.filter((c) => c.cohort !== "unknown").slice(0, 10).map((c) => (
+              <ProgressBar
+                key={c.cohort}
+                label={`${c.cohort.replace(/_/g, " ")} · n=${c.n} graded=${c.graded} win ${fmtPct(c.winRate)} avg ${fmtR(c.avgR)}${c.floorMet ? " · floor met" : ""}`}
+                value={c.graded}
+                floor={v.floors.cell}
+                suffix="graded"
+              />
+            ))}
+          </div>
+          <div className="text-[10px] text-gray-400 mt-2 break-words tabular-nums">
+            Nodes: {v.byNode.length ? v.byNode.map((n) => `${n.nodeType} n=${n.n} graded=${n.graded} avg ${fmtR(n.avgR)}`).join(" · ") : "none yet — honest zero"}
+            {" · "}{v.windowDays}d window{lane ? ` · lane ${lane}` : ""}
+          </div>
+          <SeeDetails>
+            <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
+              <div className="text-amber-200">{v.verdict}</div>
+              <div><span className="text-gray-500">By lane:</span> {v.byLane.length ? v.byLane.map((l) => `${l.lane} n=${l.n} known=${l.known} graded=${l.graded}`).join(" · ") : "none yet — honest zero"}</div>
+              <div><span className="text-gray-500">Recent swing stamps:</span> {v.recent.length ? v.recent.map((r) => `${r.day} ${r.lane} ${r.symbol} ${r.direction} ${r.swingPack?.cohort ?? "unknown"} node=${r.swingPack?.nodeType ?? "unknown"}@${r.swingPack?.nodePrice ?? "—"} rr=${r.swingPack?.planRr ?? "—"} (${r.swingPack?.profileSource ?? "unknown"}) outcome=${r.outcomeR == null ? "ungraded" : fmtR(Number(r.outcomeR))}`).join(" · ") : "none yet — honest zero"}</div>
+              <div>{v.note}</div>
+            </div>
+          </SeeDetails>
+        </>
+      )}
+    </div>
+  );
+}
+
+
+// ── Auction context + order flow complete trade (Dec 31, 2026) ────────
+type AuctionPayloadT = { auctionOrderflow: {
+  enabled: boolean; windowDays: number;
+  floors: { cell: number; arm: number };
+  totals: { stamps: number; known: number; graded: number; complete: number; balance: number; moving: number };
+  byCohort: Array<{ cohort: string; n: number; graded: number; winRate: number | null; avgR: number | null; floorMet: boolean }>;
+  byContext: Array<{ context: string; n: number; graded: number; avgR: number | null }>;
+  byLane: Array<{ lane: string; n: number; known: number; graded: number }>;
+  recent: Array<Record<string, any>>;
+  verdict: string; note: string;
+} };
+export function AuctionOrderflowPanel({ className = "", lane }: { className?: string; lane?: string }) {
+  const { data } = useQuery<AuctionPayloadT>({
+    queryKey: [`/api/engine/guard-events?view=auction-orderflow&days=90${lane ? `&lane=${lane}` : ""}`],
+    refetchInterval: 300000,
+  });
+  if (!data?.auctionOrderflow) return null;
+  const v = data.auctionOrderflow;
+  const fmtR = (n: number | null) => (n == null ? "—" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}R`);
+  const fmtPct = (n: number | null) => (n == null ? "—" : `${Math.round(n * 100)}%`);
+  const status = statusFromEvidence({ known: v.totals.known, resolved: v.totals.graded, avgR: null });
+  return (
+    <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="auction-orderflow-panel">
+      <PanelHeader
+        icon={<Activity className="w-4 h-4" />}
+        tint="bg-violet-500/15 text-violet-300"
+        title="Auction + Order Flow — complete trade stamp"
+        subtitle="Balance rotating inside value: fade edges, never chase middle. Moving leaving value: go with the move, never fade it. Location = volume where + delta who. Confirmation = big trades, absorption, exhaustion, trapped. Complete = all three legs agree. Shadow only."
+        explainer={<InfoExplainer title="Auction + order flow" accent="border-l-violet-300/60">
+          <p>No lane carries a true footprint feed, so big trades and trapped read unknown unless sourced facts arrive — never invented. FX volume is a proxy estimate, Sol carries DEX caution.</p>
+          <p>Nothing here blocks a trade — cohorts claim nothing under 30 graded per cell / 50 per arm.</p>
+        </InfoExplainer>}
+      />
+      <LaneTag lane={lane} />
+      {!v.enabled ? (
+        <div className="text-[10px] text-gray-500">Auction/order-flow switched off (AUCTION_ORDERFLOW=off).</div>
+      ) : (
+        <>
+          <VisualSummary
+            status={status}
+            headline={`Auction known on ${v.totals.known} of ${v.totals.stamps} candidates — ${v.totals.balance} balance / ${v.totals.moving} moving, ${v.totals.complete} complete trades, ${v.totals.graded} graded`}
+            mean={`Context tells direction rules. Location tells if price sits at the right level. Confirmation tells if flow agrees right now. Missing leg = incomplete cohort, graded separate.`}
+            next={`Proof floor ${v.floors.cell} graded per cohort cell, ${v.floors.arm} per arm. Under floor = label, not proof. No gate moves on this panel.`}
+          />
+          <div className="grid gap-2">
+            <KnownBar label="Auction known (rest unknown, no value-area/flow carried)" known={v.totals.known} total={v.totals.stamps} />
+            <ProgressBar label="Auction-known stamps to arm floor" value={v.totals.known} floor={v.floors.arm} />
+            {v.byCohort.filter((c) => c.cohort !== "unknown").slice(0, 10).map((c) => (
+              <ProgressBar
+                key={c.cohort}
+                label={`${c.cohort.replace(/_/g, " ")} · n=${c.n} graded=${c.graded} win ${fmtPct(c.winRate)} avg ${fmtR(c.avgR)}${c.floorMet ? " · floor met" : ""}`}
+                value={c.graded}
+                floor={v.floors.cell}
+                suffix="graded"
+              />
+            ))}
+          </div>
+          <div className="text-[10px] text-gray-400 mt-2 break-words tabular-nums">
+            Contexts: {v.byContext.length ? v.byContext.map((c) => `${c.context.replace(/_/g, " ")} n=${c.n} graded=${c.graded} avg ${fmtR(c.avgR)}`).join(" · ") : "none yet — honest zero"}
+            {" · "}{v.windowDays}d window{lane ? ` · lane ${lane}` : ""}
+          </div>
+          <SeeDetails>
+            <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
+              <div className="text-amber-200">{v.verdict}</div>
+              <div><span className="text-gray-500">By lane:</span> {v.byLane.length ? v.byLane.map((l) => `${l.lane} n=${l.n} known=${l.known} graded=${l.graded}`).join(" · ") : "none yet — honest zero"}</div>
+              <div><span className="text-gray-500">Recent auction stamps:</span> {v.recent.length ? v.recent.map((r) => `${r.day} ${r.lane} ${r.symbol} ${r.direction} ${r.auctionPack?.cohort ?? "unknown"} ctx=${r.auctionPack?.context ?? "unknown"} loc=${r.auctionPack?.location ?? "unknown"} conf=${r.auctionPack?.confirmation ?? "unknown"} legs=${r.auctionPack?.legsPresent ?? 0}/3 outcome=${r.outcomeR == null ? "ungraded" : fmtR(Number(r.outcomeR))}`).join(" · ") : "none yet — honest zero"}</div>
+              <div>{v.note}</div>
+            </div>
+          </SeeDetails>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ── Lesson 9 Blueprint completeness (Dec 29, 2026) ──────────────────────
 type BlueprintPayloadT = { blueprint: {
   enabled: boolean; windowDays: number;

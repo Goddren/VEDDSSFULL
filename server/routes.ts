@@ -1538,6 +1538,18 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
           return volumeProfileShapesHealth();
         } catch { return null; }
       })(),
+      swingVp: await (async () => {
+        try {
+          const { swingVpHealth } = await import('./services/swing-anchored-vp');
+          return swingVpHealth();
+        } catch { return null; }
+      })(),
+      auctionOrderflow: await (async () => {
+        try {
+          const { auctionOrderflowHealth } = await import('./services/auction-orderflow');
+          return auctionOrderflowHealth();
+        } catch { return null; }
+      })(),
       blueprint: await (async () => {
         try {
           const { blueprintHealth } = await import('./services/candidate-stamps');
@@ -25296,6 +25308,16 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         // Dec 29 volume-profile shapes D/P/B/double/thin shadow pack (read-only; VOLUME_PROFILE_SHAPES=off).
         const { getVolumeProfileShapes } = await import('./services/volume-profile-shapes');
         return res.json({ volumeProfileShapes: await getVolumeProfileShapes((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined) });
+      }
+      if (String(req.query.view || '') === 'swing-vp') {
+        // Dec 31 Swift Trades swing-anchored VP POC/LVN rejection continuation (read-only; SWIFT_SWING_VP=off).
+        const { getSwingVp } = await import('./services/swing-anchored-vp');
+        return res.json({ swingVp: await getSwingVp((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined) });
+      }
+      if (String(req.query.view || '') === 'auction-orderflow') {
+        // Dec 31 Darius auction context + order-flow complete-trade stamp (read-only; AUCTION_ORDERFLOW=off).
+        const { getAuctionOrderflow } = await import('./services/auction-orderflow');
+        return res.json({ auctionOrderflow: await getAuctionOrderflow((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined) });
       }
       if (String(req.query.view || '') === 'blueprint') {
         // Dec 29 Lesson 9 blueprint completeness stamp (read-only; BLUEPRINT_STAMP=off).

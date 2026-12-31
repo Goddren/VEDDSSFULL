@@ -170,6 +170,26 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
     ],
   },
   {
+    id: "swing-vp", title: "Swing-Anchored Volume Profile", engines: ALL, reading: "unknown",
+    scenes: [
+      { caption: "Anchor the profile to the swing leg, low to high, not just the session clock.", visual: "shape" },
+      { caption: "POC is the busiest price in that leg. LVN is the thin price almost nobody traded.", visual: "ticket" },
+      { caption: "Trend pulls back into the anchored POC or LVN. Rejection means wick in, close back out with the trend.", visual: "stem" },
+      { caption: "Slice straight through the node means no rejection. That cohort stays out, graded separate.", visual: "gap" },
+      { caption: "Continuation needs two to one to the swing extreme. Proof is thirty graded per cell, fifty per arm.", visual: "bar" },
+    ],
+  },
+  {
+    id: "auction-orderflow", title: "Auction + Order Flow", engines: ALL, reading: "unknown",
+    scenes: [
+      { caption: "First read the auction: balance rotating inside value, or moving and leaving value.", visual: "scales" },
+      { caption: "Balance means fade the edges toward the middle. Never chase the middle.", visual: "shape" },
+      { caption: "Moving means go with the move. Buy pullbacks up, sell rallies down, never fade it.", visual: "trend" },
+      { caption: "Location is volume where and delta who. Confirmation is big trades, absorption, exhaustion, trapped traders.", visual: "ticket" },
+      { caption: "Complete trade needs context, location, and confirmation agreeing. Proof is thirty graded per cell, fifty per arm.", visual: "bar" },
+    ],
+  },
+  {
     id: "abba-shadow", title: "ABBA Shadow Studies", engines: ALL, reading: "unknown",
     scenes: [
       { caption: "Ask ABBA an idea, or share content, and it writes the rules card.", visual: "chat" },
