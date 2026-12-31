@@ -7747,10 +7747,10 @@ function calculatePivotPoints(candles) {
   const s1 = 2 * pp - prevCandle.h;
   const r2 = pp + (prevCandle.h - prevCandle.l);
   const s2 = pp - (prevCandle.h - prevCandle.l);
-  const r32 = prevCandle.h + 2 * (pp - prevCandle.l);
+  const r33 = prevCandle.h + 2 * (pp - prevCandle.l);
   const s3 = prevCandle.l - 2 * (prevCandle.h - pp);
   const round = (n2) => Math.round(n2 * 1e5) / 1e5;
-  return { pp: round(pp), r1: round(r1), r2: round(r2), r3: round(r32), s1: round(s1), s2: round(s2), s3: round(s3) };
+  return { pp: round(pp), r1: round(r1), r2: round(r2), r3: round(r33), s1: round(s1), s2: round(s2), s3: round(s3) };
 }
 function calculateFibonacci(candles, lookback = 50) {
   const len = Math.min(lookback, candles.length);
@@ -17110,7 +17110,7 @@ var BUILD_COMMIT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "809cabe8-dirty";
+    BUILD_COMMIT = "c96a87e1-dirty";
   }
 });
 
@@ -17350,8 +17350,8 @@ function computePolymarketBullishScore(markets) {
   if (!scored.length) return { score: 50, scoredCount: 0, excludedExtreme };
   const vols = scored.map((m) => Math.max(0, m.volume)).sort((a, b2) => a - b2);
   const mid = Math.floor(vols.length / 2);
-  const median2 = vols.length % 2 ? vols[mid] : (vols[mid - 1] + vols[mid]) / 2;
-  const cap = Math.max(1e3, median2 * 2);
+  const median3 = vols.length % 2 ? vols[mid] : (vols[mid - 1] + vols[mid]) / 2;
+  const cap = Math.max(1e3, median3 * 2);
   let totalWeight = 0;
   let weightedBull = 0;
   for (const m of scored) {
@@ -20162,6 +20162,442 @@ var init_volume_profile_shapes = __esm({
   }
 });
 
+// server/services/swing-anchored-vp.ts
+function swingLeg(input) {
+  const candles = cleanCandles(input.candles);
+  const sh = num7(input.swingHigh), sl = num7(input.swingLow);
+  if (sh != null && sl != null && sh > sl) {
+    const t = String(input.trend || "").toLowerCase();
+    const down2 = /down|bear|short/.test(t);
+    return {
+      leg: {
+        legDirection: down2 ? "down_leg" : "up_leg",
+        swingHigh: sh,
+        swingLow: sl,
+        anchorStart: down2 ? sh : sl,
+        anchorEnd: down2 ? sl : sh,
+        legBars: candles.length || null,
+        legSource: "levels_supplied"
+      },
+      legCandles: candles
+    };
+  }
+  if (candles.length < 10) {
+    return {
+      leg: { legDirection: "unknown", swingHigh: null, swingLow: null, anchorStart: null, anchorEnd: null, legBars: null, legSource: "unknown" },
+      legCandles: []
+    };
+  }
+  let hiIdx = 0, loIdx = 0;
+  candles.forEach((b2, i) => {
+    if (b2.h > candles[hiIdx].h) hiIdx = i;
+    if (b2.l < candles[loIdx].l) loIdx = i;
+  });
+  const up2 = loIdx < hiIdx;
+  const from = Math.min(loIdx, hiIdx), to = Math.max(loIdx, hiIdx);
+  return {
+    leg: {
+      legDirection: up2 ? "up_leg" : "down_leg",
+      swingHigh: candles[hiIdx].h,
+      swingLow: candles[loIdx].l,
+      anchorStart: up2 ? candles[loIdx].l : candles[hiIdx].h,
+      anchorEnd: up2 ? candles[hiIdx].h : candles[loIdx].l,
+      legBars: to - from + 1,
+      legSource: "candles"
+    },
+    legCandles: candles.slice(from, to + 1)
+  };
+}
+function anchoredProfile(input) {
+  const suppliedPoc = num7(input.poc);
+  const suppliedLvn = Array.isArray(input.lvnLevels) ? input.lvnLevels.map(num7).filter((x) => x != null) : [];
+  const suppliedHvn = Array.isArray(input.hvnLevels) ? input.hvnLevels.map(num7).filter((x) => x != null) : [];
+  if (suppliedPoc != null || suppliedLvn.length) {
+    return { poc: suppliedPoc, pocShare: null, lvnLevels: suppliedLvn, hvnLevels: suppliedHvn, profileSource: "levels_supplied" };
+  }
+  const { legCandles, swingHigh: hi, swingLow: lo } = input;
+  if (hi == null || lo == null || hi <= lo || legCandles.length < 5) {
+    return { poc: null, pocShare: null, lvnLevels: [], hvnLevels: [], profileSource: "unknown" };
+  }
+  const n2 = SWING_VP_BINS;
+  const width = (hi - lo) / n2;
+  const bins = new Array(n2).fill(0);
+  const hasVolume = legCandles.some((b2) => b2.v != null && b2.v > 0);
+  for (const b2 of legCandles) {
+    const weight = hasVolume ? b2.v ?? 0 : 1;
+    if (weight <= 0) continue;
+    const from = Math.max(0, Math.min(n2 - 1, Math.floor((b2.l - lo) / width)));
+    const to = Math.max(0, Math.min(n2 - 1, Math.floor((b2.h - lo) / width)));
+    const share = weight / (to - from + 1);
+    for (let i = from; i <= to; i++) bins[i] += share;
+  }
+  const total = bins.reduce((a, b2) => a + b2, 0);
+  if (!(total > 0)) {
+    return { poc: null, pocShare: null, lvnLevels: [], hvnLevels: [], profileSource: "unknown" };
+  }
+  const center = (i) => r32(lo + (i + 0.5) * width);
+  const pocIdx = bins.indexOf(Math.max(...bins));
+  const med = median2(bins.filter((b2) => b2 > 0));
+  const lvnLevels = [], hvnLevels = [];
+  bins.forEach((b2, i) => {
+    if (i === pocIdx) return;
+    if (med > 0 && b2 <= SWING_LVN_MAX_MEDIAN_RATIO * med) lvnLevels.push(center(i));
+    else if (b2 / total >= 0.1 && b2 >= 1.5 * med) hvnLevels.push(center(i));
+  });
+  return {
+    poc: center(pocIdx),
+    pocShare: r32(bins[pocIdx] / total),
+    lvnLevels,
+    hvnLevels,
+    profileSource: hasVolume ? "swing_candles_volume" : "swing_candles_proxy"
+  };
+}
+function swingVpPack(input) {
+  const lane = String(input.lane || "fx");
+  const laneQuality = SWING_VP_LANE_QUALITY[lane] ?? "unknown";
+  const unknown = {
+    cohort: "unknown",
+    legDirection: "unknown",
+    swingHigh: null,
+    swingLow: null,
+    legBars: null,
+    legSource: "unknown",
+    profileSource: "unknown",
+    anchoredPoc: null,
+    pocShare: null,
+    nodeType: "unknown",
+    nodePrice: null,
+    atNode: null,
+    pullback: "unknown",
+    rejection: "unknown",
+    trendAlignment: "unknown",
+    planEntry: null,
+    planStop: null,
+    planTarget: null,
+    planRr: null,
+    rrOk: null,
+    laneQuality
+  };
+  if (!swingVpOn()) return { ...unknown, cohort: "off" };
+  const { leg, legCandles } = swingLeg(input);
+  if (leg.legDirection === "unknown") return unknown;
+  const profile = anchoredProfile({
+    legCandles,
+    swingHigh: leg.swingHigh,
+    swingLow: leg.swingLow,
+    poc: input.poc,
+    lvnLevels: input.lvnLevels,
+    hvnLevels: input.hvnLevels
+  });
+  const price = num7(input.price) ?? num7(input.entry);
+  const up2 = leg.legDirection === "up_leg";
+  const dir = String(input.direction || "").toLowerCase();
+  const candLong = ["long", "buy", "up", "bullish"].includes(dir);
+  const candShort = ["short", "sell", "down", "bearish"].includes(dir);
+  const trendAlignment = !candLong && !candShort ? "unknown" : up2 && candLong || !up2 && candShort ? "with_trend" : "countertrend";
+  const nodes = [
+    ...profile.poc != null ? [{ type: "poc", price: profile.poc }] : [],
+    ...profile.lvnLevels.map((p) => ({ type: "lvn", price: p }))
+  ];
+  const atr = num7(input.atr);
+  const legRange = (leg.swingHigh ?? 0) - (leg.swingLow ?? 0);
+  const tol = atr != null ? 0.5 * atr : legRange > 0 ? legRange / SWING_VP_BINS : null;
+  let node = null;
+  if (price != null && nodes.length) {
+    node = nodes.reduce((a, b2) => Math.abs(b2.price - price) < Math.abs(a.price - price) ? b2 : a);
+  }
+  const atNode = node != null && price != null && tol != null ? Math.abs(node.price - price) <= tol : null;
+  let rejection = "unknown";
+  let touchedNode = atNode === true;
+  if (input.slicedThrough === true) rejection = "sliced_through";
+  else if (input.absorptionObserved === true) rejection = "absorbed";
+  else if (input.rejectionObserved === true) rejection = "rejected";
+  else if (node != null && tol != null) {
+    const candles = cleanCandles(input.candles);
+    const last3 = candles[candles.length - 1];
+    if (last3) {
+      const touched = last3.l - tol <= node.price && node.price <= last3.h + tol;
+      if (touched) touchedNode = true;
+      const closedOut = up2 ? last3.c > node.price : last3.c < node.price;
+      const wickIn = up2 ? last3.l <= node.price + tol : last3.h >= node.price - tol;
+      rejection = touched && wickIn && closedOut ? "rejected" : touched ? "no_rejection_yet" : "no_rejection_yet";
+    } else if (atNode != null) {
+      rejection = "no_rejection_yet";
+    }
+  }
+  const pullback = price == null || leg.swingHigh == null || leg.swingLow == null ? "unknown" : atNode || touchedNode ? "pullback_into_node" : price >= leg.swingLow && price <= leg.swingHigh ? "inside_leg_off_node" : "extended_from_node";
+  const entry = num7(input.entry) ?? price;
+  const stopBuf = tol ?? (legRange > 0 ? legRange / SWING_VP_BINS : null);
+  const planStop = num7(input.stop) ?? (node != null && stopBuf != null ? r32(up2 ? node.price - stopBuf : node.price + stopBuf) : null);
+  const planTarget = num7(input.target) ?? (up2 ? leg.swingHigh : leg.swingLow);
+  let planRr = null;
+  if (entry != null && planStop != null && planTarget != null) {
+    const risk = Math.abs(entry - planStop), reward = Math.abs(planTarget - entry);
+    const sideOk = up2 ? planTarget > entry && planStop < entry : planTarget < entry && planStop > entry;
+    if (sideOk && risk > 0) planRr = r32(reward / risk);
+  }
+  const rrOk = planRr != null ? planRr >= SWING_VP_MIN_RR : null;
+  const side = up2 ? "long" : "short";
+  let cohort = "unknown";
+  if (profile.profileSource === "unknown" || node == null) cohort = "unknown";
+  else if (rejection === "sliced_through") cohort = "node_slice_through_stay_out";
+  else if (trendAlignment === "countertrend") cohort = "countertrend_node_touch";
+  else if (touchedNode && (rejection === "rejected" || rejection === "absorbed")) {
+    cohort = node.type === "poc" ? `poc_rejection_continuation_${side}` : rejection === "absorbed" ? `lvn_absorption_continuation_${side}` : `lvn_rejection_continuation_${side}`;
+    if (rrOk === false) cohort = `${cohort}_under_2to1`;
+  } else if (atNode) cohort = "at_anchored_node_no_rejection_yet";
+  else cohort = "anchored_profile_off_node";
+  return {
+    cohort,
+    legDirection: leg.legDirection,
+    swingHigh: leg.swingHigh,
+    swingLow: leg.swingLow,
+    legBars: leg.legBars,
+    legSource: leg.legSource,
+    profileSource: profile.profileSource,
+    anchoredPoc: profile.poc,
+    pocShare: profile.pocShare,
+    nodeType: node?.type ?? "none",
+    nodePrice: node?.price ?? null,
+    atNode,
+    pullback,
+    rejection,
+    trendAlignment,
+    planEntry: entry,
+    planStop,
+    planTarget,
+    planRr,
+    rrOk,
+    laneQuality
+  };
+}
+var swingVpOn, SWING_VP_LANE_QUALITY, SWING_LVN_MAX_MEDIAN_RATIO, SWING_VP_BINS, SWING_VP_MIN_RR, r32, num7, median2, cleanCandles;
+var init_swing_anchored_vp = __esm({
+  "server/services/swing-anchored-vp.ts"() {
+    "use strict";
+    init_db();
+    swingVpOn = () => process.env.SWIFT_SWING_VP !== "off";
+    SWING_VP_LANE_QUALITY = {
+      kalshi_perp: "real_exchange_volume",
+      crypto: "real_traded_volume_delta_proxy",
+      fx: "proxy-volume",
+      sol: "dex_wash_thin_caution"
+    };
+    SWING_LVN_MAX_MEDIAN_RATIO = 0.5;
+    SWING_VP_BINS = 24;
+    SWING_VP_MIN_RR = 2;
+    r32 = (v) => Math.round(v * 1e3) / 1e3;
+    num7 = (v) => {
+      const x = Number(v);
+      return v != null && v !== "" && Number.isFinite(x) ? x : null;
+    };
+    median2 = (xs) => {
+      const s2 = [...xs].sort((a, b2) => a - b2);
+      return s2.length ? s2[Math.floor(s2.length / 2)] : 0;
+    };
+    cleanCandles = (raw) => {
+      if (!Array.isArray(raw)) return [];
+      const out = [];
+      for (const b2 of raw) {
+        if (!b2 || typeof b2 !== "object") continue;
+        const h = num7(b2.high ?? b2.h), l = num7(b2.low ?? b2.l), c = num7(b2.close ?? b2.c);
+        if (h == null || l == null || c == null || h < l) continue;
+        out.push({ o: num7(b2.open ?? b2.o), h, l, c, v: num7(b2.volume ?? b2.v) });
+      }
+      return out;
+    };
+  }
+});
+
+// server/services/auction-orderflow.ts
+function auctionOrderflowPack(input) {
+  const lane = String(input.lane || "fx");
+  const laneQuality = AUCTION_LANE_QUALITY[lane] ?? "unknown";
+  const unknown = {
+    cohort: "unknown",
+    context: "unknown",
+    contextSource: "unknown",
+    contextAlignment: "unknown",
+    location: "unknown",
+    deltaAtLocation: "unknown",
+    locationAlignment: "unknown",
+    bigTrades: "unknown_no_footprint_feed",
+    absorption: "unknown",
+    exhaustion: "unknown",
+    trapped: "unknown_no_footprint_feed",
+    confirmation: "unknown",
+    confirmationQuality: "unknown_no_footprint_feed",
+    legsPresent: 0,
+    completeTrade: false,
+    laneQuality
+  };
+  if (!auctionOrderflowOn()) return { ...unknown, cohort: "off" };
+  const price = num8(input.price);
+  const poc = num8(input.poc), vah = num8(input.vah), val = num8(input.val);
+  const atr = num8(input.atr);
+  const dir = str(input.direction);
+  const candLong = ["long", "buy", "up", "bullish"].includes(dir);
+  const candShort = ["short", "sell", "down", "bearish"].includes(dir);
+  const trend = str(input.trend);
+  const trendUp = /up|bull|long/.test(trend), trendDown = /down|bear|short/.test(trend);
+  const shape = str(input.shape);
+  const rangeState = str(input.rangeState);
+  let context = "unknown", contextSource = "unknown";
+  if (price != null && vah != null && val != null && vah > val) {
+    contextSource = "value_area";
+    if (price > vah) context = "moving_up";
+    else if (price < val) context = "moving_down";
+    else context = "balance";
+  } else if (shape) {
+    contextSource = "shape";
+    if (shape === "d_shape" || shape === "double_distribution") context = "balance";
+    else if (shape === "p_shape") context = "moving_up";
+    else if (shape === "b_shape") context = "moving_down";
+    else if (shape === "thin") context = trendUp ? "moving_up" : trendDown ? "moving_down" : "unknown";
+  }
+  if (context === "unknown" && rangeState) {
+    contextSource = "trend_range";
+    if (/balance|range|rotat/.test(rangeState)) context = "balance";
+    else if (/moving|trend|breakout|imbalance/.test(rangeState)) {
+      context = trendUp ? "moving_up" : trendDown ? "moving_down" : "unknown";
+    }
+  }
+  const tol = atr != null ? 0.5 * atr : vah != null && val != null && vah > val ? (vah - val) / 10 : null;
+  const near = (level) => price != null && level != null && tol != null && Math.abs(price - level) <= tol;
+  const nodeType = str(input.nodeType);
+  let location = "unknown";
+  if (near(poc)) location = "at_poc";
+  else if (near(vah)) location = "at_vah_edge";
+  else if (near(val)) location = "at_val_edge";
+  else if (nodeType === "lvn") location = "at_lvn";
+  else if (nodeType === "hvn") location = "at_hvn";
+  else if (price != null && vah != null && val != null) {
+    location = price > vah ? "outside_value_above" : price < val ? "outside_value_below" : "inside_value";
+  }
+  const delta = num8(input.delta);
+  const buyShare2 = num8(input.buyShare);
+  const deltaState = str(input.deltaState);
+  let deltaAtLocation = "unknown";
+  if (delta != null && delta !== 0) deltaAtLocation = delta > 0 ? "buyers_aggressive" : "sellers_aggressive";
+  else if (buyShare2 != null) {
+    deltaAtLocation = buyShare2 >= 0.6 ? "buyers_aggressive" : buyShare2 <= 0.4 ? "sellers_aggressive" : "balanced_delta";
+  } else if (/buy/.test(deltaState)) deltaAtLocation = "buyers_aggressive";
+  else if (/sell/.test(deltaState)) deltaAtLocation = "sellers_aggressive";
+  else if (deltaState) deltaAtLocation = "balanced_delta";
+  let contextAlignment = "unknown";
+  if (context === "balance" && (candLong || candShort)) {
+    if (location === "at_val_edge" || location === "at_lvn") {
+      contextAlignment = candLong ? "fade_edge_aligned" : "chasing_middle";
+    } else if (location === "at_vah_edge") {
+      contextAlignment = candShort ? "fade_edge_aligned" : "chasing_middle";
+    } else if (location === "at_poc" || location === "inside_value") {
+      contextAlignment = "chasing_middle";
+    }
+  } else if ((context === "moving_up" || context === "moving_down") && (candLong || candShort)) {
+    const withMove = context === "moving_up" && candLong || context === "moving_down" && candShort;
+    contextAlignment = withMove ? "with_move_aligned" : "fading_move";
+  }
+  const locationAlignment = location === "unknown" || !candLong && !candShort ? "unknown" : contextAlignment === "fade_edge_aligned" || contextAlignment === "with_move_aligned" ? "aligned" : contextAlignment === "chasing_middle" || contextAlignment === "fading_move" ? "opposed" : "neutral";
+  const flowSource = str(input.flowSource);
+  const sourced = flowSource === "footprint" || flowSource === "proxy";
+  let confirmationQuality = flowSource === "footprint" ? "footprint" : flowSource === "proxy" ? "proxy_labeled" : "unknown_no_footprint_feed";
+  const bigSide = str(input.bigTradesSide);
+  const bigTrades = !sourced ? "unknown_no_footprint_feed" : bigSide === "buyers" ? "big_buyers" : bigSide === "sellers" ? "big_sellers" : bigSide === "none" ? "none_seen" : "unknown_no_footprint_feed";
+  const absSide = str(input.absorptionSide);
+  const absorption = absSide === "sellers_absorbed" ? "sellers_absorbed" : absSide === "buyers_absorbed" ? "buyers_absorbed" : absSide === "none" ? "no_absorption" : "unknown";
+  let exhaustion = "unknown";
+  const exhState = str(input.exhaustionState);
+  if (["exhaustion_up", "exhaustion_down", "expanding"].includes(exhState)) {
+    exhaustion = exhState;
+  } else if (Array.isArray(input.pushVolumes) && input.pushVolumes.length >= 3) {
+    const vols = input.pushVolumes.map(num8).filter((x) => x != null);
+    if (vols.length >= 3) {
+      const shrinking = vols[vols.length - 1] < vols[vols.length - 2] && vols[vols.length - 2] < vols[vols.length - 3];
+      const expanding = vols[vols.length - 1] > vols[vols.length - 2] && vols[vols.length - 2] > vols[vols.length - 3];
+      if (expanding) exhaustion = "expanding";
+      else if (shrinking) {
+        exhaustion = trendDown || candShort ? "exhaustion_down" : "exhaustion_up";
+      }
+    }
+  }
+  const trappedSide = str(input.trappedSide);
+  const trapped = !sourced ? "unknown_no_footprint_feed" : trappedSide === "trapped_longs" ? "trapped_longs" : trappedSide === "trapped_shorts" ? "trapped_shorts" : trappedSide === "none" ? "none_seen" : "unknown_no_footprint_feed";
+  let longVotes = 0, shortVotes = 0;
+  if (bigTrades === "big_buyers") longVotes++;
+  if (bigTrades === "big_sellers") shortVotes++;
+  if (absorption === "sellers_absorbed") longVotes++;
+  if (absorption === "buyers_absorbed") shortVotes++;
+  if (exhaustion === "exhaustion_down") longVotes++;
+  if (exhaustion === "exhaustion_up") shortVotes++;
+  if (trapped === "trapped_shorts") longVotes++;
+  if (trapped === "trapped_longs") shortVotes++;
+  if (deltaAtLocation === "buyers_aggressive") longVotes++;
+  if (deltaAtLocation === "sellers_aggressive") shortVotes++;
+  const anyFlow = longVotes + shortVotes > 0;
+  if (anyFlow && confirmationQuality === "unknown_no_footprint_feed") {
+    confirmationQuality = "proxy_labeled";
+  }
+  let confirmation = "unknown";
+  if (anyFlow && (candLong || candShort)) {
+    const forMe = candLong ? longVotes : shortVotes;
+    const againstMe = candLong ? shortVotes : longVotes;
+    confirmation = forMe > againstMe ? candLong ? "confirmed_long" : "confirmed_short" : againstMe > forMe ? "opposed_flow" : "unconfirmed";
+  } else if (anyFlow) {
+    confirmation = longVotes > shortVotes ? "confirmed_long" : shortVotes > longVotes ? "confirmed_short" : "unconfirmed";
+  }
+  const contextLeg = contextAlignment === "fade_edge_aligned" || contextAlignment === "with_move_aligned";
+  const locationLeg = locationAlignment === "aligned";
+  const confirmationLeg = confirmation === "confirmed_long" || confirmation === "confirmed_short";
+  const legsPresent = [contextLeg, locationLeg, confirmationLeg].filter(Boolean).length;
+  const completeTrade = legsPresent === 3;
+  const side = candLong ? "long" : candShort ? "short" : "unknown";
+  let cohort = "unknown";
+  if (context === "unknown" && location === "unknown" && !anyFlow) cohort = "unknown";
+  else if (completeTrade) {
+    cohort = context === "balance" ? `complete_balance_fade_${side}` : `complete_with_move_${side}`;
+  } else if (contextAlignment === "fading_move") cohort = "fading_the_move_incomplete";
+  else if (contextAlignment === "chasing_middle") cohort = "chasing_middle_incomplete";
+  else if (confirmation === "opposed_flow") cohort = "opposed_flow_incomplete";
+  else cohort = `incomplete_${legsPresent}_of_3_legs`;
+  return {
+    cohort,
+    context,
+    contextSource,
+    contextAlignment,
+    location,
+    deltaAtLocation,
+    locationAlignment,
+    bigTrades,
+    absorption,
+    exhaustion,
+    trapped,
+    confirmation,
+    confirmationQuality,
+    legsPresent,
+    completeTrade,
+    laneQuality
+  };
+}
+var auctionOrderflowOn, AUCTION_LANE_QUALITY, num8, str;
+var init_auction_orderflow = __esm({
+  "server/services/auction-orderflow.ts"() {
+    "use strict";
+    init_db();
+    auctionOrderflowOn = () => process.env.AUCTION_ORDERFLOW !== "off";
+    AUCTION_LANE_QUALITY = {
+      kalshi_perp: "real_exchange_volume",
+      crypto: "real_traded_volume_delta_proxy",
+      fx: "proxy-volume",
+      sol: "dex_wash_thin_caution"
+    };
+    num8 = (v) => {
+      const x = Number(v);
+      return v != null && v !== "" && Number.isFinite(x) ? x : null;
+    };
+    str = (v) => String(v || "").toLowerCase();
+  }
+});
+
 // server/services/candidate-stamps.ts
 var candidate_stamps_exports = {};
 __export(candidate_stamps_exports, {
@@ -20354,6 +20790,50 @@ function buildPacks(ctx, explicit = {}, opts = {}) {
       profileHigh: n(f("profileHigh", "vp_high")),
       profileLow: n(f("profileLow", "vp_low")),
       trend: s(f("trend", "h4_trend", "h4Trend", "htf_trend"))
+    }),
+    // Dec 31 Swift Trades swing-anchored VP: profile anchored to the
+    // swing leg, POC/LVN rejection-continuation, 2:1 geometry.
+    swing_vp: swingVpPack({
+      lane: opts.lane ?? "fx",
+      direction: opts.direction ?? stampDirection(f("direction")),
+      price: opts.price ?? n(f("entryPrice", "entry", "currentPrice", "price")),
+      candles: f("candles", "bars", "klines", "ohlcv"),
+      swingHigh: n(f("swingHigh", "swing_high")),
+      swingLow: n(f("swingLow", "swing_low")),
+      poc: n(f("swingPoc", "anchoredPoc")),
+      lvnLevels: f("swingLvnLevels", "anchoredLvnLevels"),
+      hvnLevels: f("swingHvnLevels", "anchoredHvnLevels"),
+      trend: s(f("trend", "h4_trend", "h4Trend", "htf_trend")),
+      atr: n(f("atr", "atrValue")),
+      entry: opts.entry ?? opts.price,
+      stop: opts.stop,
+      target: opts.target,
+      rejectionObserved: b(f("pocRejection", "lvnRejection", "nodeRejection", "rejectionObserved")),
+      absorptionObserved: b(f("lvnAbsorption", "nodeAbsorption", "absorptionObserved")),
+      slicedThrough: b(f("nodeSlicedThrough", "slicedThroughNode"))
+    }),
+    // Dec 31 Darius auction + order flow complete-trade stamp.
+    auction_orderflow: auctionOrderflowPack({
+      lane: opts.lane ?? "fx",
+      direction: opts.direction ?? stampDirection(f("direction")),
+      price: opts.price ?? n(f("entryPrice", "entry", "currentPrice", "price")),
+      poc: n(f("vp_poc", "poc")),
+      vah: n(f("vp_vah", "vah")),
+      val: n(f("vp_val", "val")),
+      atr: n(f("atr", "atrValue")),
+      nodeType: s(f("nodeType", "lvnNode")),
+      shape: s(f("vpShape", "profileShape", "shape")),
+      trend: s(f("trend", "h4_trend", "h4Trend", "htf_trend")),
+      rangeState: s(f("rangeState", "auctionContext", "marketContext", "regime")),
+      delta: n(f("delta", "deltaValue")),
+      deltaState: s(f("deltaState", "delta_state")),
+      buyShare: n(f("buyShare", "buy_share")),
+      flowSource: s(f("flowSource", "footprintSource")),
+      bigTradesSide: s(f("bigTradesSide", "bigTrades")),
+      absorptionSide: s(f("absorptionSide")),
+      exhaustionState: s(f("exhaustionState", "exhaustion")),
+      trappedSide: s(f("trappedSide", "trapped")),
+      pushVolumes: f("pushVolumes")
     }),
     blueprint: buildBlueprint(ctx, {
       lane: opts.lane,
@@ -20695,6 +21175,8 @@ var init_candidate_stamps = __esm({
     "use strict";
     init_db();
     init_volume_profile_shapes();
+    init_swing_anchored_vp();
+    init_auction_orderflow();
     candidateStampsOn = () => process.env.CANDIDATE_STAMPS !== "off";
     STAMP_MIN_CELL = 30;
     STAMP_MIN_ARM = 50;
@@ -20710,7 +21192,9 @@ var init_candidate_stamps = __esm({
       "direction_entry",
       "asian_shadow",
       "volume_profile_shapes",
-      "blueprint"
+      "blueprint",
+      "swing_vp",
+      "auction_orderflow"
     ];
     blueprintStampOn = () => process.env.BLUEPRINT_STAMP !== "off";
     BLUEPRINT_FIELDS = [
@@ -20777,8 +21261,8 @@ function asianPackFields(input) {
     window: ASIAN_WINDOW_UTC,
     pair: normalizePair(input.symbol),
     dispositionLabel: input.disposition === "entered" ? "entered-shadow" : input.disposition === "blocked" ? "blocked" : input.disposition,
-    spread: num7(ctxFind(ctx, ["spread", "spreadPips", "spread_pips", "bidAskSpread"])),
-    liquidityRelVol: num7(ctxFind(ctx, ["relativeVolume", "relVol", "rel_volume", "liquidityRelVol"])),
+    spread: num9(ctxFind(ctx, ["spread", "spreadPips", "spread_pips", "bidAskSpread"])),
+    liquidityRelVol: num9(ctxFind(ctx, ["relativeVolume", "relVol", "rel_volume", "liquidityRelVol"])),
     thinData
   };
 }
@@ -20939,7 +21423,7 @@ function asianShadowHealth() {
     note: "Asian shadow lane JPY/AUD/gold only, stamp pre-gate entered-shadow + blocked both sides, deduped symbol/direction/day \u2014 shadow only, no live prop/gate/88/auto/sizing move, EUR/GBP/CHF excluded (Gate 4 unchanged), ASIAN_SHADOW=off kills"
   };
 }
-var asianShadowOn, ASIAN_PAIRS, ASIAN_EXCLUDED, ASIAN_WINDOW_UTC, ASIAN_PROOF, ASIAN_FLOORS, normalizePair, isAsianHour, isAsianPair, num7, NOTE;
+var asianShadowOn, ASIAN_PAIRS, ASIAN_EXCLUDED, ASIAN_WINDOW_UTC, ASIAN_PROOF, ASIAN_FLOORS, normalizePair, isAsianHour, isAsianPair, num9, NOTE;
 var init_asian_shadow = __esm({
   "server/services/asian-shadow.ts"() {
     "use strict";
@@ -20955,7 +21439,7 @@ var init_asian_shadow = __esm({
     normalizePair = (symbol) => String(symbol ?? "").toUpperCase().replace(/[^A-Z]/g, "");
     isAsianHour = (hourUtc) => Number.isFinite(hourUtc) && sessionForHour((Math.floor(hourUtc) % 24 + 24) % 24) === "Asian";
     isAsianPair = (symbol) => ASIAN_PAIRS.includes(normalizePair(symbol));
-    num7 = (v) => {
+    num9 = (v) => {
       const x = Number(v);
       return v != null && v !== "" && Number.isFinite(x) ? x : null;
     };
@@ -24488,7 +24972,7 @@ function aggregate(rows) {
       (g.get(k) ?? g.set(k, []).get(k)).push(v);
     }
   }
-  const minN = num8("CRYPTO_SHADOW_STATS_MIN_N", 15), fav = num8("CRYPTO_SHADOW_FAVOR_MEDIAN_PCT", 0.5), avd = num8("CRYPTO_SHADOW_AVOID_MEDIAN_PCT", 1);
+  const minN = num10("CRYPTO_SHADOW_STATS_MIN_N", 15), fav = num10("CRYPTO_SHADOW_FAVOR_MEDIAN_PCT", 0.5), avd = num10("CRYPTO_SHADOW_AVOID_MEDIAN_PCT", 1);
   return Array.from(g.entries()).map(([k, v]) => {
     const [strategy, dim, bucket] = k.split("|");
     const s2 = v.slice().sort((a, b2) => a - b2);
@@ -24948,7 +25432,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
   const btc = deps.universe("CBBTC") ? await deps.h1("CBBTC").catch(() => null) : null;
   const btcChange = btc ? pctChange(oldestFirst(btc.bars), 24) : null;
   const sStamp = sentimentStampOf(await getSentimentBrief().catch(() => null));
-  const lo = num8("CRYPTO_PAPER_SL_MIN", 1.5), hi = num8("CRYPTO_PAPER_SL_MAX", 12), atrMult = num8("CRYPTO_SL_ATR_MULT", 1.5), rr = num8("CRYPTO_MIN_RR", 2);
+  const lo = num10("CRYPTO_PAPER_SL_MIN", 1.5), hi = num10("CRYPTO_PAPER_SL_MAX", 12), atrMult = num10("CRYPTO_SL_ATR_MULT", 1.5), rr = num10("CRYPTO_MIN_RR", 2);
   let opened = 0;
   let costFloorSkips = 0;
   let capBlocked = false;
@@ -25270,7 +25754,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
   }
   return { opened, closed, costFloorSkips, capBlocked, capOpen: open.length, capLimit: MAX_OPEN2() };
 }
-var num8, shadowAllEnabled, MAX_OPEN2, MAX_PER_STRAT, COOLDOWN_MS, EVERY_MS2, NOTIONAL, _ensured8, _statsCache, cryptoShadowAiJudgeOn, JUDGE_TIMEOUT_MS, NO_VERDICT, _judgeStatsCache, _pct, _r, _usd, toPlanSummary, _lastRun;
+var num10, shadowAllEnabled, MAX_OPEN2, MAX_PER_STRAT, COOLDOWN_MS, EVERY_MS2, NOTIONAL, _ensured8, _statsCache, cryptoShadowAiJudgeOn, JUDGE_TIMEOUT_MS, NO_VERDICT, _judgeStatsCache, _pct, _r, _usd, toPlanSummary, _lastRun;
 var init_crypto_shadow = __esm({
   "server/services/crypto-shadow.ts"() {
     "use strict";
@@ -25283,20 +25767,20 @@ var init_crypto_shadow = __esm({
     init_win_side_brain();
     init_win_side_lanes();
     init_defi_entry_truth();
-    num8 = (n2, d) => {
+    num10 = (n2, d) => {
       const v = Number(process.env[n2]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     shadowAllEnabled = () => process.env.CRYPTO_SHADOW_ALL !== "off";
-    MAX_OPEN2 = () => Math.floor(num8("CRYPTO_SHADOW_MAX_OPEN", 30));
-    MAX_PER_STRAT = () => Math.floor(num8("CRYPTO_SHADOW_MAX_PER_STRATEGY", 3));
-    COOLDOWN_MS = () => num8("CRYPTO_SHADOW_COOLDOWN_MIN", 60) * 6e4;
-    EVERY_MS2 = () => num8("CRYPTO_SHADOW_EVERY_MIN", 10) * 6e4;
-    NOTIONAL = () => num8("CRYPTO_SHADOW_NOTIONAL_USD", 20);
+    MAX_OPEN2 = () => Math.floor(num10("CRYPTO_SHADOW_MAX_OPEN", 30));
+    MAX_PER_STRAT = () => Math.floor(num10("CRYPTO_SHADOW_MAX_PER_STRATEGY", 3));
+    COOLDOWN_MS = () => num10("CRYPTO_SHADOW_COOLDOWN_MIN", 60) * 6e4;
+    EVERY_MS2 = () => num10("CRYPTO_SHADOW_EVERY_MIN", 10) * 6e4;
+    NOTIONAL = () => num10("CRYPTO_SHADOW_NOTIONAL_USD", 20);
     _ensured8 = null;
     _statsCache = /* @__PURE__ */ new Map();
     cryptoShadowAiJudgeOn = () => process.env.CRYPTO_SHADOW_AI_JUDGE !== "off";
-    JUDGE_TIMEOUT_MS = () => num8("CRYPTO_SHADOW_AI_JUDGE_TIMEOUT_MS", 3e4);
+    JUDGE_TIMEOUT_MS = () => num10("CRYPTO_SHADOW_AI_JUDGE_TIMEOUT_MS", 3e4);
     NO_VERDICT = (failure) => ({ verdict: "no_verdict", aiDirection: null, confidence: null, reason: null, failure });
     _judgeStatsCache = /* @__PURE__ */ new Map();
     _pct = (x) => `${x >= 0 ? "+" : ""}${x.toFixed(2)}%`;
@@ -30080,8 +30564,8 @@ function logDecisionShadow(r) {
     _seen.set(k, Date.now());
     if (_seen.size > 5e3) _seen.clear();
   }
-  const num14 = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
-  const verdict = r.picked ? fxShadowLevelsVerdict(r.direction, num14(r.entry), num14(r.sl), num14(r.tp)) : null;
+  const num16 = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
+  const verdict = r.picked ? fxShadowLevelsVerdict(r.direction, num16(r.entry), num16(r.sl), num16(r.tp)) : null;
   const invalidLevels = !!(verdict && !verdict.valid && verdict.reason !== "missing_levels" && fxShadowLevelGuardOn());
   const terms = invalidLevels ? { ...r.terms && typeof r.terms === "object" ? r.terms : {}, invalid_levels: true, invalid_levels_reason: verdict.reason } : r.terms;
   void ensureDecisionShadowTable().then(() => pool.query(
@@ -30100,11 +30584,11 @@ function logDecisionShadow(r) {
       !!r.picked,
       r.aiStatus ?? null,
       r.direction ?? null,
-      num14(r.score),
+      num16(r.score),
       terms == null ? null : JSON.stringify(terms),
-      num14(r.entry),
-      num14(r.sl),
-      num14(r.tp),
+      num16(r.entry),
+      num16(r.sl),
+      num16(r.tp),
       r.gateResult ?? null,
       invalidLevels ? /* @__PURE__ */ new Date() : null,
       invalidLevels ? "invalid_levels" : null
@@ -30113,7 +30597,7 @@ function logDecisionShadow(r) {
     const id = res2?.rows?.[0]?.id;
     if (id == null || !r.picked || invalidLevels) return;
     const { stampWinMind: stampWinMind2, strategyFamily: strategyFamily2 } = await Promise.resolve().then(() => (init_win_mind(), win_mind_exports));
-    const score = num14(r.score);
+    const score = num16(r.score);
     stampWinMind2({
       lane: "fx",
       userId: r.userId,
@@ -32716,19 +33200,19 @@ async function getSolShadowStatsText(userId, max = 12) {
     return "";
   }
 }
-var num9, MIN_N, FAVOR_PCT, AVOID_PCT, _ensured16, _trailColsEnsured, _cache5;
+var num11, MIN_N, FAVOR_PCT, AVOID_PCT, _ensured16, _trailColsEnsured, _cache5;
 var init_sol_shadow_stats = __esm({
   "server/services/sol-shadow-stats.ts"() {
     "use strict";
     init_db();
     init_sentiment_brief();
-    num9 = (name, dflt) => {
+    num11 = (name, dflt) => {
       const v = Number(process.env[name]);
       return Number.isFinite(v) && v > 0 ? v : dflt;
     };
-    MIN_N = () => num9("SOL_SHADOW_STATS_MIN_N", 15);
-    FAVOR_PCT = () => num9("SOL_SHADOW_FAVOR_MEDIAN_PCT", 1);
-    AVOID_PCT = () => num9("SOL_SHADOW_AVOID_MEDIAN_PCT", 2);
+    MIN_N = () => num11("SOL_SHADOW_STATS_MIN_N", 15);
+    FAVOR_PCT = () => num11("SOL_SHADOW_FAVOR_MEDIAN_PCT", 1);
+    AVOID_PCT = () => num11("SOL_SHADOW_AVOID_MEDIAN_PCT", 2);
     _ensured16 = null;
     _trailColsEnsured = null;
     _cache5 = /* @__PURE__ */ new Map();
@@ -33547,7 +34031,7 @@ async function runAllEngineShadowHook(input) {
       const refPrice = Number(input.extra?.refPrice);
       const liq = Number(input.extra?.liquidityUsd);
       const lastClose = input.candles[input.candles.length - 1]?.c;
-      const minLiq = num10("SOL_AES_MIN_LIQUIDITY_USD", 1e4);
+      const minLiq = num12("SOL_AES_MIN_LIQUIDITY_USD", 1e4);
       if (!mint || !(refPrice > 0) || !(lastClose > 0) || !solEntryPriceFresh(lastClose, refPrice) || !(liq >= minLiq)) return { opened: 0, signals: signals.length };
       const coinOpen = rows.some((r) => r.open && (r.mint === mint || r.symbol === input.symbol));
       if (coinOpen) return { opened: 0, signals: signals.length };
@@ -33686,7 +34170,7 @@ async function getStrategyEngineMatrix(userId) {
     note: "E = runner already existed on that engine \xB7 N = new shadow-first runner from the all-engines build. Counts are that engine's shadow book (existing + new rows share the book). Nothing here is live \u2014 promotion still needs mastery + your tap."
   };
 }
-var allEngineStrategiesOn, num10, MAX_PER_SYMBOL_CYCLE, MAX_PER_ENGINE_WINDOW, WINDOW_MS2, MIN_INTERVAL_MS, COOLDOWN_MS2, MAX_HOLD_HOURS2, WIN_MIND_LANE, _lastRun2, _windowOpens, _series, SERIES_CAP, solMintHint, _predEnsured, _aesSweepAt;
+var allEngineStrategiesOn, num12, MAX_PER_SYMBOL_CYCLE, MAX_PER_ENGINE_WINDOW, WINDOW_MS2, MIN_INTERVAL_MS, COOLDOWN_MS2, MAX_HOLD_HOURS2, WIN_MIND_LANE, _lastRun2, _windowOpens, _series, SERIES_CAP, solMintHint, _predEnsured, _aesSweepAt;
 var init_all_engine_strategies = __esm({
   "server/services/all-engine-strategies.ts"() {
     "use strict";
@@ -33698,16 +34182,16 @@ var init_all_engine_strategies = __esm({
     init_sol_liquidity_watchdog();
     init_sol_mechanics();
     allEngineStrategiesOn = () => process.env.ALL_ENGINE_STRATEGIES !== "off";
-    num10 = (name, dflt) => {
+    num12 = (name, dflt) => {
       const v = Number(process.env[name]);
       return Number.isFinite(v) && v > 0 ? v : dflt;
     };
-    MAX_PER_SYMBOL_CYCLE = () => Math.floor(num10("AES_MAX_PER_SYMBOL_CYCLE", 3));
-    MAX_PER_ENGINE_WINDOW = () => Math.floor(num10("AES_MAX_PER_ENGINE_WINDOW", 20));
-    WINDOW_MS2 = () => num10("AES_WINDOW_MIN", 10) * 6e4;
-    MIN_INTERVAL_MS = () => num10("AES_MIN_INTERVAL_MIN", 10) * 6e4;
-    COOLDOWN_MS2 = () => num10("AES_COOLDOWN_MIN", 60) * 6e4;
-    MAX_HOLD_HOURS2 = () => num10("AES_MAX_HOLD_HOURS", 48);
+    MAX_PER_SYMBOL_CYCLE = () => Math.floor(num12("AES_MAX_PER_SYMBOL_CYCLE", 3));
+    MAX_PER_ENGINE_WINDOW = () => Math.floor(num12("AES_MAX_PER_ENGINE_WINDOW", 20));
+    WINDOW_MS2 = () => num12("AES_WINDOW_MIN", 10) * 6e4;
+    MIN_INTERVAL_MS = () => num12("AES_MIN_INTERVAL_MIN", 10) * 6e4;
+    COOLDOWN_MS2 = () => num12("AES_COOLDOWN_MIN", 60) * 6e4;
+    MAX_HOLD_HOURS2 = () => num12("AES_MAX_HOLD_HOURS", 48);
     WIN_MIND_LANE = {
       fx: "fx",
       kalshi_perp: "kalshi_perp",
@@ -35551,13 +36035,13 @@ function perpSaMode(equityUsd) {
   return "standard";
 }
 function perpSaRiskPct(mode) {
-  if (mode === "survival") return num11("KALSHI_PERP_SA_SURVIVAL_RISK_PCT", 2);
-  if (mode === "growth") return num11("KALSHI_PERP_SA_GROWTH_RISK_PCT", 3);
+  if (mode === "survival") return num13("KALSHI_PERP_SA_SURVIVAL_RISK_PCT", 2);
+  if (mode === "growth") return num13("KALSHI_PERP_SA_GROWTH_RISK_PCT", 3);
   return null;
 }
 function perpSaMaxOpen(mode) {
-  if (mode === "survival") return Math.max(1, Math.floor(num11("KALSHI_PERP_SA_SURVIVAL_MAX_OPEN", 1)));
-  if (mode === "growth") return Math.max(1, Math.floor(num11("KALSHI_PERP_SA_GROWTH_MAX_OPEN", 2)));
+  if (mode === "survival") return Math.max(1, Math.floor(num13("KALSHI_PERP_SA_SURVIVAL_MAX_OPEN", 1)));
+  if (mode === "growth") return Math.max(1, Math.floor(num13("KALSHI_PERP_SA_GROWTH_MAX_OPEN", 2)));
   return null;
 }
 function floorToIncrement(x, increment = SA_MIN_INCREMENT()) {
@@ -35609,22 +36093,22 @@ function perpLossStreak(closesNewestFirst) {
   }
   return n2;
 }
-var num11, smallAccountEnabled, SA_SURVIVAL_MAX_USD, SA_GROWTH_MAX_USD, SA_NOTIONAL_CAP_USD, SA_EQUITY_FLOOR_USD, SA_LOSS_STREAK, SA_MIN_INCREMENT;
+var num13, smallAccountEnabled, SA_SURVIVAL_MAX_USD, SA_GROWTH_MAX_USD, SA_NOTIONAL_CAP_USD, SA_EQUITY_FLOOR_USD, SA_LOSS_STREAK, SA_MIN_INCREMENT;
 var init_kalshi_perp_small_account = __esm({
   "server/services/kalshi-perp-small-account.ts"() {
     "use strict";
     init_runtime_state();
-    num11 = (n2, d) => {
+    num13 = (n2, d) => {
       const v = Number(process.env[n2]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     smallAccountEnabled = () => process.env.KALSHI_PERP_SMALL_ACCOUNT !== "off";
-    SA_SURVIVAL_MAX_USD = () => num11("KALSHI_PERP_SA_SURVIVAL_MAX_USD", 100);
-    SA_GROWTH_MAX_USD = () => num11("KALSHI_PERP_SA_GROWTH_MAX_USD", 1e3);
-    SA_NOTIONAL_CAP_USD = () => num11("KALSHI_PERP_SA_NOTIONAL_CAP_USD", 250);
-    SA_EQUITY_FLOOR_USD = () => num11("KALSHI_PERP_SA_EQUITY_FLOOR_USD", 10);
-    SA_LOSS_STREAK = () => Math.max(1, Math.floor(num11("KALSHI_PERP_SA_LOSS_STREAK", 3)));
-    SA_MIN_INCREMENT = () => num11("KALSHI_PERP_SA_MIN_INCREMENT", 0.02);
+    SA_SURVIVAL_MAX_USD = () => num13("KALSHI_PERP_SA_SURVIVAL_MAX_USD", 100);
+    SA_GROWTH_MAX_USD = () => num13("KALSHI_PERP_SA_GROWTH_MAX_USD", 1e3);
+    SA_NOTIONAL_CAP_USD = () => num13("KALSHI_PERP_SA_NOTIONAL_CAP_USD", 250);
+    SA_EQUITY_FLOOR_USD = () => num13("KALSHI_PERP_SA_EQUITY_FLOOR_USD", 10);
+    SA_LOSS_STREAK = () => Math.max(1, Math.floor(num13("KALSHI_PERP_SA_LOSS_STREAK", 3)));
+    SA_MIN_INCREMENT = () => num13("KALSHI_PERP_SA_MIN_INCREMENT", 0.02);
   }
 });
 
@@ -37262,7 +37746,7 @@ function startKalshiPerpLive() {
   setInterval(tick, 6e4).unref?.();
   console.log(perpLiveEnabled() ? "[kalshi-perp-live] started \u2014 LIVE perp lane: entries require arm + promotion bar + margin-enabled, re-verified every cycle." : "[kalshi-perp-live] started with KALSHI_PERP_LIVE=off \u2014 entries disabled; exit monitoring + reconciliation active.");
 }
-var num12, perpLiveEnabled, NOTIONAL2, MAX_OPEN3, MAX_PER_STRAT2, MAX_ORDERS_DAY, MAX_EQUITY_PCT, ASSUMED_LEVERAGE, DAILY_LOSS_PCT, SIGNAL_MAX_AGE_MIN, EXIT_SLIPPAGE_PCT, ERROR_STORM_LIMIT, ERROR_PAUSE_MS, AMBIGUOUS_ABANDON_MS, ARM_SCOPES, STATE_SCOPE, defaultState, utcDayKey, _exitWatermark, _livePeakEnsured, _ownerId2, _started3;
+var num14, perpLiveEnabled, NOTIONAL2, MAX_OPEN3, MAX_PER_STRAT2, MAX_ORDERS_DAY, MAX_EQUITY_PCT, ASSUMED_LEVERAGE, DAILY_LOSS_PCT, SIGNAL_MAX_AGE_MIN, EXIT_SLIPPAGE_PCT, ERROR_STORM_LIMIT, ERROR_PAUSE_MS, AMBIGUOUS_ABANDON_MS, ARM_SCOPES, STATE_SCOPE, defaultState, utcDayKey, _exitWatermark, _livePeakEnsured, _ownerId2, _started3;
 var init_kalshi_perp_live = __esm({
   "server/services/kalshi-perp-live.ts"() {
     "use strict";
@@ -37278,20 +37762,20 @@ var init_kalshi_perp_live = __esm({
     init_kalshi_stock_shadow();
     init_kalshi_perp_costs();
     init_kalshi_perp_small_account();
-    num12 = (n2, d) => {
+    num14 = (n2, d) => {
       const v = Number(process.env[n2]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     perpLiveEnabled = () => process.env.KALSHI_PERP_LIVE !== "off";
-    NOTIONAL2 = () => num12("KALSHI_PERP_LIVE_NOTIONAL_USD", 250);
-    MAX_OPEN3 = () => Math.max(1, Math.floor(num12("KALSHI_PERP_LIVE_MAX_OPEN", 3)));
-    MAX_PER_STRAT2 = () => Math.max(1, Math.floor(num12("KALSHI_PERP_LIVE_MAX_PER_STRATEGY", 2)));
-    MAX_ORDERS_DAY = () => Math.max(1, Math.floor(num12("KALSHI_PERP_LIVE_MAX_ORDERS_PER_DAY", 10)));
-    MAX_EQUITY_PCT = () => num12("KALSHI_PERP_LIVE_MAX_EQUITY_PCT_PER_TRADE", 25);
-    ASSUMED_LEVERAGE = () => num12("KALSHI_PERP_LIVE_ASSUMED_LEVERAGE", 5);
-    DAILY_LOSS_PCT = () => num12("KALSHI_PERP_LIVE_DAILY_LOSS_PCT", 5);
-    SIGNAL_MAX_AGE_MIN = () => num12("KALSHI_PERP_LIVE_SIGNAL_MAX_AGE_MIN", 10);
-    EXIT_SLIPPAGE_PCT = () => num12("KALSHI_PERP_LIVE_EXIT_SLIPPAGE_PCT", 0.5);
+    NOTIONAL2 = () => num14("KALSHI_PERP_LIVE_NOTIONAL_USD", 250);
+    MAX_OPEN3 = () => Math.max(1, Math.floor(num14("KALSHI_PERP_LIVE_MAX_OPEN", 3)));
+    MAX_PER_STRAT2 = () => Math.max(1, Math.floor(num14("KALSHI_PERP_LIVE_MAX_PER_STRATEGY", 2)));
+    MAX_ORDERS_DAY = () => Math.max(1, Math.floor(num14("KALSHI_PERP_LIVE_MAX_ORDERS_PER_DAY", 10)));
+    MAX_EQUITY_PCT = () => num14("KALSHI_PERP_LIVE_MAX_EQUITY_PCT_PER_TRADE", 25);
+    ASSUMED_LEVERAGE = () => num14("KALSHI_PERP_LIVE_ASSUMED_LEVERAGE", 5);
+    DAILY_LOSS_PCT = () => num14("KALSHI_PERP_LIVE_DAILY_LOSS_PCT", 5);
+    SIGNAL_MAX_AGE_MIN = () => num14("KALSHI_PERP_LIVE_SIGNAL_MAX_AGE_MIN", 10);
+    EXIT_SLIPPAGE_PCT = () => num14("KALSHI_PERP_LIVE_EXIT_SLIPPAGE_PCT", 0.5);
     ERROR_STORM_LIMIT = 3;
     ERROR_PAUSE_MS = 30 * 6e4;
     AMBIGUOUS_ABANDON_MS = 15 * 6e4;
@@ -48031,13 +48515,13 @@ function compactMarkov(symbol, lastCandle) {
     if (!lc) return null;
     const snap = getMarkovSnapshot(symbol, lc);
     if (!snap) return null;
-    const r32 = (x) => Math.round(x * 1e3) / 1e3;
+    const r33 = (x) => Math.round(x * 1e3) / 1e3;
     return {
       state: snap.currentState,
-      pTrend: r32(snap.bullishProbability + snap.bearishProbability),
-      pChop: r32(snap.neutralProbability),
-      pBull: r32(snap.bullishProbability),
-      pBear: r32(snap.bearishProbability)
+      pTrend: r33(snap.bullishProbability + snap.bearishProbability),
+      pChop: r33(snap.neutralProbability),
+      pBull: r33(snap.bullishProbability),
+      pBear: r33(snap.bearishProbability)
     };
   } catch {
     return null;
@@ -48175,7 +48659,7 @@ async function runFxModelsCycle(userId, ctx) {
          ON CONFLICT (user_id, symbol, day, hour_utc) DO UPDATE SET day_type=EXCLUDED.day_type, auto_model=EXCLUDED.auto_model,
            trend_score=EXCLUDED.trend_score, adx_m15=EXCLUDED.adx_m15, rel_volume=EXCLUDED.rel_volume, atr=EXCLUDED.atr,
            h1_trend=EXCLUDED.h1_trend, h4_trend=EXCLUDED.h4_trend, features=EXCLUDED.features`,
-        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num13(snap.adx), num13(snap.relativeVolume), num13(snap.atr), h1?.trend ?? null, h4?.trend ?? null, JSON.stringify(features)]
+        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num15(snap.adx), num15(snap.relativeVolume), num15(snap.atr), h1?.trend ?? null, h4?.trend ?? null, JSON.stringify(features)]
       ).catch(() => {
       });
       const candle = Math.floor(now.getTime() / 36e5);
@@ -48199,7 +48683,7 @@ async function runFxModelsCycle(userId, ctx) {
     console.error("[fx-models] cycle failed (non-fatal):", e?.message || e);
   }
 }
-function num13(x) {
+function num15(x) {
   const n2 = Number(x);
   return Number.isFinite(n2) ? n2 : null;
 }
@@ -49232,7 +49716,7 @@ async function runCryptoModelsCycle(userId, symbols) {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULL,$11,$12,$13::jsonb,'crypto')
          ON CONFLICT (user_id, symbol, day, hour_utc) DO UPDATE SET day_type=EXCLUDED.day_type, auto_model=EXCLUDED.auto_model, trend_score=EXCLUDED.trend_score,
            adx_m15=EXCLUDED.adx_m15, rel_volume=EXCLUDED.rel_volume, h1_trend=EXCLUDED.h1_trend, h4_trend=EXCLUDED.h4_trend, features=EXCLUDED.features, engine='crypto'`,
-        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num13(adx), num13(relVolume), t1, t4, JSON.stringify(features)]
+        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num15(adx), num15(relVolume), t1, t4, JSON.stringify(features)]
       ).catch(() => {
       });
       lastShadowCandle.set(key, candle);

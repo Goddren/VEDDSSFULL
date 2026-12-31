@@ -20,6 +20,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { pool } from '../db';
 import { vpShapePack } from './volume-profile-shapes';
+import { swingVpPack } from './swing-anchored-vp';
+import { auctionOrderflowPack } from './auction-orderflow';
 
 export const candidateStampsOn = (): boolean => process.env.CANDIDATE_STAMPS !== 'off';
 export const STAMP_MIN_CELL = 30;
@@ -27,7 +29,7 @@ export const STAMP_MIN_ARM = 50;
 export const STAMP_LANES = ['fx', 'kalshi_perp', 'crypto', 'sol'] as const;
 export const STAMP_PACKS = [
   'ruler', 'gold_aplus', 'london_macro', 'volume_delta', 'vwap',
-  'smc', 'lvn_gamma_tpo', 'direction_entry', 'asian_shadow', 'volume_profile_shapes', 'blueprint',
+  'smc', 'lvn_gamma_tpo', 'direction_entry', 'asian_shadow', 'volume_profile_shapes', 'blueprint', 'swing_vp', 'auction_orderflow',
 ] as const;
 export type StampPack = (typeof STAMP_PACKS)[number];
 
@@ -259,6 +261,44 @@ export function buildPacks(ctx: any, explicit: CandidateStampInput['packs'] = {}
       pocStrength: n(f('pocStrength', 'vp_poc_strength')),
       profileHigh: n(f('profileHigh', 'vp_high')), profileLow: n(f('profileLow', 'vp_low')),
       trend: s(f('trend', 'h4_trend', 'h4Trend', 'htf_trend')),
+    }),
+    // Dec 31 Swift Trades swing-anchored VP: profile anchored to the
+    // swing leg, POC/LVN rejection-continuation, 2:1 geometry.
+    swing_vp: swingVpPack({
+      lane: opts.lane ?? 'fx',
+      direction: opts.direction ?? stampDirection(f('direction')),
+      price: opts.price ?? n(f('entryPrice', 'entry', 'currentPrice', 'price')),
+      candles: f('candles', 'bars', 'klines', 'ohlcv'),
+      swingHigh: n(f('swingHigh', 'swing_high')), swingLow: n(f('swingLow', 'swing_low')),
+      poc: n(f('swingPoc', 'anchoredPoc')),
+      lvnLevels: f('swingLvnLevels', 'anchoredLvnLevels'),
+      hvnLevels: f('swingHvnLevels', 'anchoredHvnLevels'),
+      trend: s(f('trend', 'h4_trend', 'h4Trend', 'htf_trend')),
+      atr: n(f('atr', 'atrValue')),
+      entry: opts.entry ?? opts.price, stop: opts.stop, target: opts.target,
+      rejectionObserved: b(f('pocRejection', 'lvnRejection', 'nodeRejection', 'rejectionObserved')),
+      absorptionObserved: b(f('lvnAbsorption', 'nodeAbsorption', 'absorptionObserved')),
+      slicedThrough: b(f('nodeSlicedThrough', 'slicedThroughNode')),
+    }),
+    // Dec 31 Darius auction + order flow complete-trade stamp.
+    auction_orderflow: auctionOrderflowPack({
+      lane: opts.lane ?? 'fx',
+      direction: opts.direction ?? stampDirection(f('direction')),
+      price: opts.price ?? n(f('entryPrice', 'entry', 'currentPrice', 'price')),
+      poc: n(f('vp_poc', 'poc')), vah: n(f('vp_vah', 'vah')), val: n(f('vp_val', 'val')),
+      atr: n(f('atr', 'atrValue')),
+      nodeType: s(f('nodeType', 'lvnNode')),
+      shape: s(f('vpShape', 'profileShape', 'shape')),
+      trend: s(f('trend', 'h4_trend', 'h4Trend', 'htf_trend')),
+      rangeState: s(f('rangeState', 'auctionContext', 'marketContext', 'regime')),
+      delta: n(f('delta', 'deltaValue')), deltaState: s(f('deltaState', 'delta_state')),
+      buyShare: n(f('buyShare', 'buy_share')),
+      flowSource: s(f('flowSource', 'footprintSource')),
+      bigTradesSide: s(f('bigTradesSide', 'bigTrades')),
+      absorptionSide: s(f('absorptionSide')),
+      exhaustionState: s(f('exhaustionState', 'exhaustion')),
+      trappedSide: s(f('trappedSide', 'trapped')),
+      pushVolumes: f('pushVolumes'),
     }),
     blueprint: buildBlueprint(ctx, {
       lane: opts.lane, symbol: opts.symbol,
