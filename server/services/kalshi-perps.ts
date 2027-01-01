@@ -154,11 +154,12 @@ export function maxStockPerpTickers(): number {
   return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 40;
 }
 
-/** Active single-stock PERP markets passing the liquidity gate, most liquid first. */
-export async function getLiquidStockPerps(): Promise<PerpMarket[]> {
+/** Active PERP markets passing the liquidity gate, most liquid first,
+ *  capped at maxTickers. Same floors/excludes for every caller — the cap
+ *  is the only difference between the lane universe and wider readers. */
+export async function getLiquidPerps(maxTickers: number): Promise<PerpMarket[]> {
   const minVol = Number(process.env.KALSHI_STOCK_SHADOW_MIN_VOL24_USD ?? 25_000);
   const minOi = Number(process.env.KALSHI_STOCK_SHADOW_MIN_OI_USD ?? 10_000);
-  const maxTickers = maxStockPerpTickers();
   const exclude = indexExcludeSet();
   const all = await getPerpMarkets();
   return all
@@ -166,7 +167,12 @@ export async function getLiquidStockPerps(): Promise<PerpMarket[]> {
     .filter((m) => m.price > 0 && m.bid > 0 && m.ask > m.bid)
     .filter((m) => m.volume24hNotionalUsd >= minVol && m.openInterestNotionalUsd >= minOi)
     .sort((a, b) => b.volume24hNotionalUsd - a.volume24hNotionalUsd)
-    .slice(0, maxTickers);
+    .slice(0, Math.max(1, Math.floor(maxTickers)));
+}
+
+/** Active single-stock PERP markets passing the liquidity gate, most liquid first. */
+export async function getLiquidStockPerps(): Promise<PerpMarket[]> {
+  return getLiquidPerps(maxStockPerpTickers());
 }
 
 // ── risk parameters ─────────────────────────────────────────────────────────

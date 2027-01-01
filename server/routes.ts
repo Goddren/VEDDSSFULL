@@ -1556,6 +1556,12 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
           return zoneShelfHealth();
         } catch { return null; }
       })(),
+      kalshi15m: await (async () => {
+        try {
+          const { kalshi15mHealth } = await import('./services/kalshi-15m-shadow');
+          return kalshi15mHealth();
+        } catch { return null; }
+      })(),
       blueprint: await (async () => {
         try {
           const { blueprintHealth } = await import('./services/candidate-stamps');

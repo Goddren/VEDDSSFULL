@@ -113,9 +113,13 @@ import { ensureKalshiPerpShadowTables } from './ensure-kalshi-perp-shadow-tables
 import { trailBrainConsult, trailBrainStopPrice, stampTrailBrainTrade, kalshiPerpTrailActivation, ensureTrailBrainColumns, kalshiPerpTrailROn, kalshiPerpTrailRGeometry } from './trail-brain';
 import { improvementThrottleBlocks, logImprovementBlock } from './improvement-loop';
 import {
-  getLiquidStockPerps, getPerpCandles, getPerpTouch, getPerpFundingHistory, getPerpFundingEstimate,
+  getLiquidStockPerps, getLiquidPerps, getPerpCandles, getPerpTouch, getPerpFundingHistory, getPerpFundingEstimate,
   getPerpCorporateActions, getPerpBars, aggregateBars, type PerpBar, type PerpMarket,
 } from './kalshi-perps';
+import {
+  kalshi15mShadowEnabled, kalshi15mMaxTickers, kalshi15mMaxPerStrategy,
+  momentum15mSignal, volumeProfile15mSignal, KALSHI_15M_STRATEGIES,
+} from './kalshi-15m-shadow';
 import { computeKalshiOrbState, orbEntryDirection, orbAlreadyFiredToday } from './kalshi-orb';
 import {
   perpBrainEnabled, perpVpEnabled, evaluatePerpBrainGate, logPerpBrainBlocks,
@@ -1313,6 +1317,7 @@ const PERP_STRATEGY_KEYS: ReadonlySet<string> = new Set<string>([
   ...OPTIONS_PORTS.map((k) => `opt_${k}`),
   ...FX_PORTS.map((f) => f.id),
   'orb', 'composite_autonomous', 'funding_fade',
+  ...KALSHI_15M_STRATEGIES,
 ]);
 
 // ── options adapter: AlpacaService-shaped reads over Kalshi bars ───────────
@@ -2047,6 +2052,15 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
   const sbLine = sbBrief ? formatSentimentBriefLine(sbBrief) : null;
   const markets = await getLiquidStockPerps().catch(() => [] as PerpMarket[]);
   if (!markets.length) return { opened: 0, closed };
+  // 15m lanes (kalshi-15m-shadow.ts): momentum_15m + volume_profile_15m
+  // scan ALL liquid pairs; every existing strategy keeps the exact
+  // top-40 universe above, byte-identical. Extra pairs generate ONLY
+  // 15m signals and flow through the same entry machinery/gates below.
+  const coreTickers = new Set(markets.map((m) => m.ticker));
+  const markets15m = kalshi15mShadowEnabled()
+    ? await getLiquidPerps(kalshi15mMaxTickers()).catch(() => markets)
+    : markets;
+  const loopMarkets = markets15m.length >= markets.length ? markets15m : markets;
   // Earnings calendar for this cycle (build #3): one lookup per lane
   // underlying against the daily-cached Nasdaq snapshot. Lookups share
   // the single in-flight fetch cycle; any failure reads UNKNOWN and
@@ -2104,17 +2118,19 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
   const optCfg: any = { ...OPTIONS_CFG, minConfidence: MIN_CONF() };
   let opened = 0;
 
-  for (const mkt of markets) {
+  for (const mkt of loopMarkets) {
     if (open.length >= MAX_OPEN()) break;
     if (!mkt.scheduleOpen || pendingCa.has(mkt.ticker)) continue;
+    const isCore = coreTickers.has(mkt.ticker);
     const symbol = `KALSHI:${mkt.ticker}`;
     // Corporate-action / bad-print backstop on the candle feed itself.
-    const bars15 = await getPerpBars(mkt.ticker, '15m', 40).catch(() => []);
+    // 100 bars: the anomaly read plus the 15m lanes' closed-bar window.
+    const bars15 = await getPerpBars(mkt.ticker, '15m', 100).catch(() => []);
     if (bars15.length >= 3 && assessPriceAnomaly(bars15).suspect) continue;
     // All-engine strategies: this lane's missing canonical strategies
     // shadow-first into kalshi_perp_shadow_trades (same book/resolver).
     // Fire-and-forget + throttled inside; never blocks the native lane.
-    void import('./all-engine-strategies').then(async ({ runAllEngineShadowHook, aesShouldRun }) => {
+    if (isCore) void import('./all-engine-strategies').then(async ({ runAllEngineShadowHook, aesShouldRun }) => {
       if (!aesShouldRun('kalshi_perp', userId, mkt.ticker)) return;
       const bars = await getPerpBars(mkt.ticker, '15m', 120).catch(() => bars15);
       if (bars.length < 35) return;
@@ -2126,6 +2142,8 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
     }).catch(() => {});
 
     const signals: Signal[] = [];
+    // Existing strategies: core top-40 universe only, unchanged.
+    if (isCore) {
     // ORB — canonical opening-range breakout (kalshi-orb.ts): today's
     // 9:30–9:45 ET range from this ticker's 1-min candles, entry only on a
     // retest after a confirmed breakout, once per ticker per ET day. The
@@ -2189,6 +2207,15 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
     if (fundingBook) {
       const ff = fundingFadeForTicker(mkt.ticker, fundingBook);
       if (ff) signals.push({ strategy: 'funding_fade', direction: ff.direction, score: null });
+    }
+    } // end core-universe strategies
+    // 15m lanes — every liquid pair, closed 15m bars only, same floor.
+    if (kalshi15mShadowEnabled()) {
+      const closed15 = bars15.filter((b) => b.t + 15 * 60_000 <= Date.now());
+      const m15 = momentum15mSignal(closed15, MIN_CONF());
+      if (m15) signals.push(m15);
+      const vp15 = volumeProfile15mSignal(closed15, MIN_CONF());
+      if (vp15) signals.push(vp15);
     }
     if (!signals.length) continue;
 
@@ -2269,7 +2296,9 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
     // neutral next, opposed last (score breaks ties).
     for (const sig of rankSignalsByHtf(signals, h4Trend)) {
       if (open.length >= MAX_OPEN()) break;
-      if (open.filter((o) => o.strategy === sig.strategy).length >= MAX_PER_STRAT()) continue;
+      const perStratCap = (KALSHI_15M_STRATEGIES as readonly string[]).includes(sig.strategy)
+        ? kalshi15mMaxPerStrategy() : MAX_PER_STRAT();
+      if (open.filter((o) => o.strategy === sig.strategy).length >= perStratCap) continue;
       if (recent.some((o) => o.strategy === sig.strategy && o.underlying === mkt.underlying)) continue;
       // Cross-strategy dedupe + opposing netting (Dec 14; strict scope
       // Dec 18 queue 2). One open shadow per ticker+direction across

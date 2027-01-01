@@ -10404,6 +10404,7 @@ var init_defi_entry_truth = __esm({
 var kalshi_perps_exports = {};
 __export(kalshi_perps_exports, {
   aggregateBars: () => aggregateBars,
+  getLiquidPerps: () => getLiquidPerps,
   getLiquidStockPerps: () => getLiquidStockPerps,
   getPerpBars: () => getPerpBars,
   getPerpCandles: () => getPerpCandles,
@@ -10493,13 +10494,15 @@ function maxStockPerpTickers() {
   const n2 = Number(process.env.KALSHI_STOCK_SHADOW_MAX_TICKERS ?? 40);
   return Number.isFinite(n2) && n2 >= 1 ? Math.floor(n2) : 40;
 }
-async function getLiquidStockPerps() {
+async function getLiquidPerps(maxTickers) {
   const minVol = Number(process.env.KALSHI_STOCK_SHADOW_MIN_VOL24_USD ?? 25e3);
   const minOi = Number(process.env.KALSHI_STOCK_SHADOW_MIN_OI_USD ?? 1e4);
-  const maxTickers = maxStockPerpTickers();
   const exclude = indexExcludeSet();
   const all = await getPerpMarkets();
-  return all.filter((m) => m.status === "active" && m.underlying && !exclude.has(m.underlying)).filter((m) => m.price > 0 && m.bid > 0 && m.ask > m.bid).filter((m) => m.volume24hNotionalUsd >= minVol && m.openInterestNotionalUsd >= minOi).sort((a, b2) => b2.volume24hNotionalUsd - a.volume24hNotionalUsd).slice(0, maxTickers);
+  return all.filter((m) => m.status === "active" && m.underlying && !exclude.has(m.underlying)).filter((m) => m.price > 0 && m.bid > 0 && m.ask > m.bid).filter((m) => m.volume24hNotionalUsd >= minVol && m.openInterestNotionalUsd >= minOi).sort((a, b2) => b2.volume24hNotionalUsd - a.volume24hNotionalUsd).slice(0, Math.max(1, Math.floor(maxTickers)));
+}
+async function getLiquidStockPerps() {
+  return getLiquidPerps(maxStockPerpTickers());
 }
 async function getPerpRiskParams() {
   if (_riskCache && Date.now() - _riskCache.at < 10 * 6e4) return _riskCache.map;
@@ -16954,7 +16957,7 @@ var BUILD_COMMIT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "030b44c9-dirty";
+    BUILD_COMMIT = "0ffd44dc-dirty";
   }
 });
 
@@ -36655,6 +36658,15 @@ var init_kalshi_trading = __esm({
   }
 });
 
+// server/services/kalshi-15m-shadow.ts
+var KALSHI_15M_STRATEGIES;
+var init_kalshi_15m_shadow = __esm({
+  "server/services/kalshi-15m-shadow.ts"() {
+    "use strict";
+    KALSHI_15M_STRATEGIES = ["momentum_15m", "volume_profile_15m"];
+  }
+});
+
 // server/services/kalshi-orb.ts
 var etDateFmt2, etPartsFmt2, ORB_OPEN_MIN_ET, ORB_RANGE_END_MIN_ET, ORB_CLOSE_MIN_ET;
 var init_kalshi_orb = __esm({
@@ -36813,6 +36825,7 @@ var init_kalshi_stock_shadow = __esm({
     init_trail_brain();
     init_improvement_loop();
     init_kalshi_perps();
+    init_kalshi_15m_shadow();
     init_kalshi_orb();
     init_kalshi_perp_brain();
     init_win_side_brain();
@@ -36858,7 +36871,8 @@ var init_kalshi_stock_shadow = __esm({
       ...FX_PORTS.map((f) => f.id),
       "orb",
       "composite_autonomous",
-      "funding_fade"
+      "funding_fade",
+      ...KALSHI_15M_STRATEGIES
     ]);
   }
 });
