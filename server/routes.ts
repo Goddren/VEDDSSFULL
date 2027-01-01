@@ -1562,6 +1562,12 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
           return kalshi15mHealth();
         } catch { return null; }
       })(),
+      kalshiEnsemble: await (async () => {
+        try {
+          const { ensembleHealth } = await import('./services/kalshi-ensemble-voter');
+          return ensembleHealth();
+        } catch { return null; }
+      })(),
       blueprint: await (async () => {
         try {
           const { blueprintHealth } = await import('./services/candidate-stamps');

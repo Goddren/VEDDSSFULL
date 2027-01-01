@@ -14033,9 +14033,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "0ffd44dc-dirty";
-    BUILD_BRANCH = "feat/kalshi-15m-momentum-vp-shadow";
-    BUILT_AT = "2027-01-01T18:02:29.654Z";
+    BUILD_COMMIT = "8f6b7139-dirty";
+    BUILD_BRANCH = "feat/kalshi-ensemble-voter-shadow";
+    BUILT_AT = "2027-01-01T19:22:29.507Z";
   }
 });
 
@@ -14316,10 +14316,10 @@ function gradeSetup(legs, active) {
   if (trueCount >= 1) return "B";
   return "C";
 }
-function gradeSizeMultiplier(grade) {
-  if (grade === "A") return 1;
-  if (grade === "B") return 0.5;
-  if (grade === "C") return 0;
+function gradeSizeMultiplier(grade2) {
+  if (grade2 === "A") return 1;
+  if (grade2 === "B") return 0.5;
+  if (grade2 === "C") return 0;
   return 1;
 }
 async function getRecipeDefaults(userId) {
@@ -30910,11 +30910,11 @@ async function computeBreakoutScore(currentPrice, m1Candles = [], m5Candles = []
   const alignedVotes = direction === "BUY" ? buyVotes : direction === "SELL" ? sellVotes : 0;
   const alignedPct = Math.round(alignedVotes / maxScore * 100);
   const percentage = alignedVotes <= 0 ? 0 : Math.min(95, 63 + alignedVotes * 11);
-  let grade;
-  if (alignedVotes >= 3) grade = "A";
-  else if (alignedVotes === 2) grade = "B";
-  else if (alignedVotes === 1) grade = "C";
-  else grade = "PASS";
+  let grade2;
+  if (alignedVotes >= 3) grade2 = "A";
+  else if (alignedVotes === 2) grade2 = "B";
+  else if (alignedVotes === 1) grade2 = "C";
+  else grade2 = "PASS";
   const atrCandles = h1Candles.length >= 14 ? h1Candles : m15Candles.length >= 14 ? m15Candles : m5Candles;
   const atr3 = calcATR(atrCandles, 14);
   const sign4 = direction === "BUY" ? 1 : -1;
@@ -30923,9 +30923,9 @@ async function computeBreakoutScore(currentPrice, m1Candles = [], m5Candles = []
   const tp3 = direction !== "NEUTRAL" ? currentPrice + sign4 * atr3 * 3 : 0;
   const breakoutCandle = [...m15Candles, ...h1Candles][0];
   const slDistance = atr3 * 1.5;
-  const summary = `Breakout Score: ${score}/${maxScore} fired | ${alignedVotes} aligned (${alignedPct}%) \u2014 Grade ${grade} \u2014 ${direction}
+  const summary = `Breakout Score: ${score}/${maxScore} fired | ${alignedVotes} aligned (${alignedPct}%) \u2014 Grade ${grade2} \u2014 ${direction}
 ` + strategies.map((s2) => `${s2.fired ? "\u2705" : "\u274C"} ${s2.name}: ${s2.reason}`).join("\n");
-  return { score, maxScore, percentage, alignedVotes, alignedPct, grade, direction, strategies, atr: atr3, tp1, tp2, tp3, slDistance, breakoutCandle, summary };
+  return { score, maxScore, percentage, alignedVotes, alignedPct, grade: grade2, direction, strategies, atr: atr3, tp1, tp2, tp3, slDistance, breakoutCandle, summary };
 }
 var init_breakoutEngine = __esm({
   "server/utils/breakoutEngine.ts"() {
@@ -31932,9 +31932,9 @@ function recalibratedGrade(input) {
     expectancyPts = Math.round((8 + (raw - 8) * shrink) * 10) / 10;
   }
   const score = Math.round((htfPts + regimePts + confluencePts + spreadPts + expectancyPts) * 10) / 10;
-  const grade = score >= 75 ? "A" : score >= 60 ? "B" : score >= 45 ? "C" : score >= 30 ? "D" : "F";
+  const grade2 = score >= 75 ? "A" : score >= 60 ? "B" : score >= 45 ? "C" : score >= 30 ? "D" : "F";
   return {
-    grade,
+    grade: grade2,
     score,
     version: GRADE_V2_VERSION,
     legs: {
@@ -52489,6 +52489,117 @@ var init_kalshi_15m_shadow = __esm({
   }
 });
 
+// server/services/kalshi-ensemble-voter.ts
+var kalshi_ensemble_voter_exports = {};
+__export(kalshi_ensemble_voter_exports, {
+  ENSEMBLE_FLOORS: () => ENSEMBLE_FLOORS,
+  ENSEMBLE_STRATEGY: () => ENSEMBLE_STRATEGY,
+  ensembleHealth: () => ensembleHealth,
+  ensembleMaxPerStrategy: () => ensembleMaxPerStrategy,
+  ensembleVote: () => ensembleVote,
+  ensembleVoterEnabled: () => ensembleVoterEnabled,
+  ensembleWeight: () => ensembleWeight,
+  summarizeEnsemble: () => summarizeEnsemble
+});
+function ensembleMaxPerStrategy() {
+  const n2 = Number(process.env.KALSHI_ENSEMBLE_MAX_PER_STRATEGY ?? 10);
+  return Number.isFinite(n2) && n2 >= 1 ? Math.floor(n2) : 10;
+}
+function ensembleWeight(rec) {
+  if (!rec || rec.closes < ENSEMBLE_FLOORS.cell) return 0.25;
+  if (rec.closes < ENSEMBLE_FLOORS.arm) return 0.5;
+  const avgR = rec.avgR ?? 0;
+  if (avgR <= -0.2) return 0.1;
+  if (avgR >= 0.2 && (rec.winRate ?? 0) >= 0.4) return 1.5;
+  return Math.round((0.3 + (avgR + 0.2) / 0.4 * 0.7) * 100) / 100;
+}
+function ensembleVote(signals, records, stampLegs = [], news = "unknown_no_feed_read") {
+  const voters = signals.filter((s2) => s2.strategy !== "composite_autonomous" && s2.strategy !== ENSEMBLE_STRATEGY).map((s2) => ({
+    strategy: s2.strategy,
+    direction: s2.direction,
+    // score confidence scales the vote 0.7..1.0; unscored = 0.85
+    weight: Math.round(ensembleWeight(records.get(s2.strategy)) * (s2.score == null ? 0.85 : 0.7 + 0.3 * Math.min(1, Math.max(0, (s2.score - 50) / 50))) * 1e3) / 1e3
+  }));
+  let longW = 0, shortW = 0, longN = 0, shortN = 0;
+  for (const v2 of voters) {
+    if (v2.direction === "long") {
+      longW += v2.weight;
+      longN++;
+    } else {
+      shortW += v2.weight;
+      shortN++;
+    }
+  }
+  for (const leg of stampLegs) {
+    if (leg.direction === "long") longW += leg.weight;
+    else if (leg.direction === "short") shortW += leg.weight;
+  }
+  const total = longW + shortW;
+  if (!(total > 0)) return null;
+  const direction = longW > shortW ? "long" : shortW > longW ? "short" : null;
+  if (!direction) return null;
+  const winW = direction === "long" ? longW : shortW;
+  const winN = direction === "long" ? longN : shortN;
+  const share = winW / total;
+  if (winN < 3 || share < 0.6 || winW < 0.75) return null;
+  const score = Math.round(Math.max(55, Math.min(90, 55 + (share - 0.6) * 87.5)));
+  return {
+    strategy: ENSEMBLE_STRATEGY,
+    direction,
+    score,
+    longWeight: Math.round(longW * 1e3) / 1e3,
+    shortWeight: Math.round(shortW * 1e3) / 1e3,
+    voters,
+    stampLegs,
+    news
+  };
+}
+function grade(pair, rows, topAvgR) {
+  const rs = rows.map((r) => r.rMultiple).filter((r) => r != null && Number.isFinite(r));
+  const avgR = rs.length ? rs.reduce((a, b2) => a + b2, 0) / rs.length : null;
+  return {
+    pair,
+    closes: rows.length,
+    avgR,
+    winRate: rows.length ? rows.filter((r) => (r.returnPct ?? 0) > 0).length / rows.length : null,
+    toCell: Math.max(0, ENSEMBLE_FLOORS.cell - rows.length),
+    toArm: Math.max(0, ENSEMBLE_FLOORS.arm - rows.length),
+    rShortOfBar: avgR == null ? null : Math.max(0, 0.2 - avgR),
+    deltaVsTop: avgR == null || topAvgR == null ? null : Math.round((avgR - topAvgR) * 1e3) / 1e3
+  };
+}
+function summarizeEnsemble(rows) {
+  const topRs = rows.filter((r) => r.strategy === "opt_momentum").map((r) => r.rMultiple).filter((r) => r != null && Number.isFinite(r));
+  const topAvgR = topRs.length ? topRs.reduce((a, b2) => a + b2, 0) / topRs.length : null;
+  const mine = rows.filter((r) => r.strategy === ENSEMBLE_STRATEGY);
+  const byPair = /* @__PURE__ */ new Map();
+  for (const r of mine) (byPair.get(r.ticker) ?? byPair.set(r.ticker, []).get(r.ticker)).push(r);
+  return {
+    total: grade("ALL", mine, topAvgR),
+    perPair: Array.from(byPair.entries()).map(([p2, rs]) => grade(p2, rs, topAvgR)).sort((a, b2) => b2.closes - a.closes)
+  };
+}
+function ensembleHealth() {
+  return {
+    enabled: ensembleVoterEnabled(),
+    strategy: ENSEMBLE_STRATEGY,
+    hears: "every lane strategy signal per pair (TOP, 15m lanes, VP, ORB, order flow, breakout, funding, structure, ICT/FX ports) + HTF/VP/sentiment stamp legs; news unknown when no brief read",
+    vote: "weighted by graded record (insufficient 0.25, cell 0.5, proven-losing 0.1, bar-clearing 1.5); fires on >=3 voters, >=60% weighted share, win weight >=0.75",
+    maxPerStrategy: ensembleMaxPerStrategy(),
+    floors: { ...ENSEMBLE_FLOORS },
+    note: "Deterministic voter, zero AI calls (pool untouched). Shadow/paper only, same guards/clone dedupe, no live switch, 88/TOP/15m untouched, Polymarket stopped. Kill: KALSHI_ENSEMBLE_VOTER=off."
+  };
+}
+var ENSEMBLE_STRATEGY, ENSEMBLE_FLOORS, ensembleVoterEnabled;
+var init_kalshi_ensemble_voter = __esm({
+  "server/services/kalshi-ensemble-voter.ts"() {
+    "use strict";
+    ENSEMBLE_STRATEGY = "ensemble_voter";
+    ENSEMBLE_FLOORS = { cell: 30, arm: 50 };
+    ensembleVoterEnabled = () => process.env.KALSHI_ENSEMBLE_VOTER !== "off";
+  }
+});
+
 // server/services/kalshi-orb.ts
 function orbEtDayKey(tsMs2) {
   const parts = etDateFmt2.formatToParts(new Date(tsMs2));
@@ -61663,6 +61774,24 @@ async function resolveKalshiStockShadowTrades(userId) {
   await ensureKalshiPerpShadowTables();
   const { rows } = await pool.query(`SELECT * FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND status='open'`, [userId]);
   if (!rows.length) return 0;
+  const ensembleRecords2 = /* @__PURE__ */ new Map();
+  if (ensembleVoterEnabled()) {
+    const { rows: recRows } = await pool.query(
+      `SELECT strategy, count(*)::int AS closes, avg(r_multiple)::float AS avg_r,
+              avg(CASE WHEN return_pct > 0 THEN 1 ELSE 0 END)::float AS win_rate
+         FROM kalshi_perp_shadow_trades
+        WHERE user_id=$1 AND status='closed' AND variant_id IS NULL
+          AND exclude_from_stats IS NOT TRUE AND return_pct IS NOT NULL
+          AND abs(return_pct) <= $2::float
+        GROUP BY strategy`,
+      [userId, maxValidReturnPct()]
+    ).catch(() => ({ rows: [] }));
+    for (const r of recRows) ensembleRecords2.set(String(r.strategy), {
+      closes: Number(r.closes) || 0,
+      avgR: r.avg_r == null ? null : Number(r.avg_r),
+      winRate: r.win_rate == null ? null : Number(r.win_rate)
+    });
+  }
   const actions = await getPerpCorporateActions().catch(() => []);
   let closed = 0;
   for (const t of rows) {
@@ -62327,10 +62456,24 @@ async function runKalshiStockShadowCycle(userId) {
         if (poc != null && vah != null && val != null && vah > val) vpProfile = { poc, vah, val };
       }
     }
+    if (ensembleVoterEnabled() && signals.length >= 3) {
+      const stampLegs = [
+        { name: "htf_direction", direction: h4Trend === "BULLISH" ? "long" : h4Trend === "BEARISH" ? "short" : null, weight: 0.15 },
+        { name: "vp_position", direction: vpProfile ? lastClose > vpProfile.vah ? "long" : lastClose < vpProfile.val ? "short" : null : null, weight: 0.1 },
+        { name: "sentiment_news", direction: null, weight: 0.1 }
+      ];
+      const vote = ensembleVote(
+        signals,
+        ensembleRecords,
+        stampLegs,
+        sbBrief ? "sentiment_brief_context_only" : "unknown_no_feed_read"
+      );
+      if (vote) signals.push({ strategy: vote.strategy, direction: vote.direction, score: vote.score });
+    }
     const eInfo = earningsByUnderlying.get(mkt.underlying);
     for (const sig2 of rankSignalsByHtf(signals, h4Trend)) {
       if (open2.length >= MAX_OPEN3()) break;
-      const perStratCap = KALSHI_15M_STRATEGIES.includes(sig2.strategy) ? kalshi15mMaxPerStrategy() : MAX_PER_STRAT2();
+      const perStratCap = KALSHI_15M_STRATEGIES.includes(sig2.strategy) ? kalshi15mMaxPerStrategy() : sig2.strategy === ENSEMBLE_STRATEGY ? ensembleMaxPerStrategy() : MAX_PER_STRAT2();
       if (open2.filter((o) => o.strategy === sig2.strategy).length >= perStratCap) continue;
       if (recent.some((o) => o.strategy === sig2.strategy && o.underlying === mkt.underlying)) continue;
       const dedupe = dedupeStrictEnabled() ? perpCloneVerdict(openForDedupe, mkt.ticker, mkt.underlying, sig2.direction) : perpDedupeVerdict(open2, mkt.underlying, sig2.direction);
@@ -63254,6 +63397,7 @@ var init_kalshi_stock_shadow = __esm({
     init_improvement_loop();
     init_kalshi_perps();
     init_kalshi_15m_shadow();
+    init_kalshi_ensemble_voter();
     init_kalshi_orb();
     init_kalshi_perp_brain();
     init_win_side_brain();
@@ -63331,7 +63475,8 @@ var init_kalshi_stock_shadow = __esm({
       "orb",
       "composite_autonomous",
       "funding_fade",
-      ...KALSHI_15M_STRATEGIES
+      ...KALSHI_15M_STRATEGIES,
+      ENSEMBLE_STRATEGY
     ]);
     OPTIONS_CFG = {
       orbRangeMinutes: 15,
@@ -67857,18 +68002,18 @@ function computeConfluenceScore(signal, ictContext, smcContext, accountBalance =
     }
   }
   const ictThresholds = resolveIctThresholds(accountBalance);
-  let grade;
-  if (score >= ictThresholds.aPlus) grade = "A+";
-  else if (score >= ictThresholds.a) grade = "A";
-  else if (score >= ictThresholds.b) grade = "B";
-  else if (score >= ictThresholds.c) grade = "C";
-  else grade = "D";
+  let grade2;
+  if (score >= ictThresholds.aPlus) grade2 = "A+";
+  else if (score >= ictThresholds.a) grade2 = "A";
+  else if (score >= ictThresholds.b) grade2 = "B";
+  else if (score >= ictThresholds.c) grade2 = "C";
+  else grade2 = "D";
   const gradeOrder = ["D", "C", "B", "A", "A+"];
-  const belowMinGrade = gradeOrder.indexOf(grade) < gradeOrder.indexOf(ictThresholds.minGrade);
+  const belowMinGrade = gradeOrder.indexOf(grade2) < gradeOrder.indexOf(ictThresholds.minGrade);
   if (belowMinGrade) {
-    console.log(`[ICT] Grade ${grade} below min ${ictThresholds.minGrade} for $${accountBalance} account \u2014 blocking`);
+    console.log(`[ICT] Grade ${grade2} below min ${ictThresholds.minGrade} for $${accountBalance} account \u2014 blocking`);
   }
-  return { score, maxScore: 12, grade, summary, belowMinGrade, minGrade: ictThresholds.minGrade };
+  return { score, maxScore: 12, grade: grade2, summary, belowMinGrade, minGrade: ictThresholds.minGrade };
 }
 function computeNewsProximity(upcomingEvents, blockThresholdMinutes = 15) {
   if (!upcomingEvents || upcomingEvents.length === 0) {
@@ -129938,6 +130083,14 @@ async function registerRoutes(app2, existingServer) {
         try {
           const { kalshi15mHealth: kalshi15mHealth2 } = await Promise.resolve().then(() => (init_kalshi_15m_shadow(), kalshi_15m_shadow_exports));
           return kalshi15mHealth2();
+        } catch {
+          return null;
+        }
+      })(),
+      kalshiEnsemble: await (async () => {
+        try {
+          const { ensembleHealth: ensembleHealth2 } = await Promise.resolve().then(() => (init_kalshi_ensemble_voter(), kalshi_ensemble_voter_exports));
+          return ensembleHealth2();
         } catch {
           return null;
         }

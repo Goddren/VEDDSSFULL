@@ -16957,7 +16957,7 @@ var BUILD_COMMIT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "0ffd44dc-dirty";
+    BUILD_COMMIT = "8f6b7139-dirty";
   }
 });
 
@@ -36667,6 +36667,15 @@ var init_kalshi_15m_shadow = __esm({
   }
 });
 
+// server/services/kalshi-ensemble-voter.ts
+var ENSEMBLE_STRATEGY;
+var init_kalshi_ensemble_voter = __esm({
+  "server/services/kalshi-ensemble-voter.ts"() {
+    "use strict";
+    ENSEMBLE_STRATEGY = "ensemble_voter";
+  }
+});
+
 // server/services/kalshi-orb.ts
 var etDateFmt2, etPartsFmt2, ORB_OPEN_MIN_ET, ORB_RANGE_END_MIN_ET, ORB_CLOSE_MIN_ET;
 var init_kalshi_orb = __esm({
@@ -36826,6 +36835,7 @@ var init_kalshi_stock_shadow = __esm({
     init_improvement_loop();
     init_kalshi_perps();
     init_kalshi_15m_shadow();
+    init_kalshi_ensemble_voter();
     init_kalshi_orb();
     init_kalshi_perp_brain();
     init_win_side_brain();
@@ -36872,7 +36882,8 @@ var init_kalshi_stock_shadow = __esm({
       "orb",
       "composite_autonomous",
       "funding_fade",
-      ...KALSHI_15M_STRATEGIES
+      ...KALSHI_15M_STRATEGIES,
+      ENSEMBLE_STRATEGY
     ]);
   }
 });
