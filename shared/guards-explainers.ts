@@ -190,6 +190,16 @@ export const GUARD_EXPLAINERS: GuardExplainer[] = [
     ],
   },
   {
+    id: "zone-shelf", title: "Zone Shelf", engines: ALL, reading: "unknown",
+    scenes: [
+      { caption: "Six shelves get marked before the session: sell shelves above price, buy shelves below.", visual: "shape" },
+      { caption: "Shelves come from big-chart swings, supply and demand, prior high and low, and the busiest prices.", visual: "ticket" },
+      { caption: "Price between shelves is mid-zone. No chasing there. That pass gets graded too.", visual: "gap" },
+      { caption: "At a shelf, wait for reaction: sweep and reclaim, engulfing, or absorption. Slice through means stay out.", visual: "stem" },
+      { caption: "Target is the next shelf, stop through the shelf. Under two to one passes. Proof is fifty graded taken and fifty passed.", visual: "bar" },
+    ],
+  },
+  {
     id: "abba-shadow", title: "ABBA Shadow Studies", engines: ALL, reading: "unknown",
     scenes: [
       { caption: "Ask ABBA an idea, or share content, and it writes the rules card.", visual: "chat" },

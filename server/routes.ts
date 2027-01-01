@@ -1550,6 +1550,12 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
           return auctionOrderflowHealth();
         } catch { return null; }
       })(),
+      zoneShelf: await (async () => {
+        try {
+          const { zoneShelfHealth } = await import('./services/zone-shelf');
+          return zoneShelfHealth();
+        } catch { return null; }
+      })(),
       blueprint: await (async () => {
         try {
           const { blueprintHealth } = await import('./services/candidate-stamps');
@@ -25318,6 +25324,11 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
         // Dec 31 Darius auction context + order-flow complete-trade stamp (read-only; AUCTION_ORDERFLOW=off).
         const { getAuctionOrderflow } = await import('./services/auction-orderflow');
         return res.json({ auctionOrderflow: await getAuctionOrderflow((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined) });
+      }
+      if (String(req.query.view || '') === 'zone-shelf') {
+        // Dec 31 Zone Shelf 6-zone ladder reaction-only shadow pack (read-only; ZONE_SHELF=off).
+        const { getZoneShelf } = await import('./services/zone-shelf');
+        return res.json({ zoneShelf: await getZoneShelf((req.user as User).id, Number(req.query.days) || 90, String(req.query.lane || '') || undefined) });
       }
       if (String(req.query.view || '') === 'blueprint') {
         // Dec 29 Lesson 9 blueprint completeness stamp (read-only; BLUEPRINT_STAMP=off).

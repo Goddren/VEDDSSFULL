@@ -22,6 +22,7 @@ import { pool } from '../db';
 import { vpShapePack } from './volume-profile-shapes';
 import { swingVpPack } from './swing-anchored-vp';
 import { auctionOrderflowPack } from './auction-orderflow';
+import { zoneShelfPack } from './zone-shelf';
 
 export const candidateStampsOn = (): boolean => process.env.CANDIDATE_STAMPS !== 'off';
 export const STAMP_MIN_CELL = 30;
@@ -29,7 +30,7 @@ export const STAMP_MIN_ARM = 50;
 export const STAMP_LANES = ['fx', 'kalshi_perp', 'crypto', 'sol'] as const;
 export const STAMP_PACKS = [
   'ruler', 'gold_aplus', 'london_macro', 'volume_delta', 'vwap',
-  'smc', 'lvn_gamma_tpo', 'direction_entry', 'asian_shadow', 'volume_profile_shapes', 'blueprint', 'swing_vp', 'auction_orderflow',
+  'smc', 'lvn_gamma_tpo', 'direction_entry', 'asian_shadow', 'volume_profile_shapes', 'blueprint', 'swing_vp', 'auction_orderflow', 'zone_shelf',
 ] as const;
 export type StampPack = (typeof STAMP_PACKS)[number];
 
@@ -300,6 +301,30 @@ export function buildPacks(ctx: any, explicit: CandidateStampInput['packs'] = {}
       trappedSide: s(f('trappedSide', 'trapped')),
       pushVolumes: f('pushVolumes'),
     }),
+    // Dec 31 Zone Shelf: 6-zone ladder, reaction-only, next-shelf
+    // target, under 2:1 passes, taken vs passed graded.
+    zone_shelf: zoneShelfPack({
+      lane: opts.lane ?? 'fx',
+      direction: opts.direction ?? stampDirection(f('direction')),
+      price: opts.price ?? n(f('entryPrice', 'entry', 'currentPrice', 'price')),
+      candles: f('candles', 'bars', 'klines', 'ohlcv'),
+      h1Candles: f('h1Candles', 'h1_candles', 'candlesH1'),
+      h4Candles: f('h4Candles', 'h4_candles', 'candlesH4'),
+      zones: f('zoneShelfZones', 'shelfZones', 'shelves'),
+      supplyLevels: f('supplyLevels', 'supply_zones', 'supplyZones'),
+      demandLevels: f('demandLevels', 'demand_zones', 'demandZones'),
+      priorHigh: n(f('priorHigh', 'prior_high', 'prevDayHigh')),
+      priorLow: n(f('priorLow', 'prior_low', 'prevDayLow')),
+      poc: n(f('vp_poc', 'poc')),
+      hvnLevels: f('hvnLevels', 'swingHvnLevels', 'anchoredHvnLevels'),
+      atr: n(f('atr', 'atrValue')),
+      entry: opts.entry ?? opts.price, stop: opts.stop, target: opts.target,
+      sweepReclaimObserved: b(f('shelfSweepReclaim', 'sweepReclaim')),
+      engulfingObserved: b(f('shelfEngulfing', 'engulfing')),
+      absorptionObserved: b(f('shelfAbsorption')),
+      rejectionObserved: b(f('shelfRejection')),
+      slicedThrough: b(f('shelfSlicedThrough')),
+    }),
     blueprint: buildBlueprint(ctx, {
       lane: opts.lane, symbol: opts.symbol,
       entry: opts.entry ?? opts.price, stop: opts.stop, target: opts.target,
@@ -316,7 +341,7 @@ const packKnown = (pack: Record<string, any>): boolean =>
   Object.entries(pack).some(([k, v]) =>
     // Labels/flags alone never make a pack known (gamma feed note,
     // lane-quality label, countertrend flag, shape source tag).
-    !['gamma', 'laneQuality', 'thinCountertrend', 'shapeSource', 'presentCount', 'totalFields', 'present', 'missing', 'complete', 'status'].includes(k)
+    !['gamma', 'laneQuality', 'thinCountertrend', 'shapeSource', 'presentCount', 'totalFields', 'present', 'missing', 'complete', 'status', 'zones'].includes(k)
     && v != null && v !== false && v !== 'unknown' && v !== 'unknown_no_dealer_gamma_feed' && v !== 'off');
 
 export function buildCandidateStamp(input: CandidateStampInput, now = new Date()): BuiltStamp {
