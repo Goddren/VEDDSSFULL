@@ -14033,9 +14033,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "030b44c9-dirty";
-    BUILD_BRANCH = "feat/zone-shelf-shadow";
-    BUILT_AT = "2027-01-01T01:37:46.992Z";
+    BUILD_COMMIT = "0ffd44dc-dirty";
+    BUILD_BRANCH = "feat/kalshi-15m-momentum-vp-shadow";
+    BUILT_AT = "2027-01-01T18:02:29.654Z";
   }
 });
 
@@ -51044,6 +51044,7 @@ var init_ensure_kalshi_perp_live_tables = __esm({
 var kalshi_perps_exports = {};
 __export(kalshi_perps_exports, {
   aggregateBars: () => aggregateBars,
+  getLiquidPerps: () => getLiquidPerps,
   getLiquidStockPerps: () => getLiquidStockPerps,
   getPerpBars: () => getPerpBars,
   getPerpCandles: () => getPerpCandles,
@@ -51133,13 +51134,15 @@ function maxStockPerpTickers() {
   const n2 = Number(process.env.KALSHI_STOCK_SHADOW_MAX_TICKERS ?? 40);
   return Number.isFinite(n2) && n2 >= 1 ? Math.floor(n2) : 40;
 }
-async function getLiquidStockPerps() {
+async function getLiquidPerps(maxTickers) {
   const minVol = Number(process.env.KALSHI_STOCK_SHADOW_MIN_VOL24_USD ?? 25e3);
   const minOi = Number(process.env.KALSHI_STOCK_SHADOW_MIN_OI_USD ?? 1e4);
-  const maxTickers = maxStockPerpTickers();
   const exclude = indexExcludeSet();
   const all = await getPerpMarkets();
-  return all.filter((m) => m.status === "active" && m.underlying && !exclude.has(m.underlying)).filter((m) => m.price > 0 && m.bid > 0 && m.ask > m.bid).filter((m) => m.volume24hNotionalUsd >= minVol && m.openInterestNotionalUsd >= minOi).sort((a, b2) => b2.volume24hNotionalUsd - a.volume24hNotionalUsd).slice(0, maxTickers);
+  return all.filter((m) => m.status === "active" && m.underlying && !exclude.has(m.underlying)).filter((m) => m.price > 0 && m.bid > 0 && m.ask > m.bid).filter((m) => m.volume24hNotionalUsd >= minVol && m.openInterestNotionalUsd >= minOi).sort((a, b2) => b2.volume24hNotionalUsd - a.volume24hNotionalUsd).slice(0, Math.max(1, Math.floor(maxTickers)));
+}
+async function getLiquidStockPerps() {
+  return getLiquidPerps(maxStockPerpTickers());
 }
 async function getPerpRiskParams() {
   if (_riskCache && Date.now() - _riskCache.at < 10 * 6e4) return _riskCache.map;
@@ -52350,6 +52353,139 @@ var init_kalshi_trading = __esm({
     MARGIN_DIAG_SNIPPET_MAX = 300;
     _feeTierCache = /* @__PURE__ */ new Map();
     FEE_TIER_TTL_MS = 10 * 6e4;
+  }
+});
+
+// server/services/kalshi-15m-shadow.ts
+var kalshi_15m_shadow_exports = {};
+__export(kalshi_15m_shadow_exports, {
+  KALSHI_15M_FLOORS: () => KALSHI_15M_FLOORS,
+  KALSHI_15M_STRATEGIES: () => KALSHI_15M_STRATEGIES,
+  kalshi15mHealth: () => kalshi15mHealth,
+  kalshi15mMaxPerStrategy: () => kalshi15mMaxPerStrategy,
+  kalshi15mMaxTickers: () => kalshi15mMaxTickers,
+  kalshi15mShadowEnabled: () => kalshi15mShadowEnabled,
+  momentum15mScore: () => momentum15mScore,
+  momentum15mSignal: () => momentum15mSignal,
+  summarizeKalshi15m: () => summarizeKalshi15m,
+  volumeProfile15mSignal: () => volumeProfile15mSignal
+});
+function kalshi15mMaxPerStrategy() {
+  const n2 = Number(process.env.KALSHI_15M_MAX_PER_STRATEGY ?? 10);
+  return Number.isFinite(n2) && n2 >= 1 ? Math.floor(n2) : 10;
+}
+function kalshi15mMaxTickers() {
+  const n2 = Number(process.env.KALSHI_15M_MAX_TICKERS ?? 120);
+  return Number.isFinite(n2) && n2 >= 1 ? Math.floor(n2) : 120;
+}
+function momentum15mScore(movePct) {
+  const magnitude = Math.min(Math.abs(movePct) / 3, 1);
+  return Math.round(50 + magnitude * 50);
+}
+function momentum15mSignal(bars, minConfidence) {
+  const LOOKBACK = 16;
+  if (bars.length < LOOKBACK + 1) return null;
+  const last3 = bars[bars.length - 1];
+  const base = bars[bars.length - 1 - LOOKBACK];
+  if (!(last3.c > 0) || !(base.c > 0)) return null;
+  const movePct = (last3.c - base.c) / base.c * 100;
+  const score = momentum15mScore(movePct);
+  if (score < minConfidence) return null;
+  return { strategy: "momentum_15m", direction: movePct >= 0 ? "long" : "short", score };
+}
+function volumeProfile15mSignal(bars, minConfidence) {
+  const c = bars.slice(-96);
+  if (c.length < 40) return null;
+  const price = c[c.length - 1].c;
+  if (!(price > 0)) return null;
+  const hi2 = Math.max(...c.map((b2) => b2.h));
+  const lo2 = Math.min(...c.map((b2) => b2.l));
+  if (!(hi2 > lo2)) return null;
+  const bins = 24;
+  const binSize = (hi2 - lo2) / bins;
+  const vol = new Array(bins).fill(0);
+  for (const b2 of c) {
+    const tp = (b2.h + b2.l + b2.c) / 3;
+    let i = Math.floor((tp - lo2) / binSize);
+    i = Math.max(0, Math.min(bins - 1, i));
+    vol[i] += b2.v ?? 0;
+  }
+  const total = vol.reduce((a, b2) => a + b2, 0) || 1;
+  let poc = 0;
+  for (let i = 1; i < bins; i++) if (vol[i] > vol[poc]) poc = i;
+  let inc = vol[poc];
+  let loI = poc;
+  let hiI = poc;
+  while (inc < total * 0.7 && (loI > 0 || hiI < bins - 1)) {
+    const d = loI > 0 ? vol[loI - 1] : -1;
+    const u = hiI < bins - 1 ? vol[hiI + 1] : -1;
+    if (u >= d) {
+      hiI++;
+      inc += vol[hiI];
+    } else {
+      loI--;
+      inc += vol[loI];
+    }
+  }
+  const val = lo2 + loI * binSize;
+  const vah = lo2 + (hiI + 1) * binSize;
+  const avgVol2 = total / c.length;
+  const recentVol = c.slice(-3).reduce((s2, b2) => s2 + (b2.v ?? 0), 0) / 3;
+  const volConfirm2 = recentVol > avgVol2;
+  let direction = null;
+  if (price > vah && volConfirm2) direction = "long";
+  else if (price < val && volConfirm2) direction = "short";
+  if (!direction) return null;
+  const dist2 = direction === "long" ? (price - vah) / binSize : (val - price) / binSize;
+  const score = Math.round(Math.max(55, Math.min(90, 60 + dist2 * 8)));
+  if (score < minConfidence) return null;
+  return { strategy: "volume_profile_15m", direction, score };
+}
+function gradeOf(strategy, pair, rows) {
+  const rs = rows.map((r) => r.rMultiple).filter((r) => r != null && Number.isFinite(r));
+  const wins = rows.filter((r) => (r.returnPct ?? 0) > 0).length;
+  const avgR = rs.length ? rs.reduce((a, b2) => a + b2, 0) / rs.length : null;
+  return {
+    strategy,
+    pair,
+    closes: rows.length,
+    avgR,
+    winRate: rows.length ? wins / rows.length : null,
+    toCell: Math.max(0, KALSHI_15M_FLOORS.cell - rows.length),
+    toArm: Math.max(0, KALSHI_15M_FLOORS.arm - rows.length),
+    rShortOfBar: avgR == null ? null : Math.max(0, 0.2 - avgR)
+  };
+}
+function summarizeKalshi15m(rows) {
+  const mine = rows.filter((r) => KALSHI_15M_STRATEGIES.includes(r.strategy));
+  const totals = KALSHI_15M_STRATEGIES.map((s2) => gradeOf(s2, "ALL", mine.filter((r) => r.strategy === s2)));
+  const byPair = /* @__PURE__ */ new Map();
+  for (const r of mine) {
+    const k2 = `${r.strategy}|${r.ticker}`;
+    (byPair.get(k2) ?? byPair.set(k2, []).get(k2)).push(r);
+  }
+  const perPair = Array.from(byPair.entries()).map(([k2, rs]) => gradeOf(k2.split("|")[0], k2.split("|")[1], rs)).sort((a, b2) => b2.closes - a.closes);
+  return { totals, perPair };
+}
+function kalshi15mHealth() {
+  return {
+    enabled: kalshi15mShadowEnabled(),
+    strategies: [...KALSHI_15M_STRATEGIES],
+    timeframe: "15m",
+    universe: "all liquid Kalshi perp pairs (same liquidity floors as the lane, cap KALSHI_15M_MAX_TICKERS)",
+    maxTickers: kalshi15mMaxTickers(),
+    maxPerStrategy: kalshi15mMaxPerStrategy(),
+    floors: { ...KALSHI_15M_FLOORS },
+    note: "momentum_15m = TOP opt_momentum score logic on trailing 4h of closed 15m bars; volume_profile_15m = value-area breakout on 96x15m bars. Shadow/paper only, same guards, clone dedupe applies, no live switch, 88/TOP untouched. Kill: KALSHI_15M_SHADOW=off."
+  };
+}
+var kalshi15mShadowEnabled, KALSHI_15M_STRATEGIES, KALSHI_15M_FLOORS;
+var init_kalshi_15m_shadow = __esm({
+  "server/services/kalshi-15m-shadow.ts"() {
+    "use strict";
+    kalshi15mShadowEnabled = () => process.env.KALSHI_15M_SHADOW !== "off";
+    KALSHI_15M_STRATEGIES = ["momentum_15m", "volume_profile_15m"];
+    KALSHI_15M_FLOORS = { cell: 30, arm: 50 };
   }
 });
 
@@ -62038,6 +62174,9 @@ async function runKalshiStockShadowCycle(userId) {
   const sbLine = sbBrief ? formatSentimentBriefLine(sbBrief) : null;
   const markets = await getLiquidStockPerps().catch(() => []);
   if (!markets.length) return { opened: 0, closed };
+  const coreTickers = new Set(markets.map((m) => m.ticker));
+  const markets15m = kalshi15mShadowEnabled() ? await getLiquidPerps(kalshi15mMaxTickers()).catch(() => markets) : markets;
+  const loopMarkets = markets15m.length >= markets.length ? markets15m : markets;
   const earningsByUnderlying = /* @__PURE__ */ new Map();
   if (perpEarningsEnabled()) {
     const universe = Array.from(new Set(markets.map((m) => m.underlying).filter(Boolean)));
@@ -62066,13 +62205,14 @@ async function runKalshiStockShadowCycle(userId) {
   const cryptoCfg = { defiChain: "kalshi", directionFilter: "both", minConfidence: MIN_CONF(), compositeMinEdgeScore: 72 };
   const optCfg = { ...OPTIONS_CFG, minConfidence: MIN_CONF() };
   let opened = 0;
-  for (const mkt of markets) {
+  for (const mkt of loopMarkets) {
     if (open2.length >= MAX_OPEN3()) break;
     if (!mkt.scheduleOpen || pendingCa.has(mkt.ticker)) continue;
+    const isCore = coreTickers.has(mkt.ticker);
     const symbol = `KALSHI:${mkt.ticker}`;
-    const bars15 = await getPerpBars(mkt.ticker, "15m", 40).catch(() => []);
+    const bars15 = await getPerpBars(mkt.ticker, "15m", 100).catch(() => []);
     if (bars15.length >= 3 && assessPriceAnomaly2(bars15).suspect) continue;
-    void Promise.resolve().then(() => (init_all_engine_strategies(), all_engine_strategies_exports)).then(async ({ runAllEngineShadowHook: runAllEngineShadowHook2, aesShouldRun: aesShouldRun2 }) => {
+    if (isCore) void Promise.resolve().then(() => (init_all_engine_strategies(), all_engine_strategies_exports)).then(async ({ runAllEngineShadowHook: runAllEngineShadowHook2, aesShouldRun: aesShouldRun2 }) => {
       if (!aesShouldRun2("kalshi_perp", userId, mkt.ticker)) return;
       const bars = await getPerpBars(mkt.ticker, "15m", 120).catch(() => bars15);
       if (bars.length < 35) return;
@@ -62087,53 +62227,62 @@ async function runKalshiStockShadowCycle(userId) {
     }).catch(() => {
     });
     const signals = [];
-    if (stockOrbEnabled() && !orbAlreadyFiredToday(orbPriorList, mkt.ticker, Date.now())) {
-      const nowMs = Date.now();
-      const { hour: etH, minute: etM } = etParts(nowMs);
-      const minsSinceOpen = etH * 60 + etM - (9 * 60 + 30);
-      if (minsSinceOpen >= 15 && minsSinceOpen <= 8 * 60) {
-        const oneMin = await getPerpCandles(mkt.ticker, 1, Math.min(5e3, minsSinceOpen + 10)).catch(() => []);
-        if (oneMin.length >= 15) {
-          const m5 = aggregateBars(oneMin, 5).map((b2) => ({ t: b2.t, o: b2.o, h: b2.h, l: b2.l, c: b2.c }));
-          const state = computeKalshiOrbState(m5, oneMin[oneMin.length - 1].c, nowMs);
-          const dir = orbEntryDirection(state);
-          if (dir) signals.push({ strategy: "orb", direction: dir, score: null });
+    if (isCore) {
+      if (stockOrbEnabled() && !orbAlreadyFiredToday(orbPriorList, mkt.ticker, Date.now())) {
+        const nowMs = Date.now();
+        const { hour: etH, minute: etM } = etParts(nowMs);
+        const minsSinceOpen = etH * 60 + etM - (9 * 60 + 30);
+        if (minsSinceOpen >= 15 && minsSinceOpen <= 8 * 60) {
+          const oneMin = await getPerpCandles(mkt.ticker, 1, Math.min(5e3, minsSinceOpen + 10)).catch(() => []);
+          if (oneMin.length >= 15) {
+            const m5 = aggregateBars(oneMin, 5).map((b2) => ({ t: b2.t, o: b2.o, h: b2.h, l: b2.l, c: b2.c }));
+            const state = computeKalshiOrbState(m5, oneMin[oneMin.length - 1].c, nowMs);
+            const dir = orbEntryDirection(state);
+            if (dir) signals.push({ strategy: "orb", direction: dir, score: null });
+          }
         }
       }
-    }
-    const cryptoResults = await Promise.all(CRYPTO_PORTS.map((k2) => STRATEGY_RUNNERS3[k2](symbol, cryptoCfg).then((r) => ({ k: k2, r })).catch(() => null)));
-    for (const cr of cryptoResults) {
-      if (cr?.r?.decision === "signal" && cr.r.direction) {
-        signals.push({ strategy: cr.k, direction: cr.r.direction === "SELL" ? "short" : "long", score: cr.r.score ?? null });
+      const cryptoResults = await Promise.all(CRYPTO_PORTS.map((k2) => STRATEGY_RUNNERS3[k2](symbol, cryptoCfg).then((r) => ({ k: k2, r })).catch(() => null)));
+      for (const cr of cryptoResults) {
+        if (cr?.r?.decision === "signal" && cr.r.direction) {
+          signals.push({ strategy: cr.k, direction: cr.r.direction === "SELL" ? "short" : "long", score: cr.r.score ?? null });
+        }
+      }
+      const dirs = signals.filter((s2) => CRYPTO_PORTS.includes(s2.strategy));
+      const longs = dirs.filter((s2) => s2.direction === "long"), shorts = dirs.filter((s2) => s2.direction === "short");
+      const side = longs.length > shorts.length ? longs : shorts.length > longs.length ? shorts : [];
+      if (side.length >= 2) {
+        const blend = Math.round(side.reduce((a, s2) => a + (s2.score ?? 0), 0) / side.length);
+        if (blend >= 72) signals.push({ strategy: "composite_autonomous", direction: side[0].direction, score: blend });
+      }
+      const adapter = optionsAdapter(mkt.ticker);
+      for (const k2 of OPTIONS_PORTS) {
+        const r = await OPTIONS_STRATEGY_RUNNERS2[k2](adapter, mkt.underlying, optCfg).catch(() => null);
+        if (r?.decision === "signal" && r.direction) {
+          signals.push({ strategy: `opt_${k2}`, direction: r.direction === "SELL" || r.direction === "down" ? "short" : "long", score: r.score ?? null });
+        }
+      }
+      for (const fx of FX_PORTS) {
+        const raw = await getPerpBars(mkt.ticker, fx.tf, fx.bars + 2).catch(() => []);
+        const tfMs = (fx.tf === "5m" ? 5 : 60) * 6e4;
+        const closedBars = raw.filter((b2) => b2.t + tfMs <= Date.now()).slice(-fx.bars);
+        if (closedBars.length < 30) continue;
+        const sig2 = evaluateSpecSignals2(fx.make(mkt.ticker), closedBars.map((b2) => ({ timestamp: b2.t, open: b2.o, high: b2.h, low: b2.l, close: b2.c, volume: b2.v })));
+        if (!sig2) continue;
+        if (sig2.enterLong && !sig2.enterShort) signals.push({ strategy: fx.id, direction: "long", score: null });
+        else if (sig2.enterShort && !sig2.enterLong) signals.push({ strategy: fx.id, direction: "short", score: null });
+      }
+      if (fundingBook) {
+        const ff = fundingFadeForTicker(mkt.ticker, fundingBook);
+        if (ff) signals.push({ strategy: "funding_fade", direction: ff.direction, score: null });
       }
     }
-    const dirs = signals.filter((s2) => CRYPTO_PORTS.includes(s2.strategy));
-    const longs = dirs.filter((s2) => s2.direction === "long"), shorts = dirs.filter((s2) => s2.direction === "short");
-    const side = longs.length > shorts.length ? longs : shorts.length > longs.length ? shorts : [];
-    if (side.length >= 2) {
-      const blend = Math.round(side.reduce((a, s2) => a + (s2.score ?? 0), 0) / side.length);
-      if (blend >= 72) signals.push({ strategy: "composite_autonomous", direction: side[0].direction, score: blend });
-    }
-    const adapter = optionsAdapter(mkt.ticker);
-    for (const k2 of OPTIONS_PORTS) {
-      const r = await OPTIONS_STRATEGY_RUNNERS2[k2](adapter, mkt.underlying, optCfg).catch(() => null);
-      if (r?.decision === "signal" && r.direction) {
-        signals.push({ strategy: `opt_${k2}`, direction: r.direction === "SELL" || r.direction === "down" ? "short" : "long", score: r.score ?? null });
-      }
-    }
-    for (const fx of FX_PORTS) {
-      const raw = await getPerpBars(mkt.ticker, fx.tf, fx.bars + 2).catch(() => []);
-      const tfMs = (fx.tf === "5m" ? 5 : 60) * 6e4;
-      const closedBars = raw.filter((b2) => b2.t + tfMs <= Date.now()).slice(-fx.bars);
-      if (closedBars.length < 30) continue;
-      const sig2 = evaluateSpecSignals2(fx.make(mkt.ticker), closedBars.map((b2) => ({ timestamp: b2.t, open: b2.o, high: b2.h, low: b2.l, close: b2.c, volume: b2.v })));
-      if (!sig2) continue;
-      if (sig2.enterLong && !sig2.enterShort) signals.push({ strategy: fx.id, direction: "long", score: null });
-      else if (sig2.enterShort && !sig2.enterLong) signals.push({ strategy: fx.id, direction: "short", score: null });
-    }
-    if (fundingBook) {
-      const ff = fundingFadeForTicker(mkt.ticker, fundingBook);
-      if (ff) signals.push({ strategy: "funding_fade", direction: ff.direction, score: null });
+    if (kalshi15mShadowEnabled()) {
+      const closed15 = bars15.filter((b2) => b2.t + 15 * 6e4 <= Date.now());
+      const m15 = momentum15mSignal(closed15, MIN_CONF());
+      if (m15) signals.push(m15);
+      const vp15 = volumeProfile15mSignal(closed15, MIN_CONF());
+      if (vp15) signals.push(vp15);
     }
     if (!signals.length) continue;
     const h1Bars = await getPerpBars(mkt.ticker, "1h", 80).catch(() => []);
@@ -62181,7 +62330,8 @@ async function runKalshiStockShadowCycle(userId) {
     const eInfo = earningsByUnderlying.get(mkt.underlying);
     for (const sig2 of rankSignalsByHtf(signals, h4Trend)) {
       if (open2.length >= MAX_OPEN3()) break;
-      if (open2.filter((o) => o.strategy === sig2.strategy).length >= MAX_PER_STRAT2()) continue;
+      const perStratCap = KALSHI_15M_STRATEGIES.includes(sig2.strategy) ? kalshi15mMaxPerStrategy() : MAX_PER_STRAT2();
+      if (open2.filter((o) => o.strategy === sig2.strategy).length >= perStratCap) continue;
       if (recent.some((o) => o.strategy === sig2.strategy && o.underlying === mkt.underlying)) continue;
       const dedupe = dedupeStrictEnabled() ? perpCloneVerdict(openForDedupe, mkt.ticker, mkt.underlying, sig2.direction) : perpDedupeVerdict(open2, mkt.underlying, sig2.direction);
       if (dedupe) {
@@ -63103,6 +63253,7 @@ var init_kalshi_stock_shadow = __esm({
     init_trail_brain();
     init_improvement_loop();
     init_kalshi_perps();
+    init_kalshi_15m_shadow();
     init_kalshi_orb();
     init_kalshi_perp_brain();
     init_win_side_brain();
@@ -63179,7 +63330,8 @@ var init_kalshi_stock_shadow = __esm({
       ...FX_PORTS.map((f) => f.id),
       "orb",
       "composite_autonomous",
-      "funding_fade"
+      "funding_fade",
+      ...KALSHI_15M_STRATEGIES
     ]);
     OPTIONS_CFG = {
       orbRangeMinutes: 15,
@@ -129778,6 +129930,14 @@ async function registerRoutes(app2, existingServer) {
         try {
           const { zoneShelfHealth: zoneShelfHealth2 } = await Promise.resolve().then(() => (init_zone_shelf(), zone_shelf_exports));
           return zoneShelfHealth2();
+        } catch {
+          return null;
+        }
+      })(),
+      kalshi15m: await (async () => {
+        try {
+          const { kalshi15mHealth: kalshi15mHealth2 } = await Promise.resolve().then(() => (init_kalshi_15m_shadow(), kalshi_15m_shadow_exports));
+          return kalshi15mHealth2();
         } catch {
           return null;
         }

@@ -23,6 +23,8 @@ const STRATEGY_LABELS: Record<string, string> = {
   volume_profile: "Volume profile",
   composite_autonomous: "Combined signals (composite)",
   funding_fade: "Funding extremes fade",
+  momentum_15m: "Momentum 15-minute (shadow)",
+  volume_profile_15m: "Volume profile 15-minute (shadow)",
 };
 
 export function strategyLabel(key: string): string {
