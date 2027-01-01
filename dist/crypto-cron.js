@@ -7747,10 +7747,10 @@ function calculatePivotPoints(candles) {
   const s1 = 2 * pp - prevCandle.h;
   const r2 = pp + (prevCandle.h - prevCandle.l);
   const s2 = pp - (prevCandle.h - prevCandle.l);
-  const r33 = prevCandle.h + 2 * (pp - prevCandle.l);
+  const r34 = prevCandle.h + 2 * (pp - prevCandle.l);
   const s3 = prevCandle.l - 2 * (prevCandle.h - pp);
   const round = (n2) => Math.round(n2 * 1e5) / 1e5;
-  return { pp: round(pp), r1: round(r1), r2: round(r2), r3: round(r33), s1: round(s1), s2: round(s2), s3: round(s3) };
+  return { pp: round(pp), r1: round(r1), r2: round(r2), r3: round(r34), s1: round(s1), s2: round(s2), s3: round(s3) };
 }
 function calculateFibonacci(candles, lookback = 50) {
   const len = Math.min(lookback, candles.length);
@@ -17110,7 +17110,7 @@ var BUILD_COMMIT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "c96a87e1-dirty";
+    BUILD_COMMIT = "030b44c9-dirty";
   }
 });
 
@@ -20598,6 +20598,223 @@ var init_auction_orderflow = __esm({
   }
 });
 
+// server/services/zone-shelf.ts
+function swingLevels(candles, tag) {
+  const out = [];
+  for (let i = 2; i < candles.length - 2; i++) {
+    const b2 = candles[i];
+    if (b2.h >= candles[i - 1].h && b2.h >= candles[i - 2].h && b2.h >= candles[i + 1].h && b2.h >= candles[i + 2].h) {
+      out.push({ level: b2.h, source: `${tag}_swing_high` });
+    }
+    if (b2.l <= candles[i - 1].l && b2.l <= candles[i - 2].l && b2.l <= candles[i + 1].l && b2.l <= candles[i + 2].l) {
+      out.push({ level: b2.l, source: `${tag}_swing_low` });
+    }
+  }
+  return out;
+}
+function buildLadder(input) {
+  const price = num9(input.price);
+  const raw = [];
+  const h4 = cleanCandles2(input.h4Candles);
+  const h1 = cleanCandles2(input.h1Candles);
+  const generic = cleanCandles2(input.candles);
+  if (h4.length >= 10) raw.push(...swingLevels(h4, "h4"));
+  if (h1.length >= 10) raw.push(...swingLevels(h1, "h1"));
+  if (!h4.length && !h1.length && generic.length >= 10) raw.push(...swingLevels(generic, "h1"));
+  const supplied = [
+    ...numList(input.zones).map((level) => ({ level, source: "supplied_zone" })),
+    ...numList(input.supplyLevels).map((level) => ({ level, source: "supply" })),
+    ...numList(input.demandLevels).map((level) => ({ level, source: "demand" })),
+    ...numList(input.hvnLevels).map((level) => ({ level, source: "hvn" }))
+  ];
+  const ph = num9(input.priorHigh), pl = num9(input.priorLow), poc = num9(input.poc);
+  if (ph != null) supplied.push({ level: ph, source: "prior_high" });
+  if (pl != null) supplied.push({ level: pl, source: "prior_low" });
+  if (poc != null) supplied.push({ level: poc, source: "poc" });
+  raw.push(...supplied);
+  if (price == null || raw.length < 2) {
+    return { shelves: [], ladderSource: "unknown", shelfCount: 0 };
+  }
+  const atr = num9(input.atr);
+  const clusterTol = atr != null ? 0.25 * atr : Math.abs(price) * 15e-4;
+  const halfWidth = atr != null ? 0.125 * atr : Math.abs(price) * 75e-5;
+  const sorted = [...raw].sort((a, b2) => a.level - b2.level);
+  const clusters = [];
+  for (const r of sorted) {
+    const last3 = clusters[clusters.length - 1];
+    if (last3 && Math.abs(r.level - last3.level) <= clusterTol) {
+      last3.level = r33((last3.level * last3.sources.length + r.level) / (last3.sources.length + 1));
+      if (!last3.sources.includes(r.source)) last3.sources.push(r.source);
+    } else {
+      clusters.push({ level: r33(r.level), sources: [r.source] });
+    }
+  }
+  if (clusters.length < 2) return { shelves: [], ladderSource: "unknown", shelfCount: 0 };
+  const above = clusters.filter((c) => c.level > price + halfWidth).sort((a, b2) => a.level - b2.level);
+  const below = clusters.filter((c) => c.level < price - halfWidth).sort((a, b2) => b2.level - a.level);
+  const atPrice = clusters.filter((c) => Math.abs(c.level - price) <= halfWidth);
+  let picked = [...below.slice(0, 3), ...atPrice.slice(0, 1), ...above.slice(0, 3)];
+  if (picked.length < ZONE_SHELF_COUNT) {
+    const rest = [...below.slice(3), ...above.slice(3)].sort((a, b2) => Math.abs(a.level - price) - Math.abs(b2.level - price));
+    picked = [...picked, ...rest.slice(0, ZONE_SHELF_COUNT - picked.length)];
+  }
+  const shelves = picked.sort((a, b2) => a.level - b2.level).map((c) => ({
+    level: c.level,
+    top: r33(c.level + halfWidth),
+    bottom: r33(c.level - halfWidth),
+    side: c.level > price + halfWidth ? "sell_shelf_above" : c.level < price - halfWidth ? "buy_shelf_below" : "at_price",
+    sources: c.sources
+  }));
+  const ladderSource = raw.length && supplied.length && raw.length > supplied.length ? "candles+levels" : supplied.length ? "levels_supplied" : "candles";
+  return { shelves, ladderSource, shelfCount: shelves.length };
+}
+function zoneShelfPack(input) {
+  const lane = String(input.lane || "fx");
+  const laneQuality = ZONE_SHELF_LANE_QUALITY[lane] ?? "unknown";
+  const unknown = {
+    cohort: "unknown",
+    arm: "unknown",
+    ladderSource: "unknown",
+    shelfCount: 0,
+    zones: [],
+    nearestShelf: null,
+    nearestSide: "unknown",
+    shelfSources: "unknown",
+    priceLocation: "unknown",
+    reaction: "unknown",
+    setupDirection: "unknown",
+    directionMatch: "unknown",
+    planEntry: null,
+    planStop: null,
+    planTarget: null,
+    planRr: null,
+    rrOk: null,
+    nextShelf: null,
+    laneQuality
+  };
+  if (!zoneShelfOn()) return { ...unknown, cohort: "off" };
+  const price = num9(input.price) ?? num9(input.entry);
+  const ladder = buildLadder({ ...input, price });
+  if (price == null || ladder.shelfCount < 2) return unknown;
+  const shelves = ladder.shelves;
+  const atr = num9(input.atr);
+  const buffer = atr != null ? 0.25 * atr : Math.abs(price) * 15e-4;
+  const nearest = shelves.reduce((a, b2) => Math.abs(b2.level - price) < Math.abs(a.level - price) ? b2 : a);
+  const inShelf = price >= nearest.bottom && price <= nearest.top;
+  const beyond = price > shelves[shelves.length - 1].top || price < shelves[0].bottom;
+  const priceLocation = inShelf ? "at_shelf" : beyond ? "beyond_ladder" : "mid_zone";
+  const candles = cleanCandles2(input.h1Candles).length ? cleanCandles2(input.h1Candles) : cleanCandles2(input.candles);
+  const last3 = candles[candles.length - 1];
+  const prev = candles[candles.length - 2];
+  const touched = inShelf || last3 != null && last3.l <= nearest.top && last3.h >= nearest.bottom;
+  let setupDirection = "unknown";
+  if (touched) {
+    setupDirection = nearest.side === "sell_shelf_above" ? "short" : nearest.side === "buy_shelf_below" ? "long" : last3 != null && last3.c < nearest.level ? "short" : "long";
+  }
+  const long = setupDirection === "long";
+  let reaction = "unknown";
+  if (input.slicedThrough === true) reaction = "sliced_through";
+  else if (input.sweepReclaimObserved === true) reaction = "sweep_reclaim";
+  else if (input.engulfingObserved === true) reaction = "engulfing";
+  else if (input.absorptionObserved === true) reaction = "absorption";
+  else if (input.rejectionObserved === true) reaction = "rejection";
+  else if (touched && last3) {
+    const sweepReclaim = long ? last3.l < nearest.bottom && last3.c > nearest.level : last3.h > nearest.top && last3.c < nearest.level;
+    const engulfing = prev != null && last3.o != null && prev.o != null && (long ? last3.c > last3.o && prev.c < prev.o && last3.c >= prev.o && last3.o <= prev.c : last3.c < last3.o && prev.c > prev.o && last3.c <= prev.o && last3.o >= prev.c);
+    const wickReject = long ? last3.l <= nearest.top && last3.c > nearest.top : last3.h >= nearest.bottom && last3.c < nearest.bottom;
+    const sliced = long ? last3.c < nearest.bottom - buffer : last3.c > nearest.top + buffer;
+    reaction = sliced ? "sliced_through" : sweepReclaim ? "sweep_reclaim" : engulfing ? "engulfing" : wickReject ? "rejection" : "no_reaction";
+  } else if (touched) {
+    reaction = "no_reaction";
+  }
+  const hasReaction = ["sweep_reclaim", "engulfing", "absorption", "rejection"].includes(reaction);
+  const nextShelfObj = setupDirection === "unknown" ? null : long ? shelves.find((sh) => sh.level > nearest.level) ?? null : [...shelves].reverse().find((sh) => sh.level < nearest.level) ?? null;
+  const entry = num9(input.entry) ?? price;
+  const planStop = num9(input.stop) ?? (setupDirection === "unknown" ? null : r33(long ? nearest.bottom - buffer : nearest.top + buffer));
+  const planTarget = num9(input.target) ?? nextShelfObj?.level ?? null;
+  let planRr = null;
+  if (entry != null && planStop != null && planTarget != null && setupDirection !== "unknown") {
+    const risk = Math.abs(entry - planStop), reward = Math.abs(planTarget - entry);
+    const sideOk = long ? planTarget > entry && planStop < entry : planTarget < entry && planStop > entry;
+    if (sideOk && risk > 0) planRr = r33(reward / risk);
+  }
+  const rrOk = planRr != null ? planRr >= ZONE_SHELF_MIN_RR : null;
+  const dir = String(input.direction || "").toLowerCase();
+  const candLong = ["long", "buy", "up", "bullish"].includes(dir);
+  const candShort = ["short", "sell", "down", "bearish"].includes(dir);
+  const directionMatch = setupDirection === "unknown" || !candLong && !candShort ? "unknown" : long && candLong || !long && candShort ? "matches" : "counter";
+  let arm = "passed";
+  let cohort;
+  if (!touched) {
+    cohort = priceLocation === "beyond_ladder" ? "passed_beyond_ladder" : "passed_mid_zone_no_chase";
+  } else if (reaction === "sliced_through") {
+    cohort = "passed_slice_through_stay_out";
+  } else if (!hasReaction) {
+    cohort = "passed_at_shelf_no_reaction";
+  } else if (directionMatch === "counter") {
+    cohort = `passed_counter_direction_${setupDirection}`;
+  } else if (rrOk !== true) {
+    cohort = `passed_under_2to1_${setupDirection}`;
+  } else {
+    arm = "taken";
+    cohort = `taken_${reaction}_${setupDirection}`;
+  }
+  return {
+    cohort,
+    arm,
+    ladderSource: ladder.ladderSource,
+    shelfCount: ladder.shelfCount,
+    zones: shelves,
+    nearestShelf: nearest.level,
+    nearestSide: nearest.side,
+    shelfSources: nearest.sources.join("+"),
+    priceLocation,
+    reaction,
+    setupDirection,
+    directionMatch,
+    planEntry: entry,
+    planStop,
+    planTarget,
+    planRr,
+    rrOk,
+    nextShelf: nextShelfObj?.level ?? null,
+    laneQuality
+  };
+}
+var zoneShelfOn, ZONE_SHELF_LANE_QUALITY, ZONE_SHELF_COUNT, ZONE_SHELF_MIN_RR, r33, num9, numList, cleanCandles2;
+var init_zone_shelf = __esm({
+  "server/services/zone-shelf.ts"() {
+    "use strict";
+    init_db();
+    zoneShelfOn = () => process.env.ZONE_SHELF !== "off";
+    ZONE_SHELF_LANE_QUALITY = {
+      kalshi_perp: "real_exchange_volume",
+      crypto: "real_traded_volume_delta_proxy",
+      fx: "proxy-volume",
+      sol: "dex_wash_thin_caution"
+    };
+    ZONE_SHELF_COUNT = 6;
+    ZONE_SHELF_MIN_RR = 2;
+    r33 = (v) => Math.round(v * 1e3) / 1e3;
+    num9 = (v) => {
+      const x = Number(v);
+      return v != null && v !== "" && Number.isFinite(x) ? x : null;
+    };
+    numList = (v) => Array.isArray(v) ? v.map(num9).filter((x) => x != null) : [];
+    cleanCandles2 = (raw) => {
+      if (!Array.isArray(raw)) return [];
+      const out = [];
+      for (const b2 of raw) {
+        if (!b2 || typeof b2 !== "object") continue;
+        const h = num9(b2.high ?? b2.h), l = num9(b2.low ?? b2.l), c = num9(b2.close ?? b2.c);
+        if (h == null || l == null || c == null || h < l) continue;
+        out.push({ o: num9(b2.open ?? b2.o), h, l, c, v: num9(b2.volume ?? b2.v) });
+      }
+      return out;
+    };
+  }
+});
+
 // server/services/candidate-stamps.ts
 var candidate_stamps_exports = {};
 __export(candidate_stamps_exports, {
@@ -20834,6 +21051,32 @@ function buildPacks(ctx, explicit = {}, opts = {}) {
       exhaustionState: s(f("exhaustionState", "exhaustion")),
       trappedSide: s(f("trappedSide", "trapped")),
       pushVolumes: f("pushVolumes")
+    }),
+    // Dec 31 Zone Shelf: 6-zone ladder, reaction-only, next-shelf
+    // target, under 2:1 passes, taken vs passed graded.
+    zone_shelf: zoneShelfPack({
+      lane: opts.lane ?? "fx",
+      direction: opts.direction ?? stampDirection(f("direction")),
+      price: opts.price ?? n(f("entryPrice", "entry", "currentPrice", "price")),
+      candles: f("candles", "bars", "klines", "ohlcv"),
+      h1Candles: f("h1Candles", "h1_candles", "candlesH1"),
+      h4Candles: f("h4Candles", "h4_candles", "candlesH4"),
+      zones: f("zoneShelfZones", "shelfZones", "shelves"),
+      supplyLevels: f("supplyLevels", "supply_zones", "supplyZones"),
+      demandLevels: f("demandLevels", "demand_zones", "demandZones"),
+      priorHigh: n(f("priorHigh", "prior_high", "prevDayHigh")),
+      priorLow: n(f("priorLow", "prior_low", "prevDayLow")),
+      poc: n(f("vp_poc", "poc")),
+      hvnLevels: f("hvnLevels", "swingHvnLevels", "anchoredHvnLevels"),
+      atr: n(f("atr", "atrValue")),
+      entry: opts.entry ?? opts.price,
+      stop: opts.stop,
+      target: opts.target,
+      sweepReclaimObserved: b(f("shelfSweepReclaim", "sweepReclaim")),
+      engulfingObserved: b(f("shelfEngulfing", "engulfing")),
+      absorptionObserved: b(f("shelfAbsorption")),
+      rejectionObserved: b(f("shelfRejection")),
+      slicedThrough: b(f("shelfSlicedThrough"))
     }),
     blueprint: buildBlueprint(ctx, {
       lane: opts.lane,
@@ -21177,6 +21420,7 @@ var init_candidate_stamps = __esm({
     init_volume_profile_shapes();
     init_swing_anchored_vp();
     init_auction_orderflow();
+    init_zone_shelf();
     candidateStampsOn = () => process.env.CANDIDATE_STAMPS !== "off";
     STAMP_MIN_CELL = 30;
     STAMP_MIN_ARM = 50;
@@ -21194,7 +21438,8 @@ var init_candidate_stamps = __esm({
       "volume_profile_shapes",
       "blueprint",
       "swing_vp",
-      "auction_orderflow"
+      "auction_orderflow",
+      "zone_shelf"
     ];
     blueprintStampOn = () => process.env.BLUEPRINT_STAMP !== "off";
     BLUEPRINT_FIELDS = [
@@ -21220,7 +21465,7 @@ var init_candidate_stamps = __esm({
     packKnown = (pack) => Object.entries(pack).some(([k, v]) => (
       // Labels/flags alone never make a pack known (gamma feed note,
       // lane-quality label, countertrend flag, shape source tag).
-      !["gamma", "laneQuality", "thinCountertrend", "shapeSource", "presentCount", "totalFields", "present", "missing", "complete", "status"].includes(k) && v != null && v !== false && v !== "unknown" && v !== "unknown_no_dealer_gamma_feed" && v !== "off"
+      !["gamma", "laneQuality", "thinCountertrend", "shapeSource", "presentCount", "totalFields", "present", "missing", "complete", "status", "zones"].includes(k) && v != null && v !== false && v !== "unknown" && v !== "unknown_no_dealer_gamma_feed" && v !== "off"
     ));
     _ensured7 = null;
   }
@@ -21261,8 +21506,8 @@ function asianPackFields(input) {
     window: ASIAN_WINDOW_UTC,
     pair: normalizePair(input.symbol),
     dispositionLabel: input.disposition === "entered" ? "entered-shadow" : input.disposition === "blocked" ? "blocked" : input.disposition,
-    spread: num9(ctxFind(ctx, ["spread", "spreadPips", "spread_pips", "bidAskSpread"])),
-    liquidityRelVol: num9(ctxFind(ctx, ["relativeVolume", "relVol", "rel_volume", "liquidityRelVol"])),
+    spread: num10(ctxFind(ctx, ["spread", "spreadPips", "spread_pips", "bidAskSpread"])),
+    liquidityRelVol: num10(ctxFind(ctx, ["relativeVolume", "relVol", "rel_volume", "liquidityRelVol"])),
     thinData
   };
 }
@@ -21423,7 +21668,7 @@ function asianShadowHealth() {
     note: "Asian shadow lane JPY/AUD/gold only, stamp pre-gate entered-shadow + blocked both sides, deduped symbol/direction/day \u2014 shadow only, no live prop/gate/88/auto/sizing move, EUR/GBP/CHF excluded (Gate 4 unchanged), ASIAN_SHADOW=off kills"
   };
 }
-var asianShadowOn, ASIAN_PAIRS, ASIAN_EXCLUDED, ASIAN_WINDOW_UTC, ASIAN_PROOF, ASIAN_FLOORS, normalizePair, isAsianHour, isAsianPair, num9, NOTE;
+var asianShadowOn, ASIAN_PAIRS, ASIAN_EXCLUDED, ASIAN_WINDOW_UTC, ASIAN_PROOF, ASIAN_FLOORS, normalizePair, isAsianHour, isAsianPair, num10, NOTE;
 var init_asian_shadow = __esm({
   "server/services/asian-shadow.ts"() {
     "use strict";
@@ -21439,7 +21684,7 @@ var init_asian_shadow = __esm({
     normalizePair = (symbol) => String(symbol ?? "").toUpperCase().replace(/[^A-Z]/g, "");
     isAsianHour = (hourUtc) => Number.isFinite(hourUtc) && sessionForHour((Math.floor(hourUtc) % 24 + 24) % 24) === "Asian";
     isAsianPair = (symbol) => ASIAN_PAIRS.includes(normalizePair(symbol));
-    num9 = (v) => {
+    num10 = (v) => {
       const x = Number(v);
       return v != null && v !== "" && Number.isFinite(x) ? x : null;
     };
@@ -24972,7 +25217,7 @@ function aggregate(rows) {
       (g.get(k) ?? g.set(k, []).get(k)).push(v);
     }
   }
-  const minN = num10("CRYPTO_SHADOW_STATS_MIN_N", 15), fav = num10("CRYPTO_SHADOW_FAVOR_MEDIAN_PCT", 0.5), avd = num10("CRYPTO_SHADOW_AVOID_MEDIAN_PCT", 1);
+  const minN = num11("CRYPTO_SHADOW_STATS_MIN_N", 15), fav = num11("CRYPTO_SHADOW_FAVOR_MEDIAN_PCT", 0.5), avd = num11("CRYPTO_SHADOW_AVOID_MEDIAN_PCT", 1);
   return Array.from(g.entries()).map(([k, v]) => {
     const [strategy, dim, bucket] = k.split("|");
     const s2 = v.slice().sort((a, b2) => a - b2);
@@ -25432,7 +25677,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
   const btc = deps.universe("CBBTC") ? await deps.h1("CBBTC").catch(() => null) : null;
   const btcChange = btc ? pctChange(oldestFirst(btc.bars), 24) : null;
   const sStamp = sentimentStampOf(await getSentimentBrief().catch(() => null));
-  const lo = num10("CRYPTO_PAPER_SL_MIN", 1.5), hi = num10("CRYPTO_PAPER_SL_MAX", 12), atrMult = num10("CRYPTO_SL_ATR_MULT", 1.5), rr = num10("CRYPTO_MIN_RR", 2);
+  const lo = num11("CRYPTO_PAPER_SL_MIN", 1.5), hi = num11("CRYPTO_PAPER_SL_MAX", 12), atrMult = num11("CRYPTO_SL_ATR_MULT", 1.5), rr = num11("CRYPTO_MIN_RR", 2);
   let opened = 0;
   let costFloorSkips = 0;
   let capBlocked = false;
@@ -25754,7 +25999,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
   }
   return { opened, closed, costFloorSkips, capBlocked, capOpen: open.length, capLimit: MAX_OPEN2() };
 }
-var num10, shadowAllEnabled, MAX_OPEN2, MAX_PER_STRAT, COOLDOWN_MS, EVERY_MS2, NOTIONAL, _ensured8, _statsCache, cryptoShadowAiJudgeOn, JUDGE_TIMEOUT_MS, NO_VERDICT, _judgeStatsCache, _pct, _r, _usd, toPlanSummary, _lastRun;
+var num11, shadowAllEnabled, MAX_OPEN2, MAX_PER_STRAT, COOLDOWN_MS, EVERY_MS2, NOTIONAL, _ensured8, _statsCache, cryptoShadowAiJudgeOn, JUDGE_TIMEOUT_MS, NO_VERDICT, _judgeStatsCache, _pct, _r, _usd, toPlanSummary, _lastRun;
 var init_crypto_shadow = __esm({
   "server/services/crypto-shadow.ts"() {
     "use strict";
@@ -25767,20 +26012,20 @@ var init_crypto_shadow = __esm({
     init_win_side_brain();
     init_win_side_lanes();
     init_defi_entry_truth();
-    num10 = (n2, d) => {
+    num11 = (n2, d) => {
       const v = Number(process.env[n2]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     shadowAllEnabled = () => process.env.CRYPTO_SHADOW_ALL !== "off";
-    MAX_OPEN2 = () => Math.floor(num10("CRYPTO_SHADOW_MAX_OPEN", 30));
-    MAX_PER_STRAT = () => Math.floor(num10("CRYPTO_SHADOW_MAX_PER_STRATEGY", 3));
-    COOLDOWN_MS = () => num10("CRYPTO_SHADOW_COOLDOWN_MIN", 60) * 6e4;
-    EVERY_MS2 = () => num10("CRYPTO_SHADOW_EVERY_MIN", 10) * 6e4;
-    NOTIONAL = () => num10("CRYPTO_SHADOW_NOTIONAL_USD", 20);
+    MAX_OPEN2 = () => Math.floor(num11("CRYPTO_SHADOW_MAX_OPEN", 30));
+    MAX_PER_STRAT = () => Math.floor(num11("CRYPTO_SHADOW_MAX_PER_STRATEGY", 3));
+    COOLDOWN_MS = () => num11("CRYPTO_SHADOW_COOLDOWN_MIN", 60) * 6e4;
+    EVERY_MS2 = () => num11("CRYPTO_SHADOW_EVERY_MIN", 10) * 6e4;
+    NOTIONAL = () => num11("CRYPTO_SHADOW_NOTIONAL_USD", 20);
     _ensured8 = null;
     _statsCache = /* @__PURE__ */ new Map();
     cryptoShadowAiJudgeOn = () => process.env.CRYPTO_SHADOW_AI_JUDGE !== "off";
-    JUDGE_TIMEOUT_MS = () => num10("CRYPTO_SHADOW_AI_JUDGE_TIMEOUT_MS", 3e4);
+    JUDGE_TIMEOUT_MS = () => num11("CRYPTO_SHADOW_AI_JUDGE_TIMEOUT_MS", 3e4);
     NO_VERDICT = (failure) => ({ verdict: "no_verdict", aiDirection: null, confidence: null, reason: null, failure });
     _judgeStatsCache = /* @__PURE__ */ new Map();
     _pct = (x) => `${x >= 0 ? "+" : ""}${x.toFixed(2)}%`;
@@ -30564,8 +30809,8 @@ function logDecisionShadow(r) {
     _seen.set(k, Date.now());
     if (_seen.size > 5e3) _seen.clear();
   }
-  const num16 = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
-  const verdict = r.picked ? fxShadowLevelsVerdict(r.direction, num16(r.entry), num16(r.sl), num16(r.tp)) : null;
+  const num17 = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
+  const verdict = r.picked ? fxShadowLevelsVerdict(r.direction, num17(r.entry), num17(r.sl), num17(r.tp)) : null;
   const invalidLevels = !!(verdict && !verdict.valid && verdict.reason !== "missing_levels" && fxShadowLevelGuardOn());
   const terms = invalidLevels ? { ...r.terms && typeof r.terms === "object" ? r.terms : {}, invalid_levels: true, invalid_levels_reason: verdict.reason } : r.terms;
   void ensureDecisionShadowTable().then(() => pool.query(
@@ -30584,11 +30829,11 @@ function logDecisionShadow(r) {
       !!r.picked,
       r.aiStatus ?? null,
       r.direction ?? null,
-      num16(r.score),
+      num17(r.score),
       terms == null ? null : JSON.stringify(terms),
-      num16(r.entry),
-      num16(r.sl),
-      num16(r.tp),
+      num17(r.entry),
+      num17(r.sl),
+      num17(r.tp),
       r.gateResult ?? null,
       invalidLevels ? /* @__PURE__ */ new Date() : null,
       invalidLevels ? "invalid_levels" : null
@@ -30597,7 +30842,7 @@ function logDecisionShadow(r) {
     const id = res2?.rows?.[0]?.id;
     if (id == null || !r.picked || invalidLevels) return;
     const { stampWinMind: stampWinMind2, strategyFamily: strategyFamily2 } = await Promise.resolve().then(() => (init_win_mind(), win_mind_exports));
-    const score = num16(r.score);
+    const score = num17(r.score);
     stampWinMind2({
       lane: "fx",
       userId: r.userId,
@@ -33200,19 +33445,19 @@ async function getSolShadowStatsText(userId, max = 12) {
     return "";
   }
 }
-var num11, MIN_N, FAVOR_PCT, AVOID_PCT, _ensured16, _trailColsEnsured, _cache5;
+var num12, MIN_N, FAVOR_PCT, AVOID_PCT, _ensured16, _trailColsEnsured, _cache5;
 var init_sol_shadow_stats = __esm({
   "server/services/sol-shadow-stats.ts"() {
     "use strict";
     init_db();
     init_sentiment_brief();
-    num11 = (name, dflt) => {
+    num12 = (name, dflt) => {
       const v = Number(process.env[name]);
       return Number.isFinite(v) && v > 0 ? v : dflt;
     };
-    MIN_N = () => num11("SOL_SHADOW_STATS_MIN_N", 15);
-    FAVOR_PCT = () => num11("SOL_SHADOW_FAVOR_MEDIAN_PCT", 1);
-    AVOID_PCT = () => num11("SOL_SHADOW_AVOID_MEDIAN_PCT", 2);
+    MIN_N = () => num12("SOL_SHADOW_STATS_MIN_N", 15);
+    FAVOR_PCT = () => num12("SOL_SHADOW_FAVOR_MEDIAN_PCT", 1);
+    AVOID_PCT = () => num12("SOL_SHADOW_AVOID_MEDIAN_PCT", 2);
     _ensured16 = null;
     _trailColsEnsured = null;
     _cache5 = /* @__PURE__ */ new Map();
@@ -34031,7 +34276,7 @@ async function runAllEngineShadowHook(input) {
       const refPrice = Number(input.extra?.refPrice);
       const liq = Number(input.extra?.liquidityUsd);
       const lastClose = input.candles[input.candles.length - 1]?.c;
-      const minLiq = num12("SOL_AES_MIN_LIQUIDITY_USD", 1e4);
+      const minLiq = num13("SOL_AES_MIN_LIQUIDITY_USD", 1e4);
       if (!mint || !(refPrice > 0) || !(lastClose > 0) || !solEntryPriceFresh(lastClose, refPrice) || !(liq >= minLiq)) return { opened: 0, signals: signals.length };
       const coinOpen = rows.some((r) => r.open && (r.mint === mint || r.symbol === input.symbol));
       if (coinOpen) return { opened: 0, signals: signals.length };
@@ -34170,7 +34415,7 @@ async function getStrategyEngineMatrix(userId) {
     note: "E = runner already existed on that engine \xB7 N = new shadow-first runner from the all-engines build. Counts are that engine's shadow book (existing + new rows share the book). Nothing here is live \u2014 promotion still needs mastery + your tap."
   };
 }
-var allEngineStrategiesOn, num12, MAX_PER_SYMBOL_CYCLE, MAX_PER_ENGINE_WINDOW, WINDOW_MS2, MIN_INTERVAL_MS, COOLDOWN_MS2, MAX_HOLD_HOURS2, WIN_MIND_LANE, _lastRun2, _windowOpens, _series, SERIES_CAP, solMintHint, _predEnsured, _aesSweepAt;
+var allEngineStrategiesOn, num13, MAX_PER_SYMBOL_CYCLE, MAX_PER_ENGINE_WINDOW, WINDOW_MS2, MIN_INTERVAL_MS, COOLDOWN_MS2, MAX_HOLD_HOURS2, WIN_MIND_LANE, _lastRun2, _windowOpens, _series, SERIES_CAP, solMintHint, _predEnsured, _aesSweepAt;
 var init_all_engine_strategies = __esm({
   "server/services/all-engine-strategies.ts"() {
     "use strict";
@@ -34182,16 +34427,16 @@ var init_all_engine_strategies = __esm({
     init_sol_liquidity_watchdog();
     init_sol_mechanics();
     allEngineStrategiesOn = () => process.env.ALL_ENGINE_STRATEGIES !== "off";
-    num12 = (name, dflt) => {
+    num13 = (name, dflt) => {
       const v = Number(process.env[name]);
       return Number.isFinite(v) && v > 0 ? v : dflt;
     };
-    MAX_PER_SYMBOL_CYCLE = () => Math.floor(num12("AES_MAX_PER_SYMBOL_CYCLE", 3));
-    MAX_PER_ENGINE_WINDOW = () => Math.floor(num12("AES_MAX_PER_ENGINE_WINDOW", 20));
-    WINDOW_MS2 = () => num12("AES_WINDOW_MIN", 10) * 6e4;
-    MIN_INTERVAL_MS = () => num12("AES_MIN_INTERVAL_MIN", 10) * 6e4;
-    COOLDOWN_MS2 = () => num12("AES_COOLDOWN_MIN", 60) * 6e4;
-    MAX_HOLD_HOURS2 = () => num12("AES_MAX_HOLD_HOURS", 48);
+    MAX_PER_SYMBOL_CYCLE = () => Math.floor(num13("AES_MAX_PER_SYMBOL_CYCLE", 3));
+    MAX_PER_ENGINE_WINDOW = () => Math.floor(num13("AES_MAX_PER_ENGINE_WINDOW", 20));
+    WINDOW_MS2 = () => num13("AES_WINDOW_MIN", 10) * 6e4;
+    MIN_INTERVAL_MS = () => num13("AES_MIN_INTERVAL_MIN", 10) * 6e4;
+    COOLDOWN_MS2 = () => num13("AES_COOLDOWN_MIN", 60) * 6e4;
+    MAX_HOLD_HOURS2 = () => num13("AES_MAX_HOLD_HOURS", 48);
     WIN_MIND_LANE = {
       fx: "fx",
       kalshi_perp: "kalshi_perp",
@@ -36035,13 +36280,13 @@ function perpSaMode(equityUsd) {
   return "standard";
 }
 function perpSaRiskPct(mode) {
-  if (mode === "survival") return num13("KALSHI_PERP_SA_SURVIVAL_RISK_PCT", 2);
-  if (mode === "growth") return num13("KALSHI_PERP_SA_GROWTH_RISK_PCT", 3);
+  if (mode === "survival") return num14("KALSHI_PERP_SA_SURVIVAL_RISK_PCT", 2);
+  if (mode === "growth") return num14("KALSHI_PERP_SA_GROWTH_RISK_PCT", 3);
   return null;
 }
 function perpSaMaxOpen(mode) {
-  if (mode === "survival") return Math.max(1, Math.floor(num13("KALSHI_PERP_SA_SURVIVAL_MAX_OPEN", 1)));
-  if (mode === "growth") return Math.max(1, Math.floor(num13("KALSHI_PERP_SA_GROWTH_MAX_OPEN", 2)));
+  if (mode === "survival") return Math.max(1, Math.floor(num14("KALSHI_PERP_SA_SURVIVAL_MAX_OPEN", 1)));
+  if (mode === "growth") return Math.max(1, Math.floor(num14("KALSHI_PERP_SA_GROWTH_MAX_OPEN", 2)));
   return null;
 }
 function floorToIncrement(x, increment = SA_MIN_INCREMENT()) {
@@ -36093,22 +36338,22 @@ function perpLossStreak(closesNewestFirst) {
   }
   return n2;
 }
-var num13, smallAccountEnabled, SA_SURVIVAL_MAX_USD, SA_GROWTH_MAX_USD, SA_NOTIONAL_CAP_USD, SA_EQUITY_FLOOR_USD, SA_LOSS_STREAK, SA_MIN_INCREMENT;
+var num14, smallAccountEnabled, SA_SURVIVAL_MAX_USD, SA_GROWTH_MAX_USD, SA_NOTIONAL_CAP_USD, SA_EQUITY_FLOOR_USD, SA_LOSS_STREAK, SA_MIN_INCREMENT;
 var init_kalshi_perp_small_account = __esm({
   "server/services/kalshi-perp-small-account.ts"() {
     "use strict";
     init_runtime_state();
-    num13 = (n2, d) => {
+    num14 = (n2, d) => {
       const v = Number(process.env[n2]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     smallAccountEnabled = () => process.env.KALSHI_PERP_SMALL_ACCOUNT !== "off";
-    SA_SURVIVAL_MAX_USD = () => num13("KALSHI_PERP_SA_SURVIVAL_MAX_USD", 100);
-    SA_GROWTH_MAX_USD = () => num13("KALSHI_PERP_SA_GROWTH_MAX_USD", 1e3);
-    SA_NOTIONAL_CAP_USD = () => num13("KALSHI_PERP_SA_NOTIONAL_CAP_USD", 250);
-    SA_EQUITY_FLOOR_USD = () => num13("KALSHI_PERP_SA_EQUITY_FLOOR_USD", 10);
-    SA_LOSS_STREAK = () => Math.max(1, Math.floor(num13("KALSHI_PERP_SA_LOSS_STREAK", 3)));
-    SA_MIN_INCREMENT = () => num13("KALSHI_PERP_SA_MIN_INCREMENT", 0.02);
+    SA_SURVIVAL_MAX_USD = () => num14("KALSHI_PERP_SA_SURVIVAL_MAX_USD", 100);
+    SA_GROWTH_MAX_USD = () => num14("KALSHI_PERP_SA_GROWTH_MAX_USD", 1e3);
+    SA_NOTIONAL_CAP_USD = () => num14("KALSHI_PERP_SA_NOTIONAL_CAP_USD", 250);
+    SA_EQUITY_FLOOR_USD = () => num14("KALSHI_PERP_SA_EQUITY_FLOOR_USD", 10);
+    SA_LOSS_STREAK = () => Math.max(1, Math.floor(num14("KALSHI_PERP_SA_LOSS_STREAK", 3)));
+    SA_MIN_INCREMENT = () => num14("KALSHI_PERP_SA_MIN_INCREMENT", 0.02);
   }
 });
 
@@ -37746,7 +37991,7 @@ function startKalshiPerpLive() {
   setInterval(tick, 6e4).unref?.();
   console.log(perpLiveEnabled() ? "[kalshi-perp-live] started \u2014 LIVE perp lane: entries require arm + promotion bar + margin-enabled, re-verified every cycle." : "[kalshi-perp-live] started with KALSHI_PERP_LIVE=off \u2014 entries disabled; exit monitoring + reconciliation active.");
 }
-var num14, perpLiveEnabled, NOTIONAL2, MAX_OPEN3, MAX_PER_STRAT2, MAX_ORDERS_DAY, MAX_EQUITY_PCT, ASSUMED_LEVERAGE, DAILY_LOSS_PCT, SIGNAL_MAX_AGE_MIN, EXIT_SLIPPAGE_PCT, ERROR_STORM_LIMIT, ERROR_PAUSE_MS, AMBIGUOUS_ABANDON_MS, ARM_SCOPES, STATE_SCOPE, defaultState, utcDayKey, _exitWatermark, _livePeakEnsured, _ownerId2, _started3;
+var num15, perpLiveEnabled, NOTIONAL2, MAX_OPEN3, MAX_PER_STRAT2, MAX_ORDERS_DAY, MAX_EQUITY_PCT, ASSUMED_LEVERAGE, DAILY_LOSS_PCT, SIGNAL_MAX_AGE_MIN, EXIT_SLIPPAGE_PCT, ERROR_STORM_LIMIT, ERROR_PAUSE_MS, AMBIGUOUS_ABANDON_MS, ARM_SCOPES, STATE_SCOPE, defaultState, utcDayKey, _exitWatermark, _livePeakEnsured, _ownerId2, _started3;
 var init_kalshi_perp_live = __esm({
   "server/services/kalshi-perp-live.ts"() {
     "use strict";
@@ -37762,20 +38007,20 @@ var init_kalshi_perp_live = __esm({
     init_kalshi_stock_shadow();
     init_kalshi_perp_costs();
     init_kalshi_perp_small_account();
-    num14 = (n2, d) => {
+    num15 = (n2, d) => {
       const v = Number(process.env[n2]);
       return Number.isFinite(v) && v > 0 ? v : d;
     };
     perpLiveEnabled = () => process.env.KALSHI_PERP_LIVE !== "off";
-    NOTIONAL2 = () => num14("KALSHI_PERP_LIVE_NOTIONAL_USD", 250);
-    MAX_OPEN3 = () => Math.max(1, Math.floor(num14("KALSHI_PERP_LIVE_MAX_OPEN", 3)));
-    MAX_PER_STRAT2 = () => Math.max(1, Math.floor(num14("KALSHI_PERP_LIVE_MAX_PER_STRATEGY", 2)));
-    MAX_ORDERS_DAY = () => Math.max(1, Math.floor(num14("KALSHI_PERP_LIVE_MAX_ORDERS_PER_DAY", 10)));
-    MAX_EQUITY_PCT = () => num14("KALSHI_PERP_LIVE_MAX_EQUITY_PCT_PER_TRADE", 25);
-    ASSUMED_LEVERAGE = () => num14("KALSHI_PERP_LIVE_ASSUMED_LEVERAGE", 5);
-    DAILY_LOSS_PCT = () => num14("KALSHI_PERP_LIVE_DAILY_LOSS_PCT", 5);
-    SIGNAL_MAX_AGE_MIN = () => num14("KALSHI_PERP_LIVE_SIGNAL_MAX_AGE_MIN", 10);
-    EXIT_SLIPPAGE_PCT = () => num14("KALSHI_PERP_LIVE_EXIT_SLIPPAGE_PCT", 0.5);
+    NOTIONAL2 = () => num15("KALSHI_PERP_LIVE_NOTIONAL_USD", 250);
+    MAX_OPEN3 = () => Math.max(1, Math.floor(num15("KALSHI_PERP_LIVE_MAX_OPEN", 3)));
+    MAX_PER_STRAT2 = () => Math.max(1, Math.floor(num15("KALSHI_PERP_LIVE_MAX_PER_STRATEGY", 2)));
+    MAX_ORDERS_DAY = () => Math.max(1, Math.floor(num15("KALSHI_PERP_LIVE_MAX_ORDERS_PER_DAY", 10)));
+    MAX_EQUITY_PCT = () => num15("KALSHI_PERP_LIVE_MAX_EQUITY_PCT_PER_TRADE", 25);
+    ASSUMED_LEVERAGE = () => num15("KALSHI_PERP_LIVE_ASSUMED_LEVERAGE", 5);
+    DAILY_LOSS_PCT = () => num15("KALSHI_PERP_LIVE_DAILY_LOSS_PCT", 5);
+    SIGNAL_MAX_AGE_MIN = () => num15("KALSHI_PERP_LIVE_SIGNAL_MAX_AGE_MIN", 10);
+    EXIT_SLIPPAGE_PCT = () => num15("KALSHI_PERP_LIVE_EXIT_SLIPPAGE_PCT", 0.5);
     ERROR_STORM_LIMIT = 3;
     ERROR_PAUSE_MS = 30 * 6e4;
     AMBIGUOUS_ABANDON_MS = 15 * 6e4;
@@ -48515,13 +48760,13 @@ function compactMarkov(symbol, lastCandle) {
     if (!lc) return null;
     const snap = getMarkovSnapshot(symbol, lc);
     if (!snap) return null;
-    const r33 = (x) => Math.round(x * 1e3) / 1e3;
+    const r34 = (x) => Math.round(x * 1e3) / 1e3;
     return {
       state: snap.currentState,
-      pTrend: r33(snap.bullishProbability + snap.bearishProbability),
-      pChop: r33(snap.neutralProbability),
-      pBull: r33(snap.bullishProbability),
-      pBear: r33(snap.bearishProbability)
+      pTrend: r34(snap.bullishProbability + snap.bearishProbability),
+      pChop: r34(snap.neutralProbability),
+      pBull: r34(snap.bullishProbability),
+      pBear: r34(snap.bearishProbability)
     };
   } catch {
     return null;
@@ -48659,7 +48904,7 @@ async function runFxModelsCycle(userId, ctx) {
          ON CONFLICT (user_id, symbol, day, hour_utc) DO UPDATE SET day_type=EXCLUDED.day_type, auto_model=EXCLUDED.auto_model,
            trend_score=EXCLUDED.trend_score, adx_m15=EXCLUDED.adx_m15, rel_volume=EXCLUDED.rel_volume, atr=EXCLUDED.atr,
            h1_trend=EXCLUDED.h1_trend, h4_trend=EXCLUDED.h4_trend, features=EXCLUDED.features`,
-        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num15(snap.adx), num15(snap.relativeVolume), num15(snap.atr), h1?.trend ?? null, h4?.trend ?? null, JSON.stringify(features)]
+        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num16(snap.adx), num16(snap.relativeVolume), num16(snap.atr), h1?.trend ?? null, h4?.trend ?? null, JSON.stringify(features)]
       ).catch(() => {
       });
       const candle = Math.floor(now.getTime() / 36e5);
@@ -48683,7 +48928,7 @@ async function runFxModelsCycle(userId, ctx) {
     console.error("[fx-models] cycle failed (non-fatal):", e?.message || e);
   }
 }
-function num15(x) {
+function num16(x) {
   const n2 = Number(x);
   return Number.isFinite(n2) ? n2 : null;
 }
@@ -49716,7 +49961,7 @@ async function runCryptoModelsCycle(userId, symbols) {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULL,$11,$12,$13::jsonb,'crypto')
          ON CONFLICT (user_id, symbol, day, hour_utc) DO UPDATE SET day_type=EXCLUDED.day_type, auto_model=EXCLUDED.auto_model, trend_score=EXCLUDED.trend_score,
            adx_m15=EXCLUDED.adx_m15, rel_volume=EXCLUDED.rel_volume, h1_trend=EXCLUDED.h1_trend, h4_trend=EXCLUDED.h4_trend, features=EXCLUDED.features, engine='crypto'`,
-        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num15(adx), num15(relVolume), t1, t4, JSON.stringify(features)]
+        [userId, symbol, day, hour, session2, cls.dayType, cls.autoModel, cls.score, num16(adx), num16(relVolume), t1, t4, JSON.stringify(features)]
       ).catch(() => {
       });
       lastShadowCandle.set(key, candle);

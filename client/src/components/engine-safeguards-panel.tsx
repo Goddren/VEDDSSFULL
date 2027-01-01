@@ -2530,6 +2530,90 @@ export function AuctionOrderflowPanel({ className = "", lane }: { className?: st
   );
 }
 
+// ── Zone Shelf 6-zone ladder (Dec 31, 2026) ────────────────────────────
+type ZoneShelfPayloadT = { zoneShelf: {
+  enabled: boolean; windowDays: number;
+  floors: { cell: number; arm: number };
+  totals: { stamps: number; known: number; graded: number; taken: number; passed: number; rrOk: number };
+  byArm: Array<{ arm: string; n: number; graded: number; winRate: number | null; avgR: number | null; floorMet: boolean }>;
+  byCohort: Array<{ cohort: string; n: number; graded: number; winRate: number | null; avgR: number | null; floorMet: boolean }>;
+  byReaction: Array<{ reaction: string; n: number; graded: number; avgR: number | null }>;
+  byLane: Array<{ lane: string; n: number; known: number; graded: number }>;
+  recent: Array<Record<string, any>>;
+  verdict: string; note: string;
+} };
+export function ZoneShelfPanel({ className = "", lane }: { className?: string; lane?: string }) {
+  const { data } = useQuery<ZoneShelfPayloadT>({
+    queryKey: [`/api/engine/guard-events?view=zone-shelf&days=90${lane ? `&lane=${lane}` : ""}`],
+    refetchInterval: 300000,
+  });
+  if (!data?.zoneShelf) return null;
+  const v = data.zoneShelf;
+  const fmtR = (n: number | null) => (n == null ? "—" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}R`);
+  const fmtPct = (n: number | null) => (n == null ? "—" : `${Math.round(n * 100)}%`);
+  const status = statusFromEvidence({ known: v.totals.known, resolved: v.totals.graded, avgR: null });
+  return (
+    <div className={`rounded-2xl p-4 overflow-hidden ${className}`} style={{ background: "rgba(17,24,39,0.5)", border: "1.5px solid rgba(75,85,99,0.5)" }} data-testid="zone-shelf-panel">
+      <PanelHeader
+        icon={<Activity className="w-4 h-4" />}
+        tint="bg-teal-500/15 text-teal-300"
+        title="Zone Shelf — 6-zone ladder, reaction only"
+        subtitle="Six shelves marked before the session from H1/H4 swings, supply/demand, prior high/low, POC/HVN. Sell shelves above, buy shelves below. No chasing mid-zone. Reaction at a shelf only: sweep + reclaim, engulfing, absorption. Target next shelf, stop through the shelf, under 2:1 passes. Taken vs passed graded separate, paper only."
+        explainer={<InfoExplainer title="Zone Shelf" accent="border-l-teal-300/60">
+          <p>Ladder builds only from candles or shelf levels the candidate carried — labeled either way, missing stays unknown. FX POC is a proxy estimate, Sol carries DEX caution.</p>
+          <p>Nothing here places or blocks a trade — taken/passed arms claim nothing under 50 graded per arm / 30 per cohort cell.</p>
+        </InfoExplainer>}
+      />
+      <LaneTag lane={lane} />
+      {!v.enabled ? (
+        <div className="text-[10px] text-gray-500">Zone Shelf switched off (ZONE_SHELF=off).</div>
+      ) : (
+        <>
+          <VisualSummary
+            status={status}
+            headline={`Zone Shelf known on ${v.totals.known} of ${v.totals.stamps} candidates — ${v.totals.taken} taken vs ${v.totals.passed} passed on paper, ${v.totals.graded} graded`}
+            mean={`Shelf tells where price should react. Reaction tells if buyers or sellers actually defended it. Next shelf tells if the walk pays 2:1 or better.`}
+            next={`Proof floor ${v.floors.arm} graded per taken/passed arm, ${v.floors.cell} per cohort cell. Under floor = label, not proof. No gate moves on this panel.`}
+          />
+          <div className="grid gap-2">
+            <KnownBar label="Zone Shelf known (rest unknown, no candles/shelf levels carried)" known={v.totals.known} total={v.totals.stamps} />
+            {v.byArm.map((a) => (
+              <ProgressBar
+                key={a.arm}
+                label={`${a.arm} arm · n=${a.n} graded=${a.graded} win ${fmtPct(a.winRate)} avg ${fmtR(a.avgR)}${a.floorMet ? " · floor met" : ""}`}
+                value={a.graded}
+                floor={v.floors.arm}
+                suffix="graded"
+              />
+            ))}
+            {v.byCohort.filter((c) => c.cohort !== "unknown").slice(0, 10).map((c) => (
+              <ProgressBar
+                key={c.cohort}
+                label={`${c.cohort.replace(/_/g, " ")} · n=${c.n} graded=${c.graded} win ${fmtPct(c.winRate)} avg ${fmtR(c.avgR)}${c.floorMet ? " · floor met" : ""}`}
+                value={c.graded}
+                floor={v.floors.cell}
+                suffix="graded"
+              />
+            ))}
+          </div>
+          <div className="text-[10px] text-gray-400 mt-2 break-words tabular-nums">
+            Reactions: {v.byReaction.length ? v.byReaction.map((r) => `${r.reaction.replace(/_/g, " ")} n=${r.n} graded=${r.graded} avg ${fmtR(r.avgR)}`).join(" · ") : "none yet — honest zero"}
+            {" · "}{v.windowDays}d window{lane ? ` · lane ${lane}` : ""}
+          </div>
+          <SeeDetails>
+            <div className="space-y-1.5 text-[10px] text-gray-400 break-words tabular-nums">
+              <div className="text-amber-200">{v.verdict}</div>
+              <div><span className="text-gray-500">By lane:</span> {v.byLane.length ? v.byLane.map((l) => `${l.lane} n=${l.n} known=${l.known} graded=${l.graded}`).join(" · ") : "none yet — honest zero"}</div>
+              <div><span className="text-gray-500">Recent Zone Shelf stamps:</span> {v.recent.length ? v.recent.map((r) => `${r.day} ${r.lane} ${r.symbol} ${r.direction} ${r.zonePack?.arm ?? "unknown"}/${r.zonePack?.cohort ?? "unknown"} shelf=${r.zonePack?.nearestShelf ?? "—"} (${r.zonePack?.shelfSources ?? "unknown"}) reaction=${r.zonePack?.reaction ?? "unknown"} rr=${r.zonePack?.planRr ?? "—"} outcome=${r.outcomeR == null ? "ungraded" : fmtR(Number(r.outcomeR))}`).join(" · ") : "none yet — honest zero"}</div>
+              <div>{v.note}</div>
+            </div>
+          </SeeDetails>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ── Lesson 9 Blueprint completeness (Dec 29, 2026) ──────────────────────
 type BlueprintPayloadT = { blueprint: {
   enabled: boolean; windowDays: number;

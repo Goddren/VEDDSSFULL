@@ -14033,9 +14033,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "c96a87e1-dirty";
-    BUILD_BRANCH = "feat/swift-swing-anchored-vp";
-    BUILT_AT = "2026-12-31T20:21:17.000Z";
+    BUILD_COMMIT = "030b44c9-dirty";
+    BUILD_BRANCH = "feat/zone-shelf-shadow";
+    BUILT_AT = "2027-01-01T01:37:46.992Z";
   }
 });
 
@@ -20139,6 +20139,316 @@ var init_auction_orderflow = __esm({
   }
 });
 
+// server/services/zone-shelf.ts
+var zone_shelf_exports = {};
+__export(zone_shelf_exports, {
+  ZONE_SHELF_COUNT: () => ZONE_SHELF_COUNT,
+  ZONE_SHELF_FLOORS: () => ZONE_SHELF_FLOORS,
+  ZONE_SHELF_LANES: () => ZONE_SHELF_LANES,
+  ZONE_SHELF_LANE_QUALITY: () => ZONE_SHELF_LANE_QUALITY,
+  ZONE_SHELF_MIN_RR: () => ZONE_SHELF_MIN_RR,
+  buildLadder: () => buildLadder,
+  getZoneShelf: () => getZoneShelf,
+  zoneShelfHealth: () => zoneShelfHealth,
+  zoneShelfOn: () => zoneShelfOn,
+  zoneShelfPack: () => zoneShelfPack
+});
+function swingLevels(candles, tag) {
+  const out = [];
+  for (let i = 2; i < candles.length - 2; i++) {
+    const b2 = candles[i];
+    if (b2.h >= candles[i - 1].h && b2.h >= candles[i - 2].h && b2.h >= candles[i + 1].h && b2.h >= candles[i + 2].h) {
+      out.push({ level: b2.h, source: `${tag}_swing_high` });
+    }
+    if (b2.l <= candles[i - 1].l && b2.l <= candles[i - 2].l && b2.l <= candles[i + 1].l && b2.l <= candles[i + 2].l) {
+      out.push({ level: b2.l, source: `${tag}_swing_low` });
+    }
+  }
+  return out;
+}
+function buildLadder(input) {
+  const price = num8(input.price);
+  const raw = [];
+  const h4 = cleanCandles2(input.h4Candles);
+  const h1 = cleanCandles2(input.h1Candles);
+  const generic = cleanCandles2(input.candles);
+  if (h4.length >= 10) raw.push(...swingLevels(h4, "h4"));
+  if (h1.length >= 10) raw.push(...swingLevels(h1, "h1"));
+  if (!h4.length && !h1.length && generic.length >= 10) raw.push(...swingLevels(generic, "h1"));
+  const supplied = [
+    ...numList(input.zones).map((level) => ({ level, source: "supplied_zone" })),
+    ...numList(input.supplyLevels).map((level) => ({ level, source: "supply" })),
+    ...numList(input.demandLevels).map((level) => ({ level, source: "demand" })),
+    ...numList(input.hvnLevels).map((level) => ({ level, source: "hvn" }))
+  ];
+  const ph = num8(input.priorHigh), pl = num8(input.priorLow), poc = num8(input.poc);
+  if (ph != null) supplied.push({ level: ph, source: "prior_high" });
+  if (pl != null) supplied.push({ level: pl, source: "prior_low" });
+  if (poc != null) supplied.push({ level: poc, source: "poc" });
+  raw.push(...supplied);
+  if (price == null || raw.length < 2) {
+    return { shelves: [], ladderSource: "unknown", shelfCount: 0 };
+  }
+  const atr3 = num8(input.atr);
+  const clusterTol = atr3 != null ? 0.25 * atr3 : Math.abs(price) * 15e-4;
+  const halfWidth = atr3 != null ? 0.125 * atr3 : Math.abs(price) * 75e-5;
+  const sorted = [...raw].sort((a, b2) => a.level - b2.level);
+  const clusters = [];
+  for (const r of sorted) {
+    const last3 = clusters[clusters.length - 1];
+    if (last3 && Math.abs(r.level - last3.level) <= clusterTol) {
+      last3.level = r33((last3.level * last3.sources.length + r.level) / (last3.sources.length + 1));
+      if (!last3.sources.includes(r.source)) last3.sources.push(r.source);
+    } else {
+      clusters.push({ level: r33(r.level), sources: [r.source] });
+    }
+  }
+  if (clusters.length < 2) return { shelves: [], ladderSource: "unknown", shelfCount: 0 };
+  const above = clusters.filter((c) => c.level > price + halfWidth).sort((a, b2) => a.level - b2.level);
+  const below = clusters.filter((c) => c.level < price - halfWidth).sort((a, b2) => b2.level - a.level);
+  const atPrice = clusters.filter((c) => Math.abs(c.level - price) <= halfWidth);
+  let picked = [...below.slice(0, 3), ...atPrice.slice(0, 1), ...above.slice(0, 3)];
+  if (picked.length < ZONE_SHELF_COUNT) {
+    const rest = [...below.slice(3), ...above.slice(3)].sort((a, b2) => Math.abs(a.level - price) - Math.abs(b2.level - price));
+    picked = [...picked, ...rest.slice(0, ZONE_SHELF_COUNT - picked.length)];
+  }
+  const shelves = picked.sort((a, b2) => a.level - b2.level).map((c) => ({
+    level: c.level,
+    top: r33(c.level + halfWidth),
+    bottom: r33(c.level - halfWidth),
+    side: c.level > price + halfWidth ? "sell_shelf_above" : c.level < price - halfWidth ? "buy_shelf_below" : "at_price",
+    sources: c.sources
+  }));
+  const ladderSource = raw.length && supplied.length && raw.length > supplied.length ? "candles+levels" : supplied.length ? "levels_supplied" : "candles";
+  return { shelves, ladderSource, shelfCount: shelves.length };
+}
+function zoneShelfPack(input) {
+  const lane = String(input.lane || "fx");
+  const laneQuality = ZONE_SHELF_LANE_QUALITY[lane] ?? "unknown";
+  const unknown = {
+    cohort: "unknown",
+    arm: "unknown",
+    ladderSource: "unknown",
+    shelfCount: 0,
+    zones: [],
+    nearestShelf: null,
+    nearestSide: "unknown",
+    shelfSources: "unknown",
+    priceLocation: "unknown",
+    reaction: "unknown",
+    setupDirection: "unknown",
+    directionMatch: "unknown",
+    planEntry: null,
+    planStop: null,
+    planTarget: null,
+    planRr: null,
+    rrOk: null,
+    nextShelf: null,
+    laneQuality
+  };
+  if (!zoneShelfOn()) return { ...unknown, cohort: "off" };
+  const price = num8(input.price) ?? num8(input.entry);
+  const ladder = buildLadder({ ...input, price });
+  if (price == null || ladder.shelfCount < 2) return unknown;
+  const shelves = ladder.shelves;
+  const atr3 = num8(input.atr);
+  const buffer = atr3 != null ? 0.25 * atr3 : Math.abs(price) * 15e-4;
+  const nearest = shelves.reduce((a, b2) => Math.abs(b2.level - price) < Math.abs(a.level - price) ? b2 : a);
+  const inShelf = price >= nearest.bottom && price <= nearest.top;
+  const beyond = price > shelves[shelves.length - 1].top || price < shelves[0].bottom;
+  const priceLocation = inShelf ? "at_shelf" : beyond ? "beyond_ladder" : "mid_zone";
+  const candles = cleanCandles2(input.h1Candles).length ? cleanCandles2(input.h1Candles) : cleanCandles2(input.candles);
+  const last3 = candles[candles.length - 1];
+  const prev = candles[candles.length - 2];
+  const touched = inShelf || last3 != null && last3.l <= nearest.top && last3.h >= nearest.bottom;
+  let setupDirection = "unknown";
+  if (touched) {
+    setupDirection = nearest.side === "sell_shelf_above" ? "short" : nearest.side === "buy_shelf_below" ? "long" : last3 != null && last3.c < nearest.level ? "short" : "long";
+  }
+  const long = setupDirection === "long";
+  let reaction = "unknown";
+  if (input.slicedThrough === true) reaction = "sliced_through";
+  else if (input.sweepReclaimObserved === true) reaction = "sweep_reclaim";
+  else if (input.engulfingObserved === true) reaction = "engulfing";
+  else if (input.absorptionObserved === true) reaction = "absorption";
+  else if (input.rejectionObserved === true) reaction = "rejection";
+  else if (touched && last3) {
+    const sweepReclaim = long ? last3.l < nearest.bottom && last3.c > nearest.level : last3.h > nearest.top && last3.c < nearest.level;
+    const engulfing = prev != null && last3.o != null && prev.o != null && (long ? last3.c > last3.o && prev.c < prev.o && last3.c >= prev.o && last3.o <= prev.c : last3.c < last3.o && prev.c > prev.o && last3.c <= prev.o && last3.o >= prev.c);
+    const wickReject = long ? last3.l <= nearest.top && last3.c > nearest.top : last3.h >= nearest.bottom && last3.c < nearest.bottom;
+    const sliced = long ? last3.c < nearest.bottom - buffer : last3.c > nearest.top + buffer;
+    reaction = sliced ? "sliced_through" : sweepReclaim ? "sweep_reclaim" : engulfing ? "engulfing" : wickReject ? "rejection" : "no_reaction";
+  } else if (touched) {
+    reaction = "no_reaction";
+  }
+  const hasReaction = ["sweep_reclaim", "engulfing", "absorption", "rejection"].includes(reaction);
+  const nextShelfObj = setupDirection === "unknown" ? null : long ? shelves.find((sh) => sh.level > nearest.level) ?? null : [...shelves].reverse().find((sh) => sh.level < nearest.level) ?? null;
+  const entry = num8(input.entry) ?? price;
+  const planStop = num8(input.stop) ?? (setupDirection === "unknown" ? null : r33(long ? nearest.bottom - buffer : nearest.top + buffer));
+  const planTarget = num8(input.target) ?? nextShelfObj?.level ?? null;
+  let planRr = null;
+  if (entry != null && planStop != null && planTarget != null && setupDirection !== "unknown") {
+    const risk = Math.abs(entry - planStop), reward = Math.abs(planTarget - entry);
+    const sideOk = long ? planTarget > entry && planStop < entry : planTarget < entry && planStop > entry;
+    if (sideOk && risk > 0) planRr = r33(reward / risk);
+  }
+  const rrOk = planRr != null ? planRr >= ZONE_SHELF_MIN_RR : null;
+  const dir = String(input.direction || "").toLowerCase();
+  const candLong = ["long", "buy", "up", "bullish"].includes(dir);
+  const candShort = ["short", "sell", "down", "bearish"].includes(dir);
+  const directionMatch = setupDirection === "unknown" || !candLong && !candShort ? "unknown" : long && candLong || !long && candShort ? "matches" : "counter";
+  let arm = "passed";
+  let cohort;
+  if (!touched) {
+    cohort = priceLocation === "beyond_ladder" ? "passed_beyond_ladder" : "passed_mid_zone_no_chase";
+  } else if (reaction === "sliced_through") {
+    cohort = "passed_slice_through_stay_out";
+  } else if (!hasReaction) {
+    cohort = "passed_at_shelf_no_reaction";
+  } else if (directionMatch === "counter") {
+    cohort = `passed_counter_direction_${setupDirection}`;
+  } else if (rrOk !== true) {
+    cohort = `passed_under_2to1_${setupDirection}`;
+  } else {
+    arm = "taken";
+    cohort = `taken_${reaction}_${setupDirection}`;
+  }
+  return {
+    cohort,
+    arm,
+    ladderSource: ladder.ladderSource,
+    shelfCount: ladder.shelfCount,
+    zones: shelves,
+    nearestShelf: nearest.level,
+    nearestSide: nearest.side,
+    shelfSources: nearest.sources.join("+"),
+    priceLocation,
+    reaction,
+    setupDirection,
+    directionMatch,
+    planEntry: entry,
+    planStop,
+    planTarget,
+    planRr,
+    rrOk,
+    nextShelf: nextShelfObj?.level ?? null,
+    laneQuality
+  };
+}
+async function getZoneShelf(userId, days = 90, lane) {
+  const d = Math.max(1, Math.min(180, days));
+  const laneOk = lane && ZONE_SHELF_LANES.includes(lane) ? lane : null;
+  const out = {
+    enabled: zoneShelfOn(),
+    windowDays: d,
+    lane: laneOk,
+    floors: { ...ZONE_SHELF_FLOORS },
+    totals: { stamps: 0, known: 0, graded: 0, taken: 0, passed: 0, rrOk: 0 },
+    byArm: [],
+    byCohort: [],
+    byReaction: [],
+    byLane: [],
+    recent: [],
+    verdict: "No Zone Shelf stamps yet \u2014 honest zero. Tape starts when this build is live and candidates carry H1/H4 candles or shelf levels; no setup has fired on this record yet.",
+    note: "Zone Shelf: 6-zone ladder from H1/H4 swings, supply/demand, prior H/L, POC/HVN. Sell shelves above, buy shelves below, no mid-zone chase, reaction only (sweep+reclaim / engulfing / absorption), target next shelf, stop through shelf + buffer, under 2:1 passes. Taken vs passed graded separate, floors cell 30 / arm 50. Paper/stamp only \u2014 no gate, 88, live, auto, sizing, or AI-pool move. ZONE_SHELF=off kills."
+  };
+  if (!out.enabled) return out;
+  try {
+    const cs = await Promise.resolve().then(() => (init_candidate_stamps(), candidate_stamps_exports));
+    await cs.ensureCandidateStampTables();
+    await cs.gradeCandidateStamps(userId, d).catch(() => 0);
+    const w = `user_id=$1 AND stamped_at > now() - ($2 || ' days')::interval AND packs ? 'zone_shelf'` + (laneOk ? ` AND lane=$3` : "");
+    const args = laneOk ? [userId, String(d), laneOk] : [userId, String(d)];
+    const cohort = `coalesce(packs->'zone_shelf'->>'cohort','unknown')`;
+    const arm = `coalesce(packs->'zone_shelf'->>'arm','unknown')`;
+    const known = `${cohort} NOT IN ('unknown','off')`;
+    const [tot, arms, cohorts, reactions, lanes, recent] = await Promise.all([
+      pool.query(`SELECT count(*)::int stamps,
+                    count(*) FILTER (WHERE ${known})::int known,
+                    count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
+                    count(*) FILTER (WHERE ${arm} = 'taken')::int taken,
+                    count(*) FILTER (WHERE ${arm} = 'passed')::int passed,
+                    count(*) FILTER (WHERE (packs->'zone_shelf'->>'rrOk') = 'true')::int "rrOk"
+                   FROM candidate_stamps WHERE ${w}`, args),
+      pool.query(`SELECT ${arm} AS arm, count(*)::int n,
+                    count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
+                    avg(CASE WHEN outcome_r > 0 THEN 1.0 WHEN outcome_r IS NOT NULL THEN 0.0 END)::float AS "winRate",
+                    avg(outcome_r)::float AS "avgR"
+                   FROM candidate_stamps WHERE ${w} AND ${known} GROUP BY arm ORDER BY arm`, args),
+      pool.query(`SELECT ${cohort} AS cohort, count(*)::int n,
+                    count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
+                    avg(CASE WHEN outcome_r > 0 THEN 1.0 WHEN outcome_r IS NOT NULL THEN 0.0 END)::float AS "winRate",
+                    avg(outcome_r)::float AS "avgR"
+                   FROM candidate_stamps WHERE ${w} GROUP BY cohort ORDER BY n DESC`, args),
+      pool.query(`SELECT coalesce(packs->'zone_shelf'->>'reaction','unknown') AS reaction,
+                    count(*)::int n,
+                    count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded,
+                    avg(outcome_r)::float AS "avgR"
+                   FROM candidate_stamps WHERE ${w} GROUP BY 1 ORDER BY n DESC`, args),
+      pool.query(`SELECT lane, count(*)::int n,
+                    count(*) FILTER (WHERE ${known})::int known,
+                    count(*) FILTER (WHERE outcome_r IS NOT NULL)::int graded
+                   FROM candidate_stamps WHERE ${w} GROUP BY lane ORDER BY n DESC`, args),
+      pool.query(`SELECT to_char(day,'YYYY-MM-DD') AS day, lane, symbol, direction, disposition,
+                    binding_gate AS "bindingGate", outcome_r AS "outcomeR",
+                    packs->'zone_shelf' AS "zonePack"
+                   FROM candidate_stamps WHERE ${w} ORDER BY stamped_at DESC LIMIT 12`, args)
+    ]);
+    out.totals = tot.rows[0];
+    out.byArm = arms.rows.map((r) => ({ ...r, floorMet: r.graded >= ZONE_SHELF_FLOORS.arm }));
+    out.byCohort = cohorts.rows.map((r) => ({ ...r, floorMet: r.graded >= ZONE_SHELF_FLOORS.cell }));
+    out.byReaction = reactions.rows;
+    out.byLane = lanes.rows;
+    out.recent = recent.rows;
+    out.verdict = out.totals.stamps === 0 ? out.verdict : `Zone Shelf known on ${out.totals.known} of ${out.totals.stamps} candidates \u2014 ${out.totals.taken} taken vs ${out.totals.passed} passed on paper, ${out.totals.graded} graded. Taken/passed arms claim nothing under ${ZONE_SHELF_FLOORS.arm} graded per arm / ${ZONE_SHELF_FLOORS.cell} per cohort cell.`;
+  } catch {
+  }
+  return out;
+}
+function zoneShelfHealth() {
+  return {
+    enabled: zoneShelfOn(),
+    lanes: ZONE_SHELF_LANES,
+    floors: { ...ZONE_SHELF_FLOORS },
+    note: "Zone Shelf shadow pack all lanes: 6-zone ladder H1/H4 swings + supply/demand + prior H/L + POC/HVN, reaction-only at shelf, target next shelf, stop through+buffer, under 2:1 passes, taken vs passed graded floors 30/50, stamped pre-gate via candidate-stamps \u2014 paper/stamp only, no gate/88/live/auto/sizing/AI-pool move, ZONE_SHELF=off kills"
+  };
+}
+var zoneShelfOn, ZONE_SHELF_FLOORS, ZONE_SHELF_LANES, ZONE_SHELF_LANE_QUALITY, ZONE_SHELF_COUNT, ZONE_SHELF_MIN_RR, r33, num8, numList, cleanCandles2;
+var init_zone_shelf = __esm({
+  "server/services/zone-shelf.ts"() {
+    "use strict";
+    init_db();
+    zoneShelfOn = () => process.env.ZONE_SHELF !== "off";
+    ZONE_SHELF_FLOORS = { cell: 30, arm: 50 };
+    ZONE_SHELF_LANES = ["fx", "kalshi_perp", "crypto", "sol"];
+    ZONE_SHELF_LANE_QUALITY = {
+      kalshi_perp: "real_exchange_volume",
+      crypto: "real_traded_volume_delta_proxy",
+      fx: "proxy-volume",
+      sol: "dex_wash_thin_caution"
+    };
+    ZONE_SHELF_COUNT = 6;
+    ZONE_SHELF_MIN_RR = 2;
+    r33 = (v2) => Math.round(v2 * 1e3) / 1e3;
+    num8 = (v2) => {
+      const x = Number(v2);
+      return v2 != null && v2 !== "" && Number.isFinite(x) ? x : null;
+    };
+    numList = (v2) => Array.isArray(v2) ? v2.map(num8).filter((x) => x != null) : [];
+    cleanCandles2 = (raw) => {
+      if (!Array.isArray(raw)) return [];
+      const out = [];
+      for (const b2 of raw) {
+        if (!b2 || typeof b2 !== "object") continue;
+        const h = num8(b2.high ?? b2.h), l = num8(b2.low ?? b2.l), c = num8(b2.close ?? b2.c);
+        if (h == null || l == null || c == null || h < l) continue;
+        out.push({ o: num8(b2.open ?? b2.o), h, l, c, v: num8(b2.volume ?? b2.v) });
+      }
+      return out;
+    };
+  }
+});
+
 // server/services/candidate-stamps.ts
 var candidate_stamps_exports = {};
 __export(candidate_stamps_exports, {
@@ -20375,6 +20685,32 @@ function buildPacks(ctx, explicit = {}, opts = {}) {
       exhaustionState: s(f("exhaustionState", "exhaustion")),
       trappedSide: s(f("trappedSide", "trapped")),
       pushVolumes: f("pushVolumes")
+    }),
+    // Dec 31 Zone Shelf: 6-zone ladder, reaction-only, next-shelf
+    // target, under 2:1 passes, taken vs passed graded.
+    zone_shelf: zoneShelfPack({
+      lane: opts.lane ?? "fx",
+      direction: opts.direction ?? stampDirection(f("direction")),
+      price: opts.price ?? n(f("entryPrice", "entry", "currentPrice", "price")),
+      candles: f("candles", "bars", "klines", "ohlcv"),
+      h1Candles: f("h1Candles", "h1_candles", "candlesH1"),
+      h4Candles: f("h4Candles", "h4_candles", "candlesH4"),
+      zones: f("zoneShelfZones", "shelfZones", "shelves"),
+      supplyLevels: f("supplyLevels", "supply_zones", "supplyZones"),
+      demandLevels: f("demandLevels", "demand_zones", "demandZones"),
+      priorHigh: n(f("priorHigh", "prior_high", "prevDayHigh")),
+      priorLow: n(f("priorLow", "prior_low", "prevDayLow")),
+      poc: n(f("vp_poc", "poc")),
+      hvnLevels: f("hvnLevels", "swingHvnLevels", "anchoredHvnLevels"),
+      atr: n(f("atr", "atrValue")),
+      entry: opts.entry ?? opts.price,
+      stop: opts.stop,
+      target: opts.target,
+      sweepReclaimObserved: b(f("shelfSweepReclaim", "sweepReclaim")),
+      engulfingObserved: b(f("shelfEngulfing", "engulfing")),
+      absorptionObserved: b(f("shelfAbsorption")),
+      rejectionObserved: b(f("shelfRejection")),
+      slicedThrough: b(f("shelfSlicedThrough"))
     }),
     blueprint: buildBlueprint(ctx, {
       lane: opts.lane,
@@ -20718,6 +21054,7 @@ var init_candidate_stamps = __esm({
     init_volume_profile_shapes();
     init_swing_anchored_vp();
     init_auction_orderflow();
+    init_zone_shelf();
     candidateStampsOn = () => process.env.CANDIDATE_STAMPS !== "off";
     STAMP_MIN_CELL = 30;
     STAMP_MIN_ARM = 50;
@@ -20735,7 +21072,8 @@ var init_candidate_stamps = __esm({
       "volume_profile_shapes",
       "blueprint",
       "swing_vp",
-      "auction_orderflow"
+      "auction_orderflow",
+      "zone_shelf"
     ];
     blueprintStampOn = () => process.env.BLUEPRINT_STAMP !== "off";
     BLUEPRINT_FIELDS = [
@@ -20761,7 +21099,7 @@ var init_candidate_stamps = __esm({
     packKnown = (pack) => Object.entries(pack).some(([k2, v2]) => (
       // Labels/flags alone never make a pack known (gamma feed note,
       // lane-quality label, countertrend flag, shape source tag).
-      !["gamma", "laneQuality", "thinCountertrend", "shapeSource", "presentCount", "totalFields", "present", "missing", "complete", "status"].includes(k2) && v2 != null && v2 !== false && v2 !== "unknown" && v2 !== "unknown_no_dealer_gamma_feed" && v2 !== "off"
+      !["gamma", "laneQuality", "thinCountertrend", "shapeSource", "presentCount", "totalFields", "present", "missing", "complete", "status", "zones"].includes(k2) && v2 != null && v2 !== false && v2 !== "unknown" && v2 !== "unknown_no_dealer_gamma_feed" && v2 !== "off"
     ));
     _ensured12 = null;
   }
@@ -20802,8 +21140,8 @@ function asianPackFields(input) {
     window: ASIAN_WINDOW_UTC,
     pair: normalizePair(input.symbol),
     dispositionLabel: input.disposition === "entered" ? "entered-shadow" : input.disposition === "blocked" ? "blocked" : input.disposition,
-    spread: num8(ctxFind(ctx, ["spread", "spreadPips", "spread_pips", "bidAskSpread"])),
-    liquidityRelVol: num8(ctxFind(ctx, ["relativeVolume", "relVol", "rel_volume", "liquidityRelVol"])),
+    spread: num9(ctxFind(ctx, ["spread", "spreadPips", "spread_pips", "bidAskSpread"])),
+    liquidityRelVol: num9(ctxFind(ctx, ["relativeVolume", "relVol", "rel_volume", "liquidityRelVol"])),
     thinData
   };
 }
@@ -20964,7 +21302,7 @@ function asianShadowHealth() {
     note: "Asian shadow lane JPY/AUD/gold only, stamp pre-gate entered-shadow + blocked both sides, deduped symbol/direction/day \u2014 shadow only, no live prop/gate/88/auto/sizing move, EUR/GBP/CHF excluded (Gate 4 unchanged), ASIAN_SHADOW=off kills"
   };
 }
-var asianShadowOn, ASIAN_PAIRS, ASIAN_EXCLUDED, ASIAN_WINDOW_UTC, ASIAN_PROOF, ASIAN_FLOORS, normalizePair, isAsianHour, isAsianPair, num8, NOTE2;
+var asianShadowOn, ASIAN_PAIRS, ASIAN_EXCLUDED, ASIAN_WINDOW_UTC, ASIAN_PROOF, ASIAN_FLOORS, normalizePair, isAsianHour, isAsianPair, num9, NOTE2;
 var init_asian_shadow = __esm({
   "server/services/asian-shadow.ts"() {
     "use strict";
@@ -20980,7 +21318,7 @@ var init_asian_shadow = __esm({
     normalizePair = (symbol) => String(symbol ?? "").toUpperCase().replace(/[^A-Z]/g, "");
     isAsianHour = (hourUtc) => Number.isFinite(hourUtc) && sessionForHour((Math.floor(hourUtc) % 24 + 24) % 24) === "Asian";
     isAsianPair = (symbol) => ASIAN_PAIRS.includes(normalizePair(symbol));
-    num8 = (v2) => {
+    num9 = (v2) => {
       const x = Number(v2);
       return v2 != null && v2 !== "" && Number.isFinite(x) ? x : null;
     };
@@ -28068,10 +28406,10 @@ function calculatePivotPoints(candles) {
   const s1 = 2 * pp - prevCandle.h;
   const r22 = pp + (prevCandle.h - prevCandle.l);
   const s2 = pp - (prevCandle.h - prevCandle.l);
-  const r39 = prevCandle.h + 2 * (pp - prevCandle.l);
+  const r310 = prevCandle.h + 2 * (pp - prevCandle.l);
   const s3 = prevCandle.l - 2 * (prevCandle.h - pp);
   const round = (n2) => Math.round(n2 * 1e5) / 1e5;
-  return { pp: round(pp), r1: round(r1), r2: round(r22), r3: round(r39), s1: round(s1), s2: round(s2), s3: round(s3) };
+  return { pp: round(pp), r1: round(r1), r2: round(r22), r3: round(r310), s1: round(s1), s2: round(s2), s3: round(s3) };
 }
 function calculateFibonacci(candles, lookback = 50) {
   const len = Math.min(lookback, candles.length);
@@ -28854,8 +29192,8 @@ function logDecisionShadow(r) {
     _seen.set(k2, Date.now());
     if (_seen.size > 5e3) _seen.clear();
   }
-  const num36 = (v2) => typeof v2 === "number" && Number.isFinite(v2) ? v2 : null;
-  const verdict = r.picked ? fxShadowLevelsVerdict(r.direction, num36(r.entry), num36(r.sl), num36(r.tp)) : null;
+  const num37 = (v2) => typeof v2 === "number" && Number.isFinite(v2) ? v2 : null;
+  const verdict = r.picked ? fxShadowLevelsVerdict(r.direction, num37(r.entry), num37(r.sl), num37(r.tp)) : null;
   const invalidLevels = !!(verdict && !verdict.valid && verdict.reason !== "missing_levels" && fxShadowLevelGuardOn());
   const terms = invalidLevels ? { ...r.terms && typeof r.terms === "object" ? r.terms : {}, invalid_levels: true, invalid_levels_reason: verdict.reason } : r.terms;
   void ensureDecisionShadowTable().then(() => pool.query(
@@ -28874,11 +29212,11 @@ function logDecisionShadow(r) {
       !!r.picked,
       r.aiStatus ?? null,
       r.direction ?? null,
-      num36(r.score),
+      num37(r.score),
       terms == null ? null : JSON.stringify(terms),
-      num36(r.entry),
-      num36(r.sl),
-      num36(r.tp),
+      num37(r.entry),
+      num37(r.sl),
+      num37(r.tp),
       r.gateResult ?? null,
       invalidLevels ? /* @__PURE__ */ new Date() : null,
       invalidLevels ? "invalid_levels" : null
@@ -28887,7 +29225,7 @@ function logDecisionShadow(r) {
     const id = res2?.rows?.[0]?.id;
     if (id == null || !r.picked || invalidLevels) return;
     const { stampWinMind: stampWinMind2, strategyFamily: strategyFamily2 } = await Promise.resolve().then(() => (init_win_mind(), win_mind_exports));
-    const score = num36(r.score);
+    const score = num37(r.score);
     stampWinMind2({
       lane: "fx",
       userId: r.userId,
@@ -31831,7 +32169,7 @@ function solBreakevenArmTestOn() {
   return process.env.SOL_BREAKEVEN_ARM_TEST !== "off";
 }
 function solBreakevenArmAtPct() {
-  return Math.min(5, Math.max(4, num9("SOL_BREAKEVEN_ARM_AT_PCT", 4.5)));
+  return Math.min(5, Math.max(4, num10("SOL_BREAKEVEN_ARM_AT_PCT", 4.5)));
 }
 function solWatchdogVerdict(i) {
   if (!solLiquidityWatchdogOn()) return ok([]);
@@ -31846,13 +32184,13 @@ function solWatchdogVerdict(i) {
   const crashVsMark = !!fresh && i.lastGoodPrice > 0 && fresh <= i.lastGoodPrice * 0.1;
   if (crashVsEntry || crashVsMark) signals.push("price_crash_90");
   const liq = i.liquidityUsd ?? null;
-  const liqCollapse = liq != null && liq >= 0 && (liq < num9("SOL_WATCHDOG_MIN_LIQUIDITY_USD", 1e3) || !!i.entryLiquidityUsd && i.entryLiquidityUsd > 0 && liq < i.entryLiquidityUsd * 0.1);
+  const liqCollapse = liq != null && liq >= 0 && (liq < num10("SOL_WATCHDOG_MIN_LIQUIDITY_USD", 1e3) || !!i.entryLiquidityUsd && i.entryLiquidityUsd > 0 && liq < i.entryLiquidityUsd * 0.1);
   if (liqCollapse) signals.push("liquidity_collapse");
   const vol = i.volume24h ?? null;
   const volCollapse = vol != null && !!i.entryVolume24h && i.entryVolume24h > 0 && vol < i.entryVolume24h * 0.05;
   if (volCollapse) signals.push("volume_collapse");
-  if (!fresh && noPrintMs >= num9("SOL_WATCHDOG_NO_PRINT_WATCH_MIN", 30) * 6e4) signals.push("no_prints");
-  if ((i.stalePriceMs ?? 0) >= num9("SOL_WATCHDOG_STALE_WATCH_MIN", 60) * 6e4) signals.push("stale_price");
+  if (!fresh && noPrintMs >= num10("SOL_WATCHDOG_NO_PRINT_WATCH_MIN", 30) * 6e4) signals.push("no_prints");
+  if ((i.stalePriceMs ?? 0) >= num10("SOL_WATCHDOG_STALE_WATCH_MIN", 60) * 6e4) signals.push("stale_price");
   if (badStreak >= 3) signals.push("bad_print_loop");
   if (uncStreak >= 3) signals.push("unconfirmed_print_loop");
   if (pastMaxHold) signals.push("past_max_hold");
@@ -31871,13 +32209,13 @@ function solWatchdogVerdict(i) {
   if (fresh && pastMaxHold && (badStreak >= 5 || uncStreak >= 5)) {
     return fresh < i.lastGoodPrice ? dead("dead_bad_print_loop", fresh) : dead("junk_print_terminal", i.lastGoodPrice > 0 ? i.lastGoodPrice : entry);
   }
-  if (!fresh && pastMaxHold && i.feedAlive && noPrintMs >= num9("SOL_DEAD_NO_PRINT_MIN", 120) * 6e4) {
+  if (!fresh && pastMaxHold && i.feedAlive && noPrintMs >= num10("SOL_DEAD_NO_PRINT_MIN", 120) * 6e4) {
     return dead("dead_no_prints", entry > 0 ? entry * 1e-6 : 0);
   }
   if (pastMaxHold && liqCollapse && volCollapse) {
     return dead("dead_liquidity_collapse", fresh ?? (i.lastGoodPrice > 0 ? i.lastGoodPrice : entry));
   }
-  if (pastMaxHold && liqCollapse && (i.stalePriceMs ?? 0) >= num9("SOL_DEAD_STALE_MIN", 360) * 6e4) {
+  if (pastMaxHold && liqCollapse && (i.stalePriceMs ?? 0) >= num10("SOL_DEAD_STALE_MIN", 360) * 6e4) {
     return dead("dead_stale_liquidity", fresh ?? (i.lastGoodPrice > 0 ? i.lastGoodPrice : entry));
   }
   return ok(signals);
@@ -31946,11 +32284,11 @@ function getSolLiquidityWatchdogStatus(userId) {
   const s2 = _status.get(userId) ?? blankStatus();
   return { ...s2, on: solLiquidityWatchdogOn(), terminalFixOn: solTerminalFixOn() };
 }
-var num9, ok, _status;
+var num10, ok, _status;
 var init_sol_liquidity_watchdog = __esm({
   "server/services/sol-liquidity-watchdog.ts"() {
     "use strict";
-    num9 = (n2, d) => {
+    num10 = (n2, d) => {
       const v2 = Number(process.env[n2]);
       return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
@@ -32285,19 +32623,19 @@ async function getSolShadowStatsText(userId, max = 12) {
     return "";
   }
 }
-var num10, MIN_N, FAVOR_PCT, AVOID_PCT, _ensured13, _trailColsEnsured, _cache4;
+var num11, MIN_N, FAVOR_PCT, AVOID_PCT, _ensured13, _trailColsEnsured, _cache4;
 var init_sol_shadow_stats = __esm({
   "server/services/sol-shadow-stats.ts"() {
     "use strict";
     init_db();
     init_sentiment_brief();
-    num10 = (name, dflt) => {
+    num11 = (name, dflt) => {
       const v2 = Number(process.env[name]);
       return Number.isFinite(v2) && v2 > 0 ? v2 : dflt;
     };
-    MIN_N = () => num10("SOL_SHADOW_STATS_MIN_N", 15);
-    FAVOR_PCT = () => num10("SOL_SHADOW_FAVOR_MEDIAN_PCT", 1);
-    AVOID_PCT = () => num10("SOL_SHADOW_AVOID_MEDIAN_PCT", 2);
+    MIN_N = () => num11("SOL_SHADOW_STATS_MIN_N", 15);
+    FAVOR_PCT = () => num11("SOL_SHADOW_FAVOR_MEDIAN_PCT", 1);
+    AVOID_PCT = () => num11("SOL_SHADOW_AVOID_MEDIAN_PCT", 2);
     _ensured13 = null;
     _trailColsEnsured = null;
     _cache4 = /* @__PURE__ */ new Map();
@@ -33116,7 +33454,7 @@ async function runAllEngineShadowHook(input) {
       const refPrice = Number(input.extra?.refPrice);
       const liq = Number(input.extra?.liquidityUsd);
       const lastClose = input.candles[input.candles.length - 1]?.c;
-      const minLiq = num11("SOL_AES_MIN_LIQUIDITY_USD", 1e4);
+      const minLiq = num12("SOL_AES_MIN_LIQUIDITY_USD", 1e4);
       if (!mint || !(refPrice > 0) || !(lastClose > 0) || !solEntryPriceFresh(lastClose, refPrice) || !(liq >= minLiq)) return { opened: 0, signals: signals.length };
       const coinOpen = rows.some((r) => r.open && (r.mint === mint || r.symbol === input.symbol));
       if (coinOpen) return { opened: 0, signals: signals.length };
@@ -33255,7 +33593,7 @@ async function getStrategyEngineMatrix(userId) {
     note: "E = runner already existed on that engine \xB7 N = new shadow-first runner from the all-engines build. Counts are that engine's shadow book (existing + new rows share the book). Nothing here is live \u2014 promotion still needs mastery + your tap."
   };
 }
-var allEngineStrategiesOn, num11, MAX_PER_SYMBOL_CYCLE, MAX_PER_ENGINE_WINDOW, WINDOW_MS2, MIN_INTERVAL_MS, COOLDOWN_MS, MAX_HOLD_HOURS2, WIN_MIND_LANE, _lastRun, _windowOpens, _series, SERIES_CAP, solMintHint, _predEnsured, _aesSweepAt;
+var allEngineStrategiesOn, num12, MAX_PER_SYMBOL_CYCLE, MAX_PER_ENGINE_WINDOW, WINDOW_MS2, MIN_INTERVAL_MS, COOLDOWN_MS, MAX_HOLD_HOURS2, WIN_MIND_LANE, _lastRun, _windowOpens, _series, SERIES_CAP, solMintHint, _predEnsured, _aesSweepAt;
 var init_all_engine_strategies = __esm({
   "server/services/all-engine-strategies.ts"() {
     "use strict";
@@ -33267,16 +33605,16 @@ var init_all_engine_strategies = __esm({
     init_sol_liquidity_watchdog();
     init_sol_mechanics();
     allEngineStrategiesOn = () => process.env.ALL_ENGINE_STRATEGIES !== "off";
-    num11 = (name, dflt) => {
+    num12 = (name, dflt) => {
       const v2 = Number(process.env[name]);
       return Number.isFinite(v2) && v2 > 0 ? v2 : dflt;
     };
-    MAX_PER_SYMBOL_CYCLE = () => Math.floor(num11("AES_MAX_PER_SYMBOL_CYCLE", 3));
-    MAX_PER_ENGINE_WINDOW = () => Math.floor(num11("AES_MAX_PER_ENGINE_WINDOW", 20));
-    WINDOW_MS2 = () => num11("AES_WINDOW_MIN", 10) * 6e4;
-    MIN_INTERVAL_MS = () => num11("AES_MIN_INTERVAL_MIN", 10) * 6e4;
-    COOLDOWN_MS = () => num11("AES_COOLDOWN_MIN", 60) * 6e4;
-    MAX_HOLD_HOURS2 = () => num11("AES_MAX_HOLD_HOURS", 48);
+    MAX_PER_SYMBOL_CYCLE = () => Math.floor(num12("AES_MAX_PER_SYMBOL_CYCLE", 3));
+    MAX_PER_ENGINE_WINDOW = () => Math.floor(num12("AES_MAX_PER_ENGINE_WINDOW", 20));
+    WINDOW_MS2 = () => num12("AES_WINDOW_MIN", 10) * 6e4;
+    MIN_INTERVAL_MS = () => num12("AES_MIN_INTERVAL_MIN", 10) * 6e4;
+    COOLDOWN_MS = () => num12("AES_COOLDOWN_MIN", 60) * 6e4;
+    MAX_HOLD_HOURS2 = () => num12("AES_MAX_HOLD_HOURS", 48);
     WIN_MIND_LANE = {
       fx: "fx",
       kalshi_perp: "kalshi_perp",
@@ -45032,13 +45370,13 @@ function compactMarkov(symbol, lastCandle) {
     if (!lc) return null;
     const snap = getMarkovSnapshot(symbol, lc);
     if (!snap) return null;
-    const r39 = (x) => Math.round(x * 1e3) / 1e3;
+    const r310 = (x) => Math.round(x * 1e3) / 1e3;
     return {
       state: snap.currentState,
-      pTrend: r39(snap.bullishProbability + snap.bearishProbability),
-      pChop: r39(snap.neutralProbability),
-      pBull: r39(snap.bullishProbability),
-      pBear: r39(snap.bearishProbability)
+      pTrend: r310(snap.bullishProbability + snap.bearishProbability),
+      pChop: r310(snap.neutralProbability),
+      pBull: r310(snap.bullishProbability),
+      pBear: r310(snap.bearishProbability)
     };
   } catch {
     return null;
@@ -45176,7 +45514,7 @@ async function runFxModelsCycle(userId, ctx) {
          ON CONFLICT (user_id, symbol, day, hour_utc) DO UPDATE SET day_type=EXCLUDED.day_type, auto_model=EXCLUDED.auto_model,
            trend_score=EXCLUDED.trend_score, adx_m15=EXCLUDED.adx_m15, rel_volume=EXCLUDED.rel_volume, atr=EXCLUDED.atr,
            h1_trend=EXCLUDED.h1_trend, h4_trend=EXCLUDED.h4_trend, features=EXCLUDED.features`,
-        [userId, symbol, day, hour, session3, cls.dayType, cls.autoModel, cls.score, num12(snap.adx), num12(snap.relativeVolume), num12(snap.atr), h1?.trend ?? null, h4?.trend ?? null, JSON.stringify(features)]
+        [userId, symbol, day, hour, session3, cls.dayType, cls.autoModel, cls.score, num13(snap.adx), num13(snap.relativeVolume), num13(snap.atr), h1?.trend ?? null, h4?.trend ?? null, JSON.stringify(features)]
       ).catch(() => {
       });
       const candle = Math.floor(now.getTime() / 36e5);
@@ -45200,7 +45538,7 @@ async function runFxModelsCycle(userId, ctx) {
     console.error("[fx-models] cycle failed (non-fatal):", e?.message || e);
   }
 }
-function num12(x) {
+function num13(x) {
   const n2 = Number(x);
   return Number.isFinite(n2) ? n2 : null;
 }
@@ -46233,7 +46571,7 @@ async function runCryptoModelsCycle(userId, symbols) {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULL,$11,$12,$13::jsonb,'crypto')
          ON CONFLICT (user_id, symbol, day, hour_utc) DO UPDATE SET day_type=EXCLUDED.day_type, auto_model=EXCLUDED.auto_model, trend_score=EXCLUDED.trend_score,
            adx_m15=EXCLUDED.adx_m15, rel_volume=EXCLUDED.rel_volume, h1_trend=EXCLUDED.h1_trend, h4_trend=EXCLUDED.h4_trend, features=EXCLUDED.features, engine='crypto'`,
-        [userId, symbol, day, hour, session3, cls.dayType, cls.autoModel, cls.score, num12(adx), num12(relVolume), t1, t4, JSON.stringify(features)]
+        [userId, symbol, day, hour, session3, cls.dayType, cls.autoModel, cls.score, num13(adx), num13(relVolume), t1, t4, JSON.stringify(features)]
       ).catch(() => {
       });
       lastShadowCandle.set(key, candle);
@@ -48130,7 +48468,7 @@ async function getImprovementLoopHealth() {
 function startImprovementLoop() {
   if (_started3) return;
   _started3 = true;
-  const firstDelay = Math.floor(num13("IMPROVEMENT_LOOP_FIRST_DELAY_MS", 10 * 6e4, 5e3, 36e5));
+  const firstDelay = Math.floor(num14("IMPROVEMENT_LOOP_FIRST_DELAY_MS", 10 * 6e4, 5e3, 36e5));
   const t0 = setTimeout(() => {
     void runImprovementEvaluation();
   }, firstDelay);
@@ -48141,7 +48479,7 @@ function startImprovementLoop() {
   iv.unref?.();
   console.log("[improvement-loop] started \u2014 per-strategy 14d-vs-prior-14d trend evaluation every 6h; degrading shadow strategies pause new entries (kill switch IMPROVEMENT_LOOP=off).");
 }
-var SNAPSHOT_SCOPE, THROTTLE_SCOPE, STORE_KEY, num13, improvementWindowDays, improvementMinTrades, improvementPriorMinTrades, improvementImprovingDeltaR, improvementDegradingDeltaR, improvementImprovingDeltaPct, improvementDegradingDeltaPct, improvementPauseDays, improvementIntervalMs, improvementSnapshotCap, throttleKey, LEDGER_SOURCES, guardEngineFor, _throttleCache, THROTTLE_CACHE_MS, _blockLogAt, _studioKeyCache, _lastSnapshot, _evaluating, _started3;
+var SNAPSHOT_SCOPE, THROTTLE_SCOPE, STORE_KEY, num14, improvementWindowDays, improvementMinTrades, improvementPriorMinTrades, improvementImprovingDeltaR, improvementDegradingDeltaR, improvementImprovingDeltaPct, improvementDegradingDeltaPct, improvementPauseDays, improvementIntervalMs, improvementSnapshotCap, throttleKey, LEDGER_SOURCES, guardEngineFor, _throttleCache, THROTTLE_CACHE_MS, _blockLogAt, _studioKeyCache, _lastSnapshot, _evaluating, _started3;
 var init_improvement_loop = __esm({
   "server/services/improvement-loop.ts"() {
     "use strict";
@@ -48152,20 +48490,20 @@ var init_improvement_loop = __esm({
     SNAPSHOT_SCOPE = "improvement_snapshots";
     THROTTLE_SCOPE = "improvement_throttles";
     STORE_KEY = "global";
-    num13 = (name, dflt, min, max) => {
+    num14 = (name, dflt, min, max) => {
       const n2 = Number(process.env[name]);
       return Number.isFinite(n2) ? Math.min(max, Math.max(min, n2)) : dflt;
     };
-    improvementWindowDays = () => Math.floor(num13("IMPROVEMENT_LOOP_WINDOW_DAYS", 14, 3, 60));
-    improvementMinTrades = () => Math.floor(num13("IMPROVEMENT_LOOP_MIN_TRADES", 20, 3, 500));
-    improvementPriorMinTrades = () => Math.floor(num13("IMPROVEMENT_LOOP_PRIOR_MIN_TRADES", 5, 1, 500));
-    improvementImprovingDeltaR = () => num13("IMPROVEMENT_LOOP_IMPROVING_DELTA_R", 0.1, 0.01, 5);
-    improvementDegradingDeltaR = () => num13("IMPROVEMENT_LOOP_DEGRADING_DELTA_R", 0.15, 0.01, 5);
-    improvementImprovingDeltaPct = () => num13("IMPROVEMENT_LOOP_IMPROVING_DELTA_PCT", 0.5, 0.05, 50);
-    improvementDegradingDeltaPct = () => num13("IMPROVEMENT_LOOP_DEGRADING_DELTA_PCT", 0.75, 0.05, 50);
-    improvementPauseDays = () => num13("IMPROVEMENT_LOOP_PAUSE_DAYS", 7, 0.25, 60);
-    improvementIntervalMs = () => Math.floor(num13("IMPROVEMENT_LOOP_INTERVAL_MS", 6 * 36e5, 6e4, 7 * 24 * 36e5));
-    improvementSnapshotCap = () => Math.floor(num13("IMPROVEMENT_LOOP_SNAPSHOT_CAP", 200, 10, 2e3));
+    improvementWindowDays = () => Math.floor(num14("IMPROVEMENT_LOOP_WINDOW_DAYS", 14, 3, 60));
+    improvementMinTrades = () => Math.floor(num14("IMPROVEMENT_LOOP_MIN_TRADES", 20, 3, 500));
+    improvementPriorMinTrades = () => Math.floor(num14("IMPROVEMENT_LOOP_PRIOR_MIN_TRADES", 5, 1, 500));
+    improvementImprovingDeltaR = () => num14("IMPROVEMENT_LOOP_IMPROVING_DELTA_R", 0.1, 0.01, 5);
+    improvementDegradingDeltaR = () => num14("IMPROVEMENT_LOOP_DEGRADING_DELTA_R", 0.15, 0.01, 5);
+    improvementImprovingDeltaPct = () => num14("IMPROVEMENT_LOOP_IMPROVING_DELTA_PCT", 0.5, 0.05, 50);
+    improvementDegradingDeltaPct = () => num14("IMPROVEMENT_LOOP_DEGRADING_DELTA_PCT", 0.75, 0.05, 50);
+    improvementPauseDays = () => num14("IMPROVEMENT_LOOP_PAUSE_DAYS", 7, 0.25, 60);
+    improvementIntervalMs = () => Math.floor(num14("IMPROVEMENT_LOOP_INTERVAL_MS", 6 * 36e5, 6e4, 7 * 24 * 36e5));
+    improvementSnapshotCap = () => Math.floor(num14("IMPROVEMENT_LOOP_SNAPSHOT_CAP", 200, 10, 2e3));
     throttleKey = (userId, engine, strategy) => `${userId}|${engine}|${strategy}`;
     LEDGER_SOURCES = {
       kalshi_stock_shadow: { engine: "kalshi_perp", throttleLane: true },
@@ -49840,7 +50178,7 @@ function aggregate2(rows) {
       (g.get(k2) ?? g.set(k2, []).get(k2)).push(v2);
     }
   }
-  const minN = num14("CRYPTO_SHADOW_STATS_MIN_N", 15), fav = num14("CRYPTO_SHADOW_FAVOR_MEDIAN_PCT", 0.5), avd = num14("CRYPTO_SHADOW_AVOID_MEDIAN_PCT", 1);
+  const minN = num15("CRYPTO_SHADOW_STATS_MIN_N", 15), fav = num15("CRYPTO_SHADOW_FAVOR_MEDIAN_PCT", 0.5), avd = num15("CRYPTO_SHADOW_AVOID_MEDIAN_PCT", 1);
   return Array.from(g.entries()).map(([k2, v2]) => {
     const [strategy, dim, bucket] = k2.split("|");
     const s2 = v2.slice().sort((a, b2) => a - b2);
@@ -50300,7 +50638,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
   const btc = deps.universe("CBBTC") ? await deps.h1("CBBTC").catch(() => null) : null;
   const btcChange = btc ? pctChange(oldestFirst(btc.bars), 24) : null;
   const sStamp = sentimentStampOf(await getSentimentBrief().catch(() => null));
-  const lo2 = num14("CRYPTO_PAPER_SL_MIN", 1.5), hi2 = num14("CRYPTO_PAPER_SL_MAX", 12), atrMult = num14("CRYPTO_SL_ATR_MULT", 1.5), rr = num14("CRYPTO_MIN_RR", 2);
+  const lo2 = num15("CRYPTO_PAPER_SL_MIN", 1.5), hi2 = num15("CRYPTO_PAPER_SL_MAX", 12), atrMult = num15("CRYPTO_SL_ATR_MULT", 1.5), rr = num15("CRYPTO_MIN_RR", 2);
   let opened = 0;
   let costFloorSkips = 0;
   let capBlocked = false;
@@ -50622,7 +50960,7 @@ async function runCryptoShadowAll(userId, cfg, symbols, chain, slippageCapBps, d
   }
   return { opened, closed, costFloorSkips, capBlocked, capOpen: open2.length, capLimit: MAX_OPEN2() };
 }
-var num14, shadowAllEnabled, MAX_OPEN2, MAX_PER_STRAT, COOLDOWN_MS2, EVERY_MS2, NOTIONAL, _ensured16, _statsCache, cryptoShadowAiJudgeOn, JUDGE_TIMEOUT_MS, NO_VERDICT, _judgeStatsCache, _pct, _r, _usd, toPlanSummary, _lastRun2;
+var num15, shadowAllEnabled, MAX_OPEN2, MAX_PER_STRAT, COOLDOWN_MS2, EVERY_MS2, NOTIONAL, _ensured16, _statsCache, cryptoShadowAiJudgeOn, JUDGE_TIMEOUT_MS, NO_VERDICT, _judgeStatsCache, _pct, _r, _usd, toPlanSummary, _lastRun2;
 var init_crypto_shadow = __esm({
   "server/services/crypto-shadow.ts"() {
     "use strict";
@@ -50635,20 +50973,20 @@ var init_crypto_shadow = __esm({
     init_win_side_brain();
     init_win_side_lanes();
     init_defi_entry_truth();
-    num14 = (n2, d) => {
+    num15 = (n2, d) => {
       const v2 = Number(process.env[n2]);
       return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
     shadowAllEnabled = () => process.env.CRYPTO_SHADOW_ALL !== "off";
-    MAX_OPEN2 = () => Math.floor(num14("CRYPTO_SHADOW_MAX_OPEN", 30));
-    MAX_PER_STRAT = () => Math.floor(num14("CRYPTO_SHADOW_MAX_PER_STRATEGY", 3));
-    COOLDOWN_MS2 = () => num14("CRYPTO_SHADOW_COOLDOWN_MIN", 60) * 6e4;
-    EVERY_MS2 = () => num14("CRYPTO_SHADOW_EVERY_MIN", 10) * 6e4;
-    NOTIONAL = () => num14("CRYPTO_SHADOW_NOTIONAL_USD", 20);
+    MAX_OPEN2 = () => Math.floor(num15("CRYPTO_SHADOW_MAX_OPEN", 30));
+    MAX_PER_STRAT = () => Math.floor(num15("CRYPTO_SHADOW_MAX_PER_STRATEGY", 3));
+    COOLDOWN_MS2 = () => num15("CRYPTO_SHADOW_COOLDOWN_MIN", 60) * 6e4;
+    EVERY_MS2 = () => num15("CRYPTO_SHADOW_EVERY_MIN", 10) * 6e4;
+    NOTIONAL = () => num15("CRYPTO_SHADOW_NOTIONAL_USD", 20);
     _ensured16 = null;
     _statsCache = /* @__PURE__ */ new Map();
     cryptoShadowAiJudgeOn = () => process.env.CRYPTO_SHADOW_AI_JUDGE !== "off";
-    JUDGE_TIMEOUT_MS = () => num14("CRYPTO_SHADOW_AI_JUDGE_TIMEOUT_MS", 3e4);
+    JUDGE_TIMEOUT_MS = () => num15("CRYPTO_SHADOW_AI_JUDGE_TIMEOUT_MS", 3e4);
     NO_VERDICT = (failure) => ({ verdict: "no_verdict", aiDirection: null, confidence: null, reason: null, failure });
     _judgeStatsCache = /* @__PURE__ */ new Map();
     _pct = (x) => `${x >= 0 ? "+" : ""}${x.toFixed(2)}%`;
@@ -50770,17 +51108,17 @@ async function getPerpMarkets() {
         underlying: underlyingOfPerpTicker(String(m.ticker || "")) || "",
         title: String(m.title || ""),
         status: String(m.status || ""),
-        bid: num15(m.bid),
-        ask: num15(m.ask),
-        price: num15(m.price),
-        contractSize: num15(m.contract_size),
-        leverageEstimate: num15(m.leverage_estimate),
-        volume24hContracts: num15(m.volume_24h),
-        volume24hNotionalUsd: num15(m.volume_24h_notional_value_dollars),
-        openInterest: num15(m.open_interest),
-        openInterestNotionalUsd: num15(m.open_interest_notional_value_dollars),
-        tickSize: num15(m.tick_size),
-        fundingCap: num15(m.funding_cap),
+        bid: num16(m.bid),
+        ask: num16(m.ask),
+        price: num16(m.price),
+        contractSize: num16(m.contract_size),
+        leverageEstimate: num16(m.leverage_estimate),
+        volume24hContracts: num16(m.volume_24h),
+        volume24hNotionalUsd: num16(m.volume_24h_notional_value_dollars),
+        openInterest: num16(m.open_interest),
+        openInterestNotionalUsd: num16(m.open_interest_notional_value_dollars),
+        tickSize: num16(m.tick_size),
+        fundingCap: num16(m.funding_cap),
         scheduleOpen: m.schedule?.is_open !== false,
         haltSources: Array.isArray(m.halt_sources) ? m.halt_sources.map(String) : []
       });
@@ -50810,22 +51148,22 @@ async function getPerpRiskParams() {
   const src = data?.risk_parameters ?? data ?? {};
   for (const [ticker, v2] of Object.entries(src)) {
     map.set(ticker, {
-      initialMarginMultiplier: v2?.initial_margin_multiplier != null ? num15(v2.initial_margin_multiplier) : null,
-      liquidationThreshold: v2?.liquidation_margin_ratio_threshold != null ? num15(v2.liquidation_margin_ratio_threshold) : null
+      initialMarginMultiplier: v2?.initial_margin_multiplier != null ? num16(v2.initial_margin_multiplier) : null,
+      liquidationThreshold: v2?.liquidation_margin_ratio_threshold != null ? num16(v2.liquidation_margin_ratio_threshold) : null
     });
   }
   _riskCache = { at: Date.now(), map };
   return map;
 }
 function dist(d) {
-  const f = (x) => x == null || x === "" ? null : num15(x);
+  const f = (x) => x == null || x === "" ? null : num16(x);
   return { o: f(d?.open), h: f(d?.high), l: f(d?.low), c: f(d?.close) };
 }
 function toBar(raw, intervalMin) {
   const endTs = Number(raw?.end_period_ts);
   if (!Number.isFinite(endTs) || endTs <= 0) return null;
   const bid = dist(raw.bid), ask = dist(raw.ask), px = dist(raw.price);
-  const prev = raw.price?.previous != null && raw.price.previous !== "" ? num15(raw.price.previous) : null;
+  const prev = raw.price?.previous != null && raw.price.previous !== "" ? num16(raw.price.previous) : null;
   const mid = bid.c != null && ask.c != null ? (bid.c + ask.c) / 2 : bid.c ?? ask.c;
   const c = px.c ?? prev ?? mid;
   if (c == null || !(c > 0)) return null;
@@ -50839,10 +51177,10 @@ function toBar(raw, intervalMin) {
     h,
     l,
     c,
-    v: num15(raw.volume),
+    v: num16(raw.volume),
     bid: { o: bid.o ?? c, h: bid.h ?? c, l: bid.l ?? c, c: bid.c ?? c },
     ask: { o: ask.o ?? c, h: ask.h ?? c, l: ask.l ?? c, c: ask.c ?? c },
-    openInterest: num15(raw.open_interest)
+    openInterest: num16(raw.open_interest)
   };
 }
 async function getPerpCandles(ticker, intervalMin, minutesBack) {
@@ -50910,9 +51248,9 @@ async function getPerpTouch(ticker) {
     const data = await getJson(`/margin/markets/${encodeURIComponent(ticker)}/orderbook`);
     const bids = data?.orderbook?.bids ?? [];
     const asks = data?.orderbook?.asks ?? [];
-    const bid = bids.reduce((mx, lvl2) => Math.max(mx, num15(lvl2?.[0])), 0);
+    const bid = bids.reduce((mx, lvl2) => Math.max(mx, num16(lvl2?.[0])), 0);
     const ask = asks.reduce((mn, lvl2) => {
-      const p2 = num15(lvl2?.[0]);
+      const p2 = num16(lvl2?.[0]);
       return p2 > 0 && (mn === 0 || p2 < mn) ? p2 : mn;
     }, 0);
     return bid > 0 && ask > bid ? { bid, ask } : null;
@@ -50922,13 +51260,13 @@ async function getPerpTouch(ticker) {
 }
 async function getPerpFundingHistory(ticker) {
   const data = await getJson(`/margin/funding_rates/historical?ticker=${encodeURIComponent(ticker)}`);
-  return (data?.funding_rates ?? []).map((r) => ({ fundingTimeMs: new Date(r.funding_time).getTime(), rate: num15(r.funding_rate), markPrice: num15(r.mark_price) })).filter((r) => Number.isFinite(r.fundingTimeMs) && r.fundingTimeMs > 0).sort((a, b2) => a.fundingTimeMs - b2.fundingTimeMs);
+  return (data?.funding_rates ?? []).map((r) => ({ fundingTimeMs: new Date(r.funding_time).getTime(), rate: num16(r.funding_rate), markPrice: num16(r.mark_price) })).filter((r) => Number.isFinite(r.fundingTimeMs) && r.fundingTimeMs > 0).sort((a, b2) => a.fundingTimeMs - b2.fundingTimeMs);
 }
 async function getPerpFundingEstimate(ticker) {
   try {
     const data = await getJson(`/margin/funding_rates/estimate?ticker=${encodeURIComponent(ticker)}`);
     const next = new Date(data?.next_funding_time).getTime();
-    return { rate: num15(data?.funding_rate), nextFundingTimeMs: Number.isFinite(next) ? next : 0 };
+    return { rate: num16(data?.funding_rate), nextFundingTimeMs: Number.isFinite(next) ? next : 0 };
   } catch {
     return null;
   }
@@ -50951,13 +51289,13 @@ async function getPerpCorporateActions() {
   _caCache = { at: Date.now(), actions };
   return actions;
 }
-var PROD_HOST, DEMO_HOST, num15, sleep, DEFAULT_INDEX_EXCLUDE, _marketsCache, MARKETS_TTL_MS, _riskCache, _candleCache, CANDLE_TTL_MS, TF_MINUTES2, _caCache;
+var PROD_HOST, DEMO_HOST, num16, sleep, DEFAULT_INDEX_EXCLUDE, _marketsCache, MARKETS_TTL_MS, _riskCache, _candleCache, CANDLE_TTL_MS, TF_MINUTES2, _caCache;
 var init_kalshi_perps = __esm({
   "server/services/kalshi-perps.ts"() {
     "use strict";
     PROD_HOST = "https://external-api.kalshi.com/trade-api/v2";
     DEMO_HOST = "https://external-api.demo.kalshi.co/trade-api/v2";
-    num15 = (v2) => {
+    num16 = (v2) => {
       const n2 = typeof v2 === "string" ? parseFloat(v2) : Number(v2);
       return Number.isFinite(n2) ? n2 : 0;
     };
@@ -51176,13 +51514,13 @@ function perpSaMode(equityUsd) {
   return "standard";
 }
 function perpSaRiskPct(mode) {
-  if (mode === "survival") return num16("KALSHI_PERP_SA_SURVIVAL_RISK_PCT", 2);
-  if (mode === "growth") return num16("KALSHI_PERP_SA_GROWTH_RISK_PCT", 3);
+  if (mode === "survival") return num17("KALSHI_PERP_SA_SURVIVAL_RISK_PCT", 2);
+  if (mode === "growth") return num17("KALSHI_PERP_SA_GROWTH_RISK_PCT", 3);
   return null;
 }
 function perpSaMaxOpen(mode) {
-  if (mode === "survival") return Math.max(1, Math.floor(num16("KALSHI_PERP_SA_SURVIVAL_MAX_OPEN", 1)));
-  if (mode === "growth") return Math.max(1, Math.floor(num16("KALSHI_PERP_SA_GROWTH_MAX_OPEN", 2)));
+  if (mode === "survival") return Math.max(1, Math.floor(num17("KALSHI_PERP_SA_SURVIVAL_MAX_OPEN", 1)));
+  if (mode === "growth") return Math.max(1, Math.floor(num17("KALSHI_PERP_SA_GROWTH_MAX_OPEN", 2)));
   return null;
 }
 function floorToIncrement(x, increment = SA_MIN_INCREMENT()) {
@@ -51342,25 +51680,25 @@ async function adjustPerpShadowWallet(userId, deltaUsd, close) {
   } catch {
   }
 }
-var num16, smallAccountEnabled, shadowWalletReseedEnabled, SA_SURVIVAL_MAX_USD, SA_GROWTH_MAX_USD, SA_NOTIONAL_CAP_USD, SA_EQUITY_FLOOR_USD, SA_LOSS_STREAK, SA_MIN_INCREMENT, SA_SHADOW_SEED_USD, SA_RESEED_FLOOR_USD, SHADOW_WALLET_SCOPE;
+var num17, smallAccountEnabled, shadowWalletReseedEnabled, SA_SURVIVAL_MAX_USD, SA_GROWTH_MAX_USD, SA_NOTIONAL_CAP_USD, SA_EQUITY_FLOOR_USD, SA_LOSS_STREAK, SA_MIN_INCREMENT, SA_SHADOW_SEED_USD, SA_RESEED_FLOOR_USD, SHADOW_WALLET_SCOPE;
 var init_kalshi_perp_small_account = __esm({
   "server/services/kalshi-perp-small-account.ts"() {
     "use strict";
     init_runtime_state();
-    num16 = (n2, d) => {
+    num17 = (n2, d) => {
       const v2 = Number(process.env[n2]);
       return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
     smallAccountEnabled = () => process.env.KALSHI_PERP_SMALL_ACCOUNT !== "off";
     shadowWalletReseedEnabled = () => process.env.KALSHI_SHADOW_WALLET_RESEED !== "off";
-    SA_SURVIVAL_MAX_USD = () => num16("KALSHI_PERP_SA_SURVIVAL_MAX_USD", 100);
-    SA_GROWTH_MAX_USD = () => num16("KALSHI_PERP_SA_GROWTH_MAX_USD", 1e3);
-    SA_NOTIONAL_CAP_USD = () => num16("KALSHI_PERP_SA_NOTIONAL_CAP_USD", 250);
-    SA_EQUITY_FLOOR_USD = () => num16("KALSHI_PERP_SA_EQUITY_FLOOR_USD", 10);
-    SA_LOSS_STREAK = () => Math.max(1, Math.floor(num16("KALSHI_PERP_SA_LOSS_STREAK", 3)));
-    SA_MIN_INCREMENT = () => num16("KALSHI_PERP_SA_MIN_INCREMENT", 0.02);
-    SA_SHADOW_SEED_USD = () => num16("KALSHI_PERP_SA_SHADOW_SEED_USD", 25);
-    SA_RESEED_FLOOR_USD = () => num16("KALSHI_PERP_SA_RESEED_FLOOR_USD", SA_EQUITY_FLOOR_USD());
+    SA_SURVIVAL_MAX_USD = () => num17("KALSHI_PERP_SA_SURVIVAL_MAX_USD", 100);
+    SA_GROWTH_MAX_USD = () => num17("KALSHI_PERP_SA_GROWTH_MAX_USD", 1e3);
+    SA_NOTIONAL_CAP_USD = () => num17("KALSHI_PERP_SA_NOTIONAL_CAP_USD", 250);
+    SA_EQUITY_FLOOR_USD = () => num17("KALSHI_PERP_SA_EQUITY_FLOOR_USD", 10);
+    SA_LOSS_STREAK = () => Math.max(1, Math.floor(num17("KALSHI_PERP_SA_LOSS_STREAK", 3)));
+    SA_MIN_INCREMENT = () => num17("KALSHI_PERP_SA_MIN_INCREMENT", 0.02);
+    SA_SHADOW_SEED_USD = () => num17("KALSHI_PERP_SA_SHADOW_SEED_USD", 25);
+    SA_RESEED_FLOOR_USD = () => num17("KALSHI_PERP_SA_RESEED_FLOOR_USD", SA_EQUITY_FLOOR_USD());
     SHADOW_WALLET_SCOPE = "kalshi_perp_shadow_wallet";
   }
 });
@@ -52333,17 +52671,17 @@ async function getEarningsInfo(symbol, universe, nowMs = Date.now(), fetcher = f
   const snap = await ensureEarningsSnapshot(universe, nowMs, fetcher).catch(() => null);
   return lookupInSnapshot(snap, symbol);
 }
-var perpEarningsEnabled, num17, earningsWindowH, FETCH_DAYS, NASDAQ_URL, STATE_SCOPE, STATE_KEY, etPartsFmt3, UNKNOWN_LOOKUP, fetchNasdaqEarningsDay, _snap, _loaded, _refreshing;
+var perpEarningsEnabled, num18, earningsWindowH, FETCH_DAYS, NASDAQ_URL, STATE_SCOPE, STATE_KEY, etPartsFmt3, UNKNOWN_LOOKUP, fetchNasdaqEarningsDay, _snap, _loaded, _refreshing;
 var init_kalshi_earnings_calendar = __esm({
   "server/services/kalshi-earnings-calendar.ts"() {
     "use strict";
     init_runtime_state();
     perpEarningsEnabled = () => process.env.KALSHI_PERP_EARNINGS !== "off";
-    num17 = (n2, d) => {
+    num18 = (n2, d) => {
       const v2 = Number(process.env[n2]);
       return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
-    earningsWindowH = () => num17("KALSHI_PERP_EARNINGS_WINDOW_H", 48);
+    earningsWindowH = () => num18("KALSHI_PERP_EARNINGS_WINDOW_H", 48);
     FETCH_DAYS = 4;
     NASDAQ_URL = "https://api.nasdaq.com/api/calendar/earnings";
     STATE_SCOPE = "kalshi_earnings_calendar";
@@ -52435,18 +52773,18 @@ function fundingFadeForTicker(ticker, book, minHistory = fundingFadeMinHistory()
   }
   return decideFundingFade(t.latestRate, book.pool, "lane", minHistory);
 }
-var fundingFadeEnabled, num18, fundingFadeMinHistory, fundingFadeWindowDays, BOOK_TTL_MS, _bookCache;
+var fundingFadeEnabled, num19, fundingFadeMinHistory, fundingFadeWindowDays, BOOK_TTL_MS, _bookCache;
 var init_kalshi_funding_fade = __esm({
   "server/services/kalshi-funding-fade.ts"() {
     "use strict";
     init_kalshi_perps();
     fundingFadeEnabled = () => process.env.KALSHI_FUNDING_FADE !== "off";
-    num18 = (n2, d) => {
+    num19 = (n2, d) => {
       const v2 = Number(process.env[n2]);
       return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
-    fundingFadeMinHistory = () => Math.floor(num18("KALSHI_FUNDING_FADE_MIN_HISTORY", 30));
-    fundingFadeWindowDays = () => num18("KALSHI_FUNDING_FADE_WINDOW_DAYS", 90);
+    fundingFadeMinHistory = () => Math.floor(num19("KALSHI_FUNDING_FADE_MIN_HISTORY", 30));
+    fundingFadeWindowDays = () => num19("KALSHI_FUNDING_FADE_WINDOW_DAYS", 90);
     BOOK_TTL_MS = 30 * 6e4;
     _bookCache = null;
   }
@@ -60531,7 +60869,7 @@ function aggregateKalshiStats(rows, nowMs = Date.now()) {
       (g.get(k2) ?? g.set(k2, []).get(k2)).push({ v: v2, at });
     }
   }
-  const minN = num19("KALSHI_STOCK_SHADOW_STATS_MIN_N", 15), fav = num19("KALSHI_STOCK_SHADOW_FAVOR_MEDIAN_PCT", 0.5), avd = num19("KALSHI_STOCK_SHADOW_AVOID_MEDIAN_PCT", 1);
+  const minN = num20("KALSHI_STOCK_SHADOW_STATS_MIN_N", 15), fav = num20("KALSHI_STOCK_SHADOW_FAVOR_MEDIAN_PCT", 0.5), avd = num20("KALSHI_STOCK_SHADOW_AVOID_MEDIAN_PCT", 1);
   return Array.from(g.entries()).map(([k2, entries]) => {
     const [strategy, dim, bucket] = k2.split("|");
     const v2 = entries.map((e) => e.v);
@@ -62755,7 +63093,7 @@ function startKalshiStockShadow() {
   setInterval(tick3, TICK_MS).unref?.();
   console.log("[kalshi-stock-shadow] started \u2014 SHADOW lane on public Kalshi perp data (no credentials, no orders).");
 }
-var stockOrbEnabled, num19, stockShadowEnabled, accountSimEnabled, MAX_OPEN3, MAX_PER_STRAT2, COOLDOWN_MS3, EVERY_MS3, TICK_MS, NOTIONAL2, sizingKillStamped, MIN_CONF, FEE_BPS, SL_LO, SL_HI, ATR_MULT2, RR, aligned0, maxValidReturnPct, maxValidEntryUsd, statsRepairEnabled, STATS_REPAIR_REASON, _statsRepair, CRYPTO_PORTS, OPTIONS_PORTS, etFmt, _statsCache2, toIso, emaTrend, crossUp, crossDown, rsiAbove, rsiBelow, rsiCrossUp, rsiCrossDown, emaAbove, emaBelow, FX_PORTS, PERP_STRATEGY_KEYS, OPTIONS_CFG, VARIANT_BOOK_MAX_CONCURRENT, _lastEntryRun, _gradeV2BackfillAt, _ownerId2, _started4, _tickInFlight;
+var stockOrbEnabled, num20, stockShadowEnabled, accountSimEnabled, MAX_OPEN3, MAX_PER_STRAT2, COOLDOWN_MS3, EVERY_MS3, TICK_MS, NOTIONAL2, sizingKillStamped, MIN_CONF, FEE_BPS, SL_LO, SL_HI, ATR_MULT2, RR, aligned0, maxValidReturnPct, maxValidEntryUsd, statsRepairEnabled, STATS_REPAIR_REASON, _statsRepair, CRYPTO_PORTS, OPTIONS_PORTS, etFmt, _statsCache2, toIso, emaTrend, crossUp, crossDown, rsiAbove, rsiBelow, rsiCrossUp, rsiCrossDown, emaAbove, emaBelow, FX_PORTS, PERP_STRATEGY_KEYS, OPTIONS_CFG, VARIANT_BOOK_MAX_CONCURRENT, _lastEntryRun, _gradeV2BackfillAt, _ownerId2, _started4, _tickInFlight;
 var init_kalshi_stock_shadow = __esm({
   "server/services/kalshi-stock-shadow.ts"() {
     "use strict";
@@ -62782,28 +63120,28 @@ var init_kalshi_stock_shadow = __esm({
     init_ai_budget_degrade();
     init_kalshi_perp_upgrade();
     stockOrbEnabled = () => process.env.KALSHI_STOCK_ORB !== "off";
-    num19 = (n2, d) => {
+    num20 = (n2, d) => {
       const v2 = Number(process.env[n2]);
       return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
     stockShadowEnabled = () => process.env.KALSHI_STOCK_SHADOW !== "off";
     accountSimEnabled = () => process.env.KALSHI_ACCOUNT_SIM !== "off";
-    MAX_OPEN3 = () => Math.floor(num19("KALSHI_STOCK_SHADOW_MAX_OPEN", 45));
-    MAX_PER_STRAT2 = () => Math.floor(num19("KALSHI_STOCK_SHADOW_MAX_PER_STRATEGY", 4));
-    COOLDOWN_MS3 = () => num19("KALSHI_STOCK_SHADOW_COOLDOWN_MIN", 60) * 6e4;
-    EVERY_MS3 = () => num19("KALSHI_STOCK_SHADOW_EVERY_MIN", 5) * 6e4;
+    MAX_OPEN3 = () => Math.floor(num20("KALSHI_STOCK_SHADOW_MAX_OPEN", 45));
+    MAX_PER_STRAT2 = () => Math.floor(num20("KALSHI_STOCK_SHADOW_MAX_PER_STRATEGY", 4));
+    COOLDOWN_MS3 = () => num20("KALSHI_STOCK_SHADOW_COOLDOWN_MIN", 60) * 6e4;
+    EVERY_MS3 = () => num20("KALSHI_STOCK_SHADOW_EVERY_MIN", 5) * 6e4;
     TICK_MS = 5 * 6e4;
-    NOTIONAL2 = () => num19("KALSHI_STOCK_SHADOW_NOTIONAL_USD", 250);
+    NOTIONAL2 = () => num20("KALSHI_STOCK_SHADOW_NOTIONAL_USD", 250);
     sizingKillStamped = /* @__PURE__ */ new Set();
-    MIN_CONF = () => num19("KALSHI_STOCK_SHADOW_MIN_CONFIDENCE", 70);
-    FEE_BPS = () => num19("KALSHI_STOCK_SHADOW_FEE_BPS", 20);
-    SL_LO = () => num19("KALSHI_STOCK_SHADOW_SL_MIN_PCT", 0.8);
-    SL_HI = () => num19("KALSHI_STOCK_SHADOW_SL_MAX_PCT", 4);
-    ATR_MULT2 = () => num19("KALSHI_STOCK_SHADOW_SL_ATR_MULT", 1.5);
-    RR = () => num19("KALSHI_STOCK_SHADOW_RR", 2);
+    MIN_CONF = () => num20("KALSHI_STOCK_SHADOW_MIN_CONFIDENCE", 70);
+    FEE_BPS = () => num20("KALSHI_STOCK_SHADOW_FEE_BPS", 20);
+    SL_LO = () => num20("KALSHI_STOCK_SHADOW_SL_MIN_PCT", 0.8);
+    SL_HI = () => num20("KALSHI_STOCK_SHADOW_SL_MAX_PCT", 4);
+    ATR_MULT2 = () => num20("KALSHI_STOCK_SHADOW_SL_ATR_MULT", 1.5);
+    RR = () => num20("KALSHI_STOCK_SHADOW_RR", 2);
     aligned0 = htfAlignedOf;
-    maxValidReturnPct = () => num19("KALSHI_STOCK_SHADOW_MAX_VALID_RETURN_PCT", 100);
-    maxValidEntryUsd = () => num19("KALSHI_STOCK_SHADOW_MAX_VALID_ENTRY_USD", 1e6);
+    maxValidReturnPct = () => num20("KALSHI_STOCK_SHADOW_MAX_VALID_RETURN_PCT", 100);
+    maxValidEntryUsd = () => num20("KALSHI_STOCK_SHADOW_MAX_VALID_ENTRY_USD", 1e6);
     statsRepairEnabled = () => process.env.KALSHI_PERP_STATS_REPAIR !== "off";
     STATS_REPAIR_REASON = "auto-repair: invalid close geometry";
     _statsRepair = null;
@@ -63833,7 +64171,7 @@ function startKalshiPerpLive() {
   setInterval(tick3, 6e4).unref?.();
   console.log(perpLiveEnabled() ? "[kalshi-perp-live] started \u2014 LIVE perp lane: entries require arm + promotion bar + margin-enabled, re-verified every cycle." : "[kalshi-perp-live] started with KALSHI_PERP_LIVE=off \u2014 entries disabled; exit monitoring + reconciliation active.");
 }
-var num20, perpLiveEnabled, NOTIONAL3, MAX_OPEN4, MAX_PER_STRAT3, MAX_ORDERS_DAY, MAX_EQUITY_PCT, ASSUMED_LEVERAGE, DAILY_LOSS_PCT, SIGNAL_MAX_AGE_MIN, EXIT_SLIPPAGE_PCT, ERROR_STORM_LIMIT, ERROR_PAUSE_MS, AMBIGUOUS_ABANDON_MS, ARM_SCOPES, STATE_SCOPE2, defaultState, utcDayKey, _exitWatermark, _livePeakEnsured, _ownerId3, _started5;
+var num21, perpLiveEnabled, NOTIONAL3, MAX_OPEN4, MAX_PER_STRAT3, MAX_ORDERS_DAY, MAX_EQUITY_PCT, ASSUMED_LEVERAGE, DAILY_LOSS_PCT, SIGNAL_MAX_AGE_MIN, EXIT_SLIPPAGE_PCT, ERROR_STORM_LIMIT, ERROR_PAUSE_MS, AMBIGUOUS_ABANDON_MS, ARM_SCOPES, STATE_SCOPE2, defaultState, utcDayKey, _exitWatermark, _livePeakEnsured, _ownerId3, _started5;
 var init_kalshi_perp_live = __esm({
   "server/services/kalshi-perp-live.ts"() {
     "use strict";
@@ -63849,20 +64187,20 @@ var init_kalshi_perp_live = __esm({
     init_kalshi_stock_shadow();
     init_kalshi_perp_costs();
     init_kalshi_perp_small_account();
-    num20 = (n2, d) => {
+    num21 = (n2, d) => {
       const v2 = Number(process.env[n2]);
       return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
     perpLiveEnabled = () => process.env.KALSHI_PERP_LIVE !== "off";
-    NOTIONAL3 = () => num20("KALSHI_PERP_LIVE_NOTIONAL_USD", 250);
-    MAX_OPEN4 = () => Math.max(1, Math.floor(num20("KALSHI_PERP_LIVE_MAX_OPEN", 3)));
-    MAX_PER_STRAT3 = () => Math.max(1, Math.floor(num20("KALSHI_PERP_LIVE_MAX_PER_STRATEGY", 2)));
-    MAX_ORDERS_DAY = () => Math.max(1, Math.floor(num20("KALSHI_PERP_LIVE_MAX_ORDERS_PER_DAY", 10)));
-    MAX_EQUITY_PCT = () => num20("KALSHI_PERP_LIVE_MAX_EQUITY_PCT_PER_TRADE", 25);
-    ASSUMED_LEVERAGE = () => num20("KALSHI_PERP_LIVE_ASSUMED_LEVERAGE", 5);
-    DAILY_LOSS_PCT = () => num20("KALSHI_PERP_LIVE_DAILY_LOSS_PCT", 5);
-    SIGNAL_MAX_AGE_MIN = () => num20("KALSHI_PERP_LIVE_SIGNAL_MAX_AGE_MIN", 10);
-    EXIT_SLIPPAGE_PCT = () => num20("KALSHI_PERP_LIVE_EXIT_SLIPPAGE_PCT", 0.5);
+    NOTIONAL3 = () => num21("KALSHI_PERP_LIVE_NOTIONAL_USD", 250);
+    MAX_OPEN4 = () => Math.max(1, Math.floor(num21("KALSHI_PERP_LIVE_MAX_OPEN", 3)));
+    MAX_PER_STRAT3 = () => Math.max(1, Math.floor(num21("KALSHI_PERP_LIVE_MAX_PER_STRATEGY", 2)));
+    MAX_ORDERS_DAY = () => Math.max(1, Math.floor(num21("KALSHI_PERP_LIVE_MAX_ORDERS_PER_DAY", 10)));
+    MAX_EQUITY_PCT = () => num21("KALSHI_PERP_LIVE_MAX_EQUITY_PCT_PER_TRADE", 25);
+    ASSUMED_LEVERAGE = () => num21("KALSHI_PERP_LIVE_ASSUMED_LEVERAGE", 5);
+    DAILY_LOSS_PCT = () => num21("KALSHI_PERP_LIVE_DAILY_LOSS_PCT", 5);
+    SIGNAL_MAX_AGE_MIN = () => num21("KALSHI_PERP_LIVE_SIGNAL_MAX_AGE_MIN", 10);
+    EXIT_SLIPPAGE_PCT = () => num21("KALSHI_PERP_LIVE_EXIT_SLIPPAGE_PCT", 0.5);
     ERROR_STORM_LIMIT = 3;
     ERROR_PAUSE_MS = 30 * 6e4;
     AMBIGUOUS_ABANDON_MS = 15 * 6e4;
@@ -65440,12 +65778,12 @@ function startBrainMonitorLoop() {
     void tick3();
   }, 6 * 36e5).unref?.();
 }
-var num21, brainExploreOn, brainLessonDecayOn, brainAutoPromoteOn, brainMonitorOn, exploreDailyCap, exploreOneIn, lessonDecayDays, PROMOTE_MIN_SHARED, PROMOTE_MIN_DELTA_R, _promoEnsured, MASTERY_BAR, winsorizeR, clamp01, BRAIN_LANES, LANE_LABELS, _loopStarted3;
+var num22, brainExploreOn, brainLessonDecayOn, brainAutoPromoteOn, brainMonitorOn, exploreDailyCap, exploreOneIn, lessonDecayDays, PROMOTE_MIN_SHARED, PROMOTE_MIN_DELTA_R, _promoEnsured, MASTERY_BAR, winsorizeR, clamp01, BRAIN_LANES, LANE_LABELS, _loopStarted3;
 var init_brain_self_teaching = __esm({
   "server/services/brain-self-teaching.ts"() {
     "use strict";
     init_db();
-    num21 = (key, dflt, lo2, hi2) => {
+    num22 = (key, dflt, lo2, hi2) => {
       const v2 = Number(process.env[key]);
       return Number.isFinite(v2) ? Math.max(lo2, Math.min(hi2, v2)) : dflt;
     };
@@ -65453,9 +65791,9 @@ var init_brain_self_teaching = __esm({
     brainLessonDecayOn = () => process.env.BRAIN_LESSON_DECAY !== "off";
     brainAutoPromoteOn = () => process.env.BRAIN_AUTO_PROMOTE !== "off";
     brainMonitorOn = () => process.env.BRAIN_MONITOR !== "off";
-    exploreDailyCap = () => Math.floor(num21("BRAIN_EXPLORE_DAILY_CAP", 3, 0, 50));
-    exploreOneIn = () => Math.floor(num21("BRAIN_EXPLORE_ONE_IN", 10, 2, 100));
-    lessonDecayDays = () => num21("BRAIN_LESSON_DECAY_DAYS", 21, 1, 365);
+    exploreDailyCap = () => Math.floor(num22("BRAIN_EXPLORE_DAILY_CAP", 3, 0, 50));
+    exploreOneIn = () => Math.floor(num22("BRAIN_EXPLORE_ONE_IN", 10, 2, 100));
+    lessonDecayDays = () => num22("BRAIN_LESSON_DECAY_DAYS", 21, 1, 365);
     PROMOTE_MIN_SHARED = 50;
     PROMOTE_MIN_DELTA_R = 0.15;
     _promoEnsured = null;
@@ -83405,12 +83743,12 @@ function linregSlope(values) {
   const xs = values.map((_, i) => i);
   const mx = xs.reduce((a, b2) => a + b2, 0) / n2;
   const my = values.reduce((a, b2) => a + b2, 0) / n2;
-  let num36 = 0, den = 0;
+  let num37 = 0, den = 0;
   for (let i = 0; i < n2; i++) {
-    num36 += (xs[i] - mx) * (values[i] - my);
+    num37 += (xs[i] - mx) * (values[i] - my);
     den += (xs[i] - mx) ** 2;
   }
-  return den === 0 ? 0 : num36 / den;
+  return den === 0 ? 0 : num37 / den;
 }
 function ensembleSignal(candles) {
   const price = candles[candles.length - 1].close;
@@ -89952,8 +90290,8 @@ async function addTradeSetupAnnotations(originalImagePath, analysis, outputFilen
         analysis.takeProfit,
         ...supportResistanceLevels
       ].map((p2) => {
-        const num36 = parseFloat(p2.replace(/[^0-9.-]/g, ""));
-        return isNaN(num36) ? 0 : num36;
+        const num37 = parseFloat(p2.replace(/[^0-9.-]/g, ""));
+        return isNaN(num37) ? 0 : num37;
       }).filter((p2) => p2 > 0);
       if (prices.length === 0) return chartArea.top + chartArea.height * 0.5;
       const minPrice = Math.min(...prices);
@@ -93043,8 +93381,8 @@ function aggregateCells(rows, keyOf, floor = RULER_MIN_CELL) {
     key,
     n: rs.length,
     wins: rs.filter((r) => r > 0).length,
-    winRate: r33(rs.filter((r) => r > 0).length / rs.length),
-    avgR: r33(rs.reduce((a, b2) => a + b2, 0) / rs.length),
+    winRate: r34(rs.filter((r) => r > 0).length / rs.length),
+    avgR: r34(rs.reduce((a, b2) => a + b2, 0) / rs.length),
     meetsFloor: rs.length >= floor
   })).sort((a, b2) => b2.n - a.n);
 }
@@ -93057,7 +93395,7 @@ function gradeSeparation(rows) {
     return n2 ? { n: n2, avgR: cells.reduce((s2, x) => s2 + (x.avgR ?? 0) * x.n, 0) / n2 } : { n: 0, avgR: null };
   };
   const pa = poolAvg(a), pc = poolAvg(c);
-  const aMinusC = pa.avgR != null && pc.avgR != null ? r33(pa.avgR - pc.avgR) : null;
+  const aMinusC = pa.avgR != null && pc.avgR != null ? r34(pa.avgR - pc.avgR) : null;
   const working = pa.n >= RULER_MIN_CELL && pc.n >= RULER_MIN_CELL && aMinusC != null && aMinusC >= RULER_GRADE_SEP_R;
   return {
     grades,
@@ -93232,7 +93570,7 @@ async function getRulerAudit(userId, days = 90, lane) {
     candidates,
     registered,
     trialsSearched: trials,
-    deflatedZcrit: trials > 0 ? r33(deflatedZcrit(trials)) : null,
+    deflatedZcrit: trials > 0 ? r34(deflatedZcrit(trials)) : null,
     note: "floored cells only (n>=30, |avgR|>=0.2R), registered as trials so significance deflates with search count"
   };
   return out;
@@ -93245,7 +93583,7 @@ function rulerAuditHealth() {
     note: "shadow audit pack: regime/session matrix, grade separation, entry arms, macro warn, failed setups, hypothesis feeder, asian/overnight \u2014 read-only, RULER_AUDIT=off kills"
   };
 }
-var rulerAuditOn, RULER_MIN_CELL, RULER_MIN_ARM, RULER_GRADE_SEP_R, GUARDS_LANE_SET2, r33, winsor, _ensured22, emptyReport;
+var rulerAuditOn, RULER_MIN_CELL, RULER_MIN_ARM, RULER_GRADE_SEP_R, GUARDS_LANE_SET2, r34, winsor, _ensured22, emptyReport;
 var init_ruler_audit = __esm({
   "server/services/ruler-audit.ts"() {
     "use strict";
@@ -93257,7 +93595,7 @@ var init_ruler_audit = __esm({
     RULER_MIN_ARM = 50;
     RULER_GRADE_SEP_R = 0.2;
     GUARDS_LANE_SET2 = /* @__PURE__ */ new Set(["fx", "kalshi_perp", "sol", "crypto"]);
-    r33 = (v2) => v2 == null ? null : Math.round(v2 * 1e3) / 1e3;
+    r34 = (v2) => v2 == null ? null : Math.round(v2 * 1e3) / 1e3;
     winsor = (r) => Math.max(-2, Math.min(5, r));
     _ensured22 = null;
     emptyReport = (days, lane = null, laneApplicable = true) => ({
@@ -93661,8 +93999,8 @@ function macroWindowAt(at) {
   return { window: hit ? hit.name : "outside_macro", phase: phase2, etMinutes: mins };
 }
 function asiaRangeStamp(input) {
-  const price = num23(input.price), hi2 = num23(input.asiaHigh);
-  const lo2 = num23(input.asiaLow), mid = num23(input.midnightOpen);
+  const price = num24(input.price), hi2 = num24(input.asiaHigh);
+  const lo2 = num24(input.asiaLow), mid = num24(input.midnightOpen);
   const asiaPosition = price == null || hi2 == null || lo2 == null ? "unknown" : price > hi2 ? "above_asia_high" : price < lo2 ? "below_asia_low" : "inside_asia_range";
   const vsMidnight = price == null || mid == null ? "unknown" : price > mid ? "premium" : price < mid ? "discount" : "at_midnight";
   let sweepSide;
@@ -93894,7 +94232,7 @@ function londonMacroHealth() {
     note: "London Macro shadow: 2:33 ET window + Asia H/L + midnight premium/discount stamps, sweep\u2192NY-bias + no-sweep cohorts, Kalshi stamp-only \u2014 read-only, LONDON_MACRO=off kills"
   };
 }
-var londonMacroOn, GUARDS_LANE_SET4, MACRO_MIN_CELL, MACRO_MIN_ARM, MACRO_WINDOWS2, num23, _ensured24, emptyReport3, ctxNum, ctxBool2;
+var londonMacroOn, GUARDS_LANE_SET4, MACRO_MIN_CELL, MACRO_MIN_ARM, MACRO_WINDOWS2, num24, _ensured24, emptyReport3, ctxNum, ctxBool2;
 var init_london_macro = __esm({
   "server/services/london-macro.ts"() {
     "use strict";
@@ -93915,7 +94253,7 @@ var init_london_macro = __esm({
       { name: "pm_macro_1350", start: 13 * 60 + 50, end: 14 * 60 + 10 },
       { name: "pm_macro_1515", start: 15 * 60 + 15, end: 15 * 60 + 45 }
     ];
-    num23 = (v2) => {
+    num24 = (v2) => {
       const n2 = Number(v2);
       return v2 != null && Number.isFinite(n2) && n2 > 0 ? n2 : null;
     };
@@ -93940,7 +94278,7 @@ var init_london_macro = __esm({
     });
     ctxNum = (c, ...keys) => {
       for (const k2 of keys) {
-        const n2 = num23(c[k2]);
+        const n2 = num24(c[k2]);
         if (n2 != null) return n2;
       }
       return null;
@@ -93978,10 +94316,10 @@ __export(volume_profile_exhaustion_exports, {
   vpLaneQuality: () => vpLaneQuality
 });
 function pocStamp(input) {
-  const price = num24(input.price), poc = num24(input.poc);
-  const vah = num24(input.vah), val = num24(input.val), atr3 = num24(input.atr);
+  const price = num25(input.price), poc = num25(input.poc);
+  const vah = num25(input.vah), val = num25(input.val), atr3 = num25(input.atr);
   const position = price == null || vah == null || val == null || vah <= val ? "unknown" : price > vah ? "above_value" : price < val ? "below_value" : "inside_value";
-  const distanceAtr = price != null && poc != null && atr3 != null ? r34((price - poc) / atr3) : null;
+  const distanceAtr = price != null && poc != null && atr3 != null ? r35((price - poc) / atr3) : null;
   const vsPoc = price == null || poc == null ? "unknown" : distanceAtr != null ? Math.abs(distanceAtr) <= 0.25 ? "at_poc" : distanceAtr > 0 ? "above_poc" : "below_poc" : price === poc ? "at_poc" : price > poc ? "above_poc" : "below_poc";
   const rubberBand = distanceAtr == null ? "unknown" : Math.abs(distanceAtr) <= 0.25 ? "at_poc" : Math.abs(distanceAtr) <= 1 ? "near_poc" : Math.abs(distanceAtr) <= 2 ? "stretched" : "extreme_stretch";
   return { position, vsPoc, distanceAtr, rubberBand };
@@ -93990,7 +94328,7 @@ function exhaustionStamp(input) {
   const side = String(input.side || "").toLowerCase();
   if (side !== "up" && side !== "down") return "unknown";
   const vols = (input.pushVolumes || []).slice(-3);
-  if (vols.length < 3 || vols.some((v2) => num24(v2) == null)) return "unknown";
+  if (vols.length < 3 || vols.some((v2) => num25(v2) == null)) return "unknown";
   const [a, b2, c] = vols.map((v2) => Number(v2));
   if (input.madeNewExtreme) {
     const ex = input.madeNewExtreme.slice(-3);
@@ -94002,7 +94340,7 @@ function exhaustionStamp(input) {
 }
 function absorptionStamp(input) {
   const deltaLabel = input.deltaProxy != null && Number.isFinite(Number(input.deltaProxy)) ? "delta_proxy" : "delta_unknown";
-  const poc = num24(input.poc), price = num24(input.price), atr3 = num24(input.atr);
+  const poc = num25(input.poc), price = num25(input.price), atr3 = num25(input.atr);
   if (input.slicedThrough === true) return { absorption: "slice_through_poc_stay_out", deltaLabel };
   if (poc == null || price == null) return { absorption: "unknown", deltaLabel };
   const distAtr = atr3 != null ? Math.abs(price - poc) / atr3 : null;
@@ -94033,7 +94371,7 @@ function pocHoldCohort(exhaustion, absorption) {
   return "no_setup";
 }
 function deltaProfileStamp(input) {
-  const bins = (input.bins || []).filter((b2) => num24(b2.price) != null && num24(b2.volume) != null).map((b2) => ({
+  const bins = (input.bins || []).filter((b2) => num25(b2.price) != null && num25(b2.volume) != null).map((b2) => ({
     price: Number(b2.price),
     volume: Number(b2.volume),
     buy: b2.buyVolume != null && Number.isFinite(Number(b2.buyVolume)) ? Number(b2.buyVolume) : null,
@@ -94059,14 +94397,14 @@ function deltaProfileStamp(input) {
   const median4 = vols[Math.floor(vols.length / 2)] || 0;
   const hvns = bins.filter((b2) => b2.volume / total >= 0.1 && b2.volume >= 1.5 * median4);
   const poolBins = hvns.length ? hvns : [bins.reduce((a, b2) => b2.volume > a.volume ? b2 : a)];
-  const price = num24(input.price);
+  const price = num25(input.price);
   const node = price != null ? poolBins.reduce((a, b2) => Math.abs(b2.price - price) < Math.abs(a.price - price) ? b2 : a) : poolBins.reduce((a, b2) => b2.volume > a.volume ? b2 : a);
   let imbalance = null, deltaQuality = "delta_unknown";
   if (node.buy != null && node.sell != null && node.buy + node.sell > 0) {
-    imbalance = r34((node.buy - node.sell) / (node.buy + node.sell));
+    imbalance = r35((node.buy - node.sell) / (node.buy + node.sell));
     deltaQuality = "footprint";
   } else if (node.delta != null && node.volume > 0) {
-    imbalance = r34(Math.max(-1, Math.min(1, node.delta / node.volume)));
+    imbalance = r35(Math.max(-1, Math.min(1, node.delta / node.volume)));
     deltaQuality = "delta_proxy";
   }
   const aggression = imbalance == null ? "unknown" : imbalance <= -DELTA_DEEP_IMBALANCE ? "deep_red" : imbalance >= DELTA_DEEP_IMBALANCE ? "deep_green" : "balanced";
@@ -94093,10 +94431,10 @@ function deltaProfileStamp(input) {
     divergence2 = "no_deep_aggression";
     cohort = "no_delta_setup";
   }
-  const poc = num24(input.poc);
+  const poc = num25(input.poc);
   return {
     nodePrice: node.price,
-    nodeShare: r34(node.volume / total),
+    nodeShare: r35(node.volume / total),
     nodeIsPoc: poc != null ? node.price === poc : null,
     hvnCount: hvns.length,
     imbalance,
@@ -94108,15 +94446,15 @@ function deltaProfileStamp(input) {
   };
 }
 function pocHoldPlan(input) {
-  const poc = num24(input.poc), atr3 = num24(input.atr);
+  const poc = num25(input.poc), atr3 = num25(input.atr);
   const side = String(input.side || "").toLowerCase();
   if (poc == null || side !== "long" && side !== "short") {
     return { entry: null, stop: null, target: null };
   }
   return {
     entry: poc,
-    stop: atr3 != null ? r34(side === "long" ? poc - 0.25 * atr3 : poc + 0.25 * atr3) : null,
-    target: num24(side === "long" ? input.priorHigh : input.priorLow)
+    stop: atr3 != null ? r35(side === "long" ? poc - 0.25 * atr3 : poc + 0.25 * atr3) : null,
+    target: num25(side === "long" ? input.priorHigh : input.priorLow)
   };
 }
 function ensureVolumeProfileTables() {
@@ -94238,8 +94576,8 @@ async function getVolumeProfile(userId, days = 90, lane) {
       [userId, String(d), laneFilter]
     );
     for (const x of kp) {
-      const price = num24(x.entry_price);
-      const atr3 = price != null && num24(x.atr_pct) != null ? price * Number(x.atr_pct) / 100 : null;
+      const price = num25(x.entry_price);
+      const atr3 = price != null && num25(x.atr_pct) != null ? price * Number(x.atr_pct) / 100 : null;
       rows.push(mkRow({
         lane: "kalshi_perp",
         strategy: String(x.strategy),
@@ -94248,9 +94586,9 @@ async function getVolumeProfile(userId, days = 90, lane) {
         day: String(x.day),
         r: Number(x.r),
         price,
-        poc: num24(x.vp_poc),
-        vah: num24(x.vp_vah),
-        val: num24(x.vp_val),
+        poc: num25(x.vp_poc),
+        vah: num25(x.vp_vah),
+        val: num25(x.vp_val),
         atr: atr3
       }));
     }
@@ -94273,8 +94611,8 @@ async function getVolumeProfile(userId, days = 90, lane) {
     );
     for (const x of cr) {
       const lane2 = /sol/i.test(String(x.chain || "")) ? "sol" : "crypto";
-      const price = num24(x.entry_price);
-      const atr3 = price != null && num24(x.atr_pct) != null ? price * Number(x.atr_pct) / 100 : null;
+      const price = num25(x.entry_price);
+      const atr3 = price != null && num25(x.atr_pct) != null ? price * Number(x.atr_pct) / 100 : null;
       const buyShare2 = x.buy_share_h1 != null ? Number(x.buy_share_h1) : null;
       rows.push(mkRow({
         lane: lane2,
@@ -94313,7 +94651,7 @@ async function getVolumeProfile(userId, days = 90, lane) {
         direction: String(x.direction || ""),
         day: String(x.day),
         r: Number(x.r),
-        price: ctxNum2(ctx, "price", "entry_price") ?? num24(x.entry_price),
+        price: ctxNum2(ctx, "price", "entry_price") ?? num25(x.entry_price),
         poc: ctxNum2(vp, "poc") ?? ctxNum2(ctx, "vp_poc", "poc"),
         vah: ctxNum2(vp, "vah") ?? ctxNum2(ctx, "vp_vah", "vah"),
         val: ctxNum2(vp, "val") ?? ctxNum2(ctx, "vp_val", "val"),
@@ -94341,7 +94679,7 @@ async function getVolumeProfile(userId, days = 90, lane) {
       direction: String(x.direction),
       day: String(x.day),
       r: Number(x.r),
-      price: num24(x.entry_price)
+      price: num25(x.entry_price)
     }));
   } catch {
   }
@@ -94413,7 +94751,7 @@ function volumeProfileHealth() {
     note: "Volume + delta profile shadow: POC/VAH/VAL, exhaustion, absorption, POC-hold + delta-node absorption (HVN, deep red/green no-progress divergence, push-away confirmation, footprint vs proxy) \u2014 Kalshi real volume first, FX proxy-volume, Sol DEX caution, read-only, VOLUME_PROFILE=off kills"
   };
 }
-var volumeProfileOn, VP_MIN_CELL, VP_MIN_ARM, VP_STRATEGY, DELTA_STRATEGY, DELTA_DEEP_IMBALANCE, VP_LANE_QUALITY, vpLaneQuality, num24, r34, _ensured25, GUARD_LANES, normalizeGuardLane, emptyReport4, BASELINE_STRATEGIES, ctxNum2;
+var volumeProfileOn, VP_MIN_CELL, VP_MIN_ARM, VP_STRATEGY, DELTA_STRATEGY, DELTA_DEEP_IMBALANCE, VP_LANE_QUALITY, vpLaneQuality, num25, r35, _ensured25, GUARD_LANES, normalizeGuardLane, emptyReport4, BASELINE_STRATEGIES, ctxNum2;
 var init_volume_profile_exhaustion = __esm({
   "server/services/volume-profile-exhaustion.ts"() {
     "use strict";
@@ -94434,11 +94772,11 @@ var init_volume_profile_exhaustion = __esm({
       sol: "dex_wash_thin_caution"
     };
     vpLaneQuality = (lane) => VP_LANE_QUALITY[lane] ?? "unknown";
-    num24 = (v2) => {
+    num25 = (v2) => {
       const n2 = Number(v2);
       return v2 != null && Number.isFinite(n2) && n2 > 0 ? n2 : null;
     };
-    r34 = (v2) => Math.round(v2 * 1e3) / 1e3;
+    r35 = (v2) => Math.round(v2 * 1e3) / 1e3;
     _ensured25 = null;
     GUARD_LANES = /* @__PURE__ */ new Set(["fx", "kalshi_perp", "sol", "crypto"]);
     normalizeGuardLane = (lane) => {
@@ -94491,7 +94829,7 @@ var init_volume_profile_exhaustion = __esm({
     ]);
     ctxNum2 = (c, ...keys) => {
       for (const k2 of keys) {
-        const n2 = num24(c[k2]);
+        const n2 = num25(c[k2]);
         if (n2 != null) return n2;
       }
       return null;
@@ -94525,7 +94863,7 @@ function computeSessionVwap(bars) {
   let pv = 0, vol = 0;
   const tps = [];
   for (const b2 of bars || []) {
-    const h = num25(b2?.h), l = num25(b2?.l), c = num25(b2?.c), v2 = num25(b2?.v);
+    const h = num26(b2?.h), l = num26(b2?.l), c = num26(b2?.c), v2 = num26(b2?.v);
     if (h == null || l == null || c == null || v2 == null) continue;
     const tp = (h + l + c) / 3;
     tps.push({ tp, v: v2 });
@@ -94536,16 +94874,16 @@ function computeSessionVwap(bars) {
   const vwap = pv / vol;
   let varSum = 0;
   for (const { tp, v: v2 } of tps) varSum += v2 * (tp - vwap) ** 2;
-  return { vwap: r35(vwap), sd: r35(Math.sqrt(varSum / vol)), volume: vol };
+  return { vwap: r36(vwap), sd: r36(Math.sqrt(varSum / vol)), volume: vol };
 }
 function vwapBandStamp(input) {
-  const price = num25(input.price), vwap = num25(input.vwap), sd = num25(input.sd);
+  const price = num26(input.price), vwap = num26(input.vwap), sd = num26(input.sd);
   if (price == null || vwap == null) {
     return { side: "unknown", sdDistance: null, band: "unknown", outerStretch: null };
   }
   const side = price > vwap ? "above_vwap" : price < vwap ? "below_vwap" : "at_vwap";
   if (sd == null) return { side, sdDistance: null, band: "unknown", outerStretch: null };
-  const z3 = r35((price - vwap) / sd);
+  const z3 = r36((price - vwap) / sd);
   const az = Math.abs(z3);
   const band = az <= 1 ? "inside_1sd" : az <= 2 ? "band_2sd" : az <= 3 ? "band_3sd" : "beyond_3sd";
   return { side, sdDistance: z3, band, outerStretch: az >= 2 };
@@ -94602,13 +94940,13 @@ function vwapFadeCohort(exhaustion, trendDay) {
 }
 function vwapFadePlan(input) {
   const side = String(input.side || "").toLowerCase();
-  const entry = num25(input.entry), wick = num25(input.wickExtreme);
-  const poc = num25(input.poc), atr3 = num25(input.atr);
+  const entry = num26(input.entry), wick = num26(input.wickExtreme);
+  const poc = num26(input.poc), atr3 = num26(input.atr);
   if (side !== "short" && side !== "long" || entry == null) {
     return { entry: null, stop: null, target: null, targetKind: "poc" };
   }
   const buffer = atr3 != null ? 0.25 * atr3 : 0;
-  const stop = wick == null ? null : r35(side === "short" ? wick + buffer : wick - buffer);
+  const stop = wick == null ? null : r36(side === "short" ? wick + buffer : wick - buffer);
   const target = poc == null ? null : side === "short" && poc < entry || side === "long" && poc > entry ? poc : null;
   return { entry, stop, target, targetKind: "poc" };
 }
@@ -94699,7 +95037,7 @@ async function getVwapBand(userId, days = 90, lane) {
       trendDay: "unknown",
       cohort: "unknown",
       flowLabel: "flow_unknown",
-      pocKnown: poc.position !== "unknown" || num25(p2.poc) != null
+      pocKnown: poc.position !== "unknown" || num26(p2.poc) != null
     };
   };
   try {
@@ -94717,8 +95055,8 @@ async function getVwapBand(userId, days = 90, lane) {
       [userId, String(d), laneFilter]
     );
     for (const x of kp) {
-      const price = num25(x.entry_price);
-      const atr3 = price != null && num25(x.atr_pct) != null ? price * Number(x.atr_pct) / 100 : null;
+      const price = num26(x.entry_price);
+      const atr3 = price != null && num26(x.atr_pct) != null ? price * Number(x.atr_pct) / 100 : null;
       rows.push(mkRow({
         lane: "kalshi_perp",
         strategy: String(x.strategy),
@@ -94727,9 +95065,9 @@ async function getVwapBand(userId, days = 90, lane) {
         day: String(x.day),
         r: Number(x.r),
         price,
-        poc: num25(x.vp_poc),
-        vah: num25(x.vp_vah),
-        val: num25(x.vp_val),
+        poc: num26(x.vp_poc),
+        vah: num26(x.vp_vah),
+        val: num26(x.vp_val),
         atr: atr3
       }));
     }
@@ -94752,8 +95090,8 @@ async function getVwapBand(userId, days = 90, lane) {
     );
     for (const x of cr) {
       const lane2 = /sol/i.test(String(x.chain || "")) ? "sol" : "crypto";
-      const price = num25(x.entry_price);
-      const atr3 = price != null && num25(x.atr_pct) != null ? price * Number(x.atr_pct) / 100 : null;
+      const price = num26(x.entry_price);
+      const atr3 = price != null && num26(x.atr_pct) != null ? price * Number(x.atr_pct) / 100 : null;
       rows.push(mkRow({
         lane: lane2,
         strategy: String(x.strategy),
@@ -94791,7 +95129,7 @@ async function getVwapBand(userId, days = 90, lane) {
         direction: String(x.direction || ""),
         day: String(x.day),
         r: Number(x.r),
-        price: ctxNum3(ctx, "price", "entry_price") ?? num25(x.entry_price),
+        price: ctxNum3(ctx, "price", "entry_price") ?? num26(x.entry_price),
         vwap: ctxNum3(vw, "value", "vwap") ?? ctxNum3(ctx, "sessionVwap", "vwapValue", "vwap"),
         sd: ctxNum3(vw, "sd", "stdDev") ?? ctxNum3(ctx, "vwapSd", "vwap_sd", "sessionVwapSd"),
         poc: ctxNum3(vp, "poc") ?? ctxNum3(ctx, "vp_poc", "poc"),
@@ -94821,7 +95159,7 @@ async function getVwapBand(userId, days = 90, lane) {
       direction: String(x.direction),
       day: String(x.day),
       r: Number(x.r),
-      price: num25(x.entry_price)
+      price: num26(x.entry_price)
     }));
   } catch {
   }
@@ -94878,7 +95216,7 @@ function vwapBandHealth() {
     note: "VWAP band exhaustion shadow: session VWAP + 1/2/3 SD bands per lane anchor, wick into 3SD + flow failure (proxy labeled) + next-candle failure fade to POC (stop beyond wick, target POC not VWAP), trend-day band-ride stay-out \u2014 Kalshi real volume first, FX proxy-volume, Sol DEX caution, read-only, VWAP_BAND=off kills"
   };
 }
-var vwapBandOn, VWAP_MIN_CELL, VWAP_MIN_ARM, VWAP_STRATEGY, VWAP_LANE_QUALITY, vwapLaneQuality, VWAP_LANE_ANCHOR, vwapLaneAnchor, num25, r35, _ensured26, GUARD_LANES2, normalizeGuardLane2, emptyReport5, BASELINE_STRATEGIES2, ctxNum3;
+var vwapBandOn, VWAP_MIN_CELL, VWAP_MIN_ARM, VWAP_STRATEGY, VWAP_LANE_QUALITY, vwapLaneQuality, VWAP_LANE_ANCHOR, vwapLaneAnchor, num26, r36, _ensured26, GUARD_LANES2, normalizeGuardLane2, emptyReport5, BASELINE_STRATEGIES2, ctxNum3;
 var init_vwap_band_exhaustion = __esm({
   "server/services/vwap-band-exhaustion.ts"() {
     "use strict";
@@ -94905,11 +95243,11 @@ var init_vwap_band_exhaustion = __esm({
       sol: "utc_day_open_0000_dex_caution"
     };
     vwapLaneAnchor = (lane) => VWAP_LANE_ANCHOR[lane] ?? "unknown";
-    num25 = (v2) => {
+    num26 = (v2) => {
       const n2 = Number(v2);
       return v2 != null && Number.isFinite(n2) && n2 > 0 ? n2 : null;
     };
-    r35 = (v2) => Math.round(v2 * 1e3) / 1e3;
+    r36 = (v2) => Math.round(v2 * 1e3) / 1e3;
     _ensured26 = null;
     GUARD_LANES2 = /* @__PURE__ */ new Set(["fx", "kalshi_perp", "sol", "crypto"]);
     normalizeGuardLane2 = (lane) => {
@@ -94960,7 +95298,7 @@ var init_vwap_band_exhaustion = __esm({
     ]);
     ctxNum3 = (c, ...keys) => {
       for (const k2 of keys) {
-        const n2 = num25(c[k2]);
+        const n2 = num26(c[k2]);
         if (n2 != null) return n2;
       }
       return null;
@@ -94999,15 +95337,15 @@ function structureBreakLabel(input) {
 }
 function sweepQualityStamp(input) {
   const side = String(input.side || "").toLowerCase();
-  const o = num26(input.open), h = num26(input.high), l = num26(input.low);
-  const c = num26(input.close), level = num26(input.level), atr3 = num26(input.atr);
+  const o = num27(input.open), h = num27(input.high), l = num27(input.low);
+  const c = num27(input.close), level = num27(input.level), atr3 = num27(input.atr);
   if (side !== "high" && side !== "low" || o == null || h == null || l == null || c == null) {
     return { quality: "unknown", wickToBody: null, wickAtr: null };
   }
   const body = Math.abs(c - o);
   const wick = side === "high" ? h - Math.max(o, c) : Math.min(o, c) - l;
-  const wickToBody = body > 0 ? r36(wick / body) : null;
-  const wickAtr = atr3 != null ? r36(wick / atr3) : null;
+  const wickToBody = body > 0 ? r37(wick / body) : null;
+  const wickAtr = atr3 != null ? r37(wick / atr3) : null;
   if (level != null) {
     const poked = side === "high" ? h > level : l < level;
     if (!poked) return { quality: "no_sweep_poke", wickToBody, wickAtr };
@@ -95021,20 +95359,20 @@ function sweepQualityStamp(input) {
 }
 function fvgFillStamp(input) {
   const dir = dirOf(input.direction);
-  const lo2 = num26(input.gapLow), hi2 = num26(input.gapHigh);
+  const lo2 = num27(input.gapLow), hi2 = num27(input.gapHigh);
   if (!dir || lo2 == null || hi2 == null || hi2 <= lo2) return { fill: "unknown", fillPct: null };
   const size = hi2 - lo2;
   let filled = 0;
   if (dir === "up") {
-    const later = num26(input.laterLow);
+    const later = num27(input.laterLow);
     if (later == null) return { fill: "unknown", fillPct: null };
     filled = Math.min(size, Math.max(0, hi2 - later));
   } else {
-    const later = num26(input.laterHigh);
+    const later = num27(input.laterHigh);
     if (later == null) return { fill: "unknown", fillPct: null };
     filled = Math.min(size, Math.max(0, later - lo2));
   }
-  const fillPct = r36(filled / size * 100);
+  const fillPct = r37(filled / size * 100);
   const fill = fillPct >= 100 ? "fvg_fully_filled" : fillPct >= 50 ? "fvg_half_filled" : fillPct > 0 ? "fvg_touched_partial" : "fvg_unfilled";
   return { fill, fillPct };
 }
@@ -95323,7 +95661,7 @@ function smcConfluenceHealth() {
     note: "SMC confluence shadow, gaps only (4 concepts already in every brain): CHoCH-vs-BOS label, sweep\u2192structure\u2192FVG/OB sequence score 0\u20134, FVG fill-rate test of the 90% claim, long-wick sweep quality \u2014 all engines, read-only, SMC_CONFLUENCE=off kills"
   };
 }
-var smcConfluenceOn, SMC_MIN_CELL, SMC_MIN_ARM, SMC_STRATEGY, SMC_LANES, SMC_BASELINE_STRATEGIES, FVG_FILL_CLAIM_PCT, num26, r36, dirOf, isChoch, isBos, _ensured27, GUARD_LANES3, normalizeGuardLane3, emptyReport6, ctxBool3, ctxNum4;
+var smcConfluenceOn, SMC_MIN_CELL, SMC_MIN_ARM, SMC_STRATEGY, SMC_LANES, SMC_BASELINE_STRATEGIES, FVG_FILL_CLAIM_PCT, num27, r37, dirOf, isChoch, isBos, _ensured27, GUARD_LANES3, normalizeGuardLane3, emptyReport6, ctxBool3, ctxNum4;
 var init_smc_confluence = __esm({
   "server/services/smc-confluence.ts"() {
     "use strict";
@@ -95344,11 +95682,11 @@ var init_smc_confluence = __esm({
       "structure"
     ]);
     FVG_FILL_CLAIM_PCT = 90;
-    num26 = (v2) => {
+    num27 = (v2) => {
       const n2 = Number(v2);
       return v2 != null && Number.isFinite(n2) && n2 > 0 ? n2 : null;
     };
-    r36 = (v2) => Math.round(v2 * 1e3) / 1e3;
+    r37 = (v2) => Math.round(v2 * 1e3) / 1e3;
     dirOf = (v2) => {
       const s2 = String(v2 || "").toLowerCase();
       if (["buy", "long", "up", "bullish"].includes(s2)) return "up";
@@ -95399,7 +95737,7 @@ var init_smc_confluence = __esm({
     };
     ctxNum4 = (c, ...keys) => {
       for (const k2 of keys) {
-        const n2 = num26(c[k2]);
+        const n2 = num27(c[k2]);
         if (n2 != null) return n2;
       }
       return null;
@@ -95449,18 +95787,18 @@ function nodeMapStamp(input) {
     profileSession: session3
   };
   const bins = cleanBins(input.bins);
-  const price = num27(input.price);
+  const price = num28(input.price);
   if (bins.length < 3 || price == null) return unknown;
   const total = bins.reduce((a, b2) => a + b2.volume, 0);
   if (total <= 0) return unknown;
   const med = median3(bins.map((b2) => b2.volume));
   const typed = bins.map((b2) => ({ ...b2, type: classifyVolume(b2, total, med) }));
   const nearest = typed.reduce((a, b2) => Math.abs(b2.price - price) < Math.abs(a.price - price) ? b2 : a);
-  const tol = atTolerance(num27(input.atr), binSpacing(bins));
+  const tol = atTolerance(num28(input.atr), binSpacing(bins));
   const hvns = typed.filter((b2) => b2.type === "hvn");
   const above = hvns.filter((b2) => b2.price > price).sort((a, b2) => a.price - b2.price)[0] ?? null;
   const below = hvns.filter((b2) => b2.price < price).sort((a, b2) => b2.price - a.price)[0] ?? null;
-  const atr3 = num27(input.atr);
+  const atr3 = num28(input.atr);
   const lvnBetween = (target, dir) => {
     if (!target) return null;
     return typed.some((b2) => b2.type === "lvn" && (dir > 0 ? b2.price > price && b2.price < target.price : b2.price < price && b2.price > target.price));
@@ -95469,21 +95807,21 @@ function nodeMapStamp(input) {
     nodeType: nearest.type,
     atNode: tol != null ? Math.abs(nearest.price - price) <= tol : null,
     nodePrice: nearest.price,
-    nodeShare: r37(nearest.volume / total),
+    nodeShare: r38(nearest.volume / total),
     hvnCount: hvns.length,
     lvnCount: typed.filter((b2) => b2.type === "lvn").length,
     nextHvnAbove: above?.price ?? null,
     nextHvnBelow: below?.price ?? null,
-    traversalUpAtr: above && atr3 ? r37((above.price - price) / atr3) : null,
-    traversalDownAtr: below && atr3 ? r37((price - below.price) / atr3) : null,
+    traversalUpAtr: above && atr3 ? r38((above.price - price) / atr3) : null,
+    traversalDownAtr: below && atr3 ? r38((price - below.price) / atr3) : null,
     lvnBetweenUp: lvnBetween(above, 1),
     lvnBetweenDown: lvnBetween(below, -1),
     profileSession: session3
   };
 }
 function gammaStamp(input) {
-  const price = num27(input.price), flip = num27(input.gammaFlip), atr3 = num27(input.atr);
-  const flipDistanceAtr = price != null && flip != null && atr3 != null ? r37((price - flip) / atr3) : null;
+  const price = num28(input.price), flip = num28(input.gammaFlip), atr3 = num28(input.atr);
+  const flipDistanceAtr = price != null && flip != null && atr3 != null ? r38((price - flip) / atr3) : null;
   const unknown = {
     regime: "unknown",
     quality: "unknown_no_dealer_gamma_feed",
@@ -95553,7 +95891,7 @@ function tpoStamp(input) {
     volumeTime: "unknown"
   };
   const bins = cleanBins(input.bins).filter((b2) => b2.time != null && b2.time > 0);
-  const price = num27(input.price);
+  const price = num28(input.price);
   if (bins.length < 3 || price == null) return unknown;
   const totalTime = bins.reduce((a, b2) => a + b2.time, 0);
   const totalVol = bins.reduce((a, b2) => a + b2.volume, 0);
@@ -95570,7 +95908,7 @@ function tpoStamp(input) {
   return {
     timeType,
     timeUnits: t,
-    timeShare: r37(t / totalTime),
+    timeShare: r38(t / totalTime),
     singlePrintCount: singles.length,
     nearestSinglePrint: singles.length ? singles.reduce((a, b2) => Math.abs(b2.price - price) < Math.abs(a.price - price) ? b2 : a).price : null,
     volumeTime
@@ -95587,7 +95925,7 @@ function stackedZoneStamp(input) {
     deltaSide: "unknown"
   };
   const bins = cleanBins(input.bins);
-  const price = num27(input.price);
+  const price = num28(input.price);
   if (bins.length < 3 || price == null) return unknown;
   const total = bins.reduce((a, b2) => a + b2.volume, 0);
   if (total <= 0) return unknown;
@@ -95668,15 +96006,15 @@ function returnToZoneCohort(input) {
   return `return_absorbed_direction_unknown${tag}`;
 }
 function lvnPlan(input) {
-  const node = num27(input.nodePrice), atr3 = num27(input.atr);
+  const node = num28(input.nodePrice), atr3 = num28(input.atr);
   const side = String(input.side || "").toLowerCase();
   if (node == null || side !== "long" && side !== "short")
     return { entry: null, stop: null, target: null };
   const targetUp = side === "long";
   return {
     entry: node,
-    stop: atr3 != null ? r37(side === "long" ? node - 0.25 * atr3 : node + 0.25 * atr3) : null,
-    target: num27(targetUp ? input.nextHvnAbove : input.nextHvnBelow)
+    stop: atr3 != null ? r38(side === "long" ? node - 0.25 * atr3 : node + 0.25 * atr3) : null,
+    target: num28(targetUp ? input.nextHvnAbove : input.nextHvnBelow)
   };
 }
 function ensureLvnGammaFlowTables() {
@@ -95945,7 +96283,7 @@ function lvnGammaFlowHealth() {
     note: "LVN/gamma/CVD-flow + TPO stacked-zone shadow: LVN vs HVN agreement, next-HVN traversal, gamma hold-vs-break (honest unknown/proxy, no dealer feed), CVD-extreme absorption, TPO single prints, delta-outlier+LVN+single-print stack, return-to-zone wick absorption \u2014 extends #267/#272 gaps only, read-only, LVN_GAMMA_FLOW=off kills"
   };
 }
-var lvnGammaFlowOn, LGF_MIN_CELL, LGF_MIN_ARM, LGF_STRATEGY, TPO_STRATEGY, LVN_MAX_MEDIAN_RATIO, HVN_MIN_SHARE, HVN_MIN_MEDIAN_RATIO, num27, fin, r37, median3, cleanBins, classifyVolume, binSpacing, atTolerance, _ensured28, GUARD_LANES4, normalizeGuardLane4, GAMMA_NOTE, emptyReport7, BASELINE_STRATEGIES3;
+var lvnGammaFlowOn, LGF_MIN_CELL, LGF_MIN_ARM, LGF_STRATEGY, TPO_STRATEGY, LVN_MAX_MEDIAN_RATIO, HVN_MIN_SHARE, HVN_MIN_MEDIAN_RATIO, num28, fin, r38, median3, cleanBins, classifyVolume, binSpacing, atTolerance, _ensured28, GUARD_LANES4, normalizeGuardLane4, GAMMA_NOTE, emptyReport7, BASELINE_STRATEGIES3;
 var init_lvn_gamma_flow = __esm({
   "server/services/lvn-gamma-flow.ts"() {
     "use strict";
@@ -95961,7 +96299,7 @@ var init_lvn_gamma_flow = __esm({
     LVN_MAX_MEDIAN_RATIO = 0.5;
     HVN_MIN_SHARE = 0.1;
     HVN_MIN_MEDIAN_RATIO = 1.5;
-    num27 = (v2) => {
+    num28 = (v2) => {
       const n2 = Number(v2);
       return v2 != null && Number.isFinite(n2) && n2 > 0 ? n2 : null;
     };
@@ -95969,12 +96307,12 @@ var init_lvn_gamma_flow = __esm({
       const n2 = Number(v2);
       return v2 != null && Number.isFinite(n2) ? n2 : null;
     };
-    r37 = (v2) => Math.round(v2 * 1e3) / 1e3;
+    r38 = (v2) => Math.round(v2 * 1e3) / 1e3;
     median3 = (xs) => {
       const s2 = [...xs].sort((a, b2) => a - b2);
       return s2.length ? s2[Math.floor(s2.length / 2)] : 0;
     };
-    cleanBins = (bins) => (bins || []).filter((b2) => num27(b2.price) != null && num27(b2.volume) != null).map((b2) => ({
+    cleanBins = (bins) => (bins || []).filter((b2) => num28(b2.price) != null && num28(b2.volume) != null).map((b2) => ({
       price: Number(b2.price),
       volume: Number(b2.volume),
       buy: fin(b2.buyVolume),
@@ -96105,7 +96443,7 @@ function directionEntrySequence(input) {
 }
 function directionEntryRR(input) {
   const dir = deDirOf(input.direction);
-  const entry = num28(input.entry), stop = num28(input.stop), target = num28(input.target);
+  const entry = num29(input.entry), stop = num29(input.stop), target = num29(input.target);
   const targetType = ["htf_fvg", "liquidity_high", "liquidity_low"].includes(String(input.targetType || "")) ? String(input.targetType) : "unknown";
   if (!dir || entry == null || stop == null || target == null) {
     return { rr: null, geometry: "unknown", targetType };
@@ -96113,7 +96451,7 @@ function directionEntryRR(input) {
   const risk = dir === "up" ? entry - stop : stop - entry;
   const reward = dir === "up" ? target - entry : entry - target;
   if (risk <= 0 || reward <= 0) return { rr: null, geometry: "invalid_geometry", targetType };
-  const rr = r38(reward / risk);
+  const rr = r39(reward / risk);
   const geometry = rr >= 3 ? "rr_3plus" : rr >= 2 ? "rr_2_to_3" : rr >= 1.5 ? "rr_1p5_to_2" : "rr_under_1p5";
   return { rr, geometry, targetType };
 }
@@ -96414,7 +96752,7 @@ function directionEntryHealth() {
     note: "Direction/Entry timeframe shadow, gaps only (MTF gate + SMC already run): big timeframe direction, small timeframe entry, pairs D1->H1/H4->M15/H1->M5/M15->M1 graded separate, pullback-timing tag, ordered HTF->target->CHoCH->OB sequence, pre-entry R:R \u2014 stamp/warn only, DIRECTION_ENTRY=off kills"
   };
 }
-var directionEntryOn, DE_MIN_CELL, DE_MIN_ARM, DE_STRATEGY, DE_LANES, DE_PAIRS, isDePair, num28, r38, deDirOf, _ensured29, emptyReport8, ctxBool4, ctxNum5, DE_BASELINES;
+var directionEntryOn, DE_MIN_CELL, DE_MIN_ARM, DE_STRATEGY, DE_LANES, DE_PAIRS, isDePair, num29, r39, deDirOf, _ensured29, emptyReport8, ctxBool4, ctxNum5, DE_BASELINES;
 var init_direction_entry = __esm({
   "server/services/direction-entry.ts"() {
     "use strict";
@@ -96433,11 +96771,11 @@ var init_direction_entry = __esm({
       { pair: "M15->M1", htf: "M15", ltf: "M1" }
     ];
     isDePair = (v2) => DE_PAIRS.some((p2) => p2.pair === String(v2 || ""));
-    num28 = (v2) => {
+    num29 = (v2) => {
       const n2 = Number(v2);
       return v2 != null && Number.isFinite(n2) && n2 > 0 ? n2 : null;
     };
-    r38 = (v2) => Math.round(v2 * 1e3) / 1e3;
+    r39 = (v2) => Math.round(v2 * 1e3) / 1e3;
     deDirOf = (v2) => {
       const s2 = String(v2 || "").toLowerCase();
       if (["buy", "long", "up", "bullish"].includes(s2)) return "up";
@@ -96481,7 +96819,7 @@ var init_direction_entry = __esm({
     };
     ctxNum5 = (c, ...keys) => {
       for (const k2 of keys) {
-        const n2 = num28(c[k2]);
+        const n2 = num29(c[k2]);
         if (n2 != null) return n2;
       }
       return null;
@@ -99865,11 +100203,11 @@ function compactMarkovAsOf(confirmedM15) {
   const last3 = confirmedM15[confirmedM15.length - 1];
   const state = classifyCandle(Number(last3.open), Number(last3.close));
   const row = matrix[state];
-  const r39 = (x) => Math.round(x * 1e3) / 1e3;
-  const bull = r39((row.STRONG_BULL || 0) + (row.BULL || 0));
-  const bear = r39((row.STRONG_BEAR || 0) + (row.BEAR || 0));
-  const neut = r39(row.NEUTRAL || 0);
-  return { state, pTrend: r39(bull + bear), pChop: neut, pBull: bull, pBear: bear };
+  const r310 = (x) => Math.round(x * 1e3) / 1e3;
+  const bull = r310((row.STRONG_BULL || 0) + (row.BULL || 0));
+  const bear = r310((row.STRONG_BEAR || 0) + (row.BEAR || 0));
+  const neut = r310(row.NEUTRAL || 0);
+  return { state, pTrend: r310(bull + bear), pChop: neut, pBull: bull, pBear: bear };
 }
 function replayMasteryLines(decisions) {
   const map = /* @__PURE__ */ new Map();
@@ -100445,7 +100783,7 @@ async function guardedStats(userId, guard) {
         [userId, guard.id, String(WINDOW_DAYS), guard.promotedAt]
       );
       const r4 = rows2[0] ?? {};
-      return { trades: Number(r4.trades) || 0, wins: Number(r4.wins) || 0, avgFinal: num29(r4.avg_final), avgGiveback: num29(r4.avg_giveback) };
+      return { trades: Number(r4.trades) || 0, wins: Number(r4.wins) || 0, avgFinal: num30(r4.avg_final), avgGiveback: num30(r4.avg_giveback) };
     }
     await ensureSolTrailGuardColumns();
     const { rows } = await pool.query(
@@ -100459,7 +100797,7 @@ async function guardedStats(userId, guard) {
       [userId, guard.id, String(WINDOW_DAYS), guard.promotedAt]
     );
     const r = rows[0] ?? {};
-    return { trades: Number(r.trades) || 0, wins: Number(r.wins) || 0, avgFinal: num29(r.avg_final), avgGiveback: num29(r.avg_giveback) };
+    return { trades: Number(r.trades) || 0, wins: Number(r.wins) || 0, avgFinal: num30(r.avg_final), avgGiveback: num30(r.avg_giveback) };
   } catch (e) {
     console.error(`[trail-guard-learning] guarded stats failed for guard ${guard.id} (non-fatal):`, e?.message || e);
     return null;
@@ -100482,7 +100820,7 @@ async function computedBaseline(userId, guard) {
       );
       const r4 = rows2[0] ?? {};
       if ((Number(r4.trades) || 0) < 5) return null;
-      return { trades: Number(r4.trades) || 0, wins: Number(r4.wins) || 0, avgFinal: num29(r4.avg_final), avgGiveback: num29(r4.avg_giveback) };
+      return { trades: Number(r4.trades) || 0, wins: Number(r4.wins) || 0, avgFinal: num30(r4.avg_final), avgGiveback: num30(r4.avg_giveback) };
     }
     await ensureSolTrailGuardColumns();
     const { rows } = await pool.query(
@@ -100497,7 +100835,7 @@ async function computedBaseline(userId, guard) {
     );
     const r = rows[0] ?? {};
     if ((Number(r.trades) || 0) < 5) return null;
-    return { trades: Number(r.trades) || 0, wins: Number(r.wins) || 0, avgFinal: num29(r.avg_final), avgGiveback: num29(r.avg_giveback) };
+    return { trades: Number(r.trades) || 0, wins: Number(r.wins) || 0, avgFinal: num30(r.avg_final), avgGiveback: num30(r.avg_giveback) };
   } catch (e) {
     console.error(`[trail-guard-learning] baseline stats failed for guard ${guard.id} (non-fatal):`, e?.message || e);
     return null;
@@ -100607,7 +100945,7 @@ function startTrailGuardLearning() {
   }, THROTTLE_MS).unref?.();
   console.log("[trail-guard-learning] started \u2014 trail guards judged against their own record every 30 min.");
 }
-var MIN_GUARDED, WINDOW_DAYS, EVAL_SCOPE, THROTTLE_MS, FINAL_R2, num29, _lastEval, _started7;
+var MIN_GUARDED, WINDOW_DAYS, EVAL_SCOPE, THROTTLE_MS, FINAL_R2, num30, _lastEval, _started7;
 var init_trail_guard_learning = __esm({
   "server/services/trail-guard-learning.ts"() {
     "use strict";
@@ -100627,7 +100965,7 @@ var init_trail_guard_learning = __esm({
        WHEN lower(t.direction) IN ('short','sell') AND t.stop_loss > t.entry_price
          THEN (t.entry_price - t.exit_price) / (t.stop_loss - t.entry_price)
        ELSE NULL END`;
-    num29 = (v2) => v2 == null || isNaN(Number(v2)) ? null : Math.round(Number(v2) * 100) / 100;
+    num30 = (v2) => v2 == null || isNaN(Number(v2)) ? null : Math.round(Number(v2) * 100) / 100;
     _lastEval = /* @__PURE__ */ new Map();
     _started7 = false;
   }
@@ -100660,8 +100998,8 @@ async function trailBrainGroupEvidence(userId, g) {
       });
       const merge = (a, b2) => ({
         trades: a.trades + b2.trades,
-        avgFinal: a.nFinal + b2.nFinal > 0 ? num30((a.sumFinal + b2.sumFinal) / (a.nFinal + b2.nFinal)) : null,
-        avgGiveback: a.nGb + b2.nGb > 0 ? num30((a.sumGb + b2.sumGb) / (a.nGb + b2.nGb)) : null
+        avgFinal: a.nFinal + b2.nFinal > 0 ? num31((a.sumFinal + b2.sumFinal) / (a.nFinal + b2.nFinal)) : null,
+        avgGiveback: a.nGb + b2.nGb > 0 ? num31((a.sumGb + b2.sumGb) / (a.nGb + b2.nGb)) : null
       });
       const liveBrain = await pool.query(
         `SELECT COUNT(*)::int AS trades, SUM(${CRYPTO_FINAL_R}) AS sum_final, COUNT(${CRYPTO_FINAL_R})::int AS n_final,
@@ -100714,7 +101052,7 @@ async function trailBrainGroupEvidence(userId, g) {
           params
         );
         const r = rows[0] ?? {};
-        return { trades: Number(r.trades) || 0, avgFinal: num30(r.avg_final), avgGiveback: num30(r.avg_giveback) };
+        return { trades: Number(r.trades) || 0, avgFinal: num31(r.avg_final), avgGiveback: num31(r.avg_giveback) };
       };
       brain = await q(
         `user_id = $1 AND trail_brain_group = $2 AND closed_at >= now() - ($3 || ' days')::interval`,
@@ -100735,7 +101073,7 @@ async function trailBrainGroupEvidence(userId, g) {
           params
         );
         const r = rows[0] ?? {};
-        return { trades: Number(r.trades) || 0, avgFinal: num30(r.avg_final), avgGiveback: num30(r.avg_giveback) };
+        return { trades: Number(r.trades) || 0, avgFinal: num31(r.avg_final), avgGiveback: num31(r.avg_giveback) };
       };
       brain = await q(
         `user_id = $1 AND trail_brain_group = $2 AND status = 'closed' AND closed_at >= now() - ($3 || ' days')::interval`,
@@ -100755,7 +101093,7 @@ async function trailBrainGroupEvidence(userId, g) {
           params
         );
         const r = rows[0] ?? {};
-        return { trades: Number(r.trades) || 0, avgFinal: num30(r.avg_final), avgGiveback: num30(r.avg_giveback) };
+        return { trades: Number(r.trades) || 0, avgFinal: num31(r.avg_final), avgGiveback: num31(r.avg_giveback) };
       };
       brain = await q(
         `user_id = $1 AND trail_brain_group = $2 AND closed_at IS NOT NULL AND closed_at >= now() - ($3 || ' days')::interval`,
@@ -100776,7 +101114,7 @@ async function trailBrainGroupEvidence(userId, g) {
           params
         );
         const r = rows[0] ?? {};
-        return { trades: Number(r.trades) || 0, avgFinal: num30(r.avg_final), avgGiveback: num30(r.avg_giveback) };
+        return { trades: Number(r.trades) || 0, avgFinal: num31(r.avg_final), avgGiveback: num31(r.avg_giveback) };
       };
       brain = await q(
         `user_id = $1 AND trail_brain_group = $2 AND status = 'closed' AND closed_at >= now() - ($3 || ' days')::interval`,
@@ -100916,7 +101254,7 @@ function startTrailBrainLearning() {
   }, THROTTLE_MS2).unref?.();
   console.log("[trail-brain] learning started \u2014 trail parameters re-scored every 30 min.");
 }
-var WINDOW_DAYS2, THROTTLE_MS2, num30, EMPTY, CRYPTO_FINAL_R, _lastRun3, _started8;
+var WINDOW_DAYS2, THROTTLE_MS2, num31, EMPTY, CRYPTO_FINAL_R, _lastRun3, _started8;
 var init_trail_brain_learning = __esm({
   "server/services/trail-brain-learning.ts"() {
     "use strict";
@@ -100926,7 +101264,7 @@ var init_trail_brain_learning = __esm({
     init_trail_brain();
     WINDOW_DAYS2 = 90;
     THROTTLE_MS2 = 30 * 6e4;
-    num30 = (v2) => v2 == null || isNaN(Number(v2)) ? null : Math.round(Number(v2) * 100) / 100;
+    num31 = (v2) => v2 == null || isNaN(Number(v2)) ? null : Math.round(Number(v2) * 100) / 100;
     EMPTY = { trades: 0, avgFinal: null, avgGiveback: null };
     CRYPTO_FINAL_R = `
   CASE WHEN t.stop_loss IS NULL OR t.exit_price IS NULL THEN NULL
@@ -100974,20 +101312,20 @@ function parseGoldSignal(raw) {
   const dirMatch = upper.match(/\b(BUY|SELL|LONG|SHORT)\b/);
   if (!dirMatch) return null;
   const direction = dirMatch[1] === "BUY" || dirMatch[1] === "LONG" ? "BUY" : "SELL";
-  const num36 = (re) => {
+  const num37 = (re) => {
     const m = upper.match(re);
     return m ? parseFloat(m[1]) : null;
   };
-  const stopLoss = num36(new RegExp(String.raw`\b(?:SL|STOP\s*LOSS|STOPLOSS)\b[:\s@]*${PRICE}`)) ?? num36(new RegExp(String.raw`\bSTOP\b[:\s@]*${PRICE}`));
+  const stopLoss = num37(new RegExp(String.raw`\b(?:SL|STOP\s*LOSS|STOPLOSS)\b[:\s@]*${PRICE}`)) ?? num37(new RegExp(String.raw`\bSTOP\b[:\s@]*${PRICE}`));
   const targets = [];
   for (const m of upper.matchAll(new RegExp(String.raw`\bTP\s*\d?\b[:\s@]*${PRICE}`, "g"))) {
     targets.push(parseFloat(m[1]));
   }
   if (targets.length === 0) {
-    const tp = num36(new RegExp(String.raw`\b(?:TAKE\s*PROFIT|TARGET)\b[:\s@]*${PRICE}`));
+    const tp = num37(new RegExp(String.raw`\b(?:TAKE\s*PROFIT|TARGET)\b[:\s@]*${PRICE}`));
     if (tp) targets.push(tp);
   }
-  let entry = num36(new RegExp(String.raw`@\s*${PRICE}`)) ?? num36(new RegExp(String.raw`\bENTRY\b[:\s@]*${PRICE}`)) ?? num36(new RegExp(String.raw`\b(?:BUY|SELL|LONG|SHORT)\b[^0-9]{0,20}${PRICE}`));
+  let entry = num37(new RegExp(String.raw`@\s*${PRICE}`)) ?? num37(new RegExp(String.raw`\bENTRY\b[:\s@]*${PRICE}`)) ?? num37(new RegExp(String.raw`\b(?:BUY|SELL|LONG|SHORT)\b[^0-9]{0,20}${PRICE}`));
   if (entry !== null && (entry === stopLoss || targets.includes(entry))) entry = null;
   if (entry === null) {
     for (const m of upper.matchAll(new RegExp(PRICE, "g"))) {
@@ -102473,7 +102811,7 @@ function startKalshiWeatherShadow() {
   setInterval(tick3, EVERY_MS4()).unref?.();
   console.log("[kalshi-weather-shadow] started \u2014 SHADOW lane on Open-Meteo ensembles + public Kalshi data (no credentials, no orders).");
 }
-var LANE, STRATEGY, weatherEnsembleShadowEnabled, num31, MIN_EDGE_CENTS, MIN_ENTRY_CENTS, MAX_ENTRY_CENTS, SPREAD_MAX_CENTS, MAX_BIAS_DEGREES, MAX_OPEN5, MAX_PER_EVENT, NOTIONAL_USD, EVERY_MS4, ALL_CITY_KEYS, defaultFetcher, _ecmwfCache, _nwsCache, _lastCycle2, _ownerId4, _started9;
+var LANE, STRATEGY, weatherEnsembleShadowEnabled, num32, MIN_EDGE_CENTS, MIN_ENTRY_CENTS, MAX_ENTRY_CENTS, SPREAD_MAX_CENTS, MAX_BIAS_DEGREES, MAX_OPEN5, MAX_PER_EVENT, NOTIONAL_USD, EVERY_MS4, ALL_CITY_KEYS, defaultFetcher, _ecmwfCache, _nwsCache, _lastCycle2, _ownerId4, _started9;
 var init_kalshi_weather_shadow = __esm({
   "server/services/kalshi-weather-shadow.ts"() {
     "use strict";
@@ -102488,19 +102826,19 @@ var init_kalshi_weather_shadow = __esm({
     LANE = "kalshi_weather_shadow";
     STRATEGY = "weather_ensemble";
     weatherEnsembleShadowEnabled = () => process.env.KALSHI_WEATHER_ENSEMBLE !== "off";
-    num31 = (n2, d) => {
+    num32 = (n2, d) => {
       const v2 = Number(process.env[n2]);
       return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
-    MIN_EDGE_CENTS = () => num31("KALSHI_WEATHER_SHADOW_MIN_EDGE_CENTS", 8);
-    MIN_ENTRY_CENTS = () => Math.floor(num31("KALSHI_WEATHER_SHADOW_MIN_ENTRY_CENTS", 15));
-    MAX_ENTRY_CENTS = () => Math.floor(num31("KALSHI_WEATHER_SHADOW_MAX_ENTRY_CENTS", 96));
-    SPREAD_MAX_CENTS = () => Math.floor(num31("KALSHI_WEATHER_SHADOW_SPREAD_MAX_CENTS", 12));
-    MAX_BIAS_DEGREES = () => num31("KALSHI_WEATHER_SHADOW_MAX_BIAS_DEGREES", 3);
-    MAX_OPEN5 = () => Math.floor(num31("KALSHI_WEATHER_SHADOW_MAX_OPEN", 30));
-    MAX_PER_EVENT = () => Math.floor(num31("KALSHI_WEATHER_SHADOW_MAX_PER_EVENT", 3));
-    NOTIONAL_USD = () => num31("KALSHI_WEATHER_SHADOW_NOTIONAL_USD", 100);
-    EVERY_MS4 = () => num31("KALSHI_WEATHER_SHADOW_EVERY_MIN", 30) * 6e4;
+    MIN_EDGE_CENTS = () => num32("KALSHI_WEATHER_SHADOW_MIN_EDGE_CENTS", 8);
+    MIN_ENTRY_CENTS = () => Math.floor(num32("KALSHI_WEATHER_SHADOW_MIN_ENTRY_CENTS", 15));
+    MAX_ENTRY_CENTS = () => Math.floor(num32("KALSHI_WEATHER_SHADOW_MAX_ENTRY_CENTS", 96));
+    SPREAD_MAX_CENTS = () => Math.floor(num32("KALSHI_WEATHER_SHADOW_SPREAD_MAX_CENTS", 12));
+    MAX_BIAS_DEGREES = () => num32("KALSHI_WEATHER_SHADOW_MAX_BIAS_DEGREES", 3);
+    MAX_OPEN5 = () => Math.floor(num32("KALSHI_WEATHER_SHADOW_MAX_OPEN", 30));
+    MAX_PER_EVENT = () => Math.floor(num32("KALSHI_WEATHER_SHADOW_MAX_PER_EVENT", 3));
+    NOTIONAL_USD = () => num32("KALSHI_WEATHER_SHADOW_NOTIONAL_USD", 100);
+    EVERY_MS4 = () => num32("KALSHI_WEATHER_SHADOW_EVERY_MIN", 30) * 6e4;
     ALL_CITY_KEYS = Object.keys(WEATHER_CITIES);
     defaultFetcher = async (url2) => {
       const res2 = await fetch(url2, { headers: { "User-Agent": "VEDD-Trading-AI/1.0" }, signal: AbortSignal.timeout(1e4) });
@@ -103315,7 +103653,7 @@ function startKalshiSportsShadow() {
   setInterval(tick3, EVERY_MS5()).unref?.();
   console.log("[kalshi-sports-shadow] started \u2014 SHADOW lane on de-vigged book odds vs public Kalshi prices (no Kalshi credentials, no orders).");
 }
-var LANE2, STRATEGY2, sportsOddsShadowEnabled, num32, MIN_DIVERGENCE_PTS, MIN_ENTRY_CENTS2, MAX_ENTRY_CENTS2, SPREAD_MAX_CENTS2, MAX_OPEN6, MAX_PER_CYCLE, ODDSPAPI_ODDS_CALL_CAP, ODDSPAPI_PER_LEAGUE_CAP, CATALOG_TTL_MS, NOTIONAL_USD2, EVERY_MS5, LEAGUES, LEAGUE_TOKENS, BOOK_PREFERENCE, defaultFetcher2, KALSHI_BASE3, dollarsToCents, _papiSportsCache, emptyLeagueDiag, _papiCatalogCache, _lastCycle3, _ownerId5, _started10, _idleLogged;
+var LANE2, STRATEGY2, sportsOddsShadowEnabled, num33, MIN_DIVERGENCE_PTS, MIN_ENTRY_CENTS2, MAX_ENTRY_CENTS2, SPREAD_MAX_CENTS2, MAX_OPEN6, MAX_PER_CYCLE, ODDSPAPI_ODDS_CALL_CAP, ODDSPAPI_PER_LEAGUE_CAP, CATALOG_TTL_MS, NOTIONAL_USD2, EVERY_MS5, LEAGUES, LEAGUE_TOKENS, BOOK_PREFERENCE, defaultFetcher2, KALSHI_BASE3, dollarsToCents, _papiSportsCache, emptyLeagueDiag, _papiCatalogCache, _lastCycle3, _ownerId5, _started10, _idleLogged;
 var init_kalshi_sports_shadow = __esm({
   "server/services/kalshi-sports-shadow.ts"() {
     "use strict";
@@ -103329,21 +103667,21 @@ var init_kalshi_sports_shadow = __esm({
     LANE2 = "kalshi_sports_shadow";
     STRATEGY2 = "sports_odds_benchmark";
     sportsOddsShadowEnabled = () => process.env.KALSHI_SPORTS_ODDS !== "off";
-    num32 = (n2, d) => {
+    num33 = (n2, d) => {
       const v2 = Number(process.env[n2]);
       return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
-    MIN_DIVERGENCE_PTS = () => num32("KALSHI_SPORTS_SHADOW_MIN_DIVERGENCE_PTS", 4);
-    MIN_ENTRY_CENTS2 = () => Math.floor(num32("KALSHI_SPORTS_SHADOW_MIN_ENTRY_CENTS", 5));
-    MAX_ENTRY_CENTS2 = () => Math.floor(num32("KALSHI_SPORTS_SHADOW_MAX_ENTRY_CENTS", 96));
-    SPREAD_MAX_CENTS2 = () => Math.floor(num32("KALSHI_SPORTS_SHADOW_SPREAD_MAX_CENTS", 10));
-    MAX_OPEN6 = () => Math.floor(num32("KALSHI_SPORTS_SHADOW_MAX_OPEN", 40));
-    MAX_PER_CYCLE = () => Math.floor(num32("KALSHI_SPORTS_SHADOW_MAX_PER_CYCLE", 10));
-    ODDSPAPI_ODDS_CALL_CAP = () => Math.floor(num32("KALSHI_SPORTS_ODDSPAPI_CALL_CAP", 18));
-    ODDSPAPI_PER_LEAGUE_CAP = () => Math.floor(num32("KALSHI_SPORTS_ODDSPAPI_CALL_CAP_PER_LEAGUE", 4));
-    CATALOG_TTL_MS = () => num32("KALSHI_SPORTS_CATALOG_TTL_H", 24) * 36e5;
-    NOTIONAL_USD2 = () => num32("KALSHI_SPORTS_SHADOW_NOTIONAL_USD", 100);
-    EVERY_MS5 = () => num32("KALSHI_SPORTS_SHADOW_EVERY_MIN", 120) * 6e4;
+    MIN_DIVERGENCE_PTS = () => num33("KALSHI_SPORTS_SHADOW_MIN_DIVERGENCE_PTS", 4);
+    MIN_ENTRY_CENTS2 = () => Math.floor(num33("KALSHI_SPORTS_SHADOW_MIN_ENTRY_CENTS", 5));
+    MAX_ENTRY_CENTS2 = () => Math.floor(num33("KALSHI_SPORTS_SHADOW_MAX_ENTRY_CENTS", 96));
+    SPREAD_MAX_CENTS2 = () => Math.floor(num33("KALSHI_SPORTS_SHADOW_SPREAD_MAX_CENTS", 10));
+    MAX_OPEN6 = () => Math.floor(num33("KALSHI_SPORTS_SHADOW_MAX_OPEN", 40));
+    MAX_PER_CYCLE = () => Math.floor(num33("KALSHI_SPORTS_SHADOW_MAX_PER_CYCLE", 10));
+    ODDSPAPI_ODDS_CALL_CAP = () => Math.floor(num33("KALSHI_SPORTS_ODDSPAPI_CALL_CAP", 18));
+    ODDSPAPI_PER_LEAGUE_CAP = () => Math.floor(num33("KALSHI_SPORTS_ODDSPAPI_CALL_CAP_PER_LEAGUE", 4));
+    CATALOG_TTL_MS = () => num33("KALSHI_SPORTS_CATALOG_TTL_H", 24) * 36e5;
+    NOTIONAL_USD2 = () => num33("KALSHI_SPORTS_SHADOW_NOTIONAL_USD", 100);
+    EVERY_MS5 = () => num33("KALSHI_SPORTS_SHADOW_EVERY_MIN", 120) * 6e4;
     LEAGUES = [
       { key: "NFL", kalshiSeries: "KXNFLGAME", oddsApiSportKey: "americanfootball_nfl", oddspapiSportSlug: "american-football" },
       { key: "NBA", kalshiSeries: "KXNBAGAME", oddsApiSportKey: "basketball_nba", oddspapiSportSlug: "basketball" },
@@ -103821,7 +104159,7 @@ async function runKalshiLateFavoriteShadowCycle(userId) {
         result.reasons.push(`${city.name}: in window but no ensemble members \u2014 no entries`);
         continue;
       }
-      const guard = biasGuardBlocks(pool2.medianF, event.brackets, num33("KALSHI_WEATHER_SHADOW_MAX_BIAS_DEGREES", 3));
+      const guard = biasGuardBlocks(pool2.medianF, event.brackets, num34("KALSHI_WEATHER_SHADOW_MAX_BIAS_DEGREES", 3));
       if (guard.blocked) {
         result.reasons.push(`${city.name}: SKIP entries \u2014 ensemble median ${pool2.medianF.toFixed(1)}\xB0F vs market favorite mid ${guard.favoriteMid?.toFixed(1)}\xB0F (station-bias guard); snapshots recorded`);
       }
@@ -104257,7 +104595,7 @@ function startKalshiLateFavoriteShadow() {
   setInterval(tick3, EVERY_MS6()).unref?.();
   console.log("[kalshi-late-favorite] started \u2014 SHADOW lane on late-window favorites vs book/ensemble models (no Kalshi credentials, no orders).");
 }
-var LANE3, STRATEGY3, lateFavoriteShadowEnabled, num33, WINDOW_MAX_MIN, WINDOW_MIN_MIN, MIN_ENTRY_CENTS3, MAX_ENTRY_CENTS3, MIN_EDGE_PTS, SPREAD_MAX_CENTS3, MIN_LIQUIDITY, MAX_OPEN7, MAX_PER_CYCLE2, ODDS_CALL_CAP, NOTIONAL_USD3, EVERY_MS6, LATE_FAV_BAR, lateFavFeePct, lateFavSettlementReturnPct, defaultFetcher3, KALSHI_BASE4, dollarsToCents2, _papiSportsCache2, _papiCatalogCache2, _lastCycle4, _ownerId6, _started11, _idleLogged2;
+var LANE3, STRATEGY3, lateFavoriteShadowEnabled, num34, WINDOW_MAX_MIN, WINDOW_MIN_MIN, MIN_ENTRY_CENTS3, MAX_ENTRY_CENTS3, MIN_EDGE_PTS, SPREAD_MAX_CENTS3, MIN_LIQUIDITY, MAX_OPEN7, MAX_PER_CYCLE2, ODDS_CALL_CAP, NOTIONAL_USD3, EVERY_MS6, LATE_FAV_BAR, lateFavFeePct, lateFavSettlementReturnPct, defaultFetcher3, KALSHI_BASE4, dollarsToCents2, _papiSportsCache2, _papiCatalogCache2, _lastCycle4, _ownerId6, _started11, _idleLogged2;
 var init_kalshi_late_favorite_shadow = __esm({
   "server/services/kalshi-late-favorite-shadow.ts"() {
     "use strict";
@@ -104274,22 +104612,22 @@ var init_kalshi_late_favorite_shadow = __esm({
     LANE3 = "kalshi_late_favorite";
     STRATEGY3 = "late_window_favorite";
     lateFavoriteShadowEnabled = () => process.env.KALSHI_LATE_FAVORITE !== "off";
-    num33 = (n2, d) => {
+    num34 = (n2, d) => {
       const v2 = Number(process.env[n2]);
       return Number.isFinite(v2) && v2 > 0 ? v2 : d;
     };
-    WINDOW_MAX_MIN = () => num33("KALSHI_LATE_FAV_WINDOW_MIN", 60);
-    WINDOW_MIN_MIN = () => num33("KALSHI_LATE_FAV_WINDOW_MIN_MIN", 2);
-    MIN_ENTRY_CENTS3 = () => Math.floor(num33("KALSHI_LATE_FAV_MIN_ENTRY_CENTS", 85));
-    MAX_ENTRY_CENTS3 = () => Math.floor(num33("KALSHI_LATE_FAV_MAX_ENTRY_CENTS", 97));
-    MIN_EDGE_PTS = () => num33("KALSHI_LATE_FAV_MIN_EDGE_PTS", 3);
-    SPREAD_MAX_CENTS3 = () => Math.floor(num33("KALSHI_LATE_FAV_SPREAD_MAX_CENTS", 4));
-    MIN_LIQUIDITY = () => num33("KALSHI_LATE_FAV_MIN_LIQUIDITY", 100);
-    MAX_OPEN7 = () => Math.floor(num33("KALSHI_LATE_FAV_MAX_OPEN", 40));
-    MAX_PER_CYCLE2 = () => Math.floor(num33("KALSHI_LATE_FAV_MAX_PER_CYCLE", 10));
-    ODDS_CALL_CAP = () => Math.floor(num33("KALSHI_LATE_FAV_ODDS_CALL_CAP", 8));
-    NOTIONAL_USD3 = () => num33("KALSHI_LATE_FAV_NOTIONAL_USD", 100);
-    EVERY_MS6 = () => num33("KALSHI_LATE_FAV_EVERY_MIN", 5) * 6e4;
+    WINDOW_MAX_MIN = () => num34("KALSHI_LATE_FAV_WINDOW_MIN", 60);
+    WINDOW_MIN_MIN = () => num34("KALSHI_LATE_FAV_WINDOW_MIN_MIN", 2);
+    MIN_ENTRY_CENTS3 = () => Math.floor(num34("KALSHI_LATE_FAV_MIN_ENTRY_CENTS", 85));
+    MAX_ENTRY_CENTS3 = () => Math.floor(num34("KALSHI_LATE_FAV_MAX_ENTRY_CENTS", 97));
+    MIN_EDGE_PTS = () => num34("KALSHI_LATE_FAV_MIN_EDGE_PTS", 3);
+    SPREAD_MAX_CENTS3 = () => Math.floor(num34("KALSHI_LATE_FAV_SPREAD_MAX_CENTS", 4));
+    MIN_LIQUIDITY = () => num34("KALSHI_LATE_FAV_MIN_LIQUIDITY", 100);
+    MAX_OPEN7 = () => Math.floor(num34("KALSHI_LATE_FAV_MAX_OPEN", 40));
+    MAX_PER_CYCLE2 = () => Math.floor(num34("KALSHI_LATE_FAV_MAX_PER_CYCLE", 10));
+    ODDS_CALL_CAP = () => Math.floor(num34("KALSHI_LATE_FAV_ODDS_CALL_CAP", 8));
+    NOTIONAL_USD3 = () => num34("KALSHI_LATE_FAV_NOTIONAL_USD", 100);
+    EVERY_MS6 = () => num34("KALSHI_LATE_FAV_EVERY_MIN", 5) * 6e4;
     LATE_FAV_BAR = { minResolved: 50, maxDrawdownPct: 10 };
     lateFavFeePct = sportsFeePct;
     lateFavSettlementReturnPct = sportsSettlementReturnPct;
@@ -106065,12 +106403,12 @@ async function getSettingsOverview(userId) {
   }
   return { engines };
 }
-var num34, bool, text2, secs, ENGINES;
+var num35, bool, text2, secs, ENGINES;
 var init_settings_overview = __esm({
   "server/services/settings-overview.ts"() {
     "use strict";
     init_db();
-    num34 = (key, label, standard, from) => ({ key, from, label, standard, fmt: "num" });
+    num35 = (key, label, standard, from) => ({ key, from, label, standard, fmt: "num" });
     bool = (key, label, standard, from) => ({ key, from, label, standard, fmt: "bool" });
     text2 = (key, label, standard, from) => ({ key, from, label, standard, fmt: "text" });
     secs = (key, label, standard, from) => ({ key, from, label, standard, fmt: "secs" });
@@ -106080,24 +106418,24 @@ var init_settings_overview = __esm({
         name: "FX Engine",
         // Standards: getDefaultConfig() literal in live-trading-engine.ts.
         fields: [
-          num34("minConfidence", "Minimum confidence to trade", 70),
+          num35("minConfidence", "Minimum confidence to trade", 70),
           text2("strategyMode", "Strategy mode", "aggressive"),
-          num34("maxOpenTrades", "Max open trades at once", 5),
-          num34("riskPerTrade", "Risk per trade (%)", 1),
-          num34("maxRiskPerTradePct", "Hard cap: risk per trade (%)", 2),
-          num34("maxDailyLossPct", "Daily loss breaker (%)", 4),
-          num34("dailyLossLimit", "Daily loss limit (%)", 5),
-          num34("maxDrawdownPct", "Drawdown breaker below peak (%)", 8),
-          num34("drawdownShieldThreshold", "Drawdown shield (%)", 3),
-          num34("maxLotSize", "Max lot size", 0.1),
-          num34("maxLot", "Absolute lot ceiling (0 = none)", 0),
-          num34("maxDailyTrades", "Max trades per day (0 = unlimited)", 0),
-          num34("maxTradesPerPairPerDay", "Max trades per pair per day", 2),
+          num35("maxOpenTrades", "Max open trades at once", 5),
+          num35("riskPerTrade", "Risk per trade (%)", 1),
+          num35("maxRiskPerTradePct", "Hard cap: risk per trade (%)", 2),
+          num35("maxDailyLossPct", "Daily loss breaker (%)", 4),
+          num35("dailyLossLimit", "Daily loss limit (%)", 5),
+          num35("maxDrawdownPct", "Drawdown breaker below peak (%)", 8),
+          num35("drawdownShieldThreshold", "Drawdown shield (%)", 3),
+          num35("maxLotSize", "Max lot size", 0.1),
+          num35("maxLot", "Absolute lot ceiling (0 = none)", 0),
+          num35("maxDailyTrades", "Max trades per day (0 = unlimited)", 0),
+          num35("maxTradesPerPairPerDay", "Max trades per pair per day", 2),
           bool("trailingStopEnabled", "Trailing stops", true),
           bool("profitLockEnabled", "Profit lock from +1R", true),
-          num34("stopHoldUntilR", "Stop cannot tighten before (R)", 1),
+          num35("stopHoldUntilR", "Stop cannot tighten before (R)", 1),
           bool("propFirmMode", "Prop firm mode", false),
-          num34("propFirmDailyDrawdownLimit", "Prop firm daily drawdown (%)", 4),
+          num35("propFirmDailyDrawdownLimit", "Prop firm daily drawdown (%)", 4),
           bool("autoFlattenOnBreach", "Close trades when a breaker trips", false),
           bool("brainLearningMode", "Brain learning", true),
           bool("brainShadowEnabled", "Practice results feed the brain", true),
@@ -106114,12 +106452,12 @@ var init_settings_overview = __esm({
         name: "Sol Engine",
         // Standards: DEFAULT_CONFIG in sol-engine.ts.
         fields: [
-          num34("minConfidence", "Minimum confidence to trade", 65),
-          num34("riskPerTradePct", "Risk per trade (%)", 1),
-          num34("maxDailyTrades", "Max trades per day (0 = unlimited)", 0),
-          num34("maxTokens", "Max tokens tracked at once", 10),
+          num35("minConfidence", "Minimum confidence to trade", 65),
+          num35("riskPerTradePct", "Risk per trade (%)", 1),
+          num35("maxDailyTrades", "Max trades per day (0 = unlimited)", 0),
+          num35("maxTokens", "Max tokens tracked at once", 10),
           bool("shieldEnabled", "Loss shield", true),
-          num34("shieldThreshold", "Shield trips at drawdown (%)", 10),
+          num35("shieldThreshold", "Shield trips at drawdown (%)", 10),
           bool("useKelly", "Kelly position sizing", false),
           text2("directionFilter", "Direction filter", "buy_only"),
           bool("stopOrdersEnabled", "Stop orders", false),
@@ -106138,22 +106476,22 @@ var init_settings_overview = __esm({
         name: "Kalshi Engine",
         // Standards: DEFAULT_CONFIG in kalshi-engine.ts.
         fields: [
-          num34("minConfidence", "Minimum confidence to trade", 70),
-          num34("maxOpenTrades", "Max open trades at once", 3),
-          num34("maxTradesPerDay", "Max trades per day", 10),
-          num34("contractsPerTrade", "Contracts per trade", 5),
-          num34("riskPctPerTrade", "Risk per trade (%)", 5),
-          num34("takeProfitCents", "Take profit (%)", 50),
-          num34("stopLossCents", "Stop loss (%)", 40),
-          num34("minEntryPriceCents", "Cheapest entry allowed (cents)", 30),
+          num35("minConfidence", "Minimum confidence to trade", 70),
+          num35("maxOpenTrades", "Max open trades at once", 3),
+          num35("maxTradesPerDay", "Max trades per day", 10),
+          num35("contractsPerTrade", "Contracts per trade", 5),
+          num35("riskPctPerTrade", "Risk per trade (%)", 5),
+          num35("takeProfitCents", "Take profit (%)", 50),
+          num35("stopLossCents", "Stop loss (%)", 40),
+          num35("minEntryPriceCents", "Cheapest entry allowed (cents)", 30),
           bool("requireConfluence", "Requires confluence", true),
           bool("ruinGuardEnabled", "Ruin guard (bad-day halt)", true),
-          num34("dailyLossLimitPct", "Daily loss limit (%)", 5),
-          num34("maxDrawdownLimitPct", "Max drawdown limit (%)", 10),
+          num35("dailyLossLimitPct", "Daily loss limit (%)", 5),
+          num35("maxDrawdownLimitPct", "Max drawdown limit (%)", 10),
           bool("kalshiBrainGating", "Brain can hard-block setups", true),
           bool("brainLearningMode", "Brain learning", true),
           bool("weatherEnabled", "Weather engine", false),
-          num34("cooldownMinutes", "Cooldown between trades (min)", 20)
+          num35("cooldownMinutes", "Cooldown between trades (min)", 20)
         ],
         load: async (userId) => {
           const { getKalshiEngineState: getKalshiEngineState2 } = await Promise.resolve().then(() => (init_kalshi_engine(), kalshi_engine_exports));
@@ -106165,17 +106503,17 @@ var init_settings_overview = __esm({
         name: "Crypto Engine",
         // Standards: column defaults in ensure-cryptocom-engine-tables.ts.
         fields: [
-          num34("minConfidence", "Minimum confidence to trade", 70, "min_confidence"),
-          num34("maxOpenTrades", "Max open trades at once", 3, "max_open_trades"),
-          num34("riskPerTrade", "Risk per trade (%)", 1, "risk_per_trade"),
-          num34("dailyLossLimit", "Daily loss limit (%)", 5, "daily_loss_limit"),
-          num34("maxDailyTrades", "Max trades per day (0 = unlimited)", 0, "max_daily_trades"),
-          num34("drawdownShield", "Drawdown shield (%)", 3, "drawdown_shield_threshold"),
-          num34("leverage", "Leverage", 3, "leverage"),
+          num35("minConfidence", "Minimum confidence to trade", 70, "min_confidence"),
+          num35("maxOpenTrades", "Max open trades at once", 3, "max_open_trades"),
+          num35("riskPerTrade", "Risk per trade (%)", 1, "risk_per_trade"),
+          num35("dailyLossLimit", "Daily loss limit (%)", 5, "daily_loss_limit"),
+          num35("maxDailyTrades", "Max trades per day (0 = unlimited)", 0, "max_daily_trades"),
+          num35("drawdownShield", "Drawdown shield (%)", 3, "drawdown_shield_threshold"),
+          num35("leverage", "Leverage", 3, "leverage"),
           text2("directionFilter", "Direction filter", "both", "direction_filter"),
           bool("brainLearning", "Brain learning", true, "brain_learning_mode"),
           bool("cryptoBrain", "Crypto brain", true, "crypto_brain_enabled"),
-          num34("compositeScore", "Composite entry score needed", 72, "composite_min_edge_score"),
+          num35("compositeScore", "Composite entry score needed", 72, "composite_min_edge_score"),
           bool("autoExecution", "Auto execution", false, "enable_auto_execution"),
           bool("kelly", "Kelly position sizing", false, "use_kelly_criterion"),
           secs("scanInterval", "Scan interval", 12e4, "scan_interval_ms"),
@@ -106203,13 +106541,13 @@ __export(practice_costs_report_exports, {
 });
 function costModelConstants() {
   return {
-    cryptoFeeBps: num35("CRYPTO_PAPER_FEE_BPS", 30),
-    cryptoFeeDeepBps: num35("CRYPTO_PAPER_FEE_DEEP_BPS", 5),
-    cryptoFloorMult: num35("CRYPTO_PAPER_COST_FLOOR_MULT", 3),
-    solSlippagePct: num35("SOL_PAPER_SLIPPAGE_PCT", 0.5),
-    solFeePumpfunPct: num35("SOL_PAPER_FEE_PUMPFUN_PCT", 1),
-    solFeeDefaultPct: num35("SOL_PAPER_FEE_DEFAULT_PCT", 0.3),
-    solImpactFallbackPct: num35("SOL_PAPER_IMPACT_FALLBACK_PCT", 1)
+    cryptoFeeBps: num36("CRYPTO_PAPER_FEE_BPS", 30),
+    cryptoFeeDeepBps: num36("CRYPTO_PAPER_FEE_DEEP_BPS", 5),
+    cryptoFloorMult: num36("CRYPTO_PAPER_COST_FLOOR_MULT", 3),
+    solSlippagePct: num36("SOL_PAPER_SLIPPAGE_PCT", 0.5),
+    solFeePumpfunPct: num36("SOL_PAPER_FEE_PUMPFUN_PCT", 1),
+    solFeeDefaultPct: num36("SOL_PAPER_FEE_DEFAULT_PCT", 0.3),
+    solImpactFallbackPct: num36("SOL_PAPER_IMPACT_FALLBACK_PCT", 1)
   };
 }
 async function practiceCostReport(userId, days = 90) {
@@ -106243,12 +106581,12 @@ async function practiceCostReport(userId, days = 90) {
   }
   return out;
 }
-var num35, BANDS;
+var num36, BANDS;
 var init_practice_costs_report = __esm({
   "server/services/practice-costs-report.ts"() {
     "use strict";
     init_db();
-    num35 = (name, dflt) => {
+    num36 = (name, dflt) => {
       const v2 = Number(process.env[name]);
       return Number.isFinite(v2) && v2 >= 0 ? v2 : dflt;
     };
@@ -120033,8 +120371,8 @@ function staleEntryDecision(i) {
   };
 }
 function sizeMismatch(i) {
-  const num36 = (v2) => Number.isFinite(Number(v2)) && Number(v2) > 0 ? Number(v2) : null;
-  const intended = num36(i.intendedLots), sent = num36(i.sentLots), broker = num36(i.brokerQty);
+  const num37 = (v2) => Number.isFinite(Number(v2)) && Number(v2) > 0 ? Number(v2) : null;
+  const intended = num37(i.intendedLots), sent = num37(i.sentLots), broker = num37(i.brokerQty);
   const actual = broker ?? sent;
   const ratio = intended != null && actual != null ? actual / intended : null;
   return {
@@ -120890,6 +121228,19 @@ var GUARD_EXPLAINERS = [
       { caption: "Moving means go with the move. Buy pullbacks up, sell rallies down, never fade it.", visual: "trend" },
       { caption: "Location is volume where and delta who. Confirmation is big trades, absorption, exhaustion, trapped traders.", visual: "ticket" },
       { caption: "Complete trade needs context, location, and confirmation agreeing. Proof is thirty graded per cell, fifty per arm.", visual: "bar" }
+    ]
+  },
+  {
+    id: "zone-shelf",
+    title: "Zone Shelf",
+    engines: ALL,
+    reading: "unknown",
+    scenes: [
+      { caption: "Six shelves get marked before the session: sell shelves above price, buy shelves below.", visual: "shape" },
+      { caption: "Shelves come from big-chart swings, supply and demand, prior high and low, and the busiest prices.", visual: "ticket" },
+      { caption: "Price between shelves is mid-zone. No chasing there. That pass gets graded too.", visual: "gap" },
+      { caption: "At a shelf, wait for reaction: sweep and reclaim, engulfing, or absorption. Slice through means stay out.", visual: "stem" },
+      { caption: "Target is the next shelf, stop through the shelf. Under two to one passes. Proof is fifty graded taken and fifty passed.", visual: "bar" }
     ]
   },
   {
@@ -122662,11 +123013,11 @@ init_token_rewards();
 import { Router } from "express";
 
 // shared/lesson-videos.ts
-function coreLesson(num36, slug, title, word, verse) {
-  const nn = num36.padStart(2, "0");
+function coreLesson(num37, slug, title, word, verse) {
+  const nn = num37.padStart(2, "0");
   return {
-    id: `core-${num36}`,
-    label: `Lesson ${num36}`,
+    id: `core-${num37}`,
+    label: `Lesson ${num37}`,
     title,
     word,
     detail: verse,
@@ -124288,10 +124639,10 @@ function unavailablePanel(base) {
 // server/routes/cams-center.ts
 var router3 = Router3();
 var iso = (v2) => v2 ? new Date(v2).toISOString() : null;
-var num22 = (v2) => v2 == null || !Number.isFinite(Number(v2)) ? null : Number(v2);
+var num23 = (v2) => v2 == null || !Number.isFinite(Number(v2)) ? null : Number(v2);
 function resolvedRow(r, symbolKey = "symbol") {
-  const returnPct = num22(r.return_pct ?? r.net_pct);
-  const rMultiple2 = num22(r.r_multiple);
+  const returnPct = num23(r.return_pct ?? r.net_pct);
+  const rMultiple2 = num23(r.r_multiple);
   return {
     symbol: String(r[symbolKey] ?? ""),
     direction: r.direction ?? null,
@@ -124312,10 +124663,10 @@ async function readBook(userId, book, opts) {
   const open2 = openRes.rows.map((r) => ({
     symbol: String(r[book.symbolCol] ?? ""),
     direction: r.direction ?? null,
-    entry: num22(r.entry_price),
+    entry: num23(r.entry_price),
     entryLabel: r.entry_price_cents != null ? `${r.entry_price_cents}\xA2` : null,
     currentPct: opts.currentPct ? opts.currentPct(r) : null,
-    bestPct: opts.bestPctCol ? num22(r[opts.bestPctCol]) : null,
+    bestPct: opts.bestPctCol ? num23(r[opts.bestPctCol]) : null,
     note: opts.note ? opts.note(r) : r.strategy ? String(r.strategy) : null,
     openedAt: iso(r.opened_at),
     ageMin: ageMinutes(iso(r.opened_at), now)
@@ -124328,7 +124679,7 @@ async function readBook(userId, book, opts) {
       ORDER BY ${book.closedAtCol} DESC NULLS LAST LIMIT 1000`,
     [userId]
   );
-  const resolvedRows = resRes.rows.map((r) => ({ returnPct: num22(r.return_pct), rMultiple: num22(r.r_multiple) }));
+  const resolvedRows = resRes.rows.map((r) => ({ returnPct: num23(r.return_pct), rMultiple: num23(r.r_multiple) }));
   const totals = summarizeResolved(resolvedRows, openRes.rows.length);
   const recent = resRes.rows.slice(0, 5).map((r) => resolvedRow(r, book.symbolCol));
   const actRes = await pool.query(
@@ -124377,7 +124728,7 @@ async function solPanel(userId) {
     }, {
       openSelect: "symbol, entry_price, last_price, leader_label, opened_at",
       note: (r) => r.leader_label ? `Mirroring ${r.leader_label}` : "Mirroring a followed wallet",
-      currentPct: (r) => num22(r.entry_price) && num22(r.last_price) ? Math.round((Number(r.last_price) / Number(r.entry_price) - 1) * 1e4) / 100 : null
+      currentPct: (r) => num23(r.entry_price) && num23(r.last_price) ? Math.round((Number(r.last_price) / Number(r.entry_price) - 1) * 1e4) / 100 : null
     });
     const polled = await pool.query(
       `SELECT max(last_polled_at) AS p FROM sol_follower_wallets WHERE user_id = $1`,
@@ -124429,7 +124780,7 @@ async function kalshiPanel(userId) {
       );
       feed = j.rows.map((r) => ({
         kind: "AI judge",
-        text: `${r.ticker}: the judge said \u201C${r.verdict}\u201D${num22(r.conf) != null ? ` (${Math.round(Number(r.conf) * 100)}% sure)` : ""} \u2014 scored, never blocking.`,
+        text: `${r.ticker}: the judge said \u201C${r.verdict}\u201D${num23(r.conf) != null ? ` (${Math.round(Number(r.conf) * 100)}% sure)` : ""} \u2014 scored, never blocking.`,
         at: iso(r.opened_at)
       }));
     } catch {
@@ -124528,7 +124879,7 @@ async function cryptoDefiPanel(userId) {
       );
       feed = j.rows.map((r) => ({
         kind: "AI judge",
-        text: `${r.symbol}: the judge said \u201C${r.verdict}\u201D${num22(r.conf) != null ? ` (${Math.round(Number(r.conf) * 100)}% sure)` : ""} \u2014 scored, never blocking.`,
+        text: `${r.symbol}: the judge said \u201C${r.verdict}\u201D${num23(r.conf) != null ? ` (${Math.round(Number(r.conf) * 100)}% sure)` : ""} \u2014 scored, never blocking.`,
         at: iso(r.opened_at)
       }));
     } catch {
@@ -124543,7 +124894,7 @@ async function cryptoDefiPanel(userId) {
       [userId]
     );
     const mergedTotals = summarizeResolved(
-      merged.rows.map((r) => ({ returnPct: num22(r.return_pct), rMultiple: num22(r.r_multiple) })),
+      merged.rows.map((r) => ({ returnPct: num23(r.return_pct), rMultiple: num23(r.r_multiple) })),
       shadow.book.totals.open + paper.book.totals.open
     );
     const last3 = [shadow.lastActivityAt, paper.lastActivityAt].filter(Boolean).sort().slice(-1)[0] ?? null;
@@ -124582,7 +124933,7 @@ async function cryptoPerpsPanel(userId) {
     );
     const feed = act.rows.map((r) => ({
       kind: "Engine decision",
-      text: `${r.symbol}: ${r.decision}${num22(r.score) != null ? ` (score ${Math.round(Number(r.score))})` : ""}${r.reasoning ? ` \u2014 ${truncate(r.reasoning, 120)}` : ""}`,
+      text: `${r.symbol}: ${r.decision}${num23(r.score) != null ? ` (score ${Math.round(Number(r.score))})` : ""}${r.reasoning ? ` \u2014 ${truncate(r.reasoning, 120)}` : ""}`,
       at: iso(r.created_at)
     }));
     let lastActivityAt = feed[0]?.at ?? null;
@@ -124639,7 +124990,7 @@ async function fxPanel(userId) {
     const open2 = openRes.map((r) => ({
       symbol: String(r.symbol ?? ""),
       direction: r.direction ?? null,
-      entry: num22(r.entry),
+      entry: num23(r.entry),
       entryLabel: null,
       currentPct: null,
       bestPct: null,
@@ -124653,15 +125004,15 @@ async function fxPanel(userId) {
         ORDER BY resolved_at DESC NULLS LAST LIMIT 1000`
     );
     const shadowTotals = summarizeResolved(
-      resRes.map((r) => ({ returnPct: null, rMultiple: num22(r.r_multiple) })),
+      resRes.map((r) => ({ returnPct: null, rMultiple: num23(r.r_multiple) })),
       openRes.length
     );
     const recent = resRes.slice(0, 5).map((r) => ({
       symbol: String(r.symbol ?? ""),
       direction: r.direction ?? null,
-      result: resultOf2(null, num22(r.r_multiple)),
+      result: resultOf2(null, num23(r.r_multiple)),
       returnPct: null,
-      rMultiple: num22(r.r_multiple),
+      rMultiple: num23(r.r_multiple),
       exitReason: null,
       closedAt: iso(r.resolved_at)
     }));
@@ -124671,7 +125022,7 @@ async function fxPanel(userId) {
         WHERE user_id = $1 AND picked AND NOT acted AND outcome IN ('tp','sl','timeout') AND r_multiple IS NOT NULL
         ORDER BY resolved_at DESC NULLS LAST LIMIT 1000`
     );
-    const decTotals = summarizeResolved(decRes.map((r) => ({ returnPct: null, rMultiple: num22(r.r_multiple) })), 0);
+    const decTotals = summarizeResolved(decRes.map((r) => ({ returnPct: null, rMultiple: num23(r.r_multiple) })), 0);
     const decBook = {
       id: "fx-decision-shadow",
       title: "Decision shadow book (picks not taken)",
@@ -124680,9 +125031,9 @@ async function fxPanel(userId) {
       recent: decRes.slice(0, 5).map((r) => ({
         symbol: String(r.symbol ?? ""),
         direction: r.direction ?? null,
-        result: resultOf2(null, num22(r.r_multiple)),
+        result: resultOf2(null, num23(r.r_multiple)),
         returnPct: null,
-        rMultiple: num22(r.r_multiple),
+        rMultiple: num23(r.r_multiple),
         exitReason: r.outcome ?? null,
         closedAt: iso(r.resolved_at)
       }))
@@ -124691,7 +125042,7 @@ async function fxPanel(userId) {
       `SELECT symbol, direction, realised_rr AS r_multiple, closed_at FROM fx_brain_outcomes
         WHERE user_id = $1 AND realised_rr IS NOT NULL ORDER BY closed_at DESC NULLS LAST LIMIT 1000`
     );
-    const outTotals = summarizeResolved(outRes.map((r) => ({ returnPct: null, rMultiple: num22(r.r_multiple) })), 0);
+    const outTotals = summarizeResolved(outRes.map((r) => ({ returnPct: null, rMultiple: num23(r.r_multiple) })), 0);
     const outBook = {
       id: "fx-brain-outcomes",
       title: "Live outcomes book (real closes)",
@@ -124700,9 +125051,9 @@ async function fxPanel(userId) {
       recent: outRes.slice(0, 5).map((r) => ({
         symbol: String(r.symbol ?? ""),
         direction: r.direction ?? null,
-        result: resultOf2(null, num22(r.r_multiple)),
+        result: resultOf2(null, num23(r.r_multiple)),
         returnPct: null,
-        rMultiple: num22(r.r_multiple),
+        rMultiple: num23(r.r_multiple),
         exitReason: null,
         closedAt: iso(r.closed_at)
       }))
@@ -124731,9 +125082,9 @@ async function fxPanel(userId) {
       { label: "Decision shadow rows", value: `${decCount[0]?.n ?? 0}${decCount[0]?.last_at ? ` (latest ${iso(decCount[0].last_at)})` : ""}` }
     ];
     const totals = summarizeResolved([
-      ...resRes.map((r) => ({ returnPct: null, rMultiple: num22(r.r_multiple) })),
-      ...decRes.map((r) => ({ returnPct: null, rMultiple: num22(r.r_multiple) })),
-      ...outRes.map((r) => ({ returnPct: null, rMultiple: num22(r.r_multiple) }))
+      ...resRes.map((r) => ({ returnPct: null, rMultiple: num23(r.r_multiple) })),
+      ...decRes.map((r) => ({ returnPct: null, rMultiple: num23(r.r_multiple) })),
+      ...outRes.map((r) => ({ returnPct: null, rMultiple: num23(r.r_multiple) }))
     ], openRes.length);
     const has2 = totals.open > 0 || totals.resolved > 0;
     return finishPanel({
@@ -129419,6 +129770,14 @@ async function registerRoutes(app2, existingServer) {
         try {
           const { auctionOrderflowHealth: auctionOrderflowHealth2 } = await Promise.resolve().then(() => (init_auction_orderflow(), auction_orderflow_exports));
           return auctionOrderflowHealth2();
+        } catch {
+          return null;
+        }
+      })(),
+      zoneShelf: await (async () => {
+        try {
+          const { zoneShelfHealth: zoneShelfHealth2 } = await Promise.resolve().then(() => (init_zone_shelf(), zone_shelf_exports));
+          return zoneShelfHealth2();
         } catch {
           return null;
         }
@@ -149023,16 +149382,16 @@ Respond with ONLY valid JSON:
     try {
       const { runRuinConeSimulation: runRuinConeSimulation2 } = await Promise.resolve().then(() => (init_ruin_cone(), ruin_cone_exports));
       const q = req.query;
-      const num36 = (v2) => v2 != null && v2 !== "" ? Number(v2) : void 0;
+      const num37 = (v2) => v2 != null && v2 !== "" ? Number(v2) : void 0;
       const result = await runRuinConeSimulation2(userId, {
-        numSimulations: num36(q.numSimulations),
-        numTrades: num36(q.numTrades),
-        startingEquity: num36(q.startingEquity),
-        dailyLossLimit: num36(q.dailyLossLimit),
-        maxDrawdownLimit: num36(q.maxDrawdownLimit),
-        consistencyRuleThreshold: num36(q.consistencyRuleThreshold),
-        profitTarget: num36(q.profitTarget),
-        sourceLimit: num36(q.sourceLimit),
+        numSimulations: num37(q.numSimulations),
+        numTrades: num37(q.numTrades),
+        startingEquity: num37(q.startingEquity),
+        dailyLossLimit: num37(q.dailyLossLimit),
+        maxDrawdownLimit: num37(q.maxDrawdownLimit),
+        consistencyRuleThreshold: num37(q.consistencyRuleThreshold),
+        profitTarget: num37(q.profitTarget),
+        sourceLimit: num37(q.sourceLimit),
         source: q.source ? String(q.source) : void 0,
         noCache: q.nocache === "1" || q.noCache === "true"
       });
@@ -149301,6 +149660,10 @@ Return ONLY JSON: {"topPicks":[{"market":"","winProbability":<0-100>,"whyItWins"
       if (String(req.query.view || "") === "auction-orderflow") {
         const { getAuctionOrderflow: getAuctionOrderflow2 } = await Promise.resolve().then(() => (init_auction_orderflow(), auction_orderflow_exports));
         return res2.json({ auctionOrderflow: await getAuctionOrderflow2(req.user.id, Number(req.query.days) || 90, String(req.query.lane || "") || void 0) });
+      }
+      if (String(req.query.view || "") === "zone-shelf") {
+        const { getZoneShelf: getZoneShelf2 } = await Promise.resolve().then(() => (init_zone_shelf(), zone_shelf_exports));
+        return res2.json({ zoneShelf: await getZoneShelf2(req.user.id, Number(req.query.days) || 90, String(req.query.lane || "") || void 0) });
       }
       if (String(req.query.view || "") === "blueprint") {
         const { getBlueprint: getBlueprint2 } = await Promise.resolve().then(() => (init_candidate_stamps(), candidate_stamps_exports));
