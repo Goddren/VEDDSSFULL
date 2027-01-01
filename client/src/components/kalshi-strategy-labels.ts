@@ -25,6 +25,7 @@ const STRATEGY_LABELS: Record<string, string> = {
   funding_fade: "Funding extremes fade",
   momentum_15m: "Momentum 15-minute (shadow)",
   volume_profile_15m: "Volume profile 15-minute (shadow)",
+  ensemble_voter: "Ensemble voter — all strategies vote (shadow)",
 };
 
 export function strategyLabel(key: string): string {

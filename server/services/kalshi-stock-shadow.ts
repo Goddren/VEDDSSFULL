@@ -120,6 +120,10 @@ import {
   kalshi15mShadowEnabled, kalshi15mMaxTickers, kalshi15mMaxPerStrategy,
   momentum15mSignal, volumeProfile15mSignal, KALSHI_15M_STRATEGIES,
 } from './kalshi-15m-shadow';
+import {
+  ensembleVoterEnabled, ensembleVote, ensembleMaxPerStrategy, ENSEMBLE_STRATEGY,
+  type StrategyRecord, type StampLeg,
+} from './kalshi-ensemble-voter';
 import { computeKalshiOrbState, orbEntryDirection, orbAlreadyFiredToday } from './kalshi-orb';
 import {
   perpBrainEnabled, perpVpEnabled, evaluatePerpBrainGate, logPerpBrainBlocks,
@@ -1318,6 +1322,7 @@ const PERP_STRATEGY_KEYS: ReadonlySet<string> = new Set<string>([
   ...FX_PORTS.map((f) => f.id),
   'orb', 'composite_autonomous', 'funding_fade',
   ...KALSHI_15M_STRATEGIES,
+  ENSEMBLE_STRATEGY,
 ]);
 
 // ── options adapter: AlpacaService-shaped reads over Kalshi bars ───────────
@@ -1495,6 +1500,25 @@ export async function resolveKalshiStockShadowTrades(userId: number): Promise<nu
   await ensureKalshiPerpShadowTables();
   const { rows } = await pool.query(`SELECT * FROM kalshi_perp_shadow_trades WHERE user_id=$1 AND status='open'`, [userId]);
   if (!rows.length) return 0;
+  // Ensemble voter weights: each strategy's graded record, ONE bounded
+  // grouped read per cycle, only when the voter is on. Fail-soft: no
+  // records = every strategy whispers at insufficient weight.
+  const ensembleRecords = new Map<string, StrategyRecord>();
+  if (ensembleVoterEnabled()) {
+    const { rows: recRows } = await pool.query(
+      `SELECT strategy, count(*)::int AS closes, avg(r_multiple)::float AS avg_r,
+              avg(CASE WHEN return_pct > 0 THEN 1 ELSE 0 END)::float AS win_rate
+         FROM kalshi_perp_shadow_trades
+        WHERE user_id=$1 AND status='closed' AND variant_id IS NULL
+          AND exclude_from_stats IS NOT TRUE AND return_pct IS NOT NULL
+          AND abs(return_pct) <= $2::float
+        GROUP BY strategy`, [userId, maxValidReturnPct()]).catch(() => ({ rows: [] as any[] }));
+    for (const r of recRows) ensembleRecords.set(String(r.strategy), {
+      closes: Number(r.closes) || 0,
+      avgR: r.avg_r == null ? null : Number(r.avg_r),
+      winRate: r.win_rate == null ? null : Number(r.win_rate),
+    });
+  }
   const actions = await getPerpCorporateActions().catch(() => []);
   let closed = 0;
   for (const t of rows) {
@@ -2288,6 +2312,23 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
       }
     }
 
+    // Ensemble voter (kalshi-ensemble-voter.ts): hears every signal
+    // above for this pair + stamp legs (HTF direction, VP position,
+    // sentiment brief when a read exists, else honest unknown) and
+    // adds ONE weighted-vote signal on real agreement. Deterministic,
+    // zero AI calls. Same entry machinery/gates/clone dedupe below.
+    if (ensembleVoterEnabled() && signals.length >= 3) {
+      const stampLegs: StampLeg[] = [
+        { name: 'htf_direction', direction: h4Trend === 'BULLISH' ? 'long' : h4Trend === 'BEARISH' ? 'short' : null, weight: 0.15 },
+        { name: 'vp_position', direction: vpProfile
+            ? (lastClose > vpProfile.vah ? 'long' : lastClose < vpProfile.val ? 'short' : null) : null, weight: 0.1 },
+        { name: 'sentiment_news', direction: null, weight: 0.1 },
+      ];
+      const vote = ensembleVote(signals, ensembleRecords, stampLegs,
+        sbBrief ? 'sentiment_brief_context_only' : 'unknown_no_feed_read');
+      if (vote) signals.push({ strategy: vote.strategy, direction: vote.direction, score: vote.score });
+    }
+
     // This ticker's earnings lookup for the candidate loop (build #3):
     // consulted by the blackout below and stamped on the context row.
     const eInfo: EarningsLookup | undefined = earningsByUnderlying.get(mkt.underlying);
@@ -2297,7 +2338,8 @@ export async function runKalshiStockShadowCycle(userId: number): Promise<{ opene
     for (const sig of rankSignalsByHtf(signals, h4Trend)) {
       if (open.length >= MAX_OPEN()) break;
       const perStratCap = (KALSHI_15M_STRATEGIES as readonly string[]).includes(sig.strategy)
-        ? kalshi15mMaxPerStrategy() : MAX_PER_STRAT();
+        ? kalshi15mMaxPerStrategy()
+        : sig.strategy === ENSEMBLE_STRATEGY ? ensembleMaxPerStrategy() : MAX_PER_STRAT();
       if (open.filter((o) => o.strategy === sig.strategy).length >= perStratCap) continue;
       if (recent.some((o) => o.strategy === sig.strategy && o.underlying === mkt.underlying)) continue;
       // Cross-strategy dedupe + opposing netting (Dec 14; strict scope
