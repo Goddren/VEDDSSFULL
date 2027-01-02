@@ -1568,6 +1568,12 @@ export async function registerRoutes(app: Express, existingServer?: Server): Pro
           return ensembleHealth();
         } catch { return null; }
       })(),
+      solFastExit: await (async () => {
+        try {
+          const { fastExitHealth } = await import('./services/sol-fast-exit');
+          return fastExitHealth();
+        } catch { return null; }
+      })(),
       blueprint: await (async () => {
         try {
           const { blueprintHealth } = await import('./services/candidate-stamps');

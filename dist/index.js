@@ -14033,9 +14033,9 @@ var BUILD_COMMIT, BUILD_BRANCH, BUILT_AT;
 var init_build_info = __esm({
   "server/build-info.ts"() {
     "use strict";
-    BUILD_COMMIT = "8f6b7139-dirty";
-    BUILD_BRANCH = "feat/kalshi-ensemble-voter-shadow";
-    BUILT_AT = "2027-01-01T19:22:29.507Z";
+    BUILD_COMMIT = "124f97aa-dirty";
+    BUILD_BRANCH = "feat/sol-fast-exit-scalp-shadow";
+    BUILT_AT = "2027-01-02T05:51:02.716Z";
   }
 });
 
@@ -78091,6 +78091,101 @@ var init_solana_scanner = __esm({
   }
 });
 
+// server/services/sol-fast-exit.ts
+var sol_fast_exit_exports = {};
+__export(sol_fast_exit_exports, {
+  FAST_EXIT_ID: () => FAST_EXIT_ID,
+  FAST_EXIT_MIN_BURST: () => FAST_EXIT_MIN_BURST,
+  FAST_EXIT_MIN_BUY_RATIO_1H: () => FAST_EXIT_MIN_BUY_RATIO_1H,
+  FAST_EXIT_MIN_LIQ_USD: () => FAST_EXIT_MIN_LIQ_USD,
+  FAST_EXIT_MIN_VOL24H: () => FAST_EXIT_MIN_VOL24H,
+  FAST_EXIT_TIME_STOP_SEC: () => FAST_EXIT_TIME_STOP_SEC,
+  fastExitBlendGain: () => fastExitBlendGain,
+  fastExitCostPct: () => fastExitCostPct,
+  fastExitHealth: () => fastExitHealth,
+  fastExitOn: () => fastExitOn,
+  fastExitStep: () => fastExitStep,
+  newFastExitState: () => newFastExitState,
+  passesFastExitGate: () => passesFastExitGate
+});
+function fastExitOn() {
+  return process.env.SOL_FAST_EXIT_SCALP !== "off";
+}
+function passesFastExitGate(t) {
+  if ((t.liquidity ?? 0) < FAST_EXIT_MIN_LIQ_USD) return false;
+  if (t.volume24h < FAST_EXIT_MIN_VOL24H) return false;
+  if (t.priceChange24h < -15 || t.priceChange24h > 10) return false;
+  const chg1h = t.priceChange1h ?? 0;
+  if (chg1h < 0 || chg1h > 25) return false;
+  const h1 = t.txnsH1;
+  if (!h1) return false;
+  const h1Total = h1.buys + h1.sells;
+  if (h1Total < 20) return false;
+  if (h1.buys / h1Total <= FAST_EXIT_MIN_BUY_RATIO_1H) return false;
+  const d1Total = t.txns24h.buys + t.txns24h.sells;
+  if (d1Total <= 0) return false;
+  const burst = h1Total / (d1Total / 24);
+  return burst >= FAST_EXIT_MIN_BURST;
+}
+function newFastExitState() {
+  return { banked: [], peakGainPct: 0 };
+}
+function fastExitStep(st, gainPct, ageSec, slPct) {
+  const R = slPct > 0 ? slPct : 10;
+  if (gainPct > st.peakGainPct) st.peakGainPct = gainPct;
+  if (gainPct <= -R) return { action: "exit", reason: "stop", bankedNow: null };
+  let bankedNow = null;
+  const legs = st.banked.length;
+  if (legs === 0 && gainPct >= 0.5 * R) bankedNow = { frac: 1 / 3, gainPct };
+  else if (legs === 1 && gainPct >= 1 * R) bankedNow = { frac: 1 / 3, gainPct };
+  if (bankedNow) st.banked.push(bankedNow);
+  if (st.banked.length > 0) {
+    let floor = st.peakGainPct - 0.5 * R;
+    if (st.banked.length >= 2) floor = Math.max(floor, 0);
+    if (gainPct <= floor && !bankedNow) {
+      return { action: "exit", reason: "ladder_trail", bankedNow };
+    }
+  }
+  if (ageSec >= FAST_EXIT_TIME_STOP_SEC) {
+    return { action: "exit", reason: "time_stop", bankedNow };
+  }
+  return { action: "hold", reason: null, bankedNow };
+}
+function fastExitBlendGain(st, rawGainPct) {
+  const bankedFrac = st.banked.reduce((s2, b2) => s2 + b2.frac, 0);
+  const bankedGain = st.banked.reduce((s2, b2) => s2 + b2.frac * b2.gainPct, 0);
+  return bankedGain + Math.max(0, 1 - bankedFrac) * rawGainPct;
+}
+function fastExitCostPct(st, roundTripCostPct) {
+  return roundTripCostPct * (1 + 0.5 * st.banked.length);
+}
+function fastExitHealth() {
+  return {
+    enabled: fastExitOn(),
+    strategy: FAST_EXIT_ID,
+    mode: "shadow_only",
+    entry: "sweep proxy (24h dip, 1h reclaim, buy ratio 1h >62%) + volume burst >=3x hourly pace + liquidity >=$25k, on top of existing shadow guards",
+    exit: "bank 1/3 into USDC at +0.5R, 1/3 at +1R, trail remainder peak-0.5R (breakeven floor after +1R), hard 90s time stop, -1R stop",
+    costs: "stamped round-trip + half round-trip per ladder sell (fees/slippage modeled)",
+    floors: { cell: 30, arm: 50 },
+    vs: "momentum_surfer",
+    kill: "SOL_FAST_EXIT_SCALP=off",
+    note: "Sol live OFF, no wallet/funds, exits graded on polled prints \u2014 no tick reconstruction"
+  };
+}
+var FAST_EXIT_ID, FAST_EXIT_TIME_STOP_SEC, FAST_EXIT_MIN_LIQ_USD, FAST_EXIT_MIN_VOL24H, FAST_EXIT_MIN_BUY_RATIO_1H, FAST_EXIT_MIN_BURST;
+var init_sol_fast_exit = __esm({
+  "server/services/sol-fast-exit.ts"() {
+    "use strict";
+    FAST_EXIT_ID = "fast_exit_scalp";
+    FAST_EXIT_TIME_STOP_SEC = 90;
+    FAST_EXIT_MIN_LIQ_USD = Number(process.env.SOL_FAST_EXIT_MIN_LIQ_USD ?? 25e3);
+    FAST_EXIT_MIN_VOL24H = Number(process.env.SOL_FAST_EXIT_MIN_VOL24H ?? 5e4);
+    FAST_EXIT_MIN_BUY_RATIO_1H = Number(process.env.SOL_FAST_EXIT_MIN_BUY_RATIO_1H ?? 0.62);
+    FAST_EXIT_MIN_BURST = Number(process.env.SOL_FAST_EXIT_MIN_BURST ?? 3);
+  }
+});
+
 // server/services/sol-engine.ts
 var sol_engine_exports = {};
 __export(sol_engine_exports, {
@@ -78842,6 +78937,10 @@ function passesPumpScalpGate(token) {
 }
 function effectiveMaxHoldMs(pos) {
   const strat = SOL_STRATEGIES.find((s2) => s2.id === pos.strategyId);
+  const secs2 = (pos.maxHoldSeconds && pos.maxHoldSeconds > 0 ? pos.maxHoldSeconds : void 0) ?? strat?.maxHoldSeconds;
+  if (secs2 && secs2 > 0 && secs2 * 1e3 < SOL_MAX_HOLD_MS) {
+    return { ms: secs2 * 1e3, label: `${strat?.name ?? "Strategy"} ${secs2}-sec window` };
+  }
   const stamped = pos.maxHoldMinutes && pos.maxHoldMinutes > 0 ? pos.maxHoldMinutes : void 0;
   const minutes = stamped ?? strat?.maxHoldMinutes;
   if (minutes && minutes > 0) {
@@ -78879,6 +78978,8 @@ function passesStrategyFilter(analysis, strategy) {
       return buyRatio > 0.65 && priceChg >= -5 && priceChg <= 20 && token.volume24h >= 5e4;
     case "trend_rider":
       return priceChg >= 8 && priceChg <= 60 && buyRatio > 0.56 && buyRatio < 0.8 && token.volume24h >= 75e3 && token.makers24h >= 40 && analysis.riskLevel !== "HIGH";
+    case "fast_exit_scalp":
+      return passesFastExitGate(token);
     case "adaptive":
       return true;
     default:
@@ -79567,7 +79668,7 @@ function shadowTestEnabled() {
 }
 function shadowStrategies() {
   if (process.env.SOL_SHADOW_ALL === "off") return SOL_STRATEGIES.filter((s2) => s2.shadowTest);
-  return SOL_STRATEGIES.filter((s2) => s2.id !== "adaptive");
+  return SOL_STRATEGIES.filter((s2) => s2.id !== "adaptive" && (s2.id !== FAST_EXIT_ID || fastExitOn()));
 }
 function shadowEntryCandidate(analysis, strat) {
   if (!(analysis.signal === "BUY" || analysis.signal === "STRONG_BUY")) return false;
@@ -79636,6 +79737,8 @@ async function evaluateShadowEntries(userId, state, scanResult) {
         decimals: 9,
         strategyId: strat.id,
         maxHoldMinutes: strat.maxHoldMinutes,
+        maxHoldSeconds: strat.maxHoldSeconds,
+        fastExit: strat.id === FAST_EXIT_ID ? newFastExitState() : void 0,
         dex: dexKey,
         mode: "shadow",
         openedAt: now.toISOString(),
@@ -79849,11 +79952,22 @@ async function monitorShadowPositions(userId, state) {
         closeR: pos.slPct > 0 ? rawGainPct / pos.slPct : null
       });
     }
-    const isWin = rawGainPct >= pos.targetPct;
+    const isFastExit = pos.strategyId === FAST_EXIT_ID;
+    let feReason = null;
+    if (isFastExit && !terminal) {
+      if (!pos.fastExit) pos.fastExit = newFastExitState();
+      const ageSec = (Date.now() - new Date(pos.openedAt).getTime()) / 1e3;
+      const fe = fastExitStep(pos.fastExit, rawGainPct, ageSec, pos.slPct);
+      if (fe.bankedNow) {
+        addActivity2(state, { type: "strategy", message: `\u{1F3C1} SHADOW fast-exit: ${pos.symbol} banked 1/3 into USDC at +${fe.bankedNow.gainPct.toFixed(2)}% (${pos.fastExit.banked.length}/2 legs)` });
+      }
+      if (fe.action === "exit") feReason = `fast_${fe.reason}`;
+    }
+    const isWin = !isFastExit && rawGainPct >= pos.targetPct;
     const isVelocity = !!fresh && solStopVelocityExit({ entryPrice: pos.entryPrice, lastPrice: lastGood, currentPrice, slPct: pos.slPct });
     const isLoss = rawGainPct <= -pos.slPct || isVelocity;
     let lrReason = null;
-    if (solLearnedRulesOn() && !isWin && !isLoss && !isMaxHold) {
+    if (!isFastExit && solLearnedRulesOn() && !isWin && !isLoss && !isMaxHold) {
       const tgGuard = await solTrailGuardFor(userId, pos.strategyId, pos.symbol);
       if (tgGuard) {
         pos.trailGuardId = tgGuard.id;
@@ -79879,14 +79993,15 @@ async function monitorShadowPositions(userId, state) {
         }
       }
     }
-    const gainPct = blendGain(rawGainPct, pos.partialGainPct);
-    if (isWin || isLoss || isMaxHold || lrReason || terminal) {
-      const reason = terminal ? "dead" : isMaxHold ? "max_hold" : isWin ? "tp" : isLoss ? "sl" : lrReason;
+    const gainPct = isFastExit && pos.fastExit ? fastExitBlendGain(pos.fastExit, rawGainPct) : blendGain(rawGainPct, pos.partialGainPct);
+    if (isWin || isLoss || isMaxHold || lrReason || feReason || terminal) {
+      const reason = terminal ? "dead" : feReason ? feReason === "fast_stop" ? "sl" : feReason === "fast_time_stop" ? "max_hold" : "trail" : isMaxHold ? "max_hold" : isWin ? "tp" : isLoss ? "sl" : lrReason;
       pos.status = "closed";
       pos.closedAt = (/* @__PURE__ */ new Date()).toISOString();
+      const totalCostPct = isFastExit && pos.fastExit ? fastExitCostPct(pos.fastExit, pos.costPct ?? 0) : pos.costPct ?? 0;
       pos.grossPnlPct = unpriced ? void 0 : gainPct;
-      pos.closePnlPct = unpriced ? void 0 : gainPct - (pos.costPct ?? 0);
-      pos.exitReason = terminal ? terminal.exitReason : unpriced ? "max_hold_unpriced" : isVelocity && reason === "sl" ? "sl_velocity" : reason;
+      pos.closePnlPct = unpriced ? void 0 : gainPct - totalCostPct;
+      pos.exitReason = terminal ? terminal.exitReason : unpriced ? "max_hold_unpriced" : feReason ? feReason : isVelocity && reason === "sl" ? "sl_velocity" : reason;
       pos.closeReason = reason;
       Promise.resolve().then(() => (init_sol_shadow_stats(), sol_shadow_stats_exports)).then((m) => m.recordSolShadowClose({
         positionId: pos.id,
@@ -81163,6 +81278,7 @@ var init_sol_engine = __esm({
     init_sol_brain();
     init_weekend_boost();
     init_sol_learned_rules();
+    init_sol_fast_exit();
     init_trail_guards();
     init_trail_brain();
     init_sol_mechanics();
@@ -81305,6 +81421,19 @@ var init_sol_engine = __esm({
         baseFraction: 0.03,
         minSignal: "BUY",
         holdTarget: "6\u201324h"
+      },
+      {
+        id: "fast_exit_scalp",
+        name: "Fast Exit Scalp",
+        icon: "\u{1F3C1}",
+        description: "Shadow only: sweep-proxy + volume-burst entry, bank 1/3 into USDC at +0.5R and +1R, trail the rest, hard 90-second clock. Exit accuracy graded vs Momentum Surfer; fees/slippage modeled on every ladder sell.",
+        minConfidence: 65,
+        maxRisk: "HIGH",
+        baseFraction: 0.02,
+        minSignal: "BUY",
+        holdTarget: "\u226490s",
+        maxHoldSeconds: FAST_EXIT_TIME_STOP_SEC,
+        shadowTest: true
       },
       {
         id: "adaptive",
@@ -130091,6 +130220,14 @@ async function registerRoutes(app2, existingServer) {
         try {
           const { ensembleHealth: ensembleHealth2 } = await Promise.resolve().then(() => (init_kalshi_ensemble_voter(), kalshi_ensemble_voter_exports));
           return ensembleHealth2();
+        } catch {
+          return null;
+        }
+      })(),
+      solFastExit: await (async () => {
+        try {
+          const { fastExitHealth: fastExitHealth2 } = await Promise.resolve().then(() => (init_sol_fast_exit(), sol_fast_exit_exports));
+          return fastExitHealth2();
         } catch {
           return null;
         }

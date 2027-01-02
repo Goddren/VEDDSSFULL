@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import { getOrRefreshSolBrain, solBrainSizeMultiplier, solBrainGate, recordSolBrainOutcome } from './sol-brain';
 import { weekendBoostActive, boostedMinConfidence, weekendBoostSizeMultiplier } from './weekend-boost';
 import { solLearnedRulesOn, SOL_LR, learnedExitStep, blendGain, cappedSlPct, isFallingEntry, isSolStrategyPaused, solCostFloorOk } from './sol-learned-rules';
+import { FAST_EXIT_ID, FAST_EXIT_TIME_STOP_SEC, fastExitOn, passesFastExitGate, newFastExitState, fastExitStep, fastExitBlendGain, fastExitCostPct, type FastExitState } from './sol-fast-exit';
 import { solTrailGuardFor, type SolTrailProfile } from './trail-guards';
 import { trailBrainSolConsult, trailBrainDecide } from './trail-brain';
 import type { ExcursionState } from './win-side-brain';
@@ -172,6 +173,9 @@ export interface SolAutoPosition {
    *  confirmed this entry — e.g. Pump Scalp 60 stamps 60. The monitors
    *  force-exit when it elapses. Falls back to the strategy lookup. */
   maxHoldMinutes?: number;
+  /** Fast-exit scalp: hard time stop in seconds (90) + ladder state. */
+  maxHoldSeconds?: number;
+  fastExit?: FastExitState;
   mode: 'paper' | 'live' | 'shadow';
   txHash?: string;
   openedAt: string;
@@ -270,6 +274,7 @@ export interface SolStrategy {
    *  force-exited after this many minutes, regardless of TP/SL. The global
    *  SOL_MAX_HOLD still applies as an outer bound. */
   maxHoldMinutes?: number;
+  maxHoldSeconds?: number;
 }
 
 export interface SolWeeklyGoal {
@@ -493,6 +498,19 @@ export const SOL_STRATEGIES: SolStrategy[] = [
     baseFraction: 0.03,
     minSignal: 'BUY',
     holdTarget: '6–24h',
+  },
+  {
+    id: 'fast_exit_scalp',
+    name: 'Fast Exit Scalp',
+    icon: '🏁',
+    description: 'Shadow only: sweep-proxy + volume-burst entry, bank 1/3 into USDC at +0.5R and +1R, trail the rest, hard 90-second clock. Exit accuracy graded vs Momentum Surfer; fees/slippage modeled on every ladder sell.',
+    minConfidence: 65,
+    maxRisk: 'HIGH',
+    baseFraction: 0.02,
+    minSignal: 'BUY',
+    holdTarget: '≤90s',
+    maxHoldSeconds: FAST_EXIT_TIME_STOP_SEC,
+    shadowTest: true,
   },
   {
     id: 'adaptive',
@@ -1271,6 +1289,10 @@ export function passesPumpScalpGate(token: TokenAnalysis['token']): boolean {
  *  else the global cap. The global cap always wins as an outer bound. */
 export function effectiveMaxHoldMs(pos: SolAutoPosition): { ms: number; label: string } {
   const strat = SOL_STRATEGIES.find(s => s.id === pos.strategyId);
+  const secs = (pos.maxHoldSeconds && pos.maxHoldSeconds > 0 ? pos.maxHoldSeconds : undefined) ?? strat?.maxHoldSeconds;
+  if (secs && secs > 0 && secs * 1000 < SOL_MAX_HOLD_MS) {
+    return { ms: secs * 1000, label: `${strat?.name ?? 'Strategy'} ${secs}-sec window` };
+  }
   const stamped = pos.maxHoldMinutes && pos.maxHoldMinutes > 0 ? pos.maxHoldMinutes : undefined;
   const minutes = stamped ?? strat?.maxHoldMinutes;
   if (minutes && minutes > 0) {
@@ -1341,6 +1363,9 @@ function passesStrategyFilter(analysis: TokenAnalysis, strategy: SolStrategy): b
       // the trend isn't one whale — the highest-quality "boring" entries.
       return priceChg >= 8 && priceChg <= 60 && buyRatio > 0.56 && buyRatio < 0.80
         && token.volume24h >= 75000 && token.makers24h >= 40 && analysis.riskLevel !== 'HIGH';
+
+    case 'fast_exit_scalp':
+      return passesFastExitGate(token);
 
     case 'adaptive':
       // Adaptive mode delegates to the auto-selected strategy — always passes here
@@ -2253,7 +2278,7 @@ export function shadowTestEnabled(): boolean {
 /** Strategies traded in the shadow lane. */
 export function shadowStrategies(): SolStrategy[] {
   if (process.env.SOL_SHADOW_ALL === 'off') return SOL_STRATEGIES.filter(s => s.shadowTest);
-  return SOL_STRATEGIES.filter(s => s.id !== 'adaptive');
+  return SOL_STRATEGIES.filter(s => s.id !== 'adaptive' && (s.id !== FAST_EXIT_ID || fastExitOn()));
 }
 
 /** Pure entry decision for the shadow lane: buy signal + the strategy's
@@ -2335,6 +2360,8 @@ async function evaluateShadowEntries(userId: number, state: SolEngineState, scan
         decimals: 9,
         strategyId: strat.id,
         maxHoldMinutes: strat.maxHoldMinutes,
+        maxHoldSeconds: strat.maxHoldSeconds,
+        fastExit: strat.id === FAST_EXIT_ID ? newFastExitState() : undefined,
         dex: dexKey,
         mode: 'shadow',
         openedAt: now.toISOString(),
@@ -2528,13 +2555,26 @@ async function monitorShadowPositions(userId: number, state: SolEngineState) {
         closeR: pos.slPct > 0 ? rawGainPct / pos.slPct : null,
       });
     }
-    const isWin = rawGainPct >= pos.targetPct;
+    const isFastExit = pos.strategyId === FAST_EXIT_ID;
+    // Fast-exit scalp (shadow only): own ladder/trail/90s clock replaces
+    // the learned-rules exit for this strategy; every other guard stands.
+    let feReason: string | null = null;
+    if (isFastExit && !terminal) {
+      if (!pos.fastExit) pos.fastExit = newFastExitState();
+      const ageSec = (Date.now() - new Date(pos.openedAt).getTime()) / 1000;
+      const fe = fastExitStep(pos.fastExit, rawGainPct, ageSec, pos.slPct);
+      if (fe.bankedNow) {
+        addActivity(state, { type: 'strategy', message: `🏁 SHADOW fast-exit: ${pos.symbol} banked 1/3 into USDC at +${fe.bankedNow.gainPct.toFixed(2)}% (${pos.fastExit.banked.length}/2 legs)` });
+      }
+      if (fe.action === 'exit') feReason = `fast_${fe.reason}`;
+    }
+    const isWin = !isFastExit && rawGainPct >= pos.targetPct;
     // Mechanics fix: velocity exit before the gap through the stop.
     const isVelocity = !!fresh && solStopVelocityExit({ entryPrice: pos.entryPrice, lastPrice: lastGood, currentPrice, slPct: pos.slPct });
     const isLoss = rawGainPct <= -pos.slPct || isVelocity;
     // Learned rules: breakeven floor, half off at +15%, trail the rest.
     let lrReason: 'breakeven' | 'trail' | null = null;
-    if (solLearnedRulesOn() && !isWin && !isLoss && !isMaxHold) {
+    if (!isFastExit && solLearnedRulesOn() && !isWin && !isLoss && !isMaxHold) {
       const tgGuard = await solTrailGuardFor(userId, pos.strategyId, pos.symbol);
       if (tgGuard) { pos.trailGuardId = tgGuard.id; pos.trailGuardAction = tgGuard.action; pos.trailGuardProfile = tgGuard.profile as SolTrailProfile; }
       const step = learnedExitStep(pos, currentPrice, tgGuard ? (tgGuard.profile as SolTrailProfile) : undefined);
@@ -2559,16 +2599,23 @@ async function monitorShadowPositions(userId: number, state: SolEngineState) {
         }
       }
     }
-    // Whole-position gain (blends the banked half when a partial was taken).
-    const gainPct = blendGain(rawGainPct, pos.partialGainPct);
-    if (isWin || isLoss || isMaxHold || lrReason || terminal) {
-      const reason = terminal ? 'dead' : isMaxHold ? 'max_hold' : isWin ? 'tp' : isLoss ? 'sl' : lrReason!;
+    // Whole-position gain (blends the banked half when a partial was taken;
+    // fast-exit blends its USDC ladder legs instead).
+    const gainPct = isFastExit && pos.fastExit
+      ? fastExitBlendGain(pos.fastExit, rawGainPct)
+      : blendGain(rawGainPct, pos.partialGainPct);
+    if (isWin || isLoss || isMaxHold || lrReason || feReason || terminal) {
+      const reason = terminal ? 'dead' : feReason ? (feReason === 'fast_stop' ? 'sl' : feReason === 'fast_time_stop' ? 'max_hold' : 'trail') : isMaxHold ? 'max_hold' : isWin ? 'tp' : isLoss ? 'sl' : lrReason!;
       pos.status = 'closed';
       pos.closedAt = new Date().toISOString();
       // NET of the round-trip cost stamped at entry; NULL = no result (shadow_ledger skips it).
+      // Fast-exit pays half a round trip extra per ladder sell.
+      const totalCostPct = isFastExit && pos.fastExit
+        ? fastExitCostPct(pos.fastExit, pos.costPct ?? 0)
+        : (pos.costPct ?? 0);
       pos.grossPnlPct = unpriced ? undefined : gainPct;
-      pos.closePnlPct = unpriced ? undefined : gainPct - (pos.costPct ?? 0);
-      pos.exitReason = terminal ? terminal.exitReason! : unpriced ? 'max_hold_unpriced' : (isVelocity && reason === 'sl' ? 'sl_velocity' : reason);
+      pos.closePnlPct = unpriced ? undefined : gainPct - totalCostPct;
+      pos.exitReason = terminal ? terminal.exitReason! : unpriced ? 'max_hold_unpriced' : feReason ? feReason : (isVelocity && reason === 'sl' ? 'sl_velocity' : reason);
       pos.closeReason = reason as SolAutoPosition['closeReason'];
       import('./sol-shadow-stats').then((m) => m.recordSolShadowClose({
         positionId: pos.id, exitReason: pos.exitReason || reason,
